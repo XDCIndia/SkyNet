@@ -1,35 +1,43 @@
+// PM2 ecosystem config. All secrets are read from the environment at startup;
+// nothing sensitive should live in this file.
+//
+// Required env: DATABASE_URL, API_KEYS, ADMIN_SECRET, ADMIN_API_KEY,
+//               DASHBOARD_API_KEY, JWT_SECRET.
+// Optional env: PORT (default 3005), WS_PORT (default 3006),
+//               WS_AUTH_REQUIRED (default false), NODE_ENV (default production).
+
+const sharedEnv = {
+  NODE_ENV: process.env.NODE_ENV || 'production',
+  DATABASE_URL: process.env.DATABASE_URL,
+  API_KEYS: process.env.API_KEYS,
+  JWT_SECRET: process.env.JWT_SECRET,
+  PORT: process.env.PORT || 3005,
+  WS_PORT: process.env.WS_PORT || 3006,
+};
+
 module.exports = {
   apps: [
     {
       name: 'skynet-dashboard',
       script: 'node_modules/next/dist/bin/next',
-      args: 'start -p 3005',
-      cwd: '/root/.openclaw/workspace/SkyNet/dashboard',
+      args: `start -p ${sharedEnv.PORT}`,
+      cwd: process.env.SKYNET_CWD || process.cwd(),
       env: {
-        NODE_ENV: 'production',
-        DATABASE_URL: 'postgresql://gateway:xdc_news_2025_secure@127.0.0.1:5433/xdc_gateway?schema=skynet',
-        API_KEYS: 'skynet-api-key-2025-secure',
-        ADMIN_SECRET: 'skynet-admin-secret-2025',
-        ADMIN_API_KEY: 'skynet-admin-api-key-2025',
-        DASHBOARD_API_KEY: 'skynet-dashboard-key-2025',
-        JWT_SECRET: 'skynet-jwt-secret-2025-change-in-production',
-        WS_PORT: 3006,
-        PORT: 3005
-      }
+        ...sharedEnv,
+        ADMIN_SECRET: process.env.ADMIN_SECRET,
+        ADMIN_API_KEY: process.env.ADMIN_API_KEY,
+        DASHBOARD_API_KEY: process.env.DASHBOARD_API_KEY,
+      },
     },
     {
       name: 'skynet-ws',
       script: 'node_modules/.bin/tsx',
       args: 'ws-server.ts',
-      cwd: '/root/.openclaw/workspace/SkyNet/dashboard',
+      cwd: process.env.SKYNET_CWD || process.cwd(),
       env: {
-        NODE_ENV: 'production',
-        DATABASE_URL: 'postgresql://gateway:xdc_news_2025_secure@127.0.0.1:5433/xdc_gateway?schema=skynet',
-        API_KEYS: 'skynet-api-key-2025-secure',
-        JWT_SECRET: 'skynet-jwt-secret-2025-change-in-production',
-        WS_PORT: 3006,
-        WS_AUTH_REQUIRED: 'false'
-      }
-    }
-  ]
-}
+        ...sharedEnv,
+        WS_AUTH_REQUIRED: process.env.WS_AUTH_REQUIRED || 'false',
+      },
+    },
+  ],
+};

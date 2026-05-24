@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { Pool } from 'pg';
 
 const pool = new Pool({
-  connectionString: process.env.DATABASE_URL || 'postgresql://gateway:xdc_news_2025_secure@127.0.0.1:5433/xdc_gateway',
+  connectionString: process.env.DATABASE_URL,
 });
 
 async function query(sql: string, params?: unknown[]) {
