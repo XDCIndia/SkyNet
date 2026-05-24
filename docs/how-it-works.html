@@ -1,0 +1,865 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>SkyNet — How It Works (new-hire guide)</title>
+<meta name="description" content="One-page explainer for SkyNet: dashboard, WebSocket server, Postgres, agent, ML detector. Read this before your first PR." />
+<style>
+  /* -------- Reset-ish -------- */
+  *, *::before, *::after { box-sizing: border-box; }
+  html { scroll-behavior: smooth; scroll-padding-top: 1rem; }
+  body {
+    margin: 0;
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    line-height: 1.55;
+    color: #16181d;
+    background: #fafbfc;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  /* -------- Layout -------- */
+  .layout {
+    display: grid;
+    grid-template-columns: 260px minmax(0, 1fr);
+    gap: 2rem;
+    max-width: 1280px;
+    margin: 0 auto;
+    padding: 1.25rem 1.5rem 4rem;
+  }
+  main { min-width: 0; }
+  header.page-header {
+    grid-column: 1 / -1;
+    padding: 1.25rem 0 0.5rem;
+    border-bottom: 1px solid #d8dde3;
+    margin-bottom: 1.5rem;
+  }
+  header.page-header h1 { margin: 0 0 0.25rem; font-size: 1.8rem; line-height: 1.2; }
+  header.page-header p.lede { margin: 0; color: #4a525c; font-size: 1rem; }
+
+  /* -------- Sticky TOC -------- */
+  nav.toc {
+    position: sticky;
+    top: 1rem;
+    align-self: start;
+    max-height: calc(100vh - 2rem);
+    overflow-y: auto;
+    font-size: 0.92rem;
+    border-right: 1px solid #d8dde3;
+    padding-right: 0.75rem;
+  }
+  nav.toc h2 {
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    margin: 0 0 0.5rem;
+    color: #4a525c;
+  }
+  nav.toc ol { list-style: none; padding-left: 0; margin: 0; counter-reset: toc; }
+  nav.toc ol > li { counter-increment: toc; margin: 0.15rem 0; }
+  nav.toc ol > li > a::before { content: counter(toc) ". "; color: #6b7280; }
+  nav.toc a { color: #0b3d91; text-decoration: none; display: block; padding: 0.2rem 0.4rem; border-radius: 4px; }
+  nav.toc a:hover, nav.toc a:focus { background: #e9eef7; outline: none; }
+
+  /* -------- Sections -------- */
+  section { padding-top: 1.5rem; margin-bottom: 1.5rem; border-top: 1px solid #e3e6eb; }
+  section:first-of-type { border-top: none; padding-top: 0.5rem; }
+  section > header h2 { font-size: 1.4rem; margin: 0 0 0.5rem; }
+  section h3 { font-size: 1.1rem; margin: 1.25rem 0 0.5rem; }
+  p, ul, ol { margin: 0.4rem 0 0.75rem; }
+  ul, ol { padding-left: 1.4rem; }
+  li { margin: 0.15rem 0; }
+  strong { font-weight: 600; }
+
+  /* -------- Code -------- */
+  code, pre {
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+    font-size: 0.88em;
+  }
+  code {
+    background: #eef0f3;
+    color: #1b1f24;
+    padding: 0.08em 0.32em;
+    border-radius: 4px;
+  }
+  pre {
+    background: #1f2329;
+    color: #e6edf3;
+    padding: 0.9rem 1rem;
+    border-radius: 8px;
+    overflow-x: auto;
+    margin: 0.6rem 0 1rem;
+    font-size: 0.84rem;
+    line-height: 1.5;
+  }
+  pre code { background: transparent; color: inherit; padding: 0; }
+  pre .kw { color: #ff7b72; }
+  pre .str { color: #a5d6a4; }
+  pre .com { color: #8b949e; font-style: italic; }
+
+  /* -------- File:line citation -------- */
+  .cite {
+    display: inline-block;
+    background: #fff3d6;
+    border: 1px solid #d9c069;
+    border-radius: 4px;
+    padding: 0 0.35em;
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    font-size: 0.82em;
+    color: #5a4500;
+    white-space: nowrap;
+  }
+
+  /* -------- Personas / cards -------- */
+  .grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); margin: 0.5rem 0 1rem; }
+  article.card {
+    border: 1px solid #d8dde3;
+    border-radius: 8px;
+    padding: 0.9rem 1rem;
+    background: #fff;
+  }
+  article.card h3 { margin-top: 0; font-size: 1rem; }
+  article.card p { margin: 0.25rem 0; font-size: 0.95rem; }
+
+  /* -------- Tables -------- */
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 0.5rem 0 1rem;
+    font-size: 0.92rem;
+  }
+  th, td { border: 1px solid #d8dde3; padding: 0.45rem 0.6rem; text-align: left; vertical-align: top; }
+  th { background: #eef1f5; font-weight: 600; }
+  tbody tr:nth-child(even) td { background: #f6f8fa; }
+
+  /* -------- Glossary -------- */
+  dl.glossary { display: grid; grid-template-columns: max-content 1fr; gap: 0.4rem 1rem; margin: 0.5rem 0 1rem; }
+  dl.glossary dt { font-weight: 600; padding-top: 0.2rem; }
+  dl.glossary dd { margin: 0; padding-top: 0.2rem; }
+
+  /* -------- Callouts -------- */
+  aside.callout {
+    border-left: 4px solid #0b6ec7;
+    background: #eaf3fb;
+    padding: 0.6rem 0.9rem;
+    border-radius: 4px;
+    margin: 0.8rem 0;
+  }
+  aside.callout.warn { border-left-color: #c75b0b; background: #fbeee4; }
+  aside.callout.danger { border-left-color: #b32424; background: #fbe4e4; }
+
+  /* -------- Skip link -------- */
+  a.skip {
+    position: absolute; left: -10000px; top: auto; width: 1px; height: 1px; overflow: hidden;
+    background: #0b3d91; color: #fff; padding: 0.5rem 0.8rem; border-radius: 4px;
+  }
+  a.skip:focus { left: 0.5rem; top: 0.5rem; width: auto; height: auto; z-index: 10; }
+
+  /* -------- SVG diagrams -------- */
+  figure.diagram {
+    margin: 0.5rem 0 1rem;
+    padding: 0.5rem;
+    background: #fff;
+    border: 1px solid #d8dde3;
+    border-radius: 8px;
+  }
+  figure.diagram svg { display: block; max-width: 100%; height: auto; }
+  figure.diagram figcaption {
+    font-size: 0.86rem;
+    color: #4a525c;
+    text-align: center;
+    margin-top: 0.3rem;
+  }
+
+  /* -------- Mobile -------- */
+  .toc-toggle { display: none; }
+  @media (max-width: 860px) {
+    .layout { grid-template-columns: 1fr; padding: 1rem; gap: 0; }
+    nav.toc {
+      position: static;
+      max-height: none;
+      overflow: visible;
+      border-right: 0;
+      border-bottom: 1px solid #d8dde3;
+      padding: 0 0 0.75rem;
+      margin-bottom: 1rem;
+    }
+    .toc-toggle {
+      display: block;
+      background: #0b3d91;
+      color: #fff;
+      border: 0;
+      border-radius: 4px;
+      padding: 0.5rem 0.8rem;
+      cursor: pointer;
+      font: inherit;
+      margin-bottom: 0.5rem;
+    }
+    nav.toc[data-collapsed="true"] ol { display: none; }
+  }
+
+  /* -------- Dark mode -------- */
+  @media (prefers-color-scheme: dark) {
+    body { background: #0d1117; color: #e6edf3; }
+    header.page-header { border-bottom-color: #30363d; }
+    header.page-header p.lede { color: #b6bec7; }
+    nav.toc { border-right-color: #30363d; }
+    nav.toc h2 { color: #b6bec7; }
+    nav.toc a { color: #79c0ff; }
+    nav.toc a:hover, nav.toc a:focus { background: #1f2937; }
+    nav.toc ol > li > a::before { color: #9ca3af; }
+    section { border-top-color: #30363d; }
+    code { background: #1f2937; color: #e6edf3; }
+    pre { background: #010409; }
+    .cite { background: #3a2c00; border-color: #6d5612; color: #ffe48a; }
+    article.card { background: #161b22; border-color: #30363d; }
+    th { background: #1f2937; }
+    th, td { border-color: #30363d; }
+    tbody tr:nth-child(even) td { background: #161b22; }
+    aside.callout { background: #0e2a47; border-left-color: #58a6ff; }
+    aside.callout.warn { background: #3a230d; border-left-color: #e6892c; }
+    aside.callout.danger { background: #3a0d0d; border-left-color: #f0535d; }
+    figure.diagram { background: #161b22; border-color: #30363d; }
+    figure.diagram figcaption { color: #b6bec7; }
+    .toc-toggle { background: #1f6feb; }
+    .svg-bg { fill: #161b22; }
+    .svg-stroke { stroke: #79c0ff; }
+    .svg-text { fill: #e6edf3; }
+    .svg-text-muted { fill: #b6bec7; }
+    .svg-fill-1 { fill: #1f2937; }
+    .svg-fill-2 { fill: #0e2a47; }
+    .svg-fill-3 { fill: #3a230d; }
+    .svg-fill-4 { fill: #1c2b1d; }
+  }
+  /* Light-mode default SVG colour classes */
+  .svg-bg { fill: #ffffff; }
+  .svg-stroke { stroke: #0b3d91; }
+  .svg-text { fill: #16181d; }
+  .svg-text-muted { fill: #4a525c; }
+  .svg-fill-1 { fill: #eef1f5; }
+  .svg-fill-2 { fill: #eaf3fb; }
+  .svg-fill-3 { fill: #fbeee4; }
+  .svg-fill-4 { fill: #e7f5ea; }
+
+  /* -------- Print -------- */
+  @media print {
+    body { background: #fff; color: #000; }
+    .layout { display: block; padding: 0; max-width: none; }
+    nav.toc, .toc-toggle, a.skip { display: none !important; }
+    section { break-inside: avoid; border-top: 1px solid #aaa; }
+    a { color: #00339a; text-decoration: underline; }
+    .cite { background: transparent; border: 1px solid #aaa; color: #333; }
+    pre { background: #f4f4f4; color: #000; border: 1px solid #aaa; }
+    figure.diagram { border: 1px solid #aaa; background: #fff; }
+    article.card { border: 1px solid #aaa; background: #fff; }
+    .svg-bg { fill: #fff; }
+    .svg-stroke { stroke: #000; }
+    .svg-text { fill: #000; }
+    .svg-text-muted { fill: #333; }
+    .svg-fill-1 { fill: #eee; }
+    .svg-fill-2 { fill: #f4f4f4; }
+    .svg-fill-3 { fill: #f4f4f4; }
+    .svg-fill-4 { fill: #f4f4f4; }
+  }
+</style>
+</head>
+<body>
+<a class="skip" href="#main-content">Skip to content</a>
+
+<div class="layout">
+  <header class="page-header">
+    <h1>SkyNet — How It Works</h1>
+    <p class="lede">A one-page explainer. Read this. Then ship a PR within 24 hours.</p>
+  </header>
+
+  <nav class="toc" aria-label="Table of contents">
+    <button class="toc-toggle" aria-controls="toc-list" aria-expanded="true" onclick="var n=this.parentNode,o=n.dataset.collapsed!=='true';n.dataset.collapsed=o;this.setAttribute('aria-expanded',!o);">Menu</button>
+    <h2>Contents</h2>
+    <ol id="toc-list">
+      <li><a href="#what">What this is</a></li>
+      <li><a href="#who">Who it's for</a></li>
+      <li><a href="#tour">60-second tour</a></li>
+      <li><a href="#journey">Journey of a request</a></li>
+      <li><a href="#parts">The parts and how they talk</a></li>
+      <li><a href="#data">Where the data lives</a></li>
+      <li><a href="#break">What happens when things break</a></li>
+      <li><a href="#works">How we know it works</a></li>
+      <li><a href="#change">How to change it safely</a></li>
+      <li><a href="#glossary">Glossary</a></li>
+    </ol>
+  </nav>
+
+  <main id="main-content">
+
+    <!-- 1. WHAT -->
+    <section id="what">
+      <header><h2>1. What this is, in one sentence</h2></header>
+      <p><strong>SkyNet is a control plane for XDC blockchain nodes:</strong> it watches them, reports on them, alerts when they break, and helps operators fix them.</p>
+      <h3>The 60-second blurb</h3>
+      <p>XDC is a public blockchain. People run nodes on it. Some of those people are <em>masternode operators</em> who earn rewards for producing blocks. They need to know if their node is healthy: is it syncing, are its peers fine, is its disk filling up, is it on the right chain. They also need to know if the <em>whole network</em> is healthy: how many masternodes are active right now, what's the Nakamoto coefficient, has a fork been detected.</p>
+      <p>SkyNet does all of that in one place. A small Go agent runs on each node, posts a heartbeat every 30 seconds, and a Next.js dashboard turns that stream into tiles, charts, alerts, and one-click runbooks. Background, an ML script flags anomalies. A mobile app does the on-call view. Everything is open-source, self-hosted, and assumes the operator is technical but tired.</p>
+    </section>
+
+    <!-- 2. WHO -->
+    <section id="who">
+      <header><h2>2. Who it's for and why they'd use it</h2></header>
+      <div class="grid">
+        <article class="card">
+          <h3>Masternode operator</h3>
+          <p><strong>Job:</strong> keep one or two masternodes earning rewards.</p>
+          <p><strong>Pain:</strong> "Did my node fall behind? Did I miss a block? Is my coinbase still in the active set?"</p>
+          <p><strong>SkyNet view:</strong> per-node tile with sync status, peer count, last block, masternode rank, and a green / amber / red light.</p>
+        </article>
+        <article class="card">
+          <h3>Ops-on-call</h3>
+          <p><strong>Job:</strong> respond when a fleet of nodes wobbles at 03:00.</p>
+          <p><strong>Pain:</strong> "Which node is broken, why, and what's the runbook?"</p>
+          <p><strong>SkyNet view:</strong> alerts feed, incidents board, mobile push, and a one-click "open a GitHub issue with the diagnostic JSON attached".</p>
+        </article>
+        <article class="card">
+          <h3>Network analyst</h3>
+          <p><strong>Job:</strong> understand decentralisation and fork risk across the whole network.</p>
+          <p><strong>Pain:</strong> "How many of the 108 masternodes did I see this epoch? What's our Nakamoto coefficient? Did anyone diverge?"</p>
+          <p><strong>SkyNet view:</strong> network health page, fork-divergence detector output, masternode snapshots, and historic charts.</p>
+        </article>
+      </div>
+    </section>
+
+    <!-- 3. TOUR -->
+    <section id="tour">
+      <header><h2>3. 60-second tour</h2></header>
+      <figure class="diagram">
+        <svg viewBox="0 0 800 320" role="img" aria-labelledby="tour-title tour-desc" xmlns="http://www.w3.org/2000/svg">
+          <title id="tour-title">SkyNet high-level tour</title>
+          <desc id="tour-desc">A diagram showing an XDC node running the Go heartbeat agent, posting to the Next.js dashboard on port 3005, which writes to Postgres and Redis and pushes updates over the WebSocket server on port 3006 to a browser tile.</desc>
+          <rect class="svg-bg" x="0" y="0" width="800" height="320" />
+          <!-- Node -->
+          <rect class="svg-fill-1" stroke-width="1.5" x="20" y="40" width="160" height="100" rx="8" stroke="currentColor" />
+          <text class="svg-text" x="100" y="70" text-anchor="middle" font-size="14" font-weight="600">XDC node</text>
+          <text class="svg-text-muted" x="100" y="92" text-anchor="middle" font-size="12">+ Go agent</text>
+          <text class="svg-text-muted" x="100" y="110" text-anchor="middle" font-size="11">heartbeat /30s</text>
+          <text class="svg-text-muted" x="100" y="126" text-anchor="middle" font-size="11">POST JSON</text>
+          <!-- Dashboard -->
+          <rect class="svg-fill-2" stroke-width="1.5" x="240" y="20" width="200" height="140" rx="8" stroke="currentColor" />
+          <text class="svg-text" x="340" y="48" text-anchor="middle" font-size="14" font-weight="600">Next.js dashboard</text>
+          <text class="svg-text-muted" x="340" y="68" text-anchor="middle" font-size="12">port 3005</text>
+          <text class="svg-text-muted" x="340" y="88" text-anchor="middle" font-size="11">App Router + API routes</text>
+          <text class="svg-text-muted" x="340" y="106" text-anchor="middle" font-size="11">/api/v1/nodes/heartbeat</text>
+          <text class="svg-text-muted" x="340" y="124" text-anchor="middle" font-size="11">SSR pages, charts, alerts</text>
+          <text class="svg-text-muted" x="340" y="142" text-anchor="middle" font-size="11">PM2 process: dashboard</text>
+          <!-- WS server -->
+          <rect class="svg-fill-3" stroke-width="1.5" x="500" y="20" width="180" height="80" rx="8" stroke="currentColor" />
+          <text class="svg-text" x="590" y="46" text-anchor="middle" font-size="14" font-weight="600">WebSocket server</text>
+          <text class="svg-text-muted" x="590" y="66" text-anchor="middle" font-size="12">port 3006</text>
+          <text class="svg-text-muted" x="590" y="84" text-anchor="middle" font-size="11">PM2 process: ws-server</text>
+          <!-- Postgres -->
+          <rect class="svg-fill-4" stroke-width="1.5" x="240" y="200" width="120" height="80" rx="8" stroke="currentColor" />
+          <text class="svg-text" x="300" y="228" text-anchor="middle" font-size="14" font-weight="600">Postgres</text>
+          <text class="svg-text-muted" x="300" y="248" text-anchor="middle" font-size="11">schema: skynet</text>
+          <text class="svg-text-muted" x="300" y="266" text-anchor="middle" font-size="11">nodes, metrics, alerts</text>
+          <!-- Redis -->
+          <rect class="svg-fill-4" stroke-width="1.5" x="400" y="200" width="120" height="80" rx="8" stroke="currentColor" />
+          <text class="svg-text" x="460" y="228" text-anchor="middle" font-size="14" font-weight="600">Redis</text>
+          <text class="svg-text-muted" x="460" y="248" text-anchor="middle" font-size="11">cache, rate-limit</text>
+          <text class="svg-text-muted" x="460" y="266" text-anchor="middle" font-size="11">circuit-breaker state</text>
+          <!-- Browser -->
+          <rect class="svg-fill-2" stroke-width="1.5" x="620" y="200" width="160" height="80" rx="8" stroke="currentColor" />
+          <text class="svg-text" x="700" y="228" text-anchor="middle" font-size="14" font-weight="600">Browser tile</text>
+          <text class="svg-text-muted" x="700" y="248" text-anchor="middle" font-size="11">subscribes blocks/nodes</text>
+          <text class="svg-text-muted" x="700" y="266" text-anchor="middle" font-size="11">live updates &lt;1s</text>
+          <!-- arrows -->
+          <g stroke="currentColor" stroke-width="1.5" fill="none" marker-end="url(#a)">
+            <defs>
+              <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                <path d="M0,0 L10,5 L0,10 z" fill="currentColor" />
+              </marker>
+            </defs>
+            <path d="M180 90 L240 90" />
+            <path d="M340 160 L300 200" />
+            <path d="M340 160 L460 200" />
+            <path d="M440 60 L500 60" />
+            <path d="M590 100 L700 200" />
+          </g>
+        </svg>
+        <figcaption>Heartbeat in, dashboard processes, DB stores, WS pushes to browser.</figcaption>
+      </figure>
+      <ul>
+        <li><strong>One agent per node</strong> posts a JSON heartbeat every 30 s.</li>
+        <li><strong>Next.js dashboard</strong> on <code>:3005</code> ingests it, writes Postgres, returns 200.</li>
+        <li><strong>WebSocket server</strong> on <code>:3006</code> is a <em>separate</em> process; the dashboard calls helpers that broadcast to browser tabs.</li>
+        <li><strong>Postgres</strong> stores everything in the <code>skynet</code> schema. Redis caches and tracks rate limits.</li>
+        <li><strong>Python ML detector</strong> runs offline as a batch job — it does not block the live path.</li>
+      </ul>
+    </section>
+
+    <!-- 4. JOURNEY -->
+    <section id="journey">
+      <header><h2>4. Journey of a request</h2></header>
+      <p>Follow one heartbeat from a masternode to a tile lighting up green on the dashboard. Each step cites the actual file and line in the repo so you can grep and follow.</p>
+
+      <figure class="diagram">
+        <svg viewBox="0 0 820 460" role="img" aria-labelledby="seq-title seq-desc" xmlns="http://www.w3.org/2000/svg">
+          <title id="seq-title">Heartbeat sequence diagram</title>
+          <desc id="seq-desc">Sequence diagram. Agent posts to dashboard. Dashboard parses JSON, upserts the node row, inserts node_metrics, conditionally writes db_size_history, updates sync timing, calls evaluateAlertsAsync, calls broadcastNewBlock and broadcastNodeStatus, returns 200. Browser tile receives block:new event and refreshes.</desc>
+          <rect class="svg-bg" x="0" y="0" width="820" height="460" />
+          <!-- lifelines -->
+          <g font-size="12" text-anchor="middle">
+            <text class="svg-text" x="80" y="22" font-weight="600">Go agent</text>
+            <text class="svg-text" x="280" y="22" font-weight="600">/api/v1/nodes/heartbeat</text>
+            <text class="svg-text" x="480" y="22" font-weight="600">Postgres (skynet.*)</text>
+            <text class="svg-text" x="680" y="22" font-weight="600">WS server + browser</text>
+          </g>
+          <g stroke="currentColor" stroke-dasharray="4 4">
+            <line x1="80" y1="30" x2="80" y2="440" />
+            <line x1="280" y1="30" x2="280" y2="440" />
+            <line x1="480" y1="30" x2="480" y2="440" />
+            <line x1="680" y1="30" x2="680" y2="440" />
+          </g>
+          <!-- arrows + labels -->
+          <g stroke="currentColor" fill="none" stroke-width="1.4" marker-end="url(#m1)">
+            <defs>
+              <marker id="m1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor" /></marker>
+            </defs>
+            <line x1="80" y1="60" x2="280" y2="60" />
+            <line x1="280" y1="110" x2="480" y2="110" />
+            <line x1="280" y1="150" x2="480" y2="150" />
+            <line x1="280" y1="190" x2="480" y2="190" />
+            <line x1="280" y1="230" x2="480" y2="230" />
+            <line x1="280" y1="270" x2="480" y2="270" />
+            <line x1="280" y1="320" x2="680" y2="320" />
+            <line x1="280" y1="360" x2="680" y2="360" />
+            <line x1="280" y1="410" x2="80"  y2="410" />
+          </g>
+          <g font-size="11" class="svg-text">
+            <text x="180" y="55" text-anchor="middle">POST JSON (nodeId, blockHeight, peers, cpu...)</text>
+            <text x="380" y="105" text-anchor="middle">UPSERT skynet.nodes</text>
+            <text x="380" y="145" text-anchor="middle">INSERT skynet.node_metrics</text>
+            <text x="380" y="185" text-anchor="middle">INSERT skynet.db_size_history (if dbTotal)</text>
+            <text x="380" y="225" text-anchor="middle">UPDATE sync_started_at / sync_completed_at</text>
+            <text x="380" y="265" text-anchor="middle">UPDATE sync_target_block (if syncing)</text>
+            <text x="480" y="305" text-anchor="middle">[every 5 min] evaluateAlertsAsync()</text>
+            <text x="480" y="315" text-anchor="middle" class="svg-text-muted">→ may INSERT skynet.alerts</text>
+            <text x="480" y="355" text-anchor="middle">broadcastNewBlock + broadcastNodeStatus</text>
+            <text x="180" y="405" text-anchor="middle">200 { success: true }</text>
+          </g>
+        </svg>
+        <figcaption>One heartbeat, eight side effects, one 200.</figcaption>
+      </figure>
+
+      <ol>
+        <li><strong>Agent ticks.</strong> Every 30 s the Go agent builds a JSON payload and POSTs it. See <code class="cite">agent/main.go:71</code> and the interval flag at <code class="cite">agent/main.go:38</code>.</li>
+        <li><strong>Route receives.</strong> Next.js App Router hits the POST handler at <code class="cite">dashboard/app/api/v1/nodes/heartbeat/route.ts:9</code>. JSON parse errors are logged and return 400, not a silent drop — see <code class="cite">dashboard/app/api/v1/nodes/heartbeat/route.ts:14</code>.</li>
+        <li><strong>Field normalisation.</strong> Both the legacy and official agent shapes are read. Client type is auto-detected from the RPC (Remote Procedure Call) fingerprint at <code class="cite">dashboard/app/api/v1/nodes/heartbeat/route.ts:34</code>.</li>
+        <li><strong>Upsert the node row.</strong> One <code>INSERT ... ON CONFLICT DO UPDATE</code> on <code>skynet.nodes</code>. <code class="cite">dashboard/app/api/v1/nodes/heartbeat/route.ts:104</code>.</li>
+        <li><strong>Insert the metrics row.</strong> A wide <code>INSERT</code> into <code>skynet.node_metrics</code> with 34 columns. <code class="cite">dashboard/app/api/v1/nodes/heartbeat/route.ts:127</code>.</li>
+        <li><strong>Conditional DB-size snapshot.</strong> Rate-limited to one row per 10 min per node. <code class="cite">dashboard/app/api/v1/nodes/heartbeat/route.ts:160</code>.</li>
+        <li><strong>Sync timing.</strong> Three small <code>UPDATE</code> statements track when sync started, when it completed, and the moving target. <code class="cite">dashboard/app/api/v1/nodes/heartbeat/route.ts:173</code>.</li>
+        <li><strong>Async alert evaluation.</strong> Every fifth minute, a fire-and-forget call evaluates this node's alert rules and may insert into <code>skynet.alerts</code>. <code class="cite">dashboard/app/api/v1/nodes/heartbeat/route.ts:199</code> and <code class="cite">dashboard/app/api/v1/nodes/heartbeat/route.ts:233</code>.</li>
+        <li><strong>WS broadcast.</strong> <code>broadcastNewBlock</code> and <code>broadcastNodeStatus</code> push to subscribed browser tabs. <code class="cite">dashboard/app/api/v1/nodes/heartbeat/route.ts:206</code>, with helpers at <code class="cite">dashboard/lib/websocket.ts:91</code> and <code class="cite">dashboard/lib/websocket.ts:107</code>.</li>
+        <li><strong>Return 200.</strong> <code class="cite">dashboard/app/api/v1/nodes/heartbeat/route.ts:216</code>. Errors return 500, the client is always released in <code>finally</code>.</li>
+      </ol>
+
+      <aside class="callout">
+        <strong>About <code>withTransaction</code>.</strong> The heartbeat route today uses a single pooled client with multiple sequential queries — not the <code>withTransaction</code> helper. The helper exists at <code class="cite">dashboard/lib/db/client.ts:92</code> and <code class="cite">dashboard/lib/db/resilient-client.ts:213</code> and is used by other write paths. Wrapping the five heartbeat writes in <code>withTransaction</code> so they commit or roll back together is a known improvement, tracked in the backlog.
+      </aside>
+    </section>
+
+    <!-- 5. PARTS -->
+    <section id="parts">
+      <header><h2>5. The parts and how they talk</h2></header>
+      <figure class="diagram">
+        <svg viewBox="0 0 880 520" role="img" aria-labelledby="arch-title arch-desc" xmlns="http://www.w3.org/2000/svg">
+          <title id="arch-title">SkyNet system architecture</title>
+          <desc id="arch-desc">Architecture diagram showing the Next.js dashboard on port 3005, the WebSocket server on port 3006, the Postgres container, the Redis container, the Go heartbeat agent on every node, the Python ML anomaly detector running offline, the Expo mobile app, and external services: XDC RPC, Telegram, SMTP, GitHub CLI.</desc>
+          <rect class="svg-bg" x="0" y="0" width="880" height="520" />
+          <!-- internal box -->
+          <rect x="20" y="60" width="540" height="380" rx="10" stroke="currentColor" stroke-dasharray="6 4" fill="none" />
+          <text class="svg-text-muted" x="30" y="80" font-size="11">SkyNet host</text>
+
+          <!-- dashboard -->
+          <rect class="svg-fill-2" x="40" y="100" width="220" height="90" rx="8" stroke="currentColor" />
+          <text class="svg-text" x="150" y="128" text-anchor="middle" font-size="13" font-weight="600">Next.js dashboard</text>
+          <text class="svg-text-muted" x="150" y="148" text-anchor="middle" font-size="11">port 3005 (PM2)</text>
+          <text class="svg-text-muted" x="150" y="166" text-anchor="middle" font-size="11">App Router, /api/v1/*</text>
+          <text class="svg-text-muted" x="150" y="182" text-anchor="middle" font-size="11">SSR pages, middleware</text>
+
+          <!-- ws -->
+          <rect class="svg-fill-3" x="300" y="100" width="220" height="90" rx="8" stroke="currentColor" />
+          <text class="svg-text" x="410" y="128" text-anchor="middle" font-size="13" font-weight="600">WebSocket server</text>
+          <text class="svg-text-muted" x="410" y="148" text-anchor="middle" font-size="11">port 3006 (PM2, separate)</text>
+          <text class="svg-text-muted" x="410" y="166" text-anchor="middle" font-size="11">ws-server.ts</text>
+          <text class="svg-text-muted" x="410" y="182" text-anchor="middle" font-size="11">JWT auth, polling loop</text>
+
+          <!-- postgres -->
+          <rect class="svg-fill-4" x="40" y="220" width="220" height="80" rx="8" stroke="currentColor" />
+          <text class="svg-text" x="150" y="246" text-anchor="middle" font-size="13" font-weight="600">Postgres (container)</text>
+          <text class="svg-text-muted" x="150" y="266" text-anchor="middle" font-size="11">schema skynet.*</text>
+          <text class="svg-text-muted" x="150" y="284" text-anchor="middle" font-size="11">nodes, node_metrics, alerts</text>
+
+          <!-- redis -->
+          <rect class="svg-fill-4" x="300" y="220" width="220" height="80" rx="8" stroke="currentColor" />
+          <text class="svg-text" x="410" y="246" text-anchor="middle" font-size="13" font-weight="600">Redis (container)</text>
+          <text class="svg-text-muted" x="410" y="266" text-anchor="middle" font-size="11">cache + rate limit</text>
+          <text class="svg-text-muted" x="410" y="284" text-anchor="middle" font-size="11">circuit-breaker state</text>
+
+          <!-- ML -->
+          <rect class="svg-fill-1" x="40" y="330" width="220" height="80" rx="8" stroke="currentColor" />
+          <text class="svg-text" x="150" y="356" text-anchor="middle" font-size="13" font-weight="600">Python ML detector</text>
+          <text class="svg-text-muted" x="150" y="376" text-anchor="middle" font-size="11">offline batch cron</text>
+          <text class="svg-text-muted" x="150" y="394" text-anchor="middle" font-size="11">ml/anomaly_detector.py</text>
+
+          <!-- mobile inside? actually outside -->
+          <rect class="svg-fill-1" x="300" y="330" width="220" height="80" rx="8" stroke="currentColor" />
+          <text class="svg-text" x="410" y="356" text-anchor="middle" font-size="13" font-weight="600">Mobile (Expo)</text>
+          <text class="svg-text-muted" x="410" y="376" text-anchor="middle" font-size="11">React Native, screens/</text>
+          <text class="svg-text-muted" x="410" y="394" text-anchor="middle" font-size="11">on-call view, push</text>
+
+          <!-- right: agents and externals -->
+          <rect class="svg-fill-1" x="600" y="60" width="260" height="100" rx="8" stroke="currentColor" />
+          <text class="svg-text" x="730" y="86" text-anchor="middle" font-size="13" font-weight="600">Go heartbeat agent</text>
+          <text class="svg-text-muted" x="730" y="106" text-anchor="middle" font-size="11">runs on every node</text>
+          <text class="svg-text-muted" x="730" y="124" text-anchor="middle" font-size="11">POST /api/v1/nodes/heartbeat</text>
+          <text class="svg-text-muted" x="730" y="142" text-anchor="middle" font-size="11">interval default 30 s</text>
+
+          <rect class="svg-fill-1" x="600" y="180" width="260" height="80" rx="8" stroke="currentColor" />
+          <text class="svg-text" x="730" y="206" text-anchor="middle" font-size="13" font-weight="600">XDC RPC</text>
+          <text class="svg-text-muted" x="730" y="226" text-anchor="middle" font-size="11">eth_*, txpool_*</text>
+          <text class="svg-text-muted" x="730" y="244" text-anchor="middle" font-size="11">external, behind validator</text>
+
+          <rect class="svg-fill-1" x="600" y="280" width="260" height="60" rx="8" stroke="currentColor" />
+          <text class="svg-text" x="730" y="306" text-anchor="middle" font-size="13" font-weight="600">Telegram + SMTP</text>
+          <text class="svg-text-muted" x="730" y="324" text-anchor="middle" font-size="11">alert delivery</text>
+
+          <rect class="svg-fill-1" x="600" y="360" width="260" height="60" rx="8" stroke="currentColor" />
+          <text class="svg-text" x="730" y="386" text-anchor="middle" font-size="13" font-weight="600">GitHub CLI (gh)</text>
+          <text class="svg-text-muted" x="730" y="404" text-anchor="middle" font-size="11">auto-open issues</text>
+
+          <!-- arrows -->
+          <g stroke="currentColor" fill="none" stroke-width="1.3" marker-end="url(#m2)">
+            <defs>
+              <marker id="m2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor" /></marker>
+            </defs>
+            <path d="M600 110 L260 130" />
+            <path d="M260 145 L300 145" />
+            <path d="M150 190 L150 220" />
+            <path d="M410 190 L410 220" />
+            <path d="M260 250 L150 330" />
+            <path d="M260 260 L300 260" />
+            <path d="M520 260 L600 220" />
+            <path d="M260 145 L600 300" />
+            <path d="M260 160 L600 380" />
+            <path d="M410 410 L410 440" />
+          </g>
+        </svg>
+        <figcaption>Two PM2 processes, two containers, one agent fleet, four external services.</figcaption>
+      </figure>
+
+      <ul>
+        <li><strong>Next.js dashboard</strong> — port <code>3005</code>, App Router. Configured at <code class="cite">dashboard/ecosystem.config.js:14</code>.</li>
+        <li><strong>WebSocket server</strong> — port <code>3006</code>, separate PM2 process, JWT-required by default. <code class="cite">dashboard/ws-server.ts:8</code> and <code class="cite">dashboard/ws-server.ts:303</code>.</li>
+        <li><strong>Postgres + Redis</strong> — containers from <code class="cite">dashboard/docker-compose.yml</code>. Schema is <code>skynet</code>.</li>
+        <li><strong>Go heartbeat agent</strong> — <code class="cite">agent/main.go:1</code>. Cross-platform, runs on every node, sends heartbeat <code>JSON</code> on a ticker.</li>
+        <li><strong>Python ML anomaly detector</strong> — <code class="cite">ml/anomaly_detector.py</code>. Offline. Reads <code>node_metrics</code>, flags anomalies, never blocks the live path.</li>
+        <li><strong>Mobile</strong> — Expo / React Native, in <code class="cite">mobile/screens/</code>. Consumes the same <code>/api/v1/*</code> as the web.</li>
+        <li><strong>External:</strong> XDC RPC (read-only chain data), Telegram + SMTP (alert delivery), GitHub CLI <code>gh</code> (auto-open issues from incidents).</li>
+      </ul>
+    </section>
+
+    <!-- 6. DATA -->
+    <section id="data">
+      <header><h2>6. Where the data lives</h2></header>
+      <p>All persistent data is in Postgres, in the <code>skynet</code> schema. Defined in <code class="cite">dashboard/lib/db/schema.sql:1</code> and extended by <code class="cite">dashboard/migrations/090_alerts_issues_and_node_columns.sql:1</code>. The project does <strong>not</strong> use Prisma; raw SQL through <code>pg</code>.</p>
+
+      <figure class="diagram">
+        <svg viewBox="0 0 880 380" role="img" aria-labelledby="er-title er-desc" xmlns="http://www.w3.org/2000/svg">
+          <title id="er-title">Entity-relationship diagram for the five core tables</title>
+          <desc id="er-desc">An ER diagram showing skynet.nodes at the centre, with foreign-key arrows from skynet.node_metrics, skynet.incidents, skynet.alerts, and skynet.api_keys. Each table lists its key columns.</desc>
+          <rect class="svg-bg" x="0" y="0" width="880" height="380" />
+          <!-- nodes -->
+          <rect class="svg-fill-2" x="340" y="140" width="200" height="120" rx="6" stroke="currentColor" />
+          <text class="svg-text" x="440" y="162" text-anchor="middle" font-size="13" font-weight="700">skynet.nodes</text>
+          <text class="svg-text-muted" x="350" y="184" font-size="11">PK id UUID</text>
+          <text class="svg-text-muted" x="350" y="200" font-size="11">name, host, role</text>
+          <text class="svg-text-muted" x="350" y="216" font-size="11">last_heartbeat, status</text>
+          <text class="svg-text-muted" x="350" y="232" font-size="11">block_height, peer_count</text>
+          <text class="svg-text-muted" x="350" y="248" font-size="11">client_type, chain_id</text>
+
+          <!-- node_metrics -->
+          <rect class="svg-fill-1" x="20" y="20" width="220" height="120" rx="6" stroke="currentColor" />
+          <text class="svg-text" x="130" y="42" text-anchor="middle" font-size="13" font-weight="700">skynet.node_metrics</text>
+          <text class="svg-text-muted" x="30" y="64" font-size="11">PK id BIGSERIAL</text>
+          <text class="svg-text-muted" x="30" y="80" font-size="11">FK node_id → nodes</text>
+          <text class="svg-text-muted" x="30" y="96" font-size="11">cpu, memory, disk %</text>
+          <text class="svg-text-muted" x="30" y="112" font-size="11">tx_pool_*, gas_price</text>
+          <text class="svg-text-muted" x="30" y="128" font-size="11">collected_at TIMESTAMPTZ</text>
+
+          <!-- incidents -->
+          <rect class="svg-fill-3" x="640" y="20" width="220" height="120" rx="6" stroke="currentColor" />
+          <text class="svg-text" x="750" y="42" text-anchor="middle" font-size="13" font-weight="700">skynet.incidents</text>
+          <text class="svg-text-muted" x="650" y="64" font-size="11">PK id BIGSERIAL</text>
+          <text class="svg-text-muted" x="650" y="80" font-size="11">FK node_id → nodes</text>
+          <text class="svg-text-muted" x="650" y="96" font-size="11">type, severity, title</text>
+          <text class="svg-text-muted" x="650" y="112" font-size="11">status: active / ack / resolved</text>
+          <text class="svg-text-muted" x="650" y="128" font-size="11">detected_at, resolved_at</text>
+
+          <!-- alerts -->
+          <rect class="svg-fill-3" x="20" y="240" width="220" height="120" rx="6" stroke="currentColor" />
+          <text class="svg-text" x="130" y="262" text-anchor="middle" font-size="13" font-weight="700">skynet.alerts</text>
+          <text class="svg-text-muted" x="30" y="284" font-size="11">PK id BIGSERIAL</text>
+          <text class="svg-text-muted" x="30" y="300" font-size="11">FK node_id → nodes</text>
+          <text class="svg-text-muted" x="30" y="316" font-size="11">FK rule_id → alert_rules</text>
+          <text class="svg-text-muted" x="30" y="332" font-size="11">severity, fingerprint</text>
+          <text class="svg-text-muted" x="30" y="348" font-size="11">triggered_at, resolved_at</text>
+
+          <!-- api_keys -->
+          <rect class="svg-fill-4" x="640" y="240" width="220" height="120" rx="6" stroke="currentColor" />
+          <text class="svg-text" x="750" y="262" text-anchor="middle" font-size="13" font-weight="700">skynet.api_keys</text>
+          <text class="svg-text-muted" x="650" y="284" font-size="11">PK id SERIAL</text>
+          <text class="svg-text-muted" x="650" y="300" font-size="11">FK node_id → nodes</text>
+          <text class="svg-text-muted" x="650" y="316" font-size="11">key (UNIQUE), permissions[]</text>
+          <text class="svg-text-muted" x="650" y="332" font-size="11">is_active, last_used_at</text>
+
+          <!-- relationships -->
+          <g stroke="currentColor" fill="none" stroke-width="1.4">
+            <path d="M240 80 L340 170" />
+            <path d="M640 80 L540 170" />
+            <path d="M240 280 L340 230" />
+            <path d="M640 280 L540 230" />
+          </g>
+          <g fill="currentColor" font-size="11">
+            <text class="svg-text-muted" x="260" y="100">N..1</text>
+            <text class="svg-text-muted" x="600" y="100">N..1</text>
+            <text class="svg-text-muted" x="260" y="270">N..1</text>
+            <text class="svg-text-muted" x="600" y="270">N..1</text>
+          </g>
+        </svg>
+        <figcaption>Five core tables. Everything else hangs off <code>skynet.nodes</code>.</figcaption>
+      </figure>
+
+      <table>
+        <thead><tr><th>Table</th><th>Who writes</th><th>Who reads</th><th>Retention</th></tr></thead>
+        <tbody>
+          <tr>
+            <td><code>skynet.nodes</code> <span class="cite">schema.sql:5</span></td>
+            <td>Heartbeat route (upsert), register route</td>
+            <td>Every list / detail page, fleet status, mobile</td>
+            <td>Forever, until manual delete</td>
+          </tr>
+          <tr>
+            <td><code>skynet.node_metrics</code> <span class="cite">schema.sql:21</span></td>
+            <td>Heartbeat route (insert per heartbeat)</td>
+            <td>Charts, alert evaluator, ML detector</td>
+            <td>Rolling window (retention policy in <code>dashboard/lib/db/migrations/003_data_retention_policy.sql</code>)</td>
+          </tr>
+          <tr>
+            <td><code>skynet.incidents</code> <span class="cite">schema.sql:66</span></td>
+            <td>Alert engine, manual ops actions</td>
+            <td>Incidents board, GitHub-issue opener</td>
+            <td>Forever; resolved ones can be archived</td>
+          </tr>
+          <tr>
+            <td><code>skynet.alerts</code> <span class="cite">090_alerts_issues_and_node_columns.sql:15</span></td>
+            <td><code>evaluateAlertsAsync</code>, alert trigger engine</td>
+            <td>Alerts page, mobile push, delivery workers</td>
+            <td>Forever; resolved aged out by job</td>
+          </tr>
+          <tr>
+            <td><code>skynet.issues</code> <span class="cite">090_alerts_issues_and_node_columns.sql:35</span></td>
+            <td>Auto-detection + GitHub-CLI integration</td>
+            <td>Issues board, runbook one-click apply</td>
+            <td>Forever</td>
+          </tr>
+          <tr>
+            <td><code>skynet.api_keys</code> <span class="cite">schema.sql:141</span></td>
+            <td>Admin route on key creation</td>
+            <td>Auth middleware on every state-changing route</td>
+            <td>Until revoked</td>
+          </tr>
+          <tr>
+            <td><code>skynet.audit_log</code></td>
+            <td>Auth + admin write paths</td>
+            <td>Ops, security audits</td>
+            <td>≥90 days</td>
+          </tr>
+          <tr>
+            <td><code>skynet.peer_snapshots</code> <span class="cite">schema.sql:46</span></td>
+            <td>Peer collector</td>
+            <td>Peer page, divergence detector</td>
+            <td>Rolling window</td>
+          </tr>
+          <tr>
+            <td><code>skynet.command_queue</code> <span class="cite">schema.sql:155</span></td>
+            <td>Dashboard "run command" action</td>
+            <td>Agent's poll endpoint</td>
+            <td>Until completed/expired</td>
+          </tr>
+          <tr>
+            <td><code>skynet.masternode_snapshots</code> <span class="cite">schema.sql:170</span></td>
+            <td>Masternode collector job</td>
+            <td>Network health, Nakamoto coefficient</td>
+            <td>Forever (historical analysis)</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <!-- 7. WHEN THINGS BREAK -->
+    <section id="break">
+      <header><h2>7. What happens when things break</h2></header>
+
+      <h3>The XDC RPC is rate-limiting us</h3>
+      <p>Some pages and background jobs talk to the XDC RPC directly. When the upstream slows or returns 429, the <strong>circuit breaker</strong> at <code class="cite">dashboard/lib/circuit-breaker.ts:175</code> opens after a threshold of failures and short-circuits further calls for a cooldown. Dashboard tiles fall back to last-known state from the DB. The heartbeat path does not depend on the XDC RPC, so node ingestion keeps working.</p>
+
+      <h3>Postgres goes read-only after disk fills</h3>
+      <p>Today, <code class="cite">dashboard/app/api/health/route.ts:9</code> checks Prometheus and the chain RPC but <strong>does not</strong> probe Postgres. So a read-only DB returns a green health check while writes 500. The D-02 fix (in the backlog) adds a <code>SELECT 1</code> probe and a quick write-canary so health flips to 503 fast enough for a load balancer to drain the box.</p>
+      <aside class="callout warn">Until D-02 lands, on-call must check the dashboard logs (Heartbeat error: ...) in addition to <code>/api/health</code>.</aside>
+
+      <h3>An agent ships garbage heartbeats</h3>
+      <p>Today the route validates only that <code>nodeId</code> is present (<code class="cite">dashboard/app/api/v1/nodes/heartbeat/route.ts:98</code>). A buggy or malicious agent can poison <code>node_metrics</code> with absurd values. The planned <strong>replay-protection</strong> work adds: (1) HMAC-signed payloads via <code>skynet.api_keys</code>, (2) a monotonic <code>seq</code> field rejected if it goes backwards, and (3) <code>CHECK</code> constraints on numeric columns. Until then, treat <code>node_metrics</code> as untrusted input downstream.</p>
+
+      <h3>Redis is unreachable</h3>
+      <p>Rate-limit decisions and circuit-breaker state degrade to in-memory per-process. The dashboard logs a warning and keeps serving; alert delivery falls back to direct SMTP/Telegram without dedupe. No data is lost — Postgres is the source of truth — but two PRs landing the same alert can double-fire until Redis is back.</p>
+
+      <h3>WebSocket server is down</h3>
+      <p>The ingest path doesn't notice. <code>broadcastNewBlock</code> / <code>broadcastNodeStatus</code> in <code class="cite">dashboard/lib/websocket.ts:91</code> are wrapped in <code>try/catch</code> in the heartbeat route — WS errors must never break the heartbeat response. Browser tiles stop getting live updates and fall back to their polling fallback (typically 5–10 s).</p>
+    </section>
+
+    <!-- 8. HOW WE KNOW IT WORKS -->
+    <section id="works">
+      <header><h2>8. How we know it's working</h2></header>
+      <p>Success metrics live in <code class="cite">docs/06-success-metrics.md</code>. The headline targets:</p>
+      <ul>
+        <li><strong>Heartbeat write p99</strong> &lt; 100 ms — measured via a Prom (Prometheus) histogram once issue #142 ships an exporter.</li>
+        <li><strong>/api/v1/network/health p99</strong> &lt; 200 ms — same Prom endpoint.</li>
+        <li><strong>WS broadcast drops &gt; 100 ms</strong> &lt; 0.5% of broadcasts — new metric, emitted from <code>ws-server.ts</code>.</li>
+        <li><strong>Background-job silent failures</strong> = 0 — every <code>.catch</code> must log and report to Sentry once issue #146 lands.</li>
+        <li><strong>LCP (Largest Contentful Paint) homepage</strong> &lt; 2.5 s @ p75 — via web-vitals → server RUM (Real User Monitoring).</li>
+      </ul>
+      <p>Where to look <em>today</em>:</p>
+      <ul>
+        <li><strong>PM2 logs</strong> on the host: <code>pm2 logs dashboard</code>, <code>pm2 logs ws-server</code>.</li>
+        <li><strong>Postgres</strong>: <code>SELECT count(*) FROM skynet.node_metrics WHERE collected_at &gt; NOW() - INTERVAL '5 minutes';</code> — should be ≈ <em>(active nodes) × 10</em>.</li>
+        <li><strong>Alerts</strong>: <code>SELECT status, count(*) FROM skynet.alerts GROUP BY 1;</code>.</li>
+        <li><strong>Sentry</strong> (when #146 lands) and a <strong>Prometheus exporter</strong> at <code>/metrics</code> (when #142 lands).</li>
+      </ul>
+    </section>
+
+    <!-- 9. HOW TO CHANGE IT SAFELY -->
+    <section id="change">
+      <header><h2>9. How to change it safely</h2></header>
+      <p>A pragmatic seven-step PR (Pull Request) flow. No exceptions.</p>
+      <figure class="diagram">
+        <svg viewBox="0 0 880 140" role="img" aria-labelledby="prflow-title prflow-desc" xmlns="http://www.w3.org/2000/svg">
+          <title id="prflow-title">Seven-step PR flow</title>
+          <desc id="prflow-desc">A linear flowchart with seven boxes: git switch, write failing test, make it pass, npm run type-check, npx vitest run, open PR with rollback note, reference an issue (epic 150).</desc>
+          <rect class="svg-bg" x="0" y="0" width="880" height="140" />
+          <g font-size="11" text-anchor="middle">
+            <g transform="translate(10,40)">
+              <rect class="svg-fill-2" x="0" y="0" width="110" height="60" rx="6" stroke="currentColor" />
+              <text class="svg-text" x="55" y="26" font-weight="600">1. branch</text>
+              <text class="svg-text-muted" x="55" y="44">git switch -c</text>
+            </g>
+            <g transform="translate(135,40)">
+              <rect class="svg-fill-3" x="0" y="0" width="110" height="60" rx="6" stroke="currentColor" />
+              <text class="svg-text" x="55" y="26" font-weight="600">2. test first</text>
+              <text class="svg-text-muted" x="55" y="44">red Vitest</text>
+            </g>
+            <g transform="translate(260,40)">
+              <rect class="svg-fill-2" x="0" y="0" width="110" height="60" rx="6" stroke="currentColor" />
+              <text class="svg-text" x="55" y="26" font-weight="600">3. implement</text>
+              <text class="svg-text-muted" x="55" y="44">smallest diff</text>
+            </g>
+            <g transform="translate(385,40)">
+              <rect class="svg-fill-4" x="0" y="0" width="110" height="60" rx="6" stroke="currentColor" />
+              <text class="svg-text" x="55" y="26" font-weight="600">4. type-check</text>
+              <text class="svg-text-muted" x="55" y="44">npm run</text>
+            </g>
+            <g transform="translate(510,40)">
+              <rect class="svg-fill-4" x="0" y="0" width="110" height="60" rx="6" stroke="currentColor" />
+              <text class="svg-text" x="55" y="26" font-weight="600">5. vitest</text>
+              <text class="svg-text-muted" x="55" y="44">npx vitest run</text>
+            </g>
+            <g transform="translate(635,40)">
+              <rect class="svg-fill-2" x="0" y="0" width="110" height="60" rx="6" stroke="currentColor" />
+              <text class="svg-text" x="55" y="26" font-weight="600">6. open PR</text>
+              <text class="svg-text-muted" x="55" y="44">+ rollback note</text>
+            </g>
+            <g transform="translate(760,40)">
+              <rect class="svg-fill-1" x="0" y="0" width="110" height="60" rx="6" stroke="currentColor" />
+              <text class="svg-text" x="55" y="26" font-weight="600">7. link issue</text>
+              <text class="svg-text-muted" x="55" y="44">epic #150</text>
+            </g>
+          </g>
+          <g stroke="currentColor" fill="none" stroke-width="1.4" marker-end="url(#mpr)">
+            <defs>
+              <marker id="mpr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor" /></marker>
+            </defs>
+            <line x1="120" y1="70" x2="135" y2="70" />
+            <line x1="245" y1="70" x2="260" y2="70" />
+            <line x1="370" y1="70" x2="385" y2="70" />
+            <line x1="495" y1="70" x2="510" y2="70" />
+            <line x1="620" y1="70" x2="635" y2="70" />
+            <line x1="745" y1="70" x2="760" y2="70" />
+          </g>
+        </svg>
+        <figcaption>Seven steps from branch to PR. Skip any step and CI catches you.</figcaption>
+      </figure>
+      <ol>
+        <li><strong>Branch.</strong> <code>git switch -c fix/heartbeat-genesis-check</code>. Name it after the change, not your initials.</li>
+        <li><strong>Write the test first.</strong> Vitest spec under <code>dashboard/__tests__/</code>. For the heartbeat route, post a fixture body and assert DB rows + WS broadcast spy. The test must fail before your change.</li>
+        <li><strong>Make it pass.</strong> Smallest possible diff. One file ideally. Two if a helper is genuinely needed.</li>
+        <li><strong>Type-check.</strong> <code>npm run type-check</code>. Must be clean — no <code>any</code> escape hatch.</li>
+        <li><strong>Run tests.</strong> <code>npx vitest run</code>. All green. If a test was wrong, fix it in a separate commit on the same branch.</li>
+        <li><strong>Open the PR.</strong> Title in the form <code>fix(heartbeat): reject mismatched genesis hash</code>. Body must include: what changed in one paragraph, <em>how to roll back</em> in one sentence, and a link to an issue.</li>
+        <li><strong>Reference an issue.</strong> If there isn't one, open it first. Tie your PR to the existing <strong>campaign tracking epic #150</strong> so the work is visible on the radar.</li>
+      </ol>
+      <pre><code><span class="kw">git</span> switch -c fix/heartbeat-genesis-check
+<span class="com"># write the failing test</span>
+<span class="kw">npx</span> vitest run __tests__/heartbeat.test.ts
+<span class="com"># implement</span>
+<span class="kw">npm</span> run type-check
+<span class="kw">npx</span> vitest run
+<span class="kw">gh</span> pr create --title <span class="str">"fix(heartbeat): reject mismatched genesis hash"</span> \
+  --body <span class="str">"Refs #150. Rollback: revert this commit; no DB migration."</span></code></pre>
+      <aside class="callout">
+        <strong>What test do I write for a heartbeat-fix PR?</strong> A Vitest spec that imports the POST handler from <code class="cite">dashboard/app/api/v1/nodes/heartbeat/route.ts:9</code>, posts a crafted body, and asserts on (a) the response status, (b) the rows that should have been inserted in <code>skynet.nodes</code> and <code>skynet.node_metrics</code>, and (c) that <code>broadcastNewBlock</code> was called with the expected payload. Mock the <code>pg</code> Pool and the websocket module — do not hit a real DB.
+      </aside>
+    </section>
+
+    <!-- 10. GLOSSARY -->
+    <section id="glossary">
+      <header><h2>10. Glossary</h2></header>
+      <dl class="glossary">
+        <dt>aria-label</dt><dd>An HTML attribute that gives an element an accessible name for screen readers when visible text is missing or insufficient.</dd>
+        <dt>CHECK constraint</dt><dd>A Postgres column rule that rejects rows whose value doesn't satisfy a boolean expression. Used in <code>skynet.nodes.role</code> and <code>skynet.incidents.severity</code>.</dd>
+        <dt>circuit breaker</dt><dd>A pattern that stops calling a failing dependency after a threshold of errors, then waits a cooldown before trying again. See <code class="cite">dashboard/lib/circuit-breaker.ts</code>.</dd>
+        <dt>Cloudflare</dt><dd>A reverse proxy / WAF / CDN that sits in front of the dashboard in production deployments.</dd>
+        <dt>epoch</dt><dd>In XDPoS 2.0, a fixed-length window of blocks during which the masternode set is stable.</dd>
+        <dt>execFile vs execSync</dt><dd>Two Node.js child-process APIs. <code>execFile</code> takes an explicit argv array (safer, no shell interpolation). <code>execSync</code> runs a shell string (dangerous with user input). The codebase is migrating off <code>execSync</code> for state-changing paths.</dd>
+        <dt>fail-secure</dt><dd>Design principle: when a check can't complete, deny the action instead of allowing it. Opposite of fail-open.</dd>
+        <dt>fork divergence</dt><dd>When two honest nodes disagree on the canonical block at a given height. SkyNet's divergence detector flags this from peer-block snapshots.</dd>
+        <dt>fullnode</dt><dd>A node that validates and stores the full chain but does not produce blocks.</dd>
+        <dt>heartbeat</dt><dd>The periodic JSON payload from the agent on each node summarising state. See <code class="cite">agent/main.go:71</code>.</dd>
+        <dt>idempotency</dt><dd>A property of an operation that lets it be retried without side-effects beyond the first call. The heartbeat upsert is idempotent; a non-idempotent <code>INSERT</code> into <code>node_metrics</code> is intentional because each heartbeat is a distinct sample.</dd>
+        <dt>masternode</dt><dd>A node staked into the XDPoS 2.0 active set that produces and signs blocks. Earns rewards. Subject to penalties.</dd>
+        <dt>Nakamoto coefficient</dt><dd>The minimum number of independent entities that together can halt or fork the network. Higher is more decentralised.</dd>
+        <dt>Next.js App Router</dt><dd>The Next.js routing model used here: directories under <code>app/</code> map to URLs; <code>route.ts</code> files export HTTP verb handlers.</dd>
+        <dt>PM2</dt><dd>A Node process manager. SkyNet runs dashboard and ws-server as two PM2 processes from <code class="cite">dashboard/ecosystem.config.js</code>.</dd>
+        <dt>Prisma</dt><dd>A popular TypeScript ORM. <strong>Not used here.</strong> SkyNet uses raw SQL via the <code>pg</code> client — see <code class="cite">dashboard/lib/db/client.ts</code>.</dd>
+        <dt>QC (Quorum Certificate)</dt><dd>In XDPoS 2.0, the cryptographic proof that a super-majority of masternodes voted for a block. Required to finalise.</dd>
+        <dt>RPC (Remote Procedure Call)</dt><dd>The chain's JSON-RPC interface (<code>eth_blockNumber</code>, <code>txpool_status</code>, etc.). The dashboard reads from it; agents may sample it locally.</dd>
+        <dt>skip link</dt><dd>An accessibility feature: a hidden link as the first focusable element that lets keyboard users jump past the navigation.</dd>
+        <dt>SSRF (Server-Side Request Forgery)</dt><dd>An attack where a server is tricked into fetching an attacker-chosen URL. Mitigated by URL validators on every outbound <code>fetch</code>.</dd>
+        <dt>WAF (Web Application Firewall)</dt><dd>A filtering layer (often via Cloudflare) that blocks known-bad request patterns before they reach the app.</dd>
+        <dt>WCAG (Web Content Accessibility Guidelines)</dt><dd>The W3C standard SkyNet targets. AA contrast is 4.5:1 for body text, 3:1 for large text.</dd>
+        <dt>WebSocket</dt><dd>A persistent bidirectional TCP connection that lets the server push updates to the browser. Hosted at port 3006 — see <code class="cite">dashboard/ws-server.ts:8</code>.</dd>
+        <dt>withTransaction</dt><dd>A helper that runs a callback inside a <code>BEGIN ... COMMIT</code> block, rolling back on any thrown error. See <code class="cite">dashboard/lib/db/client.ts:92</code>.</dd>
+        <dt>Vitest</dt><dd>The test runner used for unit and integration tests. Config at <code class="cite">dashboard/vitest.config.ts</code>; run with <code>npx vitest run</code>.</dd>
+      </dl>
+    </section>
+
+  </main>
+</div>
+
+</body>
+</html>
