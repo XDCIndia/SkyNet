@@ -1,36 +1,106 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# XDC SkyNet Dashboard
 
-## Getting Started
+Next.js app + WebSocket server that powers the XDC SkyNet fleet-management UI.
 
-First, run the development server:
+## Quick start (Docker stack)
+
+From the repo root (`SkyNet/`):
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+# 1. Configure environment
+cp dashboard/.env.example dashboard/.env
+# Set DATABASE_URL, API_KEYS, JWT_SECRET, etc.
+
+# 2. Start Postgres + Redis
+docker compose up -d postgres redis
+
+# 3. Apply schema (postgres entrypoint may skip migrations on re-runs)
+docker exec -i skynet-postgres psql -U skynet -d skynet \
+  < dashboard/lib/db/schema.sql
+
+# 4. Install + run the dashboard
+cd dashboard
+npm ci
+npm run dev          # http://localhost:3005
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+The WebSocket server runs separately:
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+npm run ws           # ws://localhost:3006
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Native dev (no Docker)
 
-## Learn More
+Requires Node 20+, Postgres 16+ on `localhost:5432`, Redis 7+ on `localhost:6379`.
 
-To learn more about Next.js, take a look at the following resources:
+```bash
+createdb skynet
+psql skynet < lib/db/schema.sql
+npm ci
+npm run dev
+```
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Scripts
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+| Command                | What it does                              |
+| ---------------------- | ----------------------------------------- |
+| `npm run dev`          | Start Next.js dev server on `PORT` (3005) |
+| `npm run build`        | Production build                          |
+| `npm start`            | Run production build                      |
+| `npm run ws`           | Start WebSocket server (`ws-server.ts`)   |
+| `npm run start:all`    | Run `start.sh` (Next.js + WS together)    |
+| `npm run type-check`   | `tsc --noEmit`                            |
+| `npm run lint`         | `next lint`                               |
+| `npm test`             | Vitest                                    |
+| `npm run db:init`      | Apply `lib/db/schema.sql`                 |
+| `npm run db:migrate`   | Run `scripts/migrate.js`                  |
+| `npm run sdk:generate` | Regenerate `lib/sdk/api-types.ts`         |
 
-## Deploy on Vercel
+## Required env
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+See `.env.example` for the full list. The dashboard validates at startup
+(`lib/db-validate.ts`) and fails fast if `DATABASE_URL` is missing.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+| Var              | Purpose                                            |
+| ---------------- | -------------------------------------------------- |
+| `DATABASE_URL`   | Postgres connection string                         |
+| `REDIS_URL`      | Redis (rate limiting + cache)                      |
+| `API_KEYS`       | Comma-separated master API keys                    |
+| `JWT_SECRET`     | Token signing                                      |
+| `PORT`           | Dashboard HTTP port (default 3005)                 |
+| `WS_PORT`        | WebSocket port (default 3006)                      |
+| `PROMETHEUS_URL` | Optional, used by `/api/health`                    |
+| `RPC_URL`        | Optional XDC RPC for live data — `/api/health` 503 |
+
+## Health & smoke tests
+
+```bash
+curl http://localhost:3005/api/health
+curl -H "Authorization: Bearer dev-local-key-1" \
+  http://localhost:3005/api/v1/fleet/status
+```
+
+`/api/health` returns 503 when Prometheus or RPC are unreachable — that's
+expected in local dev unless you point those env vars at real services.
+
+## Project layout
+
+```
+app/            Next.js App Router (UI + /api/* routes)
+lib/            Shared modules (db, auth, logger, alerts, etc.)
+lib/db/         schema.sql, migrations, pool client
+migrations/     SQL files mounted into postgres on init
+services/       Background jobs and long-running services
+ws-server.ts    Standalone WebSocket server
+__tests__/      Vitest suite
+```
+
+## Troubleshooting
+
+| Symptom                                        | Cause                                                              | Fix                                                  |
+| ---------------------------------------------- | ------------------------------------------------------------------ | ---------------------------------------------------- |
+| `relation "skynet.*" does not exist`           | Migrations didn't run on first postgres init (file-ordering issue) | Apply `lib/db/schema.sql` manually                   |
+| `Circuit breaker 'database' is OPEN`           | Dashboard started before Postgres was reachable                    | Restart `next dev` after Postgres is healthy         |
+| `/api/health` returns 503                      | Prometheus / RPC env vars unset                                    | Set `PROMETHEUS_URL` and `RPC_URL`, or ignore in dev |
+| `column "chain_data_size" does not exist`      | Schema drift between code and migrations                           | Apply `migrations/090_alerts_issues_and_node_columns.sql` |

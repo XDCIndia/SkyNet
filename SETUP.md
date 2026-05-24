@@ -33,7 +33,7 @@ npm run db:init
 npm run dev
 ```
 
-Access the dashboard at `http://localhost:3000`
+Access the dashboard at `http://localhost:3005`
 
 ---
 
@@ -131,7 +131,7 @@ Required variables:
 ```bash
 DATABASE_URL=postgresql://skynet:your-password@localhost:5432/skynet
 API_KEYS=your-master-api-key
-NEXT_PUBLIC_API_URL=http://localhost:3000
+NEXT_PUBLIC_API_URL=http://localhost:3005
 ```
 
 #### 5. Run Migrations
@@ -238,7 +238,7 @@ SKYNET_NODE_NAME=my-node
 ### Manual Registration
 
 ```bash
-curl -X POST http://localhost:3000/api/v1/nodes/register \
+curl -X POST http://localhost:3005/api/v1/nodes/register \
   -H "Authorization: Bearer YOUR_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
@@ -254,7 +254,7 @@ curl -X POST http://localhost:3000/api/v1/nodes/register \
 Nodes should send heartbeats every 30-60 seconds:
 
 ```bash
-curl -X POST http://localhost:3000/api/v1/nodes/heartbeat \
+curl -X POST http://localhost:3005/api/v1/nodes/heartbeat \
   -H "Authorization: Bearer NODE_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
@@ -291,11 +291,11 @@ npm run db:status
 
 ```bash
 # Health check
-curl http://localhost:3000/api/health
+curl http://localhost:3005/api/health
 
 # List nodes
 curl -H "Authorization: Bearer YOUR_API_KEY" \
-  http://localhost:3000/api/v1/fleet/status
+  http://localhost:3005/api/v1/fleet/status
 ```
 
 ### Check Logs
@@ -367,7 +367,7 @@ server {
     ssl_certificate_key /path/to/key.pem;
 
     location / {
-        proxy_pass http://localhost:3000;
+        proxy_pass http://localhost:3005;
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection 'upgrade';
@@ -399,7 +399,7 @@ sudo tail -f /var/log/postgresql/postgresql-15-main.log
 ```bash
 # Check API key
 curl -H "Authorization: Bearer YOUR_API_KEY" \
-  http://localhost:3000/api/v1/fleet/status
+  http://localhost:3005/api/v1/fleet/status
 
 # Check logs
 npm run logs
