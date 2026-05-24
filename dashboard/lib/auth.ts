@@ -11,21 +11,26 @@ export interface AuthResult {
 /**
  * Authenticate a request using Bearer token from Authorization header
  * Validates against API_KEYS env var (comma-separated list)
+ *
+ * Fail-secure: if ENABLE_AUTH is unset and API_KEYS is empty, requests are
+ * rejected with a clear error rather than silently granted full-admin
+ * permissions. To run the dashboard with no auth (dev/local only), set
+ * ENABLE_AUTH=false explicitly. See docs/03-architecture-decisions.md
+ * ADR-002 and docs/security-findings/S-01-auth-fail-open.md.
  */
+let warnedNoAuthConfig = false;
 export async function authenticateRequest(req: NextRequest): Promise<AuthResult> {
-  // Auth bypass when ENABLE_AUTH is explicitly set to 'false'
+  // Explicit dev opt-out — must be the literal string 'false'
   if (process.env.ENABLE_AUTH === 'false') {
     return { valid: true, permissions: ['*'] };
   }
 
   const authHeader = req.headers.get('authorization');
-  
   if (!authHeader) {
     return { valid: false, error: 'Missing Authorization header' };
   }
 
   const [scheme, token] = authHeader.split(' ');
-  
   if (scheme?.toLowerCase() !== 'bearer' || !token) {
     return { valid: false, error: 'Invalid Authorization format. Use: Bearer <token>' };
   }
@@ -33,10 +38,17 @@ export async function authenticateRequest(req: NextRequest): Promise<AuthResult>
   // Get allowed API keys from env
   const apiKeysEnv = process.env.API_KEYS || '';
   const allowedKeys = apiKeysEnv.split(',').map(k => k.trim()).filter(Boolean);
-  
+
   if (allowedKeys.length === 0) {
-    // No API keys configured — allow all requests (auth disabled)
-    return { valid: true, permissions: ['*'] };
+    // Fail-secure: no master keys configured AND no explicit ENABLE_AUTH=false
+    // → reject. Surfaces the misconfiguration loudly instead of letting
+    // unauthenticated traffic through with admin permissions.
+    if (!warnedNoAuthConfig) {
+      // eslint-disable-next-line no-console
+      console.error('[auth] CRIT: API_KEYS is empty and ENABLE_AUTH is not "false". All authenticated routes will reject. Set API_KEYS for production or ENABLE_AUTH=false for dev.');
+      warnedNoAuthConfig = true;
+    }
+    return { valid: false, error: 'Authentication not configured on this deployment' };
   }
 
   // Check if token is a valid master API key (timing-safe comparison)

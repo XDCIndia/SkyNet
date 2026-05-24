@@ -7,11 +7,20 @@ import { verify } from 'jsonwebtoken';
 
 const WS_PORT = parseInt(process.env.WS_PORT || '3006');
 const DATABASE_URL = process.env.DATABASE_URL;
-const JWT_SECRET = process.env.JWT_SECRET || process.env.API_KEYS?.split(',')[0] || 'dev-secret-change-in-production';
+// Fail-fast: no literal default secret. JWT_SECRET (or the first master API key)
+// is required when WS_AUTH_REQUIRED is not explicitly disabled. See
+// docs/03-architecture-decisions.md ADR-003 and
+// docs/security-findings/S-02-jwt-secret-fallback.md.
+const JWT_SECRET = process.env.JWT_SECRET || process.env.API_KEYS?.split(',')[0];
 const WS_AUTH_REQUIRED = process.env.WS_AUTH_REQUIRED !== 'false'; // Default to true
 
 if (!DATABASE_URL) {
   console.error('Error: DATABASE_URL environment variable is required');
+  process.exit(1);
+}
+
+if (WS_AUTH_REQUIRED && !JWT_SECRET) {
+  console.error('Error: JWT_SECRET (or API_KEYS) must be set when WS_AUTH_REQUIRED is true');
   process.exit(1);
 }
 
@@ -176,7 +185,10 @@ function authenticateClient(token: string): { valid: boolean; userId?: string; n
       return { valid: true, userId: 'api-key-user' };
     }
     
-    // Try JWT verification
+    // Try JWT verification (JWT_SECRET is guaranteed defined at this point
+    // because the process exits at boot if WS_AUTH_REQUIRED is true and
+    // neither JWT_SECRET nor API_KEYS is set — see top of file).
+    if (!JWT_SECRET) return { valid: false };
     const decoded = verify(token, JWT_SECRET) as { userId?: string; nodeId?: string };
     return { valid: true, ...decoded };
   } catch {

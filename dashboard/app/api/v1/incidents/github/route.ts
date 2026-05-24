@@ -1,6 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { Pool } from 'pg';
-import { execSync } from 'child_process';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+
+// Use execFile (arg-array) instead of execSync (shell-string) so attacker-shaped
+// strings in incident fields (fingerprint, title, body) cannot inject shell
+// syntax. See docs/03-architecture-decisions.md ADR-005.
+const execFileP = promisify(execFile);
 
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL || 'postgresql://gateway:***@localhost:5433/xdc_gateway',
@@ -169,18 +175,26 @@ export async function POST(request: NextRequest) {
     // Search for existing issue with fingerprint
     let existingIssueNumber: number | null = null;
     try {
-      const searchQuery = incident.fingerprint;
-      const searchCmd = `gh issue list --repo ${repo} --state open --search "${searchQuery}" --json number,title --limit 5`;
-      const searchResult = execSync(searchCmd, { encoding: 'utf8', timeout: 10000 });
+      const { stdout: searchResult } = await execFileP('gh', [
+        'issue', 'list',
+        '--repo', repo,
+        '--state', 'open',
+        '--search', incident.fingerprint,
+        '--json', 'number,title',
+        '--limit', '5',
+      ], { encoding: 'utf8', timeout: 10000 });
       const issues = JSON.parse(searchResult);
-      
+
       // Check if any issue matches our fingerprint in the body
       for (const issue of issues) {
         try {
-          const viewCmd = `gh issue view ${issue.number} --repo ${repo} --json body`;
-          const viewResult = execSync(viewCmd, { encoding: 'utf8', timeout: 10000 });
+          const { stdout: viewResult } = await execFileP('gh', [
+            'issue', 'view', String(issue.number),
+            '--repo', repo,
+            '--json', 'body',
+          ], { encoding: 'utf8', timeout: 10000 });
           const issueData = JSON.parse(viewResult);
-          
+
           if (issueData.body && issueData.body.includes(incident.fingerprint)) {
             existingIssueNumber = issue.number;
             break;
@@ -212,17 +226,22 @@ export async function POST(request: NextRequest) {
       const tmpCommentFile = path.join(os.tmpdir(), `skynet-comment-${Date.now()}.md`);
       fs.writeFileSync(tmpCommentFile, comment + commentBody);
       try {
-        const commentCmd = `gh issue comment ${existingIssueNumber} --repo ${repo} --body-file ${tmpCommentFile}`;
-        execSync(commentCmd, { encoding: 'utf8', timeout: 10000 });
+        await execFileP('gh', [
+          'issue', 'comment', String(existingIssueNumber),
+          '--repo', repo,
+          '--body-file', tmpCommentFile,
+        ], { encoding: 'utf8', timeout: 10000 });
       } finally {
         try { fs.unlinkSync(tmpCommentFile); } catch (e) {}
       }
 
       // Update labels if severity changed
-      const labelsStr = labels.join(',');
-      const labelCmd = `gh issue edit ${existingIssueNumber} --repo ${repo} --add-label "${labelsStr}"`;
       try {
-        execSync(labelCmd, { encoding: 'utf8', timeout: 10000 });
+        await execFileP('gh', [
+          'issue', 'edit', String(existingIssueNumber),
+          '--repo', repo,
+          '--add-label', labels.join(','),
+        ], { encoding: 'utf8', timeout: 10000 });
       } catch (e) {
         console.warn('Could not update labels:', e);
       }
@@ -233,16 +252,23 @@ export async function POST(request: NextRequest) {
 
       console.log(`Added comment to existing issue #${existingIssueNumber}`);
     } else {
-      // Create new issue (use temp file to avoid shell escaping issues with backticks)
-      const labelsStr = labels.join(',');
+      // Create new issue (use temp file for body to avoid argv length limits
+      // and to preserve markdown formatting; title/labels still passed as
+      // separate args to execFile so no shell interpolation occurs).
       const os = require('os');
       const path = require('path');
       const tmpFile = path.join(os.tmpdir(), `skynet-issue-${Date.now()}.md`);
       fs.writeFileSync(tmpFile, body);
       let createResult: string;
       try {
-        const createCmd = `gh issue create --repo ${repo} --title ${JSON.stringify(title)} --body-file ${tmpFile} --label "${labelsStr}"`;
-        createResult = execSync(createCmd, { encoding: 'utf8', timeout: 15000 });
+        const r = await execFileP('gh', [
+          'issue', 'create',
+          '--repo', repo,
+          '--title', title,
+          '--body-file', tmpFile,
+          '--label', labels.join(','),
+        ], { encoding: 'utf8', timeout: 15000 });
+        createResult = r.stdout;
       } finally {
         try { fs.unlinkSync(tmpFile); } catch (e) {}
       }
