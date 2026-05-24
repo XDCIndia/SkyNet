@@ -1,7 +1,9 @@
 // XDPoS 2.0 Consensus Monitoring Library for SkyNet
 // Provides QC validation, vote tracking, and epoch monitoring
 
-const RPC_URL = process.env.XDC_RPC_URL || 'http://127.0.0.1:8989';
+import { SKYNET_JSON_HEADERS } from './fetch-headers';
+
+const RPC_URL = process.env.RPC_URL ?? process.env.XDC_RPC_URL ?? 'http://127.0.0.1:8989';
 
 // XDPoS 2.0 Constants
 const EPOCH_LENGTH = 900;
@@ -46,7 +48,7 @@ export interface MasternodeSet {
 async function rpcCall(method: string, params: any[]): Promise<any> {
   const response = await fetch(RPC_URL, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: SKYNET_JSON_HEADERS,
     body: JSON.stringify({
       jsonrpc: '2.0',
       id: 1,

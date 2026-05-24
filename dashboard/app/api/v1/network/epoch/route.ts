@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 export const dynamic = 'force-dynamic';
 
-const RPC_URL = process.env.XDC_RPC_URL || 'http://127.0.0.1:8989';
+const RPC_URL = process.env.RPC_URL ?? process.env.XDC_RPC_URL ?? 'http://127.0.0.1:8989';
 
 /**
  * GET /api/v1/network/epoch
@@ -12,7 +12,7 @@ export async function GET(request: NextRequest) {
     // Fetch block number
     const blockResponse = await fetch(RPC_URL, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'User-Agent': 'xdc-skynet/0.2' },
       body: JSON.stringify({
         jsonrpc: '2.0',
         id: 1,
@@ -31,7 +31,7 @@ export async function GET(request: NextRequest) {
     // Fetch masternodes info for round
     const masternodesResponse = await fetch(RPC_URL, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'User-Agent': 'xdc-skynet/0.2' },
       body: JSON.stringify({
         jsonrpc: '2.0',
         id: 1,
@@ -62,7 +62,7 @@ export async function GET(request: NextRequest) {
       const currentBlock = blockNumber;
       const block10Response = await fetch(RPC_URL, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'User-Agent': 'xdc-skynet/0.2' },
         body: JSON.stringify({
           jsonrpc: '2.0',
           id: 1,
@@ -76,7 +76,7 @@ export async function GET(request: NextRequest) {
       
       const block0Response = await fetch(RPC_URL, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'User-Agent': 'xdc-skynet/0.2' },
         body: JSON.stringify({
           jsonrpc: '2.0',
           id: 1,

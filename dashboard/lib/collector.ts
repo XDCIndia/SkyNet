@@ -1,5 +1,6 @@
 import { query, Node, NodeMetric, withTransaction } from './db';
 import { queryPrometheus, PROMETHEUS_QUERIES } from './prometheus';
+import { SKYNET_JSON_HEADERS } from './fetch-headers';
 
 const RPC_URL = process.env.RPC_URL || 'http://127.0.0.1:8989';
 const COLLECTOR_INTERVAL = parseInt(process.env.COLLECTOR_INTERVAL || '30000'); // 30 seconds
@@ -68,7 +69,7 @@ async function rpcCall(method: string, params: unknown[] = [], url: string = RPC
   try {
     const res = await fetch(normalizedUrl, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: SKYNET_JSON_HEADERS,
       body: JSON.stringify({ jsonrpc: '2.0', method, params, id: 1 }),
       signal: AbortSignal.timeout(5000),
     });

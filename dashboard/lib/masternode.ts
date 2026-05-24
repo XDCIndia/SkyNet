@@ -1,8 +1,10 @@
 // Masternode data fetcher for XDC Validator contract
 // Contract: 0x0000000000000000000000000000000000000088
 
+import { SKYNET_JSON_HEADERS } from './fetch-headers';
+
 const VALIDATOR_CONTRACT = '0x0000000000000000000000000000000000000088';
-const RPC_URL = process.env.XDC_RPC_URL || 'http://127.0.0.1:8989';
+const RPC_URL = process.env.RPC_URL ?? process.env.XDC_RPC_URL ?? 'http://127.0.0.1:8989';
 
 // ABI selectors
 const SELECTORS = {
@@ -97,7 +99,7 @@ export function calculateNakamotoCoefficient(masternodes: MasternodeInfo[], tota
 async function rpcCall(method: string, params: any[]): Promise<any> {
   const response = await fetch(RPC_URL, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: SKYNET_JSON_HEADERS,
     body: JSON.stringify({
       jsonrpc: '2.0',
       id: 1,

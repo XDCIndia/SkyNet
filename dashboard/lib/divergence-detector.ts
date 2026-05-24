@@ -1,7 +1,7 @@
 // Cross-Client Block Divergence Detection for SkyNet
 // Monitors multiple XDC clients and detects block divergence
 
-import { consensus } from './consensus';
+import { SKYNET_JSON_HEADERS } from './fetch-headers';
 
 // Client RPC endpoints
 interface ClientEndpoint {
@@ -83,7 +83,7 @@ const DEFAULT_CONFIG: DivergenceConfig = {
 async function rpcCall(rpcUrl: string, method: string, params: any[]): Promise<any> {
   const response = await fetch(rpcUrl, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: SKYNET_JSON_HEADERS,
     body: JSON.stringify({
       jsonrpc: '2.0',
       id: 1,

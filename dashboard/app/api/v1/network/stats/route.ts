@@ -5,7 +5,7 @@ import { query } from '@/lib/db';
 
 // Use a known healthy node for RPC calls
 // Fallback to a known-good public RPC — never a bare IP
-const RPC_URL = process.env.XDC_RPC_URL || 'https://rpc.xinfin.network';
+const RPC_URL = process.env.RPC_URL ?? process.env.XDC_RPC_URL ?? 'https://rpc.xinfin.network';
 
 // Simple in-memory cache
 let cache: {
@@ -16,9 +16,14 @@ let cache: {
 const CACHE_TTL_MS = 5000; // 5 seconds
 
 async function rpcCall(method: string, params: any[] = []) {
+  // Cloudflare-fronted public RPCs (incl. rpc.xinfin.network) reject the Node
+  // default UA with 403, so we set a recognisable one.
   const res = await fetch(RPC_URL, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      'User-Agent': 'xdc-skynet/0.2 (+https://github.com/AnilChinchawale/XDCSkyNet)',
+    },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
   });
   

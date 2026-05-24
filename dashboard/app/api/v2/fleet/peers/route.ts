@@ -18,6 +18,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { logger } from '@/lib/logger';
+import { SKYNET_JSON_HEADERS } from '@/lib/fetch-headers';
 
 interface AdminPeer {
   id?: string;          // enode id (public key)
@@ -42,7 +43,7 @@ async function fetchAdminPeers(rpcUrl: string): Promise<AdminPeer[]> {
   try {
     const response = await fetch(rpcUrl, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: SKYNET_JSON_HEADERS,
       body: JSON.stringify({
         jsonrpc: '2.0',
         id: 1,

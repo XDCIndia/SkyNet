@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { queryPrometheus, PROMETHEUS_QUERIES } from '@/lib/prometheus';
+import { SKYNET_JSON_HEADERS } from '@/lib/fetch-headers';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -10,7 +11,7 @@ async function rpcCall(method: string, params: unknown[] = []): Promise<unknown>
   try {
     const res = await fetch(RPC_URL, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: SKYNET_JSON_HEADERS,
       body: JSON.stringify({ jsonrpc: '2.0', method, params, id: 1 }),
       signal: AbortSignal.timeout(3000),
     });

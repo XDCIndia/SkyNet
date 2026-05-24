@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { logger } from '@/lib/logger';
+import { SKYNET_JSON_HEADERS } from '@/lib/fetch-headers';
 
 export const dynamic = 'force-dynamic';
 
@@ -93,7 +94,7 @@ export async function POST(request: NextRequest) {
       try {
         const rpcRes = await fetch(rpcUrl, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: SKYNET_JSON_HEADERS,
           body: JSON.stringify({
             jsonrpc: '2.0',
             method: 'admin_addPeer',

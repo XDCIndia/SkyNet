@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
+import { SKYNET_JSON_HEADERS, SKYNET_USER_AGENT } from '@/lib/fetch-headers';
 
 // Geo cache for IPs
 const GEO_CACHE_TTL = 300000; // 5 minutes
@@ -28,7 +29,7 @@ async function getGeoLocation(ip: string): Promise<{ country: string; city: stri
   try {
     const response = await fetch(
       `http://ip-api.com/json/${ip}?fields=status,country,countryCode,city,lat,lon,isp`,
-      { headers: { 'Accept': 'application/json' } }
+      { headers: { 'Accept': 'application/json', 'User-Agent': SKYNET_USER_AGENT } }
     );
     
     if (!response.ok) return null;
@@ -61,7 +62,7 @@ export async function GET() {
     // Fetch real-time peers from RPC
     const rpcResponse = await fetch(RPC_URL, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: SKYNET_JSON_HEADERS,
       body: JSON.stringify({
         jsonrpc: '2.0',
         method: 'admin_peers',

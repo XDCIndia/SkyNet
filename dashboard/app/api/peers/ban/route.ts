@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { authenticateRequest, unauthorizedResponse } from '@/lib/auth';
+import { SKYNET_JSON_HEADERS } from '@/lib/fetch-headers';
 import { z } from 'zod';
 
 const BanPeerBodySchema = z.object({
@@ -47,7 +48,7 @@ export async function POST(request: NextRequest) {
     try {
       await fetch(RPC_URL, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: SKYNET_JSON_HEADERS,
         body: JSON.stringify({
           jsonrpc: '2.0',
           method: 'admin_removePeer',
