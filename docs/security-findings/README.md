@@ -17,14 +17,10 @@ issues with working exploits arm attackers before fixes ship.
 
 | File | CWE | Severity | Status |
 |---|---|---|---|
-| `S-01-auth-fail-open.md` | CWE-287 | P0 | code fix in PR |
-| `S-02-jwt-secret-fallback.md` | CWE-798 | P0 | code fix in PR |
+| `S-01-auth-fail-open.md` | CWE-287 | P0 | fix in PR #152 |
+| `S-02-jwt-secret-fallback.md` | CWE-798 | P0 | fix in PR #152 |
 | `S-03-ssrf-rpcurl.md` | CWE-918 | P0 | open |
-| `S-04-command-injection.md` | CWE-78 | P0 | code fix in PR |
-
-## Why this isn't in a public GitHub issue
-
-The harness this session ran under refused (correctly) to publish exploit
-reproductions to the public issue tracker. That refusal is the right
-behaviour even if the user asked for "every finding as a tracked issue."
-Disclosure discipline beats throughput.
+| `S-04-command-injection.md` | CWE-78 | P0 | fix in PR #152 |
+| `S-05-csrf-missing-origin-bypass.md` | CWE-352 | P1 | open |
+| `S-06-csrf-subdomain-wildcard.md` | CWE-942 | P2 | open |
+| `S-07-go-agent-endpoint-ssrf.md` | CWE-918 | P1 | open |
