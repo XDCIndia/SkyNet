@@ -292,9 +292,13 @@ export function getRateLimitStats(): {
 
 // Stub exports for gateway route compatibility
 export class RateLimitError extends Error {
-  constructor(message: string = 'Rate limit exceeded') {
+  // `retryAfter` is exposed so callers can surface a 429 with a hint, even
+  // when the stub doesn't compute a real value. The gateway route reads it.
+  public retryAfter?: number;
+  constructor(message: string = 'Rate limit exceeded', retryAfter?: number) {
     super(message);
     this.name = 'RateLimitError';
+    this.retryAfter = retryAfter;
   }
 }
 

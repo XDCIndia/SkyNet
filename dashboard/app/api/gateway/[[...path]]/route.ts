@@ -99,7 +99,7 @@ interface GatewayRequest {
 /**
  * Route request to appropriate backend service
  */
-async function routeRequest(req: NextRequest, gatewayReq: GatewayRequest): Promise<Response> {
+async function routeRequest(req: NextRequest, gatewayReq: GatewayRequest): Promise<NextResponse> {
   const service = SERVICE_REGISTRY[gatewayReq.service as keyof typeof SERVICE_REGISTRY];
   
   if (!service) {
@@ -233,7 +233,7 @@ async function checkServicesHealth() {
 /**
  * Main gateway handler
  */
-async function gatewayHandler(request: NextRequest): Promise<Response> {
+async function gatewayHandler(request: NextRequest): Promise<NextResponse> {
   const url = new URL(request.url);
   const path = url.pathname;
   
@@ -275,7 +275,7 @@ async function gatewayHandler(request: NextRequest): Promise<Response> {
  * GET /api/gateway/[[...path]]
  * Gateway entry point for GET requests
  */
-async function getHandler(request: NextRequest) {
+async function getHandler(request: NextRequest, _context: unknown = {}): Promise<NextResponse> {
   // Check authentication
   const auth = await authenticateRequest(request);
   if (!auth.valid) {
@@ -284,7 +284,7 @@ async function getHandler(request: NextRequest) {
   
   // Check rate limit
   try {
-    await rateLimitRequest(request, auth.userId);
+    await rateLimitRequest(request, auth.nodeId);
   } catch (error) {
     if (error instanceof RateLimitError) {
       return NextResponse.json(
@@ -301,14 +301,14 @@ async function getHandler(request: NextRequest) {
 /**
  * POST /api/gateway/[[...path]]
  */
-async function postHandler(request: NextRequest) {
+async function postHandler(request: NextRequest, _context: unknown = {}): Promise<NextResponse> {
   const auth = await authenticateRequest(request);
   if (!auth.valid) {
     return unauthorizedResponse(auth.error);
   }
   
   try {
-    await rateLimitRequest(request, auth.userId);
+    await rateLimitRequest(request, auth.nodeId);
   } catch (error) {
     if (error instanceof RateLimitError) {
       return NextResponse.json(
@@ -325,15 +325,15 @@ async function postHandler(request: NextRequest) {
 /**
  * PUT /api/gateway/[[...path]]
  */
-async function putHandler(request: NextRequest) {
-  return postHandler(request);
+async function putHandler(request: NextRequest, _context: unknown = {}): Promise<NextResponse> {
+  return postHandler(request, _context);
 }
 
 /**
  * DELETE /api/gateway/[[...path]]
  */
-async function deleteHandler(request: NextRequest) {
-  return getHandler(request);
+async function deleteHandler(request: NextRequest, _context: unknown = {}): Promise<NextResponse> {
+  return getHandler(request, _context);
 }
 
 export const GET = withErrorHandling(getHandler);
