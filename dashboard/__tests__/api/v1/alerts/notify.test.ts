@@ -25,7 +25,7 @@ describe('POST /api/v1/alerts/notify', () => {
       },
     });
 
-    const res = await POST(req);
+    const res = await POST(req, {} as any);
     const data = await res.json();
 
     expect(res.status).toBe(200);
@@ -42,7 +42,7 @@ describe('POST /api/v1/alerts/notify', () => {
       },
     });
 
-    const res = await POST(req);
+    const res = await POST(req, {} as any);
     expect(res.status).toBe(404);
   });
 
@@ -55,7 +55,7 @@ describe('POST /api/v1/alerts/notify', () => {
       },
     });
 
-    const res = await POST(req);
+    const res = await POST(req, {} as any);
     expect(res.status).toBe(401);
   });
 });

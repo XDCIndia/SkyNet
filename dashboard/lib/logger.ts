@@ -44,6 +44,20 @@ export interface LogEntry {
 // Logger Class
 // =============================================================================
 
+function splitContextAndError(
+  first: Error | Record<string, unknown> | undefined,
+  second: Error | undefined,
+  third?: Record<string, unknown>
+): [Record<string, unknown> | undefined, Error | undefined] {
+  if (first instanceof Error) {
+    return [third, first];
+  }
+  if (second instanceof Error) {
+    return [first ?? third, second];
+  }
+  return [first ?? third, undefined];
+}
+
 class Logger {
   private service = 'skynet';
   private version = process.env.npm_package_version || '0.2.0';
@@ -127,16 +141,19 @@ class Logger {
     this.log('info', message, context);
   }
 
-  warn(message: string, context?: Record<string, unknown>, error?: Error): void {
-    this.log('warn', message, context, error);
+  warn(message: string, contextOrError?: Record<string, unknown> | Error, error?: Error): void {
+    const [ctx, err] = splitContextAndError(contextOrError, error);
+    this.log('warn', message, ctx, err);
   }
 
-  error(message: string, error?: Error, context?: Record<string, unknown>): void {
-    this.log('error', message, context, error);
+  error(message: string, errorOrContext?: Error | Record<string, unknown>, context?: Record<string, unknown>): void {
+    const [ctx, err] = splitContextAndError(errorOrContext, undefined, context);
+    this.log('error', message, ctx, err);
   }
 
-  fatal(message: string, error?: Error, context?: Record<string, unknown>): void {
-    this.log('fatal', message, context, error);
+  fatal(message: string, errorOrContext?: Error | Record<string, unknown>, context?: Record<string, unknown>): void {
+    const [ctx, err] = splitContextAndError(errorOrContext, undefined, context);
+    this.log('fatal', message, ctx, err);
   }
 
   // Request logging helper

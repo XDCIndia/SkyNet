@@ -165,8 +165,9 @@ export default function RegisterPage() {
               </code>
               <button
                 onClick={() => handleCopy(result.data?.apiKey || '', 'key')}
-                className="p-2 hover:bg-[var(--bg-body)] rounded-lg transition-colors flex-shrink-0"
-                title="Copy API key"
+                className="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-[var(--bg-body)] rounded-lg transition-colors flex-shrink-0 focus:outline-none focus:ring-2 focus:ring-[var(--accent-blue)] focus:ring-offset-2 focus:ring-offset-[var(--bg-card)]"
+                aria-label={copiedKey ? 'API key copied' : 'Copy API key to clipboard'}
+                aria-live="polite"
               >
                 {copiedKey ? (
                   <CheckCircle className="w-5 h-5 text-[var(--success)]" />

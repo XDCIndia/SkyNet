@@ -22,6 +22,12 @@ export async function sendTelegramAlert(
   chatId: string,
   message: string
 ): Promise<void> {
+  // Explicit-empty args are a programmer error: reject before env fallback so
+  // callers can't accidentally leak via a stray TELEGRAM_BOT_TOKEN in the
+  // environment.
+  if (botToken === '' || chatId === '') {
+    throw new Error('Missing Telegram configuration (botToken/chatId)');
+  }
   const token = botToken || process.env.TELEGRAM_BOT_TOKEN;
   const chat = chatId || process.env.TELEGRAM_CHAT_ID;
 

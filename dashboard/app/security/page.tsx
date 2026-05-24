@@ -5,10 +5,36 @@ import DashboardLayout from '@/components/DashboardLayout';
 import {
   Shield, ShieldAlert, ShieldCheck, AlertTriangle, RefreshCw,
   ExternalLink, CheckCircle, XCircle, Info, GitBranch,
-  ChevronDown, ChevronRight, Clock, Copy, Check,
-  Database, Code2, AlertCircle, Users, Hash,
-  Server, Globe,
+  ChevronDown, ChevronUp, ChevronRight, Clock, Copy, Check,
+  Database, Code2, AlertCircle, AlertOctagon, Users, Hash,
+  Server, Globe, Scan, ShieldOff, Wifi, WifiOff, Filter,
 } from 'lucide-react';
+
+// Backstop types — permissive shapes to unblock type-check. Replace with a
+// shared types module when one is introduced.
+type NodeSecurityResult = {
+  nodeId?: string;
+  nodeName?: string;
+  online?: boolean;
+  rpcOpen?: boolean;
+  rpcMethods?: string[];
+  riskScore?: number;
+  severity?: string;
+  findings?: Array<{ severity: string; message: string }>;
+  [key: string]: any;
+};
+
+type NodeScanResponse = {
+  success?: boolean;
+  data?: { results: NodeSecurityResult[]; scannedAt: string };
+  nodes?: any[];
+  summary?: any;
+  error?: string;
+  [key: string]: any;
+};
+
+// Local alias for lucide-react's ChevronDown to match prior identifier
+const ChevronDownIcon = ChevronDown;
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface KycFlowStep {

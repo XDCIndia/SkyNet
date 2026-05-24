@@ -29,8 +29,9 @@
   
   --text-primary: #F1F5F9;
   --text-secondary: #94A3B8;
-  --text-tertiary: #64748B;
-  --text-muted: #4B5563;
+  /* WCAG 1.4.3: tertiary bumped from #64748B to #94A3B8 (~5.2:1 on bg-body, was ~3.8:1) */
+  --text-tertiary: #94A3B8;
+  --text-muted: #64748B;
   
   --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.3);
   --shadow-md: 0 4px 20px rgba(0, 0, 0, 0.4), 0 0 40px -10px var(--accent-blue-glow);
