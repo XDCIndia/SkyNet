@@ -40,7 +40,15 @@ function CircularProgress({
   const color = getSyncColor(percentage);
   
   return (
-    <div className="relative" style={{ width: size, height: size }}>
+    <div
+      className="relative"
+      style={{ width: size, height: size }}
+      role="progressbar"
+      aria-valuenow={Math.round(percentage)}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-label="Sync progress"
+    >
       <svg width={size} height={size} className="transform -rotate-90">
         <circle
           cx={size / 2}
