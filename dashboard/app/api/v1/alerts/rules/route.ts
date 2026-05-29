@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { queryAll, withTransaction } from '@/lib/db';
 import { withErrorHandling } from '@/lib/errors';
+import { authenticateRequest, unauthorizedResponse } from '@/lib/auth';
 import { z } from 'zod';
 
 // Query params schema
@@ -24,16 +25,26 @@ const AlertRuleSchema = z.object({
 });
 
 /**
- * GET /api/v1/alerts
+ * GET /api/v1/alerts/rules
  * List alert rules with optional filters
+ * Requires authentication (#186): rules reveal which conditions a fleet
+ * operator monitors and at what thresholds — useful intelligence for an
+ * attacker planning to stay below alarm thresholds. Same posture as
+ * /alerts/channels (closed by #181).
  */
 async function getHandler(request: NextRequest) {
+  const auth = await authenticateRequest(request);
+  if (!auth.valid) {
+    return unauthorizedResponse(auth.error);
+  }
+
   const { searchParams } = new URL(request.url);
-  
+
+  // #186 — coerce null → undefined; the zod schema rejects null on optional fields
   const params = AlertRulesQuerySchema.parse({
-    nodeId: searchParams.get('nodeId'),
+    nodeId: searchParams.get('nodeId') ?? undefined,
     isActive: searchParams.get('isActive') ? searchParams.get('isActive') === 'true' : undefined,
-    severity: searchParams.get('severity'),
+    severity: searchParams.get('severity') ?? undefined,
   });
 
   const conditions: string[] = [];
@@ -87,10 +98,17 @@ async function getHandler(request: NextRequest) {
 }
 
 /**
- * POST /api/v1/alerts
+ * POST /api/v1/alerts/rules
  * Create a new alert rule
+ * Requires authentication (#186): rule mutation lets an attacker disable
+ * alerting silently or redirect alerts via the channelIds binding.
  */
 async function postHandler(request: NextRequest) {
+  const auth = await authenticateRequest(request);
+  if (!auth.valid) {
+    return unauthorizedResponse(auth.error);
+  }
+
   const body = await request.json();
   const validated = AlertRuleSchema.parse(body);
 
@@ -136,10 +154,16 @@ async function postHandler(request: NextRequest) {
 }
 
 /**
- * PUT /api/v1/alerts
+ * PUT /api/v1/alerts/rules
  * Update an existing alert rule
+ * Requires authentication (#186).
  */
 async function putHandler(request: NextRequest) {
+  const auth = await authenticateRequest(request);
+  if (!auth.valid) {
+    return unauthorizedResponse(auth.error);
+  }
+
   const body = await request.json();
   const { id, ...updates } = body;
 
@@ -232,10 +256,17 @@ async function putHandler(request: NextRequest) {
 }
 
 /**
- * DELETE /api/v1/alerts
+ * DELETE /api/v1/alerts/rules
  * Delete an alert rule
+ * Requires authentication (#186): unauth deletion is denial-of-service on
+ * observability — silently removes the conditions that fire alerts.
  */
 async function deleteHandler(request: NextRequest) {
+  const auth = await authenticateRequest(request);
+  if (!auth.valid) {
+    return unauthorizedResponse(auth.error);
+  }
+
   const { searchParams } = new URL(request.url);
   const id = searchParams.get('id');
 

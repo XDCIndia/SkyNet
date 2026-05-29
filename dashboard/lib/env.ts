@@ -44,7 +44,6 @@ const envSchema = z.object({
   // Optional features
   ENABLE_WEBSOCKET: z.coerce.boolean().optional().default(true),
   ENABLE_METRICS_COLLECTION: z.coerce.boolean().optional().default(true),
-  ENABLE_AUTH: z.enum(['true', 'false']).optional().default('true'),
   ENABLE_RATE_LIMIT: z.enum(['true', 'false']).optional().default('false'),
   REQUIRE_WS_AUTH: z.enum(['true', 'false']).optional().default('true'),
   
@@ -105,7 +104,6 @@ export function validateEnvironment(): ValidatedEnv {
       DB_POOL_MAX: 20,
       DB_POOL_MIN: 5,
       DB_CONNECTION_TIMEOUT: 10000,
-      ENABLE_AUTH: 'true' as const,
       ENABLE_RATE_LIMIT: 'false' as const,
       REQUIRE_WS_AUTH: 'true' as const,
       ENABLE_WEBSOCKET: true,

@@ -140,7 +140,10 @@ CREATE TRIGGER update_nodes_updated_at
 -- API keys for node authentication
 CREATE TABLE IF NOT EXISTS skynet.api_keys (
   id SERIAL PRIMARY KEY,
-  key VARCHAR(64) NOT NULL UNIQUE,
+  -- 72 chars holds the format `xdc_` + 64 hex chars produced by
+  -- generateSecureApiKey() in app/api/v1/nodes/register/route.ts. Prior
+  -- 64-char limit caused every public registration to fail at INSERT.
+  key VARCHAR(72) NOT NULL UNIQUE,
   node_id UUID REFERENCES skynet.nodes(id),
   name VARCHAR(100),
   permissions TEXT[] DEFAULT '{heartbeat,metrics,notifications}',

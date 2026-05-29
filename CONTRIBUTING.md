@@ -105,6 +105,17 @@ describe('POST /api/v1/nodes/register', () => {
 
 ## 📦 Pull Request Process
 
+### One issue per PR
+
+**Every PR must close exactly one issue.** This is enforced by the `PR scope guard` CI check (see `.github/workflows/pr-scope.yml`).
+
+- The PR body must contain a line like `Closes #123` (or `Fixes #123` / `Resolves #123`).
+- The PR template puts this on the first line — keep it there.
+- If you genuinely need to close sibling issues that share a surface (e.g. two tightly coupled UI fixes), list them on the same line (`Closes #123, #124`) **and** justify in the "Why this scope" section. The CI requires a real explanation, not "N/A".
+- Otherwise, split into one PR per issue. Reviewable, revertable, traceable.
+
+### Branching
+
 1. **Create a feature branch**
    ```bash
    git checkout -b feature/your-feature-name

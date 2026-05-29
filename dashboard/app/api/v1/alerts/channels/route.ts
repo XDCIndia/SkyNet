@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { queryAll, queryOne, withTransaction } from '@/lib/db';
 import { withErrorHandling } from '@/lib/errors';
+import { authenticateRequest, unauthorizedResponse } from '@/lib/auth';
 import { z } from 'zod';
 
 // Query params schema
@@ -45,8 +46,17 @@ const AlertChannelSchema = z.object({
 /**
  * GET /api/v1/alerts/channels
  * List alert notification channels
+ * Requires authentication (#180): channels expose alert delivery targets — bot
+ * tokens, email recipients, webhook URLs — which are sensitive even in masked
+ * form. Public enumeration would allow attackers to map alerting infrastructure
+ * and target individual operators.
  */
 async function getHandler(request: NextRequest) {
+  const auth = await authenticateRequest(request);
+  if (!auth.valid) {
+    return unauthorizedResponse(auth.error);
+  }
+
   const { searchParams } = new URL(request.url);
   
   const params = AlertChannelsQuerySchema.parse({
@@ -100,13 +110,30 @@ function maskConfig(config: any, channelType: string): any {
   const masked = { ...config };
   switch (channelType) {
     case 'telegram':
-      masked.botToken = config.botToken ? '••••' + config.botToken.slice(-4) : '';
+      // Don't expose any portion of bot tokens or chat IDs (#180 — prior mask
+      // leaked last 4 chars, enough to fingerprint a known token).
+      masked.botToken = config.botToken ? '••••••••' : '';
+      masked.chatId = config.chatId ? '••••••••' : '';
       break;
     case 'email':
       masked.password = config.password ? '••••••••' : '';
+      // toAddresses is PII (operator email list) — redact for response payload.
+      masked.toAddresses = Array.isArray(config.toAddresses)
+        ? config.toAddresses.map(() => '••••@••••')
+        : [];
+      // SMTP host / username are infrastructure disclosure.
+      masked.smtpHost = config.smtpHost ? '••••' : '';
+      masked.username = config.username ? '••••' : '';
       break;
     case 'webhook':
       masked.secret = config.secret ? '••••••••' : '';
+      // Webhook URL + headers reveal where alerts are routed.
+      masked.url = config.url ? '••••' : '';
+      if (masked.headers && typeof masked.headers === 'object') {
+        masked.headers = Object.fromEntries(
+          Object.keys(masked.headers).map(k => [k, '••••'])
+        );
+      }
       break;
   }
   return masked;
@@ -115,8 +142,14 @@ function maskConfig(config: any, channelType: string): any {
 /**
  * POST /api/v1/alerts/channels
  * Create a new alert notification channel
+ * Requires authentication (#180).
  */
 async function postHandler(request: NextRequest) {
+  const auth = await authenticateRequest(request);
+  if (!auth.valid) {
+    return unauthorizedResponse(auth.error);
+  }
+
   const body = await request.json();
   const validated = AlertChannelSchema.parse(body);
 
@@ -140,8 +173,14 @@ async function postHandler(request: NextRequest) {
 /**
  * PUT /api/v1/alerts/channels
  * Update an existing alert channel
+ * Requires authentication (#180).
  */
 async function putHandler(request: NextRequest) {
+  const auth = await authenticateRequest(request);
+  if (!auth.valid) {
+    return unauthorizedResponse(auth.error);
+  }
+
   const body = await request.json();
   const { id, ...updates } = body;
 
@@ -203,8 +242,15 @@ async function putHandler(request: NextRequest) {
 /**
  * DELETE /api/v1/alerts/channels
  * Delete an alert channel
+ * Requires authentication (#180): unauth deletion is denial-of-service on
+ * observability — silently stops alerts from firing.
  */
 async function deleteHandler(request: NextRequest) {
+  const auth = await authenticateRequest(request);
+  if (!auth.valid) {
+    return unauthorizedResponse(auth.error);
+  }
+
   const { searchParams } = new URL(request.url);
   const id = searchParams.get('id');
 
