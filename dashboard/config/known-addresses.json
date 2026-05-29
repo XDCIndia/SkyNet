@@ -1,0 +1,8 @@
+{
+  "$schema-comment": "Map of XDC addresses → friendly names. Operators add entries here without a code change. Keys MUST be lowercase 0x-prefixed; values are display names. Network is optional and defaults to mainnet.",
+  "addresses": {
+    "0xa70b87c39a1237ba53953a1da04b23d4db28eace": "Demo: latest-block miner (seed)",
+    "0x2d74d0125982bdc3a9f54a10216d82509379e821": "Demo Validator A",
+    "0x0b0afb41c14dd921a9a4511c226dc29254ba0d8f": "Demo Validator B"
+  }
+}

@@ -3,6 +3,7 @@ export const dynamic = 'force-dynamic';
 
 import { query } from '@/lib/db';
 import { getRpcUrl, resolveNetwork, type XdcNetwork } from '@/lib/rpc';
+import { resolveNames, normalizeAddress } from '@/lib/name-resolver';
 
 // Per-network in-memory cache so mainnet + apothem responses don't collide.
 const cacheByNetwork: Map<XdcNetwork, { data: any; timestamp: number }> = new Map();
@@ -136,9 +137,15 @@ export async function GET(request: NextRequest) {
       ? validBlockTimes.reduce((a, b) => a + b, 0) / validBlockTimes.length
       : 2.0;
 
+    // Resolve miner addresses to friendly names (static map for now; on-chain in Phase 2)
+    const minerAddrs = blocks.map((b) => b.miner).filter(Boolean);
+    const minerNames = await resolveNames(minerAddrs, network);
+
     // Build last blocks array (most recent first)
     for (let i = blocks.length - 1; i >= 0; i--) {
       const b = blocks[i];
+      const fullMiner = b.miner || null;
+      const minerName = fullMiner ? minerNames.get(normalizeAddress(fullMiner)) ?? null : null;
       lastBlocks.push({
         number: b.number,
         hash: b.hash,
@@ -146,7 +153,9 @@ export async function GET(request: NextRequest) {
         gasUsed: b.gasUsed,
         gasLimit: b.gasLimit,
         time: timeAgo(b.timestamp),
-        miner: b.miner ? `${b.miner.slice(0, 11)}...` : 'Unknown',
+        miner: fullMiner ? `${fullMiner.slice(0, 11)}...` : 'Unknown',
+        minerAddress: fullMiner,
+        minerName,
       });
     }
 
