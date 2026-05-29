@@ -72,13 +72,13 @@ export async function GET(request: NextRequest) {
 
     // Get current epoch
     const epochResult = await client.query(`
-      SELECT DISTINCT epoch_number 
-      FROM skynet.node_metrics 
-      WHERE epoch_number IS NOT NULL 
-      ORDER BY collected_at DESC 
+      SELECT DISTINCT consensus_epoch
+      FROM skynet.node_metrics
+      WHERE consensus_epoch IS NOT NULL
+      ORDER BY collected_at DESC
       LIMIT 1
     `);
-    const currentEpoch = epochResult.rows[0]?.epoch_number || 0;
+    const currentEpoch = epochResult.rows[0]?.consensus_epoch || 0;
 
     // Get participation data
     const participationResult = await client.query(`
@@ -87,7 +87,7 @@ export async function GET(request: NextRequest) {
         COUNT(DISTINCT block_producer) as total_validators,
         AVG(vote_participation_percent) as avg_participation
       FROM skynet.node_metrics
-      WHERE epoch_number = $1
+      WHERE consensus_epoch = $1
         AND collected_at > NOW() - INTERVAL '1 hour'
         AND block_producer IS NOT NULL
     `, [currentEpoch]);

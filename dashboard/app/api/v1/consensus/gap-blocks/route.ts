@@ -130,10 +130,10 @@ export async function GET(request: NextRequest) {
     // Fallback to node_metrics gap detection if no gap_blocks table data
     if (recentGapBlocks.length === 0) {
       const fallbackResult = await client.query(`
-        SELECT 
+        SELECT
           block_height,
-          epoch_number,
-          round_number,
+          consensus_epoch,
+          consensus_round,
           block_producer,
           expected_block_producer,
           gap_block_detected,
@@ -153,8 +153,8 @@ export async function GET(request: NextRequest) {
 
         recentGapBlocks.push({
           blockNumber: parseInt(row.block_height),
-          epochNumber: row.epoch_number,
-          roundNumber: row.round_number,
+          epochNumber: row.consensus_epoch,
+          roundNumber: row.consensus_round,
           expectedProducer: row.expected_block_producer || 'unknown',
           expectedProducerXdc: toXdc(row.expected_block_producer) || 'unknown',
           actualProducer: row.block_producer,
