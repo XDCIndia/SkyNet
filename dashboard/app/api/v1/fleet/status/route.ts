@@ -99,6 +99,7 @@ async function getHandler(request: NextRequest) {
           node_id,
           MAX(block_height) as peak_block_height
         FROM skynet.node_metrics
+        WHERE collected_at > NOW() - INTERVAL '30 days'
         GROUP BY node_id
       )
       SELECT
