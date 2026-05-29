@@ -79,7 +79,12 @@ async function getHandler(request: NextRequest) {
       n.client_type,
       n.client_version,
       n.role as node_role,
-      (SELECT name FROM skynet.nodes WHERE id = i.duplicate_of) as duplicate_of_node_name
+      -- #218 — duplicate_of references another issue (bigint), not a node (uuid).
+      -- Resolve through that issue's node_id to get the duplicate's node name.
+      (SELECT n.name
+         FROM skynet.issues dup
+         LEFT JOIN skynet.nodes n ON n.id = dup.node_id
+         WHERE dup.id = i.duplicate_of) as duplicate_of_node_name
     FROM skynet.issues i
     LEFT JOIN skynet.nodes n ON i.node_id = n.id
     ${whereClause}
