@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { queryWithResilience } from '@/lib/db/resilient-client';
 
+// UUID regex validator per RFC 4122
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /**
  * GET /api/v1/nodes/:id/peers
  *
@@ -19,6 +22,14 @@ export async function GET(
   { params }: { params: { id: string } }
 ) {
   const { id: nodeId } = params;
+
+  // Validate node ID — reject undefined or non-UUID strings early
+  if (!nodeId || nodeId === 'undefined' || !UUID_REGEX.test(nodeId)) {
+    return NextResponse.json(
+      { error: 'invalid node id' },
+      { status: 400 }
+    );
+  }
 
   try {
     // Fetch diversity counts from nodes table

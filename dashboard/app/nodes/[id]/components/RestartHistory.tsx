@@ -74,6 +74,8 @@ export default function RestartHistory({ nodeId }: RestartHistoryProps) {
   const [collapsed, setCollapsed] = useState(false);
 
   const fetchRestarts = useCallback(async () => {
+    if (!nodeId || nodeId === 'undefined') return;
+
     try {
       const res = await fetch(`/api/v1/nodes/${nodeId}/restarts`, { cache: 'no-store' });
       if (res.ok) {
@@ -91,10 +93,12 @@ export default function RestartHistory({ nodeId }: RestartHistoryProps) {
   }, [nodeId]);
 
   useEffect(() => {
+    if (!nodeId || nodeId === 'undefined') return;
+
     fetchRestarts();
     const interval = setInterval(fetchRestarts, 30_000);
     return () => clearInterval(interval);
-  }, [fetchRestarts]);
+  }, [fetchRestarts, nodeId]);
 
   const toggleAutoHeal = async () => {
     setToggling(true);

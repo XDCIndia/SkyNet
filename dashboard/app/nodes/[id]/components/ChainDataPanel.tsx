@@ -88,6 +88,8 @@ export default function ChainDataPanel({ nodeId, status }: ChainDataPanelProps) 
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    if (!nodeId || nodeId === 'undefined') return;
+
     let mounted = true;
 
     const fetchStats = async () => {

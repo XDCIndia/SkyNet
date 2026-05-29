@@ -2,6 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { authenticateRequest, unauthorizedResponse, isDashboardReadRequest } from '@/lib/auth';
 import { z } from 'zod';
 
+// UUID regex validator per RFC 4122
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 const LogsBodySchema = z.object({
   lines: z.coerce.number().int().min(1).max(10000).default(100),
   filter: z.string().max(200).optional(),
@@ -26,6 +29,15 @@ export async function POST(
     }
 
     const { id } = await params;
+
+    // Validate node ID — reject undefined or non-UUID strings early
+    if (!id || id === 'undefined' || !UUID_REGEX.test(id)) {
+      return NextResponse.json(
+        { error: 'invalid node id' },
+        { status: 400 }
+      );
+    }
+
     const body = await request.json();
     const validation = LogsBodySchema.safeParse(body);
     if (!validation.success) {
