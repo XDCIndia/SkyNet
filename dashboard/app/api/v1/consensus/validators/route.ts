@@ -44,14 +44,14 @@ export async function GET(request: NextRequest) {
     let targetEpoch = epoch;
     if (targetEpoch === 0) {
       const epochResult = await client.query(`
-        SELECT DISTINCT epoch_number 
-        FROM skynet.node_metrics 
-        WHERE epoch_number IS NOT NULL 
-        ORDER BY collected_at DESC 
+        SELECT DISTINCT consensus_epoch
+        FROM skynet.node_metrics
+        WHERE consensus_epoch IS NOT NULL
+        ORDER BY collected_at DESC
         LIMIT 1
       `);
       if (epochResult.rows.length > 0) {
-        targetEpoch = epochResult.rows[0].epoch_number;
+        targetEpoch = epochResult.rows[0].consensus_epoch;
       }
     }
 

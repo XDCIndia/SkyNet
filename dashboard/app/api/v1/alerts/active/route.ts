@@ -40,7 +40,7 @@ export async function GET(request: NextRequest) {
       SELECT 
         a.*,
         ar.name as rule_name,
-        ar.rule_type
+        ar.condition_type as rule_type
       FROM skynet.alerts a
       LEFT JOIN skynet.alert_rules ar ON a.rule_id = ar.id
       ${where}
