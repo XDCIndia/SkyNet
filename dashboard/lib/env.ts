@@ -45,7 +45,9 @@ const envSchema = z.object({
   ENABLE_WEBSOCKET: z.coerce.boolean().optional().default(true),
   ENABLE_METRICS_COLLECTION: z.coerce.boolean().optional().default(true),
   ENABLE_AUTH: z.enum(['true', 'false']).optional().default('true'),
-  ENABLE_RATE_LIMIT: z.enum(['true', 'false']).optional().default('false'),
+  // Default 'true' to match isRateLimitingEnabled() — middleware enforces unless
+  // explicitly set to 'false' or NODE_ENV=test (#182).
+  ENABLE_RATE_LIMIT: z.enum(['true', 'false']).optional().default('true'),
   REQUIRE_WS_AUTH: z.enum(['true', 'false']).optional().default('true'),
   
   // Optional CORS
@@ -106,7 +108,7 @@ export function validateEnvironment(): ValidatedEnv {
       DB_POOL_MIN: 5,
       DB_CONNECTION_TIMEOUT: 10000,
       ENABLE_AUTH: 'true' as const,
-      ENABLE_RATE_LIMIT: 'false' as const,
+      ENABLE_RATE_LIMIT: 'true' as const,
       REQUIRE_WS_AUTH: 'true' as const,
       ENABLE_WEBSOCKET: true,
       ENABLE_METRICS_COLLECTION: true,
