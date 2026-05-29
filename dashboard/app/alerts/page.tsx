@@ -1,13 +1,14 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useState, useCallback } from 'react';
-import { 
-  Bell, 
-  Plus, 
-  Trash2, 
-  Edit2, 
-  CheckCircle, 
-  AlertTriangle, 
+import {
+  Bell,
+  Plus,
+  Trash2,
+  Edit2,
+  CheckCircle,
+  AlertTriangle,
   AlertCircle,
   MessageSquare,
   Mail,
@@ -421,7 +422,15 @@ export default function AlertsPage() {
                           }`}>
                             {alert.status}
                           </span>
-                          {alert.node_name && (
+                          {alert.node_name && alert.node_id && (
+                            <Link
+                              href={`/nodes/${alert.node_id}`}
+                              className="text-[var(--accent-blue)] hover:underline hover:text-[var(--accent-blue)]/80 transition-colors"
+                            >
+                              {alert.node_name}
+                            </Link>
+                          )}
+                          {alert.node_name && !alert.node_id && (
                             <span className="text-[var(--accent-blue)]">{alert.node_name}</span>
                           )}
                           <span>{new Date(alert.triggered_at).toLocaleString()}</span>
