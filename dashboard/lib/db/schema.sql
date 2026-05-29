@@ -1001,6 +1001,26 @@ ALTER SEQUENCE skynet.peer_snapshots_id_seq OWNED BY skynet.peer_snapshots.id;
 
 
 --
+-- Name: restart_history; Type: TABLE; Schema: skynet; Owner: skynet
+--
+
+CREATE TABLE IF NOT EXISTS skynet.restart_history (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    node_id uuid NOT NULL,
+    restarted_at timestamp with time zone DEFAULT now() NOT NULL,
+    reason text,
+    restart_type character varying(20) DEFAULT 'soft'::character varying NOT NULL,
+    result character varying(20) DEFAULT 'pending'::character varying NOT NULL,
+    blocks_before bigint,
+    blocks_after bigint,
+    client_type character varying(50)
+);
+
+
+ALTER TABLE skynet.restart_history OWNER TO skynet;
+
+
+--
 -- Name: qc_metrics; Type: TABLE; Schema: skynet; Owner: skynet
 --
 
@@ -1494,6 +1514,14 @@ ALTER TABLE ONLY skynet.peer_snapshots
 
 
 --
+-- Name: restart_history restart_history_pkey; Type: CONSTRAINT; Schema: skynet; Owner: skynet
+--
+
+ALTER TABLE ONLY skynet.restart_history
+    ADD CONSTRAINT restart_history_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: qc_metrics qc_metrics_pkey; Type: CONSTRAINT; Schema: skynet; Owner: skynet
 --
 
@@ -1763,6 +1791,13 @@ CREATE INDEX IF NOT EXISTS idx_peers_node_time ON skynet.peer_snapshots USING bt
 
 
 --
+-- Name: idx_restart_history_node_time; Type: INDEX; Schema: skynet; Owner: skynet
+--
+
+CREATE INDEX IF NOT EXISTS idx_restart_history_node_time ON skynet.restart_history USING btree (node_id, restarted_at DESC);
+
+
+--
 -- Name: idx_qc_metrics_block; Type: INDEX; Schema: skynet; Owner: skynet
 --
 
@@ -1943,6 +1978,14 @@ ALTER TABLE ONLY skynet.node_metrics
 
 ALTER TABLE ONLY skynet.peer_snapshots
     ADD CONSTRAINT peer_snapshots_node_id_fkey FOREIGN KEY (node_id) REFERENCES skynet.nodes(id) ON DELETE CASCADE;
+
+
+--
+-- Name: restart_history restart_history_node_fk; Type: FK CONSTRAINT; Schema: skynet; Owner: skynet
+--
+
+ALTER TABLE ONLY skynet.restart_history
+    ADD CONSTRAINT restart_history_node_fk FOREIGN KEY (node_id) REFERENCES skynet.nodes(id) ON DELETE CASCADE;
 
 
 --
