@@ -47,6 +47,10 @@ describe('Telegram Notifications', () => {
   });
 
   it('should throw when bot token or chat ID is missing', async () => {
+    // sendTelegramAlert falls back to env vars; clear them so the missing-config
+    // branch actually runs.
+    delete process.env.TELEGRAM_BOT_TOKEN;
+    delete process.env.TELEGRAM_CHAT_ID;
     await expect(
       sendTelegramAlert('', '', 'msg')
     ).rejects.toThrow('Missing Telegram configuration');
