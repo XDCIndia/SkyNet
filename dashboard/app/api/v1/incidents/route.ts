@@ -22,7 +22,9 @@ export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
     const nodeId = searchParams.get('nodeId');
-    const status = searchParams.get('status') || 'open';
+    // #194 — no default. The DB enum is active|acknowledged|resolved; the prior
+    // default of 'open' silently returned an empty list for every unfiltered call.
+    const status = searchParams.get('status');
     const severity = searchParams.get('severity');
     const limit = parseInt(searchParams.get('limit') || '100');
 
