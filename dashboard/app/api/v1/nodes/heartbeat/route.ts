@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { Pool } from 'pg';
 import { broadcastNewBlock, broadcastNodeStatus } from '@/lib/websocket';
+import { HeartbeatInput } from '@/lib/schemas/node-heartbeat';
 
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL || 'postgresql://gateway:gateway@localhost:5433/xdc_gateway'
@@ -21,16 +22,32 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Normalize untrusted agent payload at the boundary (string-field null-safety).
+    // Numeric / nested fields pass through and are read from `body` below as before.
+    const parsed = HeartbeatInput.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: parsed.error.issues[0]?.message ?? 'Invalid heartbeat payload',
+          detail: parsed.error.flatten().fieldErrors,
+        },
+        { status: 400 }
+      );
+    }
+    const data = parsed.data;
+
     // Support both official agent format and legacy format
-    const nodeId     = body.nodeId;
+    const nodeId     = data.nodeId;
     const blockHeight = body.blockHeight ?? 0;
     const peerCount  = body.peerCount ?? 0;
-    const network    = body.network ?? 'mainnet';
+    const network    = data.network;
     const isSyncing  = body.syncing ?? body.isSyncing ?? false;
     // Issue #32 — Client type auto-detection from RPC fingerprint
     // If clientType not provided or 'unknown', detect from web3_clientVersion string.
-    let clientType = body.clientType ?? 'unknown';
-    const clientVersionRaw: string = body.clientVersion ?? '';
+    // clientVersion is now always a (possibly empty) string, so .toLowerCase() is safe.
+    let clientType = data.clientType;
+    const clientVersionRaw: string = data.clientVersion;
     if (!clientType || clientType === 'unknown' || clientType === '') {
       const cv = clientVersionRaw.toLowerCase();
       if (cv.includes('nethermind')) clientType = 'nethermind';
@@ -51,16 +68,16 @@ export async function POST(request: NextRequest) {
     const gasPrice   = body.gasPrice ? parseInt(body.gasPrice, 16) || 0 : 0;
     const rpcLatency = body.rpcLatencyMs ?? 0;
     const syncPct    = body.syncProgress ?? null;
-    const coinbase   = body.coinbase  ?? null;
-    const clientVer  = body.clientVersion ?? null;
-    const nodeType   = body.nodeType  ?? 'fullnode';
-    const ipv4       = body.ipv4      ?? null;
+    const coinbase   = data.coinbase;
+    const clientVer  = data.clientVersion;
+    const nodeType   = data.nodeType;
+    const ipv4       = data.ipv4;
     const osType     = body.os?.type     ?? null;
     const osRelease  = body.os?.release  ?? null;
     const osArch     = body.os?.arch     ?? null;
     const kernelVer  = body.os?.kernel   ?? null;
     const secScore   = body.security?.score ?? null;
-    const dockerImg  = body.dockerImage ?? null;
+    const dockerImg  = data.dockerImage;
     const healthScore = body.healthScore ?? null;
 
     // Consensus fields
@@ -69,14 +86,14 @@ export async function POST(request: NextRequest) {
     const consensusRound  = consensus.round   ?? null;
     const consensusV2     = consensus.v2Active ?? false;
     const epochProgress   = consensus.epochProgress ?? null;
-    const chainId         = body.chainId ?? consensus.chainId ?? null;
+    const chainId         = data.chainId ?? consensus.chainId ?? null;
 
     // Genesis/ChainID verification (Issue #30)
     const GENESIS_HASHES: Record<number, string> = {
       50: '0x4a9d748bd78a8d0385b67788c2435dcdb914f98a96250b68863a1f8b7642d6b1', // Mainnet
       51: '0xbdea51faab8a1c4f1b7f0f56a63c8c3e1f2b0e6a3d9c5f7e2b4a8d1c6e9f3a7', // Apothem
     };
-    const genesisHash = body.genesisHash ?? null;
+    const genesisHash = data.genesisHash;
     let genesisWarning: string | null = null;
     if (genesisHash && chainId) {
       const expectedGenesis = GENESIS_HASHES[Number(chainId)];
@@ -95,9 +112,7 @@ export async function POST(request: NextRequest) {
     const dbAncient  = dbMetrics?.ancient ?? null;
     const dbState    = dbMetrics?.state ?? null;
 
-    if (!nodeId) {
-      return NextResponse.json({ success: false, error: 'nodeId required' }, { status: 400 });
-    }
+    // nodeId presence is guaranteed by HeartbeatInput (returns 400 above on failure).
 
     // Upsert node record — update network based on chain_id from heartbeat
     // Fix #29: always set both last_heartbeat AND last_seen to NOW() so API returns the freshest timestamp
