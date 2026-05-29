@@ -1,8 +1,10 @@
 // Masternode data fetcher for XDC Validator contract
 // Contract: 0x0000000000000000000000000000000000000088
 
+import { getRpcUrl } from './rpc';
+
 const VALIDATOR_CONTRACT = '0x0000000000000000000000000000000000000088';
-const RPC_URL = process.env.XDC_RPC_URL || 'http://127.0.0.1:8989';
+const RPC_URL = getRpcUrl();
 
 // ABI selectors
 const SELECTORS = {
