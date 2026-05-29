@@ -84,8 +84,10 @@ async function postHandler(request: NextRequest) {
     const result = await withTransaction(async (client) => {
       // First, try to find existing node by fingerprint
       // Fingerprint format: coinbase@IP:client_type:network (includes network to prevent mainnet/apothem collision)
+      // #204 — schema column is `agent_key`, not `api_key`. The full bearer
+      // token also lives in `skynet.api_keys.key` (already inserted below).
       const existingByFingerprint = await client.query(
-        'SELECT id, name, api_key, fingerprint FROM skynet.nodes WHERE fingerprint = $1',
+        'SELECT id, name, agent_key, fingerprint FROM skynet.nodes WHERE fingerprint = $1',
         [data.fingerprint]
       );
 
@@ -93,7 +95,7 @@ async function postHandler(request: NextRequest) {
       let existingNode = existingByFingerprint.rows[0] || null;
       if (!existingNode && data.name) {
         const existingByName = await client.query(
-          'SELECT id, name, api_key, fingerprint FROM skynet.nodes WHERE name = $1',
+          'SELECT id, name, agent_key, fingerprint FROM skynet.nodes WHERE name = $1',
           [data.name]
         );
         existingNode = existingByName.rows[0] || null;
@@ -140,7 +142,7 @@ async function postHandler(request: NextRequest) {
         return {
           nodeId: node.id,
           name: node.name,
-          apiKey: node.api_key,
+          apiKey: node.agent_key,
           isNew: false,
         };
       }
@@ -201,9 +203,11 @@ async function postHandler(request: NextRequest) {
         ]
       );
 
-      // Store api_key on nodes table for quick lookup
+      // #204 — schema column is `agent_key`, not `api_key`. Denormalized
+      // copy for fast lookup; the canonical bearer token lives in
+      // skynet.api_keys.key (inserted just above).
       await client.query(
-        'UPDATE skynet.nodes SET api_key = $1 WHERE id = $2',
+        'UPDATE skynet.nodes SET agent_key = $1 WHERE id = $2',
         [apiKey, node.id]
       );
 
