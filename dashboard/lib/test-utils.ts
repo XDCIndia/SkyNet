@@ -70,6 +70,27 @@ vi.mock('@/lib/db', () => ({
   queryAll: mockQuery,
   queryOne: mockQuery,
   withTransaction: mockWithTransaction,
+  getPool: () => mockPgPool,
+}));
+
+// Mock `pg` directly for routes that bypass `@/lib/db` and instantiate
+// their own Pool (e.g. app/api/v1/nodes/heartbeat/route.ts). Without this,
+// `new Pool()` at module load attempts real ECONNREFUSED to localhost:5432.
+export const mockPgClient = {
+  query: vi.fn().mockResolvedValue({ rows: [] }),
+  release: vi.fn(),
+};
+
+export const mockPgPool = {
+  connect: vi.fn().mockResolvedValue(mockPgClient),
+  query: vi.fn().mockResolvedValue({ rows: [] }),
+  end: vi.fn().mockResolvedValue(undefined),
+  on: vi.fn(),
+};
+
+vi.mock('pg', () => ({
+  Pool: vi.fn().mockImplementation(() => mockPgPool),
+  Client: vi.fn().mockImplementation(() => mockPgClient),
 }));
 
 // =============================================================================
