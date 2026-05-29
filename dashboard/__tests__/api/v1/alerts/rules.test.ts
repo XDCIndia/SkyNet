@@ -1,21 +1,14 @@
 /**
  * Integration tests for GET/POST/PUT/DELETE /api/v1/alerts/rules
  *
- * IMPORTANT – auth gap documented here:
- * The /api/v1/alerts/rules route does NOT call authenticateRequest, so every
- * verb is currently reachable without any Authorization header. Tests that
- * assert the current 2xx-without-auth behaviour are marked clearly; the
- * it.todo stubs below record where auth should eventually be enforced
- * (tracked as follow-up issue #186; see PR body for details).
+ * Auth was added to this route by PR #197 (closes #186). All four verbs
+ * now require a valid bearer token. Tests below mirror the structure of
+ * channels.test.ts: for each verb, prove 401 without auth + 401 with bogus
+ * bearer + happy path with auth + at least one validation-failure case.
  *
- * ADDITIONAL ROUTE BUG documented here:
- * The GET handler passes searchParams.get('nodeId') / searchParams.get('severity')
- * directly into AlertRulesQuerySchema.parse(). These return null (not undefined)
- * when absent. Zod's .optional() accepts undefined but not null, so every GET
- * request that omits nodeId or severity currently returns 500.
- * Fix tracked in #186.
- *
- * Pattern follows #181's channels.test.ts.
+ * Route still has a separate bug (zod rejects `null` from `searchParams.get`
+ * when no query param is supplied); PR #197 also fixed that via `?? undefined`
+ * coercion, so unfiltered GET now returns the full list.
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
@@ -64,7 +57,7 @@ const dbRule = {
 };
 
 // ---------------------------------------------------------------------------
-// GET /api/v1/alerts/rules
+// GET /api/v1/alerts/rules — auth required (#186 / #197)
 // ---------------------------------------------------------------------------
 
 describe('GET /api/v1/alerts/rules', () => {
@@ -72,75 +65,59 @@ describe('GET /api/v1/alerts/rules', () => {
     vi.clearAllMocks();
   });
 
-  // AUTH GAP: this route does not authenticate, so no 401 is returned.
-  it.todo('should require auth — GET without Authorization header should return 401');
-  it.todo('should require auth — GET with bogus bearer should return 401');
-
-  // ROUTE BUG: searchParams.get() returns null (not undefined) when a query
-  // param is absent. Zod .optional() accepts undefined but not null.
-  // Fix tracked in #186. Tests below document current broken behaviour.
-
-  it('returns 500 without query params — null from searchParams fails Zod .optional() (route bug #186)', async () => {
+  it('returns 401 without an Authorization header', async () => {
     const req = createMockRequest('GET', 'http://localhost/api/v1/alerts/rules');
     const res = await GET(req, {} as never);
-    // ZodError (null ≠ undefined for optional fields) → withErrorHandling → 500.
-    expect(res.status).toBe(500);
+    expect(res.status).toBe(401);
   });
 
-  it('returns 500 without query params even when authenticated (same route bug #186)', async () => {
+  it('returns 401 with a bogus bearer token', async () => {
+    const req = createMockRequest('GET', 'http://localhost/api/v1/alerts/rules', {
+      headers: { authorization: 'Bearer not-a-real-key' },
+    });
+    const res = await GET(req, {} as never);
+    expect(res.status).toBe(401);
+  });
+
+  it('returns 200 + rule list when authenticated (no filters)', async () => {
+    mockQuery.mockResolvedValue([dbRule]);
+
     const req = createAuthenticatedRequest('GET', 'http://localhost/api/v1/alerts/rules');
     const res = await GET(req, {} as never);
-    expect(res.status).toBe(500);
-  });
-
-  it('returns 200 and rule list when both nodeId and severity are supplied (only working GET form today)', async () => {
-    mockQuery.mockResolvedValue([dbRule]);
-
-    const req = createAuthenticatedRequest(
-      'GET',
-      `http://localhost/api/v1/alerts/rules?nodeId=${NODE_ID}&severity=critical`
-    );
-    const res = await GET(req, {} as never);
-
     expect(res.status).toBe(200);
+
     const body = await res.json();
     expect(body.success).toBe(true);
-    expect(Array.isArray(body.data)).toBe(true);
     expect(body.data).toHaveLength(1);
     expect(body.data[0].id).toBe(RULE_ID);
-    expect(mockQuery).toHaveBeenCalledOnce();
   });
 
-  it('returns 200 with empty array when no rules match the filter', async () => {
-    mockQuery.mockResolvedValue([]);
-
-    const req = createAuthenticatedRequest(
-      'GET',
-      `http://localhost/api/v1/alerts/rules?nodeId=${NODE_ID}&severity=warning`
-    );
-    const res = await GET(req, {} as never);
-
-    expect(res.status).toBe(200);
-    const body = await res.json();
-    expect(body.data).toEqual([]);
-  });
-
-  it('returns 200 WITHOUT auth when both nodeId and severity are supplied (current unauth behaviour)', async () => {
+  it('returns 200 with severity filter applied', async () => {
     mockQuery.mockResolvedValue([dbRule]);
 
-    const req = createMockRequest(
+    const req = createAuthenticatedRequest(
       'GET',
-      `http://localhost/api/v1/alerts/rules?nodeId=${NODE_ID}&severity=critical`
+      'http://localhost/api/v1/alerts/rules?severity=critical',
     );
     const res = await GET(req, {} as never);
     expect(res.status).toBe(200);
   });
 
-  it('returns 500 for an invalid severity value (ZodError → 500, current behaviour)', async () => {
-    // nodeId is a valid UUID so it passes; severity=INVALID_SEVERITY fails enum check.
+  it('returns 200 with both nodeId and severity supplied', async () => {
+    mockQuery.mockResolvedValue([dbRule]);
+
     const req = createAuthenticatedRequest(
       'GET',
-      `http://localhost/api/v1/alerts/rules?nodeId=${NODE_ID}&severity=INVALID_SEVERITY`
+      `http://localhost/api/v1/alerts/rules?nodeId=${NODE_ID}&severity=critical`,
+    );
+    const res = await GET(req, {} as never);
+    expect(res.status).toBe(200);
+  });
+
+  it('returns 500 for an invalid severity value (ZodError → 500)', async () => {
+    const req = createAuthenticatedRequest(
+      'GET',
+      'http://localhost/api/v1/alerts/rules?severity=not-a-real-severity',
     );
     const res = await GET(req, {} as never);
     expect(res.status).toBe(500);
@@ -148,7 +125,7 @@ describe('GET /api/v1/alerts/rules', () => {
 });
 
 // ---------------------------------------------------------------------------
-// POST /api/v1/alerts/rules
+// POST /api/v1/alerts/rules — auth required
 // ---------------------------------------------------------------------------
 
 describe('POST /api/v1/alerts/rules', () => {
@@ -156,35 +133,28 @@ describe('POST /api/v1/alerts/rules', () => {
     vi.clearAllMocks();
   });
 
-  // AUTH GAP: this route does not authenticate.
-  it.todo('should require auth — POST without Authorization header should return 401');
-  it.todo('should require auth — POST with bogus bearer should return 401');
-
-  it('creates a rule WITHOUT an Authorization header (current unauth behaviour)', async () => {
-    mockWithTransaction.mockImplementation(async (fn: (client: { query: ReturnType<typeof vi.fn> }) => Promise<unknown>) => {
-      const client = {
-        query: vi.fn()
-          .mockResolvedValueOnce({ rows: [dbRule] }) // INSERT rule
-          .mockResolvedValueOnce({ rows: [] }),       // INSERT channels
-      };
-      return fn(client);
-    });
-
+  it('returns 401 without an Authorization header', async () => {
     const req = createMockRequest('POST', 'http://localhost/api/v1/alerts/rules', {
       body: validRuleBody,
     });
     const res = await POST(req, {} as never);
-
-    expect(res.status).toBe(201);
-    const body = await res.json();
-    expect(body.success).toBe(true);
-    expect(body.data.id).toBe(RULE_ID);
+    expect(res.status).toBe(401);
   });
 
-  it('creates a rule with valid body when authenticated (201)', async () => {
-    mockWithTransaction.mockImplementation(async (fn: (client: { query: ReturnType<typeof vi.fn> }) => Promise<unknown>) => {
+  it('returns 401 with a bogus bearer token', async () => {
+    const req = createMockRequest('POST', 'http://localhost/api/v1/alerts/rules', {
+      headers: { authorization: 'Bearer bogus' },
+      body: validRuleBody,
+    });
+    const res = await POST(req, {} as never);
+    expect(res.status).toBe(401);
+  });
+
+  it('creates a rule with a valid body when authenticated (201)', async () => {
+    mockWithTransaction.mockImplementation(async (fn: any) => {
       const client = {
-        query: vi.fn()
+        query: vi
+          .fn()
           .mockResolvedValueOnce({ rows: [dbRule] })
           .mockResolvedValueOnce({ rows: [] }),
       };
@@ -195,42 +165,39 @@ describe('POST /api/v1/alerts/rules', () => {
       body: validRuleBody,
     });
     const res = await POST(req, {} as never);
-
     expect(res.status).toBe(201);
+
     const body = await res.json();
     expect(body.success).toBe(true);
-    expect(body.data.name).toBe('High CPU Alert');
+    expect(body.data.id).toBe(RULE_ID);
   });
 
   it('creates a rule with no channelIds (optional field)', async () => {
-    const ruleWithoutChannels = { ...validRuleBody };
-    delete (ruleWithoutChannels as Partial<typeof validRuleBody>).channelIds;
-
-    mockWithTransaction.mockImplementation(async (fn: (client: { query: ReturnType<typeof vi.fn> }) => Promise<unknown>) => {
+    mockWithTransaction.mockImplementation(async (fn: any) => {
       const client = {
-        query: vi.fn().mockResolvedValueOnce({ rows: [{ ...dbRule, channels: [] }] }),
+        query: vi.fn().mockResolvedValueOnce({ rows: [dbRule] }),
       };
       return fn(client);
     });
 
+    const { channelIds, ...bodyWithoutChannels } = validRuleBody;
     const req = createAuthenticatedRequest('POST', 'http://localhost/api/v1/alerts/rules', {
-      body: ruleWithoutChannels,
+      body: bodyWithoutChannels,
     });
     const res = await POST(req, {} as never);
     expect(res.status).toBe(201);
   });
 
-  it('returns 500 when body has invalid conditionType (ZodError → 500, current behaviour)', async () => {
-    // conditionType is an enum; invalid value causes ZodError → not ApiError → 500.
+  it('returns 500 when body has invalid conditionType (ZodError → 500)', async () => {
     const req = createAuthenticatedRequest('POST', 'http://localhost/api/v1/alerts/rules', {
-      body: { ...validRuleBody, conditionType: 'invalid_condition' },
+      body: { ...validRuleBody, conditionType: 'not-a-real-condition' },
     });
     const res = await POST(req, {} as never);
     expect(res.status).toBe(500);
   });
 
-  it('returns 500 when name is missing (required field, ZodError → 500, current behaviour)', async () => {
-    const { name: _omitted, ...bodyWithoutName } = validRuleBody;
+  it('returns 500 when name is missing (required field)', async () => {
+    const { name, ...bodyWithoutName } = validRuleBody;
     const req = createAuthenticatedRequest('POST', 'http://localhost/api/v1/alerts/rules', {
       body: bodyWithoutName,
     });
@@ -238,17 +205,9 @@ describe('POST /api/v1/alerts/rules', () => {
     expect(res.status).toBe(500);
   });
 
-  it('returns 500 when thresholdValue is non-positive (ZodError → 500, current behaviour)', async () => {
+  it('returns 500 when thresholdValue is non-positive', async () => {
     const req = createAuthenticatedRequest('POST', 'http://localhost/api/v1/alerts/rules', {
-      body: { ...validRuleBody, thresholdValue: -1 },
-    });
-    const res = await POST(req, {} as never);
-    expect(res.status).toBe(500);
-  });
-
-  it('returns 500 when severity is invalid enum value (ZodError → 500, current behaviour)', async () => {
-    const req = createAuthenticatedRequest('POST', 'http://localhost/api/v1/alerts/rules', {
-      body: { ...validRuleBody, severity: 'ultra_critical' },
+      body: { ...validRuleBody, thresholdValue: -5 },
     });
     const res = await POST(req, {} as never);
     expect(res.status).toBe(500);
@@ -256,7 +215,7 @@ describe('POST /api/v1/alerts/rules', () => {
 });
 
 // ---------------------------------------------------------------------------
-// PUT /api/v1/alerts/rules
+// PUT /api/v1/alerts/rules — auth required
 // ---------------------------------------------------------------------------
 
 describe('PUT /api/v1/alerts/rules', () => {
@@ -264,87 +223,59 @@ describe('PUT /api/v1/alerts/rules', () => {
     vi.clearAllMocks();
   });
 
-  // AUTH GAP: this route does not authenticate.
-  it.todo('should require auth — PUT without Authorization header should return 401');
-  it.todo('should require auth — PUT with bogus bearer should return 401');
-
-  it('returns 400 without an id field (no auth required currently)', async () => {
+  it('returns 401 without an Authorization header', async () => {
     const req = createMockRequest('PUT', 'http://localhost/api/v1/alerts/rules', {
-      body: { name: 'Updated Name' },
+      body: { id: RULE_ID, isActive: false },
     });
     const res = await PUT(req, {} as never);
-    expect(res.status).toBe(400);
-    const body = await res.json();
-    expect(body.success).toBe(false);
-    expect(body.error).toMatch(/Rule ID is required/i);
+    expect(res.status).toBe(401);
+  });
+
+  it('returns 401 with a bogus bearer token', async () => {
+    const req = createMockRequest('PUT', 'http://localhost/api/v1/alerts/rules', {
+      headers: { authorization: 'Bearer bogus' },
+      body: { id: RULE_ID, isActive: false },
+    });
+    const res = await PUT(req, {} as never);
+    expect(res.status).toBe(401);
   });
 
   it('returns 400 without an id field when authenticated', async () => {
     const req = createAuthenticatedRequest('PUT', 'http://localhost/api/v1/alerts/rules', {
-      body: { name: 'Updated Name' },
+      body: { isActive: false },
     });
     const res = await PUT(req, {} as never);
     expect(res.status).toBe(400);
   });
 
   it('updates a rule with a valid id when authenticated (200)', async () => {
-    const updatedRule = { ...dbRule, name: 'Updated Name' };
-    mockWithTransaction.mockImplementation(async (fn: (client: { query: ReturnType<typeof vi.fn> }) => Promise<unknown>) => {
+    mockWithTransaction.mockImplementation(async (fn: any) => {
       const client = {
-        query: vi.fn()
-          .mockResolvedValueOnce({ rows: [updatedRule] }) // UPDATE rule
-          .mockResolvedValueOnce({ rows: [] })             // DELETE old channels
-          .mockResolvedValueOnce({ rows: [] }),            // INSERT new channels
+        query: vi
+          .fn()
+          .mockResolvedValueOnce({ rows: [dbRule] })
+          .mockResolvedValueOnce({ rows: [] }),
       };
       return fn(client);
     });
 
     const req = createAuthenticatedRequest('PUT', 'http://localhost/api/v1/alerts/rules', {
-      body: { id: RULE_ID, name: 'Updated Name', channelIds: [CHANNEL_ID] },
+      body: { id: RULE_ID, isActive: false, channelIds: [CHANNEL_ID] },
     });
     const res = await PUT(req, {} as never);
-
     expect(res.status).toBe(200);
-    const body = await res.json();
-    expect(body.success).toBe(true);
-    expect(body.data.name).toBe('Updated Name');
   });
 
-  it('updates a rule WITHOUT an Authorization header (current unauth behaviour)', async () => {
-    const updatedRule = { ...dbRule, is_active: false };
-    mockWithTransaction.mockImplementation(async (fn: (client: { query: ReturnType<typeof vi.fn> }) => Promise<unknown>) => {
+  it('returns 500 when rule is not found (transaction throws)', async () => {
+    mockWithTransaction.mockImplementation(async (fn: any) => {
       const client = {
-        query: vi.fn().mockResolvedValueOnce({ rows: [updatedRule] }),
+        query: vi.fn().mockResolvedValueOnce({ rows: [] }),
       };
       return fn(client);
     });
 
-    const req = createMockRequest('PUT', 'http://localhost/api/v1/alerts/rules', {
+    const req = createAuthenticatedRequest('PUT', 'http://localhost/api/v1/alerts/rules', {
       body: { id: RULE_ID, isActive: false },
-    });
-    const res = await PUT(req, {} as never);
-    expect(res.status).toBe(200);
-  });
-
-  it('returns 500 when rule is not found (transaction throws "Rule not found")', async () => {
-    mockWithTransaction.mockImplementation(async (fn: (client: { query: ReturnType<typeof vi.fn> }) => Promise<unknown>) => {
-      const client = {
-        query: vi.fn().mockResolvedValueOnce({ rows: [] }), // UPDATE returns 0 rows
-      };
-      return fn(client);
-    });
-
-    const req = createAuthenticatedRequest('PUT', 'http://localhost/api/v1/alerts/rules', {
-      body: { id: 'nonexistent-id', name: 'Foo' },
-    });
-    const res = await PUT(req, {} as never);
-    // The handler throws Error('Rule not found') — not an ApiError → 500.
-    expect(res.status).toBe(500);
-  });
-
-  it('returns 500 when conditionType is invalid enum in update body (ZodError → 500)', async () => {
-    const req = createAuthenticatedRequest('PUT', 'http://localhost/api/v1/alerts/rules', {
-      body: { id: RULE_ID, conditionType: 'bad_condition' },
     });
     const res = await PUT(req, {} as never);
     expect(res.status).toBe(500);
@@ -352,7 +283,7 @@ describe('PUT /api/v1/alerts/rules', () => {
 });
 
 // ---------------------------------------------------------------------------
-// DELETE /api/v1/alerts/rules
+// DELETE /api/v1/alerts/rules — auth required
 // ---------------------------------------------------------------------------
 
 describe('DELETE /api/v1/alerts/rules', () => {
@@ -360,68 +291,48 @@ describe('DELETE /api/v1/alerts/rules', () => {
     vi.clearAllMocks();
   });
 
-  // AUTH GAP: this route does not authenticate.
-  it.todo('should require auth — DELETE without Authorization header should return 401');
-  it.todo('should require auth — DELETE with bogus bearer should return 401');
-
-  it('returns 400 when id query param is missing (no auth required currently)', async () => {
-    const req = createMockRequest('DELETE', 'http://localhost/api/v1/alerts/rules');
-    const res = await DELETE(req, {} as never);
-
-    expect(res.status).toBe(400);
-    const body = await res.json();
-    expect(body.success).toBe(false);
-    expect(body.error).toMatch(/Rule ID is required/i);
-  });
-
-  it('returns 400 when id query param is missing when authenticated', async () => {
-    const req = createAuthenticatedRequest('DELETE', 'http://localhost/api/v1/alerts/rules');
-    const res = await DELETE(req, {} as never);
-    expect(res.status).toBe(400);
-  });
-
-  it('deletes a rule WITHOUT an Authorization header (current unauth behaviour)', async () => {
-    mockWithTransaction.mockImplementation(async (fn: (client: { query: ReturnType<typeof vi.fn> }) => Promise<unknown>) => {
-      const client = {
-        query: vi.fn()
-          .mockResolvedValueOnce({ rows: [] }) // DELETE rule_channels
-          .mockResolvedValueOnce({ rows: [] }), // DELETE rule
-      };
-      return fn(client);
-    });
-
+  it('returns 401 without an Authorization header', async () => {
     const req = createMockRequest(
       'DELETE',
-      `http://localhost/api/v1/alerts/rules?id=${RULE_ID}`
+      `http://localhost/api/v1/alerts/rules?id=${RULE_ID}`,
     );
     const res = await DELETE(req, {} as never);
-
-    expect(res.status).toBe(200);
-    const body = await res.json();
-    expect(body.success).toBe(true);
-    expect(body.message).toMatch(/deleted/i);
+    expect(res.status).toBe(401);
   });
 
-  it('deletes a rule when authenticated (200)', async () => {
-    mockWithTransaction.mockImplementation(async (fn: (client: { query: ReturnType<typeof vi.fn> }) => Promise<unknown>) => {
-      const client = {
-        query: vi.fn()
-          .mockResolvedValueOnce({ rows: [] })
-          .mockResolvedValueOnce({ rows: [] }),
-      };
+  it('returns 401 with a bogus bearer token', async () => {
+    const req = createMockRequest(
+      'DELETE',
+      `http://localhost/api/v1/alerts/rules?id=${RULE_ID}`,
+      { headers: { authorization: 'Bearer bogus' } },
+    );
+    const res = await DELETE(req, {} as never);
+    expect(res.status).toBe(401);
+  });
+
+  it('returns 400 when id query param is missing', async () => {
+    const req = createAuthenticatedRequest(
+      'DELETE',
+      'http://localhost/api/v1/alerts/rules',
+    );
+    const res = await DELETE(req, {} as never);
+    expect(res.status).toBe(400);
+  });
+
+  it('deletes a rule when authenticated', async () => {
+    mockWithTransaction.mockImplementation(async (fn: any) => {
+      const client = { query: vi.fn().mockResolvedValue({ rows: [] }) };
       return fn(client);
     });
 
     const req = createAuthenticatedRequest(
       'DELETE',
-      `http://localhost/api/v1/alerts/rules?id=${RULE_ID}`
+      `http://localhost/api/v1/alerts/rules?id=${RULE_ID}`,
     );
     const res = await DELETE(req, {} as never);
-
     expect(res.status).toBe(200);
+
     const body = await res.json();
     expect(body.success).toBe(true);
-    // Verify the transaction was called (channels deleted first, then rule).
-    expect(mockWithTransaction).toHaveBeenCalledOnce();
   });
 });

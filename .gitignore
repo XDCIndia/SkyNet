@@ -1,8 +1,17 @@
 node_modules/
 .next/
-.env
-.env.local
 *.log
 dist/
 coverage/
 .DS_Store
+
+# env files — never commit, anywhere in the tree
+**/.env
+**/.env.local
+**/.env.*.local
+!**/.env.example
+
+# swarm/agent local workspace
+.swarm/
+.codebase-domination/
+program.md

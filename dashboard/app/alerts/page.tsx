@@ -23,6 +23,13 @@ import {
   Wifi
 } from 'lucide-react';
 import DashboardLayout from '@/components/DashboardLayout';
+import {
+  fetchWithAdminAuth,
+  getAdminToken,
+  setAdminToken,
+  clearAdminToken,
+  MissingAdminTokenError,
+} from '@/lib/admin-token';
 
 interface AlertRule {
   id: string;
@@ -120,6 +127,14 @@ export default function AlertsPage() {
   const [editingRule, setEditingRule] = useState<AlertRule | null>(null);
   const [editingChannel, setEditingChannel] = useState<AlertChannel | null>(null);
   const [expandedHistory, setExpandedHistory] = useState<Set<number>>(new Set());
+  // #184 — admin token for protected /alerts/channels writes
+  const [hasAdminToken, setHasAdminToken] = useState(false);
+  const [showTokenInput, setShowTokenInput] = useState(false);
+  const [tokenDraft, setTokenDraft] = useState('');
+
+  useEffect(() => {
+    setHasAdminToken(Boolean(getAdminToken()));
+  }, []);
 
   const fetchData = useCallback(async () => {
     try {
@@ -206,14 +221,20 @@ export default function AlertsPage() {
 
   const handleDeleteChannel = async (id: string) => {
     if (!confirm('Are you sure you want to delete this notification channel?')) return;
-    
+
     try {
-      const res = await fetch(`/api/v1/alerts/channels?id=${id}`, { method: 'DELETE' });
+      const res = await fetchWithAdminAuth(`/api/v1/alerts/channels?id=${id}`, { method: 'DELETE' });
       if (res.ok) {
         setChannels(prev => prev.filter(c => c.id !== id));
+      } else if (res.status === 401) {
+        alert('Authentication failed — please re-enter your admin token at the top of the page.');
       }
     } catch (err) {
-      console.error('Error deleting channel:', err);
+      if (err instanceof MissingAdminTokenError) {
+        alert(err.message);
+      } else {
+        console.error('Error deleting channel:', err);
+      }
     }
   };
 
@@ -250,6 +271,70 @@ export default function AlertsPage() {
             <RefreshCw className={`w-5 h-5 text-[var(--text-tertiary)] ${loading ? 'animate-spin' : ''}`} />
           </button>
         </div>
+
+        {/* Admin token panel (#184) — required for save/update/delete on channels */}
+        <div className="flex items-center justify-between gap-3 px-3 py-2 rounded-md border border-[var(--border-default)] bg-[var(--bg-elevated)] text-sm">
+          <div className="flex items-center gap-2 text-[var(--text-secondary)]">
+            <span className={`inline-block w-2 h-2 rounded-full ${hasAdminToken ? 'bg-[var(--success)]' : 'bg-[var(--text-tertiary)]'}`} />
+            <span>
+              Admin token:&nbsp;
+              <span className="font-mono text-[var(--text-primary)]">
+                {hasAdminToken ? 'set (this session)' : 'not set — required to save changes'}
+              </span>
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            {hasAdminToken && (
+              <button
+                onClick={() => {
+                  clearAdminToken();
+                  setHasAdminToken(false);
+                }}
+                className="px-2 py-1 text-xs rounded border border-[var(--border-default)] hover:bg-[var(--bg-hover)] text-[var(--text-tertiary)]"
+              >
+                Clear
+              </button>
+            )}
+            <button
+              onClick={() => setShowTokenInput(s => !s)}
+              className="px-2 py-1 text-xs rounded border border-[var(--border-default)] hover:bg-[var(--bg-hover)] text-[var(--text-primary)]"
+            >
+              {showTokenInput ? 'Cancel' : hasAdminToken ? 'Update' : 'Set token'}
+            </button>
+          </div>
+        </div>
+        {showTokenInput && (
+          <div className="flex items-center gap-2 px-3 py-2 rounded-md border border-[var(--border-default)] bg-[var(--bg-base)]">
+            <input
+              type="password"
+              autoComplete="off"
+              placeholder="Paste an admin API key (from API_KEYS env)"
+              value={tokenDraft}
+              onChange={e => setTokenDraft(e.target.value)}
+              onKeyDown={e => {
+                if (e.key === 'Enter' && tokenDraft.trim()) {
+                  setAdminToken(tokenDraft.trim());
+                  setHasAdminToken(true);
+                  setTokenDraft('');
+                  setShowTokenInput(false);
+                }
+              }}
+              className="flex-1 bg-transparent text-sm font-mono outline-none text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)]"
+            />
+            <button
+              onClick={() => {
+                if (!tokenDraft.trim()) return;
+                setAdminToken(tokenDraft.trim());
+                setHasAdminToken(true);
+                setTokenDraft('');
+                setShowTokenInput(false);
+              }}
+              className="px-3 py-1 text-xs rounded bg-[var(--accent)] text-[var(--bg-base)] font-medium"
+            >
+              Save
+            </button>
+          </div>
+        )}
 
         {/* Tabs */}
         <div className="flex items-center gap-1 bg-[var(--bg-hover)] p-1 rounded-lg w-fit">
@@ -897,11 +982,11 @@ function ChannelModal({ channel, onClose, onSave }: {
     try {
       const url = '/api/v1/alerts/channels';
       const method = channel ? 'PUT' : 'POST';
-      const body = channel 
+      const body = channel
         ? { id: channel.id, name: form.name, channelType, config, isActive: form.isActive }
         : { name: form.name, channelType, config, isActive: form.isActive };
 
-      const res = await fetch(url, {
+      const res = await fetchWithAdminAuth(url, {
         method,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
@@ -909,8 +994,14 @@ function ChannelModal({ channel, onClose, onSave }: {
 
       if (res.ok) {
         onSave();
+      } else if (res.status === 401) {
+        alert('Authentication failed — please re-enter your admin token at the top of the page.');
       }
     } catch (err) {
+      if (err instanceof MissingAdminTokenError) {
+        alert(err.message);
+        return;
+      }
       console.error('Error saving channel:', err);
     } finally {
       setSaving(false);

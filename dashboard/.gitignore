@@ -30,6 +30,9 @@ yarn-error.log*
 .env.*
 .env*.local
 *.env
+!.env.example
+!.env.local.example
+!.env.*.example
 
 # secrets
 *.key
