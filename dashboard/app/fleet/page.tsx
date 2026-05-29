@@ -502,6 +502,7 @@ export default function FleetPage() {
                 <select
                   value={roleFilter}
                   onChange={(e) => setRoleFilter(e.target.value as NodeRole | 'all')}
+                  aria-label="Filter by role"
                   className="bg-white/5 border border-white/10 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:border-[#1E90FF]"
                 >
                   <option value="all">All Roles</option>
@@ -514,6 +515,7 @@ export default function FleetPage() {
                 <select
                   value={statusFilter}
                   onChange={(e) => setStatusFilter(e.target.value as NodeStatus | 'all')}
+                  aria-label="Filter by status"
                   className="bg-white/5 border border-white/10 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:border-[#1E90FF]"
                 >
                   <option value="all">All Status</option>

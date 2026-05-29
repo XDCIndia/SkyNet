@@ -338,7 +338,7 @@ export default function AlertsPage() {
         )}
 
         {/* Tabs */}
-        <div className="flex items-center gap-1 bg-[var(--bg-hover)] p-1 rounded-lg w-fit">
+        <div className="flex items-center gap-1 bg-[var(--bg-hover)] p-1 rounded-lg w-fit" role="tablist" aria-label="Alert management views">
           {[
             { id: 'active', label: 'Active Alerts', count: activeAlertCount },
             { id: 'rules', label: 'Alert Rules', count: rules.length },
@@ -347,6 +347,10 @@ export default function AlertsPage() {
           ].map(tab => (
             <button
               key={tab.id}
+              id={`tab-${tab.id}`}
+              role="tab"
+              aria-selected={activeTab === tab.id}
+              aria-controls={`panel-${tab.id}`}
               onClick={() => setActiveTab(tab.id as any)}
               className={`px-4 py-2 rounded-md text-sm font-medium transition-all flex items-center gap-2 ${
                 activeTab === tab.id
@@ -366,7 +370,7 @@ export default function AlertsPage() {
 
         {/* Active Alerts Tab */}
         {activeTab === 'active' && (
-          <>
+          <div role="tabpanel" id="panel-active" aria-labelledby="tab-active">
             <div className="flex items-center justify-between">
               <h2 className="text-lg font-semibold text-[var(--text-primary)]">
                 Active Alerts
@@ -458,12 +462,12 @@ export default function AlertsPage() {
                 </div>
               )}
             </div>
-          </>
+          </div>
         )}
 
         {/* Rules Tab */}
         {activeTab === 'rules' && (
-          <>
+          <div role="tabpanel" id="panel-rules" aria-labelledby="tab-rules">
             <div className="flex items-center justify-between">
               <h2 className="text-lg font-semibold text-[var(--text-primary)]">Alert Rules</h2>
               <button
@@ -567,12 +571,12 @@ export default function AlertsPage() {
                 </div>
               )}
             </div>
-          </>
+          </div>
         )}
 
         {/* Channels Tab */}
         {activeTab === 'channels' && (
-          <>
+          <div role="tabpanel" id="panel-channels" aria-labelledby="tab-channels">
             <div className="flex items-center justify-between">
               <h2 className="text-lg font-semibold text-[var(--text-primary)]">Notification Channels</h2>
               <button
@@ -647,12 +651,12 @@ export default function AlertsPage() {
                 </div>
               )}
             </div>
-          </>
+          </div>
         )}
 
         {/* History Tab */}
         {activeTab === 'history' && (
-          <>
+          <div role="tabpanel" id="panel-history" aria-labelledby="tab-history">
             <h2 className="text-lg font-semibold text-[var(--text-primary)]">Alert History</h2>
 
             <div className="space-y-2">
@@ -714,7 +718,7 @@ export default function AlertsPage() {
                 </div>
               )}
             </div>
-          </>
+          </div>
         )}
       </div>
 
