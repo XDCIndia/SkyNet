@@ -89,7 +89,10 @@ async function checkBlockHashDivergence(): Promise<void> {
           } catch (insertErr: any) {
             // Table may not exist yet — log and continue
             if (!insertErr.message?.includes('does not exist')) {
-              logger.error('[Divergence] Failed to insert divergence event', { insertErr });
+              logger.error('[Divergence] Failed to insert divergence event', {
+              message: insertErr?.message ?? String(insertErr),
+              code: insertErr?.code,
+            });
             }
           }
 
@@ -111,7 +114,10 @@ async function checkBlockHashDivergence(): Promise<void> {
               ]
             );
           } catch (alertErr: any) {
-            logger.error('[Divergence] Failed to create alert', { alertErr });
+            logger.error('[Divergence] Failed to create alert', {
+              message: alertErr?.message ?? String(alertErr),
+              code: alertErr?.code,
+            });
           }
         }
       }
@@ -144,13 +150,23 @@ async function resolveDivergence(): Promise<void> {
     for (const event of events.rows) {
       const height = Number(event.block_height);
 
-      // Get all nodes reporting at this height
+      // Get all nodes reporting at this height.
+      // Bug #227-1: block_hash lives on skynet.node_metrics, not skynet.nodes.
+      // Mirror the pattern from checkBlockHashDivergence: JOIN node_metrics and
+      // pick the latest row per node by collected_at DESC.
       const nodesAtHeight = await query(
-        `SELECT id AS node_id, name AS node_name, client_type, block_hash
-           FROM skynet.nodes
-          WHERE block_height = $1
-            AND block_hash IS NOT NULL
-            AND is_active = true`,
+        `SELECT DISTINCT ON (n.id)
+           n.id         AS node_id,
+           n.name       AS node_name,
+           n.client_type,
+           m.block_height,
+           m.block_hash
+         FROM skynet.nodes n
+         JOIN skynet.node_metrics m ON m.node_id = n.id
+        WHERE m.block_height = $1
+          AND m.block_hash IS NOT NULL
+          AND n.is_active = true
+        ORDER BY n.id, m.collected_at DESC`,
         [height]
       );
 
@@ -206,7 +222,7 @@ async function resolveDivergence(): Promise<void> {
         await query(
           `INSERT INTO skynet.incidents
              (title, description, severity, status, fingerprint, created_at)
-           VALUES ($1, $2, 'critical', 'open', $3, NOW())
+           VALUES ($1, $2, 'critical', 'active', $3, NOW())
            ON CONFLICT (fingerprint) DO NOTHING`,
           [
             `Consensus Divergence at Block #${height}`,
@@ -230,7 +246,10 @@ async function resolveDivergence(): Promise<void> {
             ]
           ).catch(() => {});
         } else {
-          logger.error('[Divergence] Failed to create resolution incident', { incErr });
+          logger.error('[Divergence] Failed to create resolution incident', {
+            message: incErr?.message ?? String(incErr),
+            code: incErr?.code,
+          });
         }
       }
 
@@ -243,8 +262,11 @@ async function resolveDivergence(): Promise<void> {
         [height]
       ).catch(() => {});
     }
-  } catch (err) {
-    logger.error('[Divergence] resolveDivergence error', { err });
+  } catch (err: any) {
+    logger.error('[Divergence] resolveDivergence error', {
+      message: err?.message ?? String(err),
+      code: err?.code,
+    });
   }
 }
 
@@ -341,12 +363,18 @@ async function checkInvalidAncestorErrors(): Promise<void> {
         });
       } catch (insertErr: any) {
         if (!insertErr.message?.includes('does not exist')) {
-          logger.error('[InvalidAncestor] Failed to create incident', { insertErr });
+          logger.error('[InvalidAncestor] Failed to create incident', {
+            message: insertErr?.message ?? String(insertErr),
+            code: insertErr?.code,
+          });
         }
       }
     }
-  } catch (err) {
-    logger.error('[InvalidAncestor] Error in checkInvalidAncestorErrors', { err });
+  } catch (err: any) {
+    logger.error('[InvalidAncestor] Error in checkInvalidAncestorErrors', {
+      message: err?.message ?? String(err),
+      code: err?.code,
+    });
   }
 }
 

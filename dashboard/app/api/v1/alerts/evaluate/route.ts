@@ -1,19 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { Pool } from 'pg';
-
-const pool = new Pool({
-  connectionString: process.env.DATABASE_URL || 'postgresql://gateway:xdc_news_2025_secure@127.0.0.1:5433/xdc_gateway',
-});
-
-async function query(sql: string, params?: unknown[]) {
-  const client = await pool.connect();
-  try {
-    const result = await client.query(sql, params);
-    return result;
-  } finally {
-    client.release();
-  }
-}
+import { query } from '@/lib/db';
+import { withErrorHandling } from '@/lib/errors';
+import { authenticateRequest, unauthorizedResponse } from '@/lib/auth';
 
 async function evaluateRules() {
   const results: Array<{ rule: string; newAlerts: number; skipped: number }> = [];
@@ -32,23 +20,27 @@ async function evaluateRules() {
     try {
       switch (rule.condition_type) {
         case 'node_offline': {
+          // #226 — coerce to safe integer; skip rule if invalid to prevent SQL injection
+          const minutes = Number.parseInt(String(rule.threshold_value ?? '5'), 10);
+          if (!Number.isFinite(minutes) || minutes < 0) continue;
           // Nodes with no heartbeat for N minutes
-          const minutes = rule.threshold_value || 5;
           matchingNodes = await query(`
-            SELECT DISTINCT n.id, n.name 
+            SELECT DISTINCT n.id, n.name
             FROM skynet.nodes n
             WHERE n.is_active = true
               AND (
                 n.last_heartbeat IS NULL
-                OR n.last_heartbeat < NOW() - INTERVAL '${minutes} minutes'
+                OR n.last_heartbeat < NOW() - ($1 || ' minutes')::interval
               )
-          `);
+          `, [minutes]);
           break;
         }
 
         case 'sync_behind': {
+          // #226 — coerce to safe integer; skip rule if invalid
+          const minutes = Number.parseInt(String(rule.threshold_value ?? '10'), 10);
+          if (!Number.isFinite(minutes) || minutes < 0) continue;
           // Block height unchanged for N minutes — look at last 2 metrics
-          const minutes = rule.threshold_value || 10;
           matchingNodes = await query(`
             SELECT n.id, n.name
             FROM skynet.nodes n
@@ -62,15 +54,17 @@ async function evaluateRules() {
                   LIMIT 2
                 ) recent
                 GROUP BY 1
-                HAVING COUNT(*) >= 2 AND MIN(collected_at) < NOW() - INTERVAL '${minutes} minutes'
+                HAVING COUNT(*) >= 2 AND MIN(collected_at) < NOW() - ($1 || ' minutes')::interval
                   AND MIN(block_height) = MAX(block_height)
               )
-          `);
+          `, [minutes]);
           break;
         }
 
         case 'peer_count': {
-          const threshold = rule.threshold_value || 2;
+          // #226 — coerce to safe integer; skip rule if invalid
+          const threshold = Number.parseInt(String(rule.threshold_value ?? '2'), 10);
+          if (!Number.isFinite(threshold) || threshold < 0) continue;
           matchingNodes = await query(`
             SELECT DISTINCT n.id, n.name
             FROM skynet.nodes n
@@ -81,17 +75,19 @@ async function evaluateRules() {
               LIMIT 1
             ) m ON true
             WHERE n.is_active = true
-              AND m.peer_count < ${threshold}
+              AND m.peer_count < $1
               AND EXISTS (
                 SELECT 1 FROM skynet.node_metrics
                 WHERE node_id = n.id AND collected_at > NOW() - INTERVAL '5 minutes'
               )
-          `);
+          `, [threshold]);
           break;
         }
 
         case 'disk_usage': {
-          const threshold = rule.threshold_value || 90;
+          // #226 — coerce to safe integer; skip rule if invalid
+          const threshold = Number.parseInt(String(rule.threshold_value ?? '90'), 10);
+          if (!Number.isFinite(threshold) || threshold < 0) continue;
           matchingNodes = await query(`
             SELECT DISTINCT n.id, n.name
             FROM skynet.nodes n
@@ -102,17 +98,19 @@ async function evaluateRules() {
               LIMIT 1
             ) m ON true
             WHERE n.is_active = true
-              AND m.disk_percent > ${threshold}
+              AND m.disk_percent > $1
               AND EXISTS (
                 SELECT 1 FROM skynet.node_metrics
                 WHERE node_id = n.id AND collected_at > NOW() - INTERVAL '5 minutes'
               )
-          `);
+          `, [threshold]);
           break;
         }
 
         case 'cpu_usage': {
-          const threshold = rule.threshold_value || 95;
+          // #226 — coerce to safe integer; skip rule if invalid
+          const threshold = Number.parseInt(String(rule.threshold_value ?? '95'), 10);
+          if (!Number.isFinite(threshold) || threshold < 0) continue;
           matchingNodes = await query(`
             SELECT DISTINCT n.id, n.name
             FROM skynet.nodes n
@@ -123,12 +121,12 @@ async function evaluateRules() {
               LIMIT 1
             ) m ON true
             WHERE n.is_active = true
-              AND m.cpu_percent > ${threshold}
+              AND m.cpu_percent > $1
               AND EXISTS (
                 SELECT 1 FROM skynet.node_metrics
                 WHERE node_id = n.id AND collected_at > NOW() - INTERVAL '5 minutes'
               )
-          `);
+          `, [threshold]);
           break;
         }
 
@@ -142,13 +140,15 @@ async function evaluateRules() {
 
     // Create alerts (with cooldown check)
     for (const node of matchingNodes.rows) {
-      const cooldown = rule.cooldown_minutes || 30;
+      // #226 — coerce cooldown to safe integer to prevent SQL injection
+      const cooldown = Number.parseInt(String(rule.cooldown_minutes ?? '30'), 10);
+      const safeCooldown = Number.isFinite(cooldown) && cooldown >= 0 ? cooldown : 30;
       const recent = await query(`
         SELECT id FROM skynet.alerts
-        WHERE rule_id = $1 AND node_id = $2 
+        WHERE rule_id = $1 AND node_id = $2
           AND status != 'resolved'
-          AND triggered_at > NOW() - INTERVAL '${cooldown} minutes'
-      `, [rule.id, node.id]);
+          AND triggered_at > NOW() - ($3 || ' minutes')::interval
+      `, [rule.id, node.id, safeCooldown]);
 
       if (recent.rows.length === 0) {
         await query(`
@@ -177,31 +177,38 @@ async function evaluateRules() {
 export const dynamic = 'force-dynamic';
 
 /**
- * GET /api/v1/alerts/evaluate
+ * POST /api/v1/alerts/evaluate
  * Trigger alert rule evaluation (can be called by heartbeat/cron)
+ * Requires authentication (#232): unauthenticated access allowed arbitrary
+ * rule evaluation trigger and used a hardcoded leaked DB password as fallback.
  */
-export async function GET(_request: NextRequest) {
-  try {
-    const results = await evaluateRules();
-    const totalNew = results.reduce((sum, r) => sum + r.newAlerts, 0);
-
-    return NextResponse.json({
-      success: true,
-      data: {
-        evaluated: results.length,
-        totalNewAlerts: totalNew,
-        results,
-      },
-    });
-  } catch (error: any) {
-    console.error('Alert evaluation failed:', error);
-    return NextResponse.json(
-      { success: false, error: error.message },
-      { status: 500 }
-    );
+async function postHandler(request: NextRequest) {
+  const auth = await authenticateRequest(request);
+  if (!auth.valid) {
+    return unauthorizedResponse(auth.error);
   }
+
+  const results = await evaluateRules();
+  const totalNew = results.reduce((sum, r) => sum + r.newAlerts, 0);
+
+  return NextResponse.json({
+    success: true,
+    data: {
+      evaluated: results.length,
+      totalNewAlerts: totalNew,
+      results,
+    },
+  });
 }
 
-export async function POST(_request: NextRequest) {
-  return GET(_request);
+/**
+ * GET /api/v1/alerts/evaluate
+ * Alias of POST for cron/heartbeat compatibility.
+ * Requires authentication (#232).
+ */
+async function getHandler(request: NextRequest) {
+  return postHandler(request);
 }
+
+export const GET = withErrorHandling(getHandler);
+export const POST = withErrorHandling(postHandler);
