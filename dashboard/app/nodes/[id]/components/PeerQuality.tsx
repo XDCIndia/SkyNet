@@ -50,6 +50,8 @@ export default function PeerQuality({ nodeId }: PeerQualityProps) {
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
 
   useEffect(() => {
+    if (!nodeId || nodeId === 'undefined') return;
+
     const fetchPeers = async () => {
       try {
         const res = await fetch(`/api/v1/nodes/${nodeId}/peers`);

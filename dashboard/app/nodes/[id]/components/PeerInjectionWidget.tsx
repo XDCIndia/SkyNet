@@ -38,6 +38,8 @@ export default function PeerInjectionWidget({ nodeId }: PeerInjectionWidgetProps
   const [error, setError] = useState<string | null>(null);
 
   const fetchLatest = useCallback(async () => {
+    if (!nodeId || nodeId === 'undefined') return;
+
     try {
       const res = await fetch(`/api/v1/nodes/${nodeId}/peer-injection`, { cache: 'no-store' });
       if (res.ok) {
@@ -50,10 +52,12 @@ export default function PeerInjectionWidget({ nodeId }: PeerInjectionWidgetProps
   }, [nodeId]);
 
   useEffect(() => {
+    if (!nodeId || nodeId === 'undefined') return;
+
     fetchLatest();
     const interval = setInterval(fetchLatest, 30_000);
     return () => clearInterval(interval);
-  }, [fetchLatest]);
+  }, [fetchLatest, nodeId]);
 
   const handleInject = async () => {
     setInjecting(true);

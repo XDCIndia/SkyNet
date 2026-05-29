@@ -512,9 +512,11 @@ export default function NodeDetailPage() {
 
   // Fetch all node data
   const fetchData = useCallback(async () => {
+    if (!nodeId || nodeId === 'undefined') return;
+
     try {
       setError(null);
-      
+
       const [statusRes, incidentsRes, peersRes, metricsRes] = await Promise.all([
         fetch(`/api/v1/nodes/${nodeId}/status`, { cache: 'no-store' }),
         fetch(`/api/incidents?nodeId=${nodeId}&limit=20`, { cache: 'no-store' }).catch(() => null),
@@ -562,6 +564,8 @@ export default function NodeDetailPage() {
 
   // Fetch logs
   const fetchLogs = async (lines: number = 100, filter?: string) => {
+    if (!nodeId || nodeId === 'undefined') return;
+
     setLogsLoading(true);
     try {
       const res = await fetch(`/api/v1/nodes/${nodeId}/logs`, {
@@ -569,7 +573,7 @@ export default function NodeDetailPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ lines, filter }),
       });
-      
+
       if (res.ok) {
         const data = await res.json();
         setLogs(data.logs);
@@ -585,13 +589,15 @@ export default function NodeDetailPage() {
 
   // Quick actions
   const handleRestart = async () => {
+    if (!nodeId || nodeId === 'undefined') return;
+
     try {
       const res = await fetch(`/api/v1/nodes/${nodeId}/commands`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ command: 'restart', params: {} }),
       });
-      
+
       if (res.ok) {
         setToast({ message: 'Restart command queued', type: 'success' });
       }
@@ -601,13 +607,15 @@ export default function NodeDetailPage() {
   };
 
   const handleForceSync = async () => {
+    if (!nodeId || nodeId === 'undefined') return;
+
     try {
       const res = await fetch(`/api/v1/nodes/${nodeId}/commands`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ command: 'force_sync', params: {} }),
       });
-      
+
       if (res.ok) {
         setToast({ message: 'Force sync command queued', type: 'success' });
       }
@@ -635,11 +643,13 @@ export default function NodeDetailPage() {
 
   // Handle node removal
   const handleRemoveNode = async () => {
+    if (!nodeId || nodeId === 'undefined') return;
+
     setIsRemovingNode(true);
     try {
       const res = await fetch(`/api/v1/nodes/${nodeId}`, {
         method: 'DELETE',
-        headers: { 
+        headers: {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${process.env.NEXT_PUBLIC_API_KEY || 'xdc-netown-key-2026-prod'}`,
         },

@@ -3,6 +3,9 @@ import { query } from '@/lib/db';
 
 export const dynamic = 'force-dynamic';
 
+// UUID regex validator per RFC 4122
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /**
  * GET /api/v1/nodes/[id]/peer-injection
  *
@@ -15,6 +18,14 @@ export async function GET(
 ) {
   try {
     const { id } = params;
+
+    // Validate node ID — reject undefined or non-UUID strings early
+    if (!id || id === 'undefined' || !UUID_REGEX.test(id)) {
+      return NextResponse.json(
+        { error: 'invalid node id' },
+        { status: 400 }
+      );
+    }
 
     const result = await query(
       `SELECT

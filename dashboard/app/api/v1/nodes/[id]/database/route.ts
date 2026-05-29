@@ -2,6 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { isDashboardReadRequest, authenticateRequest, unauthorizedResponse } from '@/lib/auth';
 
+// UUID regex validator per RFC 4122
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /**
  * GET /api/v1/nodes/:id/database
  * Returns current DB size + last 24h growth history
@@ -17,6 +20,14 @@ export async function GET(
     }
 
     const { id } = await params;
+
+    // Validate node ID — reject undefined or non-UUID strings early
+    if (!id || id === 'undefined' || !UUID_REGEX.test(id)) {
+      return NextResponse.json(
+        { error: 'invalid node id' },
+        { status: 400 }
+      );
+    }
 
     // Current DB metrics from latest heartbeat
     const currentResult = await query(

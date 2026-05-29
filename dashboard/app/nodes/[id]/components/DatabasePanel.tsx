@@ -135,6 +135,8 @@ export default function DatabasePanel({ nodeId, dbEngine }: DatabasePanelProps) 
   const [collapsed, setCollapsed] = useState(false);
 
   useEffect(() => {
+    if (!nodeId || nodeId === 'undefined') return;
+
     let mounted = true;
     const fetchData = async () => {
       try {
