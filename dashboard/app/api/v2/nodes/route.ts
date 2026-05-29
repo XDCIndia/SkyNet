@@ -48,7 +48,8 @@ export async function GET(request: NextRequest) {
         n.name,
         n.network,
         n.role,
-        COALESCE(n.ipv4,
+        -- #205 — host(inet) casts to text so COALESCE branches share a type.
+        COALESCE(host(n.ipv4),
           NULLIF(split_part(split_part(n.fingerprint, '@', 2), ':', 1), 'null'),
           n.host) AS ip,
         n.client_type,
