@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useTheme } from 'next-themes';
 import {
@@ -60,6 +60,7 @@ const navItems: NavItem[] = [
 interface NetworkStatus {
   bestBlock: number;
   online: boolean;
+  stale?: boolean;
 }
 
 interface NetworkHealth {
@@ -141,21 +142,32 @@ export default function Sidebar() {
   const { theme, setTheme } = useTheme();
   const [networkStatus, setNetworkStatus] = useState<NetworkStatus | null>(null);
   const [lastFetched, setLastFetched] = useState<number>(0);
+  const [statsError, setStatsError] = useState(false);
   const [openIssueCount, setOpenIssueCount] = useState<number>(0);
   const [activeAlertCount, setActiveAlertCount] = useState<number>(0);
   const [networkHealth, setNetworkHealth] = useState<NetworkHealth | null>(null);
   const [, setTick] = useState(0);
+  const retryDelayRef = useRef(5000);
 
   const fetchNetworkStatus = useCallback(async () => {
     try {
       const res = await fetch('/api/v1/network/stats', { cache: 'no-store' });
       if (res.ok) {
         const data = await res.json();
-        setNetworkStatus({ bestBlock: data.bestBlock, online: true });
-        setLastFetched(Date.now());
+        const isStale = !!data.stale;
+        setNetworkStatus({ bestBlock: data.bestBlock, online: !isStale, stale: isStale });
+        setStatsError(isStale);
+        if (!isStale) {
+          setLastFetched(Date.now());
+          retryDelayRef.current = 5000; // reset backoff on success
+        }
+      } else {
+        setStatsError(true);
+        setNetworkStatus(prev => prev ? { ...prev, online: false, stale: true } : null);
       }
     } catch {
-      setNetworkStatus(prev => prev ? { ...prev, online: false } : null);
+      setStatsError(true);
+      setNetworkStatus(prev => prev ? { ...prev, online: false, stale: true } : null);
     }
   }, []);
 
@@ -267,17 +279,22 @@ export default function Sidebar() {
       {(!collapsed || isMobile) && networkStatus && (
         <div className="px-4 py-3 border-b border-[var(--border-subtle)]">
           <div className="flex items-center gap-2 text-xs">
-            <span className={`w-2 h-2 rounded-full ${networkStatus.online ? 'bg-[var(--success)]' : 'bg-[var(--critical)]'}`} />
+            <span className={`w-2 h-2 rounded-full ${networkStatus.online ? 'bg-[var(--success)]' : networkStatus.stale ? 'bg-[var(--warning)]' : 'bg-[var(--critical)]'}`} />
             <span className="text-[var(--text-secondary)]">XDC Mainnet</span>
           </div>
           <div className="text-xs text-[var(--text-tertiary)] mt-1">
             Block #{formatBlock(networkStatus.bestBlock)}
             <span className="mx-1">•</span>
-            <span className={networkStatus.online ? 'text-[var(--success)]' : 'text-[var(--critical)]'}>
-              {networkStatus.online ? 'Online' : 'Offline'}
+            <span className={networkStatus.online ? 'text-[var(--success)]' : networkStatus.stale ? 'text-[var(--warning)]' : 'text-[var(--critical)]'}>
+              {networkStatus.online ? 'Online' : networkStatus.stale ? 'Stale' : 'Offline'}
             </span>
           </div>
-          {networkHealth && (
+          {statsError && (
+            <div className="mt-1.5 text-[11px] text-[var(--warning)] leading-tight">
+              Stats unavailable — retrying
+            </div>
+          )}
+          {networkHealth && !statsError && (
             <div className="flex items-center gap-1.5 mt-1.5">
               <span className={`w-2 h-2 rounded-full ${
                 networkHealth.status === 'green' ? 'bg-[var(--success)]' :
@@ -291,9 +308,21 @@ export default function Sidebar() {
           )}
         </div>
       )}
+      {(!collapsed || isMobile) && !networkStatus && statsError && (
+        <div className="px-4 py-3 border-b border-[var(--border-subtle)]">
+          <div className="flex items-center gap-2 text-xs">
+            <span className="w-2 h-2 rounded-full bg-[var(--warning)]" />
+            <span className="text-[var(--warning)]">Stats unavailable</span>
+          </div>
+          <div className="text-[11px] text-[var(--text-tertiary)] mt-1">Retrying automatically</div>
+        </div>
+      )}
       {!isMobile && collapsed && networkStatus && (
         <div className="flex justify-center py-2 border-b border-[var(--border-subtle)]">
-          <span className={`w-2.5 h-2.5 rounded-full ${networkStatus.online ? 'bg-[var(--success)]' : 'bg-[var(--critical)]'}`} title={`Block #${networkStatus.bestBlock.toLocaleString()}`} />
+          <span
+            className={`w-2.5 h-2.5 rounded-full ${networkStatus.online ? 'bg-[var(--success)]' : networkStatus.stale ? 'bg-[var(--warning)]' : 'bg-[var(--critical)]'}`}
+            title={networkStatus.stale ? `Block #${networkStatus.bestBlock.toLocaleString()} (stale — retrying)` : `Block #${networkStatus.bestBlock.toLocaleString()}`}
+          />
         </div>
       )}
 
