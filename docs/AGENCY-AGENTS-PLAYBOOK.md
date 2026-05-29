@@ -288,7 +288,7 @@ leaves gaps, more than five dilutes synthesis quality.
 
 ---
 
-## Why this works — three meta-lessons from the SkyNet runs
+## Why this works — meta-lessons from the SkyNet runs
 
 1. **The four-persona rule matters.** Four was tractable; eight makes
    the synthesis dedup explode and the META becomes unreadable. Two
@@ -304,6 +304,36 @@ leaves gaps, more than five dilutes synthesis quality.
    ~7 individual P0 issues + ~4 individual high-leverage P1 issues +
    1 META with checklist + 1 roadmap PR = 13 GitHub artifacts for 40
    findings. A human can review the META + PR in under 20 minutes.
+
+4. **Use `isolation: "worktree"` for parallel implementation agents.**
+   When dispatching multiple agents that each modify code in parallel,
+   *always* set `isolation: "worktree"` on every `Agent` call.
+
+   ```ts
+   Agent({
+     description: "...",
+     subagent_type: "general-purpose",
+     model: "sonnet",
+     run_in_background: true,
+     isolation: "worktree",      // ← critical for parallel writes
+     prompt: "...",
+   })
+   ```
+
+   Without it, all agents share the same git working tree and each
+   agent's `git add` sweeps in sibling agents' uncommitted changes —
+   every PR ends up containing the union of all in-flight edits.
+   In Sprint 1 on SkyNet, 2 of 4 implementation PRs had to be closed
+   and rebuilt because they'd each picked up the other three agents'
+   files plus stray local artifacts (a freshly-installed gstack skill
+   directory). With `isolation: "worktree"` each agent works in its
+   own `/tmp/claude-worktree-…/` on its own branch, can't see
+   siblings, and the harness cleans up the worktree when the agent
+   exits with no changes.
+
+   The audit/discovery phase (Phase 2 above) does NOT need worktrees
+   — those agents read but don't write. Worktrees matter only for
+   Phase 5/6 (implementation agents fixing multiple issues in parallel).
 
 ---
 
