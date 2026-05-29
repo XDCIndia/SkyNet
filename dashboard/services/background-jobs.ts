@@ -31,19 +31,21 @@ interface JobConfig {
 
 async function checkBlockHashDivergence(): Promise<void> {
   try {
-    // Get the latest block height reported by each online node
+    // #208 — block_hash lives on skynet.node_metrics, not skynet.nodes.
+    // Join to pull the latest metrics row per active node and use those values.
     const nodesResult = await query(`
-      SELECT
+      SELECT DISTINCT ON (n.id)
         n.id         AS node_id,
         n.name       AS node_name,
         n.client_type,
-        n.block_height,
-        n.block_hash
+        m.block_height,
+        m.block_hash
       FROM skynet.nodes n
+      JOIN skynet.node_metrics m ON m.node_id = n.id
       WHERE n.is_active = true
         AND n.last_heartbeat > NOW() - INTERVAL '5 minutes'
-        AND n.block_height IS NOT NULL
-        AND n.block_hash IS NOT NULL
+        AND m.block_hash IS NOT NULL
+      ORDER BY n.id, m.collected_at DESC
     `);
 
     if (nodesResult.rows.length < 2) return; // Nothing to compare
@@ -114,8 +116,12 @@ async function checkBlockHashDivergence(): Promise<void> {
         }
       }
     }
-  } catch (err) {
-    logger.error('[Divergence] checkBlockHashDivergence error', { err });
+  } catch (err: any) {
+    // #208 — serialize the error properly; the prior `{ err }` form rendered as `{}`.
+    logger.error('[Divergence] checkBlockHashDivergence error', {
+      message: err?.message ?? String(err),
+      code: err?.code,
+    });
   }
 }
 
