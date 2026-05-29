@@ -213,13 +213,25 @@ export async function GET(request: NextRequest) {
     });
   } catch (error: any) {
     console.error('Error fetching network stats:', error);
-    
+
+    // If we have stale cached data, return it with a degraded flag so the UI
+    // can surface a "stale / retrying" indicator instead of a blank screen.
+    if (cache) {
+      return NextResponse.json(
+        { ...cache.data, stale: true, staleReason: error.message },
+        {
+          status: 200,
+          headers: { 'Cache-Control': 'no-store', 'X-Stats-Stale': '1' },
+        }
+      );
+    }
+
     return NextResponse.json(
-      { 
+      {
         error: 'Failed to fetch network stats',
         message: error.message,
       },
-      { status: 500 }
+      { status: 503 }
     );
   }
 }

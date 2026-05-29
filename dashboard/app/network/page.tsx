@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import DashboardLayout from '@/components/DashboardLayout';
 import { 
   Activity, 
@@ -17,6 +17,10 @@ import {
   TrendingUp,
   Box
 } from 'lucide-react';
+
+// Exponential-backoff constants for the network/stats retry loop
+const BACKOFF_BASE_MS = 5_000;
+const BACKOFF_MAX_MS = 60_000;
 
 interface NetworkStats {
   bestBlock: number;
@@ -47,6 +51,7 @@ interface NetworkStats {
   tps: number;
   pendingTxs: number;
   timestamp: string;
+  stale?: boolean;
 }
 
 interface NodeInfo {
@@ -77,30 +82,36 @@ function formatTimeRemaining(seconds: number): string {
   return `${mins}m ${secs}s`;
 }
 
-function StatCard({ 
-  label, 
-  value, 
-  subValue, 
-  icon: Icon, 
+function StatCard({
+  label,
+  value,
+  subValue,
+  icon: Icon,
   color = '#1E90FF',
-  pulse = false 
-}: { 
+  pulse = false,
+  stale = false,
+}: {
   label: string;
   value: string | number;
   subValue?: string;
   icon: React.ElementType;
   color?: string;
   pulse?: boolean;
+  stale?: boolean;
 }) {
   return (
-    <div className="bg-gradient-to-br from-[#111827] to-[#0f1729] rounded-xl p-5 border border-white/5 relative overflow-hidden">
+    <div
+      className="bg-gradient-to-br from-[#111827] to-[#0f1729] rounded-xl p-5 border border-white/5 relative overflow-hidden transition-opacity"
+      style={{ opacity: stale ? 0.55 : 1 }}
+      title={stale ? 'Value may be stale — stats are being retried' : undefined}
+    >
       <div className="flex items-start justify-between">
         <div className="flex items-center gap-3">
-          <div 
+          <div
             className="p-2.5 rounded-lg"
             style={{ backgroundColor: `${color}15` }}
           >
-            <Icon className="w-5 h-5" style={{ color }} />
+            <Icon className="w-5 h-5" style={{ color: stale ? '#94A3B8' : color }} />
           </div>
           <div>
             <p className="text-xs text-[#64748B] uppercase tracking-wider mb-0.5">{label}</p>
@@ -110,7 +121,7 @@ function StatCard({
             )}
           </div>
         </div>
-        {pulse && (
+        {pulse && !stale && (
           <span className="relative flex h-2.5 w-2.5">
             <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#10B981] opacity-75"></span>
             <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-[#10B981]"></span>
@@ -529,39 +540,63 @@ export default function NetworkPage() {
   const [nodes, setNodes] = useState<NodeInfo[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [statsStale, setStatsStale] = useState(false);
   const [lastUpdated, setLastUpdated] = useState(0);
+  const retryDelayRef = useRef(BACKOFF_BASE_MS);
+  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const fetchData = useCallback(async () => {
     try {
       setError(null);
-      
+
       const statsRes = await fetch('/api/v1/network/stats', { cache: 'no-store' });
       if (statsRes.ok) {
         const statsData = await statsRes.json();
-        setStats(statsData);
+        if (statsData.stale) {
+          // Backend returned stale cached data — mark degraded but still render
+          setStats(statsData);
+          setStatsStale(true);
+          // Schedule a faster retry using exponential backoff
+          retryDelayRef.current = Math.min(retryDelayRef.current * 2, BACKOFF_MAX_MS);
+          retryTimerRef.current = setTimeout(fetchData, retryDelayRef.current);
+        } else {
+          setStats(statsData);
+          setStatsStale(false);
+          retryDelayRef.current = BACKOFF_BASE_MS; // reset on success
+        }
       } else {
-        throw new Error('Failed to fetch network stats');
+        setStatsStale(true);
+        if (!stats) setError('Network stats temporarily unavailable — retrying automatically');
+        retryDelayRef.current = Math.min(retryDelayRef.current * 2, BACKOFF_MAX_MS);
+        retryTimerRef.current = setTimeout(fetchData, retryDelayRef.current);
       }
-      
+
       const fleetRes = await fetch('/api/v1/fleet/status', { cache: 'no-store' });
       if (fleetRes.ok) {
         const fleetData = await fleetRes.json();
         setNodes(fleetData.nodes?.slice(0, 10) || []);
       }
-      
+
       setLastUpdated(0);
     } catch (err) {
       console.error('Error fetching data:', err);
-      setError(err instanceof Error ? err.message : 'Failed to fetch data');
+      setStatsStale(true);
+      if (!stats) setError('Network stats temporarily unavailable — retrying automatically');
+      retryDelayRef.current = Math.min(retryDelayRef.current * 2, BACKOFF_MAX_MS);
+      retryTimerRef.current = setTimeout(fetchData, retryDelayRef.current);
     } finally {
       setLoading(false);
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
     fetchData();
     const intervalId = setInterval(fetchData, REFRESH_INTERVAL);
-    return () => clearInterval(intervalId);
+    return () => {
+      clearInterval(intervalId);
+      if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
+    };
   }, [fetchData]);
 
   useEffect(() => {
@@ -578,8 +613,19 @@ export default function NetworkPage() {
   if (!stats) {
     return (
       <DashboardLayout>
-        <div className="p-4 rounded-xl bg-[#EF4444]/10 border border-[#EF4444]/30 text-[#EF4444]">
-          Failed to load network stats. Please try again later.
+        <div className="mb-4 flex items-start gap-3 p-4 rounded-xl bg-[var(--warning)]/10 border border-[var(--warning)]/30 text-[var(--warning)]">
+          <span className="mt-0.5 text-base">&#9888;</span>
+          <div>
+            <p className="font-semibold text-sm">Network stats temporarily unavailable</p>
+            <p className="text-xs opacity-80 mt-0.5">Retrying automatically with exponential backoff — no action needed.</p>
+          </div>
+          <button
+            onClick={fetchData}
+            className="ml-auto flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-[var(--warning)]/10 hover:bg-[var(--warning)]/20 border border-[var(--warning)]/30 transition-colors"
+          >
+            <RefreshCw className="w-3 h-3" />
+            Retry now
+          </button>
         </div>
       </DashboardLayout>
     );
@@ -595,7 +641,7 @@ export default function NetworkPage() {
               </h1>
               <p className="text-sm text-[#64748B] mt-1">
                 Real-time XDC network monitoring
-                {lastUpdated < 3 && (
+                {!statsStale && lastUpdated < 3 && (
                   <span className="inline-flex items-center gap-1 ml-2">
                     <span className="relative flex h-2 w-2">
                       <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#10B981] opacity-75"></span>
@@ -604,9 +650,18 @@ export default function NetworkPage() {
                     <span className="text-[#10B981] text-xs">Live</span>
                   </span>
                 )}
+                {statsStale && (
+                  <span className="inline-flex items-center gap-1 ml-2 text-[var(--warning)] text-xs">
+                    <span className="relative flex h-2 w-2">
+                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[var(--warning)] opacity-60"></span>
+                      <span className="relative inline-flex rounded-full h-2 w-2 bg-[var(--warning)]"></span>
+                    </span>
+                    Stale — retrying
+                  </span>
+                )}
               </p>
             </div>
-            
+
             <button
               onClick={fetchData}
               className="flex items-center gap-2 px-4 py-2 bg-white/5 hover:bg-white/10 border border-white/10 rounded-lg text-sm text-[#F1F5F9] transition-colors"
@@ -616,7 +671,23 @@ export default function NetworkPage() {
             </button>
           </div>
 
-          {error && (
+          {statsStale && (
+            <div className="mb-4 flex items-start gap-3 p-3 rounded-xl bg-[var(--warning)]/10 border border-[var(--warning)]/30">
+              <span className="text-[var(--warning)] text-sm mt-0.5">&#9888;</span>
+              <p className="text-xs text-[var(--warning)]">
+                Network stats are temporarily unavailable. Showing last known values — retrying automatically.
+              </p>
+              <button
+                onClick={fetchData}
+                className="ml-auto flex-shrink-0 flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-lg bg-[var(--warning)]/10 hover:bg-[var(--warning)]/20 border border-[var(--warning)]/30 text-[var(--warning)] transition-colors"
+              >
+                <RefreshCw className="w-3 h-3" />
+                Retry
+              </button>
+            </div>
+          )}
+
+          {error && !statsStale && (
             <div className="mb-6 p-4 rounded-xl bg-[#EF4444]/10 border border-[#EF4444]/30 text-[#EF4444]">
               {error}
             </div>
@@ -629,43 +700,49 @@ export default function NetworkPage() {
               icon={Hash}
               color="#1E90FF"
               pulse
+              stale={statsStale}
             />
-            
+
             <StatCard
               label="Avg Block Time"
               value={`${stats.avgBlockTime}s`}
               subValue="~2s target"
               icon={Clock}
               color="#10B981"
+              stale={statsStale}
             />
-            
+
             <StatCard
               label="Gas Price"
               value={stats.gasPrice}
               icon={Zap}
               color="#F59E0B"
+              stale={statsStale}
             />
-            
+
             <StatCard
               label="Active Nodes"
               value={stats.activeNodes}
               icon={Server}
               color="#8B5CF6"
+              stale={statsStale}
             />
-            
+
             <StatCard
               label="TPS"
               value={stats.tps.toFixed(1)}
               subValue="avg"
               icon={TrendingUp}
               color="#EC4899"
+              stale={statsStale}
             />
-            
+
             <StatCard
               label="Pending Txs"
               value={stats.pendingTxs}
               icon={BarChart3}
               color="#64748B"
+              stale={statsStale}
             />
           </div>
 

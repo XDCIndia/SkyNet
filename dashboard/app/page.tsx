@@ -145,6 +145,7 @@ interface NetworkStats {
     progress: number;
     blocksRemaining: number;
   };
+  stale?: boolean;
 }
 
 function StatusDot({ status }: { status: string }) {
@@ -511,17 +512,26 @@ function NetworkHealthBanner({
 }
 
 // Network Stats Bar Component - ethstats-style
-function NetworkStatsBar({ 
+function NetworkStatsBar({
   stats,
-  lastUpdated
-}: { 
+  lastUpdated,
+  stale = false,
+}: {
   stats: NetworkStats | null;
   lastUpdated: number;
+  stale?: boolean;
 }) {
   if (!stats) return null;
 
   return (
-    <div className="bg-gradient-to-r from-[var(--bg-card)] to-[var(--bg-body)] rounded-xl p-4 border border-[var(--border-subtle)] mb-6">
+    <div className="mb-6">
+      {stale && (
+        <div className="flex items-center gap-2 px-4 py-2.5 mb-2 rounded-xl bg-[var(--warning)]/10 border border-[var(--warning)]/30 text-[var(--warning)] text-xs">
+          <span>&#9888;</span>
+          <span>Network stats are temporarily unavailable. Showing last known values — retrying automatically.</span>
+        </div>
+      )}
+    <div className={`bg-gradient-to-r from-[var(--bg-card)] to-[var(--bg-body)] rounded-xl p-4 border border-[var(--border-subtle)]${stale ? ' opacity-60' : ''}`}>
       {/* Top Row */}
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4 mb-4">
         {/* Best Block */}
@@ -635,10 +645,14 @@ function NetworkStatsBar({
           <span className="text-sm font-bold text-[var(--text-primary)] font-mono-nums">{stats.difficulty}</span>
         </div>
 
-        {lastUpdated < 3 && (
+        {lastUpdated < 3 && !stale && (
           <span className="text-xs text-[var(--success)]">● Live</span>
         )}
+        {stale && (
+          <span className="text-xs text-[var(--warning)]">● Stale</span>
+        )}
       </div>
+    </div>
     </div>
   );
 }
@@ -1458,6 +1472,7 @@ function HomeContent() {
   const [incidents, setIncidents] = useState<Incident[]>([]);
   const [peers, setPeers] = useState<HealthyPeersSummary | null>(null);
   const [networkStats, setNetworkStats] = useState<NetworkStats | null>(null);
+  const [networkStatsStale, setNetworkStatsStale] = useState(false);
   const [filter, setFilter] = useState<FilterType>('all'); // Default to 'all' — show every node including block=0
   const [viewMode, setViewMode] = useState<ViewMode>('grid');
   const [searchQuery, setSearchQuery] = useState('');
@@ -1558,6 +1573,9 @@ function HomeContent() {
       if (networkRes.ok) {
         const networkData = await networkRes.json();
         setNetworkStats(networkData);
+        setNetworkStatsStale(!!networkData.stale);
+      } else {
+        setNetworkStatsStale(true);
       }
       
       setLastUpdated(0);
@@ -1923,10 +1941,17 @@ function HomeContent() {
           )}
 
           {networkStats && (
-            <NetworkStatsBar 
+            <NetworkStatsBar
               stats={networkStats}
               lastUpdated={lastUpdated}
+              stale={networkStatsStale}
             />
+          )}
+          {!networkStats && networkStatsStale && (
+            <div className="flex items-center gap-2 px-4 py-2.5 mb-6 rounded-xl bg-[var(--warning)]/10 border border-[var(--warning)]/30 text-[var(--warning)] text-xs">
+              <span>&#9888;</span>
+              <span>Network stats temporarily unavailable — retrying automatically.</span>
+            </div>
           )}
 
           {fleet && (
