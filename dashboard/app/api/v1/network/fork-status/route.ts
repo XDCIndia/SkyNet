@@ -18,12 +18,13 @@ export async function GET(request: NextRequest) {
     // and check for hash divergence
     const result = await client.query(`
       WITH recent_metrics AS (
+        -- #201 — client_type lives on skynet.nodes, not skynet.node_metrics
         SELECT DISTINCT ON (n.id, m.block_height)
           n.id AS node_id,
           n.name,
           m.block_height,
           m.block_hash,
-          m.client_type,
+          n.client_type,
           m.collected_at
         FROM skynet.nodes n
         JOIN skynet.node_metrics m ON m.node_id = n.id
@@ -79,7 +80,7 @@ export async function GET(request: NextRequest) {
           n.name,
           m.block_height AS "blockHeight",
           m.block_hash AS "blockHash",
-          m.client_type AS "clientType"
+          n.client_type AS "clientType"
         FROM skynet.nodes n
         JOIN skynet.node_metrics m ON m.node_id = n.id
         WHERE n.is_active = true
