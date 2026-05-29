@@ -18,9 +18,10 @@ async function query(sql: string, params?: unknown[]) {
 async function evaluateRules() {
   const results: Array<{ rule: string; newAlerts: number; skipped: number }> = [];
 
+  // #219 — schema uses is_active + condition_type, not enabled + rule_type.
   const rules = await query(`
-    SELECT * FROM skynet.alert_rules 
-    WHERE enabled = true AND rule_type IS NOT NULL
+    SELECT * FROM skynet.alert_rules
+    WHERE is_active = true AND condition_type IS NOT NULL
   `);
 
   for (const rule of rules.rows) {
@@ -29,10 +30,10 @@ async function evaluateRules() {
     let skipped = 0;
 
     try {
-      switch (rule.rule_type) {
+      switch (rule.condition_type) {
         case 'node_offline': {
           // Nodes with no heartbeat for N minutes
-          const minutes = rule.threshold || 5;
+          const minutes = rule.threshold_value || 5;
           matchingNodes = await query(`
             SELECT DISTINCT n.id, n.name 
             FROM skynet.nodes n
@@ -45,9 +46,9 @@ async function evaluateRules() {
           break;
         }
 
-        case 'sync_stalled': {
+        case 'sync_behind': {
           // Block height unchanged for N minutes — look at last 2 metrics
-          const minutes = rule.threshold || 10;
+          const minutes = rule.threshold_value || 10;
           matchingNodes = await query(`
             SELECT n.id, n.name
             FROM skynet.nodes n
@@ -68,8 +69,8 @@ async function evaluateRules() {
           break;
         }
 
-        case 'low_peers': {
-          const threshold = rule.threshold || 2;
+        case 'peer_count': {
+          const threshold = rule.threshold_value || 2;
           matchingNodes = await query(`
             SELECT DISTINCT n.id, n.name
             FROM skynet.nodes n
@@ -89,8 +90,8 @@ async function evaluateRules() {
           break;
         }
 
-        case 'disk_full': {
-          const threshold = rule.threshold || 90;
+        case 'disk_usage': {
+          const threshold = rule.threshold_value || 90;
           matchingNodes = await query(`
             SELECT DISTINCT n.id, n.name
             FROM skynet.nodes n
@@ -110,8 +111,8 @@ async function evaluateRules() {
           break;
         }
 
-        case 'high_cpu': {
-          const threshold = rule.threshold || 95;
+        case 'cpu_usage': {
+          const threshold = rule.threshold_value || 95;
           matchingNodes = await query(`
             SELECT DISTINCT n.id, n.name
             FROM skynet.nodes n
@@ -135,7 +136,7 @@ async function evaluateRules() {
           continue;
       }
     } catch (err) {
-      console.error(`Alert evaluation error for rule ${rule.id} (${rule.rule_type}):`, err);
+      console.error(`Alert evaluation error for rule ${rule.id} (${rule.condition_type}):`, err);
       continue;
     }
 
@@ -158,8 +159,8 @@ async function evaluateRules() {
           node.id,
           node.name,
           rule.severity || 'warning',
-          `${rule.name || rule.rule_type}: ${node.name}`,
-          `${rule.rule_type} threshold (${rule.threshold}) breached on node ${node.name}`,
+          `${rule.name || rule.condition_type}: ${node.name}`,
+          `${rule.condition_type} threshold (${rule.threshold_value}) breached on node ${node.name}`,
         ]);
         newAlerts++;
       } else {
@@ -167,7 +168,7 @@ async function evaluateRules() {
       }
     }
 
-    results.push({ rule: rule.name || rule.rule_type, newAlerts, skipped });
+    results.push({ rule: rule.name || rule.condition_type, newAlerts, skipped });
   }
 
   return results;

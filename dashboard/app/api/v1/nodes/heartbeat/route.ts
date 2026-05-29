@@ -257,10 +257,14 @@ async function evaluateAlertsAsync(client: any, nodeId: string): Promise<void> {
     const metrics = metricsResult.rows[0];
     if (!metrics) return;
 
-    // Get enabled rules
+    // #219 — column names had drifted (rule_type/enabled/threshold are leftover
+    // half-renames). Canonical schema uses condition_type / is_active /
+    // threshold_value, and the check constraint accepts
+    // disk_usage|cpu_usage|peer_count (not disk_full|high_cpu|low_peers).
     const rulesResult = await client.query(`
       SELECT * FROM skynet.alert_rules
-      WHERE enabled = true AND rule_type IN ('disk_full', 'high_cpu', 'low_peers')
+      WHERE is_active = true
+        AND condition_type IN ('disk_usage', 'cpu_usage', 'peer_count')
         AND (node_id IS NULL OR node_id = $1)
     `, [nodeId]);
 
@@ -271,21 +275,22 @@ async function evaluateAlertsAsync(client: any, nodeId: string): Promise<void> {
 
     for (const rule of rulesResult.rows) {
       let breached = false;
-      switch (rule.rule_type) {
-        case 'disk_full':
-          breached = metrics.disk_percent > (rule.threshold || 90);
+      const threshold = Number(rule.threshold_value);
+      switch (rule.condition_type) {
+        case 'disk_usage':
+          breached = metrics.disk_percent > (threshold || 90);
           break;
-        case 'high_cpu':
-          breached = metrics.cpu_percent > (rule.threshold || 95);
+        case 'cpu_usage':
+          breached = metrics.cpu_percent > (threshold || 95);
           break;
-        case 'low_peers':
-          breached = metrics.peer_count < (rule.threshold || 2);
+        case 'peer_count':
+          breached = metrics.peer_count < (threshold || 2);
           break;
       }
 
       if (!breached) continue;
 
-      const cooldown = rule.cooldown_minutes || 30;
+      const cooldown = rule.duration_minutes || 30;
       const recent = await client.query(`
         SELECT id FROM skynet.alerts
         WHERE rule_id = $1 AND node_id = $2
@@ -303,7 +308,7 @@ async function evaluateAlertsAsync(client: any, nodeId: string): Promise<void> {
           nodeName,
           rule.severity || 'warning',
           `${rule.name}: ${nodeName}`,
-          `${rule.rule_type} threshold (${rule.threshold}) breached on ${nodeName}`,
+          `${rule.condition_type} threshold (${threshold}) breached on ${nodeName}`,
         ]);
       }
     }
