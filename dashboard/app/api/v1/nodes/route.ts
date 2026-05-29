@@ -26,8 +26,9 @@ export async function GET(request: NextRequest) {
     const sql = `
       SELECT
         n.id, n.name, n.network, n.role, n.status,
-        -- IP: prefer explicit ipv4, fall back to fingerprint parsing
-        COALESCE(n.ipv4, NULLIF(split_part(split_part(n.fingerprint, '@', 2), ':', 1), 'null'), n.host) AS ipv4,
+        -- IP: prefer explicit ipv4, fall back to fingerprint parsing.
+        -- #205 — host(inet) casts to text so COALESCE branches share a type.
+        COALESCE(host(n.ipv4), NULLIF(split_part(split_part(n.fingerprint, '@', 2), ':', 1), 'null'), n.host) AS ipv4,
         n.client_type, n.coinbase,
         n.created_at, n.last_heartbeat,
         n.last_seen,
