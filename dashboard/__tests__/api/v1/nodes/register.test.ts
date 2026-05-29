@@ -79,10 +79,7 @@ describe('POST /api/v1/nodes/register', () => {
     expect(res.status).toBe(400);
   });
 
-  // The route's current catch-all returns 500 for every DB error, including the
-  // pg unique-constraint code '23505'. Locks in current behavior; the desired
-  // 409 detection is tracked in issue #177.
-  it('returns 500 (currently) on duplicate-name pg unique violation', async () => {
+  it('returns 409 on duplicate-name pg unique-constraint violation — #177', async () => {
     mockWithTransaction.mockRejectedValue({ code: '23505' });
 
     const req = createMockRequest('POST', '/api/v1/nodes/register', {
@@ -90,8 +87,19 @@ describe('POST /api/v1/nodes/register', () => {
     });
 
     const res = await POST(req, {} as never);
-    expect(res.status).toBe(500);
+    const data = await res.json();
+    expect(res.status).toBe(409);
+    expect(data.code).toBe('DUPLICATE_NAME');
   });
 
-  it.todo('should return 409 on duplicate-name unique constraint violation');
+  it('still returns 500 on unrelated DB errors', async () => {
+    mockWithTransaction.mockRejectedValue(new Error('connection lost'));
+
+    const req = createMockRequest('POST', '/api/v1/nodes/register', {
+      body: validBody({ name: 'unrelated-error' }),
+    });
+
+    const res = await POST(req, {} as never);
+    expect(res.status).toBe(500);
+  });
 });

@@ -1,35 +1,69 @@
+/**
+ * PM2 ecosystem for XDC SkyNet.
+ *
+ * Two long-running processes:
+ *   - skynet-dashboard : Next.js server (port from PORT, default 3005)
+ *   - skynet-ws       : WebSocket server (port from WS_PORT, default 3006)
+ *
+ * Secrets are NEVER hardcoded here. PM2 inherits the shell's env, so set
+ * variables in `dashboard/.env.local` (gitignored) and run:
+ *
+ *   set -a; source .env.local; set +a; npx pm2 start ecosystem.config.js
+ *
+ * Or use pm2's --env-file flag when available, or your process supervisor's
+ * standard secret-injection mechanism (Kubernetes Secret, systemd
+ * EnvironmentFile, etc.) in real deployments.
+ *
+ * Run from the dashboard/ directory.
+ */
+
+const path = require('path');
+const cwd = __dirname;
+
+const baseEnv = {
+  NODE_ENV: process.env.NODE_ENV || 'production',
+  PORT: process.env.PORT || '3005',
+  WS_PORT: process.env.WS_PORT || '3006',
+};
+
 module.exports = {
   apps: [
     {
       name: 'skynet-dashboard',
       script: 'node_modules/next/dist/bin/next',
-      args: 'start -p 3005',
-      cwd: '/root/.openclaw/workspace/SkyNet/dashboard',
-      env: {
-        NODE_ENV: 'production',
-        DATABASE_URL: 'postgresql://gateway:xdc_news_2025_secure@127.0.0.1:5433/xdc_gateway?schema=skynet',
-        API_KEYS: 'skynet-api-key-2025-secure',
-        ADMIN_SECRET: 'skynet-admin-secret-2025',
-        ADMIN_API_KEY: 'skynet-admin-api-key-2025',
-        DASHBOARD_API_KEY: 'skynet-dashboard-key-2025',
-        JWT_SECRET: 'skynet-jwt-secret-2025-change-in-production',
-        WS_PORT: 3006,
-        PORT: 3005
-      }
+      args: ['start', '-p', baseEnv.PORT],
+      cwd,
+      instances: 1,
+      exec_mode: 'fork',
+      autorestart: true,
+      max_restarts: 10,
+      min_uptime: '30s',
+      max_memory_restart: '1G',
+      kill_timeout: 10000,
+      listen_timeout: 30000,
+      env: baseEnv,
+      out_file: path.join(cwd, 'logs', 'dashboard.out.log'),
+      error_file: path.join(cwd, 'logs', 'dashboard.err.log'),
+      log_date_format: 'YYYY-MM-DD HH:mm:ss Z',
+      merge_logs: true,
     },
     {
       name: 'skynet-ws',
       script: 'node_modules/.bin/tsx',
-      args: 'ws-server.ts',
-      cwd: '/root/.openclaw/workspace/SkyNet/dashboard',
-      env: {
-        NODE_ENV: 'production',
-        DATABASE_URL: 'postgresql://gateway:xdc_news_2025_secure@127.0.0.1:5433/xdc_gateway?schema=skynet',
-        API_KEYS: 'skynet-api-key-2025-secure',
-        JWT_SECRET: 'skynet-jwt-secret-2025-change-in-production',
-        WS_PORT: 3006,
-        WS_AUTH_REQUIRED: 'false'
-      }
-    }
-  ]
-}
+      args: ['ws-server.ts'],
+      cwd,
+      instances: 1,
+      exec_mode: 'fork',
+      autorestart: true,
+      max_restarts: 10,
+      min_uptime: '30s',
+      max_memory_restart: '512M',
+      kill_timeout: 5000,
+      env: baseEnv,
+      out_file: path.join(cwd, 'logs', 'ws.out.log'),
+      error_file: path.join(cwd, 'logs', 'ws.err.log'),
+      log_date_format: 'YYYY-MM-DD HH:mm:ss Z',
+      merge_logs: true,
+    },
+  ],
+};

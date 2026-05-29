@@ -29,18 +29,23 @@ interface RateLimitEntry {
 // Rate Limit Tiers Configuration
 // =============================================================================
 
+// Limits below were set in commit 1733203 ("increase rate limits 10x") — by feel,
+// not measurement. #168 wires Prometheus observation via /api/internal/metrics.
+// After ~7 days of production traffic, set each ceiling to `p99 × 1.5` from the
+// `skynet_rate_limit_observed_requests_per_min` histogram and update this comment
+// with the percentile + date so the next adjustment has a baseline.
 export const RATE_LIMIT_TIERS = {
-  // Public / unauthenticated requests — 60 req/min per IP
+  // Public / unauthenticated requests — per IP
   public: {
     windowMs: 60_000,
     maxRequests: parseInt(process.env.RATE_LIMIT_PUBLIC || '600', 10),
   },
-  // Authenticated (API-key) requests — 300 req/min per key
+  // Authenticated (API-key) requests — per key
   authenticated: {
     windowMs: 60_000,
     maxRequests: parseInt(process.env.RATE_LIMIT_AUTHENTICATED || '1200', 10),
   },
-  // Heartbeat — 120 req/min per node (allows ~2 req/s)
+  // Heartbeat — per node
   heartbeat: {
     windowMs: 60_000,
     maxRequests: parseInt(process.env.RATE_LIMIT_HEARTBEAT || '600', 10),
@@ -194,6 +199,68 @@ export function _resetBypassWarningLatchForTesting(): void {
 }
 
 // =============================================================================
+// Observation Buffer (for #168 — data-driven rate limits)
+// =============================================================================
+
+export type IdentifierType = 'ip' | 'key' | 'node';
+
+export interface ObservationBucket {
+  tier: RateLimitTier;
+  identifierType: IdentifierType;
+  minute: number; // floor(timestamp / 60_000) — UTC minute bucket
+  count: number;  // total decisions in this bucket
+  limited: number; // subset of count that were rate-limited
+}
+
+const OBSERVATION_RETENTION_MINUTES = 10;
+const observations = new Map<string, ObservationBucket>();
+
+function identifierTypeOf(identifier: string): IdentifierType {
+  if (identifier.startsWith('key:')) return 'key';
+  if (identifier.startsWith('ip:')) return 'ip';
+  return 'node'; // heartbeat tier uses raw node-id
+}
+
+function recordObservation(
+  tier: RateLimitTier,
+  identifier: string,
+  limited: boolean
+): void {
+  const identifierType = identifierTypeOf(identifier);
+  const minute = Math.floor(Date.now() / 60_000);
+  const key = `${tier}:${identifierType}:${minute}`;
+
+  let bucket = observations.get(key);
+  if (!bucket) {
+    bucket = { tier, identifierType, minute, count: 0, limited: 0 };
+    observations.set(key, bucket);
+  }
+  bucket.count++;
+  if (limited) bucket.limited++;
+
+  // Prune buckets older than retention window
+  const cutoff = minute - OBSERVATION_RETENTION_MINUTES;
+  observations.forEach((b, k) => {
+    if (b.minute < cutoff) observations.delete(k);
+  });
+}
+
+/**
+ * Snapshot of rate-limit observations from the last 10 minutes.
+ * Consumed by the Prometheus scrape endpoint to populate histograms.
+ */
+export function getRateLimitObservations(): ObservationBucket[] {
+  return Array.from(observations.values());
+}
+
+/**
+ * Test-only: wipe the observation buffer between assertions.
+ */
+export function _resetObservationsForTesting(): void {
+  observations.clear();
+}
+
+// =============================================================================
 // Main Rate Limit Function
 // =============================================================================
 
@@ -210,7 +277,9 @@ export function checkRateLimit(
   const config = RATE_LIMIT_TIERS[tier];
   const key = `${tier}:${identifier}`;
 
-  return checkSlidingWindow(key, config);
+  const result = checkSlidingWindow(key, config);
+  recordObservation(tier, identifier, result.limited);
+  return result;
 }
 
 // =============================================================================
