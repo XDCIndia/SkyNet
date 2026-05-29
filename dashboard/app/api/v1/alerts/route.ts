@@ -30,12 +30,13 @@ async function getHandler(request: NextRequest) {
 
   const { searchParams } = new URL(request.url);
   
+  // #202 — coerce null → undefined; zod .optional() rejects null
   const params = AlertQuerySchema.parse({
-    status: searchParams.get('status'),
-    severity: searchParams.get('severity'),
-    nodeId: searchParams.get('nodeId'),
-    limit: searchParams.get('limit'),
-    cursor: searchParams.get('cursor'),
+    status: searchParams.get('status') ?? undefined,
+    severity: searchParams.get('severity') ?? undefined,
+    nodeId: searchParams.get('nodeId') ?? undefined,
+    limit: searchParams.get('limit') ?? undefined,
+    cursor: searchParams.get('cursor') ?? undefined,
   });
 
   const cacheKey = generateCacheKey('alerts', 'list', params);
