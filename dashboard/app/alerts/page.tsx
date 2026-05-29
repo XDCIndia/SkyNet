@@ -308,6 +308,7 @@ export default function AlertsPage() {
             <input
               type="password"
               autoComplete="off"
+              aria-label="Admin API token"
               placeholder="Paste an admin API key (from API_KEYS env)"
               value={tokenDraft}
               onChange={e => setTokenDraft(e.target.value)}
@@ -576,7 +577,9 @@ export default function AlertsPage() {
               <h2 className="text-lg font-semibold text-[var(--text-primary)]">Notification Channels</h2>
               <button
                 onClick={() => { setEditingChannel(null); setShowChannelModal(true); }}
-                className="px-4 py-2 bg-[var(--accent-blue)] text-white rounded-lg text-sm font-medium hover:bg-[var(--accent-blue)]/90 transition-colors flex items-center gap-2"
+                disabled={!hasAdminToken}
+                title={!hasAdminToken ? 'Set admin token (above) to take action.' : undefined}
+                className="px-4 py-2 bg-[var(--accent-blue)] text-white rounded-lg text-sm font-medium hover:bg-[var(--accent-blue)]/90 transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <Plus className="w-4 h-4" />
                 Add Channel
@@ -618,13 +621,17 @@ export default function AlertsPage() {
                     <div className="flex items-center gap-1">
                       <button
                         onClick={() => { setEditingChannel(channel); setShowChannelModal(true); }}
-                        className="p-2 hover:bg-[var(--bg-hover)] rounded-lg transition-colors"
+                        disabled={!hasAdminToken}
+                        title={!hasAdminToken ? 'Set admin token (above) to take action.' : 'Edit'}
+                        className="p-2 hover:bg-[var(--bg-hover)] rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         <Edit2 className="w-4 h-4 text-[var(--text-secondary)]" />
                       </button>
                       <button
                         onClick={() => handleDeleteChannel(channel.id)}
-                        className="p-2 hover:bg-[var(--critical)]/10 rounded-lg transition-colors"
+                        disabled={!hasAdminToken}
+                        title={!hasAdminToken ? 'Set admin token (above) to take action.' : 'Delete'}
+                        className="p-2 hover:bg-[var(--critical)]/10 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         <Trash2 className="w-4 h-4 text-[var(--critical)]" />
                       </button>
@@ -725,6 +732,7 @@ export default function AlertsPage() {
       {showChannelModal && (
         <ChannelModal
           channel={editingChannel}
+          hasAdminToken={hasAdminToken}
           onClose={() => setShowChannelModal(false)}
           onSave={() => { setShowChannelModal(false); fetchData(); }}
         />
@@ -931,8 +939,9 @@ function RuleModal({ rule, channels, onClose, onSave }: {
 }
 
 // Channel Modal Component
-function ChannelModal({ channel, onClose, onSave }: {
+function ChannelModal({ channel, hasAdminToken, onClose, onSave }: {
   channel: AlertChannel | null;
+  hasAdminToken: boolean;
   onClose: () => void;
   onSave: () => void;
 }) {
@@ -1217,8 +1226,9 @@ function ChannelModal({ channel, onClose, onSave }: {
             </button>
             <button
               type="submit"
-              disabled={saving || !form.name}
-              className="flex-1 px-4 py-2 bg-[var(--accent-blue)] text-white rounded-lg font-medium disabled:opacity-50"
+              disabled={saving || !form.name || !hasAdminToken}
+              title={!hasAdminToken ? 'Set admin token (above) to take action.' : undefined}
+              className="flex-1 px-4 py-2 bg-[var(--accent-blue)] text-white rounded-lg font-medium disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {saving ? 'Saving...' : channel ? 'Update' : 'Create'}
             </button>
