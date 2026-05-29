@@ -235,11 +235,22 @@ async function postHandler(request: NextRequest) {
     }, { status: 201 });
 
   } catch (error: any) {
+    // pg unique-constraint violation → 409 Conflict (#177)
+    if (error?.code === '23505') {
+      return NextResponse.json(
+        {
+          success: false,
+          error: 'A node with that name already exists',
+          code: 'DUPLICATE_NAME',
+        },
+        { status: 409 }
+      );
+    }
     console.error('Registration error:', error);
     return NextResponse.json(
-      { 
-        success: false, 
-        error: error.message || 'Registration failed' 
+      {
+        success: false,
+        error: error.message || 'Registration failed',
       },
       { status: 500 }
     );

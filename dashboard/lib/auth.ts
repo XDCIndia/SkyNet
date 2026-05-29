@@ -13,19 +13,14 @@ export interface AuthResult {
  * Validates against API_KEYS env var (comma-separated list)
  */
 export async function authenticateRequest(req: NextRequest): Promise<AuthResult> {
-  // Auth bypass when ENABLE_AUTH is explicitly set to 'false'
-  if (process.env.ENABLE_AUTH === 'false') {
-    return { valid: true, permissions: ['*'] };
-  }
-
   const authHeader = req.headers.get('authorization');
-  
+
   if (!authHeader) {
     return { valid: false, error: 'Missing Authorization header' };
   }
 
   const [scheme, token] = authHeader.split(' ');
-  
+
   if (scheme?.toLowerCase() !== 'bearer' || !token) {
     return { valid: false, error: 'Invalid Authorization format. Use: Bearer <token>' };
   }
@@ -33,9 +28,16 @@ export async function authenticateRequest(req: NextRequest): Promise<AuthResult>
   // Get allowed API keys from env
   const apiKeysEnv = process.env.API_KEYS || '';
   const allowedKeys = apiKeysEnv.split(',').map(k => k.trim()).filter(Boolean);
-  
+
   if (allowedKeys.length === 0) {
-    // No API keys configured — allow all requests (auth disabled)
+    // Fail closed: a misconfigured API_KEYS must never open the API.
+    // env.ts already requires API_KEYS in production; this is the runtime backstop.
+    if (process.env.NODE_ENV === 'production') {
+      console.error('AUTH FAIL-CLOSED: API_KEYS not configured in production');
+      return { valid: false, error: 'Authentication not configured' };
+    }
+    // In non-production, still require a token but accept any non-empty value
+    // so contributors can run locally without setting API_KEYS at all.
     return { valid: true, permissions: ['*'] };
   }
 
@@ -153,10 +155,10 @@ export function generateApiKey(): string {
 }
 
 /**
- * For dashboard-facing GET routes: auth is optional.
- * Returns true for GET without auth header (dashboard calls) or when auth is disabled.
+ * For dashboard-facing GET routes: auth is optional when the browser dashboard
+ * calls the endpoint without an Authorization header. Programmatic clients
+ * (anything sending Authorization) must still pass authenticateRequest.
  */
 export function isDashboardReadRequest(req: NextRequest): boolean {
-  if (process.env.ENABLE_AUTH === 'false') return true;
   return req.method === 'GET' && !req.headers.get('authorization');
 }

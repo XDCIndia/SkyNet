@@ -38,10 +38,7 @@ describe('POST /api/v1/nodes/heartbeat', () => {
     expect(data.data.ok).toBe(true);
   });
 
-  // The route only checks `!nodeId` (truthy), not UUID format. A malformed
-  // nodeId proceeds happily and returns 200. Locks in current behavior; the
-  // desired UUID validation is tracked in issue #177.
-  it('accepts a non-UUID nodeId (currently) — UUID validation is a follow-up gap', async () => {
+  it('returns 400 with a malformed (non-UUID) nodeId — #177', async () => {
     const req = createAuthenticatedRequest('POST', '/api/v1/nodes/heartbeat', {
       body: {
         nodeId: 'not-a-uuid',
@@ -50,10 +47,19 @@ describe('POST /api/v1/nodes/heartbeat', () => {
     });
 
     const res = await POST(req);
-    expect(res.status).toBe(200);
+    const data = await res.json();
+    expect(res.status).toBe(400);
+    expect(data.code).toBe('INVALID_NODE_ID');
   });
 
-  it.todo('should return 400 with a malformed (non-UUID) nodeId');
+  it('returns 400 when nodeId is missing entirely', async () => {
+    const req = createAuthenticatedRequest('POST', '/api/v1/nodes/heartbeat', {
+      body: { blockHeight: 1000 },
+    });
+
+    const res = await POST(req);
+    expect(res.status).toBe(400);
+  });
 
   it('should return 403 for unauthorized node', async () => {
     // Mock node-specific API key that doesn't match
@@ -106,5 +112,8 @@ describe('POST /api/v1/nodes/heartbeat', () => {
     expect(data.success).toBe(true);
   });
 
-  it.todo('should surface incidentsDetected count in heartbeat response');
+  // Gap 3 of #177 reclassified: incident detection runs in
+  // `[id]/heartbeat/route.ts`, not the public `/heartbeat/route.ts` exercised
+  // here. The original assertion was targeting the wrong endpoint, so no
+  // `incidentsDetected` field belongs in this route's response.
 });

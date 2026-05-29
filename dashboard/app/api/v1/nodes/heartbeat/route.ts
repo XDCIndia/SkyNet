@@ -99,6 +99,16 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: false, error: 'nodeId required' }, { status: 400 });
     }
 
+    // #177 — validate nodeId is a UUID (v1–v5). Reject early to avoid burning
+    // a DB roundtrip on obviously malformed payloads.
+    const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+    if (typeof nodeId !== 'string' || !UUID_REGEX.test(nodeId)) {
+      return NextResponse.json(
+        { success: false, error: 'nodeId must be a valid UUID', code: 'INVALID_NODE_ID' },
+        { status: 400 }
+      );
+    }
+
     // Upsert node record — update network based on chain_id from heartbeat
     // Fix #29: always set both last_heartbeat AND last_seen to NOW() so API returns the freshest timestamp
     await client.query(
