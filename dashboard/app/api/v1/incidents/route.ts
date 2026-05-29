@@ -153,6 +153,8 @@ export async function POST(request: NextRequest) {
       console.log(`Incident ${incident.id} updated: occurrence_count=${newOccurrenceCount}`);
     } else {
       // Create new incident
+      // #207-followup — schema check constraint accepts active|acknowledged|resolved,
+      // not 'open'. Use 'active' for newly-detected incidents.
       const insertResult = await client.query(
         `INSERT INTO skynet.incidents (
           node_id, type, severity, fingerprint, message, context,
@@ -160,7 +162,7 @@ export async function POST(request: NextRequest) {
           heal_action, heal_success, heal_attempts, context_history,
           title, description
          )
-         VALUES ($1, $2, $3, $4, $5, $6, 1, NOW(), NOW(), 'open', $7, $8, 0, '[]'::jsonb, $9, $10)
+         VALUES ($1, $2, $3, $4, $5, $6, 1, NOW(), NOW(), 'active', $7, $8, 0, '[]'::jsonb, $9, $10)
          RETURNING *`,
         [
           payload.nodeId,
