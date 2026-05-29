@@ -2,36 +2,29 @@ import { NextRequest, NextResponse } from 'next/server';
 export const dynamic = 'force-dynamic';
 
 import { query } from '@/lib/db';
+import { getRpcUrl, resolveNetwork, type XdcNetwork } from '@/lib/rpc';
 
-// Use a known healthy node for RPC calls
-// Fallback to a known-good public RPC — never a bare IP
-const RPC_URL = process.env.XDC_RPC_URL || 'https://rpc.xinfin.network';
-
-// Simple in-memory cache
-let cache: {
-  data: any;
-  timestamp: number;
-} | null = null;
-
+// Per-network in-memory cache so mainnet + apothem responses don't collide.
+const cacheByNetwork: Map<XdcNetwork, { data: any; timestamp: number }> = new Map();
 const CACHE_TTL_MS = 5000; // 5 seconds
 
-async function rpcCall(method: string, params: any[] = []) {
-  const res = await fetch(RPC_URL, {
+async function rpcCall(rpcUrl: string, method: string, params: any[] = []) {
+  const res = await fetch(rpcUrl, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
   });
-  
+
   if (!res.ok) {
     throw new Error(`RPC error: ${res.status}`);
   }
-  
+
   const data = await res.json();
-  
+
   if (data.error) {
     throw new Error(`RPC error: ${data.error.message}`);
   }
-  
+
   return data.result;
 }
 
@@ -57,31 +50,35 @@ function timeAgo(timestamp: number): string {
  * Returns comprehensive network stats including blocks, gas, epoch, TPS
  */
 export async function GET(request: NextRequest) {
+  const network = resolveNetwork(new URL(request.url).searchParams.get('network'));
+  const rpcUrl = getRpcUrl(network);
   try {
-    // Check cache
-    if (cache && Date.now() - cache.timestamp < CACHE_TTL_MS) {
-      return NextResponse.json(cache.data, {
+    // Check cache (per network)
+    const cached = cacheByNetwork.get(network);
+    if (cached && Date.now() - cached.timestamp < CACHE_TTL_MS) {
+      return NextResponse.json(cached.data, {
         headers: { 'Cache-Control': 'public, s-maxage=5' },
       });
     }
 
-    // Get active nodes count from database
+    // Get active nodes count from database (filtered by network if provided)
     const nodesResult = await query(
-      `SELECT COUNT(*) as count FROM skynet.nodes WHERE is_active = true`
+      `SELECT COUNT(*) as count FROM skynet.nodes WHERE is_active = true AND ($1::text IS NULL OR network = $1)`,
+      [network]
     );
     const activeNodes = parseInt(nodesResult.rows[0]?.count || '0');
 
     // Fetch latest block
-    const blockNumHex = await rpcCall('eth_blockNumber');
+    const blockNumHex = await rpcCall(rpcUrl, 'eth_blockNumber');
     const blockNum = parseInt(blockNumHex, 16);
-    const latestBlock = await rpcCall('eth_getBlockByNumber', [blockNumHex, true]);
+    const latestBlock = await rpcCall(rpcUrl, 'eth_getBlockByNumber', [blockNumHex, true]);
 
     // Fetch gas price
-    const gasPriceHex = await rpcCall('eth_gasPrice');
+    const gasPriceHex = await rpcCall(rpcUrl, 'eth_gasPrice');
     const gasPrice = formatGwei(gasPriceHex);
 
     // Fetch difficulty
-    const difficultyHex = await rpcCall('eth_getBlockByNumber', [blockNumHex, false]);
+    const difficultyHex = await rpcCall(rpcUrl, 'eth_getBlockByNumber', [blockNumHex, false]);
     const difficulty = parseInt(difficultyHex?.difficulty || '1', 16).toString();
 
     // Get last 25 blocks for charts
@@ -96,7 +93,7 @@ export async function GET(request: NextRequest) {
     for (let i = 0; i < 25; i++) {
       const bn = '0x' + (blockNum - i).toString(16);
       blockPromises.push(
-        rpcCall('eth_getBlockByNumber', [bn, false]).then(b => ({ index: i, block: b }))
+        rpcCall(rpcUrl, 'eth_getBlockByNumber', [bn, false]).then(b => ({ index: i, block: b }))
       );
     }
 
@@ -160,7 +157,7 @@ export async function GET(request: NextRequest) {
     // Get pending transactions count (if available)
     let pendingTxs = 0;
     try {
-      const pendingCount = await rpcCall('eth_getBlockTransactionCountByNumber', ['pending']);
+      const pendingCount = await rpcCall(rpcUrl, 'eth_getBlockTransactionCountByNumber', ['pending']);
       pendingTxs = parseInt(pendingCount, 16);
     } catch (e) {
       // Pending count may not be available on all nodes
@@ -180,6 +177,7 @@ export async function GET(request: NextRequest) {
     const totalTransactions = parseInt(latestBlock?.totalDifficulty || '0', 16) || 0;
 
     const result = {
+      network,
       bestBlock: blockNum,
       avgBlockTime: parseFloat(avgBlockTime.toFixed(2)),
       gasPrice,
@@ -202,23 +200,21 @@ export async function GET(request: NextRequest) {
       timestamp: new Date().toISOString(),
     };
 
-    // Update cache
-    cache = {
-      data: result,
-      timestamp: Date.now(),
-    };
+    // Update cache (per network)
+    cacheByNetwork.set(network, { data: result, timestamp: Date.now() });
 
     return NextResponse.json(result, {
       headers: { 'Cache-Control': 'public, s-maxage=5' },
     });
   } catch (error: any) {
-    console.error('Error fetching network stats:', error);
+    console.error(`Error fetching network stats (${network}):`, error);
 
-    // If we have stale cached data, return it with a degraded flag so the UI
-    // can surface a "stale / retrying" indicator instead of a blank screen.
-    if (cache) {
+    // If we have stale cached data for this network, return it with a degraded
+    // flag so the UI can surface a "stale / retrying" indicator instead of a blank screen.
+    const stale = cacheByNetwork.get(network);
+    if (stale) {
       return NextResponse.json(
-        { ...cache.data, stale: true, staleReason: error.message },
+        { ...stale.data, stale: true, staleReason: error.message },
         {
           status: 200,
           headers: { 'Cache-Control': 'no-store', 'X-Stats-Stale': '1' },

@@ -1,7 +1,9 @@
 // XDPoS 2.0 Consensus Monitoring Library for SkyNet
 // Provides QC validation, vote tracking, and epoch monitoring
 
-const RPC_URL = process.env.XDC_RPC_URL || 'http://127.0.0.1:8989';
+import { getRpcUrl } from './rpc';
+
+const RPC_URL = getRpcUrl();
 
 // XDPoS 2.0 Constants
 const EPOCH_LENGTH = 900;

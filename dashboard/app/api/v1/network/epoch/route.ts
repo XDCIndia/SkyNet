@@ -1,13 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { getRpcUrl, resolveNetwork } from '@/lib/rpc';
 export const dynamic = 'force-dynamic';
-
-const RPC_URL = process.env.XDC_RPC_URL || 'http://127.0.0.1:8989';
 
 /**
  * GET /api/v1/network/epoch
  * Returns current epoch, round, block height, and estimated next epoch time
  */
 export async function GET(request: NextRequest) {
+  const network = resolveNetwork(new URL(request.url).searchParams.get('network'));
+  const RPC_URL = getRpcUrl(network);
   try {
     // Fetch block number
     const blockResponse = await fetch(RPC_URL, {
