@@ -207,7 +207,7 @@ export default function FleetPage() {
   
   // New state for requested features
   const [selectedNodes, setSelectedNodes] = useState<Set<string>>(new Set());
-  const [showZeroBlockNodes, setShowZeroBlockNodes] = useState(false);
+  const [showZeroBlockNodes, setShowZeroBlockNodes] = useState(true);
   const [incidentsCollapsed, setIncidentsCollapsed] = useState(false);
   const [isBulkDeleting, setIsBulkDeleting] = useState(false);
   const [showBulkDeleteConfirm, setShowBulkDeleteConfirm] = useState(false);
@@ -564,8 +564,23 @@ export default function FleetPage() {
                     </tr>
                   ) : filteredAndSortedNodes.length === 0 ? (
                     <tr>
-                      <td colSpan={14} className="py-8 text-center text-[#64748B]">
-                        {showZeroBlockNodes ? 'No nodes match filters' : `No nodes with >0 blocks. Click "${zeroBlockCount} 0-block" to show all.`}
+                      <td colSpan={14} className="py-8">
+                        <div className="flex flex-col items-center justify-center gap-3">
+                          <Filter className="w-8 h-8 text-[#64748B]" />
+                          <div className="text-center">
+                            <p className="text-[#F1F5F9] font-medium">{stats.totalNodes} nodes hidden by current filters</p>
+                            <button
+                              onClick={() => {
+                                setRoleFilter('all');
+                                setStatusFilter('all');
+                                setShowZeroBlockNodes(true);
+                              }}
+                              className="mt-2 px-3 py-1.5 bg-[#1E90FF] hover:bg-[#1E90FF]/90 text-white rounded-lg text-sm transition-colors"
+                            >
+                              Reset Filters
+                            </button>
+                          </div>
+                        </div>
                       </td>
                     </tr>
                   ) : (

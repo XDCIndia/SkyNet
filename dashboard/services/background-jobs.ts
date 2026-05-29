@@ -441,8 +441,11 @@ export function startBackgroundJobs(): void {
         logger.info(`Starting background job: ${job.name}`);
         job.startFunction();
         logger.info(`Background job started: ${job.name}`);
-      } catch (error) {
-        logger.error(`Failed to start background job: ${job.name}`, { error });
+      } catch (error: any) {
+        logger.error(`Failed to start background job: ${job.name}`, {
+          message: error?.message ?? String(error),
+          code: error?.code,
+        });
       }
     } else {
       logger.info(`Background job disabled: ${job.name}`);
