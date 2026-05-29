@@ -19,12 +19,15 @@ const AlertHistoryQuerySchema = z.object({
 async function getHandler(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   
+  // #210 — coerce null → undefined so .default() applies; same pattern as #202.
+  // limit/offset were missing the coercion — z.coerce.number()(null) becomes 0,
+  // which then fails .min(1) for limit.
   const params = AlertHistoryQuerySchema.parse({
-    status: searchParams.get('status') || undefined,
-    severity: searchParams.get('severity') || undefined,
-    nodeId: searchParams.get('nodeId') || undefined,
-    limit: searchParams.get('limit'),
-    offset: searchParams.get('offset'),
+    status: searchParams.get('status') ?? undefined,
+    severity: searchParams.get('severity') ?? undefined,
+    nodeId: searchParams.get('nodeId') ?? undefined,
+    limit: searchParams.get('limit') ?? undefined,
+    offset: searchParams.get('offset') ?? undefined,
   });
 
   const conditions: string[] = [];
