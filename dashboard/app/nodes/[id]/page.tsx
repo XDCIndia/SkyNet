@@ -220,8 +220,18 @@ function SecurityGauge({ score = 0 }: { score?: number }) {
 }
 
 // Security Suggestions Component
-function SecuritySuggestions({ issues }: { issues?: string }) {
-  if (!issues) {
+function SecuritySuggestions({ issues }: { issues?: string | string[] | null }) {
+  // Accept legacy CSV string OR JSONB array (the DB column is jsonb after
+  // migration 014). Crash trap: calling .split on an array threw
+  // "TypeError: t.split is not a function" and triggered the page-level
+  // error boundary.
+  const issueList: string[] = Array.isArray(issues)
+    ? issues.filter(Boolean)
+    : typeof issues === 'string' && issues.length > 0
+      ? issues.split(',').filter(Boolean)
+      : [];
+
+  if (issueList.length === 0) {
     return (
       <div className="flex items-center gap-2 text-[#10B981]">
         <ShieldCheck className="w-5 h-5" />
@@ -229,8 +239,6 @@ function SecuritySuggestions({ issues }: { issues?: string }) {
       </div>
     );
   }
-  
-  const issueList = issues.split(',').filter(Boolean);
   
   const issueMap: Record<string, { icon: React.ReactNode; text: string }> = {
     ssh_default_port: { icon: <AlertCircle className="w-4 h-4 text-[#F59E0B]" />, text: 'SSH running on default port 22 — Change to non-standard port' },
