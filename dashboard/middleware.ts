@@ -13,6 +13,7 @@ import {
   determineRateLimitTier,
   getClientIP,
   getHeartbeatIdentifier,
+  isRateLimitingEnabled,
 } from './lib/rate-limiter';
 import { csrfMiddleware } from './lib/csrf';
 
@@ -253,9 +254,10 @@ export async function middleware(req: NextRequest) {
         }
 
         // Issue #60: Apply per-API-key rate limiting for all API routes.
-        // Enabled by default; set ENABLE_RATE_LIMIT=false to disable.
-        const enableRateLimit = process.env.ENABLE_RATE_LIMIT !== 'false';
-        const rateLimitCheck = enableRateLimit
+        // Enabled by default. Bypassed automatically in tests (NODE_ENV=test)
+        // and via explicit operator opt-out (ENABLE_RATE_LIMIT=false). See
+        // isRateLimitingEnabled() in lib/rate-limiter.ts for the policy.
+        const rateLimitCheck = isRateLimitingEnabled()
           ? applyRateLimit(req, path)
           : { limited: false, result: null as any };
 

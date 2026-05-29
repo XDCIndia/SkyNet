@@ -156,6 +156,49 @@ function checkSlidingWindow(
 }
 
 // =============================================================================
+// Bypass / Enablement (#182)
+// =============================================================================
+
+let prodBypassWarningEmitted = false;
+
+/**
+ * Whether rate limiting should run for this request.
+ *
+ * Rules:
+ *  - `NODE_ENV === 'test'` → bypass automatically. Tests should not be
+ *    rate-limited; this removes the per-test friction of setting env vars.
+ *  - `ENABLE_RATE_LIMIT === 'false'` → explicit operator opt-out. Honored in
+ *    every env. In production a one-time warning is logged so the disabled
+ *    state is visible.
+ *  - Otherwise → enabled (the safe default).
+ *
+ * Called from middleware on every API request. Cheap — env reads only, no I/O.
+ */
+export function isRateLimitingEnabled(): boolean {
+  if (process.env.NODE_ENV === 'test') return false;
+
+  if (process.env.ENABLE_RATE_LIMIT === 'false') {
+    if (process.env.NODE_ENV === 'production' && !prodBypassWarningEmitted) {
+      prodBypassWarningEmitted = true;
+      // eslint-disable-next-line no-console
+      console.warn(
+        'RATE_LIMIT_DISABLED: ENABLE_RATE_LIMIT=false is set in production. ' +
+        'API endpoints are unprotected from request floods. Unset this env var ' +
+        'as soon as the operational reason no longer applies.'
+      );
+    }
+    return false;
+  }
+
+  return true;
+}
+
+/** Test-only: reset the one-time prod warning latch between assertions. */
+export function _resetBypassWarningLatchForTesting(): void {
+  prodBypassWarningEmitted = false;
+}
+
+// =============================================================================
 // Observation Buffer (for #168 — data-driven rate limits)
 // =============================================================================
 
