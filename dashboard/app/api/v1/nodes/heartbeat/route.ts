@@ -111,10 +111,13 @@ export async function POST(request: NextRequest) {
 
     // Upsert node record — update network based on chain_id from heartbeat
     // Fix #29: always set both last_heartbeat AND last_seen to NOW() so API returns the freshest timestamp
+    // #207 — `host` is NOT NULL in skynet.nodes. Include it with an empty
+    // default; the ON CONFLICT path intentionally does NOT touch host, so
+    // existing rows keep the value set at registration.
     await client.query(
       `INSERT INTO skynet.nodes
-         (id, name, network, status, last_heartbeat, last_seen, client_type, ipv4, coinbase, is_active, docker_image, health_score, chain_id)
-       VALUES ($1, $2, $3, 'active', NOW(), NOW(), $4, $5, $6, true, $10, $11, $12)
+         (id, name, host, role, network, status, last_heartbeat, last_seen, client_type, ipv4, coinbase, is_active, docker_image, health_score, chain_id)
+       VALUES ($1, $2, '', 'fullnode', $3, 'active', NOW(), NOW(), $4, $5, $6, true, $10, $11, $12)
        ON CONFLICT (id) DO UPDATE SET
          network        = $3,
          status         = 'active',
