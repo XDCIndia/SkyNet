@@ -13,6 +13,23 @@ interface SecurityPanelProps {
   status: NodeStatus | null;
 }
 
+// Normalize security_issues: string | string[] | null
+function normalizeIssues(issuesRaw: unknown): string[] {
+  const list: string[] = Array.isArray(issuesRaw)
+    ? issuesRaw.filter(Boolean)
+    : typeof issuesRaw === 'string' && issuesRaw.length > 0
+      ? (() => {
+          try {
+            const parsed = JSON.parse(issuesRaw);
+            return Array.isArray(parsed) ? parsed.filter(Boolean) : issuesRaw.split(',').filter(Boolean);
+          } catch {
+            return issuesRaw.split(',').filter(Boolean);
+          }
+        })()
+      : [];
+  return list;
+}
+
 function ScoreArc({ score }: { score: number }) {
   const size = 120;
   const strokeWidth = 10;
@@ -86,19 +103,8 @@ export default function SecurityPanel({ node, status }: SecurityPanelProps) {
     node.security_issues ??
     null;
 
-  // Parse issues — could be a JSON array string or comma-separated
-  let issues: string[] = [];
-  if (issuesRaw) {
-    try {
-      const parsed = JSON.parse(issuesRaw);
-      issues = Array.isArray(parsed) ? parsed : [String(parsed)];
-    } catch {
-      issues = issuesRaw
-        .split(/[,;|\n]/)
-        .map((s: string) => s.trim())
-        .filter(Boolean);
-    }
-  }
+  // Normalize issues to string[] — handles string, string[], or null
+  const issues = normalizeIssues(issuesRaw);
 
   if (score == null) {
     return (
