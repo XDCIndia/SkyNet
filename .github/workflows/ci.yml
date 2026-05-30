@@ -1,8 +1,9 @@
 name: CI/CD Pipeline
 
 # Sprint 7 Day 2 — schema-drift gate + typecheck baseline + a11y + bundle-budget
-# Required gates:  migration-smoke, typecheck
-# Advisory gates:  tests, a11y-axe, bundle-budget
+# Sprint 14 Track C — #149: a11y-axe promoted to REQUIRED; eslint-plugin-jsx-a11y added
+# Required gates:  migration-smoke, typecheck, a11y-axe, bundle-budget
+# Advisory gates:  tests
 # Closes/advances: #142 (bundle-budget), #137 (typecheck-baseline), #149 (a11y-axe)
 # Schema-drift gate from: #145
 
@@ -230,16 +231,19 @@ jobs:
           files: dashboard/coverage/coverage-final.json
 
 # ─────────────────────────────────────────────────────────────────────────────
-# ADVISORY — a11y-axe (#149)
+# REQUIRED GATE 4 — a11y-axe (#149)
+# Promoted from advisory to REQUIRED in Sprint 14 Track C.
 # Builds the dashboard, starts it on :3005, runs @axe-core/playwright.
 # Fails on serious/critical violations; warns on moderate.
-# Advisory (continue-on-error: true) until team opts in.
+# Routes tested: /, /alerts, /fleet, /nodes/[uuid], /register,
+#                /masternodes, /peers, /issues
+# eslint-plugin-jsx-a11y also wired in dashboard/eslint.config.mjs.
 # ─────────────────────────────────────────────────────────────────────────────
   a11y-axe:
-    name: "ADVISORY | a11y-axe (#149)"
+    name: "REQUIRED | a11y-axe (#149)"
     runs-on: ubuntu-latest
-    timeout-minutes: 8
-    continue-on-error: true
+    timeout-minutes: 12
+    # continue-on-error removed — this is now a REQUIRED gate
 
     steps:
       - uses: actions/checkout@v4
@@ -255,11 +259,9 @@ jobs:
         working-directory: dashboard
         run: npm ci
 
-      - name: Install Playwright + axe
+      - name: Install Playwright browsers
         working-directory: dashboard
-        run: |
-          npm install --no-save @playwright/test @axe-core/playwright
-          npx playwright install chromium --with-deps
+        run: npx playwright install chromium --with-deps
 
       - name: Build dashboard
         working-directory: dashboard
@@ -422,7 +424,7 @@ jobs:
   docker:
     name: Build & Push Docker Image
     runs-on: ubuntu-latest
-    needs: [migration-smoke, typecheck, bundle-budget]
+    needs: [migration-smoke, typecheck, a11y-axe, bundle-budget]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     permissions:
       contents: read
