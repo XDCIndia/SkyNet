@@ -1,21 +1,24 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useCallback, useRef } from 'react';
 import DashboardLayout from '@/components/DashboardLayout';
-import { 
-  Server, 
-  Copy, 
-  CheckCircle, 
+import {
+  Server,
+  Copy,
+  CheckCircle,
   AlertCircle,
   Terminal,
   Mail,
   Globe,
-  Cpu,
   Database,
   Radio,
   ArrowRight,
-  ChevronLeft
+  ChevronLeft,
+  Check,
 } from 'lucide-react';
+import { Button } from '@/components/ui/Button';
+
+// ── Types ────────────────────────────────────────────────────
 
 interface RegistrationForm {
   name: string;
@@ -39,7 +42,14 @@ interface RegistrationResult {
   };
   setupCommand?: string;
   error?: string;
+  details?: Array<{ path?: string[]; message: string } | string>;
 }
+
+type FieldName = keyof RegistrationForm;
+type FieldErrors = Partial<Record<FieldName, string>>;
+type TouchedFields = Partial<Record<FieldName, boolean>>;
+
+// ── Constants ────────────────────────────────────────────────
 
 const ROLES = [
   { value: 'masternode', label: 'Masternode', description: 'Block producer with validator responsibilities', icon: <Radio className="w-5 h-5" />, color: 'text-[var(--warning)]' },
@@ -48,10 +58,90 @@ const ROLES = [
   { value: 'rpc', label: 'RPC Node', description: 'Public API endpoint for dApp access', icon: <Globe className="w-5 h-5" />, color: 'text-[var(--accent-blue)]' },
 ];
 
-function truncate(str: string, len = 20): string {
-  if (str.length <= len) return str;
-  return str.slice(0, len) + '...';
+const FIELD_RULES: Partial<Record<FieldName, string>> = {
+  name: '3–50 chars, letters/numbers/dashes/underscores only',
+  host: 'IP address (e.g. 192.168.1.1) or fully-qualified hostname',
+  email: 'Valid email address — used for alerts and notifications',
+};
+
+const STEP_TITLES = ['Node Configuration', 'Contact Information'];
+
+// ── Validation ───────────────────────────────────────────────
+
+function validateField(field: FieldName, value: string): string | undefined {
+  switch (field) {
+    case 'name':
+      if (!value.trim()) return 'Node name is required';
+      if (value.trim().length < 3) return 'Name must be at least 3 characters';
+      if (value.trim().length > 50) return 'Name must be 50 characters or fewer';
+      if (!/^[a-zA-Z0-9_-]+$/.test(value.trim())) return 'Only letters, numbers, dashes, and underscores are allowed';
+      return undefined;
+    case 'host':
+      if (!value.trim()) return 'Host / IP address is required';
+      return undefined;
+    case 'email':
+      if (!value.trim()) return 'Email address is required';
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) return 'Enter a valid email address';
+      return undefined;
+    default:
+      return undefined;
+  }
 }
+
+// ── Inline rule hint ─────────────────────────────────────────
+
+function FieldHint({ id, text }: { id: string; text: string }) {
+  return (
+    <p id={id} className="mt-1 text-xs text-[var(--text-tertiary)]">
+      {text}
+    </p>
+  );
+}
+
+// ── Inline error ─────────────────────────────────────────────
+
+function FieldError({ id, message }: { id: string; message: string }) {
+  return (
+    <p id={id} role="alert" aria-live="polite" className="mt-1 text-xs text-[var(--critical)] flex items-center gap-1">
+      <AlertCircle className="w-3 h-3 shrink-0" aria-hidden="true" />
+      {message}
+    </p>
+  );
+}
+
+// ── Input class helper ────────────────────────────────────────
+
+function inputClass(hasError: boolean, isValid: boolean): string {
+  const base = 'w-full px-4 py-2 bg-[var(--bg-hover)] rounded-lg text-[var(--text-primary)] placeholder-[var(--text-muted)] focus:outline-none transition-colors';
+  if (hasError) return `${base} border border-[var(--critical)]`;
+  if (isValid) return `${base} border border-[var(--success)]`;
+  return `${base} border border-[var(--border-subtle)] focus:border-[var(--accent-blue)]`;
+}
+
+// ── Progress bar with step labels ────────────────────────────
+
+function StepProgress({ currentStep, totalSteps }: { currentStep: number; totalSteps: number }) {
+  return (
+    <div className="mb-8">
+      <div className="flex items-center gap-2 mb-3">
+        {Array.from({ length: totalSteps }, (_, i) => (
+          <div key={i} style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <div
+              className={`h-1 rounded-full transition-colors ${
+                i + 1 <= currentStep ? 'bg-[var(--accent-blue)]' : 'bg-[var(--bg-hover)]'
+              }`}
+            />
+          </div>
+        ))}
+      </div>
+      <p className="text-xs text-[var(--text-tertiary)]">
+        Step {currentStep} of {totalSteps} — <span className="text-[var(--text-secondary)]">{STEP_TITLES[currentStep - 1]}</span>
+      </p>
+    </div>
+  );
+}
+
+// ── Main Page ────────────────────────────────────────────────
 
 export default function RegisterPage() {
   const [form, setForm] = useState<RegistrationForm>({
@@ -63,36 +153,82 @@ export default function RegisterPage() {
     locationCity: '',
     locationCountry: '',
   });
-  
+
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<RegistrationResult | null>(null);
   const [copiedKey, setCopiedKey] = useState(false);
   const [copiedCommand, setCopiedCommand] = useState(false);
   const [step, setStep] = useState<1 | 2 | 3>(1);
 
-  const validateStep1 = () => {
-    if (!form.name || !form.host || !form.role) {
-      return false;
+  const [errors, setErrors] = useState<FieldErrors>({});
+  const [touched, setTouched] = useState<TouchedFields>({});
+  const [focusedField, setFocusedField] = useState<FieldName | null>(null);
+
+  const debounceTimers = useRef<Partial<Record<FieldName, ReturnType<typeof setTimeout>>>>({});
+
+  // ── Field handlers ────────────────────────────────────────
+
+  const handleChange = useCallback((field: FieldName, value: string) => {
+    setForm((prev) => ({ ...prev, [field]: value }));
+
+    if (debounceTimers.current[field]) {
+      clearTimeout(debounceTimers.current[field]);
     }
-    // Name must be alphanumeric with dashes/underscores
-    if (!/^[a-zA-Z0-9_-]+$/.test(form.name)) {
-      return false;
+    debounceTimers.current[field] = setTimeout(() => {
+      const err = validateField(field, value);
+      setErrors((prev) => ({ ...prev, [field]: err }));
+      setTouched((prev) => ({ ...prev, [field]: true }));
+    }, 300);
+  }, []);
+
+  const handleBlur = useCallback(
+    (field: FieldName) => {
+      if (debounceTimers.current[field]) {
+        clearTimeout(debounceTimers.current[field]);
+      }
+      const err = validateField(field, form[field]);
+      setErrors((prev) => ({ ...prev, [field]: err }));
+      setTouched((prev) => ({ ...prev, [field]: true }));
+      setFocusedField(null);
+    },
+    [form]
+  );
+
+  const isFieldValid = (field: FieldName) =>
+    touched[field] && !errors[field] && !!form[field];
+
+  // ── Step navigation ───────────────────────────────────────
+
+  const handleNext = () => {
+    const stepErrors: FieldErrors = {};
+    if (step === 1) {
+      const nameErr = validateField('name', form.name);
+      if (nameErr) stepErrors.name = nameErr;
+      const hostErr = validateField('host', form.host);
+      if (hostErr) stepErrors.host = hostErr;
+      if (!form.role) stepErrors.role = 'Please select a node role';
     }
-    return true;
+    if (Object.keys(stepErrors).length > 0) {
+      setErrors((prev) => ({ ...prev, ...stepErrors }));
+      const newTouched: TouchedFields = { ...touched };
+      Object.keys(stepErrors).forEach((k) => { newTouched[k as FieldName] = true; });
+      setTouched(newTouched);
+      return;
+    }
+    setStep(2);
   };
 
-  const validateStep2 = () => {
-    if (!form.email) return false;
-    // Basic email validation
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) {
-      return false;
-    }
-    return true;
-  };
+  // ── Submit ────────────────────────────────────────────────
 
   const handleSubmit = async () => {
+    const emailErr = validateField('email', form.email);
+    if (emailErr) {
+      setErrors((prev) => ({ ...prev, email: emailErr }));
+      setTouched((prev) => ({ ...prev, email: true }));
+      return;
+    }
+
     setLoading(true);
-    
     try {
       const response = await fetch('/api/v1/nodes/register', {
         method: 'POST',
@@ -108,17 +244,28 @@ export default function RegisterPage() {
         }),
       });
 
-      const data = await response.json();
+      const data: RegistrationResult = await response.json();
       setResult(data);
-      
+
       if (data.success) {
         setStep(3);
+      } else if (data.details && Array.isArray(data.details)) {
+        // Map zod details[] to per-field errors
+        const apiErrors: FieldErrors = {};
+        const newTouched: TouchedFields = { ...touched };
+        data.details.forEach((detail) => {
+          const fieldPath = typeof detail === 'string' ? null : detail.path?.[0];
+          const message = typeof detail === 'string' ? detail : detail.message;
+          if (fieldPath && fieldPath in form) {
+            apiErrors[fieldPath as FieldName] = message;
+            newTouched[fieldPath as FieldName] = true;
+          }
+        });
+        setErrors((prev) => ({ ...prev, ...apiErrors }));
+        setTouched(newTouched);
       }
-    } catch (error) {
-      setResult({
-        success: false,
-        error: 'Network error. Please try again.',
-      });
+    } catch {
+      setResult({ success: false, error: 'Network error. Please try again.' });
     } finally {
       setLoading(false);
     }
@@ -135,11 +282,12 @@ export default function RegisterPage() {
     }
   };
 
+  // ── Success screen ────────────────────────────────────────
+
   if (step === 3 && result?.success) {
     return (
       <div className="min-h-screen bg-[var(--bg-body)] p-4 md:p-6">
         <div className="max-w-2xl mx-auto">
-          {/* Success Header */}
           <div className="text-center mb-8">
             <div className="w-16 h-16 rounded-full bg-[var(--success)]/10 flex items-center justify-center mx-auto mb-4">
               <CheckCircle className="w-8 h-8 text-[var(--success)]" />
@@ -148,17 +296,14 @@ export default function RegisterPage() {
             <p className="text-[var(--text-secondary)]">Your node has been registered successfully.</p>
           </div>
 
-          {/* API Key */}
           <div className="bg-[var(--bg-card)] rounded-xl border border-[var(--border-subtle)] p-6 mb-6">
             <div className="flex items-center gap-2 mb-4">
               <AlertCircle className="w-5 h-5 text-[var(--warning)]" />
               <h2 className="text-lg font-semibold text-[var(--text-primary)]">Save Your API Key</h2>
             </div>
-            
             <p className="text-sm text-[var(--text-secondary)] mb-4">
-              This API key will only be shown once. Store it securely - you'll need it to configure your node agent.
+              This API key will only be shown once. Store it securely — you will need it to configure your node agent.
             </p>
-
             <div className="flex items-center gap-3 p-4 bg-[var(--bg-hover)] rounded-lg border border-[var(--warning)]/20">
               <code className="flex-1 font-mono text-sm text-[var(--accent-blue)] break-all">
                 {result.data?.apiKey}
@@ -166,7 +311,7 @@ export default function RegisterPage() {
               <button
                 onClick={() => handleCopy(result.data?.apiKey || '', 'key')}
                 className="p-2 hover:bg-[var(--bg-body)] rounded-lg transition-colors flex-shrink-0"
-                title="Copy API key"
+                aria-label={copiedKey ? 'API key copied' : 'Copy API key'}
               >
                 {copiedKey ? (
                   <CheckCircle className="w-5 h-5 text-[var(--success)]" />
@@ -177,17 +322,14 @@ export default function RegisterPage() {
             </div>
           </div>
 
-          {/* Setup Command */}
           <div className="bg-[var(--bg-card)] rounded-xl border border-[var(--border-subtle)] p-6 mb-6">
             <div className="flex items-center gap-2 mb-4">
               <Terminal className="w-5 h-5 text-[var(--accent-blue)]" />
               <h2 className="text-lg font-semibold text-[var(--text-primary)]">Agent Installation</h2>
             </div>
-            
             <p className="text-sm text-[var(--text-secondary)] mb-4">
               Run this command on your server to install and configure the XDC SkyNet agent:
             </p>
-
             <div className="relative">
               <pre className="p-4 bg-[var(--bg-body)] rounded-lg border border-[var(--border-subtle)] overflow-x-auto">
                 <code className="text-sm font-mono text-[var(--text-secondary)]">
@@ -197,7 +339,7 @@ export default function RegisterPage() {
               <button
                 onClick={() => handleCopy(result.setupCommand || '', 'command')}
                 className="absolute top-2 right-2 p-2 hover:bg-[var(--bg-hover)] rounded-lg transition-colors"
-                title="Copy command"
+                aria-label={copiedCommand ? 'Command copied' : 'Copy command'}
               >
                 {copiedCommand ? (
                   <CheckCircle className="w-4 h-4 text-[var(--success)]" />
@@ -208,10 +350,8 @@ export default function RegisterPage() {
             </div>
           </div>
 
-          {/* Node Details */}
           <div className="bg-[var(--bg-card)] rounded-xl border border-[var(--border-subtle)] p-6 mb-6">
             <h3 className="text-sm font-medium text-[var(--text-tertiary)] uppercase tracking-wider mb-4">Node Details</h3>
-            
             <div className="grid grid-cols-2 gap-4">
               <div>
                 <p className="text-xs text-[var(--text-tertiary)]">Name</p>
@@ -234,18 +374,11 @@ export default function RegisterPage() {
             </div>
           </div>
 
-          {/* Actions */}
           <div className="flex flex-col sm:flex-row gap-3">
-            <a
-              href="/"
-              className="flex-1 px-4 py-3 bg-[var(--accent-blue)] text-white rounded-lg text-center font-medium hover:bg-[var(--accent-blue)]/90 transition-colors"
-            >
-              Go to Dashboard →
+            <a href="/" className="flex-1 px-4 py-3 bg-[var(--accent-blue)] text-white rounded-lg text-center font-medium hover:bg-[var(--accent-blue)]/90 transition-colors">
+              Go to Dashboard
             </a>
-            <a
-              href="/explorer"
-              className="flex-1 px-4 py-3 bg-[var(--bg-hover)] text-[var(--text-primary)] rounded-lg text-center font-medium hover:bg-[var(--bg-hover)]/80 transition-colors"
-            >
+            <a href="/explorer" className="flex-1 px-4 py-3 bg-[var(--bg-hover)] text-[var(--text-primary)] rounded-lg text-center font-medium hover:bg-[var(--bg-hover)]/80 transition-colors">
               View Network Explorer
             </a>
           </div>
@@ -254,212 +387,301 @@ export default function RegisterPage() {
     );
   }
 
+  // ── Form screen ───────────────────────────────────────────
+
   return (
     <DashboardLayout>
-    <div className="min-h-screen bg-[var(--bg-body)] p-4 md:p-6">
-      <div className="max-w-2xl mx-auto">
-        {/* Header */}
-        <div className="flex items-center gap-4 mb-8">
-          <a 
-            href="/explorer"
-            className="flex items-center gap-1 text-sm text-[var(--text-secondary)] hover:text-[var(--accent-blue)] transition-colors"
-          >
-            <ChevronLeft className="w-4 h-4" />
-            Back to Explorer
-          </a>
-        </div>
-
-        <div className="text-center mb-8">
-          <div className="w-14 h-14 rounded-xl bg-gradient-to-br from-[var(--accent-blue)]/20 to-[var(--success)]/20 flex items-center justify-center mx-auto mb-4 border border-[var(--accent-blue)]/30">
-            <Server className="w-7 h-7 text-[var(--accent-blue)]" />
-          </div>
-          <h1 className="text-2xl font-bold text-[var(--text-primary)] mb-2">Register Your Node</h1>
-          <p className="text-[var(--text-secondary)]">Join the XDC SkyNet monitoring network</p>
-        </div>
-
-        {/* Progress */}
-        <div className="flex items-center gap-2 mb-8">
-          <div className={`flex-1 h-1 rounded-full ${step >= 1 ? 'bg-[var(--accent-blue)]' : 'bg-[var(--bg-hover)]'}`} />
-          <div className={`flex-1 h-1 rounded-full ${step >= 2 ? 'bg-[var(--accent-blue)]' : 'bg-[var(--bg-hover)]'}`} />
-          <div className={`flex-1 h-1 rounded-full ${step >= 3 ? 'bg-[var(--accent-blue)]' : 'bg-[var(--bg-hover)]'}`} />
-        </div>
-
-        {/* Form */}
-        <div className="bg-[var(--bg-card)] rounded-xl border border-[var(--border-subtle)] p-6">
-          {step === 1 && (
-            <>
-              <h2 className="text-lg font-semibold text-[var(--text-primary)] mb-4">Node Configuration</h2>
-              
-              <div className="space-y-4">
-                <div>
-                  <label className="block text-sm font-medium text-[var(--text-secondary)] mb-1">
-                    Node Name *
-                  </label>
-                  <input
-                    type="text"
-                    value={form.name}
-                    onChange={(e) => setForm({ ...form, name: e.target.value })}
-                    placeholder="e.g., my-xdc-node-01"
-                    className="w-full px-4 py-2 bg-[var(--bg-hover)] border border-[var(--border-subtle)] rounded-lg text-[var(--text-primary)] placeholder-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-blue)]"
-                  />
-                  <p className="mt-1 text-xs text-[var(--text-tertiary)]">Alphanumeric characters, dashes and underscores only</p>
-                </div>
-
-                <div>
-                  <label className="block text-sm font-medium text-[var(--text-secondary)] mb-1">
-                    Host / IP Address *
-                  </label>
-                  <input
-                    type="text"
-                    value={form.host}
-                    onChange={(e) => setForm({ ...form, host: e.target.value })}
-                    placeholder="e.g., 192.168.1.100 or node.example.com"
-                    className="w-full px-4 py-2 bg-[var(--bg-hover)] border border-[var(--border-subtle)] rounded-lg text-[var(--text-primary)] placeholder-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-blue)]"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-sm font-medium text-[var(--text-secondary)] mb-1">
-                    RPC URL (Optional)
-                  </label>
-                  <input
-                    type="url"
-                    value={form.rpcUrl}
-                    onChange={(e) => setForm({ ...form, rpcUrl: e.target.value })}
-                    placeholder="e.g., http://localhost:8989"
-                    className="w-full px-4 py-2 bg-[var(--bg-hover)] border border-[var(--border-subtle)] rounded-lg text-[var(--text-primary)] placeholder-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-blue)]"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-sm font-medium text-[var(--text-secondary)] mb-3">
-                    Node Role *
-                  </label>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {ROLES.map((role) => (
-                      <button
-                        key={role.value}
-                        type="button"
-                        onClick={() => setForm({ ...form, role: role.value as any })}
-                        className={`flex items-start gap-3 p-4 rounded-lg border text-left transition-all ${
-                          form.role === role.value
-                            ? 'border-[var(--accent-blue)] bg-[var(--accent-blue)]/5'
-                            : 'border-[var(--border-subtle)] hover:border-[var(--accent-blue)]/50'
-                        }`}
-                      >
-                        <div className={`${role.color}`}>{role.icon}</div>
-                        <div>
-                          <p className="font-medium text-[var(--text-primary)]">{role.label}</p>
-                          <p className="text-xs text-[var(--text-tertiary)]">{role.description}</p>
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-
-              <button
-                onClick={() => setStep(2)}
-                disabled={!validateStep1()}
-                className="w-full mt-6 px-4 py-3 bg-[var(--accent-blue)] text-white rounded-lg font-medium hover:bg-[var(--accent-blue)]/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+      <div className="min-h-screen bg-[var(--bg-body)] p-4 md:p-6">
+        <div className="max-w-2xl mx-auto">
+          {/* Back nav */}
+          <div className="flex items-center gap-4 mb-8">
+            {step === 1 ? (
+              <a
+                href="/explorer"
+                className="flex items-center gap-1 text-sm text-[var(--text-secondary)] hover:text-[var(--accent-blue)] transition-colors"
               >
-                Continue
-                <ArrowRight className="w-4 h-4" />
+                <ChevronLeft className="w-4 h-4" />
+                Back to Explorer
+              </a>
+            ) : (
+              <button
+                onClick={() => setStep(1)}
+                className="flex items-center gap-1 text-sm text-[var(--text-secondary)] hover:text-[var(--accent-blue)] transition-colors"
+              >
+                <ChevronLeft className="w-4 h-4" />
+                Back
               </button>
-            </>
-          )}
+            )}
+          </div>
 
-          {step === 2 && (
-            <>
-              <h2 className="text-lg font-semibold text-[var(--text-primary)] mb-4">Contact Information</h2>
-              
-              <div className="space-y-4">
-                <div>
-                  <label className="block text-sm font-medium text-[var(--text-secondary)] mb-1">
-                    <div className="flex items-center gap-2">
-                      <Mail className="w-4 h-4" />
-                      Email Address *
+          <div className="text-center mb-8">
+            <div className="w-14 h-14 rounded-xl bg-gradient-to-br from-[var(--accent-blue)]/20 to-[var(--success)]/20 flex items-center justify-center mx-auto mb-4 border border-[var(--accent-blue)]/30">
+              <Server className="w-7 h-7 text-[var(--accent-blue)]" />
+            </div>
+            <h1 className="text-2xl font-bold text-[var(--text-primary)] mb-2">Register Your Node</h1>
+            <p className="text-[var(--text-secondary)]">Join the XDC SkyNet monitoring network</p>
+          </div>
+
+          {/* Progress with step label */}
+          <StepProgress currentStep={step} totalSteps={2} />
+
+          {/* Form card */}
+          <div className="bg-[var(--bg-card)] rounded-xl border border-[var(--border-subtle)] p-6">
+            {step === 1 && (
+              <>
+                <h2 className="text-lg font-semibold text-[var(--text-primary)] mb-4">Node Configuration</h2>
+
+                <div className="space-y-4">
+                  {/* Node Name */}
+                  <div>
+                    <label htmlFor="reg-name" className="block text-sm font-medium text-[var(--text-secondary)] mb-1">
+                      Node Name <span aria-hidden="true" className="text-[var(--critical)]">*</span>
+                      {isFieldValid('name') && (
+                        <Check className="inline w-3.5 h-3.5 ml-1 text-[var(--success)]" aria-label="Valid" />
+                      )}
+                    </label>
+                    {(focusedField === 'name' || !form.name) && FIELD_RULES.name && (
+                      <FieldHint id="reg-name-hint" text={FIELD_RULES.name} />
+                    )}
+                    <input
+                      id="reg-name"
+                      type="text"
+                      value={form.name}
+                      onChange={(e) => handleChange('name', e.target.value)}
+                      onBlur={() => handleBlur('name')}
+                      onFocus={() => setFocusedField('name')}
+                      placeholder="e.g., my-xdc-node-01"
+                      aria-required="true"
+                      aria-invalid={touched.name && !!errors.name ? 'true' : 'false'}
+                      aria-describedby={[
+                        (focusedField === 'name' || !form.name) && FIELD_RULES.name ? 'reg-name-hint' : '',
+                        touched.name && errors.name ? 'reg-name-error' : '',
+                      ].filter(Boolean).join(' ') || undefined}
+                      className={inputClass(!!touched.name && !!errors.name, isFieldValid('name'))}
+                    />
+                    {touched.name && errors.name && <FieldError id="reg-name-error" message={errors.name} />}
+                  </div>
+
+                  {/* Host */}
+                  <div>
+                    <label htmlFor="reg-host" className="block text-sm font-medium text-[var(--text-secondary)] mb-1">
+                      Host / IP Address <span aria-hidden="true" className="text-[var(--critical)]">*</span>
+                      {isFieldValid('host') && (
+                        <Check className="inline w-3.5 h-3.5 ml-1 text-[var(--success)]" aria-label="Valid" />
+                      )}
+                    </label>
+                    {(focusedField === 'host' || !form.host) && FIELD_RULES.host && (
+                      <FieldHint id="reg-host-hint" text={FIELD_RULES.host} />
+                    )}
+                    <input
+                      id="reg-host"
+                      type="text"
+                      value={form.host}
+                      onChange={(e) => handleChange('host', e.target.value)}
+                      onBlur={() => handleBlur('host')}
+                      onFocus={() => setFocusedField('host')}
+                      placeholder="e.g., 192.168.1.100 or node.example.com"
+                      aria-required="true"
+                      aria-invalid={touched.host && !!errors.host ? 'true' : 'false'}
+                      aria-describedby={[
+                        (focusedField === 'host' || !form.host) && FIELD_RULES.host ? 'reg-host-hint' : '',
+                        touched.host && errors.host ? 'reg-host-error' : '',
+                      ].filter(Boolean).join(' ') || undefined}
+                      className={inputClass(!!touched.host && !!errors.host, isFieldValid('host'))}
+                    />
+                    {touched.host && errors.host && <FieldError id="reg-host-error" message={errors.host} />}
+                  </div>
+
+                  {/* RPC URL */}
+                  <div>
+                    <label htmlFor="reg-rpcUrl" className="block text-sm font-medium text-[var(--text-secondary)] mb-1">
+                      RPC URL <span className="text-[var(--text-tertiary)] font-normal">(Optional)</span>
+                    </label>
+                    <input
+                      id="reg-rpcUrl"
+                      type="url"
+                      value={form.rpcUrl}
+                      onChange={(e) => setForm({ ...form, rpcUrl: e.target.value })}
+                      placeholder="e.g., http://localhost:8989"
+                      className={inputClass(false, false)}
+                    />
+                  </div>
+
+                  {/* Role */}
+                  <div>
+                    <label className="block text-sm font-medium text-[var(--text-secondary)] mb-3">
+                      Node Role <span aria-hidden="true" className="text-[var(--critical)]">*</span>
+                    </label>
+                    <div
+                      role="radiogroup"
+                      aria-label="Node role"
+                      aria-describedby={touched.role && errors.role ? 'reg-role-error' : undefined}
+                      className="grid grid-cols-1 sm:grid-cols-2 gap-3"
+                    >
+                      {ROLES.map((role) => (
+                        <button
+                          key={role.value}
+                          type="button"
+                          role="radio"
+                          aria-checked={form.role === role.value}
+                          aria-label={`${role.label}: ${role.description}`}
+                          onClick={() => {
+                            setForm({ ...form, role: role.value as RegistrationForm['role'] });
+                            setErrors((prev) => ({ ...prev, role: undefined }));
+                            setTouched((prev) => ({ ...prev, role: true }));
+                          }}
+                          className={`flex items-start gap-3 p-4 rounded-lg border text-left transition-all ${
+                            form.role === role.value
+                              ? 'border-[var(--accent-blue)] bg-[var(--accent-blue)]/5'
+                              : 'border-[var(--border-subtle)] hover:border-[var(--accent-blue)]/50'
+                          }`}
+                        >
+                          <div className={role.color}>{role.icon}</div>
+                          <div>
+                            <p className="font-medium text-[var(--text-primary)]">{role.label}</p>
+                            <p className="text-xs text-[var(--text-tertiary)]">{role.description}</p>
+                          </div>
+                        </button>
+                      ))}
                     </div>
-                  </label>
-                  <input
-                    type="email"
-                    value={form.email}
-                    onChange={(e) => setForm({ ...form, email: e.target.value })}
-                    placeholder="admin@example.com"
-                    className="w-full px-4 py-2 bg-[var(--bg-hover)] border border-[var(--border-subtle)] rounded-lg text-[var(--text-primary)] placeholder-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-blue)]"
-                  />
-                  <p className="mt-1 text-xs text-[var(--text-tertiary)]">We'll send alerts and notifications to this address</p>
-                </div>
-
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-sm font-medium text-[var(--text-secondary)] mb-1">
-                      City (Optional)
-                    </label>
-                    <input
-                      type="text"
-                      value={form.locationCity}
-                      onChange={(e) => setForm({ ...form, locationCity: e.target.value })}
-                      placeholder="e.g., Singapore"
-                      className="w-full px-4 py-2 bg-[var(--bg-hover)] border border-[var(--border-subtle)] rounded-lg text-[var(--text-primary)] placeholder-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-blue)]"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-sm font-medium text-[var(--text-secondary)] mb-1">
-                      Country Code (Optional)
-                    </label>
-                    <input
-                      type="text"
-                      value={form.locationCountry}
-                      onChange={(e) => setForm({ ...form, locationCountry: e.target.value.toUpperCase() })}
-                      placeholder="e.g., SG"
-                      maxLength={2}
-                      className="w-full px-4 py-2 bg-[var(--bg-hover)] border border-[var(--border-subtle)] rounded-lg text-[var(--text-primary)] placeholder-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-blue)] uppercase"
-                    />
+                    {touched.role && errors.role && <FieldError id="reg-role-error" message={errors.role} />}
                   </div>
                 </div>
-              </div>
 
-              {result?.error && (
-                <div className="mt-4 p-3 bg-[var(--critical)]/10 border border-[var(--critical)]/20 rounded-lg text-[var(--critical)] text-sm">
-                  {result.error}
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="lg"
+                  onClick={handleNext}
+                  className="w-full mt-6"
+                >
+                  Continue
+                  <ArrowRight className="w-4 h-4" />
+                </Button>
+              </>
+            )}
+
+            {step === 2 && (
+              <>
+                <h2 className="text-lg font-semibold text-[var(--text-primary)] mb-4">Contact Information</h2>
+
+                <div className="space-y-4">
+                  {/* Email */}
+                  <div>
+                    <label htmlFor="reg-email" className="block text-sm font-medium text-[var(--text-secondary)] mb-1">
+                      <div className="flex items-center gap-2">
+                        <Mail className="w-4 h-4" />
+                        Email Address <span aria-hidden="true" className="text-[var(--critical)]">*</span>
+                        {isFieldValid('email') && (
+                          <Check className="w-3.5 h-3.5 text-[var(--success)]" aria-label="Valid" />
+                        )}
+                      </div>
+                    </label>
+                    {(focusedField === 'email' || !form.email) && FIELD_RULES.email && (
+                      <FieldHint id="reg-email-hint" text={FIELD_RULES.email} />
+                    )}
+                    <input
+                      id="reg-email"
+                      type="email"
+                      value={form.email}
+                      onChange={(e) => handleChange('email', e.target.value)}
+                      onBlur={() => handleBlur('email')}
+                      onFocus={() => setFocusedField('email')}
+                      placeholder="admin@example.com"
+                      aria-required="true"
+                      aria-invalid={touched.email && !!errors.email ? 'true' : 'false'}
+                      aria-describedby={[
+                        (focusedField === 'email' || !form.email) && FIELD_RULES.email ? 'reg-email-hint' : '',
+                        touched.email && errors.email ? 'reg-email-error' : '',
+                      ].filter(Boolean).join(' ') || undefined}
+                      className={inputClass(!!touched.email && !!errors.email, isFieldValid('email'))}
+                    />
+                    {touched.email && errors.email && <FieldError id="reg-email-error" message={errors.email} />}
+                  </div>
+
+                  {/* Location */}
+                  <div className="grid grid-cols-2 gap-4">
+                    <div>
+                      <label htmlFor="reg-city" className="block text-sm font-medium text-[var(--text-secondary)] mb-1">
+                        City <span className="text-[var(--text-tertiary)] font-normal">(Optional)</span>
+                      </label>
+                      <input
+                        id="reg-city"
+                        type="text"
+                        value={form.locationCity}
+                        onChange={(e) => setForm({ ...form, locationCity: e.target.value })}
+                        placeholder="e.g., Singapore"
+                        className={inputClass(false, false)}
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="reg-country" className="block text-sm font-medium text-[var(--text-secondary)] mb-1">
+                        Country Code <span className="text-[var(--text-tertiary)] font-normal">(Optional)</span>
+                      </label>
+                      <input
+                        id="reg-country"
+                        type="text"
+                        value={form.locationCountry}
+                        onChange={(e) => setForm({ ...form, locationCountry: e.target.value.toUpperCase() })}
+                        placeholder="e.g., SG"
+                        maxLength={2}
+                        className={`${inputClass(false, false)} uppercase`}
+                      />
+                    </div>
+                  </div>
                 </div>
-              )}
 
-              <div className="flex gap-3 mt-6">
-                <button
-                  onClick={() => setStep(1)}
-                  className="flex-1 px-4 py-3 bg-[var(--bg-hover)] text-[var(--text-primary)] rounded-lg font-medium hover:bg-[var(--bg-hover)]/80 transition-colors"
-                >
-                  Back
-                </button>
-                <button
-                  onClick={handleSubmit}
-                  disabled={!validateStep2() || loading}
-                  className="flex-1 px-4 py-3 bg-[var(--accent-blue)] text-white rounded-lg font-medium hover:bg-[var(--accent-blue)]/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
-                >
-                  {loading ? (
-                    <>
-                      <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                      Registering...
-                    </>
-                  ) : (
-                    <>Complete Registration</>
-                  )}
-                </button>
-              </div>
-            </>
-          )}
-        </div>
+                {/* API error banner with zod details[] */}
+                {result?.error && (
+                  <div
+                    role="alert"
+                    aria-live="assertive"
+                    className="mt-4 p-3 bg-[var(--critical)]/10 border border-[var(--critical)]/20 rounded-lg text-[var(--critical)] text-sm"
+                  >
+                    <strong>{result.error}</strong>
+                    {result.details && Array.isArray(result.details) && result.details.length > 0 && (
+                      <ul className="list-disc ml-5 mt-1 space-y-1">
+                        {result.details.map((d, i) => (
+                          <li key={i} className="text-xs">
+                            {typeof d === 'string' ? d : d.message}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                )}
 
-        {/* Footer Info */}
-        <div className="mt-8 text-center text-sm text-[var(--text-tertiary)]">
-          <p>By registering, you agree to participate in the XDC SkyNet monitoring network.</p>
-          <p className="mt-2">Your node data will be used for network health analysis and alerting.</p>
+                <div className="flex gap-3 mt-6">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="lg"
+                    onClick={() => setStep(1)}
+                    className="flex-1"
+                  >
+                    Back
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="lg"
+                    loading={loading}
+                    onClick={handleSubmit}
+                    className="flex-1"
+                  >
+                    {loading ? 'Registering...' : 'Complete Registration'}
+                  </Button>
+                </div>
+              </>
+            )}
+          </div>
+
+          <div className="mt-8 text-center text-sm text-[var(--text-tertiary)]">
+            <p>By registering, you agree to participate in the XDC SkyNet monitoring network.</p>
+            <p className="mt-2">Your node data will be used for network health analysis and alerting.</p>
+          </div>
         </div>
       </div>
-    </div>
     </DashboardLayout>
   );
 }
