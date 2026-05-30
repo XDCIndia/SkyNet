@@ -1,0 +1,9 @@
+# TSC error baseline — Sprint 7 Day 2 (#137)
+# Generated: 2026-05-30
+# Known pre-existing errors: ~22 (see docs/KNOWN-TS-ERRORS.md for per-error tracking)
+#
+# FORMAT: <relative-path>:<line>:<col>:TS<code>
+# To regenerate: node scripts/tsc-baseline-check.mjs --update
+#
+# These errors are ACCEPTED as pre-existing. CI fails only if NEW errors appear.
+# Owners: gateway route (TS2322/TS2345), StoragePanel, NodeComparison, consensus-health-score
