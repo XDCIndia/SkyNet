@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useMemo, useEffect, useCallback } from 'react';
+import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import DashboardLayout from '@/components/DashboardLayout';
 import { useWebSocket } from '@/lib/hooks/useWebSocket';
@@ -124,61 +124,141 @@ function Toast({ message, onClose }: { message: string; onClose: () => void }) {
   );
 }
 
-// Confirmation Dialog Component
-function ConfirmDialog({ 
-  isOpen, 
-  title, 
-  message, 
-  confirmText = 'Confirm', 
-  cancelText = 'Cancel',
-  confirmVariant = 'danger',
-  onConfirm, 
+// Bulk Delete Confirmation Dialog with Type-to-Confirm
+function BulkDeleteConfirmDialog({
+  isOpen,
+  nodeCount,
+  onConfirm,
   onCancel,
-  isLoading = false
-}: { 
-  isOpen: boolean; 
-  title: string; 
-  message: string; 
-  confirmText?: string;
-  cancelText?: string;
-  confirmVariant?: 'danger' | 'primary' | 'warning';
-  onConfirm: () => void; 
+  isLoading = false,
+  triggerButtonRef
+}: {
+  isOpen: boolean;
+  nodeCount: number;
+  onConfirm: () => void;
   onCancel: () => void;
   isLoading?: boolean;
+  triggerButtonRef?: React.RefObject<HTMLButtonElement>;
 }) {
-  if (!isOpen) return null;
+  const [confirmText, setConfirmText] = useState('');
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const cancelButtonRef = useRef<HTMLButtonElement>(null);
+  const deleteButtonRef = useRef<HTMLButtonElement>(null);
 
-  const confirmStyles = {
-    danger: 'bg-[#EF4444] hover:bg-[#EF4444]/90 text-white',
-    primary: 'bg-[#1E90FF] hover:bg-[#1E90FF]/90 text-white',
-    warning: 'bg-[#F59E0B] hover:bg-[#F59E0B]/90 text-white',
+  const expectedConfirmText = 'DELETE';
+  const isConfirmed = confirmText.toUpperCase() === expectedConfirmText;
+
+  // Focus trap: cycle through focusable elements
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Escape') {
+      onCancel();
+      return;
+    }
+
+    // Focus trap within dialog
+    if (e.key === 'Tab' && dialogRef.current) {
+      const focusableElements = dialogRef.current.querySelectorAll(
+        'input, button, [tabindex]:not([tabindex="-1"])'
+      );
+      const firstElement = focusableElements[0] as HTMLElement;
+      const lastElement = focusableElements[focusableElements.length - 1] as HTMLElement;
+
+      if (e.shiftKey) {
+        if (document.activeElement === firstElement) {
+          e.preventDefault();
+          lastElement?.focus();
+        }
+      } else {
+        if (document.activeElement === lastElement) {
+          e.preventDefault();
+          firstElement?.focus();
+        }
+      }
+    }
   };
 
+  // Focus input on mount
+  useEffect(() => {
+    if (isOpen) {
+      inputRef.current?.focus();
+    }
+  }, [isOpen]);
+
+  // Return focus to trigger button on close
+  const handleClose = () => {
+    onCancel();
+    triggerButtonRef?.current?.focus();
+  };
+
+  if (!isOpen) return null;
+
   return (
-    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50">
-      <div className="bg-[#111827] border border-white/10 rounded-xl p-6 max-w-md w-full mx-4 shadow-2xl">
+    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50" onClick={handleClose}>
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="bulk-delete-title"
+        aria-describedby="bulk-delete-description"
+        className="bg-[#111827] border border-white/10 rounded-xl p-6 max-w-md w-full mx-4 shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={handleKeyDown}
+      >
         <div className="flex items-center gap-3 mb-4">
           <div className="w-10 h-10 rounded-xl bg-[#EF4444]/10 flex items-center justify-center">
-            <AlertCircle className="w-5 h-5 text-[#EF4444]" />
+            <AlertCircle className="w-5 h-5 text-[#EF4444]" aria-hidden="true" />
           </div>
-          <h3 className="text-lg font-semibold text-[#F1F5F9]">{title}</h3>
+          <h2 id="bulk-delete-title" className="text-lg font-semibold text-[#F1F5F9]">
+            Delete {nodeCount} Nodes
+          </h2>
         </div>
-        <p className="text-[#94A3B8] mb-6 leading-relaxed">{message}</p>
-        <div className="flex justify-end gap-3">
+
+        <div id="bulk-delete-description" className="space-y-4 mb-6">
+          <p className="text-[#94A3B8] leading-relaxed">
+            Selected nodes will be soft-deleted (marked <code className="text-[#F1F5F9] bg-white/5 px-1.5 py-0.5 rounded text-xs font-mono">is_active=false</code>). Historical metrics are retained for 90 days per retention policy.
+          </p>
+
+          <div>
+            <label htmlFor="bulk-delete-confirm-input" className="block text-sm font-medium text-[#F1F5F9] mb-2">
+              Type <span className="font-mono bg-white/5 px-1.5 py-0.5 rounded text-xs">DELETE</span> to confirm:
+            </label>
+            <input
+              ref={inputRef}
+              id="bulk-delete-confirm-input"
+              type="text"
+              value={confirmText}
+              onChange={(e) => setConfirmText(e.target.value)}
+              placeholder="Enter DELETE to confirm"
+              className="w-full px-3 py-2 bg-white/5 border border-white/10 rounded-lg text-sm focus:outline-none focus:border-[#1E90FF] transition-colors"
+              disabled={isLoading}
+            />
+          </div>
+        </div>
+
+        <div className="flex justify-between gap-3">
           <button
-            onClick={onCancel}
+            ref={cancelButtonRef}
+            onClick={handleClose}
             disabled={isLoading}
-            className="px-4 py-2 bg-white/5 hover:bg-white/10 rounded-lg text-sm font-medium transition-colors disabled:opacity-50"
+            className="flex-1 px-4 py-2 bg-[#1E90FF] hover:bg-[#1E90FF]/90 rounded-lg text-sm font-medium text-white transition-colors disabled:opacity-50"
+            aria-label="Cancel delete operation"
           >
-            {cancelText}
+            Cancel
           </button>
           <button
+            ref={deleteButtonRef}
             onClick={onConfirm}
-            disabled={isLoading}
-            className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors disabled:opacity-50 flex items-center gap-2 ${confirmStyles[confirmVariant]}`}
+            disabled={!isConfirmed || isLoading}
+            className={`flex-1 px-4 py-2 rounded-lg text-sm font-medium transition-colors flex items-center justify-center gap-2 ${
+              isConfirmed && !isLoading
+                ? 'bg-[#EF4444] hover:bg-[#EF4444]/90 text-white cursor-pointer'
+                : 'bg-[#EF4444]/50 text-white/50 cursor-not-allowed'
+            }`}
+            aria-label={`Delete ${nodeCount} nodes - button ${isConfirmed ? 'enabled' : 'disabled'}`}
           >
-            {isLoading && <RefreshCw className="w-4 h-4 animate-spin" />}
-            {confirmText}
+            {isLoading && <RefreshCw className="w-4 h-4 animate-spin" aria-hidden="true" />}
+            Delete {nodeCount} Nodes
           </button>
         </div>
       </div>
@@ -188,6 +268,7 @@ function ConfirmDialog({
 
 export default function FleetPage() {
   const router = useRouter();
+  const bulkDeleteButtonRef = useRef<HTMLButtonElement>(null);
   const [nodes, setNodes] = useState<FleetNode[]>([]);
   const [stats, setStats] = useState({
     totalNodes: 0,
@@ -204,14 +285,14 @@ export default function FleetPage() {
   const [roleFilter, setRoleFilter] = useState<NodeRole | 'all'>('all');
   const [statusFilter, setStatusFilter] = useState<NodeStatus | 'all'>('all');
   const [toast, setToast] = useState<string | null>(null);
-  
+
   // New state for requested features
   const [selectedNodes, setSelectedNodes] = useState<Set<string>>(new Set());
   const [showZeroBlockNodes, setShowZeroBlockNodes] = useState(true);
   const [incidentsCollapsed, setIncidentsCollapsed] = useState(false);
   const [isBulkDeleting, setIsBulkDeleting] = useState(false);
   const [showBulkDeleteConfirm, setShowBulkDeleteConfirm] = useState(false);
-  
+
   // WebSocket for live updates
   const { incidents: wsIncidents, connected: wsConnected } = useWebSocket();
 
@@ -426,6 +507,7 @@ export default function FleetPage() {
           <div className="flex items-center gap-3">
             {selectedNodes.size > 0 && (
               <button
+                ref={bulkDeleteButtonRef}
                 onClick={() => setShowBulkDeleteConfirm(true)}
                 className="flex items-center gap-2 px-3 py-2 rounded-lg bg-[#EF4444] text-white hover:bg-[#EF4444]/90 transition-colors"
               >
@@ -739,17 +821,15 @@ export default function FleetPage() {
       </div>
       
       {/* Bulk Delete Confirmation Dialog */}
-      <ConfirmDialog
+      <BulkDeleteConfirmDialog
         isOpen={showBulkDeleteConfirm}
-        title="Delete Multiple Nodes"
-        message={`Are you sure you want to delete ${selectedNodes.size} selected nodes? This action cannot be undone.`}
-        confirmText="Delete All"
-        confirmVariant="danger"
+        nodeCount={selectedNodes.size}
         onConfirm={handleBulkDelete}
         onCancel={() => setShowBulkDeleteConfirm(false)}
         isLoading={isBulkDeleting}
+        triggerButtonRef={bulkDeleteButtonRef}
       />
-      
+
       {toast && <Toast message={toast} onClose={() => setToast(null)} />}
     </DashboardLayout>
   );
