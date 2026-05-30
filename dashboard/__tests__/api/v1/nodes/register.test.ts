@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { POST } from '@/app/api/v1/nodes/register/route';
-import { createMockRequest, mockWithTransaction } from '@/lib/test-utils';
+import { createMockRequest, createAuthenticatedRequest, mockWithTransaction, mockPgPool } from '@/lib/test-utils';
 
 // Registration is a PUBLIC endpoint (no auth) per the route header comment.
 // All request bodies must include the pre-flight fields added by issue #58:
@@ -101,5 +101,96 @@ describe('POST /api/v1/nodes/register', () => {
 
     const res = await POST(req, {} as never);
     expect(res.status).toBe(500);
+  });
+
+  // ── #279 ownership-proof tests ────────────────────────────────────────────
+
+  it('#279: re-registration WITHOUT auth returns 409 NAME_TAKEN', async () => {
+    const existingId = 'aaa-111';
+    // No Authorization header → authenticateRequest returns { valid: false }
+    // The transaction callback should throw NAME_TAKEN before touching the DB further
+    mockWithTransaction.mockImplementation(async (fn: any) => {
+      const mockClient = {
+        query: vi.fn()
+          // SELECT existing node → found
+          .mockResolvedValueOnce({ rows: [{ id: existingId }] }),
+      };
+      return fn(mockClient);
+    });
+
+    const req = createMockRequest('POST', '/api/v1/nodes/register', {
+      body: validBody({ name: 'foo' }),
+      // No Authorization header — authenticateRequest short-circuits with valid:false
+    });
+
+    const res = await POST(req, {} as never);
+    const data = await res.json();
+    expect(res.status).toBe(409);
+    expect(data.code).toBe('NAME_TAKEN');
+    expect(data.error).toMatch(/supply existing key/i);
+  });
+
+  it('#279: re-registration WITH wrong key returns 403 FORBIDDEN', async () => {
+    const existingId = 'aaa-111';
+    const wrongNodeId = 'bbb-222'; // different node
+
+    // Set up pool mock BEFORE transaction so authenticateRequest (called inside fn) sees it
+    mockPgPool.query
+      .mockResolvedValueOnce({ rows: [{ node_id: wrongNodeId, permissions: ['heartbeat'] }] }) // api_keys lookup
+      .mockResolvedValueOnce({ rows: [] }); // last_used_at update
+
+    mockWithTransaction.mockImplementation(async (fn: any) => {
+      const mockClient = {
+        query: vi.fn()
+          .mockResolvedValueOnce({ rows: [{ id: existingId }] }),
+      };
+      return fn(mockClient);
+    });
+
+    const req = createAuthenticatedRequest('POST', '/api/v1/nodes/register', {
+      body: validBody({ name: 'foo' }),
+      apiKey: 'xdc_wrongkey',
+    });
+
+    const res = await POST(req, {} as never);
+    const data = await res.json();
+    expect(res.status).toBe(403);
+    expect(data.code).toBe('FORBIDDEN');
+  });
+
+  it('#279: re-registration WITH correct key returns 200 and new apiKey', async () => {
+    const existingId = 'aaa-111';
+
+    // Set up pool mock BEFORE transaction so authenticateRequest (called inside fn) sees it
+    mockPgPool.query
+      .mockResolvedValueOnce({ rows: [{ node_id: existingId, permissions: ['heartbeat', 'metrics'] }] })
+      .mockResolvedValueOnce({ rows: [] }); // last_used_at update
+
+    mockWithTransaction.mockImplementation(async (fn: any) => {
+      const mockClient = {
+        query: vi.fn()
+          // SELECT existing node → found
+          .mockResolvedValueOnce({ rows: [{ id: existingId }] })
+          // UPDATE node
+          .mockResolvedValueOnce({ rows: [{ id: existingId, name: 'foo', host: 'node.example.com', role: 'fullnode', created_at: new Date() }] })
+          // DELETE old keys
+          .mockResolvedValueOnce({ rows: [] })
+          // INSERT new key
+          .mockResolvedValueOnce({ rows: [] }),
+      };
+      return fn(mockClient);
+    });
+
+    const req = createAuthenticatedRequest('POST', '/api/v1/nodes/register', {
+      body: validBody({ name: 'foo' }),
+      apiKey: 'xdc_correctkey',
+    });
+
+    const res = await POST(req, {} as never);
+    const data = await res.json();
+    expect(res.status).toBe(200);
+    expect(data.success).toBe(true);
+    expect(data.data.nodeId).toBe(existingId);
+    expect(data.data.apiKey).toBeDefined();
   });
 });

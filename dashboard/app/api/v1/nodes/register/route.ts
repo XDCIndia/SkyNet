@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withTransaction } from '@/lib/db';
-import { generateApiKey } from '@/lib/auth';
+import { generateApiKey, authenticateRequest } from '@/lib/auth';
 import { createErrorResponse, withErrorHandling } from '@/lib/errors';
 import { logger } from '@/lib/logger';
 import { z } from 'zod';
@@ -134,9 +134,22 @@ async function postHandler(request: NextRequest) {
       let isUpdate = false;
 
       if (existingNode.rows.length > 0) {
+        // Re-registration requires proof of ownership — fix for #279.
+        // An unauthenticated caller MUST NOT be allowed to rotate the API key
+        // and effectively take over any node it can guess the name of.
+        const existingId = existingNode.rows[0].id;
+        const auth = await authenticateRequest(request);
+        if (!auth.valid) {
+          // No (or invalid) auth header → name is taken, tell caller to supply key
+          throw Object.assign(new Error('name taken'), { _status: 409, _code: 'NAME_TAKEN' });
+        }
+        // Master keys (*) are not node-scoped; only node-specific keys are accepted here
+        if (auth.permissions?.includes('*') || auth.nodeId !== existingId) {
+          throw Object.assign(new Error('Forbidden'), { _status: 403, _code: 'FORBIDDEN' });
+        }
+
         // Update existing node (re-registration)
         isUpdate = true;
-        const existingId = existingNode.rows[0].id;
         const updateResult = await client.query(
           `UPDATE skynet.nodes 
            SET name = $1, host = $2, role = $3, location_city = $4, location_country = $5,
@@ -221,20 +234,48 @@ async function postHandler(request: NextRequest) {
         host: node.host,
         role: node.role,
         createdAt: node.created_at,
+        isUpdate,
       };
     });
 
+    const httpStatus = result.isUpdate ? 200 : 201;
     return NextResponse.json({
       success: true,
       data: {
-        ...result,
+        nodeId: result.nodeId,
+        name: result.name,
+        host: result.host,
+        role: result.role,
+        createdAt: result.createdAt,
         apiKey,
       },
       message: 'Node registered successfully. Please save your API key - it will not be shown again.',
       setupCommand: generateSetupCommand(data.name, apiKey, data.host, data.rpcUrl),
-    }, { status: 201 });
+    }, { status: httpStatus });
 
   } catch (error: any) {
+    // Ownership check: name taken, no valid key supplied → 409
+    if (error?._code === 'NAME_TAKEN') {
+      return NextResponse.json(
+        {
+          success: false,
+          error: 'name taken; supply existing key to re-register or pick a unique name',
+          code: 'NAME_TAKEN',
+        },
+        { status: 409 }
+      );
+    }
+    // Ownership check: key supplied but does not match this node → 403
+    if (error?._code === 'FORBIDDEN') {
+      return NextResponse.json(
+        {
+          success: false,
+          error: 'Must present the current node API key to re-register',
+          code: 'FORBIDDEN',
+        },
+        { status: 403 }
+      );
+    }
     // pg unique-constraint violation → 409 Conflict (#177)
     if (error?.code === '23505') {
       return NextResponse.json(
