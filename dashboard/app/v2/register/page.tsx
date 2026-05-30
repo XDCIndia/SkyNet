@@ -126,7 +126,8 @@ export default function V2RegisterPage() {
                 {result.data.apiKey}
               </div>
               <button onClick={copyApiKey}
-                style={{ padding: '10px 16px', borderRadius: 10, background: copied ? 'rgba(48,209,88,0.1)' : 'rgba(0,212,255,0.08)', border: `1px solid ${copied ? 'rgba(48,209,88,0.25)' : 'rgba(0,212,255,0.2)'}`, color: copied ? '#30D158' : '#0AD4FF', fontSize: 12, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap', flexShrink: 0 }}>
+                aria-label={copied ? 'API key copied' : 'Copy API key'}
+                style={{ padding: '10px 16px', minWidth: 44, minHeight: 44, borderRadius: 10, background: copied ? 'rgba(48,209,88,0.1)' : 'rgba(0,212,255,0.08)', border: `1px solid ${copied ? 'rgba(48,209,88,0.25)' : 'rgba(0,212,255,0.2)'}`, color: copied ? '#30D158' : '#0AD4FF', fontSize: 12, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap', flexShrink: 0 }}>
                 {copied ? '✓ Copied' : 'Copy'}
               </button>
             </div>
@@ -173,15 +174,21 @@ export default function V2RegisterPage() {
           <div style={{ fontSize: 11, fontWeight: 600, color: 'rgba(255,255,255,0.5)', marginBottom: 14, letterSpacing: '.06em' }}>NODE ROLE *</div>
           <div className="v2-grid-2">
             {ROLES.map(r => (
-              <div key={r.value} onClick={() => { setForm({ ...form, role: r.value }); setErrors({ ...errors, role: '' }); }}
-                style={{ padding: '14px 16px', borderRadius: 12, background: form.role === r.value ? `${r.color}0e` : 'rgba(255,255,255,0.02)', border: `1px solid ${form.role === r.value ? r.color + '35' : 'rgba(255,255,255,0.07)'}`, cursor: 'pointer', transition: 'all 0.2s' }}>
+              <button
+                key={r.value}
+                type="button"
+                role="radio"
+                aria-checked={form.role === r.value}
+                aria-label={`${r.label}: ${r.description}`}
+                onClick={() => { setForm({ ...form, role: r.value }); setErrors({ ...errors, role: '' }); }}
+                style={{ padding: '14px 16px', borderRadius: 12, background: form.role === r.value ? `${r.color}0e` : 'rgba(255,255,255,0.02)', border: `1px solid ${form.role === r.value ? r.color + '35' : 'rgba(255,255,255,0.07)'}`, cursor: 'pointer', transition: 'all 0.2s', textAlign: 'left', width: '100%' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
-                  <span style={{ fontSize: 16, color: r.color }}>{r.icon}</span>
+                  <span style={{ fontSize: 16, color: r.color }} aria-hidden="true">{r.icon}</span>
                   <span style={{ fontSize: 13, fontWeight: 700, color: form.role === r.value ? r.color : 'rgba(255,255,255,0.7)' }}>{r.label}</span>
-                  {form.role === r.value && <span style={{ marginLeft: 'auto', fontSize: 12, color: r.color }}>✓</span>}
+                  {form.role === r.value && <span style={{ marginLeft: 'auto', fontSize: 12, color: r.color }} aria-hidden="true">✓</span>}
                 </div>
                 <div style={{ fontSize: 11, color: 'rgba(255,255,255,0.3)', lineHeight: 1.4 }}>{r.description}</div>
-              </div>
+              </button>
             ))}
           </div>
           {errors.role && <div style={{ fontSize: 11, color: '#FF453A', marginTop: 8 }}>{errors.role}</div>}

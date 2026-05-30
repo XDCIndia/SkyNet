@@ -156,7 +156,13 @@ export default function V2IssuesPage() {
           const url = issue.github_url || issue.html_url;
           return (
             <div key={issue.id} className="glass-card" style={{ padding: 0, overflow: 'hidden', animationDelay: `${0.2 + i * 0.03}s` }}>
-              <div onClick={() => toggleExpand(issue.id)} style={{ padding: '16px 18px', cursor: 'pointer' }}>
+              <button
+                type="button"
+                onClick={() => toggleExpand(issue.id)}
+                aria-expanded={isOpen}
+                aria-label={`${isOpen ? 'Collapse' : 'Expand'} issue: ${issue.title}`}
+                style={{ padding: '16px 18px', cursor: 'pointer', width: '100%', background: 'transparent', border: 'none', textAlign: 'left', color: 'inherit', font: 'inherit' }}
+              >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 8 }}>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ display: 'flex', gap: 6, marginBottom: 6, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -178,10 +184,10 @@ export default function V2IssuesPage() {
                   </div>
                   <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexShrink: 0 }}>
                     <span style={{ fontSize: 10, color: 'rgba(255,255,255,0.25)' }}>{timeAgo(issue.created_at)}</span>
-                    <span style={{ color: 'rgba(255,255,255,0.3)', fontSize: 14, transition: 'transform 0.2s', transform: isOpen ? 'rotate(90deg)' : 'none' }}>›</span>
+                    <span style={{ color: 'rgba(255,255,255,0.3)', fontSize: 14, transition: 'transform 0.2s', transform: isOpen ? 'rotate(90deg)' : 'none' }} aria-hidden="true">›</span>
                   </div>
                 </div>
-              </div>
+              </button>
               {isOpen && issue.body && (
                 <div style={{ padding: '0 18px 16px', borderTop: '1px solid rgba(255,255,255,0.05)' }}>
                   <pre style={{ fontSize: 12, color: 'rgba(255,255,255,0.5)', lineHeight: 1.6, whiteSpace: 'pre-wrap', wordBreak: 'break-word', margin: '12px 0', fontFamily: 'inherit' }}>

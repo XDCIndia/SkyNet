@@ -312,11 +312,16 @@ body {
   color: white;
 }
 
-/* Focus styles */
+/* Focus styles — WCAG 2.4.7 Focus Visible (fix #111) */
 *:focus-visible {
-  outline: 2px solid var(--accent-blue);
+  outline: 2px solid var(--accent-blue, #1E90FF);
   outline-offset: 2px;
+  border-radius: 2px;
 }
+
+/* Ensure custom focus rings on inputs don't silently strip the fallback.
+   Use box-shadow alongside the border change so keyboard users see the ring
+   even when a component overrides outline. */
 
 /* Reduced motion */
 @media (prefers-reduced-motion: reduce) {
@@ -380,7 +385,7 @@ body {
   padding: 6px 8px;
   background: transparent;
   border: none;
-  outline: none;
+  /* No outline: none — focus ring provided by *:focus-visible (#111) */
   border-radius: 12px;
   position: relative;
 }
@@ -609,7 +614,7 @@ input, textarea, select {
 input:focus, textarea:focus, select:focus {
   border-color: var(--accent-blue);
   box-shadow: 0 0 0 3px var(--accent-blue-glow);
-  outline: none;
+  /* Do NOT set outline: none here — let *:focus-visible provide the ring (#111) */
 }
 
 input::placeholder, textarea::placeholder {

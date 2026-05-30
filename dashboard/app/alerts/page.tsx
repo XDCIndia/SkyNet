@@ -298,10 +298,10 @@ export default function AlertsPage() {
 
           <button
             onClick={() => fetchData()}
-            className="p-2 hover:bg-[var(--bg-hover)] rounded-lg transition-colors"
-            title="Refresh"
+            className="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-[var(--bg-hover)] rounded-lg transition-colors"
+            aria-label="Refresh alerts"
           >
-            <RefreshCw className={`w-5 h-5 text-[var(--text-tertiary)] ${loading ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-5 h-5 text-[var(--text-tertiary)] ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
           </button>
         </div>
 
@@ -420,14 +420,22 @@ export default function AlertsPage() {
               </div>
               <button
                 onClick={() => fetchData(historyOffset)}
-                className="p-2 hover:bg-[var(--bg-hover)] rounded-lg transition-colors"
-                title="Refresh"
+                className="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-[var(--bg-hover)] rounded-lg transition-colors"
+                aria-label="Refresh active alerts"
               >
-                <RefreshCw className={`w-4 h-4 text-[var(--text-tertiary)] ${loading ? 'animate-spin' : ''}`} />
+                <RefreshCw className={`w-4 h-4 text-[var(--text-tertiary)] ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
               </button>
             </div>
 
-            <div className="space-y-2">
+            {/* aria-live region so screen readers announce new/resolved alerts (#117) */}
+            <div
+              role="region"
+              aria-label="Active alerts"
+              aria-live="polite"
+              aria-atomic="false"
+              aria-relevant="additions removals"
+              className="space-y-2"
+            >
               {activeAlerts.map(alert => (
                 <div
                   key={alert.id}
@@ -593,17 +601,17 @@ export default function AlertsPage() {
                     <div className="flex items-center gap-1">
                       <button
                         onClick={() => { setEditingRule(rule); setShowRuleModal(true); }}
-                        className="p-2 hover:bg-[var(--bg-hover)] rounded-lg transition-colors"
-                        title="Edit"
+                        className="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-[var(--bg-hover)] rounded-lg transition-colors"
+                        aria-label={`Edit rule: ${rule.name}`}
                       >
-                        <Edit2 className="w-4 h-4 text-[var(--text-secondary)]" />
+                        <Edit2 className="w-4 h-4 text-[var(--text-secondary)]" aria-hidden="true" />
                       </button>
                       <button
                         onClick={() => handleDeleteRule(rule.id)}
-                        className="p-2 hover:bg-[var(--critical)]/10 rounded-lg transition-colors"
-                        title="Delete"
+                        className="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-[var(--critical)]/10 rounded-lg transition-colors"
+                        aria-label={`Delete rule: ${rule.name}`}
                       >
-                        <Trash2 className="w-4 h-4 text-[var(--critical)]" />
+                        <Trash2 className="w-4 h-4 text-[var(--critical)]" aria-hidden="true" />
                       </button>
                     </div>
                   </div>
@@ -678,18 +686,18 @@ export default function AlertsPage() {
                       <button
                         onClick={() => { setEditingChannel(channel); setShowChannelModal(true); }}
                         disabled={!hasAdminToken}
-                        title={!hasAdminToken ? 'Set admin token (above) to take action.' : 'Edit'}
-                        className="p-2 hover:bg-[var(--bg-hover)] rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                        aria-label={!hasAdminToken ? 'Set admin token to edit channel' : `Edit channel: ${channel.name}`}
+                        className="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-[var(--bg-hover)] rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                       >
-                        <Edit2 className="w-4 h-4 text-[var(--text-secondary)]" />
+                        <Edit2 className="w-4 h-4 text-[var(--text-secondary)]" aria-hidden="true" />
                       </button>
                       <button
                         onClick={() => handleDeleteChannel(channel.id)}
                         disabled={!hasAdminToken}
-                        title={!hasAdminToken ? 'Set admin token (above) to take action.' : 'Delete'}
-                        className="p-2 hover:bg-[var(--critical)]/10 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                        aria-label={!hasAdminToken ? 'Set admin token to delete channel' : `Delete channel: ${channel.name}`}
+                        className="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-[var(--critical)]/10 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                       >
-                        <Trash2 className="w-4 h-4 text-[var(--critical)]" />
+                        <Trash2 className="w-4 h-4 text-[var(--critical)]" aria-hidden="true" />
                       </button>
                     </div>
                   </div>
@@ -749,16 +757,19 @@ export default function AlertsPage() {
                   key={item.id}
                   className="bg-[var(--bg-card)] rounded-xl border border-[var(--border-subtle)] overflow-hidden"
                 >
-                  <div
-                    className="p-4 cursor-pointer"
+                  <button
+                    type="button"
+                    className="p-4 w-full text-left cursor-pointer bg-transparent border-none"
                     onClick={() => toggleHistoryExpand(item.id)}
+                    aria-expanded={expandedHistory.has(item.id)}
+                    aria-label={`${expandedHistory.has(item.id) ? 'Collapse' : 'Expand'} history item: ${item.title}`}
                   >
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-3">
                         <div className={`p-1.5 rounded ${SEVERITY_COLORS[item.severity]}`}>
-                          {item.severity === 'critical' && <AlertTriangle className="w-4 h-4" />}
-                          {item.severity === 'warning' && <AlertCircle className="w-4 h-4" />}
-                          {item.severity === 'info' && <Bell className="w-4 h-4" />}
+                          {item.severity === 'critical' && <AlertTriangle className="w-4 h-4" aria-hidden="true" />}
+                          {item.severity === 'warning' && <AlertCircle className="w-4 h-4" aria-hidden="true" />}
+                          {item.severity === 'info' && <Bell className="w-4 h-4" aria-hidden="true" />}
                         </div>
 
                         <div>
@@ -777,15 +788,15 @@ export default function AlertsPage() {
                         </div>
                       </div>
 
-                      <button className="p-1" aria-label={expandedHistory.has(item.id) ? 'Collapse' : 'Expand'}>
+                      <span className="p-1 flex items-center justify-center" aria-hidden="true">
                         {expandedHistory.has(item.id) ? (
                           <ChevronUp className="w-4 h-4 text-[var(--text-tertiary)]" />
                         ) : (
                           <ChevronDown className="w-4 h-4 text-[var(--text-tertiary)]" />
                         )}
-                      </button>
+                      </span>
                     </div>
-                  </div>
+                  </button>
 
                   {expandedHistory.has(item.id) && item.message && (
                     <div className="px-4 pb-4 border-t border-[var(--border-subtle)]">
@@ -951,8 +962,8 @@ function RuleModal({ rule, channels, preselectedNodeId, preselectedNodeName, onC
           <h3 className="text-lg font-semibold text-[var(--text-primary)]">
             {rule ? 'Edit Alert Rule' : 'New Alert Rule'}
           </h3>
-          <button onClick={onClose} className="p-1 hover:bg-[var(--bg-hover)] rounded">
-            <X className="w-5 h-5 text-[var(--text-tertiary)]" />
+          <button onClick={onClose} className="p-1 min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-[var(--bg-hover)] rounded" aria-label="Close dialog">
+            <X className="w-5 h-5 text-[var(--text-tertiary)]" aria-hidden="true" />
           </button>
         </div>
 
@@ -1216,8 +1227,8 @@ function ChannelModal({ channel, hasAdminToken, onClose, onSave }: {
           <h3 className="text-lg font-semibold text-[var(--text-primary)]">
             {channel ? 'Edit Channel' : 'New Notification Channel'}
           </h3>
-          <button onClick={onClose} className="p-1 hover:bg-[var(--bg-hover)] rounded">
-            <X className="w-5 h-5 text-[var(--text-tertiary)]" />
+          <button onClick={onClose} className="p-1 min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-[var(--bg-hover)] rounded" aria-label="Close dialog">
+            <X className="w-5 h-5 text-[var(--text-tertiary)]" aria-hidden="true" />
           </button>
         </div>
 
