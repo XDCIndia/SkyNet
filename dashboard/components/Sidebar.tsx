@@ -11,6 +11,7 @@ import {
   Pickaxe,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
   BarChart3,
   Sun,
   Moon,
@@ -25,7 +26,12 @@ import {
   Layers,
   ShieldCheck,
   ShieldAlert,
+  Search,
+  ScanLine,
 } from 'lucide-react';
+import { Button } from './ui';
+
+// ─── Types ──────────────────────────────────────────────────────────────────
 
 interface NavItem {
   id: string;
@@ -33,29 +39,14 @@ interface NavItem {
   icon: React.ReactNode;
   path: string;
   badge?: string;
-  section?: string;
   isPublic?: boolean;
 }
 
-const navItems: NavItem[] = [
-  { id: 'dashboard', label: 'Dashboard', icon: <LayoutDashboard className="w-5 h-5" />, path: '/', section: 'Overview' },
-  { id: 'executive', label: 'Executive', icon: <Building2 className="w-5 h-5" />, path: '/executive', section: 'Overview' },
-  { id: 'nodes', label: 'SkyNet Nodes', icon: <Server className="w-5 h-5" />, path: '/nodes', section: 'Operations' },
-  { id: 'fleet', label: 'Fleet', icon: <Wrench className="w-5 h-5" />, path: '/fleet', section: 'Operations' },
-  { id: 'alerts', label: 'Alerts', icon: <Bell className="w-5 h-5" />, path: '/alerts', section: 'Operations' },
-  { id: 'issues', label: 'Issues', icon: <AlertCircle className="w-5 h-5" />, path: '/issues', section: 'Operations' },
-  { id: 'analytics', label: 'Analytics', icon: <TrendingUp className="w-5 h-5" />, path: '/analytics', section: 'Operations' },
-  { id: 'network', label: 'Network Stats', icon: <BarChart3 className="w-5 h-5" />, path: '/network', section: 'Network' },
-  { id: 'peers', label: 'Peers', icon: <Globe className="w-5 h-5" />, path: '/peers', section: 'Network' },
-  { id: 'masternodes', label: 'Masternodes', icon: <Pickaxe className="w-5 h-5" />, path: '/masternodes', section: 'Network' },
-  { id: 'consensus', label: 'Consensus', icon: <ShieldCheck className="w-5 h-5" />, path: '/dashboard/consensus', section: 'Network' },
-  { id: 'security', label: 'Security Audit', icon: <ShieldAlert className="w-5 h-5" />, path: '/security', section: 'Network' },
-  { id: 'node-scanner', label: 'Node Scanner', icon: <Server className="w-5 h-5" />, path: '/node-scanner', section: 'Network' },
-  { id: 'skyone', label: 'SkyOne Dashboard', icon: <Monitor className="w-5 h-5" />, path: '/skyone', section: 'Tools' },
-  { id: 'multi-client', label: 'Multi-Client', icon: <Layers className="w-5 h-5" />, path: '/dashboard/multi-client', section: 'Tools' },
-  { id: 'explorer', label: 'Explorer', icon: <Globe className="w-5 h-5" />, path: '/explorer', section: 'Public', isPublic: true },
-  { id: 'register', label: 'Register Node', icon: <ServerCog className="w-5 h-5" />, path: '/register', section: 'Public', isPublic: true },
-];
+interface NavGroup {
+  id: string;
+  label: string;
+  items: NavItem[];
+}
 
 interface NetworkStatus {
   bestBlock: number;
@@ -67,6 +58,66 @@ interface NetworkHealth {
   healthScore: number;
   status: 'green' | 'yellow' | 'red';
 }
+
+// ─── IA: Task-centric groups (Issue #129) ────────────────────────────────────
+// Design rationale:
+//   Monitor  — default state for operators watching live node health
+//   Respond  — incident workflow: fires when something goes wrong
+//   Analyze  — deep-dive views; lower frequency
+//   Operate  — mutating/admin actions; behind deliberate intent
+//   Public   — no-auth, exploratory
+
+const navGroups: NavGroup[] = [
+  {
+    id: 'monitor',
+    label: 'Monitor',
+    items: [
+      { id: 'dashboard',    label: 'Dashboard',        icon: <LayoutDashboard className="w-5 h-5" />, path: '/' },
+      { id: 'nodes',        label: 'SkyNet Nodes',     icon: <Server className="w-5 h-5" />,         path: '/nodes' },
+      { id: 'fleet',        label: 'Fleet',            icon: <Wrench className="w-5 h-5" />,          path: '/fleet' },
+      { id: 'network',      label: 'Network Stats',    icon: <BarChart3 className="w-5 h-5" />,       path: '/network' },
+      { id: 'peers',        label: 'Peers',            icon: <Globe className="w-5 h-5" />,           path: '/peers' },
+      { id: 'masternodes',  label: 'Masternodes',      icon: <Pickaxe className="w-5 h-5" />,         path: '/masternodes' },
+    ],
+  },
+  {
+    id: 'respond',
+    label: 'Respond',
+    items: [
+      { id: 'alerts', label: 'Alerts', icon: <Bell className="w-5 h-5" />,        path: '/alerts' },
+      { id: 'issues', label: 'Issues', icon: <AlertCircle className="w-5 h-5" />, path: '/issues' },
+    ],
+  },
+  {
+    id: 'analyze',
+    label: 'Analyze',
+    items: [
+      { id: 'executive',    label: 'Executive',         icon: <Building2 className="w-5 h-5" />,   path: '/executive' },
+      { id: 'analytics',   label: 'Analytics',          icon: <TrendingUp className="w-5 h-5" />,  path: '/analytics' },
+      { id: 'consensus',   label: 'Consensus',          icon: <ShieldCheck className="w-5 h-5" />, path: '/dashboard/consensus' },
+      { id: 'multi-client',label: 'Multi-Client',       icon: <Layers className="w-5 h-5" />,      path: '/dashboard/multi-client' },
+      { id: 'skyone',      label: 'SkyOne Dashboard',   icon: <Monitor className="w-5 h-5" />,     path: '/skyone' },
+    ],
+  },
+  {
+    id: 'operate',
+    label: 'Operate',
+    items: [
+      { id: 'register',     label: 'Register Node',  icon: <ServerCog className="w-5 h-5" />,    path: '/register', isPublic: true },
+      { id: 'security',     label: 'Security Audit', icon: <ShieldAlert className="w-5 h-5" />,  path: '/security' },
+      { id: 'node-scanner', label: 'Node Scanner',   icon: <ScanLine className="w-5 h-5" />,     path: '/node-scanner' },
+    ],
+  },
+  {
+    id: 'public',
+    label: 'Public',
+    items: [
+      { id: 'explorer', label: 'Explorer', icon: <Globe className="w-5 h-5" />, path: '/explorer', isPublic: true },
+    ],
+  },
+];
+
+// ─── Helpers ────────────────────────────────────────────────────────────────
 
 function formatBlock(num: number): string {
   if (num >= 1e6) return (num / 1e6).toFixed(1) + 'M';
@@ -81,13 +132,23 @@ function formatTimeAgoShort(ts: number): string {
   return `${Math.floor(diff / 3600)}h ago`;
 }
 
+function readLS(key: string): string | null {
+  if (typeof window === 'undefined') return null;
+  try { return localStorage.getItem(key); } catch { return null; }
+}
+
+function writeLS(key: string, value: string): void {
+  if (typeof window === 'undefined') return;
+  try { localStorage.setItem(key, value); } catch { /* ignore */ }
+}
+
+// ─── ThemeToggle ─────────────────────────────────────────────────────────────
+
 function ThemeToggle({ collapsed }: { collapsed: boolean }) {
   const { theme, setTheme, resolvedTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
 
-  useEffect(() => {
-    setMounted(true);
-  }, []);
+  useEffect(() => { setMounted(true); }, []);
 
   if (!mounted) {
     return (
@@ -100,13 +161,9 @@ function ThemeToggle({ collapsed }: { collapsed: boolean }) {
   const currentTheme = resolvedTheme || theme;
 
   const toggleTheme = () => {
-    if (currentTheme === 'dark') {
-      setTheme('light');
-    } else if (currentTheme === 'light') {
-      setTheme('system');
-    } else {
-      setTheme('dark');
-    }
+    if (currentTheme === 'dark') setTheme('light');
+    else if (currentTheme === 'light') setTheme('system');
+    else setTheme('dark');
   };
 
   const getIcon = () => {
@@ -123,7 +180,7 @@ function ThemeToggle({ collapsed }: { collapsed: boolean }) {
   return (
     <button
       onClick={toggleTheme}
-      className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all text-left text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] border border-transparent`}
+      className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all text-left text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] border border-transparent"
       title={collapsed ? `Theme: ${getLabel()}` : undefined}
     >
       <span className="flex-shrink-0">{getIcon()}</span>
@@ -134,9 +191,259 @@ function ThemeToggle({ collapsed }: { collapsed: boolean }) {
   );
 }
 
+// ─── OnboardingStrip ──────────────────────────────────────────────────────────
+
+function OnboardingStrip({ onNavigate }: { onNavigate: (path: string) => void }) {
+  const [totalNodes, setTotalNodes] = useState<number | null>(null);
+  const [dismissed, setDismissed] = useState<boolean>(() => readLS('skynet-onboarding-dismissed') === 'true');
+
+  useEffect(() => {
+    if (dismissed) return;
+    (async () => {
+      try {
+        const res = await fetch('/api/v1/fleet/status', { cache: 'no-store' });
+        if (res.ok) {
+          const data = await res.json();
+          const count =
+            data?.totalNodes ??
+            data?.data?.totalNodes ??
+            data?.summary?.totalNodes ??
+            null;
+          setTotalNodes(typeof count === 'number' ? count : null);
+        }
+      } catch {
+        // Ignore — strip simply won't show on fetch error
+      }
+    })();
+  }, [dismissed]);
+
+  const handleDismiss = () => {
+    writeLS('skynet-onboarding-dismissed', 'true');
+    setDismissed(true);
+  };
+
+  // Only render when: not dismissed, totalNodes is confirmed 0
+  if (dismissed || totalNodes === null || totalNodes > 0) return null;
+
+  return (
+    <div
+      role="status"
+      aria-label="Onboarding: register your first node"
+      className="mx-2 my-2 p-3 rounded-lg border border-[var(--accent-blue)]/30 bg-[var(--bg-active)] text-sm"
+    >
+      <div className="flex items-start justify-between gap-2">
+        <p className="text-[var(--text-primary)] font-medium leading-snug">
+          Welcome — register your first node
+        </p>
+        <button
+          onClick={handleDismiss}
+          aria-label="Dismiss onboarding"
+          className="flex-shrink-0 p-0.5 rounded text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors"
+        >
+          <X className="w-4 h-4" aria-hidden="true" />
+        </button>
+      </div>
+      <Button
+        variant="primary"
+        size="sm"
+        className="mt-2 w-full justify-center"
+        onClick={() => onNavigate('/register')}
+      >
+        Register now
+      </Button>
+    </div>
+  );
+}
+
+// ─── SidebarSearch ────────────────────────────────────────────────────────────
+
+interface SidebarSearchProps {
+  query: string;
+  onChange: (q: string) => void;
+  inputRef: React.RefObject<HTMLInputElement | null>;
+}
+
+function SidebarSearch({ query, onChange, inputRef }: SidebarSearchProps) {
+  return (
+    <div
+      role="search"
+      aria-label="Search dashboard navigation"
+      className="px-2 py-2"
+    >
+      <div className="relative">
+        <Search
+          className="absolute left-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--text-tertiary)] pointer-events-none"
+          aria-hidden="true"
+        />
+        <input
+          ref={inputRef}
+          type="search"
+          placeholder="Search dashboard..."
+          value={query}
+          onChange={e => onChange(e.target.value)}
+          onKeyDown={e => { if (e.key === 'Escape') onChange(''); }}
+          className="w-full bg-[var(--bg-input)] border border-[var(--border-input)] rounded-lg pl-8 pr-3 py-2 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:border-[var(--accent-blue)] focus:shadow-[0_0_0_3px_var(--accent-blue-glow)] outline-none transition-all"
+          aria-label="Search dashboard navigation"
+          autoComplete="off"
+        />
+      </div>
+    </div>
+  );
+}
+
+// ─── CollapsibleGroup ─────────────────────────────────────────────────────────
+
+interface CollapsibleGroupProps {
+  group: NavGroup;
+  collapsed: boolean;        // sidebar collapsed state
+  isMobile: boolean;
+  pathname: string;
+  activeAlertCount: number;
+  openIssueCount: number;
+  onNavClick: (path: string) => void;
+  searchQuery: string;
+}
+
+function CollapsibleGroup({
+  group,
+  collapsed,
+  isMobile,
+  pathname,
+  activeAlertCount,
+  openIssueCount,
+  onNavClick,
+  searchQuery,
+}: CollapsibleGroupProps) {
+  const lsKey = `skynet-group-${group.id}-open`;
+  const [open, setOpen] = useState<boolean>(() => readLS(lsKey) !== 'false');
+
+  const toggleOpen = () => {
+    const next = !open;
+    setOpen(next);
+    writeLS(lsKey, next ? 'true' : 'false');
+  };
+
+  // Filter items by search query
+  const visibleItems = searchQuery
+    ? group.items.filter(item =>
+        item.label.toLowerCase().includes(searchQuery.toLowerCase())
+      )
+    : group.items;
+
+  // Don't render group if no items match search
+  if (searchQuery && visibleItems.length === 0) return null;
+
+  // In collapsed (icon-only) desktop mode: render items without group headers
+  if (collapsed && !isMobile) {
+    return (
+      <div className="mb-2">
+        {group.items.map(item => {
+          const isActive = pathname === item.path || (item.path !== '/' && pathname.startsWith(item.path));
+          return (
+            <button
+              key={item.id}
+              onClick={() => onNavClick(item.path)}
+              title={item.label}
+              className={`w-full flex items-center justify-center px-3 py-2.5 rounded-lg mb-0.5 transition-all ${
+                isActive
+                  ? 'bg-[var(--bg-active)] text-[var(--accent-blue)] border border-[var(--accent-blue)]/20'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] border border-transparent'
+              }`}
+            >
+              <span className="relative flex-shrink-0">
+                {item.icon}
+                {item.id === 'alerts' && activeAlertCount > 0 && (
+                  <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-[var(--critical)]" />
+                )}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    );
+  }
+
+  // Expanded (desktop or mobile)
+  const showAll = !!searchQuery; // when searching, always show items regardless of collapse state
+  const itemsVisible = showAll || open;
+
+  return (
+    <div className="mb-2">
+      {/* Group header button */}
+      <button
+        onClick={toggleOpen}
+        aria-expanded={itemsVisible}
+        aria-controls={`sidebar-group-${group.id}`}
+        className="w-full flex items-center justify-between px-3 py-1.5 mb-0.5 rounded text-[var(--text-tertiary)] hover:text-[var(--text-secondary)] transition-colors group"
+      >
+        <span className="text-[11px] font-semibold uppercase tracking-wider">
+          {group.label}
+        </span>
+        {!searchQuery && (
+          <ChevronDown
+            className={`w-3 h-3 transition-transform duration-200 ${itemsVisible ? '' : '-rotate-90'}`}
+            aria-hidden="true"
+          />
+        )}
+      </button>
+
+      {/* Items */}
+      <div
+        id={`sidebar-group-${group.id}`}
+        hidden={!itemsVisible}
+        role="list"
+      >
+        {visibleItems.map(item => {
+          const isActive = pathname === item.path || (item.path !== '/' && pathname.startsWith(item.path));
+          return (
+            <button
+              key={item.id}
+              role="listitem"
+              onClick={() => onNavClick(item.path)}
+              className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg mb-0.5 transition-all text-left ${
+                isActive
+                  ? 'bg-[var(--bg-active)] text-[var(--accent-blue)] border border-[var(--accent-blue)]/20'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] border border-transparent'
+              }`}
+            >
+              <span className="flex-shrink-0">{item.icon}</span>
+              <span className="text-sm font-medium truncate">{item.label}</span>
+
+              {/* Badges */}
+              {item.id === 'issues' && openIssueCount > 0 && (
+                <span className="ml-auto text-[12px] font-bold px-1.5 py-0.5 rounded-full bg-[var(--critical)]/20 text-[var(--critical)]">
+                  {openIssueCount > 99 ? '99+' : openIssueCount}
+                </span>
+              )}
+              {item.id === 'alerts' && activeAlertCount > 0 && (
+                <span className="ml-auto text-[12px] font-bold px-1.5 py-0.5 rounded-full bg-[var(--critical)]/20 text-[var(--critical)]">
+                  {activeAlertCount > 99 ? '99+' : activeAlertCount}
+                </span>
+              )}
+              {item.badge && (
+                <span className="ml-auto text-[12px] font-bold px-1.5 py-0.5 rounded-full bg-[var(--critical)]/20 text-[var(--critical)]">
+                  {item.badge}
+                </span>
+              )}
+              {item.isPublic && !item.badge && item.id !== 'issues' && item.id !== 'alerts' && (
+                <span className="ml-auto text-[12px] px-1.5 py-0.5 rounded bg-[var(--bg-hover)] text-[var(--text-muted)]">
+                  Public
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+// ─── Main Sidebar ─────────────────────────────────────────────────────────────
+
 export default function Sidebar() {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
   const pathname = usePathname();
   const router = useRouter();
   const { theme, setTheme } = useTheme();
@@ -148,6 +455,10 @@ export default function Sidebar() {
   const [networkHealth, setNetworkHealth] = useState<NetworkHealth | null>(null);
   const [, setTick] = useState(0);
   const retryDelayRef = useRef(5000);
+  const desktopSearchRef = useRef<HTMLInputElement | null>(null);
+  const mobileSearchRef = useRef<HTMLInputElement | null>(null);
+
+  // ── Data fetching ───────────────────────────────────────────────────────────
 
   const fetchNetworkStatus = useCallback(async () => {
     try {
@@ -159,7 +470,7 @@ export default function Sidebar() {
         setStatsError(isStale);
         if (!isStale) {
           setLastFetched(Date.now());
-          retryDelayRef.current = 5000; // reset backoff on success
+          retryDelayRef.current = 5000;
         }
       } else {
         setStatsError(true);
@@ -182,9 +493,7 @@ export default function Sidebar() {
         const status: 'green' | 'yellow' | 'red' = score >= 75 ? 'green' : score >= 50 ? 'yellow' : 'red';
         setNetworkHealth({ healthScore: score, status });
       }
-    } catch {
-      // Ignore errors
-    }
+    } catch { /* Ignore */ }
   }, []);
 
   const fetchIssueCount = useCallback(async () => {
@@ -194,9 +503,7 @@ export default function Sidebar() {
         const data = await res.json();
         setOpenIssueCount(data.summary?.open || 0);
       }
-    } catch {
-      // Ignore errors
-    }
+    } catch { /* Ignore */ }
   }, []);
 
   const fetchActiveAlerts = useCallback(async () => {
@@ -206,9 +513,7 @@ export default function Sidebar() {
         const data = await res.json();
         setActiveAlertCount(data.meta?.activeCount || 0);
       }
-    } catch {
-      // Ignore errors
-    }
+    } catch { /* Ignore */ }
   }, []);
 
   useEffect(() => {
@@ -225,193 +530,194 @@ export default function Sidebar() {
     return () => clearInterval(interval);
   }, [fetchNetworkStatus, fetchIssueCount, fetchNetworkHealth, fetchActiveAlerts]);
 
-  // Tick every 10s to update "last updated" display
+  // Tick every 10s to refresh "last updated"
   useEffect(() => {
     const interval = setInterval(() => setTick(t => t + 1), 10000);
     return () => clearInterval(interval);
   }, []);
 
-  // Close mobile menu on navigation
-  useEffect(() => {
-    setMobileOpen(false);
-  }, [pathname]);
+  // ── Keyboard: Cmd+K / Ctrl+K focuses search; Escape closes mobile ───────────
 
-  // Close mobile menu on escape key
   useEffect(() => {
-    const handleEscape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMobileOpen(false);
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMobileOpen(false);
+        setSearchQuery('');
+        return;
+      }
+      const isCmdK = (e.metaKey || e.ctrlKey) && e.key === 'k';
+      if (isCmdK) {
+        e.preventDefault();
+        const target = mobileOpen ? mobileSearchRef.current : desktopSearchRef.current;
+        target?.focus();
+      }
     };
-    window.addEventListener('keydown', handleEscape);
-    return () => window.removeEventListener('keydown', handleEscape);
-  }, []);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [mobileOpen]);
 
-  const sections = Array.from(new Set(navItems.map(i => i.section)));
+  // Close mobile on route change
+  useEffect(() => { setMobileOpen(false); }, [pathname]);
+
+  // ── Handlers ────────────────────────────────────────────────────────────────
 
   const handleNavClick = (path: string) => {
     router.push(path);
     setMobileOpen(false);
   };
 
-  const SidebarContent = ({ isMobile = false }: { isMobile?: boolean }) => (
-    <>
-      {/* Logo */}
-      <div className="flex items-center gap-3 px-4 py-5 border-b border-[var(--border-subtle)]">
-        <div className="w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0 overflow-hidden">
-          <img src="/xdc-logo.png" alt="XDC" width={36} height={36} className="rounded-lg" />
-        </div>
-        {(!collapsed || isMobile) && (
-          <div className="overflow-hidden">
-            <h1 className="text-sm font-bold text-[var(--text-primary)] whitespace-nowrap">XDC SkyNet</h1>
-            <p className="text-[12px] text-[var(--text-tertiary)] whitespace-nowrap">Network Dashboard</p>
-          </div>
-        )}
-        {isMobile && (
-          <button
-            onClick={() => setMobileOpen(false)}
-            className="ml-auto p-2 min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-[var(--bg-hover)] rounded-lg"
-            aria-label="Close menu"
-          >
-            <X className="w-5 h-5 text-[var(--text-secondary)]" aria-hidden="true" />
-          </button>
-        )}
-      </div>
+  // ── Shared sidebar content ───────────────────────────────────────────────────
 
-      {/* Network Status */}
-      {(!collapsed || isMobile) && networkStatus && (
-        <div className="px-4 py-3 border-b border-[var(--border-subtle)]">
-          <div className="flex items-center gap-2 text-xs">
-            <span className={`w-2 h-2 rounded-full ${networkStatus.online ? 'bg-[var(--success)]' : networkStatus.stale ? 'bg-[var(--warning)]' : 'bg-[var(--critical)]'}`} />
-            <span className="text-[var(--text-secondary)]">XDC Mainnet</span>
+  const SidebarContent = ({ isMobile = false }: { isMobile?: boolean }) => {
+    const isExpanded = !collapsed || isMobile;
+
+    return (
+      <>
+        {/* Logo */}
+        <div className="flex items-center gap-3 px-4 py-5 border-b border-[var(--border-subtle)]">
+          <div className="w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0 overflow-hidden">
+            <img src="/xdc-logo.png" alt="XDC" width={36} height={36} className="rounded-lg" />
           </div>
-          <div className="text-xs text-[var(--text-tertiary)] mt-1">
-            Block #{formatBlock(networkStatus.bestBlock)}
-            <span className="mx-1">•</span>
-            <span className={networkStatus.online ? 'text-[var(--success)]' : networkStatus.stale ? 'text-[var(--warning)]' : 'text-[var(--critical)]'}>
-              {networkStatus.online ? 'Online' : networkStatus.stale ? 'Stale' : 'Offline'}
-            </span>
-          </div>
-          {statsError && (
-            <div className="mt-1.5 text-[11px] text-[var(--warning)] leading-tight">
-              Stats unavailable — retrying
+          {isExpanded && (
+            <div className="overflow-hidden">
+              <h1 className="text-sm font-bold text-[var(--text-primary)] whitespace-nowrap">XDC SkyNet</h1>
+              <p className="text-[12px] text-[var(--text-tertiary)] whitespace-nowrap">Network Dashboard</p>
             </div>
           )}
-          {networkHealth && !statsError && (
-            <div className="flex items-center gap-1.5 mt-1.5">
-              <span className={`w-2 h-2 rounded-full ${
-                networkHealth.status === 'green' ? 'bg-[var(--success)]' :
-                networkHealth.status === 'yellow' ? 'bg-[var(--warning)]' :
-                'bg-[var(--critical)]'
-              }`} />
-              <span className="text-[12px] text-[var(--text-tertiary)]">
-                Health {networkHealth.healthScore}%
+          {isMobile && (
+            <button
+              onClick={() => setMobileOpen(false)}
+              className="ml-auto p-2 min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-[var(--bg-hover)] rounded-lg"
+              aria-label="Close menu"
+            >
+              <X className="w-5 h-5 text-[var(--text-secondary)]" aria-hidden="true" />
+            </button>
+          )}
+        </div>
+
+        {/* Network Status */}
+        {isExpanded && networkStatus && (
+          <div className="px-4 py-3 border-b border-[var(--border-subtle)]">
+            <div className="flex items-center gap-2 text-xs">
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  networkStatus.online ? 'bg-[var(--success)]'
+                  : networkStatus.stale ? 'bg-[var(--warning)]'
+                  : 'bg-[var(--critical)]'
+                }`}
+              />
+              <span className="text-[var(--text-secondary)]">XDC Mainnet</span>
+            </div>
+            <div className="text-xs text-[var(--text-tertiary)] mt-1">
+              Block #{formatBlock(networkStatus.bestBlock)}
+              <span className="mx-1">•</span>
+              <span className={networkStatus.online ? 'text-[var(--success)]' : networkStatus.stale ? 'text-[var(--warning)]' : 'text-[var(--critical)]'}>
+                {networkStatus.online ? 'Online' : networkStatus.stale ? 'Stale' : 'Offline'}
               </span>
             </div>
-          )}
-        </div>
-      )}
-      {(!collapsed || isMobile) && !networkStatus && statsError && (
-        <div className="px-4 py-3 border-b border-[var(--border-subtle)]">
-          <div className="flex items-center gap-2 text-xs">
-            <span className="w-2 h-2 rounded-full bg-[var(--warning)]" />
-            <span className="text-[var(--warning)]">Stats unavailable</span>
-          </div>
-          <div className="text-[11px] text-[var(--text-tertiary)] mt-1">Retrying automatically</div>
-        </div>
-      )}
-      {!isMobile && collapsed && networkStatus && (
-        <div className="flex justify-center py-2 border-b border-[var(--border-subtle)]">
-          <span
-            className={`w-2.5 h-2.5 rounded-full ${networkStatus.online ? 'bg-[var(--success)]' : networkStatus.stale ? 'bg-[var(--warning)]' : 'bg-[var(--critical)]'}`}
-            title={networkStatus.stale ? `Block #${networkStatus.bestBlock.toLocaleString()} (stale — retrying)` : `Block #${networkStatus.bestBlock.toLocaleString()}`}
-          />
-        </div>
-      )}
-
-      {/* Navigation */}
-      <nav className="flex-1 overflow-y-auto py-3 px-2">
-        {sections.map(section => (
-          <div key={section} className="mb-3">
-            {(!collapsed || isMobile) && (
-              <p className="px-3 mb-1.5 text-[12px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                {section}
-              </p>
+            {statsError && (
+              <div className="mt-1.5 text-[11px] text-[var(--warning)] leading-tight">
+                Stats unavailable — retrying
+              </div>
             )}
-            {navItems
-              .filter(i => i.section === section)
-              .map(item => {
-                const isActive = pathname === item.path || 
-                  (item.path !== '/' && pathname.startsWith(item.path));
-                return (
-                  <button
-                    key={item.id}
-                    onClick={() => handleNavClick(item.path)}
-                    className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg mb-0.5 transition-all text-left ${
-                      isActive
-                        ? 'bg-[var(--bg-active)] text-[var(--accent-blue)] border border-[var(--accent-blue)]/20'
-                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] border border-transparent'
-                    }`}
-                    title={collapsed && !isMobile ? item.label : undefined}
-                  >
-                    <span className="flex-shrink-0 relative">
-                      {item.icon}
-                      {collapsed && !isMobile && item.id === 'alerts' && activeAlertCount > 0 && (
-                        <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-[var(--critical)]" />
-                      )}
-                    </span>
-                    {(!collapsed || isMobile) && (
-                      <span className="text-sm font-medium truncate">{item.label}</span>
-                    )}
-                    {(!collapsed || isMobile) && item.badge && (
-                      <span className="ml-auto text-[12px] font-bold px-1.5 py-0.5 rounded-full bg-[var(--critical)]/20 text-[var(--critical)]">
-                        {item.badge}
-                      </span>
-                    )}
-                    {(!collapsed || isMobile) && item.id === 'issues' && openIssueCount > 0 && (
-                      <span className="ml-auto text-[12px] font-bold px-1.5 py-0.5 rounded-full bg-[var(--critical)]/20 text-[var(--critical)]">
-                        {openIssueCount > 99 ? '99+' : openIssueCount}
-                      </span>
-                    )}
-                    {(!collapsed || isMobile) && item.id === 'alerts' && activeAlertCount > 0 && (
-                      <span className="ml-auto text-[12px] font-bold px-1.5 py-0.5 rounded-full bg-[var(--critical)]/20 text-[var(--critical)]">
-                        {activeAlertCount > 99 ? '99+' : activeAlertCount}
-                      </span>
-                    )}
-                    {(!collapsed || isMobile) && item.isPublic && (
-                      <span className="ml-auto text-[12px] px-1.5 py-0.5 rounded bg-[var(--bg-hover)] text-[var(--text-muted)]">
-                        Public
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
+            {networkHealth && !statsError && (
+              <div className="flex items-center gap-1.5 mt-1.5">
+                <span className={`w-2 h-2 rounded-full ${
+                  networkHealth.status === 'green' ? 'bg-[var(--success)]'
+                  : networkHealth.status === 'yellow' ? 'bg-[var(--warning)]'
+                  : 'bg-[var(--critical)]'
+                }`} />
+                <span className="text-[12px] text-[var(--text-tertiary)]">Health {networkHealth.healthScore}%</span>
+              </div>
+            )}
           </div>
-        ))}
-      </nav>
+        )}
+        {isExpanded && !networkStatus && statsError && (
+          <div className="px-4 py-3 border-b border-[var(--border-subtle)]">
+            <div className="flex items-center gap-2 text-xs">
+              <span className="w-2 h-2 rounded-full bg-[var(--warning)]" />
+              <span className="text-[var(--warning)]">Stats unavailable</span>
+            </div>
+            <div className="text-[11px] text-[var(--text-tertiary)] mt-1">Retrying automatically</div>
+          </div>
+        )}
+        {!isMobile && collapsed && networkStatus && (
+          <div className="flex justify-center py-2 border-b border-[var(--border-subtle)]">
+            <span
+              className={`w-2.5 h-2.5 rounded-full ${networkStatus.online ? 'bg-[var(--success)]' : networkStatus.stale ? 'bg-[var(--warning)]' : 'bg-[var(--critical)]'}`}
+              title={networkStatus.stale
+                ? `Block #${networkStatus.bestBlock.toLocaleString()} (stale — retrying)`
+                : `Block #${networkStatus.bestBlock.toLocaleString()}`}
+            />
+          </div>
+        )}
 
-      {/* Theme Toggle */}
-      <div className="px-2 py-2 border-t border-[var(--border-subtle)]">
-        <ThemeToggle collapsed={collapsed && !isMobile} />
-      </div>
+        {/* Onboarding Strip — visible only in expanded sidebar */}
+        {isExpanded && <OnboardingStrip onNavigate={handleNavClick} />}
 
-      {/* Last Updated */}
-      {(!collapsed || isMobile) && lastFetched > 0 && (
-        <div className="px-4 py-2 border-t border-[var(--border-subtle)]">
-          <p className="text-[12px] text-[var(--text-tertiary)]">Last updated: {formatTimeAgoShort(lastFetched)}</p>
+        {/* Search — visible only in expanded sidebar */}
+        {isExpanded && (
+          <SidebarSearch
+            query={searchQuery}
+            onChange={setSearchQuery}
+            inputRef={isMobile ? mobileSearchRef : desktopSearchRef}
+          />
+        )}
+
+        {/* Navigation */}
+        <nav className="flex-1 overflow-y-auto py-1 px-2" aria-label="Main navigation">
+          {searchQuery && navGroups.every(g =>
+            !g.items.some(item => item.label.toLowerCase().includes(searchQuery.toLowerCase()))
+          ) && (
+            <p className="px-3 py-4 text-sm text-[var(--text-tertiary)] text-center">
+              No results for &ldquo;{searchQuery}&rdquo;
+            </p>
+          )}
+          {navGroups.map(group => (
+            <CollapsibleGroup
+              key={group.id}
+              group={group}
+              collapsed={collapsed}
+              isMobile={isMobile}
+              pathname={pathname}
+              activeAlertCount={activeAlertCount}
+              openIssueCount={openIssueCount}
+              onNavClick={handleNavClick}
+              searchQuery={searchQuery}
+            />
+          ))}
+        </nav>
+
+        {/* Theme Toggle */}
+        <div className="px-2 py-2 border-t border-[var(--border-subtle)]">
+          <ThemeToggle collapsed={collapsed && !isMobile} />
         </div>
-      )}
 
-      {/* Collapse Toggle (Desktop Only) */}
-      {!isMobile && (
-        <button
-          onClick={() => setCollapsed(!collapsed)}
-          className="flex items-center justify-center py-3 min-h-[44px] border-t border-[var(--border-subtle)] text-[var(--text-tertiary)] hover:text-[var(--text-primary)] transition-colors"
-          aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-        >
-          {collapsed ? <ChevronRight className="w-4 h-4" aria-hidden="true" /> : <ChevronLeft className="w-4 h-4" aria-hidden="true" />}
-        </button>
-      )}
-    </>
-  );
+        {/* Last Updated */}
+        {isExpanded && lastFetched > 0 && (
+          <div className="px-4 py-2 border-t border-[var(--border-subtle)]">
+            <p className="text-[12px] text-[var(--text-tertiary)]">
+              Last updated: {formatTimeAgoShort(lastFetched)}
+            </p>
+          </div>
+        )}
+
+        {/* Collapse Toggle (Desktop Only) */}
+        {!isMobile && (
+          <button
+            onClick={() => setCollapsed(!collapsed)}
+            className="flex items-center justify-center py-3 min-h-[44px] border-t border-[var(--border-subtle)] text-[var(--text-tertiary)] hover:text-[var(--text-primary)] transition-colors"
+            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          >
+            {collapsed
+              ? <ChevronRight className="w-4 h-4" aria-hidden="true" />
+              : <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+            }
+          </button>
+        )}
+      </>
+    );
+  };
 
   return (
     <>
@@ -433,7 +739,7 @@ export default function Sidebar() {
               <span className="text-sm font-bold text-[var(--text-primary)]">XDC SkyNet</span>
             </div>
           </div>
-          
+
           <div className="flex items-center gap-3">
             {/* Mobile Theme Toggle */}
             <button
@@ -454,7 +760,7 @@ export default function Sidebar() {
                 <Monitor className="w-5 h-5 text-[var(--text-secondary)]" aria-hidden="true" />
               )}
             </button>
-            
+
             {networkStatus && (
               <div className="flex items-center gap-2">
                 <span className={`w-2 h-2 rounded-full ${networkStatus.online ? 'bg-[var(--success)]' : 'bg-[var(--critical)]'}`} />
@@ -467,9 +773,10 @@ export default function Sidebar() {
 
       {/* Mobile Sidebar Overlay */}
       {mobileOpen && (
-        <div 
-          className="lg:hidden fixed inset-0 z-50 bg-black/50 backdrop-blur-sm"
+        <div
+          className="lg:hidden fixed inset-0 z-50 bg-[var(--void)]/50 backdrop-blur-sm"
           onClick={() => setMobileOpen(false)}
+          aria-hidden="true"
         />
       )}
 
@@ -478,6 +785,8 @@ export default function Sidebar() {
         className={`lg:hidden fixed left-0 top-0 h-screen z-50 w-[280px] bg-[var(--bg-sidebar)] border-r border-[var(--border-subtle)] transform transition-transform duration-300 ease-out ${
           mobileOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
+        aria-label="Navigation drawer"
+        aria-hidden={!mobileOpen}
       >
         <div className="flex flex-col h-full">
           <SidebarContent isMobile />
@@ -489,6 +798,7 @@ export default function Sidebar() {
         className={`hidden lg:flex flex-col fixed left-0 top-0 h-screen z-50 transition-all duration-300 ${
           collapsed ? 'w-[68px]' : 'w-[220px]'
         } bg-[var(--bg-sidebar)] border-r border-[var(--border-subtle)]`}
+        aria-label="Main navigation"
       >
         <SidebarContent />
       </aside>
