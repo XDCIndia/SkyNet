@@ -51,7 +51,8 @@ function resolveConfigPath(): string {
     '[name-resolver] known-addresses.json not found in any candidate path:',
     candidates,
   );
-  return candidates[candidates.length - 1];
+  // candidates always has at least one entry (the cwd-relative fallback added above)
+  return candidates[candidates.length - 1] as string;
 }
 
 function loadStaticMap(): Record<string, string> {
@@ -72,7 +73,7 @@ function loadStaticMap(): Record<string, string> {
     staticLoadedAt = now;
     return out;
   } catch (err) {
-    console.warn(`[name-resolver] Failed to load ${configPath}:`, (err as NodeJS.ErrnoException).code ?? err);
+    console.warn(`[name-resolver] Failed to load ${configPath}:`, (err as { code?: string }).code ?? err);
     staticMap = {};
     staticLoadedAt = now;
     return staticMap;

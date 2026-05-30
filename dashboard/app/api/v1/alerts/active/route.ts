@@ -1,11 +1,25 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { Pool } from 'pg';
+import { z } from 'zod';
+import { env } from '@/lib/env';
 
 const pool = new Pool({
-  connectionString: process.env.DATABASE_URL || 'postgresql://gateway:xdc_news_2025_secure@127.0.0.1:5433/xdc_gateway',
+  connectionString: env.DATABASE_URL,
 });
 
 export const dynamic = 'force-dynamic';
+
+// Zod schemas for request validation (#164)
+const ActiveAlertsQuerySchema = z.object({
+  status: z.enum(['active', 'acknowledged', 'resolved', 'all']).default('active'),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+  nodeId: z.string().uuid().optional(),
+});
+
+const AlertActionSchema = z.object({
+  id: z.union([z.string(), z.number()]),
+  action: z.enum(['acknowledge', 'resolve']),
+});
 
 /**
  * GET /api/v1/alerts/active
@@ -13,13 +27,25 @@ export const dynamic = 'force-dynamic';
  * Used by the dashboard bell icon and alerts page
  */
 export async function GET(request: NextRequest) {
+  const { searchParams } = new URL(request.url);
+
+  const queryParsed = ActiveAlertsQuerySchema.safeParse({
+    status: searchParams.get('status') ?? undefined,
+    limit: searchParams.get('limit') ?? undefined,
+    nodeId: searchParams.get('nodeId') ?? undefined,
+  });
+
+  if (!queryParsed.success) {
+    return NextResponse.json(
+      { success: false, error: 'Invalid query parameters', details: queryParsed.error.errors },
+      { status: 400 }
+    );
+  }
+
+  const { status, limit, nodeId } = queryParsed.data;
+
   const client = await pool.connect();
   try {
-    const { searchParams } = new URL(request.url);
-    const status = searchParams.get('status') || 'active';
-    const limit = Math.min(parseInt(searchParams.get('limit') || '50'), 100);
-    const nodeId = searchParams.get('nodeId');
-
     const conditions: string[] = [];
     const values: unknown[] = [];
     let idx = 1;
@@ -37,7 +63,7 @@ export async function GET(request: NextRequest) {
     const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
 
     const result = await client.query(`
-      SELECT 
+      SELECT
         a.*,
         ar.name as rule_name,
         ar.condition_type as rule_type
@@ -57,14 +83,15 @@ export async function GET(request: NextRequest) {
       success: true,
       data: result.rows,
       meta: {
-        activeCount: parseInt(countResult.rows[0]?.total || '0'),
+        activeCount: parseInt(countResult.rows[0]?.total ?? '0', 10),
         returned: result.rows.length,
       },
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : 'Unknown error';
     console.error('Active alerts fetch error:', error);
     return NextResponse.json(
-      { success: false, error: error.message },
+      { success: false, error: msg },
       { status: 500 }
     );
   } finally {
@@ -75,33 +102,39 @@ export async function GET(request: NextRequest) {
 /**
  * PATCH /api/v1/alerts/active
  * Acknowledge or resolve an alert
- * Body: { id: number, action: 'acknowledge' | 'resolve' }
+ * Body: { id: number | string, action: 'acknowledge' | 'resolve' }
  */
 export async function PATCH(request: NextRequest) {
+  let rawBody: unknown;
+  try {
+    rawBody = await request.json();
+  } catch {
+    return NextResponse.json({ success: false, error: 'Invalid JSON body' }, { status: 400 });
+  }
+
+  const bodyParsed = AlertActionSchema.safeParse(rawBody);
+  if (!bodyParsed.success) {
+    return NextResponse.json(
+      { success: false, error: 'Validation failed', details: bodyParsed.error.errors },
+      { status: 400 }
+    );
+  }
+
+  const { id, action } = bodyParsed.data;
+
   const client = await pool.connect();
   try {
-    const body = await request.json();
-    const { id, action } = body;
-
-    if (!id || !action) {
-      return NextResponse.json({ success: false, error: 'id and action required' }, { status: 400 });
-    }
-
-    if (!['acknowledge', 'resolve'].includes(action)) {
-      return NextResponse.json({ success: false, error: 'action must be acknowledge or resolve' }, { status: 400 });
-    }
-
     let updateQuery: string;
     if (action === 'acknowledge') {
       updateQuery = `
-        UPDATE skynet.alerts 
+        UPDATE skynet.alerts
         SET status = 'acknowledged', acknowledged_at = NOW()
         WHERE id = $1 AND status = 'active'
         RETURNING *
       `;
     } else {
       updateQuery = `
-        UPDATE skynet.alerts 
+        UPDATE skynet.alerts
         SET status = 'resolved', resolved_at = NOW()
         WHERE id = $1 AND status != 'resolved'
         RETURNING *
@@ -115,10 +148,11 @@ export async function PATCH(request: NextRequest) {
     }
 
     return NextResponse.json({ success: true, data: result.rows[0] });
-  } catch (error: any) {
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : 'Unknown error';
     console.error('Alert update error:', error);
     return NextResponse.json(
-      { success: false, error: error.message },
+      { success: false, error: msg },
       { status: 500 }
     );
   } finally {

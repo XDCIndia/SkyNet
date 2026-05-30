@@ -4,17 +4,14 @@
  */
 
 import { Pool, PoolClient, QueryResult, QueryResultRow } from 'pg';
+import { env } from '../env';
 
 // =============================================================================
 // Database Configuration
 // =============================================================================
 
-const DATABASE_URL = process.env.DATABASE_URL;
-const DB_SCHEMA = process.env.DB_SCHEMA || 'skynet';
-
-if (!DATABASE_URL) {
-  throw new Error('DATABASE_URL environment variable is required');
-}
+const DATABASE_URL = env.DATABASE_URL;
+const DB_SCHEMA = env.DB_SCHEMA;
 
 // =============================================================================
 // Connection Pool Singleton
@@ -32,12 +29,12 @@ export function getPool(): Pool {
     });
 
     // Handle pool errors
-    pool.on('error', (err) => {
+    pool.on('error', (err: Error) => {
       console.error('Unexpected error on idle PostgreSQL client', err);
     });
-    
+
     // Set search_path on each connection
-    pool.on('connect', (client) => {
+    pool.on('connect', (client: import('pg').PoolClient) => {
       client.query(`SET search_path TO ${DB_SCHEMA}, public`);
     });
   }

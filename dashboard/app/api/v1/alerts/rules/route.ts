@@ -136,7 +136,7 @@ async function postHandler(request: NextRequest) {
     // Link channels if provided
     if (validated.channelIds && validated.channelIds.length > 0) {
       const channelValues = validated.channelIds
-        .map((_, i) => `($1, $${i + 2})`)
+        .map((_: string, i: number) => `($1, $${i + 2})`)
         .join(', ');
       await client.query(
         `INSERT INTO skynet.alert_rule_channels (rule_id, channel_id) VALUES ${channelValues}`,
@@ -237,7 +237,7 @@ async function putHandler(request: NextRequest) {
 
       if (validated.channelIds.length > 0) {
         const channelValues = validated.channelIds
-          .map((_, i) => `($1, $${i + 2})`)
+          .map((_: string, i: number) => `($1, $${i + 2})`)
           .join(', ');
         await client.query(
           `INSERT INTO skynet.alert_rule_channels (rule_id, channel_id) VALUES ${channelValues}`,

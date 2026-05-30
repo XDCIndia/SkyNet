@@ -26,8 +26,8 @@ export async function authenticateRequest(req: NextRequest): Promise<AuthResult>
   }
 
   // Get allowed API keys from env
-  const apiKeysEnv = process.env.API_KEYS || '';
-  const allowedKeys = apiKeysEnv.split(',').map(k => k.trim()).filter(Boolean);
+  const apiKeysEnv = process.env.API_KEYS ?? '';
+  const allowedKeys = apiKeysEnv.split(',').map((k: string) => k.trim()).filter(Boolean);
 
   if (allowedKeys.length === 0) {
     // Fail closed: a misconfigured API_KEYS must never open the API.
@@ -43,7 +43,7 @@ export async function authenticateRequest(req: NextRequest): Promise<AuthResult>
 
   // Check if token is a valid master API key (timing-safe comparison)
   const tokenBuf = Buffer.from(token);
-  const isValidMasterKey = allowedKeys.some(key => {
+  const isValidMasterKey = allowedKeys.some((key: string) => {
     const keyBuf = Buffer.from(key);
     if (tokenBuf.length !== keyBuf.length) return false;
     return crypto.timingSafeEqual(tokenBuf, keyBuf);

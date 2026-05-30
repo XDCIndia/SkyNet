@@ -3,7 +3,31 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { fileURLToPath } from 'url';
 import { Pool } from 'pg';
+import { z } from 'zod';
 import { authenticateRequest, unauthorizedResponse } from '@/lib/auth';
+import { env } from '@/lib/env';
+
+// Zod schema for POST /api/v1/incidents body (#164)
+const IncidentPayloadSchema = z.object({
+  nodeId: z.string().uuid(),
+  type: z.string().min(1),
+  severity: z.enum(['critical', 'warning', 'info']),
+  fingerprint: z.string().min(1),
+  message: z.string().min(1),
+  context: z.unknown().optional(),
+  healAction: z.string().optional(),
+  healSuccess: z.boolean().optional(),
+});
+
+type IncidentPayload = z.infer<typeof IncidentPayloadSchema>;
+
+// Zod schema for GET query params
+const IncidentsQuerySchema = z.object({
+  nodeId: z.string().uuid().optional(),
+  status: z.enum(['active', 'acknowledged', 'resolved', 'escalated']).optional(),
+  severity: z.enum(['critical', 'warning', 'info']).optional(),
+  limit: z.coerce.number().int().min(1).max(500).default(100),
+});
 
 // ---------------------------------------------------------------------------
 // Playbook — loaded once at module startup (#290)
@@ -15,8 +39,8 @@ function resolvePlaybookPath(): string {
   const candidates: string[] = [];
 
   // Explicit env override always wins
-  if (process.env.PLAYBOOK_PATH) {
-    candidates.push(process.env.PLAYBOOK_PATH);
+  if (env.PLAYBOOK_PATH) {
+    candidates.push(env.PLAYBOOK_PATH);
   }
 
   // Relative to this source file (stable in dev + Next.js standalone builds)
@@ -36,7 +60,8 @@ function resolvePlaybookPath(): string {
   }
 
   // Return last candidate; caller handles ENOENT gracefully
-  return candidates[candidates.length - 1];
+  // candidates always has at least the cwd-relative entry
+  return candidates[candidates.length - 1] as string;
 }
 
 let _playbook: { playbook: any[] } | null = null;
@@ -56,33 +81,34 @@ function getPlaybook(): { playbook: any[] } | null {
 // ---------------------------------------------------------------------------
 
 const pool = new Pool({
-  connectionString: process.env.DATABASE_URL || 'postgresql://gateway:***@localhost:5433/xdc_gateway',
+  connectionString: env.DATABASE_URL,
 });
-
-interface IncidentPayload {
-  nodeId: string;
-  type: string;
-  severity: 'critical' | 'warning' | 'info';
-  fingerprint: string;
-  message: string;
-  context?: any;
-  healAction?: string;
-  healSuccess?: boolean;
-}
 
 // GET /api/v1/incidents — list all incidents with filters
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
-    const nodeId = searchParams.get('nodeId');
-    // #194 — no default. The DB enum is active|acknowledged|resolved; the prior
-    // default of 'open' silently returned an empty list for every unfiltered call.
-    const status = searchParams.get('status');
-    const severity = searchParams.get('severity');
-    const limit = parseInt(searchParams.get('limit') || '100');
 
-    let query = `
-      SELECT 
+    const queryParsed = IncidentsQuerySchema.safeParse({
+      nodeId: searchParams.get('nodeId') ?? undefined,
+      // #194 — no default. The DB enum is active|acknowledged|resolved; the prior
+      // default of 'open' silently returned an empty list for every unfiltered call.
+      status: searchParams.get('status') ?? undefined,
+      severity: searchParams.get('severity') ?? undefined,
+      limit: searchParams.get('limit') ?? undefined,
+    });
+
+    if (!queryParsed.success) {
+      return NextResponse.json(
+        { success: false, error: 'Invalid query parameters', details: queryParsed.error.errors },
+        { status: 400 }
+      );
+    }
+
+    const { nodeId, status, severity, limit } = queryParsed.data;
+
+    let sqlQuery = `
+      SELECT
         i.*,
         n.name as node_name,
         n.client_type,
@@ -91,41 +117,42 @@ export async function GET(request: NextRequest) {
       LEFT JOIN skynet.nodes n ON i.node_id = n.id
       WHERE 1=1
     `;
-    const params: any[] = [];
+    const params: unknown[] = [];
     let paramCount = 1;
 
     if (nodeId) {
-      query += ` AND i.node_id = $${paramCount}`;
+      sqlQuery += ` AND i.node_id = $${paramCount}`;
       params.push(nodeId);
       paramCount++;
     }
 
     if (status) {
-      query += ` AND i.status = $${paramCount}`;
+      sqlQuery += ` AND i.status = $${paramCount}`;
       params.push(status);
       paramCount++;
     }
 
     if (severity) {
-      query += ` AND i.severity = $${paramCount}`;
+      sqlQuery += ` AND i.severity = $${paramCount}`;
       params.push(severity);
       paramCount++;
     }
 
-    query += ` ORDER BY i.last_seen DESC LIMIT $${paramCount}`;
+    sqlQuery += ` ORDER BY i.last_seen DESC LIMIT $${paramCount}`;
     params.push(limit);
 
-    const result = await pool.query(query, params);
+    const result = await pool.query(sqlQuery, params);
 
     return NextResponse.json({
       success: true,
       incidents: result.rows,
       count: result.rows.length,
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : 'Unknown error';
     console.error('Error fetching incidents:', error);
     return NextResponse.json(
-      { success: false, error: error.message },
+      { success: false, error: msg },
       { status: 500 }
     );
   }
@@ -140,17 +167,27 @@ export async function POST(request: NextRequest) {
   }
 
   const client = await pool.connect();
-  
-  try {
-    const payload: IncidentPayload = await request.json();
 
-    // Validate required fields
-    if (!payload.nodeId || !payload.type || !payload.severity || !payload.fingerprint || !payload.message) {
+  // Parse and validate body with zod (#164)
+  let payload: IncidentPayload;
+  try {
+    const rawBody: unknown = await request.json();
+    const bodyParsed = IncidentPayloadSchema.safeParse(rawBody);
+    if (!bodyParsed.success) {
       return NextResponse.json(
-        { success: false, error: 'Missing required fields: nodeId, type, severity, fingerprint, message' },
+        { success: false, error: 'Validation failed', details: bodyParsed.error.errors },
         { status: 400 }
       );
     }
+    payload = bodyParsed.data;
+  } catch {
+    return NextResponse.json(
+      { success: false, error: 'Invalid JSON body' },
+      { status: 400 }
+    );
+  }
+
+  try {
 
     await client.query('BEGIN');
 
@@ -258,11 +295,12 @@ export async function POST(request: NextRequest) {
       action: existingResult.rows.length > 0 ? 'updated' : 'created',
       escalationNeeded,
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
     await client.query('ROLLBACK');
+    const msg = error instanceof Error ? error.message : 'Unknown error';
     console.error('Error processing incident:', error);
     return NextResponse.json(
-      { success: false, error: error.message },
+      { success: false, error: msg },
       { status: 500 }
     );
   } finally {

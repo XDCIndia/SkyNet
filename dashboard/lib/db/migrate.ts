@@ -16,6 +16,7 @@ import { Pool } from 'pg';
 import * as fs from 'fs/promises';
 import * as path from 'path';
 import { logger } from '../logger';
+import { env } from '../env';
 
 // =============================================================================
 // Types
@@ -38,8 +39,8 @@ interface MigrationRecord {
 // Configuration
 // =============================================================================
 
-const MIGRATIONS_DIR = process.env.MIGRATIONS_DIR || path.join(process.cwd(), 'migrations');
-const DB_SCHEMA = process.env.DB_SCHEMA || 'skynet';
+const MIGRATIONS_DIR = env.MIGRATIONS_DIR ?? path.join(process.cwd(), 'migrations');
+const DB_SCHEMA = env.DB_SCHEMA;
 
 // =============================================================================
 // Migration Table Setup
@@ -69,12 +70,12 @@ async function ensureMigrationTable(pool: Pool): Promise<void> {
 async function assertNoLooseSqlFiles(): Promise<void> {
   const files = await fs.readdir(MIGRATIONS_DIR).catch(() => [] as string[]);
   const loose = files.filter(
-    f => /^\d+_.+\.sql$/.test(f) && !f.endsWith('.up.sql') && !f.endsWith('.down.sql')
+    (f: string) => /^\d+_.+\.sql$/.test(f) && !f.endsWith('.up.sql') && !f.endsWith('.down.sql')
   );
   if (loose.length > 0) {
     console.error(
       `\nERROR: Found ${loose.length} migration file(s) that the runner will IGNORE:\n` +
-        loose.map(f => `  - ${f}`).join('\n') +
+        loose.map((f: string) => `  - ${f}`).join('\n') +
         '\n\nRename each to NNN_name.up.sql (and optionally NNN_name.down.sql).\n' +
         'See docs/AGENCY-AGENTS-PLAYBOOK.md §"Single migration path" for the convention.\n'
     );
@@ -133,7 +134,7 @@ async function loadMigrations(): Promise<Migration[]> {
 
     // Filter and sort migration files — only *.up.sql / *.down.sql
     const migrationFiles = files
-      .filter(f => f.match(/^\d+_.+\.(up|down)\.sql$/))
+      .filter((f: string) => f.match(/^\d+_.+\.(up|down)\.sql$/))
       .sort();
 
     // Group by ID

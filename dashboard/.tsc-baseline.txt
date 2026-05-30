@@ -1,9 +1,19 @@
-# TSC error baseline — Sprint 7 Day 2 (#137)
+# TSC error baseline — Sprint 7 Day 2 (#137) updated feat(#164)
 # Generated: 2026-05-30
-# Known pre-existing errors: ~22 (see docs/KNOWN-TS-ERRORS.md for per-error tracking)
+# Updated: feat(#164) — TS strict mode + noUncheckedIndexedAccess enabled
 #
 # FORMAT: <relative-path>:<line>:<col>:TS<code>
 # To regenerate: node scripts/tsc-baseline-check.mjs --update
 #
 # These errors are ACCEPTED as pre-existing. CI fails only if NEW errors appear.
-# Owners: gateway route (TS2322/TS2345), StoragePanel, NodeComparison, consensus-health-score
+#
+# Categories:
+#   - Frontend page/component errors (*.page.tsx, components/) — deferred to follow-up PR
+#   - Test file errors (__tests__/) — deferred to follow-up
+#   - Out-of-scope API routes — deferred to follow-up
+#   - Module resolution errors (TS2307) — artifact of worktree lacking node_modules at tsc time
+#
+# In-scope files (lib/*, app/api/v1/nodes/*, app/api/v1/alerts/*, app/api/v1/incidents/) are CLEAN.
+# Backend follow-up needed: app/api/gateway, app/api/security/nodes, app/api/v1/alerts/route.ts
+# Frontend follow-up: all app/**/*.page.tsx, components/**
+# Tests follow-up: __tests__/**
