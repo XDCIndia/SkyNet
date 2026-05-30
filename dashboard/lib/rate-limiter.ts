@@ -1,7 +1,11 @@
 /**
- * XDC SkyNet - Pure TypeScript In-Memory Rate Limiter
- * Sliding window rate limiting without external dependencies
- * Compatible with Edge Runtime (no Node.js-only modules)
+ * XDC SkyNet - Rate Limiter
+ *
+ * Uses Redis (fixed-window via INCR + EXPIRE) when REDIS_URL is configured
+ * for cross-instance enforcement that survives process restarts.
+ *
+ * Falls back to an in-memory sliding-window store when Redis is unavailable,
+ * preserving existing dev-mode behaviour (fix #287).
  */
 
 // =============================================================================
@@ -196,6 +200,101 @@ export function isRateLimitingEnabled(): boolean {
 /** Test-only: reset the one-time prod warning latch between assertions. */
 export function _resetBypassWarningLatchForTesting(): void {
   prodBypassWarningEmitted = false;
+}
+
+// =============================================================================
+// Startup warnings (#287)
+// =============================================================================
+
+let redisWarningEmitted = false;
+
+/**
+ * Emit a one-time warning when running in production without Redis.
+ * Called from middleware on each request (cheap — env read + boolean check).
+ */
+export function maybeWarnNoRedis(): void {
+  if (redisWarningEmitted) return;
+  if (process.env.NODE_ENV === 'production' && !process.env.REDIS_URL) {
+    redisWarningEmitted = true;
+    // eslint-disable-next-line no-console
+    console.warn(
+      'RATE_LIMIT_WARNING: NODE_ENV=production but REDIS_URL is not set. ' +
+      'Rate limiting is in-memory only — counters reset on restart and are ' +
+      'not shared across instances. Set REDIS_URL for cross-instance enforcement.'
+    );
+  }
+}
+
+// =============================================================================
+// Redis-backed fixed-window rate limiter (#287)
+// =============================================================================
+
+/**
+ * Attempt a fixed-window rate-limit check against Redis.
+ *
+ * Uses INCR + EXPIRE (atomic for the first request in each window).
+ * Returns null when Redis is not configured or unavailable so callers
+ * can fall back to the in-memory implementation.
+ *
+ * Window size matches the tier's windowMs (converted to seconds).
+ */
+export async function checkRateLimitRedis(
+  identifier: string,
+  tier: RateLimitTier = 'public'
+): Promise<RateLimitResult | null> {
+  if (!process.env.REDIS_URL) return null;
+
+  // Lazy import to avoid loading ioredis in environments that don't need it
+  let getRedis: typeof import('./redis').getRedis;
+  let isRedisConnected: typeof import('./redis').isRedisConnected;
+  try {
+    ({ getRedis, isRedisConnected } = await import('./redis'));
+  } catch {
+    return null;
+  }
+
+  const client = getRedis();
+  if (!client || !isRedisConnected()) return null;
+
+  const config = RATE_LIMIT_TIERS[tier];
+  const windowSeconds = Math.ceil(config.windowMs / 1000);
+  const redisKey = `rl:${tier}:${identifier}`;
+
+  try {
+    // INCR is atomic; set TTL only when the key is new (first request in window)
+    const count = await client.incr(redisKey);
+    if (count === 1) {
+      await client.expire(redisKey, windowSeconds);
+    }
+
+    const ttl = await client.ttl(redisKey);
+    const resetAt = Date.now() + (ttl > 0 ? ttl * 1000 : config.windowMs);
+
+    if (count > config.maxRequests) {
+      return {
+        limited: true,
+        remaining: 0,
+        resetAt,
+        totalLimit: config.maxRequests,
+        retryAfter: ttl > 0 ? ttl : 1,
+      };
+    }
+
+    return {
+      limited: false,
+      remaining: config.maxRequests - count,
+      resetAt,
+      totalLimit: config.maxRequests,
+    };
+  } catch {
+    // Redis error — fall through to in-memory
+    return null;
+  }
+}
+
+/** Test-only: reset the Redis warning latch between assertions. */
+export function _resetRedisWarningLatchForTesting(): void {
+  redisWarningEmitted = false;
 }
 
 // =============================================================================

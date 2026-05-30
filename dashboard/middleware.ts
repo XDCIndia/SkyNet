@@ -8,12 +8,14 @@ import { generateRequestId, getRequestIdFromHeader, runWithContext } from './lib
 import { logger } from './lib/logger';
 import {
   checkRateLimit,
+  checkRateLimitRedis,
   createRateLimitHeaders,
   getRateLimitIdentifier,
   determineRateLimitTier,
   getClientIP,
   getHeartbeatIdentifier,
   isRateLimitingEnabled,
+  maybeWarnNoRedis,
 } from './lib/rate-limiter';
 import { csrfMiddleware } from './lib/csrf';
 
@@ -126,13 +128,16 @@ function handleCORS(req: NextRequest, response: NextResponse): NextResponse {
 // =============================================================================
 
 /**
- * Apply rate limiting to API requests
- * Returns null if allowed, or a response if rate limited
+ * Apply rate limiting to API requests.
+ *
+ * Fix #287: tries Redis first (cross-instance, restart-safe); falls back to
+ * the in-memory sliding-window when Redis is not configured or unavailable.
+ * Adds X-RateLimit-Source header so ops can detect which backend was used.
  */
-function applyRateLimit(
+async function applyRateLimit(
   req: NextRequest,
   path: string
-): { limited: boolean; result?: ReturnType<typeof checkRateLimit> } {
+): Promise<{ limited: boolean; result?: ReturnType<typeof checkRateLimit>; source?: string }> {
   // Apply to /api/v1/* and /api/v2/* routes
   if (!path.startsWith('/api/v1/') && !path.startsWith('/api/v2/')) {
     return { limited: false };
@@ -148,19 +153,20 @@ function applyRateLimit(
   // Get appropriate identifier
   let identifier: string;
   if (tier === 'heartbeat') {
-    // For heartbeat, try to get node ID, fall back to IP
     identifier = getHeartbeatIdentifier(req) || getClientIP(req);
   } else {
     identifier = getRateLimitIdentifier(req, apiKey);
   }
 
-  // Check rate limit
-  const result = checkRateLimit(identifier, tier);
+  // Try Redis-backed check first (#287)
+  const redisResult = await checkRateLimitRedis(identifier, tier);
+  if (redisResult !== null) {
+    return { limited: redisResult.limited, result: redisResult, source: 'redis' };
+  }
 
-  return {
-    limited: result.limited,
-    result,
-  };
+  // Fall back to in-memory sliding window
+  const result = checkRateLimit(identifier, tier);
+  return { limited: result.limited, result, source: 'local' };
 }
 
 // =============================================================================
@@ -203,6 +209,9 @@ function checkApiKey(req: NextRequest): boolean {
 // =============================================================================
 
 export async function middleware(req: NextRequest) {
+  // Emit one-time startup warning if production + no Redis (#287)
+  maybeWarnNoRedis();
+
   const startTime = Date.now();
   const requestId = getRequestIdFromHeader(req) || generateRequestId();
   const apiVersion = getApiVersion(req);
@@ -253,13 +262,13 @@ export async function middleware(req: NextRequest) {
           );
         }
 
-        // Issue #60: Apply per-API-key rate limiting for all API routes.
-        // Enabled by default. Bypassed automatically in tests (NODE_ENV=test)
-        // and via explicit operator opt-out (ENABLE_RATE_LIMIT=false). See
-        // isRateLimitingEnabled() in lib/rate-limiter.ts for the policy.
+        // Issue #60 / #287: Apply per-API-key rate limiting for all API routes.
+        // Tries Redis first; falls back to in-memory when Redis is unavailable.
+        // Bypassed automatically in tests (NODE_ENV=test) and via explicit
+        // operator opt-out (ENABLE_RATE_LIMIT=false).
         const rateLimitCheck = isRateLimitingEnabled()
-          ? applyRateLimit(req, path)
-          : { limited: false, result: null as any };
+          ? await applyRateLimit(req, path)
+          : { limited: false, result: null as any, source: 'disabled' };
 
         // If rate limited, return 429 response
         if (rateLimitCheck.limited && rateLimitCheck.result) {
@@ -286,6 +295,9 @@ export async function middleware(req: NextRequest) {
             response.headers.set(key, value);
           });
 
+          if (rateLimitCheck.source) {
+            response.headers.set('X-RateLimit-Source', rateLimitCheck.source);
+          }
           response.headers.set('x-request-id', requestId);
           return handleCORS(req, response);
         }
@@ -311,6 +323,10 @@ export async function middleware(req: NextRequest) {
           Object.entries(headers).forEach(([key, value]) => {
             response.headers.set(key, value);
           });
+          // Expose which backend served the rate-limit decision (#287)
+          if (rateLimitCheck.source) {
+            response.headers.set('X-RateLimit-Source', rateLimitCheck.source);
+          }
         }
 
         // Remove X-Powered-By
