@@ -293,18 +293,15 @@ jobs:
         run: npx playwright test tests/a11y.spec.ts --reporter=list
 
 # ─────────────────────────────────────────────────────────────────────────────
-# ADVISORY — bundle-budget (#142)
-# After build, checks each page's JS bundle against a permissive budget.
-# Advisory until team opts in. Tighten SHARED_BUDGET_KB/PAGE_BUDGET_KB later.
-#
-# TODO (Lighthouse): add treosh/lighthouse-ci-action once a11y-axe is stable.
-#   Estimated runtime addition: ~3 min. Wire after bundle-budget passes clean.
+# REQUIRED GATE 3 — bundle-budget (#142)
+# Promoted from advisory to REQUIRED (Sprint 14 Track B).
+# Budgets tightened: shared stays 200 KB; per-page reduced 50 KB → 40 KB.
+# Fails the PR if any page-specific JS chunk exceeds the budget.
 # ─────────────────────────────────────────────────────────────────────────────
   bundle-budget:
-    name: "ADVISORY | bundle-budget (#142)"
+    name: "REQUIRED | bundle-budget (#142)"
     runs-on: ubuntu-latest
     timeout-minutes: 8
-    continue-on-error: true
 
     steps:
       - uses: actions/checkout@v4
@@ -334,7 +331,7 @@ jobs:
         working-directory: dashboard
         env:
           SHARED_BUDGET_KB: '200'
-          PAGE_BUDGET_KB: '50'
+          PAGE_BUDGET_KB: '40'
         run: node scripts/check-bundle-budget.mjs
 
       - name: Upload build artifacts
@@ -346,12 +343,79 @@ jobs:
           retention-days: 7
 
 # ─────────────────────────────────────────────────────────────────────────────
+# ADVISORY — lighthouse-ci (#142)
+# Runs @lhci/cli against built dashboard pages and asserts:
+#   LCP < 2.5 s, INP < 200 ms, CLS < 0.1
+# Advisory (continue-on-error: true) — Lighthouse results are environment-
+# sensitive and can be flaky on shared CI runners. Promote to REQUIRED once
+# results are consistently stable across 10+ consecutive PR runs.
+# ─────────────────────────────────────────────────────────────────────────────
+  lighthouse-ci:
+    name: "ADVISORY | lighthouse-ci (#142)"
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    continue-on-error: true
+    needs: [bundle-budget]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+          cache-dependency-path: dashboard/package-lock.json
+
+      - name: Install dependencies
+        working-directory: dashboard
+        run: npm ci
+
+      - name: Build dashboard
+        working-directory: dashboard
+        env:
+          NODE_ENV: production
+          NEXT_PUBLIC_WS_URL: ws://localhost:3005
+          DATABASE_URL: postgresql://skynet:skynet@localhost:5432/skynet
+          NEXTAUTH_SECRET: ci-placeholder-secret
+          NEXTAUTH_URL: http://localhost:3005
+        run: npm run build
+
+      - name: Start dashboard (background)
+        working-directory: dashboard
+        env:
+          PORT: 3005
+          NODE_ENV: production
+          DATABASE_URL: postgresql://skynet:skynet@localhost:5432/skynet
+          NEXTAUTH_SECRET: ci-placeholder-secret
+          NEXTAUTH_URL: http://localhost:3005
+        run: npm start &
+
+      - name: Wait for dashboard to be ready
+        run: |
+          for i in $(seq 1 30); do
+            if curl -sf http://localhost:3005/ > /dev/null 2>&1; then
+              echo "Dashboard is up."
+              break
+            fi
+            echo "Waiting... ($i/30)"
+            sleep 2
+          done
+
+      - name: Run Lighthouse CI
+        working-directory: dashboard
+        run: |
+          npx --yes @lhci/cli@0.14 autorun --config=lighthouserc.json
+        env:
+          LHCI_GITHUB_APP_TOKEN: ${{ secrets.LHCI_GITHUB_APP_TOKEN }}
+
+# ─────────────────────────────────────────────────────────────────────────────
 # Build + Docker — only on main push, after required gates pass
 # ─────────────────────────────────────────────────────────────────────────────
   docker:
     name: Build & Push Docker Image
     runs-on: ubuntu-latest
-    needs: [migration-smoke, typecheck]
+    needs: [migration-smoke, typecheck, bundle-budget]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     permissions:
       contents: read

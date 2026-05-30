@@ -80,6 +80,52 @@ if (typeof setInterval !== 'undefined') {
   }, 60_000);
 }
 
+// ──────────────────────────────────────────────────────────────
+// In-Flight Dedup — Sprint 6 #298 pattern
+// Prevents cache stampede: if a fetch is already in-flight for a
+// key, all subsequent callers wait on the same Promise.
+// ──────────────────────────────────────────────────────────────
+const inFlightMap = new Map<string, Promise<unknown>>();
+
+/**
+ * withCacheMem — in-memory TTL cache with in-flight dedup.
+ *
+ * Use this for high-traffic endpoints where stampede is a concern.
+ * TTL is in milliseconds (unlike memGet/memSet which use seconds).
+ *
+ * @param key    - Cache key
+ * @param ttlMs  - TTL in milliseconds
+ * @param fetcher - Async function to fetch fresh data
+ */
+export async function withCacheMem<T>(
+  key: string,
+  ttlMs: number,
+  fetcher: () => Promise<T>
+): Promise<T> {
+  // 1. Cache hit — return immediately
+  const ttlSeconds = ttlMs / 1000;
+  const cached = memGet<T>(key);
+  if (cached !== undefined) return cached;
+
+  // 2. In-flight dedup — reuse existing Promise
+  if (inFlightMap.has(key)) {
+    return inFlightMap.get(key) as Promise<T>;
+  }
+
+  // 3. Start new fetch; register as in-flight
+  const promise = fetcher()
+    .then((result) => {
+      memSet(key, result, ttlSeconds);
+      return result;
+    })
+    .finally(() => {
+      inFlightMap.delete(key);
+    });
+
+  inFlightMap.set(key, promise as Promise<unknown>);
+  return promise;
+}
+
 import Redis from 'ioredis';
 
 // Redis client singleton

@@ -3,6 +3,7 @@ import { Fira_Sans, Fira_Code, DM_Sans, JetBrains_Mono } from "next/font/google"
 import { ThemeProvider } from "next-themes";
 import "./globals.css";
 import { ServiceWorkerRegistration } from "@/components/ServiceWorkerRegistration";
+import { WebVitalsReporter } from "@/components/WebVitalsReporter";
 
 // Import server initialization (only runs on server)
 import "@/lib/server-init";
@@ -85,6 +86,7 @@ export default function RootLayout({
           {children}
         </ThemeProvider>
         <ServiceWorkerRegistration />
+        <WebVitalsReporter />
       </body>
     </html>
   );
