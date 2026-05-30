@@ -271,7 +271,101 @@ export default function PeersPage() {
               </div>
             </div>
             
-            <div className="overflow-x-auto">
+            {/* Mobile sort control */}
+            <div className="md:hidden mb-3">
+              <select
+                value={`${sortField}-${sortDirection}`}
+                onChange={(e) => {
+                  const parts = e.target.value.split('-');
+                  const dir = parts.pop() as 'asc' | 'desc';
+                  const field = parts.join('-') as keyof Peer;
+                  setSortField(field);
+                  setSortDirection(dir);
+                }}
+                aria-label="Sort peers"
+                className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[var(--accent-blue)]"
+              >
+                <option value="name-asc">Name A–Z</option>
+                <option value="name-desc">Name Z–A</option>
+                <option value="country-asc">Country A–Z</option>
+                <option value="latencyMs-asc">Latency (low–high)</option>
+                <option value="latencyMs-desc">Latency (high–low)</option>
+                <option value="direction-asc">Direction</option>
+              </select>
+            </div>
+
+            {/* Mobile card stack — hidden at md+ */}
+            <div className="md:hidden space-y-3">
+              {showSkeleton ? (
+                <div className="space-y-3">
+                  {[...Array(3)].map((_, i) => (
+                    <div key={i} className="border border-white/10 rounded-lg p-4 space-y-2 animate-pulse">
+                      <div className="h-4 bg-white/10 rounded w-1/2" />
+                      <div className="h-3 bg-white/5 rounded w-3/4" />
+                    </div>
+                  ))}
+                </div>
+              ) : sortedPeers.length === 0 ? (
+                <div className="py-8 text-center text-[var(--text-tertiary)]">No peers connected</div>
+              ) : (
+                sortedPeers.map((peer) => (
+                  <div
+                    key={peer.id}
+                    role="group"
+                    aria-label={peer.name || peer.id}
+                    className="border border-white/10 rounded-lg p-4 space-y-2 bg-white/[0.02]"
+                  >
+                    {/* Primary identifier */}
+                    <div className="flex items-center justify-between">
+                      <span className="font-medium text-[var(--text-primary)] truncate max-w-[60%]">{peer.name?.slice(0, 30) || 'Unknown'}</span>
+                      {peer.direction === 'inbound' ? (
+                        <span className="flex items-center gap-1 text-xs text-[var(--success)]">
+                          <ArrowDownLeft className="w-3 h-3" /> Inbound
+                        </span>
+                      ) : (
+                        <span className="flex items-center gap-1 text-xs text-[var(--accent-blue)]">
+                          <ArrowUpRight className="w-3 h-3" /> Outbound
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-xs text-[var(--text-tertiary)] font-mono">{peer.id?.slice(0, 20)}...</div>
+                    <div className="flex justify-between text-sm">
+                      <span className="text-[var(--text-tertiary)]">Client</span>
+                      <span className="text-xs">{peer.clientVersion || 'Unknown'}</span>
+                    </div>
+                    <div className="flex justify-between text-sm">
+                      <span className="text-[var(--text-tertiary)]">Protocol</span>
+                      <span className="px-2 py-0.5 bg-white/5 rounded text-xs">{peer.protocols?.[0] || 'eth/68'}</span>
+                    </div>
+                    <div className="flex justify-between text-sm">
+                      <span className="text-[var(--text-tertiary)]">Location</span>
+                      <span className="flex items-center gap-1 text-xs">
+                        <MapPin className="w-3 h-3 text-[var(--text-tertiary)]" />
+                        {peer.city || 'Unknown'}, {peer.country || 'XX'}
+                      </span>
+                    </div>
+                    <div className="flex justify-between text-sm">
+                      <span className="text-[var(--text-tertiary)]">Latency</span>
+                      <span>{peer.latencyMs ? <LatencyBadge latency={peer.latencyMs} /> : '—'}</span>
+                    </div>
+                    {/* Action — 44×44px touch target */}
+                    <div className="pt-2 border-t border-white/10">
+                      <button
+                        onClick={() => handleBanPeer(peer)}
+                        aria-label={`Ban peer ${peer.name || peer.id}`}
+                        className="w-full min-h-[44px] flex items-center justify-center gap-2 rounded-lg bg-[var(--warning)]/10 hover:bg-[var(--warning)]/20 text-[var(--warning)] text-sm transition-colors"
+                      >
+                        <ShieldAlert className="w-4 h-4" />
+                        Ban Peer
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {/* Desktop table — hidden below md */}
+            <div className="hidden md:block overflow-x-auto">
               <table className="w-full min-w-[900px]">
                 <thead>
                   <tr className="border-b border-white/10">
@@ -424,39 +518,80 @@ export default function PeersPage() {
               <p>No banned peers</p>
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full">
-                <thead>
-                  <tr className="border-b border-white/10">
-                    <th className="text-left py-3 px-4 text-xs font-medium text-[#64748B]">Enode</th>
-                    <th className="text-left py-3 px-4 text-xs font-medium text-[#64748B]">Reason</th>
-                    <th className="text-left py-3 px-4 text-xs font-medium text-[#64748B]">Banned Date</th>
-                    <th className="text-left py-3 px-4 text-xs font-medium text-[#64748B]">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-white/5">
-                  {bannedPeers.map((peer) => (
-                    <tr key={peer.id} className="hover:bg-white/[0.02]">
-                      <td className="py-3 px-4 text-sm font-mono truncate max-w-[200px]">
-                        {peer.enode.slice(0, 40)}...
-                      </td>
-                      <td className="py-3 px-4 text-sm">{peer.reason}</td>
-                      <td className="py-3 px-4 text-sm text-[#64748B]">
-                        {new Date(peer.banned_at).toLocaleDateString()}
-                      </td>
-                      <td className="py-3 px-4">
-                        <button
-                          onClick={() => handleUnban(peer)}
-                          className="px-3 py-1.5 bg-white/5 hover:bg-white/10 rounded text-xs transition-colors"
-                        >
-                          Unban
-                        </button>
-                      </td>
+            <>
+              {/* Mobile card stack — hidden at md+ */}
+              <div className="md:hidden space-y-3">
+                {bannedPeers.map((peer) => (
+                  <div
+                    key={peer.id}
+                    role="group"
+                    aria-label={`Banned peer ${peer.remote_ip}`}
+                    className="border border-white/10 rounded-lg p-4 space-y-2 bg-white/[0.02]"
+                  >
+                    <div className="font-mono text-xs text-[var(--text-primary)] break-all">
+                      {peer.enode.slice(0, 40)}...
+                    </div>
+                    <div className="flex justify-between text-sm">
+                      <span className="text-[var(--text-tertiary)]">IP</span>
+                      <span className="font-mono text-xs">{peer.remote_ip}</span>
+                    </div>
+                    <div className="flex justify-between text-sm">
+                      <span className="text-[var(--text-tertiary)]">Reason</span>
+                      <span className="text-xs">{peer.reason}</span>
+                    </div>
+                    <div className="flex justify-between text-sm">
+                      <span className="text-[var(--text-tertiary)]">Banned</span>
+                      <span className="text-xs text-[var(--text-tertiary)]">{new Date(peer.banned_at).toLocaleDateString()}</span>
+                    </div>
+                    <div className="pt-2 border-t border-white/10">
+                      <button
+                        onClick={() => handleUnban(peer)}
+                        aria-label={`Unban peer ${peer.remote_ip}`}
+                        className="w-full min-h-[44px] flex items-center justify-center gap-2 rounded-lg bg-white/5 hover:bg-white/10 text-sm transition-colors"
+                      >
+                        <Shield className="w-4 h-4 text-[var(--success)]" />
+                        Unban
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Desktop table — hidden below md */}
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full">
+                  <thead>
+                    <tr className="border-b border-white/10">
+                      <th className="text-left py-3 px-4 text-xs font-medium text-[#64748B]">Enode</th>
+                      <th className="text-left py-3 px-4 text-xs font-medium text-[#64748B]">Reason</th>
+                      <th className="text-left py-3 px-4 text-xs font-medium text-[#64748B]">Banned Date</th>
+                      <th className="text-left py-3 px-4 text-xs font-medium text-[#64748B]">Action</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-white/5">
+                    {bannedPeers.map((peer) => (
+                      <tr key={peer.id} className="hover:bg-white/[0.02]">
+                        <td className="py-3 px-4 text-sm font-mono truncate max-w-[200px]">
+                          {peer.enode.slice(0, 40)}...
+                        </td>
+                        <td className="py-3 px-4 text-sm">{peer.reason}</td>
+                        <td className="py-3 px-4 text-sm text-[#64748B]">
+                          {new Date(peer.banned_at).toLocaleDateString()}
+                        </td>
+                        <td className="py-3 px-4">
+                          <button
+                            onClick={() => handleUnban(peer)}
+                            className="px-3 py-1.5 bg-white/5 hover:bg-white/10 rounded text-xs transition-colors"
+                          >
+                            Unban
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
         </div>
       </div>

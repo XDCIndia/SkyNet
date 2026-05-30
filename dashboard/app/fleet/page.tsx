@@ -611,12 +611,146 @@ export default function FleetPage() {
               </div>
             </div>
             
-            <div className="overflow-x-auto">
+            {/* Mobile sort control */}
+            <div className="md:hidden mb-3">
+              <select
+                value={`${sortField}-${sortDirection}`}
+                onChange={(e) => {
+                  const [field, dir] = e.target.value.split('-');
+                  setSortField(field);
+                  setSortDirection(dir as 'asc' | 'desc');
+                }}
+                aria-label="Sort nodes"
+                className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[var(--accent-blue)]"
+              >
+                <option value="name-asc">Name A–Z</option>
+                <option value="name-desc">Name Z–A</option>
+                <option value="status-asc">Status</option>
+                <option value="blockHeight-desc">Block Height (high–low)</option>
+                <option value="blockHeight-asc">Block Height (low–high)</option>
+                <option value="syncPercent-desc">Sync % (high–low)</option>
+                <option value="peers-desc">Peers (high–low)</option>
+              </select>
+            </div>
+
+            {/* Mobile card stack — hidden at md+ */}
+            <div className="md:hidden space-y-3">
+              {showSkeleton ? (
+                <div className="space-y-3">
+                  {[...Array(3)].map((_, i) => (
+                    <div key={i} className="border border-white/10 rounded-lg p-4 space-y-2 animate-pulse">
+                      <div className="h-4 bg-white/10 rounded w-1/2" />
+                      <div className="h-3 bg-white/5 rounded w-3/4" />
+                    </div>
+                  ))}
+                </div>
+              ) : filteredAndSortedNodes.length === 0 ? (
+                <div className="flex flex-col items-center justify-center gap-3 py-8">
+                  <Filter className="w-8 h-8 text-[var(--text-tertiary)]" />
+                  <div className="text-center">
+                    <p className="text-[var(--text-primary)] font-medium">{stats.totalNodes} nodes hidden by current filters</p>
+                    <button
+                      onClick={() => {
+                        setRoleFilter('all');
+                        setStatusFilter('all');
+                        setShowZeroBlockNodes(true);
+                      }}
+                      className="mt-2 px-3 py-1.5 bg-[var(--accent-blue)] hover:bg-[var(--accent-blue)]/90 text-white rounded-lg text-sm transition-colors"
+                    >
+                      Reset Filters
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                filteredAndSortedNodes.map((node) => (
+                  <div
+                    key={node.id}
+                    role="group"
+                    aria-label={node.name}
+                    className="border border-white/10 rounded-lg p-4 space-y-2 bg-white/[0.02]"
+                  >
+                    {/* Primary identifier */}
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <StatusDot status={node.status} />
+                        <span className="font-medium text-[var(--text-primary)]">{node.name}</span>
+                      </div>
+                      <button
+                        onClick={(e) => { e.stopPropagation(); toggleNodeSelection(node.id); }}
+                        aria-label={selectedNodes.has(node.id) ? `Deselect ${node.name}` : `Select ${node.name}`}
+                        className="min-w-[44px] min-h-[44px] flex items-center justify-center"
+                      >
+                        {selectedNodes.has(node.id) ? (
+                          <CheckSquare className="w-4 h-4 text-[var(--accent-blue)]" />
+                        ) : (
+                          <Square className="w-4 h-4 text-[var(--text-tertiary)]" />
+                        )}
+                      </button>
+                    </div>
+                    <div className="flex justify-between text-sm">
+                      <span className="text-[var(--text-tertiary)]">Role</span>
+                      <span className="px-2 py-0.5 bg-white/5 rounded text-xs">{node.role}</span>
+                    </div>
+                    <div className="flex justify-between text-sm">
+                      <span className="text-[var(--text-tertiary)]">Location</span>
+                      <span className="flex items-center gap-1 text-xs">
+                        <MapPin className="w-3 h-3 text-[var(--text-tertiary)]" />
+                        {node.location_city}
+                      </span>
+                    </div>
+                    <div className="flex justify-between text-sm">
+                      <span className="text-[var(--text-tertiary)]">Block Height</span>
+                      <span className="font-mono-nums">{(node.block_height || 0).toLocaleString()}</span>
+                    </div>
+                    <div className="flex justify-between text-sm">
+                      <span className="text-[var(--text-tertiary)]">Sync</span>
+                      <span className={node.sync_percent >= 99 ? 'text-[var(--success)]' : 'text-[var(--warning)]'}>
+                        {(node.sync_percent || 0).toFixed(1)}%
+                      </span>
+                    </div>
+                    <div className="flex justify-between text-sm">
+                      <span className="text-[var(--text-tertiary)]">Peers</span>
+                      <span className="font-mono-nums">{node.peer_count || 0}</span>
+                    </div>
+                    <div className="flex justify-between text-sm">
+                      <span className="text-[var(--text-tertiary)]">CPU / Mem / Disk</span>
+                      <span className="text-xs">
+                        <span className={(node.cpu_percent || 0) > 80 ? 'text-[var(--critical)]' : ''}>{Math.round(node.cpu_percent || 0)}%</span>
+                        {' / '}
+                        <span className={(node.memory_percent || 0) > 90 ? 'text-[var(--critical)]' : ''}>{Math.round(node.memory_percent || 0)}%</span>
+                        {' / '}
+                        <span className={(node.disk_percent || 0) > 85 ? 'text-[var(--warning)]' : ''}>{Math.round(node.disk_percent || 0)}%</span>
+                      </span>
+                    </div>
+                    <div className="flex justify-between text-sm">
+                      <span className="text-[var(--text-tertiary)]">Client</span>
+                      <span className="px-2 py-0.5 rounded text-xs font-medium bg-[var(--accent-blue)]/10 text-[var(--accent-blue)] border border-[var(--accent-blue)]/20">
+                        {(node.client_type || 'unknown')?.toUpperCase()}
+                      </span>
+                    </div>
+                    {/* Action buttons — 44×44px touch targets */}
+                    <div className="pt-2 border-t border-white/10">
+                      <button
+                        onClick={() => router.push(`/nodes/${node.id}`)}
+                        aria-label={`View details for ${node.name}`}
+                        className="w-full min-h-[44px] flex items-center justify-center gap-2 rounded-lg bg-white/5 hover:bg-white/10 text-sm transition-colors"
+                      >
+                        <Eye className="w-4 h-4" />
+                        View Details
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {/* Desktop table — hidden below md */}
+            <div className="hidden md:block overflow-x-auto">
               <table className="w-full min-w-[800px]">
                 <thead>
                   <tr className="border-b border-white/10">
                     <th className="text-left py-3 px-2 text-xs font-medium text-[#64748B]">
-                      <button 
+                      <button
                         onClick={toggleSelectAll}
                         className="hover:text-[#F1F5F9] transition-colors"
                         title={selectedNodes.size === filteredAndSortedNodes.length ? 'Deselect all' : 'Select all'}
