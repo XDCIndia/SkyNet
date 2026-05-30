@@ -1,0 +1,68 @@
+# XDC SkyNet - Local Development Compose
+# Use this for local development ONLY.  Production uses docker-compose.yml.
+#
+# Brings up Postgres (+ optional Redis) so you can run the Next.js dashboard
+# and WebSocket server natively with hot-reload.
+#
+# Usage:
+#   ./scripts/dev-bootstrap.sh        # recommended (idempotent, seeds data)
+#   docker compose -f docker-compose.dev.yml up -d   # databases only
+
+version: '3.8'
+
+services:
+  # ---------------------------------------------------------------------------
+  # Postgres — matches prod image exactly
+  # ---------------------------------------------------------------------------
+  postgres:
+    image: postgres:16-alpine
+    container_name: skynet-postgres
+    environment:
+      POSTGRES_USER: skynet
+      POSTGRES_PASSWORD: devonly_change_me
+      POSTGRES_DB: skynet
+    volumes:
+      - postgres-dev-data:/var/lib/postgresql/data
+      # Runs on first boot: creates the `skynet` schema.
+      # Actual tables come from `npm run db:migrate` (run by dev-bootstrap.sh).
+      - ./dev-init:/docker-entrypoint-initdb.d:ro
+    ports:
+      # 5433 on the host → avoids conflict with a locally-installed Postgres
+      # that may already be listening on 5432.  Match DATABASE_URL in .env.example.
+      - "5433:5432"
+    networks:
+      - skynet-dev-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U skynet -d skynet"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  # ---------------------------------------------------------------------------
+  # Redis — optional; rate-limiter falls back to in-memory if absent
+  # Remove the `redis` service here if you want a leaner setup.
+  # ---------------------------------------------------------------------------
+  redis:
+    image: redis:7-alpine
+    container_name: skynet-redis-dev
+    command: redis-server --save "" --appendonly no --maxmemory 64mb --maxmemory-policy allkeys-lru
+    ports:
+      - "6379:6379"
+    networks:
+      - skynet-dev-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  postgres-dev-data:
+    # Separate from the production `postgres-data` volume — no accidental clobbering.
+
+networks:
+  skynet-dev-network:
+    driver: bridge
