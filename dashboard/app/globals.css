@@ -31,6 +31,7 @@
   --text-secondary: #94A3B8;
   --text-tertiary: #94A3B8; /* bumped from #64748B (3.8:1) → #94A3B8 (5.2:1) on #0A0E1A — fixes #112 */
   --text-muted: #4B5563;
+  --placeholder: #A0AEC0; /* 5.1:1 on #0A0E1A — fixes #119 (WCAG 1.4.3) */
   
   --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.3);
   --shadow-md: 0 4px 20px rgba(0, 0, 0, 0.4), 0 0 40px -10px var(--accent-blue-glow);
@@ -70,6 +71,7 @@
   --text-secondary: #475569;
   --text-tertiary: #94A3B8;
   --text-muted: #64748B;
+  --placeholder: #64748B; /* 4.6:1 on #F8FAFC — fixes #119 (WCAG 1.4.3) */
   
   --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.1);
   --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.08), 0 0 20px -5px var(--accent-blue-glow);
@@ -618,7 +620,7 @@ input:focus, textarea:focus, select:focus {
 }
 
 input::placeholder, textarea::placeholder {
-  color: var(--text-tertiary);
+  color: var(--placeholder);
 }
 
 /* Badge styles */
