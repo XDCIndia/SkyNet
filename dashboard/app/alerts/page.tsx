@@ -21,7 +21,11 @@ import {
   Server,
   Cpu,
   HardDrive,
-  Wifi
+  Wifi,
+  Loader2,
+  HelpCircle,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import DashboardLayout from '@/components/DashboardLayout';
 import {
@@ -87,12 +91,12 @@ interface ActiveAlert {
 }
 
 const CONDITION_TYPES = [
-  { value: 'node_offline', label: 'Node Offline', icon: <Server className="w-4 h-4" />, unit: 'min' },
-  { value: 'sync_behind', label: 'Sync Behind', icon: <Clock className="w-4 h-4" />, unit: 'blocks' },
-  { value: 'disk_usage', label: 'Disk Usage', icon: <HardDrive className="w-4 h-4" />, unit: '%' },
-  { value: 'peer_count', label: 'Low Peer Count', icon: <Wifi className="w-4 h-4" />, unit: 'peers' },
-  { value: 'cpu_usage', label: 'CPU Usage', icon: <Cpu className="w-4 h-4" />, unit: '%' },
-  { value: 'memory_usage', label: 'Memory Usage', icon: <Server className="w-4 h-4" />, unit: '%' },
+  { value: 'node_offline', label: 'Node Offline', icon: <Server className="w-4 h-4" />, unit: 'min', unitLabel: 'minutes', description: 'Alert fires when the node has not sent a heartbeat for this many minutes.' },
+  { value: 'sync_behind', label: 'Sync Behind', icon: <Clock className="w-4 h-4" />, unit: 'blocks', unitLabel: 'blocks', description: 'Alert fires when the node is more than this many blocks behind the network head.' },
+  { value: 'disk_usage', label: 'Disk Usage', icon: <HardDrive className="w-4 h-4" />, unit: '%', unitLabel: '%', description: 'Alert fires when disk usage exceeds this percentage (0–100).' },
+  { value: 'peer_count', label: 'Low Peer Count', icon: <Wifi className="w-4 h-4" />, unit: 'peers', unitLabel: 'peers', description: 'Alert fires when the node has fewer than this many connected peers.' },
+  { value: 'cpu_usage', label: 'CPU Usage', icon: <Cpu className="w-4 h-4" />, unit: '%', unitLabel: '%', description: 'Alert fires when CPU usage exceeds this percentage (0–100).' },
+  { value: 'memory_usage', label: 'Memory Usage', icon: <Server className="w-4 h-4" />, unit: '%', unitLabel: '%', description: 'Alert fires when memory usage exceeds this percentage (0–100).' },
 ];
 
 const SEVERITY_COLORS = {
@@ -128,6 +132,10 @@ export default function AlertsPage() {
   const [editingRule, setEditingRule] = useState<AlertRule | null>(null);
   const [editingChannel, setEditingChannel] = useState<AlertChannel | null>(null);
   const [expandedHistory, setExpandedHistory] = useState<Set<number>>(new Set());
+  // #280 — history pagination state
+  const [historyOffset, setHistoryOffset] = useState(0);
+  const [historyTotal, setHistoryTotal] = useState(0);
+  const HISTORY_PAGE_SIZE = 20;
   // #184 — admin token for protected /alerts/channels writes
   const [hasAdminToken, setHasAdminToken] = useState(false);
   const [showTokenInput, setShowTokenInput] = useState(false);
@@ -137,12 +145,12 @@ export default function AlertsPage() {
     setHasAdminToken(Boolean(getAdminToken()));
   }, []);
 
-  const fetchData = useCallback(async () => {
+  const fetchData = useCallback(async (offset = 0) => {
     try {
       const [rulesRes, channelsRes, historyRes, activeRes] = await Promise.all([
         fetch('/api/v1/alerts/rules'),
         fetch('/api/v1/alerts/channels'),
-        fetch('/api/v1/alerts/history?limit=20'),
+        fetch(`/api/v1/alerts/history?limit=${HISTORY_PAGE_SIZE}&offset=${offset}`),
         fetch('/api/v1/alerts/active?status=all&limit=50'),
       ]);
 
@@ -158,7 +166,10 @@ export default function AlertsPage() {
 
       if (historyRes.ok) {
         const data = await historyRes.json();
-        if (data.success) setHistory(data.data);
+        if (data.success) {
+          setHistory(data.data);
+          setHistoryTotal(data.meta?.total || 0);
+        }
       }
 
       if (activeRes.ok) {
@@ -173,7 +184,7 @@ export default function AlertsPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [HISTORY_PAGE_SIZE]);
 
   const handleAcknowledge = async (id: number) => {
     try {
@@ -202,10 +213,10 @@ export default function AlertsPage() {
   };
 
   useEffect(() => {
-    fetchData();
-    const interval = setInterval(fetchData, 30000);
+    fetchData(historyOffset);
+    const interval = setInterval(() => fetchData(historyOffset), 30000);
     return () => clearInterval(interval);
-  }, [fetchData]);
+  }, [fetchData, historyOffset]);
 
   const handleDeleteRule = async (id: string) => {
     if (!confirm('Are you sure you want to delete this alert rule?')) return;
@@ -344,7 +355,7 @@ export default function AlertsPage() {
             { id: 'active', label: 'Active Alerts', count: activeAlertCount },
             { id: 'rules', label: 'Alert Rules', count: rules.length },
             { id: 'channels', label: 'Channels', count: channels.length },
-            { id: 'history', label: 'History', count: history.filter(h => h.status === 'firing').length },
+            { id: 'history', label: 'History', count: historyTotal },
           ].map(tab => (
             <button
               key={tab.id}
@@ -373,16 +384,21 @@ export default function AlertsPage() {
         {activeTab === 'active' && (
           <div role="tabpanel" id="panel-active" aria-labelledby="tab-active">
             <div className="flex items-center justify-between">
-              <h2 className="text-lg font-semibold text-[var(--text-primary)]">
-                Active Alerts
-                {activeAlertCount > 0 && (
-                  <span className="ml-2 px-2 py-0.5 text-sm font-bold rounded-full bg-[var(--critical)]/20 text-[var(--critical)]">
-                    {activeAlertCount}
-                  </span>
-                )}
-              </h2>
+              <div>
+                <h2 className="text-lg font-semibold text-[var(--text-primary)]">
+                  Active Alerts
+                  {activeAlertCount > 0 && (
+                    <span className="ml-2 px-2 py-0.5 text-sm font-bold rounded-full bg-[var(--critical)]/20 text-[var(--critical)]">
+                      {activeAlertCount}
+                    </span>
+                  )}
+                </h2>
+                <p className="text-xs text-[var(--text-tertiary)] mt-0.5">
+                  Acknowledge = seen, still investigating. Resolve = issue is fixed. Unresolved conditions re-fire after the cooldown window.
+                </p>
+              </div>
               <button
-                onClick={fetchData}
+                onClick={() => fetchData(historyOffset)}
                 className="p-2 hover:bg-[var(--bg-hover)] rounded-lg transition-colors"
                 title="Refresh"
               >
@@ -445,17 +461,23 @@ export default function AlertsPage() {
                       {alert.status === 'active' && (
                         <button
                           onClick={() => handleAcknowledge(alert.id)}
-                          className="px-3 py-1.5 text-xs font-medium bg-[var(--warning)]/10 text-[var(--warning)] border border-[var(--warning)]/20 rounded-lg hover:bg-[var(--warning)]/20 transition-colors"
+                          title="Mark as seen. Alert stays in the active list. Channel notifications stop until the alert is resolved."
+                          aria-label="Acknowledge alert — mark as seen, stop notifications"
+                          className="px-3 py-1.5 text-xs font-medium bg-[var(--warning)]/10 text-[var(--warning)] border border-[var(--warning)]/20 rounded-lg hover:bg-[var(--warning)]/20 transition-colors flex items-center gap-1"
                         >
-                          Ack
+                          Acknowledge
+                          <HelpCircle className="w-3 h-3 opacity-60" aria-hidden="true" />
                         </button>
                       )}
                       {alert.status !== 'resolved' && (
                         <button
                           onClick={() => handleResolve(alert.id)}
-                          className="px-3 py-1.5 text-xs font-medium bg-[var(--success)]/10 text-[var(--success)] border border-[var(--success)]/20 rounded-lg hover:bg-[var(--success)]/20 transition-colors"
+                          title="Mark as resolved. Removes from active list. Will re-fire if the underlying condition persists past the cooldown window (30 min default)."
+                          aria-label="Resolve alert — mark issue as fixed, remove from active list"
+                          className="px-3 py-1.5 text-xs font-medium bg-[var(--success)]/10 text-[var(--success)] border border-[var(--success)]/20 rounded-lg hover:bg-[var(--success)]/20 transition-colors flex items-center gap-1"
                         >
                           Resolve
+                          <HelpCircle className="w-3 h-3 opacity-60" aria-hidden="true" />
                         </button>
                       )}
                     </div>
@@ -666,15 +688,47 @@ export default function AlertsPage() {
         {/* History Tab */}
         {activeTab === 'history' && (
           <div role="tabpanel" id="panel-history" aria-labelledby="tab-history">
-            <h2 className="text-lg font-semibold text-[var(--text-primary)]">Alert History</h2>
+            <div className="flex items-center justify-between mb-3">
+              <h2 className="text-lg font-semibold text-[var(--text-primary)]">Alert History</h2>
+              {historyTotal > 0 && (
+                <span className="text-xs text-[var(--text-tertiary)]">
+                  Showing {historyOffset + 1}–{Math.min(historyOffset + HISTORY_PAGE_SIZE, historyTotal)} of {historyTotal}
+                </span>
+              )}
+            </div>
+
+            {/* Per-rule fire-count badges */}
+            {history.length > 0 && (() => {
+              const fireCounts: Record<string, { title: string; count: number }> = {};
+              history.forEach(item => {
+                const key = item.ruleId || item.title;
+                if (!fireCounts[key]) fireCounts[key] = { title: item.title, count: 0 };
+                fireCounts[key].count += 1;
+              });
+              const entries = Object.values(fireCounts).sort((a, b) => b.count - a.count);
+              if (entries.length === 0) return null;
+              return (
+                <div className="flex flex-wrap gap-2 mb-3" aria-label="Fire count per rule (this page)">
+                  {entries.map(e => (
+                    <span
+                      key={e.title}
+                      className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-xs bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-[var(--text-secondary)]"
+                    >
+                      <span className="font-semibold text-[var(--text-primary)]">{e.count}×</span>
+                      {e.title}
+                    </span>
+                  ))}
+                </div>
+              );
+            })()}
 
             <div className="space-y-2">
               {history.map(item => (
-                <div 
+                <div
                   key={item.id}
                   className="bg-[var(--bg-card)] rounded-xl border border-[var(--border-subtle)] overflow-hidden"
                 >
-                  <div 
+                  <div
                     className="p-4 cursor-pointer"
                     onClick={() => toggleHistoryExpand(item.id)}
                   >
@@ -685,7 +739,7 @@ export default function AlertsPage() {
                           {item.severity === 'warning' && <AlertCircle className="w-4 h-4" />}
                           {item.severity === 'info' && <Bell className="w-4 h-4" />}
                         </div>
-                        
+
                         <div>
                           <p className="font-medium text-[var(--text-primary)]">{item.title}</p>
                           <div className="flex items-center gap-2 text-xs text-[var(--text-tertiary)]">
@@ -702,7 +756,7 @@ export default function AlertsPage() {
                         </div>
                       </div>
 
-                      <button className="p-1">
+                      <button className="p-1" aria-label={expandedHistory.has(item.id) ? 'Collapse' : 'Expand'}>
                         {expandedHistory.has(item.id) ? (
                           <ChevronUp className="w-4 h-4 text-[var(--text-tertiary)]" />
                         ) : (
@@ -727,6 +781,41 @@ export default function AlertsPage() {
                 </div>
               )}
             </div>
+
+            {/* Pagination controls */}
+            {historyTotal > HISTORY_PAGE_SIZE && (
+              <div className="flex items-center justify-between mt-4 pt-4 border-t border-[var(--border-subtle)]">
+                <button
+                  onClick={() => {
+                    const newOffset = Math.max(0, historyOffset - HISTORY_PAGE_SIZE);
+                    setHistoryOffset(newOffset);
+                    fetchData(newOffset);
+                  }}
+                  disabled={historyOffset === 0}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] text-sm text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                  aria-label="Previous page"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                  Previous
+                </button>
+                <span className="text-xs text-[var(--text-tertiary)]">
+                  Page {Math.floor(historyOffset / HISTORY_PAGE_SIZE) + 1} of {Math.ceil(historyTotal / HISTORY_PAGE_SIZE)}
+                </span>
+                <button
+                  onClick={() => {
+                    const newOffset = historyOffset + HISTORY_PAGE_SIZE;
+                    setHistoryOffset(newOffset);
+                    fetchData(newOffset);
+                  }}
+                  disabled={historyOffset + HISTORY_PAGE_SIZE >= historyTotal}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] text-sm text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                  aria-label="Next page"
+                >
+                  Next
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -773,10 +862,15 @@ function RuleModal({ rule, channels, onClose, onSave }: {
     channelIds: rule?.channels.map(c => c.id) || [],
   });
   const [saving, setSaving] = useState(false);
+  // #284 — inline error state; modal stays open and form is preserved on failure
+  const [saveError, setSaveError] = useState<string | null>(null);
+
+  const selectedCondition = CONDITION_TYPES.find(c => c.value === form.conditionType);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
+    setSaveError(null);
 
     try {
       const url = '/api/v1/alerts/rules';
@@ -791,9 +885,26 @@ function RuleModal({ rule, channels, onClose, onSave }: {
 
       if (res.ok) {
         onSave();
+        return;
       }
+
+      // #284 — surface error inline, do not close modal
+      let errorMessage = `Save failed (${res.status})`;
+      if (res.status === 400) errorMessage = 'Validation error — check your inputs below.';
+      else if (res.status === 401) errorMessage = 'Authentication failed — re-enter your admin token at the top of the page.';
+      else if (res.status >= 500) errorMessage = 'Server error — please try again in a moment.';
+
+      try {
+        const errData = await res.json();
+        if (errData?.error) errorMessage = errData.error;
+      } catch {
+        // response body not JSON — keep status-derived message
+      }
+
+      setSaveError(errorMessage);
     } catch (err) {
       console.error('Error saving rule:', err);
+      setSaveError('Network error — check your connection and try again.');
     } finally {
       setSaving(false);
     }
@@ -812,6 +923,17 @@ function RuleModal({ rule, channels, onClose, onSave }: {
         </div>
 
         <form onSubmit={handleSubmit} className="p-4 space-y-4">
+          {/* #284 — inline error banner; role=alert ensures screen readers announce it */}
+          {saveError && (
+            <div
+              role="alert"
+              className="flex items-start gap-2 px-3 py-2 rounded-lg border border-[var(--critical)]/30 bg-[var(--critical)]/10 text-[var(--critical)] text-sm"
+            >
+              <AlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0" aria-hidden="true" />
+              <span>{saveError}</span>
+            </div>
+          )}
+
           <div>
             <label className="block text-sm font-medium text-[var(--text-secondary)] mb-1">Rule Name *</label>
             <input
@@ -844,19 +966,33 @@ function RuleModal({ rule, channels, onClose, onSave }: {
                 <option key={type.value} value={type.value}>{type.label}</option>
               ))}
             </select>
+            {/* #274 — plain-English explanation of what this condition type measures */}
+            {selectedCondition?.description && (
+              <p className="mt-1 text-xs text-[var(--text-tertiary)]">{selectedCondition.description}</p>
+            )}
           </div>
 
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-medium text-[var(--text-secondary)] mb-1">Threshold *</label>
-              <input
-                type="number"
-                value={form.thresholdValue}
-                onChange={e => setForm({ ...form, thresholdValue: parseFloat(e.target.value) })}
-                required
-                min={1}
-                className="w-full px-3 py-2 bg-[var(--bg-hover)] border border-[var(--border-subtle)] rounded-lg text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)]"
-              />
+              {/* #274 — label shows unit so operator knows what "5" means */}
+              <label className="block text-sm font-medium text-[var(--text-secondary)] mb-1">
+                Threshold *{selectedCondition ? ` (${selectedCondition.unitLabel})` : ''}
+              </label>
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  value={form.thresholdValue}
+                  onChange={e => setForm({ ...form, thresholdValue: parseFloat(e.target.value) })}
+                  required
+                  min={1}
+                  className="flex-1 px-3 py-2 bg-[var(--bg-hover)] border border-[var(--border-subtle)] rounded-lg text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)]"
+                />
+                {selectedCondition && (
+                  <span className="text-sm text-[var(--text-tertiary)] whitespace-nowrap" aria-hidden="true">
+                    {selectedCondition.unit}
+                  </span>
+                )}
+              </div>
             </div>
             <div>
               <label className="block text-sm font-medium text-[var(--text-secondary)] mb-1">Duration (min) *</label>
@@ -940,9 +1076,10 @@ function RuleModal({ rule, channels, onClose, onSave }: {
             <button
               type="submit"
               disabled={saving || !form.name}
-              className="flex-1 px-4 py-2 bg-[var(--accent-blue)] text-white rounded-lg font-medium disabled:opacity-50"
+              className="flex-1 px-4 py-2 bg-[var(--accent-blue)] text-white rounded-lg font-medium disabled:opacity-50 flex items-center justify-center gap-2"
             >
-              {saving ? 'Saving...' : rule ? 'Update' : 'Create'}
+              {saving && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
+              {saving ? 'Saving…' : rule ? 'Update' : 'Create'}
             </button>
           </div>
         </form>
