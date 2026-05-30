@@ -30,7 +30,7 @@ import {
   Trash2,
 } from 'lucide-react';
 
-// ---- dynamic imports (below-the-fold heavy components) ----
+// ---- dynamic imports (below-the-fold heavy components, #139) ----
 
 const NodeCard = dynamic(() => import('@/components/home/NodeCard'), {
   ssr: false,
@@ -52,7 +52,10 @@ const IncidentsPanel = dynamic(() => import('@/components/IncidentsPanel'), {
   loading: () => <div className="card-xdc h-32 animate-pulse bg-[var(--bg-hover)]" />,
 });
 
-const REFRESH_INTERVAL = 10; // 10 seconds
+// Reduced from 10s → 60s: /api/v1/fleet/status is now backed by a 5s in-memory
+// cache with in-flight dedup (withCacheMem). Polling every 60s eliminates tab-
+// burst load while the cache absorbs any remaining concurrent requests. (#140)
+const REFRESH_INTERVAL = 60; // 60 seconds
 
 interface FleetData {
   totalNodes: number;

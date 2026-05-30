@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { queryAll } from '@/lib/db';
 import { withErrorHandling } from '@/lib/errors';
-import { withCache, CACHE_TTLS, generateCacheKey } from '@/lib/cache';
+import { withCacheMem, CACHE_TTLS, generateCacheKey } from '@/lib/cache';
 import { z } from 'zod';
 
 // Parse OS info from client_version string
@@ -46,7 +46,9 @@ async function getHandler(request: NextRequest) {
 
   const cacheKey = generateCacheKey('fleet', 'status', params);
   
-  const data = await withCache(cacheKey, async () => {
+  // 5 s TTL — withCacheMem dedupes in-flight requests (no stampede)
+  const FLEET_TTL_MS = (CACHE_TTLS.fleet ?? 5) * 1000;
+  const data = await withCacheMem(cacheKey, FLEET_TTL_MS, async () => {
     // Get latest health snapshot
     const healthRows = await queryAll(`
       SELECT * FROM skynet.network_health
@@ -325,7 +327,7 @@ async function getHandler(request: NextRequest) {
       },
       lastUpdated: health?.collected_at || new Date().toISOString(),
     };
-  }, CACHE_TTLS.health);
+  });
 
   return NextResponse.json({
     success: true,
