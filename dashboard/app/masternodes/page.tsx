@@ -3,6 +3,8 @@
 import { useState, useMemo, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import DashboardLayout from '@/components/DashboardLayout';
+import { SkeletonTableRows } from '@/components/Skeleton';
+import { useDelayedLoading } from '@/lib/hooks/useDelayedLoading';
 import { 
   Pickaxe,
   Users,
@@ -264,6 +266,7 @@ export default function MasternodesPage() {
   const [standbynodes, setStandbynodes] = useState<MasternodeInfo[]>([]);
   const [penalized, setPenalized] = useState<MasternodeInfo[]>([]);
   const [loading, setLoading] = useState(true);
+  const showSkeleton = useDelayedLoading(loading);
   const [searchTerm, setSearchTerm] = useState('');
   const [sortField, setSortField] = useState<'stake' | 'rank' | 'address'>('rank');
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc');
@@ -536,14 +539,9 @@ export default function MasternodesPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/5">
-                  {loading ? (
-                    <tr>
-                      <td colSpan={7} className="py-8 text-center text-[var(--text-tertiary)]">
-                        <RefreshCw className="w-6 h-6 mx-auto animate-spin mb-2" />
-                        Loading...
-                      </td>
-                    </tr>
-                  ) : currentNodes.length === 0 ? (
+                  {showSkeleton ? (
+                    <SkeletonTableRows colSpan={7} rows={5} />
+                  ) : loading ? null : currentNodes.length === 0 ? (
                     <tr>
                       <td colSpan={7} className="py-8 text-center text-[var(--text-tertiary)]">
                         No masternodes found

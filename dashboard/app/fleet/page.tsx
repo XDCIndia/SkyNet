@@ -3,6 +3,8 @@
 import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import DashboardLayout from '@/components/DashboardLayout';
+import { SkeletonTableRows } from '@/components/Skeleton';
+import { useDelayedLoading } from '@/lib/hooks/useDelayedLoading';
 import { useWebSocket } from '@/lib/hooks/useWebSocket';
 import { formatTimeAgo } from '@/lib/formatters';
 import { 
@@ -280,6 +282,7 @@ export default function FleetPage() {
   });
   const [incidents, setIncidents] = useState<Incident[]>([]);
   const [loading, setLoading] = useState(true);
+  const showSkeleton = useDelayedLoading(loading);
   const [sortField, setSortField] = useState<string>('name');
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc');
   const [roleFilter, setRoleFilter] = useState<NodeRole | 'all'>('all');
@@ -640,11 +643,9 @@ export default function FleetPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/5">
-                  {loading ? (
-                    <tr>
-                      <td colSpan={14} className="py-8 text-center text-[#64748B]">Loading...</td>
-                    </tr>
-                  ) : filteredAndSortedNodes.length === 0 ? (
+                  {showSkeleton ? (
+                    <SkeletonTableRows colSpan={14} rows={5} />
+                  ) : loading ? null : filteredAndSortedNodes.length === 0 ? (
                     <tr>
                       <td colSpan={14} className="py-8">
                         <div className="flex flex-col items-center justify-center gap-3">

@@ -3,6 +3,8 @@
 import { useState, useMemo, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import DashboardLayout from '@/components/DashboardLayout';
+import { SkeletonTableRows } from '@/components/Skeleton';
+import { useDelayedLoading } from '@/lib/hooks/useDelayedLoading';
 import { useWebSocket } from '@/lib/hooks/useWebSocket';
 import { 
   Globe, 
@@ -80,6 +82,7 @@ export default function PeersPage() {
   const [countries, setCountries] = useState<Record<string, { name: string; count: number }>>({});
   const [protocols, setProtocols] = useState<Record<string, number>>({});
   const [loading, setLoading] = useState(true);
+  const showSkeleton = useDelayedLoading(loading);
   const [toast, setToast] = useState<string | null>(null);
   const [sortField, setSortField] = useState<keyof Peer>('name');
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('desc');
@@ -282,11 +285,9 @@ export default function PeersPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/5">
-                  {loading ? (
-                    <tr>
-                      <td colSpan={7} className="py-8 text-center text-[#64748B]">Loading...</td>
-                    </tr>
-                  ) : sortedPeers.length === 0 ? (
+                  {showSkeleton ? (
+                    <SkeletonTableRows colSpan={7} rows={5} />
+                  ) : loading ? null : sortedPeers.length === 0 ? (
                     <tr>
                       <td colSpan={7} className="py-8 text-center text-[#64748B]">No peers connected</td>
                     </tr>

@@ -7,6 +7,7 @@ import DashboardLayout from '@/components/DashboardLayout';
 import ClientDistributionChart from '@/components/ClientDistributionChart';
 import NetworkFilter from '@/components/NetworkFilter';
 import IncidentsPanel from '@/components/IncidentsPanel';
+import { DashboardPageSkeleton } from '@/components/Skeleton';
 import { formatTimeAgo } from '@/lib/formatters';
 import { 
   Server, 
@@ -2268,7 +2269,7 @@ function HomeContent() {
 
 export default function Home() {
   return (
-    <Suspense fallback={<div style={{display:'flex',justifyContent:'center',alignItems:'center',height:'100vh',background:'#0A0E1A',color:'#fff'}}>Loading...</div>}>
+    <Suspense fallback={<DashboardPageSkeleton />}>
       <HomeContent />
     </Suspense>
   );
