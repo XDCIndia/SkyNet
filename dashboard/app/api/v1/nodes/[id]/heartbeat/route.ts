@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { queryWithResilience } from '@/lib/db/resilient-client';
+import { authenticateRequest, unauthorizedResponse, forbiddenResponse } from '@/lib/auth';
 
 // Severity levels for incident classification (Issue #511)
 type Severity = 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
@@ -58,7 +59,19 @@ export async function POST(
 ) {
   const startTime = Date.now();
   const nodeId = params.id;
-  
+
+  // #270 / #275: Require authentication; enforce node-key ownership.
+  const auth = await authenticateRequest(request);
+  if (!auth.valid) {
+    console.warn('[heartbeat:%s] Auth fail: %s | ip: %s', nodeId, auth.error, request.headers.get('x-forwarded-for') ?? 'unknown');
+    return unauthorizedResponse(auth.error);
+  }
+  // Master keys (permissions=['*']) may write to any node (background jobs / ops tooling).
+  if (auth.nodeId && !auth.permissions?.includes('*') && auth.nodeId !== nodeId) {
+    console.warn('[heartbeat:%s] Auth fail: key node_id mismatch | key_node: %s | ip: %s', nodeId, auth.nodeId, request.headers.get('x-forwarded-for') ?? 'unknown');
+    return forbiddenResponse('API key does not belong to this node');
+  }
+
   try {
     // Parse heartbeat data with sanitization for malformed JSON (e.g., .03 -> 0.03)
     const rawBody = await request.text();

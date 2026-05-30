@@ -1,12 +1,20 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { Pool } from 'pg';
 import { broadcastNewBlock, broadcastNodeStatus } from '@/lib/websocket';
+import { authenticateRequest, unauthorizedResponse, forbiddenResponse } from '@/lib/auth';
 
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL || 'postgresql://gateway:gateway@localhost:5433/xdc_gateway'
 });
 
 export async function POST(request: NextRequest) {
+  // #270 / #275: Require authentication on all heartbeat writes.
+  const auth = await authenticateRequest(request);
+  if (!auth.valid) {
+    console.warn('[heartbeat] Auth fail:', auth.error, '| ip:', request.headers.get('x-forwarded-for') ?? 'unknown');
+    return unauthorizedResponse(auth.error);
+  }
+
   const client = await pool.connect();
   let body: any;
   try {
@@ -107,6 +115,13 @@ export async function POST(request: NextRequest) {
         { success: false, error: 'nodeId must be a valid UUID', code: 'INVALID_NODE_ID' },
         { status: 400 }
       );
+    }
+
+    // #275: Node-ownership check — a node-specific key must only write its own heartbeat.
+    // Master keys (permissions=['*']) bypass this to allow background jobs / ops tooling.
+    if (auth.nodeId && !auth.permissions?.includes('*') && auth.nodeId !== nodeId) {
+      console.warn('[heartbeat] Auth fail: key node_id mismatch | key_node:', auth.nodeId, '| target_node:', nodeId, '| ip:', request.headers.get('x-forwarded-for') ?? 'unknown');
+      return forbiddenResponse('API key does not belong to this node');
     }
 
     // Upsert node record — update network based on chain_id from heartbeat
