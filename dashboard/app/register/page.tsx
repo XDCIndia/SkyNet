@@ -113,7 +113,7 @@ function FieldError({ id, message }: { id: string; message: string }) {
 // ── Input class helper ────────────────────────────────────────
 
 function inputClass(hasError: boolean, isValid: boolean): string {
-  const base = 'w-full px-4 py-2 bg-[var(--bg-hover)] rounded-lg text-[var(--text-primary)] placeholder-[var(--text-muted)] focus:outline-none transition-colors';
+  const base = 'w-full px-4 py-2 bg-[var(--bg-hover)] rounded-lg text-[var(--text-primary)] focus:outline-none transition-colors';
   if (hasError) return `${base} border border-[var(--critical)]`;
   if (isValid) return `${base} border border-[var(--success)]`;
   return `${base} border border-[var(--border-subtle)] focus:border-[var(--accent-blue)]`;
