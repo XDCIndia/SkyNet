@@ -2,7 +2,6 @@
 
 import Link from 'next/link';
 import { useEffect, useState, useCallback } from 'react';
-import { useSearchParams } from 'next/navigation';
 import {
   Bell,
   Plus,
@@ -121,7 +120,6 @@ function StatusBadge({ status }: { status: string }) {
 }
 
 export default function AlertsPage() {
-  const searchParams = useSearchParams();
   const [activeTab, setActiveTab] = useState<'active' | 'rules' | 'channels' | 'history'>('active');
   const [rules, setRules] = useState<AlertRule[]>([]);
   const [channels, setChannels] = useState<AlertChannel[]>([]);
@@ -150,10 +148,15 @@ export default function AlertsPage() {
     setHasAdminToken(Boolean(getAdminToken()));
   }, []);
 
+  // #271 — read params from window.location instead of useSearchParams so the page
+  // can stay client-rendered without requiring a Suspense boundary (static export
+  // of the App-Router page was failing under Next.js 14 with useSearchParams).
   useEffect(() => {
-    const createRule = searchParams.get('createRule');
-    const nodeId = searchParams.get('node_id');
-    const nodeName = searchParams.get('node_name');
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const createRule = params.get('createRule');
+    const nodeId = params.get('node_id');
+    const nodeName = params.get('node_name');
 
     if (createRule === '1' && nodeId) {
       setPreselectedNodeId(nodeId);
@@ -161,7 +164,7 @@ export default function AlertsPage() {
       setShowRuleModal(true);
       setActiveTab('rules');
     }
-  }, [searchParams]);
+  }, []);
 
   const fetchData = useCallback(async (offset = 0) => {
     try {
