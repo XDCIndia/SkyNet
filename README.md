@@ -35,38 +35,139 @@
 
 ---
 
-## 🚀 Quick Start
+## Getting Started — choose your path
 
-### Prerequisites
+```
+git clone https://github.com/XDCIndia/SkyNet.git
+cd SkyNet
+```
 
-- Node.js 18+ and npm/yarn/pnpm
-- PostgreSQL 14+ database
-- Redis (optional, for rate limiting)
+Then pick the branch that matches your goal:
 
-### Installation
+```
+                   ┌──────────────────────────────────────────┐
+                   │          What do you want to do?          │
+                   └──────────────┬───────────────────────────┘
+                                  │
+            ┌─────────────────────┼─────────────────────────┐
+            │                     │                         │
+            ▼                     ▼                         ▼
+  ┌──────────────────┐  ┌────────────────────┐  ┌───────────────────────┐
+  │ Run a node and   │  │ Develop the        │  │ Operate a self-hosted │
+  │ report to a      │  │ dashboard locally  │  │ dashboard instance    │
+  │ hosted dashboard │  │                    │  │                       │
+  └────────┬─────────┘  └────────┬───────────┘  └───────────┬───────────┘
+           │                     │                           │
+           ▼                     ▼                           ▼
+  Install the SkyOne      ./scripts/dev-bootstrap.sh    See DEPLOYMENT.md
+  agent on your node.     (one command, ~5 minutes)     for Docker /
+  See xdc-node-setup      Opens http://localhost:3005    Kubernetes setup
+  repo for instructions.  with seeded demo fleet.        and env config.
+```
+
+### Path A — Install the SkyOne agent on a node
+
+Follow the agent installation guide in the
+[XDC Node Setup](https://github.com/XDCIndia/xdc-node-setup) repository.
+The agent registers itself and sends heartbeats automatically — no dashboard
+code required.
+
+### Path B — Develop the dashboard locally (recommended)
+
+**One command gets you from `git clone` to a working dashboard with demo
+data in under 10 minutes:**
 
 ```bash
-# Clone the repository
-git clone https://github.com/AnilChinchawale/XDCNetOwn.git
-cd XDCNetOwn
-
-# Install dependencies
-npm install
-
-# Configure environment
-cp .env.example .env.local
-# Edit .env.local with your DATABASE_URL and API_KEYS
-
-# Run database migrations
-npm run db:init
-
-# Start development server
-npm run dev
+./scripts/dev-bootstrap.sh
 ```
+
+What it does:
+
+1. Starts `skynet-postgres` (and optional Redis) via `docker-compose.dev.yml`
+2. Waits for Postgres to be healthy
+3. Runs `npm install` if needed
+4. Applies all migrations via `npm run db:migrate`
+5. Seeds 3 demo nodes + 2 alert rules (idempotent — safe to run twice)
+6. Prints the URL and next steps
+
+After it completes:
+
+```bash
+# Copy env (first time only)
+# docker-compose.dev.yml exposes Postgres on host port 5433 to avoid conflicts
+# with a locally installed Postgres. Update DATABASE_URL accordingly:
+#   DATABASE_URL=postgresql://skynet:devonly_change_me@localhost:5433/skynet
+cp dashboard/.env.example dashboard/.env.local
+
+# Terminal 1 — Next.js dashboard on :3005
+cd dashboard && npm run dev
+
+# Terminal 2 — WebSocket server on :3006 (optional; enables live updates)
+cd dashboard && npm run ws
+```
+
+Open http://localhost:3005/fleet — the seeded fleet is visible immediately.
+
+### Path C — Self-hosted production deployment
+
+See [DEPLOYMENT.md](DEPLOYMENT.md) for Docker Compose, Kubernetes manifests,
+environment variable reference, SSL/TLS, and backup configuration.
+
+---
+
+## Two-process architecture
+
+SkyNet runs as **two independent processes** that share a single Postgres database
+and the same `.env` / `.env.local` file:
+
+```
+  Port 3005                            Port 3006
+  ┌──────────────────────────┐         ┌──────────────────────────┐
+  │   Next.js dashboard      │         │   WebSocket server       │
+  │   (dashboard/app/)       │◄───────►│   (dashboard/ws-server.ts│
+  │                          │         │                          │
+  │   • REST API routes      │         │   • Pushes live metric   │
+  │   • Server-side pages    │         │     updates to browsers  │
+  │   • Fleet / alerts UI    │         │   • Reads from Postgres  │
+  └────────────┬─────────────┘         └──────────────────────────┘
+               │
+               ▼
+  ┌──────────────────────────┐
+  │   PostgreSQL (skynet     │
+  │   schema) — shared by   │
+  │   both processes         │
+  └──────────────────────────┘
+```
+
+In **development**, run each in its own terminal:
+
+```bash
+cd dashboard && npm run dev   # Next.js on :3005
+cd dashboard && npm run ws    # WebSocket on :3006
+```
+
+In **production**, both are managed by pm2 (see `dashboard/ecosystem.config.js`).
+Running only `npm run dev` works but live-update indicators in the UI will be
+inactive — that is expected.
+
+---
+
+## 🚀 Quick Start (legacy one-liner)
+
+If you just want to spin up the full stack with Docker:
+
+```bash
+git clone https://github.com/XDCIndia/SkyNet.git
+cd SkyNet
+docker compose up -d      # production stack (postgres + redis + dashboard)
+# → http://localhost:3005
+```
+
+For local development with hot-reload, use Path B above.
 
 ### Connect Your Node
 
-If you're using [XDC Node Setup](https://github.com/AnilChinchawale/XDC-Node-Setup), SkyNet integration is automatic.
+If you're using [XDC Node Setup](https://github.com/XDCIndia/xdc-node-setup), SkyNet integration is automatic.
 
 For manual registration:
 
@@ -640,13 +741,13 @@ Deep-dive into individual node performance:
 
 ```bash
 # Clone and configure
-git clone https://github.com/AnilChinchawale/XDCNetOwn.git
-cd XDCNetOwn
-cp .env.example .env
-# Edit .env with your settings
+git clone https://github.com/XDCIndia/SkyNet.git
+cd SkyNet
+cp dashboard/.env.example dashboard/.env.local
+# Edit .env.local with your settings
 
-# Start services
-docker-compose up -d
+# Start services (full production stack)
+docker compose up -d
 
 # Access at http://localhost:3005
 ```
