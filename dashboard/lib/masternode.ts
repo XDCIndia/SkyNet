@@ -4,7 +4,6 @@
 import { getRpcUrl } from './rpc';
 
 const VALIDATOR_CONTRACT = '0x0000000000000000000000000000000000000088';
-const RPC_URL = getRpcUrl();
 
 // ABI selectors
 const SELECTORS = {
@@ -96,8 +95,8 @@ export function calculateNakamotoCoefficient(masternodes: MasternodeInfo[], tota
 }
 
 // Make RPC call
-async function rpcCall(method: string, params: any[]): Promise<any> {
-  const response = await fetch(RPC_URL, {
+async function rpcCall(rpcUrl: string, method: string, params: any[]): Promise<any> {
+  const response = await fetch(rpcUrl, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -121,8 +120,8 @@ async function rpcCall(method: string, params: any[]): Promise<any> {
 }
 
 // Make eth_call to contract
-async function ethCall(data: string): Promise<string> {
-  return rpcCall('eth_call', [{
+async function ethCall(rpcUrl: string, data: string): Promise<string> {
+  return rpcCall(rpcUrl, 'eth_call', [{
     to: VALIDATOR_CONTRACT,
     data,
   }, 'latest']);
@@ -159,31 +158,31 @@ function decodeAddressArray(hex: string): string[] {
 }
 
 // Fetch candidate cap (stake) with retry
-async function fetchCandidateCap(address: string): Promise<bigint> {
+async function fetchCandidateCap(rpcUrl: string, address: string): Promise<bigint> {
   const data = SELECTORS.getCandidateCap + encodeAddress(address);
-  const result = await ethCall(data);
+  const result = await ethCall(rpcUrl, data);
   return decodeUint256(result);
 }
 
 // Fetch candidate owner
-async function fetchCandidateOwner(address: string): Promise<string> {
+async function fetchCandidateOwner(rpcUrl: string, address: string): Promise<string> {
   const data = SELECTORS.getCandidateOwner + encodeAddress(address);
-  const result = await ethCall(data);
+  const result = await ethCall(rpcUrl, data);
   // Last 40 hex chars = address
   return '0x' + result.slice(-40);
 }
 
 // Fetch voters for a candidate
-async function fetchVoters(address: string): Promise<string[]> {
+async function fetchVoters(rpcUrl: string, address: string): Promise<string[]> {
   const data = SELECTORS.getVoters + encodeAddress(address);
-  const result = await ethCall(data);
+  const result = await ethCall(rpcUrl, data);
   return decodeAddressArray(result);
 }
 
 // Fetch voter cap
-async function fetchVoterCap(candidate: string, voter: string): Promise<bigint> {
+async function fetchVoterCap(rpcUrl: string, candidate: string, voter: string): Promise<bigint> {
   const data = SELECTORS.getVoterCap + encodeAddress(candidate) + encodeAddress(voter);
-  const result = await ethCall(data);
+  const result = await ethCall(rpcUrl, data);
   return decodeUint256(result);
 }
 
@@ -205,18 +204,18 @@ async function batchProcess<T, R>(
 }
 
 // Get masternode data with caching
-export async function fetchMasternodeData(rpcUrl?: string): Promise<MasternodeData> {
-  const url = rpcUrl || RPC_URL;
-  const cacheKey = 'masternode-data';
-  
+export async function fetchMasternodeData(rpcUrl?: string, network?: string): Promise<MasternodeData> {
+  const url = rpcUrl || getRpcUrl(network);
+  const cacheKey = `masternode-data:${url}`;
+
   // Check cache
   const cached = cache.get(cacheKey);
   if (cached && Date.now() - cached.timestamp < CACHE_TTL) {
     return cached.data;
   }
-  
+
   // Fetch masternodes by number
-  const masternodesResult = await rpcCall('XDPoS_getMasternodesByNumber', ['latest']);
+  const masternodesResult = await rpcCall(url, 'XDPoS_getMasternodesByNumber', ['latest']);
   
   const epoch = Math.floor(parseInt(masternodesResult.Number) / 900);
   const round = parseInt(masternodesResult.Round);
@@ -245,8 +244,8 @@ export async function fetchMasternodeData(rpcUrl?: string): Promise<MasternodeDa
     async (candidate) => {
       try {
         const [stakeWei, owner] = await Promise.all([
-          fetchCandidateCap(candidate.address),
-          fetchCandidateOwner(candidate.address).catch(() => undefined),
+          fetchCandidateCap(url, candidate.address),
+          fetchCandidateOwner(url, candidate.address).catch(() => undefined),
         ]);
         return {
           address: candidate.address,
@@ -302,8 +301,8 @@ export async function fetchMasternodeData(rpcUrl?: string): Promise<MasternodeDa
 }
 
 // Fetch detailed info for a single candidate
-export async function fetchCandidateDetail(rpcUrl: string | undefined, address: string): Promise<CandidateDetail | null> {
-  const url = rpcUrl || RPC_URL;
+export async function fetchCandidateDetail(rpcUrl: string | undefined, address: string, network?: string): Promise<CandidateDetail | null> {
+  const url = rpcUrl || getRpcUrl(network);
   const cleanAddress = address.toLowerCase().replace(/^xdc/, '0x');
   
   try {
@@ -324,14 +323,14 @@ export async function fetchCandidateDetail(rpcUrl: string | undefined, address: 
     }
     
     // Fetch voters
-    const voterAddresses = await fetchVoters(cleanAddress);
-    
+    const voterAddresses = await fetchVoters(url, cleanAddress);
+
     // Fetch voter stakes
     const voters = await batchProcess(
       voterAddresses,
       async (voterAddr) => {
         try {
-          const stakeWei = await fetchVoterCap(cleanAddress, voterAddr);
+          const stakeWei = await fetchVoterCap(url, cleanAddress, voterAddr);
           return {
             address: voterAddr.toLowerCase(),
             xdcAddress: toXdcAddress(voterAddr.toLowerCase()),

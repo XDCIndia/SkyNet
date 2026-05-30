@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import { fileURLToPath } from 'url';
 
 export type ResolvedName = {
   address: string;
@@ -16,11 +17,48 @@ let staticMap: Record<string, string> | null = null;
 let staticLoadedAt = 0;
 const STATIC_RELOAD_MS = 60_000;
 
+/** Resolve the config file path robustly across dev, standalone, and Docker. */
+function resolveConfigPath(): string {
+  // Candidate paths tried in order; first that exists wins.
+  const candidates: string[] = [];
+
+  // 1. Relative to this source file (works in dev and standalone Next.js builds
+  //    where __dirname / import.meta.url is stable regardless of cwd).
+  try {
+    const __filename = fileURLToPath(import.meta.url);
+    const __dirnameESM = path.dirname(__filename);
+    candidates.push(path.resolve(__dirnameESM, '../../config/known-addresses.json'));
+  } catch {
+    // import.meta.url not available (CJS context) — skip
+  }
+
+  // 2. Relative to process.cwd() — works in local dev when cwd is dashboard/
+  candidates.push(path.resolve(process.cwd(), 'config', 'known-addresses.json'));
+
+  // 3. Explicit env override
+  if (process.env.KNOWN_ADDRESSES_PATH) {
+    candidates.unshift(process.env.KNOWN_ADDRESSES_PATH);
+  }
+
+  for (const p of candidates) {
+    if (fs.existsSync(p)) {
+      return p;
+    }
+  }
+
+  // Nothing found — return the cwd-relative path and let the caller handle the ENOENT
+  console.warn(
+    '[name-resolver] known-addresses.json not found in any candidate path:',
+    candidates,
+  );
+  return candidates[candidates.length - 1];
+}
+
 function loadStaticMap(): Record<string, string> {
   const now = Date.now();
   if (staticMap && now - staticLoadedAt < STATIC_RELOAD_MS) return staticMap;
 
-  const configPath = path.join(process.cwd(), 'config', 'known-addresses.json');
+  const configPath = resolveConfigPath();
   try {
     const raw = fs.readFileSync(configPath, 'utf8');
     const parsed = JSON.parse(raw);
@@ -33,7 +71,8 @@ function loadStaticMap(): Record<string, string> {
     staticMap = out;
     staticLoadedAt = now;
     return out;
-  } catch {
+  } catch (err) {
+    console.warn(`[name-resolver] Failed to load ${configPath}:`, (err as NodeJS.ErrnoException).code ?? err);
     staticMap = {};
     staticLoadedAt = now;
     return staticMap;
@@ -67,9 +106,11 @@ export async function resolveName(addressInput: string, _network?: string | null
 
   // Phase 2 hook: on-chain XDC Domains reverse-resolver goes here.
 
-  const value: ResolvedName = { address, name: null, source: null };
-  cache.set(address, { value, expiresAt: Date.now() + CACHE_TTL_MS });
-  return value;
+  // Intentionally do NOT cache negative results — misses are just a map lookup
+  // after loadStaticMap() and the 60 s file-reload window is far shorter than
+  // CACHE_TTL_MS (1 h).  Caching nulls here would prevent newly-added entries
+  // from appearing for up to an hour (issue #277).
+  return { address, name: null, source: null };
 }
 
 export async function resolveNames(addresses: string[], network?: string | null): Promise<Map<string, string | null>> {
