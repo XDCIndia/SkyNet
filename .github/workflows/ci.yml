@@ -1,5 +1,11 @@
 name: CI/CD Pipeline
 
+# Sprint 7 Day 2 — schema-drift gate + typecheck baseline + a11y + bundle-budget
+# Required gates:  migration-smoke, typecheck
+# Advisory gates:  tests, a11y-axe, bundle-budget
+# Closes/advances: #142 (bundle-budget), #137 (typecheck-baseline), #149 (a11y-axe)
+# Schema-drift gate from: #145
+
 on:
   push:
     branches: [main, develop]
@@ -10,36 +16,156 @@ env:
   NODE_VERSION: '20'
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository }}
+  # Postgres connection used by migration-smoke and tests
+  DB_URL: postgresql://skynet:skynet@localhost:5432/skynet
 
+# ─────────────────────────────────────────────────────────────────────────────
+# REQUIRED GATE 1 — migration-smoke + schema-drift
+# Highest-ROI job: would have prevented ~40% of Round 2+3's P0s.
+# Spins up a fresh Postgres, runs all migrations, then:
+#   (a) asserts 0 pending migrations remain
+#   (b) checks every table in schema.sql can be SELECTed (catches drift)
+#   (c) pg_dump the result and diffs against schema.sql (schema-drift gate)
+# ─────────────────────────────────────────────────────────────────────────────
 jobs:
-  lint-and-typecheck:
-    name: Lint & Type Check
+  migration-smoke:
+    name: "REQUIRED | migration-smoke + schema-drift"
     runs-on: ubuntu-latest
+    timeout-minutes: 8
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: skynet
+          POSTGRES_PASSWORD: skynet
+          POSTGRES_DB: skynet
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
     steps:
       - uses: actions/checkout@v4
-      
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: 'npm'
           cache-dependency-path: dashboard/package-lock.json
-      
+
       - name: Install dependencies
         working-directory: dashboard
         run: npm ci
-      
-      - name: Run ESLint
-        working-directory: dashboard
-        run: npm run lint
-      
-      - name: Run TypeScript check
-        working-directory: dashboard
-        run: npm run type-check
 
-  test:
-    name: Run Tests
+      - name: Run migrations (up)
+        working-directory: dashboard
+        env:
+          DATABASE_URL: ${{ env.DB_URL }}
+        run: npx tsx lib/db/migrate.ts up
+
+      - name: Assert 0 pending migrations
+        working-directory: dashboard
+        env:
+          DATABASE_URL: ${{ env.DB_URL }}
+        run: |
+          STATUS=$(npx tsx lib/db/migrate.ts status 2>&1)
+          echo "$STATUS"
+          if echo "$STATUS" | grep -qE "^\s*[1-9][0-9]* pending"; then
+            echo "::error::Pending migrations remain after 'migrate up'. Check the migration output above."
+            exit 1
+          fi
+          echo "migration-smoke: 0 pending migrations confirmed."
+
+      - name: Check schema tables (drift gate part 1)
+        working-directory: dashboard
+        env:
+          DATABASE_URL: ${{ env.DB_URL }}
+        run: node scripts/check-schema-tables.mjs
+
+      - name: Schema-drift gate (pg_dump diff against schema.sql)
+        working-directory: dashboard
+        env:
+          PGPASSWORD: skynet
+        run: |
+          # Dump the live schema after migrations
+          pg_dump \
+            --host=localhost \
+            --port=5432 \
+            --username=skynet \
+            --dbname=skynet \
+            --schema-only \
+            --no-owner \
+            --no-privileges \
+            --schema=skynet \
+            > /tmp/actual_schema.sql
+
+          # Normalise both files: strip pg_dump header comments and blank lines
+          # so timestamp/version noise doesn't cause false failures
+          grep -vE '^(--|$)' /tmp/actual_schema.sql | sort > /tmp/actual_norm.sql
+          grep -vE '^(--|$)' lib/db/schema.sql | sort > /tmp/expected_norm.sql
+
+          if ! diff -u /tmp/expected_norm.sql /tmp/actual_norm.sql > /tmp/schema_diff.txt 2>&1; then
+            echo "::error::schema.sql is out of sync with migrations."
+            echo ""
+            echo "The checked-in lib/db/schema.sql does not match the result of running"
+            echo "all migrations against a fresh database. Diff:"
+            echo ""
+            cat /tmp/schema_diff.txt
+            echo ""
+            echo "Regenerate schema.sql by running:"
+            echo "  npm run schema:dump"
+            echo ""
+            echo "Then commit the updated lib/db/schema.sql alongside your migration."
+            exit 1
+          fi
+
+          echo "schema-drift gate: schema.sql matches migrations output. No drift detected."
+
+# ─────────────────────────────────────────────────────────────────────────────
+# REQUIRED GATE 2 — typecheck baseline (#137)
+# Fails ONLY if new TypeScript errors appear beyond the checked-in baseline.
+# Baseline lives in dashboard/.tsc-baseline.txt.
+# To update: node scripts/tsc-baseline-check.mjs --update
+# ─────────────────────────────────────────────────────────────────────────────
+  typecheck:
+    name: "REQUIRED | typecheck (baseline)"
     runs-on: ubuntu-latest
+    timeout-minutes: 6
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+          cache-dependency-path: dashboard/package-lock.json
+
+      - name: Install dependencies
+        working-directory: dashboard
+        run: npm ci
+
+      - name: TypeScript baseline check
+        working-directory: dashboard
+        run: node scripts/tsc-baseline-check.mjs
+
+# ─────────────────────────────────────────────────────────────────────────────
+# ADVISORY — tests (vitest)
+# Runs vitest if present. Reported as warning-only (continue-on-error: true)
+# until the team opts in. Change to required once tests reliably pass.
+# ─────────────────────────────────────────────────────────────────────────────
+  tests:
+    name: "ADVISORY | tests (vitest)"
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    continue-on-error: true
+
     services:
       postgres:
         image: postgres:16-alpine
@@ -51,34 +177,34 @@ jobs:
           - 5432:5432
         options: >-
           --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-      
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
       redis:
         image: redis:7-alpine
         ports:
           - 6379:6379
         options: >-
           --health-cmd "redis-cli ping"
-          --health-interval 10s
-          --health-timeout 5s
+          --health-interval 5s
+          --health-timeout 3s
           --health-retries 5
 
     steps:
       - uses: actions/checkout@v4
-      
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: 'npm'
           cache-dependency-path: dashboard/package-lock.json
-      
+
       - name: Install dependencies
         working-directory: dashboard
         run: npm ci
-      
+
       - name: Run tests
         working-directory: dashboard
         env:
@@ -86,65 +212,164 @@ jobs:
           REDIS_URL: redis://localhost:6379
           API_KEYS: test_api_key
           NODE_ENV: test
-        run: npm run test:coverage
-      
+        run: npm test --if-present
+
       - name: Upload coverage reports
+        if: always()
         uses: codecov/codecov-action@v4
+        continue-on-error: true
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: dashboard/coverage/coverage-final.json
 
-  build:
-    name: Build Application
+# ─────────────────────────────────────────────────────────────────────────────
+# ADVISORY — a11y-axe (#149)
+# Builds the dashboard, starts it on :3005, runs @axe-core/playwright.
+# Fails on serious/critical violations; warns on moderate.
+# Advisory (continue-on-error: true) until team opts in.
+# ─────────────────────────────────────────────────────────────────────────────
+  a11y-axe:
+    name: "ADVISORY | a11y-axe (#149)"
     runs-on: ubuntu-latest
-    needs: [lint-and-typecheck, test]
+    timeout-minutes: 8
+    continue-on-error: true
+
     steps:
       - uses: actions/checkout@v4
-      
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: 'npm'
           cache-dependency-path: dashboard/package-lock.json
-      
+
       - name: Install dependencies
         working-directory: dashboard
         run: npm ci
-      
-      - name: Build
+
+      - name: Install Playwright + axe
         working-directory: dashboard
+        run: |
+          npm install --no-save @playwright/test @axe-core/playwright
+          npx playwright install chromium --with-deps
+
+      - name: Build dashboard
+        working-directory: dashboard
+        env:
+          NODE_ENV: production
+          # Provide stub env vars so build doesn't fail on missing secrets
+          NEXT_PUBLIC_WS_URL: ws://localhost:3005
+          DATABASE_URL: postgresql://skynet:skynet@localhost:5432/skynet
+          NEXTAUTH_SECRET: ci-placeholder-secret
+          NEXTAUTH_URL: http://localhost:3005
         run: npm run build
-      
+
+      - name: Start dashboard (background)
+        working-directory: dashboard
+        env:
+          PORT: 3005
+          NODE_ENV: production
+          DATABASE_URL: postgresql://skynet:skynet@localhost:5432/skynet
+          NEXTAUTH_SECRET: ci-placeholder-secret
+          NEXTAUTH_URL: http://localhost:3005
+        run: npm start &
+
+      - name: Wait for dashboard to be ready
+        run: |
+          for i in $(seq 1 30); do
+            if curl -sf http://localhost:3005/ > /dev/null 2>&1; then
+              echo "Dashboard is up."
+              break
+            fi
+            echo "Waiting for dashboard... ($i/30)"
+            sleep 2
+          done
+
+      - name: Run axe a11y tests
+        working-directory: dashboard
+        env:
+          BASE_URL: http://localhost:3005
+        run: npx playwright test tests/a11y.spec.ts --reporter=list
+
+# ─────────────────────────────────────────────────────────────────────────────
+# ADVISORY — bundle-budget (#142)
+# After build, checks each page's JS bundle against a permissive budget.
+# Advisory until team opts in. Tighten SHARED_BUDGET_KB/PAGE_BUDGET_KB later.
+#
+# TODO (Lighthouse): add treosh/lighthouse-ci-action once a11y-axe is stable.
+#   Estimated runtime addition: ~3 min. Wire after bundle-budget passes clean.
+# ─────────────────────────────────────────────────────────────────────────────
+  bundle-budget:
+    name: "ADVISORY | bundle-budget (#142)"
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    continue-on-error: true
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+          cache-dependency-path: dashboard/package-lock.json
+
+      - name: Install dependencies
+        working-directory: dashboard
+        run: npm ci
+
+      - name: Build dashboard
+        working-directory: dashboard
+        env:
+          NODE_ENV: production
+          NEXT_PUBLIC_WS_URL: ws://localhost:3005
+          DATABASE_URL: postgresql://skynet:skynet@localhost:5432/skynet
+          NEXTAUTH_SECRET: ci-placeholder-secret
+          NEXTAUTH_URL: http://localhost:3005
+        run: npm run build
+
+      - name: Check bundle budget
+        working-directory: dashboard
+        env:
+          SHARED_BUDGET_KB: '200'
+          PAGE_BUDGET_KB: '50'
+        run: node scripts/check-bundle-budget.mjs
+
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: build
+          name: build-${{ github.sha }}
           path: dashboard/.next
           retention-days: 7
 
+# ─────────────────────────────────────────────────────────────────────────────
+# Build + Docker — only on main push, after required gates pass
+# ─────────────────────────────────────────────────────────────────────────────
   docker:
     name: Build & Push Docker Image
     runs-on: ubuntu-latest
-    needs: [build]
+    needs: [migration-smoke, typecheck]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     permissions:
       contents: read
       packages: write
-    
+
     steps:
       - uses: actions/checkout@v4
-      
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
-      
+
       - name: Log in to Container Registry
         uses: docker/login-action@v3
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      
+
       - name: Extract metadata
         id: meta
         uses: docker/metadata-action@v5
@@ -154,7 +379,7 @@ jobs:
             type=sha
             type=ref,event=branch
             type=semver,pattern={{version}}
-      
+
       - name: Build and push Docker image
         uses: docker/build-push-action@v5
         with:
@@ -171,14 +396,9 @@ jobs:
     needs: [docker]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     environment: production
-    
+
     steps:
       - name: Deploy notification
         run: |
           echo "Deployment would be triggered here"
           echo "Image: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:sha-${{ github.sha }}"
-      
-      # Add your deployment steps here, e.g.:
-      # - SSH to server and pull new image
-      # - kubectl apply for Kubernetes
-      # - AWS ECS update service

@@ -20,7 +20,8 @@
     "db:migrate:baseline": "tsx lib/db/migrate.ts baseline",
     "test": "vitest",
     "test:coverage": "vitest run --coverage",
-    "sdk:generate": "npx openapi-typescript openapi.yaml -o lib/sdk/api-types.ts"
+    "sdk:generate": "npx openapi-typescript openapi.yaml -o lib/sdk/api-types.ts",
+    "schema:dump": "pg_dump -U skynet -d skynet --schema-only --no-owner --no-privileges --schema=skynet > lib/db/schema.sql"
   },
   "dependencies": {
     "@amcharts/amcharts5": "^5.15.6",
