@@ -1,48 +1,25 @@
 'use client';
 
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense } from 'react';
+import dynamic from 'next/dynamic';
 import DashboardLayout from '@/components/DashboardLayout';
-import ClientDistributionChart from '@/components/ClientDistributionChart';
 import NetworkFilter from '@/components/NetworkFilter';
-import IncidentsPanel from '@/components/IncidentsPanel';
 import { DashboardPageSkeleton } from '@/components/Skeleton';
 import { formatTimeAgo } from '@/lib/formatters';
 import { Term } from '@/components/ui/Glossary';
-import { 
-  Server, 
-  Activity, 
-  AlertTriangle, 
-  CheckCircle2,
-  ArrowRight,
-  Wifi,
+import {
+  Server,
+  AlertTriangle,
   RefreshCw,
-  Cpu,
-  HardDrive,
-  Globe,
-  Pickaxe,
-  ChevronLeft,
   Clock,
   ShieldAlert,
-  Copy,
-  ExternalLink,
-  Terminal,
-  MapPin,
-  Layers,
-  Link2,
   Grid3X3,
   List,
   Search,
-  ChevronUp,
   ChevronDown,
-  MoreHorizontal,
   Settings,
-  Square,
-  CheckSquare,
-  AlertCircle,
-  Shield,
-  BarChart3,
   Zap,
   Hash,
   TrendingUp,
@@ -51,14 +28,31 @@ import {
   EyeOff,
   ChevronRight,
   Trash2,
-  X,
-  Filter,
 } from 'lucide-react';
 
+// ---- dynamic imports (below-the-fold heavy components) ----
+
+const NodeCard = dynamic(() => import('@/components/home/NodeCard'), {
+  ssr: false,
+  loading: () => <div className="card-xdc h-64 animate-pulse bg-[var(--bg-hover)]" />,
+});
+
+const NodeTable = dynamic(() => import('@/components/home/NodeTable'), {
+  ssr: false,
+  loading: () => <div className="card-xdc h-96 animate-pulse bg-[var(--bg-hover)]" />,
+});
+
+const ClientDistributionChart = dynamic(() => import('@/components/ClientDistributionChart'), {
+  ssr: false,
+  loading: () => <div className="h-48 animate-pulse bg-[var(--bg-hover)] rounded-lg" />,
+});
+
+const IncidentsPanel = dynamic(() => import('@/components/IncidentsPanel'), {
+  ssr: false,
+  loading: () => <div className="card-xdc h-32 animate-pulse bg-[var(--bg-hover)]" />,
+});
+
 const REFRESH_INTERVAL = 10; // 10 seconds
-const ROW_HEIGHT = 48; // Height of each table row
-const BUFFER_ROWS = 10; // Buffer rows above and below viewport
-const TABLE_ROW_HEIGHT = 48;
 
 interface FleetData {
   totalNodes: number;
@@ -150,260 +144,21 @@ interface NetworkStats {
   stale?: boolean;
 }
 
-function StatusDot({ status }: { status: string }) {
-  const colors = {
-    healthy: 'bg-[var(--success)]',
-    degraded: 'bg-[var(--warning)]',
-    syncing: 'bg-[var(--warning)]',
-    offline: 'bg-[var(--critical)]',
-  };
-  
-  return (
-    <span className={`inline-flex w-2.5 h-2.5 rounded-full ${colors[status as keyof typeof colors] || colors.offline} ${status !== 'healthy' ? 'animate-pulse' : ''}`} />
-  );
-}
+// ---- utility functions (used in HomeContent filter/search logic) ----
 
-function RoleBadge({ role }: { role: string }) {
-  const colors: Record<string, string> = {
-    masternode: 'bg-[var(--accent-blue)]/10 text-[var(--accent-blue)] border-[var(--accent-blue)]/20',
-    fullnode: 'bg-[var(--success)]/10 text-[var(--success)] border-[#10B981]/20',
-    archive: 'bg-[var(--purple)]/10 text-[var(--purple)] border-[#8B5CF6]/20',
-    rpc: 'bg-[var(--warning)]/10 text-[var(--warning)] border-[#F59E0B]/20',
-  };
-  
-  return (
-    <span className={`px-2 py-0.5 text-[12px] font-medium rounded border ${colors[role] || colors.fullnode}`}>
-      {role?.toUpperCase()}
-    </span>
-  );
-}
-
-// Node Type Badge (masternode/standby/fullnode)
-function NodeTypeBadge({ nodeType }: { nodeType?: string }) {
-  if (!nodeType) return null;
-  
-  const styles: Record<string, { bg: string; icon: React.ReactNode }> = {
-    masternode: { 
-      bg: 'bg-[var(--success)]/10 text-[var(--success)] border-[#10B981]/20', 
-      icon: <Pickaxe className="w-3 h-3" /> 
-    },
-    standby: { 
-      bg: 'bg-[var(--warning)]/10 text-[var(--warning)] border-[#F59E0B]/20', 
-      icon: <Clock className="w-3 h-3" /> 
-    },
-    fullnode: { 
-      bg: 'bg-[var(--accent-blue)]/10 text-[var(--accent-blue)] border-[var(--accent-blue)]/20', 
-      icon: <Link2 className="w-3 h-3" /> 
-    },
-  };
-  
-  const style = styles[nodeType.toLowerCase()] ?? styles.fullnode ?? { bg: '', icon: null };
-
-  return (
-    <span className={`inline-flex items-center gap-1 px-2 py-0.5 text-[12px] font-medium rounded border ${style.bg}`}>
-      {style.icon}
-      {nodeType?.charAt(0).toUpperCase() + nodeType.slice(1)}
-    </span>
-  );
-}
-
-// Helper: Determine client display name
-function getClientDisplayName(clientType?: string, clientVersion?: string): string {
-  if (!clientType) return 'Unknown';
-  
-  const ct = clientType.toLowerCase();
-  const version = clientVersion?.toLowerCase() || '';
-  
-  // Check if geth with XDC Client version (v2.6.x or XDC/v2.x)
-  if (ct === 'geth' && (version.includes('v2.6.') || version.includes('xdc/v2.'))) {
-    return 'XDC';
-  }
-  
-  // Otherwise return normal client type
-  return clientType?.charAt(0).toUpperCase() + clientType.slice(1);
-}
-
-// Client Type Badge (XDC/Erigon/Geth)
-function ClientTypeBadge({ clientType, clientVersion }: { clientType?: string; clientVersion?: string }) {
-  if (!clientType || clientType === 'Unknown') return null;
-  
-  const displayName = getClientDisplayName(clientType, clientVersion);
-  const ct = clientType.toLowerCase();
-  
-  const styles: Record<string, { bg: string; icon: React.ReactNode }> = {
-    geth: { 
-      bg: 'bg-[var(--accent-blue)]/10 text-[var(--accent-blue)] border-[var(--accent-blue)]/20', 
-      icon: <Globe className="w-3 h-3" />,
-    },
-    erigon: { 
-      bg: 'bg-[var(--purple)]/10 text-[var(--purple)] border-[#8B5CF6]/20', 
-      icon: <Layers className="w-3 h-3" />,
-    },
-    nethermind: { 
-      bg: 'bg-[var(--success)]/10 text-[var(--success)] border-[#10B981]/20', 
-      icon: <Terminal className="w-3 h-3" />,
-    },
-  };
-  
-  const style = styles[ct] || { 
-    bg: 'bg-[var(--bg-hover)] text-[var(--text-tertiary)] border-[var(--border-subtle)]', 
-    icon: <Terminal className="w-3 h-3" />
-  };
-  
-  return (
-    <span className={`inline-flex items-center gap-1 px-2 py-0.5 text-[12px] font-medium rounded border ${style.bg}`}>
-      {style.icon}
-      {displayName}
-    </span>
-  );
-}
-
-function SeverityBadge({ severity }: { severity: 'critical' | 'warning' | 'info' }) {
-  const styles = {
-    critical: 'bg-[var(--critical)]/10 text-[var(--critical)] border-[#EF4444]/20',
-    warning: 'bg-[var(--warning)]/10 text-[var(--warning)] border-[#F59E0B]/20',
-    info: 'bg-[var(--accent-blue)]/10 text-[var(--accent-blue)] border-[var(--accent-blue)]/20',
-  };
-  
-  return (
-    <span className={`px-2 py-0.5 text-xs font-medium rounded border ${styles[severity]}`}>
-      {severity?.toUpperCase()}
-    </span>
-  );
-}
-
-// Mini Sparkline for card view
-function MiniSparkline({ value, color = '#1E90FF' }: { value: number; color?: string }) {
-  // Generate a pseudo-sparkline from the block height (decorative, shows "activity")
-  const points = useMemo(() => {
-    const seed = value || 1;
-    const pts = [];
-    for (let i = 0; i < 12; i++) {
-      const v = 20 + Math.sin(seed / 1000 + i * 0.8) * 15 + Math.cos(seed / 500 + i * 1.2) * 10;
-      pts.push(Math.max(5, Math.min(95, v)));
-    }
-    // Last point trends toward current "health"
-    pts.push(value > 0 ? 85 : 15);
-    return pts;
-  }, [value]);
-
-  const pathD = points.map((y, i) => {
-    const x = (i / (points.length - 1)) * 100;
-    const yFlipped = 100 - y;
-    return `${i === 0 ? 'M' : 'L'}${x},${yFlipped}`;
-  }).join(' ');
-
-  return (
-    <svg viewBox="0 0 100 100" className="w-full h-[24px]" preserveAspectRatio="none">
-      <path d={pathD} fill="none" stroke={color} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" opacity="0.6" />
-    </svg>
-  );
-}
-
-function ProgressBar({ value, color = '#1E90FF', height = 6 }: { value: number; color?: string; height?: number }) {
-  const clampedValue = Math.max(0, Math.min(100, value));
-  return (
-    <div className="w-full bg-[var(--bg-hover)] rounded-full overflow-hidden" style={{ height }}>
-      <div 
-        className="h-full rounded-full transition-all duration-300"
-        style={{ width: `${clampedValue}%`, backgroundColor: color }}
-      />
-    </div>
-  );
-}
-
-// Compact metric bar for table view
-function CompactMetricBar({ value, label }: { value: number | null; label: string }) {
-  if (value === null) return <span className="text-[var(--text-tertiary)]">—</span>;
-  
-  const color = value > 80 ? '#EF4444' : value > 60 ? '#F59E0B' : '#10B981';
-  
-  return (
-    <div className="flex items-center gap-2 w-full">
-      <div className="flex-1">
-        <ProgressBar value={value} color={color} height={4} />
-      </div>
-      <span className="text-[12px] font-mono w-7 text-right text-[var(--text-tertiary)]">{value}%</span>
-    </div>
-  );
-}
-
-// Mini SVG ring gauge — compact radial indicator for table rows
-function MiniRingGauge({ value, label }: { value: number | null; label: string }) {
-  const pct = value ?? 0;
-  const r = 9;
-  const circ = 2 * Math.PI * r;
-  const stroke = pct > 80 ? '#EF4444' : pct > 60 ? '#F59E0B' : '#10B981';
-  const trackColor = 'var(--border-subtle)';
-  const arc = (pct / 100) * circ;
-  return (
-    <div className="flex flex-col items-center gap-0.5" title={`${label}: ${value !== null ? pct + '%' : 'N/A'}`}>
-      <svg width="26" height="26" viewBox="0 0 26 26">
-        {/* Track */}
-        <circle cx="13" cy="13" r={r} fill="none" stroke={trackColor} strokeWidth="3" />
-        {/* Arc */}
-        {value !== null && (
-          <circle
-            cx="13" cy="13" r={r}
-            fill="none"
-            stroke={stroke}
-            strokeWidth="3"
-            strokeDasharray={`${arc} ${circ - arc}`}
-            strokeLinecap="round"
-            transform="rotate(-90 13 13)"
-          />
-        )}
-        {/* Value text */}
-        <text
-          x="13" y="16"
-          textAnchor="middle"
-          fontSize="6.5"
-          fontWeight="700"
-          fill={value !== null ? stroke : 'var(--text-tertiary)'}
-          fontFamily="monospace"
-        >
-          {value !== null ? pct : '—'}
-        </text>
-      </svg>
-      <span className="text-[8px] text-[var(--text-tertiary)] uppercase tracking-wide leading-none">{label}</span>
-    </div>
-  );
-}
-
-// Security score badge
-function SecurityBadge({ score }: { score?: number }) {
-  if (score === undefined || score === null) return <span className="text-[var(--text-tertiary)]">—</span>;
-  
-  const color = score >= 90 ? '#10B981' : score >= 70 ? '#1E90FF' : score >= 50 ? '#F59E0B' : '#EF4444';
-  
-  return (
-    <span 
-      className="inline-flex items-center justify-center w-8 h-5 rounded text-[12px] font-bold font-mono"
-      style={{ backgroundColor: `${color}20`, color }}
-    >
-      {score}
-    </span>
-  );
-}
-
-// Check if a node should be filtered out (no heartbeat in >24h)
 const STALE_THRESHOLD_MS = 24 * 60 * 60 * 1000; // 24 hours
 
 function isNodeStale(node: Node): boolean {
-  if (!node.lastSeen) return true; // No heartbeat at all = stale
-  const lastHeartbeat = new Date(node.lastSeen).getTime();
-  const now = Date.now();
-  return now - lastHeartbeat > STALE_THRESHOLD_MS;
+  if (!node.lastSeen) return true;
+  return Date.now() - new Date(node.lastSeen).getTime() > STALE_THRESHOLD_MS;
 }
 
-// Parse OS info from client version string as fallback
 function parseOsFromClientVersion(clientVersion?: string): { type: string; arch: string } {
   if (!clientVersion) return { type: '', arch: '' };
   const match = clientVersion.match(/\/(linux|darwin|windows)-(amd64|arm64|x64|x86)/i);
   return match ? { type: (match[1] ?? '').toLowerCase(), arch: (match[2] ?? '').toLowerCase() } : { type: '', arch: '' };
 }
 
-// Format OS info for display
 function formatOSInfo(os_info?: Node['os_info'], clientVersion?: string): string {
   if (os_info?.type && os_info.type !== 'unknown') {
     const parts = [os_info.type];
@@ -411,23 +166,15 @@ function formatOSInfo(os_info?: Node['os_info'], clientVersion?: string): string
     if (os_info.release) parts.push(os_info.release);
     return parts.join(' / ');
   }
-  // Fallback: parse from client version
   const parsed = parseOsFromClientVersion(clientVersion);
   if (parsed.type) return `${parsed.type}${parsed.arch ? ' / ' + parsed.arch : ''}`;
   return 'Unknown';
 }
 
-// OS Icon Component
-function OSIcon({ osType }: { osType?: string }) {
-  const type = osType?.toLowerCase() || '';
-  if (type.includes('linux') || type.includes('ubuntu')) return '🐧';
-  if (type.includes('darwin') || type.includes('macos')) return '🍎';
-  if (type.includes('windows')) return '🪟';
-  return '🖥️';
-}
+// ---- above-the-fold components (eager) ----
 
 // Network Health Banner Component
-function NetworkHealthBanner({ 
+function NetworkHealthBanner({
   fleet,
   lastUpdated,
   masternodeCount = 108
@@ -687,550 +434,16 @@ function StatBox({
   );
 }
 
-// Node Card Component (Grid View) with 3D styling
-function NodeCard({ node, onClick }: { node: Node; onClick: () => void }) {
-  const statusLabels = {
-    healthy: 'Healthy',
-    degraded: 'Degraded',
-    syncing: 'Syncing',
-    offline: 'Offline',
+function SeverityBadge({ severity }: { severity: 'critical' | 'warning' | 'info' }) {
+  const styles = {
+    critical: 'bg-[var(--critical)]/10 text-[var(--critical)] border-[#EF4444]/20',
+    warning: 'bg-[var(--warning)]/10 text-[var(--warning)] border-[#F59E0B]/20',
+    info: 'bg-[var(--accent-blue)]/10 text-[var(--accent-blue)] border-[var(--accent-blue)]/20',
   };
-  
   return (
-    <div 
-      onClick={onClick}
-      className="card-xdc cursor-pointer transition-all duration-300 [perspective:1000px] hover:[transform:translateY(-6px)_translateZ(20px)_rotateX(2deg)] hover:shadow-[0_20px_40px_-10px_rgba(0,0,0,0.5),0_10px_20px_-10px_rgba(0,0,0,0.3)] hover:border-[var(--accent-blue)]/30 group"
-      style={{
-        transformStyle: 'preserve-3d',
-      }}
-    >
-      <div className="flex items-start justify-between mb-3">
-        <div className="flex items-center gap-2">
-          <div className="relative">
-            <StatusDot status={node.status} />
-            {/* Glow effect for status */}
-            <div 
-              className={`absolute inset-0 rounded-full blur-sm ${
-                node.status === 'healthy' ? 'bg-[var(--success)]' :
-                node.status === 'syncing' ? 'bg-[var(--warning)]' :
-                'bg-[var(--critical)]'
-              } opacity-50`}
-            />
-          </div>
-          <div>
-            <h3 className="font-semibold text-[var(--text-primary)] text-sm truncate max-w-[140px]">{node.name}</h3>
-            <p className="text-xs text-[var(--text-tertiary)] truncate max-w-[140px]">{node.host}</p>
-          </div>
-        </div>
-        <RoleBadge role={node.role} />
-      </div>
-      
-      {/* IPv4 Display */}
-      {(node.ipv4 || node.host) && (
-        <div className="mb-2 flex items-center gap-1.5">
-          <Globe className="w-3 h-3 text-[var(--text-tertiary)]" />
-          <span className="text-xs font-mono text-[var(--accent-blue)]">{node.ipv4 || node.host}</span>
-        </div>
-      )}
-      
-      {/* Node Type and Client Type Badges */}
-      <div className="flex flex-wrap gap-1.5 mb-2">
-        <NodeTypeBadge nodeType={node.node_type} />
-        <ClientTypeBadge clientType={node.client_type} clientVersion={node.clientVersion} />
-      </div>
-      
-      {/* OS Info */}
-      {node.os_info && (
-        <div className="text-[12px] text-[var(--text-tertiary)] mb-2 flex items-center gap-1">
-          <span>{OSIcon({ osType: node.os_info.type })}</span>
-          <span className="truncate">{formatOSInfo(node.os_info, node.clientVersion)}</span>
-        </div>
-      )}
-      
-      {/* Contact Info (masked) */}
-      {(node.email || node.telegram) && (
-        <div className="text-[12px] text-[var(--text-tertiary)] mb-2 flex flex-wrap gap-2">
-          {node.email && <span>📧 {node.email}</span>}
-          {node.telegram && <span>✈️ {node.telegram}</span>}
-        </div>
-      )}
-      
-      <div className="space-y-3">
-        {/* Block Height */}
-        <div className="flex items-center justify-between">
-          <span className="text-xs text-[var(--text-tertiary)]">Block</span>
-          <div className="text-right">
-            <span className="text-sm font-mono-nums font-medium">
-              {node.blockHeight > 0 ? node.blockHeight.toLocaleString() : '—'}
-            </span>
-            {node.networkHeight && node.networkHeight > 0 && (
-              <span className="text-xs text-[var(--text-tertiary)] ml-1">
-                / {node.networkHeight.toLocaleString()}
-              </span>
-            )}
-          </div>
-        </div>
-        
-        {/* Sync Percentage */}
-        {node.networkHeight && node.networkHeight > 0 && (
-          <div className="flex items-center justify-between">
-            <span className="text-xs text-[var(--text-tertiary)]">Sync</span>
-            <div className="text-right">
-              <span className={`text-sm font-mono-nums font-medium ${
-                node.syncPercent >= 99.9 ? 'text-[var(--success)]' :
-                node.syncPercent >= 95 ? 'text-[var(--warning)]' :
-                'text-[var(--critical)]'
-              }`}>
-                {node.syncPercent.toFixed(2)}%
-              </span>
-              {node.syncPercent < 100 && (
-                <div className={`text-xs mt-0.5 ${
-                  node.syncPercent >= 99.9 ? 'text-[var(--success)]' :
-                  node.syncPercent >= 95 ? 'text-[var(--warning)]' :
-                  'text-[var(--critical)]'
-                }`}>
-                  Behind: {(100 - node.syncPercent).toFixed(2)}%
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-        
-        {/* Block Increase Since Last Update */}
-        {node.blockDiff !== undefined && node.blockDiff > 0 && (
-          <div className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-[var(--success)]/10 border border-[var(--success)]/20">
-            <TrendingUp className="h-3 w-3 text-[var(--success)]" />
-            <span className="text-xs text-[var(--success)] font-medium">
-              ↑{node.blockDiff.toLocaleString()} blocks since last update
-            </span>
-          </div>
-        )}
-        
-        {/* Sync Stall Warning */}
-        {node.stallHours && node.stallHours > 0 && (
-          <div className="flex items-center gap-2 px-2 py-1.5 rounded-lg bg-[var(--warning)]/10 border border-[var(--warning)]/20">
-            <Clock className="h-3.5 w-3.5 text-[var(--warning)]" />
-            <span className="text-xs text-[var(--warning)] font-medium">
-              Stuck {node.stallHours.toFixed(1)}h at #{node.stalledAtBlock?.toLocaleString()}
-            </span>
-          </div>
-        )}
-        
-        {/* Block Sparkline */}
-        {node.blockHeight > 0 && (
-          <MiniSparkline 
-            value={node.blockHeight} 
-            color={node.status === 'healthy' ? '#10B981' : node.status === 'syncing' ? '#F59E0B' : '#EF4444'} 
-          />
-        )}
-        
-        {/* Peak Block */}
-        {node.peakBlock && node.peakBlock > 0 && (
-          <div className="flex items-center justify-between">
-            <span className="text-xs text-[var(--text-tertiary)]">Peak Block</span>
-            <span className={`text-xs font-mono-nums ${node.peakBlock > node.blockHeight ? 'text-[var(--warning)]' : 'text-[var(--text-secondary)]'}`}>
-              {node.peakBlock.toLocaleString()}
-              {node.peakBlock > node.blockHeight && ' ⚠'}
-            </span>
-          </div>
-        )}
-
-        {/* Peers */}
-        <div className="flex items-center justify-between">
-          <span className="text-xs text-[var(--text-tertiary)]">Peers</span>
-          <span className="text-sm font-mono-nums">{node.peerCount || 0}</span>
-        </div>
-        
-        {/* Security Score */}
-        <div className="flex items-center justify-between">
-          <span className="text-xs text-[var(--text-tertiary)]">Security</span>
-          <SecurityBadge score={node.security_score} />
-        </div>
-        
-        {/* Resources Mini Bars */}
-        {(node.cpuPercent !== null || node.memoryPercent !== null || node.diskPercent !== null) && (
-          <div className="space-y-1.5 pt-2 border-t border-[var(--border-subtle)]">
-            {node.cpuPercent !== null && (
-              <div className="flex items-center gap-2">
-                <Cpu className="w-3 h-3 text-[var(--text-tertiary)]" />
-                <div className="flex-1">
-                  <ProgressBar 
-                    value={node.cpuPercent} 
-                    color={node.cpuPercent > 80 ? '#EF4444' : node.cpuPercent > 60 ? '#F59E0B' : '#10B981'}
-                    height={3}
-                  />
-                </div>
-                <span className="text-[12px] font-mono-nums w-7 text-right">{node.cpuPercent}%</span>
-              </div>
-            )}
-            {node.memoryPercent !== null && (
-              <div className="flex items-center gap-2">
-                <Wifi className="w-3 h-3 text-[var(--text-tertiary)]" />
-                <div className="flex-1">
-                  <ProgressBar 
-                    value={node.memoryPercent}
-                    color={node.memoryPercent > 80 ? '#EF4444' : node.memoryPercent > 60 ? '#F59E0B' : '#10B981'}
-                    height={3}
-                  />
-                </div>
-                <span className="text-[12px] font-mono-nums w-7 text-right">{node.memoryPercent}%</span>
-              </div>
-            )}
-            {node.diskPercent !== null && (
-              <div className="flex items-center gap-2">
-                <HardDrive className="w-3 h-3 text-[var(--text-tertiary)]" />
-                <div className="flex-1">
-                  <ProgressBar 
-                    value={node.diskPercent}
-                    color={node.diskPercent > 80 ? '#EF4444' : node.diskPercent > 60 ? '#F59E0B' : '#10B981'}
-                    height={3}
-                  />
-                </div>
-                <span className="text-[12px] font-mono-nums w-7 text-right">{node.diskPercent}%</span>
-              </div>
-            )}
-          </div>
-        )}
-        
-        {/* Last Block Update Time */}
-        <div className="flex items-center justify-between pt-2 border-t border-[var(--border-subtle)]">
-          <div className="flex items-center gap-1.5 text-[12px] text-[var(--text-tertiary)]">
-            <span className={`w-1.5 h-1.5 rounded-full ${
-              node.status === 'healthy' ? 'bg-[var(--success)] animate-pulse' :
-              node.status === 'syncing' || node.status === 'degraded' ? 'bg-[var(--warning)]' :
-              'bg-[var(--critical)]'
-            }`} />
-            <Clock className="w-3 h-3" />
-            <span>Last update</span>
-          </div>
-          <span className={`text-[12px] font-medium ${
-            node.status === 'healthy' ? 'text-[var(--success)]' :
-            node.status === 'syncing' || node.status === 'degraded' ? 'text-[var(--warning)]' :
-            'text-[var(--critical)]'
-          }`}>
-            {node.lastSeen ? formatTimeAgo(node.lastSeen) : 'Never'}
-          </span>
-        </div>
-      </div>
-      
-      <div className="mt-3 pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between">
-        <span className="text-xs text-[var(--text-tertiary)]">{statusLabels[node.status]}</span>
-        <ArrowRight className="w-4 h-4 text-[var(--text-tertiary)] group-hover:text-[var(--accent-blue)] transition-colors" />
-      </div>
-    </div>
-  );
-}
-
-// Table Header Component
-function TableHeader({ 
-  label, 
-  field, 
-  sortField, 
-  sortDirection, 
-  onSort,
-  className = ''
-}: { 
-  label: string;
-  field: SortField;
-  sortField: SortField;
-  sortDirection: SortDirection;
-  onSort: (field: SortField) => void;
-  className?: string;
-}) {
-  const isActive = sortField === field;
-  
-  return (
-    <th 
-      className={`text-left py-3 px-3 text-xs font-medium text-[var(--text-tertiary)] cursor-pointer select-none hover:text-[var(--text-primary)] transition-colors ${className}`}
-      onClick={() => onSort(field)}
-    >
-      <div className="flex items-center gap-1">
-        {label}
-        <span className="inline-flex flex-col">
-          <ChevronUp 
-            className={`w-3 h-3 -mb-1 ${isActive && sortDirection === 'asc' ? 'text-[var(--accent-blue)]' : 'text-transparent'}`} 
-          />
-          <ChevronDown 
-            className={`w-3 h-3 ${isActive && sortDirection === 'desc' ? 'text-[var(--accent-blue)]' : 'text-transparent'}`} 
-          />
-        </span>
-      </div>
-    </th>
-  );
-}
-
-// Table Row Component
-function TableRow({ 
-  node, 
-  onClick, 
-  isSelected, 
-  onSelect,
-  style
-}: { 
-  node: Node; 
-  onClick: () => void;
-  isSelected: boolean;
-  onSelect: (e: React.MouseEvent) => void;
-  style?: React.CSSProperties;
-}) {
-  return (
-    <tr 
-      className="hover:bg-white/[0.03] cursor-pointer transition-colors border-b border-[var(--border-subtle)]"
-      onClick={onClick}
-      style={style}
-    >
-      {/* Checkbox */}
-      <td className="py-2 px-3" onClick={onSelect}>
-        <div className={`w-4 h-4 rounded border flex items-center justify-center transition-colors ${
-          isSelected 
-            ? 'bg-[var(--accent-blue)] border-[var(--accent-blue)]' 
-            : 'border-[#64748B] hover:border-[var(--accent-blue)]'
-        }`}>
-          {isSelected && <CheckSquare className="w-3 h-3 text-white" />}
-        </div>
-      </td>
-      
-      {/* Status */}
-      <td className="py-2 px-3">
-        <StatusDot status={node.status} />
-      </td>
-      
-      {/* Name */}
-      <td className="py-2 px-3">
-        <div className="flex flex-col">
-          <span className="text-sm font-medium text-[var(--text-primary)] truncate max-w-[150px]">{node.name}</span>
-          <span className="text-[12px] text-[var(--text-tertiary)] truncate max-w-[150px]">{node.host}</span>
-        </div>
-      </td>
-      
-      {/* IPv4 */}
-      <td className="py-2 px-3">
-        <span className="text-xs font-mono text-[var(--accent-blue)]">{node.ipv4 || node.host || '—'}</span>
-      </td>
-      
-      {/* Type */}
-      <td className="py-2 px-3">
-        <NodeTypeBadge nodeType={node.node_type} />
-      </td>
-      
-      {/* Client */}
-      <td className="py-2 px-3">
-        <div className="flex items-center gap-1">
-          <ClientTypeBadge clientType={node.client_type} clientVersion={node.clientVersion} />
-          <span className="text-[12px] text-[var(--text-tertiary)]">
-            {node.clientVersion?.split('/')[1]?.split('-')[0] || ''}
-          </span>
-        </div>
-      </td>
-      
-      {/* Docker Image */}
-      <td className="py-2 px-3">
-        <span className="text-[11px] font-mono text-[var(--text-tertiary)] truncate max-w-[180px] block" title={node.dockerImage || ''}>
-          {node.dockerImage ? `🐳 ${node.dockerImage.split('/').pop()}` : '—'}
-        </span>
-      </td>
-      
-      {/* Block */}
-      <td className="py-2 px-3">
-        <div className="flex flex-col">
-          <span className="text-sm font-mono-nums">
-            {node.blockHeight > 0 ? node.blockHeight.toLocaleString() : '—'}
-          </span>
-          {node.syncPercent < 100 && node.networkHeight && (
-            <span className={`text-[12px] font-mono-nums ${
-              node.syncPercent >= 99 ? 'text-[var(--success)]' : 
-              node.syncPercent >= 95 ? 'text-[var(--warning)]' : 
-              'text-[var(--critical)]'
-            }`}>
-              {node.syncPercent.toFixed(2)}% synced
-            </span>
-          )}
-          {node.blockDiff !== undefined && node.blockDiff > 0 && (
-            <span className="text-[12px] text-[var(--success)]">
-              ↑{node.blockDiff.toLocaleString()}
-            </span>
-          )}
-          {node.stallHours && node.stallHours > 0 && (
-            <div className="flex items-center gap-1 mt-0.5" title={`Stuck at block ${node.stalledAtBlock?.toLocaleString()}`}>
-              <Clock className="h-3 w-3 text-[var(--warning)]" />
-              <span className="text-[12px] text-[var(--warning)]">{node.stallHours.toFixed(1)}h</span>
-            </div>
-          )}
-        </div>
-      </td>
-      
-      {/* Peak Block */}
-      <td className="py-2 px-3">
-        <div className="flex flex-col">
-          <span className="text-xs font-mono-nums text-[var(--text-secondary)]">
-            {node.peakBlock ? node.peakBlock.toLocaleString() : '—'}
-          </span>
-          {node.peakBlock && node.peakBlock > node.blockHeight && (
-            <span className="text-[12px] text-[var(--warning)]" title="Node regressed from peak - possible roadblock">
-              ⚠ was higher
-            </span>
-          )}
-        </div>
-      </td>
-      
-      {/* Peers */}
-      <td className="py-2 px-3">
-        <span className="text-sm font-mono-nums">{node.peerCount || 0}</span>
-      </td>
-      
-      {/* Resources: mini ring gauges for CPU / Mem / Disk + OS icon */}
-      <td className="py-2 px-3">
-        <div className="flex items-center gap-2">
-          <MiniRingGauge value={node.cpuPercent} label="CPU" />
-          <MiniRingGauge value={node.memoryPercent} label="MEM" />
-          <MiniRingGauge value={node.diskPercent} label="DSK" />
-          <span className="text-base leading-none ml-0.5" title={node.os_info?.type}>
-            {OSIcon({ osType: node.os_info?.type })}
-          </span>
-        </div>
-      </td>
-      
-      {/* Last Heartbeat */}
-      <td className="py-2 px-3">
-        <div className="flex items-center gap-1.5">
-          <span className={`w-1.5 h-1.5 rounded-full ${
-            node.status === 'healthy' ? 'bg-[var(--success)] animate-pulse' :
-            node.status === 'syncing' || node.status === 'degraded' ? 'bg-[var(--warning)]' :
-            'bg-[var(--critical)]'
-          }`} />
-          <span className={`text-xs ${
-            node.status === 'healthy' ? 'text-[var(--success)]' :
-            node.status === 'syncing' || node.status === 'degraded' ? 'text-[var(--warning)]' :
-            'text-[var(--critical)]'
-          }`}>
-            {node.lastSeen ? formatTimeAgo(node.lastSeen) : 'Never'}
-          </span>
-        </div>
-      </td>
-    </tr>
-  );
-}
-
-// Virtual Table Component
-function VirtualTable({ 
-  nodes, 
-  onNodeClick,
-  sortField,
-  sortDirection,
-  onSort,
-  selectedNodes,
-  onSelectNode,
-  onSelectAll,
-  onDeleteSelected
-}: { 
-  nodes: Node[];
-  onNodeClick: (node: Node) => void;
-  sortField: SortField;
-  sortDirection: SortDirection;
-  onSort: (field: SortField) => void;
-  selectedNodes: Set<string>;
-  onSelectNode: (id: string, selected: boolean) => void;
-  onSelectAll: (selected: boolean) => void;
-  onDeleteSelected: () => void;
-}) {
-  const containerRef = useRef<HTMLDivElement>(null);
-
-  const allSelected = nodes.length > 0 && selectedNodes.size === nodes.length;
-
-  const handleSelectNode = (e: React.MouseEvent, nodeId: string) => {
-    e.stopPropagation();
-    onSelectNode(nodeId, !selectedNodes.has(nodeId));
-  };
-  
-  return (
-    <div className="card-xdc overflow-hidden">
-      <div 
-        ref={containerRef}
-        className="overflow-auto"
-        style={{ maxHeight: 'calc(100vh - 400px)' }}
-      >
-        <table className="w-full">
-          <thead className="sticky top-0 bg-[var(--bg-card)] z-10">
-            <tr className="border-b border-[var(--border-subtle)]">
-              <th className="py-3 px-3 w-8">
-                <div 
-                  className={`w-4 h-4 rounded border flex items-center justify-center cursor-pointer transition-colors ${
-                    allSelected 
-                      ? 'bg-[var(--accent-blue)] border-[var(--accent-blue)]' 
-                      : selectedNodes.size > 0 
-                        ? 'bg-[var(--accent-blue)]/50 border-[var(--accent-blue)]' 
-                        : 'border-[#64748B] hover:border-[var(--accent-blue)]'
-                  }`}
-                  onClick={() => onSelectAll(!allSelected)}
-                >
-                  {(allSelected || selectedNodes.size > 0) && <CheckSquare className="w-3 h-3 text-white" />}
-                </div>
-              </th>
-              <TableHeader label="" field="status" sortField={sortField} sortDirection={sortDirection} onSort={onSort} className="w-8" />
-              <TableHeader label="Name" field="name" sortField={sortField} sortDirection={sortDirection} onSort={onSort} />
-              <TableHeader label="IPv4" field="ipv4" sortField={sortField} sortDirection={sortDirection} onSort={onSort} />
-              <TableHeader label="Type" field="node_type" sortField={sortField} sortDirection={sortDirection} onSort={onSort} />
-              <TableHeader label="Client" field="client_type" sortField={sortField} sortDirection={sortDirection} onSort={onSort} />
-              <TableHeader label="Docker Image" field="dockerImage" sortField={sortField} sortDirection={sortDirection} onSort={onSort} />
-              <TableHeader label="Block" field="blockHeight" sortField={sortField} sortDirection={sortDirection} onSort={onSort} />
-              <TableHeader label="Peak" field="peakBlock" sortField={sortField} sortDirection={sortDirection} onSort={onSort} />
-              <TableHeader label="Peers" field="peerCount" sortField={sortField} sortDirection={sortDirection} onSort={onSort} />
-              <TableHeader label="Resources" field="cpuPercent" sortField={sortField} sortDirection={sortDirection} onSort={onSort} />
-              <TableHeader label="Last Seen" field="lastSeen" sortField={sortField} sortDirection={sortDirection} onSort={onSort} />
-            </tr>
-          </thead>
-          <tbody>
-            {nodes.map((node) => (
-              <TableRow
-                key={node.id}
-                node={node}
-                onClick={() => onNodeClick(node)}
-                isSelected={selectedNodes.has(node.id)}
-                onSelect={(e) => handleSelectNode(e, node.id)}
-              />
-            ))}
-          </tbody>
-        </table>
-      </div>
-      
-      {/* Pagination / Status Bar */}
-      <div className="flex items-center justify-between px-4 py-3 border-t border-[var(--border-subtle)] bg-[var(--bg-body)]">
-        <div className="flex items-center gap-4">
-          <span className="text-sm text-[var(--text-tertiary)]">
-            Showing {nodes.length} nodes
-          </span>
-          {selectedNodes.size > 0 && (
-            <>
-              <span className="text-sm text-[var(--accent-blue)]">
-                {selectedNodes.size} selected
-              </span>
-              <button
-                onClick={onDeleteSelected}
-                className="px-3 py-1.5 text-xs bg-red-500/10 hover:bg-red-500/20 text-red-500 rounded transition-colors flex items-center gap-1.5"
-              >
-                <Trash2 className="w-3 h-3" />
-                Delete Selected
-              </button>
-            </>
-          )}
-        </div>
-        
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => containerRef.current?.scrollTo({ top: 0, behavior: 'smooth' })}
-            className="px-3 py-1.5 text-xs bg-[var(--bg-hover)] hover:bg-[var(--bg-hover)] rounded transition-colors"
-          >
-            Jump to Top
-          </button>
-          <button
-            onClick={() => containerRef.current?.scrollTo({ top: containerRef.current.scrollHeight, behavior: 'smooth' })}
-            className="px-3 py-1.5 text-xs bg-[var(--bg-hover)] hover:bg-[var(--bg-hover)] rounded transition-colors"
-          >
-            Jump to Bottom
-          </button>
-        </div>
-      </div>
-    </div>
+    <span className={`px-2 py-0.5 text-xs font-medium rounded border ${styles[severity]}`}>
+      {severity?.toUpperCase()}
+    </span>
   );
 }
 
@@ -2205,7 +1418,7 @@ function HomeContent() {
                 ))}
               </div>
             ) : (
-              <VirtualTable
+              <NodeTable
                 nodes={filteredNodes}
                 onNodeClick={(node) => router.push(`/nodes/${node.id}`)}
                 sortField={sortField}

@@ -51,7 +51,9 @@ export async function GET(request: NextRequest) {
     const isAuthenticated = auth.valid;
 
     const { searchParams } = new URL(request.url);
-    const limit   = Math.min(parseInt(searchParams.get('limit') || '50'), 500);
+    // #139 — pagination: cap limit at 200, default 50; offset defaults to 0
+    const limit   = Math.min(Math.max(1, parseInt(searchParams.get('limit')  || '50',  10)), 200);
+    const offset  = Math.max(0,                parseInt(searchParams.get('offset') || '0',   10));
     const network = searchParams.get('network');
 
     const params: any[] = [];
@@ -60,7 +62,14 @@ export async function GET(request: NextRequest) {
       params.push(network);
       where += ` AND n.network = $${params.length}`;
     }
+
+    // Count query for pagination metadata
+    const countSql = `SELECT COUNT(*) AS total FROM skynet.nodes n ${where}`;
+    const countResult = await client.query(countSql, params);
+    const total = parseInt(countResult.rows[0]?.total || '0', 10);
+
     params.push(limit);
+    params.push(offset);
 
     const sql = `
       SELECT
@@ -110,7 +119,8 @@ export async function GET(request: NextRequest) {
       ) m ON true
       ${where}
       ORDER BY n.last_heartbeat DESC NULLS LAST
-      LIMIT $${params.length}
+      LIMIT $${params.length - 1}
+      OFFSET $${params.length}
     `;
 
     const result = await client.query(sql, params);
@@ -135,7 +145,11 @@ export async function GET(request: NextRequest) {
       return transformed;
     });
 
-    return NextResponse.json({ success: true, nodes });
+    return NextResponse.json({
+      success: true,
+      nodes,
+      pagination: { total, limit, offset, hasMore: offset + nodes.length < total },
+    });
   } catch (error: any) {
     console.error('Nodes error:', error.message);
     return NextResponse.json(
