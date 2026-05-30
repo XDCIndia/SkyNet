@@ -2,6 +2,8 @@
 
 import { useState, useMemo, useEffect, useCallback } from 'react';
 import DashboardLayout from '@/components/DashboardLayout';
+import { SkeletonTableRows } from '@/components/Skeleton';
+import { useDelayedLoading } from '@/lib/hooks/useDelayedLoading';
 import {
   Server,
   Users,
@@ -137,6 +139,7 @@ export default function ExecutiveDashboard() {
   const [masternodeStats, setMasternodeStats] = useState<MasternodeStats | null>(null);
   const [fleetStats, setFleetStats] = useState<FleetStats | null>(null);
   const [loading, setLoading] = useState(true);
+  const showSkeleton = useDelayedLoading(loading);
   const [epochData, setEpochData] = useState<any>(null);
 
   const fetchData = useCallback(async () => {
@@ -329,11 +332,9 @@ export default function ExecutiveDashboard() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/5">
-                  {loading ? (
-                    <tr>
-                      <td colSpan={4} className="py-8 text-center text-[var(--text-tertiary)]">Loading...</td>
-                    </tr>
-                  ) : masternodeStats?.topValidators.slice(0, 10).map((validator, index) => (
+                  {showSkeleton ? (
+                    <SkeletonTableRows colSpan={4} rows={5} />
+                  ) : loading ? null : masternodeStats?.topValidators.slice(0, 10).map((validator, index) => (
                     <tr key={validator.address} className="hover:bg-white/[0.02]">
                       <td className="py-3 px-4">
                         <span className={`inline-flex items-center justify-center w-6 h-6 rounded-full text-xs font-bold ${
