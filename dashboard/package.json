@@ -24,8 +24,6 @@
     "schema:dump": "pg_dump -U skynet -d skynet --schema-only --no-owner --no-privileges --schema=skynet > lib/db/schema.sql"
   },
   "dependencies": {
-    "@amcharts/amcharts5": "^5.15.6",
-    "@amcharts/amcharts5-geodata": "^5.1.5",
     "@sentry/nextjs": "^10.55.0",
     "@types/jsonwebtoken": "^9.0.10",
     "echarts": "^6.0.0",
@@ -42,7 +40,6 @@
     "react": "^19",
     "react-dom": "^19",
     "socket.io": "^4.8.3",
-    "socket.io-client": "^4.8.3",
     "ws": "^8.19.0",
     "zod": "^3.22.4"
   },
