@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { Pool } from 'pg';
+import { authenticateRequest } from '@/lib/auth';
 
 // Hits Postgres at request time — must never be pre-rendered at build.
 export const dynamic = 'force-dynamic';
@@ -8,9 +9,47 @@ const pool = new Pool({
   connectionString: process.env.DATABASE_URL || 'postgresql://gateway:gateway@localhost:5433/xdc_gateway'
 });
 
+/**
+ * Strip sensitive fields from row for unauthenticated responses.
+ * Unauthenticated callers see only public-safe fields.
+ */
+function filterPublicFields(row: any): any {
+  const {
+    // Sensitive fields to strip from unauthenticated responses
+    coinbase,
+    fingerprint,
+    startup_params,
+    ipv4,
+    enode,
+    agent_key,
+    api_key,
+    email,
+    telegram,
+    last_restart,
+    os_info,
+    db_engine,
+    db_pool_size,
+    db_timeout,
+    state_scheme,
+    storage_type,
+    docker_image,
+    // Keep everything else
+    ...publicFields
+  } = row;
+
+  return {
+    ...publicFields,
+    // Explicitly include only public-safe fields (Belt and suspenders: already omitted above, but explicit is clear)
+  };
+}
+
 export async function GET(request: NextRequest) {
   const client = await pool.connect();
   try {
+    // Check authentication
+    const auth = await authenticateRequest(request);
+    const isAuthenticated = auth.valid;
+
     const { searchParams } = new URL(request.url);
     const limit   = Math.min(parseInt(searchParams.get('limit') || '50'), 500);
     const network = searchParams.get('network');
@@ -75,14 +114,27 @@ export async function GET(request: NextRequest) {
     `;
 
     const result = await client.query(sql, params);
-    const nodes = result.rows.map((row: any) => ({
-      ...row,
-      syncStartedAt: row.sync_started_at,
-      syncCompletedAt: row.sync_completed_at,
-      syncDurationSeconds: row.sync_duration_seconds,
-      syncStartBlock: row.sync_start_block,
-      syncTargetBlock: row.sync_target_block,
-    }));
+
+    // Map rows and apply field filtering based on auth status
+    const nodes = result.rows.map((row: any) => {
+      // Transform snake_case to camelCase for sync timestamps
+      const transformed = {
+        ...row,
+        syncStartedAt: row.sync_started_at,
+        syncCompletedAt: row.sync_completed_at,
+        syncDurationSeconds: row.sync_duration_seconds,
+        syncStartBlock: row.sync_start_block,
+        syncTargetBlock: row.sync_target_block,
+      };
+
+      // Strip sensitive fields for unauthenticated requests
+      if (!isAuthenticated) {
+        return filterPublicFields(transformed);
+      }
+
+      return transformed;
+    });
+
     return NextResponse.json({ success: true, nodes });
   } catch (error: any) {
     console.error('Nodes error:', error.message);
