@@ -26,9 +26,10 @@ import {
   HelpCircle,
   ChevronLeft,
   ChevronRight,
+  Send,
 } from 'lucide-react';
 import DashboardLayout from '@/components/DashboardLayout';
-import { EmptyState } from '@/components/ui';
+import { Button, EmptyState } from '@/components/ui';
 import {
   fetchWithAdminAuth,
   getAdminToken,
@@ -36,6 +37,7 @@ import {
   clearAdminToken,
   MissingAdminTokenError,
 } from '@/lib/admin-token';
+import { explainError } from '@/lib/error-dictionary';
 
 interface AlertRule {
   id: string;
@@ -144,6 +146,33 @@ export default function AlertsPage() {
   // #271 — preselected node for rule creation from node detail page
   const [preselectedNodeId, setPreselectedNodeId] = useState<string>('');
   const [preselectedNodeName, setPreselectedNodeName] = useState<string>('');
+  // #131 — per-channel test-fire results keyed by channel id
+  type TestResult = { delivered: boolean; latencyMs: number; error?: string; testedAt: number } | 'pending';
+  const [testResults, setTestResults] = useState<Record<string, TestResult>>({});
+
+  const handleTestChannel = useCallback(async (channelId: string) => {
+    setTestResults((prev: Record<string, TestResult>) => ({ ...prev, [channelId]: 'pending' }));
+    try {
+      const res = await fetchWithAdminAuth('/api/v1/alerts/channels/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ channelId }),
+      });
+      const json = await res.json();
+      if (res.ok && json.success) {
+        setTestResults((prev: Record<string, TestResult>) => ({ ...prev, [channelId]: { ...json.data, testedAt: Date.now() } }));
+      } else {
+        const explained = explainError({ code: json.code, error: json.error, message: json.message });
+        setTestResults((prev: Record<string, TestResult>) => ({ ...prev, [channelId]: { delivered: false, latencyMs: 0, error: explained.headline, testedAt: Date.now() } }));
+      }
+    } catch (err) {
+      let errorMsg = 'Network error — check your connection.';
+      if (err instanceof MissingAdminTokenError) {
+        errorMsg = err.message;
+      }
+      setTestResults((prev: Record<string, TestResult>) => ({ ...prev, [channelId]: { delivered: false, latencyMs: 0, error: errorMsg, testedAt: Date.now() } }));
+    }
+  }, []);
 
   useEffect(() => {
     setHasAdminToken(Boolean(getAdminToken()));
@@ -699,6 +728,39 @@ export default function AlertsPage() {
                       </button>
                     </div>
                   </div>
+
+                  {/* #131 — Send test button + inline delivery pill */}
+                  <div className="flex items-center gap-2 mt-3 pt-3 border-t border-[var(--border-subtle)]">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      disabled={!hasAdminToken || testResults[channel.id] === 'pending'}
+                      loading={testResults[channel.id] === 'pending'}
+                      aria-label={!hasAdminToken ? 'Set admin token to send test alert' : `Send test alert to ${channel.name}`}
+                      onClick={() => handleTestChannel(channel.id)}
+                    >
+                      <Send className="w-3 h-3" aria-hidden="true" />
+                      Send test
+                    </Button>
+
+                    {/* Result pill */}
+                    {testResults[channel.id] && testResults[channel.id] !== 'pending' && (() => {
+                      const result = testResults[channel.id] as { delivered: boolean; latencyMs: number; error?: string; testedAt: number };
+                      const secondsAgo = Math.round((Date.now() - result.testedAt) / 1000);
+                      const timeLabel = secondsAgo < 5 ? 'just now' : `${secondsAgo}s ago`;
+                      return result.delivered ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-[var(--success)]/10 text-[var(--success)] border border-[var(--success)]/20">
+                          <CheckCircle className="w-3 h-3" aria-hidden="true" />
+                          Delivered {(result.latencyMs / 1000).toFixed(1)}s ago ({timeLabel})
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-[var(--critical)]/10 text-[var(--critical)] border border-[var(--critical)]/20">
+                          <AlertCircle className="w-3 h-3" aria-hidden="true" />
+                          Failed: {result.error ?? 'Unknown error'}
+                        </span>
+                      );
+                    })()}
+                  </div>
                 </div>
               ))}
 
@@ -937,17 +999,19 @@ function RuleModal({ rule, channels, preselectedNodeId, preselectedNodeName, onC
         return;
       }
 
-      // #284 — surface error inline, do not close modal
+      // #284 — surface error inline via error dictionary (#123), do not close modal
       let errorMessage = `Save failed (${res.status})`;
-      if (res.status === 400) errorMessage = 'Validation error — check your inputs below.';
-      else if (res.status === 401) errorMessage = 'Authentication failed — re-enter your admin token at the top of the page.';
-      else if (res.status >= 500) errorMessage = 'Server error — please try again in a moment.';
-
       try {
         const errData = await res.json();
-        if (errData?.error) errorMessage = errData.error;
+        const explained = explainError({ code: errData?.code, error: errData?.error, message: errData?.message });
+        errorMessage = explained.nextStep
+          ? `${explained.headline} ${explained.nextStep}`
+          : explained.headline;
       } catch {
-        // response body not JSON — keep status-derived message
+        // response body not JSON — fall through to status-derived message
+        if (res.status === 400) errorMessage = 'Validation error — check your inputs below.';
+        else if (res.status === 401) errorMessage = 'Authentication failed — re-enter your admin token at the top of the page.';
+        else if (res.status >= 500) errorMessage = 'Server error — please try again in a moment.';
       }
 
       setSaveError(errorMessage);
@@ -1210,8 +1274,22 @@ function ChannelModal({ channel, hasAdminToken, onClose, onSave }: {
 
       if (res.ok) {
         onSave();
-      } else if (res.status === 401) {
-        alert('Authentication failed — please re-enter your admin token at the top of the page.');
+      } else {
+        // #123 — use error dictionary for friendly message
+        try {
+          const errData = await res.json();
+          const explained = explainError({ code: errData?.code, error: errData?.error, message: errData?.message });
+          const msg = explained.nextStep
+            ? `${explained.headline} ${explained.nextStep}`
+            : explained.headline;
+          alert(msg);
+        } catch {
+          if (res.status === 401) {
+            alert('Authentication failed — please re-enter your admin token at the top of the page.');
+          } else {
+            alert(`Save failed (${res.status}). Please try again.`);
+          }
+        }
       }
     } catch (err) {
       if (err instanceof MissingAdminTokenError) {
