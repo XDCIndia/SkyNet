@@ -2,6 +2,7 @@
 
 import { useState, useCallback, useRef } from 'react';
 import DashboardLayout from '@/components/DashboardLayout';
+import { explainError } from '@/lib/error-dictionary';
 import {
   Server,
   Copy,
@@ -245,9 +246,9 @@ export default function RegisterPage() {
       });
 
       const data: RegistrationResult = await response.json();
-      setResult(data);
 
       if (data.success) {
+        setResult(data);
         setStep(3);
       } else if (data.details && Array.isArray(data.details)) {
         // Map zod details[] to per-field errors
@@ -263,9 +264,30 @@ export default function RegisterPage() {
         });
         setErrors((prev) => ({ ...prev, ...apiErrors }));
         setTouched(newTouched);
+        // Also surface a humanized banner via the error dictionary (#123)
+        const explained = explainError({ code: data.code, error: data.error, message: data.message });
+        setResult({
+          success: false,
+          error: explained.nextStep
+            ? `${explained.headline} ${explained.nextStep}`
+            : explained.headline,
+        });
+      } else {
+        // No zod details — humanize via dictionary (#123)
+        const explained = explainError({ code: data.code, error: data.error, message: data.message });
+        setResult({
+          success: false,
+          error: explained.nextStep
+            ? `${explained.headline} ${explained.nextStep}`
+            : explained.headline,
+        });
       }
-    } catch {
-      setResult({ success: false, error: 'Network error. Please try again.' });
+    } catch (error) {
+      const explained = explainError({ message: error instanceof Error ? error.message : String(error) });
+      setResult({
+        success: false,
+        error: explained.headline,
+      });
     } finally {
       setLoading(false);
     }
