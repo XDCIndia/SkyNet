@@ -10,9 +10,9 @@ const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
  */
 export async function GET(
   req: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
-  const nodeId = params.id;
+  const nodeId = (await params).id;
 
   // Validate node ID — reject undefined or non-UUID strings early
   if (!nodeId || nodeId === 'undefined' || !UUID_REGEX.test(nodeId)) {
@@ -69,9 +69,9 @@ export async function GET(
  */
 export async function POST(
   req: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
-  const nodeId = params.id;
+  const nodeId = (await params).id;
 
   try {
     const body = await req.json();
@@ -119,9 +119,9 @@ export async function POST(
  */
 export async function PATCH(
   req: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
-  const nodeId = params.id;
+  const nodeId = (await params).id;
 
   try {
     const body = await req.json();

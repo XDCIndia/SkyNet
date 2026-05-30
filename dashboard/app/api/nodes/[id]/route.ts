@@ -19,10 +19,10 @@ const UpdateNodeSchema = z.object({
 // GET /api/nodes/[id] - Get single node with details
 export async function GET(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { id } = params;
+    const { id } = await params;
 
     // Get node details
     const nodeResult = await query(
@@ -76,7 +76,7 @@ export async function GET(
 // PATCH /api/nodes/[id] - Update node (protected)
 export async function PATCH(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     // Authenticate request
@@ -85,7 +85,7 @@ export async function PATCH(
       return unauthorizedResponse(auth.error);
     }
 
-    const { id } = params;
+    const { id } = await params;
     const body = await request.json();
     
     // Validate input with Zod schema

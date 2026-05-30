@@ -56,10 +56,10 @@ async function createIncident(
 // POST /api/v1/nodes/[id]/heartbeat - Receive heartbeat from node agent
 export async function POST(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   const startTime = Date.now();
-  const nodeId = params.id;
+  const nodeId = (await params).id;
 
   // #270 / #275: Require authentication; enforce node-key ownership.
   const auth = await authenticateRequest(request);
@@ -532,10 +532,10 @@ export async function POST(
 // GET /api/v1/nodes/[id]/heartbeat - Get latest heartbeat for node
 export async function GET(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const nodeId = params.id;
+    const nodeId = (await params).id;
 
     const result = await queryWithResilience(
       `SELECT block_height, peer_count, is_syncing, client_type, version, collected_at

@@ -64,9 +64,9 @@ async function skyoneRequest(
 
 export async function POST(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
-  const { id } = params;
+  const { id } = await params;
 
   // Auth check
   const apiKey = request.headers.get('X-API-Key');

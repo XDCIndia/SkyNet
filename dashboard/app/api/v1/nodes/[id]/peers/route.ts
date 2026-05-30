@@ -19,9 +19,9 @@ const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
  */
 export async function GET(
   _request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
-  const { id: nodeId } = params;
+  const { id: nodeId } = await params;
 
   // Validate node ID — reject undefined or non-UUID strings early
   if (!nodeId || nodeId === 'undefined' || !UUID_REGEX.test(nodeId)) {

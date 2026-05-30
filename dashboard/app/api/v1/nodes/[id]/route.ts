@@ -5,7 +5,7 @@ import { authenticateRequest, unauthorizedResponse } from '@/lib/auth';
 // DELETE /api/v1/nodes/[id] - Remove a node (deactivate/delete)
 export async function DELETE(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     // Authenticate request
@@ -14,7 +14,7 @@ export async function DELETE(
       return unauthorizedResponse(auth.error);
     }
 
-    const { id } = params;
+    const { id } = await params;
 
     // Check if node exists
     const nodeResult = await query(

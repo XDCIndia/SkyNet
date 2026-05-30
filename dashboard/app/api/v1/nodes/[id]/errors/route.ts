@@ -135,9 +135,9 @@ ${details ? `**Additional Details:**\n\`\`\`json\n${JSON.stringify(details, null
  */
 async function postHandler(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
-  const nodeId = params.id;
+  const nodeId = (await params).id;
   
   // Verify node exists and get its details
   const nodeResult = await query(
@@ -251,9 +251,9 @@ async function postHandler(
  */
 export async function GET(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
-  const nodeId = params.id;
+  const nodeId = (await params).id;
   
   try {
     // Verify node exists
