@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import DashboardLayout from '@/components/DashboardLayout';
 import { 
@@ -69,8 +69,15 @@ function StatusIndicator({ status }: { status: 'healthy' | 'degraded' | 'offline
     offline: 'bg-[#EF4444]',
   };
   
+  const labels = { healthy: 'Healthy', degraded: 'Degraded', offline: 'Offline' };
   return (
-    <span className={`inline-flex w-3 h-3 rounded-full ${colors[status]} ${status !== 'healthy' ? 'animate-pulse' : ''}`} />
+    <>
+      <span
+        className={`inline-flex w-3 h-3 rounded-full ${colors[status]} ${status !== 'healthy' ? 'animate-pulse' : ''}`}
+        aria-hidden="true"
+      />
+      <span className="sr-only">{labels[status]}</span>
+    </>
   );
 }
 
@@ -301,7 +308,10 @@ function SentryMonitor({ sentries, clientType }: { sentries?: SentryInfo[]; clie
                 <Network className={`w-4 h-4 ${sentry.peers > 0 ? 'text-[#10B981]' : 'text-[#EF4444]'}`} />
                 <span className="text-sm font-medium">Sentry {i + 1}</span>
               </div>
-              <span className={`w-2.5 h-2.5 rounded-full ${sentry.peers > 0 ? 'bg-[#10B981]' : 'bg-[#EF4444] animate-pulse'}`} />
+              <>
+                <span className={`w-2.5 h-2.5 rounded-full ${sentry.peers > 0 ? 'bg-[#10B981]' : 'bg-[#EF4444] animate-pulse'}`} aria-hidden="true" />
+                <span className="sr-only">{sentry.peers > 0 ? 'Connected' : 'Disconnected'}</span>
+              </>
             </div>
 
             <div className="space-y-2">
@@ -509,6 +519,34 @@ export default function NodeDetailPage() {
     if (diff < 5 * 60 * 1000) return 'degraded';
     return 'offline';
   }, [status?.lastSeen]);
+
+  // Refs for modal focus management (#282)
+  const removeNodeBtnRef = useRef<HTMLButtonElement>(null);
+  const cancelBtnRef = useRef<HTMLButtonElement>(null);
+
+  // Track previous nodeStatus for assertive live-region gate (#288)
+  const prevNodeStatusRef = useRef<string | null>(null);
+  const [statusAlert, setStatusAlert] = useState<string>('');
+
+  // Move focus into modal on open, return it to trigger on close (#282)
+  useEffect(() => {
+    if (showRemoveConfirm) {
+      cancelBtnRef.current?.focus();
+    } else {
+      removeNodeBtnRef.current?.focus();
+    }
+  }, [showRemoveConfirm]);
+
+  // Gate assertive status-change announcements to actual transitions (#288)
+  useEffect(() => {
+    if (prevNodeStatusRef.current !== null && prevNodeStatusRef.current !== nodeStatus) {
+      const name = node?.name ?? 'Node';
+      if (nodeStatus === 'offline') setStatusAlert(`${name} is now offline`);
+      else if (nodeStatus === 'degraded') setStatusAlert(`${name} is now degraded`);
+      else setStatusAlert(`${name} is now healthy`);
+    }
+    prevNodeStatusRef.current = nodeStatus;
+  }, [nodeStatus, node?.name]);
 
   // Fetch all node data
   const fetchData = useCallback(async () => {
@@ -740,6 +778,28 @@ export default function NodeDetailPage() {
 
   return (
     <DashboardLayout>
+      {/* Polite live region — announces block height + sync % on each 10 s poll (#288) */}
+      <div
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        className="sr-only"
+      >
+        {node && status
+          ? `${node.name}: block ${status.blockHeight?.toLocaleString() ?? '—'}, sync ${(status.syncPercent || 0).toFixed(1)}%, ${nodeStatus}`
+          : ''}
+      </div>
+
+      {/* Assertive live region — fires only on nodeStatus transitions (#288) */}
+      <div
+        role="alert"
+        aria-live="assertive"
+        aria-atomic="true"
+        className="sr-only"
+      >
+        {statusAlert}
+      </div>
+
       <div className="space-y-6">
         {/* Header */}
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
@@ -783,10 +843,12 @@ export default function NodeDetailPage() {
             <button onClick={() => setToast({ message: 'Add peers dialog not implemented', type: 'error' })} className="flex items-center gap-2 px-4 py-2 bg-[#10B981]/10 hover:bg-[#10B981]/20 text-[#10B981] rounded-lg text-sm transition-colors">
               <UserPlus className="w-4 h-4" />Add Peers
             </button>
-            <button 
-              onClick={() => setShowRemoveConfirm(true)} 
+            <button
+              ref={removeNodeBtnRef}
+              onClick={() => setShowRemoveConfirm(true)}
               className="flex items-center gap-2 px-4 py-2 bg-[#EF4444]/10 hover:bg-[#EF4444]/20 text-[#EF4444] rounded-lg text-sm transition-colors"
               title="Remove this node from fleet"
+              aria-haspopup="dialog"
             >
               <Trash2 className="w-4 h-4" />Remove
             </button>
@@ -1210,23 +1272,47 @@ export default function NodeDetailPage() {
       
       {toast && <Toast message={toast.message} type={toast.type} onClose={() => setToast(null)} />}
       
-      {/* Confirmation Dialog for Node Removal */}
+      {/* Confirmation Dialog for Node Removal — #282 */}
       {showRemoveConfirm && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="remove-node-title"
+          aria-describedby="remove-node-desc"
+          className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50"
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') setShowRemoveConfirm(false);
+            // Focus trap: cycle Tab/Shift+Tab between cancel and remove buttons
+            if (e.key === 'Tab') {
+              const focusable = [cancelBtnRef.current, document.getElementById('remove-node-confirm-btn')].filter(Boolean) as HTMLElement[];
+              if (focusable.length < 2) return;
+              const first = focusable[0];
+              const last = focusable[focusable.length - 1];
+              if (e.shiftKey && document.activeElement === first) {
+                e.preventDefault();
+                last.focus();
+              } else if (!e.shiftKey && document.activeElement === last) {
+                e.preventDefault();
+                first.focus();
+              }
+            }
+          }}
+        >
           <div className="bg-[#111827] border border-white/10 rounded-xl p-6 max-w-md w-full mx-4 shadow-2xl">
             <div className="flex items-center gap-3 mb-4">
               <div className="w-10 h-10 rounded-xl bg-[#EF4444]/10 flex items-center justify-center">
                 <AlertCircle className="w-5 h-5 text-[#EF4444]" />
               </div>
-              <h3 className="text-lg font-semibold text-[#F1F5F9]">Remove Node</h3>
+              <h3 id="remove-node-title" className="text-lg font-semibold text-[#F1F5F9]">Remove Node</h3>
             </div>
-            <p className="text-[#94A3B8] mb-6 leading-relaxed">
-              Are you sure you want to remove <strong className="text-[#F1F5F9]">{node?.name}</strong>? 
-              This will deactivate the node and revoke its API keys. Historical data will be preserved, 
+            <p id="remove-node-desc" className="text-[#94A3B8] mb-6 leading-relaxed">
+              Are you sure you want to remove <strong className="text-[#F1F5F9]">{node?.name}</strong>?
+              This will deactivate the node and revoke its API keys. Historical data will be preserved,
               but the node will no longer appear in the fleet.
             </p>
             <div className="flex justify-end gap-3">
               <button
+                ref={cancelBtnRef}
                 onClick={() => setShowRemoveConfirm(false)}
                 disabled={isRemovingNode}
                 className="px-4 py-2 bg-white/5 hover:bg-white/10 rounded-lg text-sm font-medium transition-colors disabled:opacity-50"
@@ -1234,6 +1320,7 @@ export default function NodeDetailPage() {
                 Cancel
               </button>
               <button
+                id="remove-node-confirm-btn"
                 onClick={handleRemoveNode}
                 disabled={isRemovingNode}
                 className="px-4 py-2 bg-[#EF4444] hover:bg-[#EF4444]/90 rounded-lg text-sm font-medium text-white transition-colors disabled:opacity-50 flex items-center gap-2"
