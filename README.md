@@ -775,6 +775,65 @@ For production deployments, see [DEPLOYMENT.md](DEPLOYMENT.md) for:
 
 ---
 
+## Operations
+
+### Deploying to production
+
+`./scripts/deploy.sh` is the **canonical deploy path**. Do not use the manual
+`git pull && npm install && pm2 restart` approach — it has no rollback and no
+smoke-test, and it has caused two prod incidents this sprint (#303, #304).
+
+```bash
+# On the production server, as root (or a sudoer with pm2 access):
+cd /root/workspace/SkyNet
+sudo ./scripts/deploy.sh
+```
+
+What the script does:
+
+1. Captures the current commit SHA + `.env` backup + `pm2 jlist` snapshot for rollback
+2. `git reset --hard origin/main` (idempotent — no-op if already current)
+3. `npm ci` (reproducible) + `npm run db:migrate` + clean `npm run build`
+4. Injects `NEXT_PUBLIC_BUILD_SHA` so `/api/v1/health` reports the real git SHA
+5. `pm2 restart skynet-dashboard --update-env`
+6. Polls `/api/v1/health` for up to 60s; runs the full endpoint smoke matrix
+7. On any failure: auto-rolls back to the previous commit, rebuilds, restarts, and re-smokes
+8. Writes a telemetry log to `/var/log/skynet-deploys/<timestamp>.log`
+
+**Override defaults** via environment variables before running:
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `WORKSPACE_DIR` | `/root/workspace/SkyNet` | Repo root on the server |
+| `PM2_APP_NAME` | `skynet-dashboard` | pm2 process name |
+| `APP_URL` | `http://127.0.0.1:3005` | Base URL for smoke test |
+| `LOG_DIR` | `/var/log/skynet-deploys` | Telemetry log directory |
+| `HEALTH_TIMEOUT` | `60` | Seconds to wait for health ok |
+| `DRY_RUN` | unset | Set to `1` to skip git/pm2 steps |
+
+### Running smoke tests independently
+
+```bash
+# Against local dashboard:
+BASE_URL=http://127.0.0.1:3005 ./scripts/smoke-test.sh
+
+# Against a staging environment:
+BASE_URL=https://staging.your-domain.com ./scripts/smoke-test.sh
+```
+
+The smoke matrix covers:
+
+| Endpoint | Expected |
+|----------|----------|
+| `GET /api/v1/health` | `status:"ok"` |
+| `GET /api/v1/fleet/status` | 200 |
+| `GET /api/v1/network/stats` | 200 or 503 (Sprint 4 #255 degraded shape) |
+| `GET /api/v1/incidents` | 200 |
+| `GET /api/v1/nodes/undefined/database` | 400 (Sprint 3 #235 guard) |
+| `POST /api/v1/nodes/heartbeat` (no auth) | 401 (Sprint 5 #270) |
+
+---
+
 ## 🤝 Contributing
 
 We welcome contributions! Here's how to get started:

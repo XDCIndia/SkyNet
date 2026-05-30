@@ -10,6 +10,10 @@ const nextConfig = {
   env: {
     PROMETHEUS_URL: process.env.PROMETHEUS_URL || 'http://127.0.0.1:19090',
     RPC_URL: process.env.RPC_URL || 'http://127.0.0.1:38545',
+    // Baked in at build time by deploy.sh (git rev-parse --short HEAD).
+    // Surfaces as /api/v1/health → version field.
+    // Falls back to env var if already set (e.g. CI), else "unknown".
+    NEXT_PUBLIC_BUILD_SHA: process.env.NEXT_PUBLIC_BUILD_SHA || 'unknown',
   },
   // CORS Configuration - Issue #337 fix
   // Security Headers - Issue #552 fix
