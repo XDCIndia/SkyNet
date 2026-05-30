@@ -9,7 +9,7 @@ const pool = new Pool({
 // PATCH /api/v1/incidents/[id] — update incident status (protected)
 export async function PATCH(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   // Authenticate request
   const auth = await authenticateRequest(request);
@@ -18,7 +18,7 @@ export async function PATCH(
   }
 
   try {
-    const incidentId = parseInt(params.id);
+    const incidentId = parseInt((await params).id);
     if (isNaN(incidentId)) {
       return NextResponse.json(
         { success: false, error: 'Invalid incident ID' },
@@ -74,7 +74,7 @@ export async function PATCH(
 // DELETE /api/v1/incidents/[id] — delete incident (protected, admin only)
 export async function DELETE(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   // Authenticate request
   const auth = await authenticateRequest(request);
@@ -89,7 +89,7 @@ export async function DELETE(
   }
 
   try {
-    const incidentId = parseInt(params.id);
+    const incidentId = parseInt((await params).id);
     if (isNaN(incidentId)) {
       return NextResponse.json(
         { success: false, error: 'Invalid incident ID' },

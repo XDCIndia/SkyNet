@@ -9,7 +9,7 @@ const ParamsSchema = z.object({
   id: z.string().uuid(),
 });
 
-async function postHandler(request: NextRequest, { params }: { params?: { id: string } }) {
+async function postHandler(request: NextRequest, { params }: { params?: Promise<{ id: string }> }) {
   // Authenticate request
   const auth = await authenticateRequest(request);
   if (!auth.valid) {
@@ -17,7 +17,7 @@ async function postHandler(request: NextRequest, { params }: { params?: { id: st
   }
 
   // Validate issue ID
-  const id = params?.id;
+  const id = params ? (await params).id : undefined;
   const validationResult = ParamsSchema.safeParse({ id });
   if (!validationResult.success) {
     return NextResponse.json(
