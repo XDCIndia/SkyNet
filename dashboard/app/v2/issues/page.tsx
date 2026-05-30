@@ -160,6 +160,7 @@ export default function V2IssuesPage() {
                 type="button"
                 onClick={() => toggleExpand(issue.id)}
                 aria-expanded={isOpen}
+                aria-controls={`issue-${issue.id}-details`}
                 aria-label={`${isOpen ? 'Collapse' : 'Expand'} issue: ${issue.title}`}
                 style={{ padding: '16px 18px', cursor: 'pointer', width: '100%', background: 'transparent', border: 'none', textAlign: 'left', color: 'inherit', font: 'inherit' }}
               >
@@ -189,7 +190,7 @@ export default function V2IssuesPage() {
                 </div>
               </button>
               {isOpen && issue.body && (
-                <div style={{ padding: '0 18px 16px', borderTop: '1px solid rgba(255,255,255,0.05)' }}>
+                <div id={`issue-${issue.id}-details`} style={{ padding: '0 18px 16px', borderTop: '1px solid rgba(255,255,255,0.05)' }}>
                   <pre style={{ fontSize: 12, color: 'rgba(255,255,255,0.5)', lineHeight: 1.6, whiteSpace: 'pre-wrap', wordBreak: 'break-word', margin: '12px 0', fontFamily: 'inherit' }}>
                     {issue.body.replace(/[#*`]/g, '').slice(0, 800)}{issue.body.length > 800 ? '...' : ''}
                   </pre>

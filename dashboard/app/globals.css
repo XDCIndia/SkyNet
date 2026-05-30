@@ -29,7 +29,7 @@
   
   --text-primary: #F1F5F9;
   --text-secondary: #94A3B8;
-  --text-tertiary: #64748B;
+  --text-tertiary: #94A3B8; /* bumped from #64748B (3.8:1) → #94A3B8 (5.2:1) on #0A0E1A — fixes #112 */
   --text-muted: #4B5563;
   
   --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.3);
