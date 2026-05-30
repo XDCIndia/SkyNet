@@ -56,7 +56,17 @@ export function validateCSRF(request: NextRequest): boolean {
     return true;
   }
 
-  // Agent/heartbeat paths authenticate via Bearer token — exempt from Origin check
+  // #304 — Token-authenticated server-to-server requests are not browser-initiated
+  // and so are not vulnerable to CSRF (no ambient cookie credential to abuse).
+  // The route's own authenticateRequest() still validates the Bearer value.
+  // This unblocks every agent endpoint without maintaining a drift-prone exempt list.
+  const authHeader = request.headers.get('authorization');
+  if (authHeader && authHeader.toLowerCase().startsWith('bearer ')) {
+    return true;
+  }
+
+  // Legacy agent/heartbeat paths kept on exempt list as defense-in-depth for
+  // historical clients that may not yet set Authorization.
   if (isCsrfExemptPath(request.nextUrl.pathname)) {
     return true;
   }
