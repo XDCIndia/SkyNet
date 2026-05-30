@@ -6,12 +6,12 @@ import DashboardLayout from '@/components/DashboardLayout';
 import { SkeletonTableRows } from '@/components/Skeleton';
 import { useDelayedLoading } from '@/lib/hooks/useDelayedLoading';
 import { useWebSocket } from '@/lib/hooks/useWebSocket';
-import { 
-  Globe, 
-  Shield, 
-  ShieldAlert, 
+import {
+  Globe,
+  Shield,
+  ShieldAlert,
   Trash2,
-  ArrowDownLeft, 
+  ArrowDownLeft,
   ArrowUpRight,
   Network,
   MapPin,
@@ -22,6 +22,7 @@ import {
   Wifi,
   RefreshCw
 } from 'lucide-react';
+import { EmptyState } from '@/components/ui';
 
 interface Peer {
   id: string;
@@ -306,7 +307,12 @@ export default function PeersPage() {
                   ))}
                 </div>
               ) : sortedPeers.length === 0 ? (
-                <div className="py-8 text-center text-[var(--text-tertiary)]">No peers connected</div>
+                <EmptyState
+                  icon={<Network className="w-10 h-10" />}
+                  title="No peers connected"
+                  description="Your node has no active peer connections. Check that your node is running and reachable on its P2P port."
+                  action={{ label: 'View healthy peers', href: '/peers/healthy' }}
+                />
               ) : (
                 sortedPeers.map((peer) => (
                   <div
@@ -383,7 +389,14 @@ export default function PeersPage() {
                     <SkeletonTableRows colSpan={7} rows={5} />
                   ) : loading ? null : sortedPeers.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="py-8 text-center text-[#64748B]">No peers connected</td>
+                      <td colSpan={7}>
+                        <EmptyState
+                          icon={<Network className="w-10 h-10" />}
+                          title="No peers connected"
+                          description="Your node has no active peer connections. Check that your node is running and reachable on its P2P port."
+                          action={{ label: 'View healthy peers', href: '/peers/healthy' }}
+                        />
+                      </td>
                     </tr>
                   ) : (
                     sortedPeers.map((peer) => (
@@ -513,10 +526,11 @@ export default function PeersPage() {
           </div>
           
           {bannedPeers.length === 0 ? (
-            <div className="text-center py-6 text-[#64748B]">
-              <CheckCircle2 className="w-8 h-8 mx-auto mb-2 text-[#10B981]" />
-              <p>No banned peers</p>
-            </div>
+            <EmptyState
+              icon={<Shield className="w-10 h-10 text-[var(--success)]" />}
+              title="No banned peers"
+              description="No peers have been banned. Ban a peer from the table above if it exhibits malicious or disruptive behaviour."
+            />
           ) : (
             <>
               {/* Mobile card stack — hidden at md+ */}

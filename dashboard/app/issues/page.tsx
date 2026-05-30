@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import DashboardLayout from '@/components/DashboardLayout';
+import { EmptyState } from '@/components/ui';
 import { formatTimeAgo } from '@/lib/formatters';
 import { 
   AlertCircle, 
@@ -841,13 +842,20 @@ export default function IssuesPage() {
               <p className="text-[#64748B]">Loading issues...</p>
             </div>
           ) : filteredIssues.length === 0 ? (
-            <div className="text-center py-12 bg-[#111827]/30 border border-white/10 rounded-xl">
-              <CheckCircle2 className="w-12 h-12 mx-auto mb-4 text-[#10B981]" />
-              <p className="text-[#F1F5F9] font-medium">No issues found</p>
-              <p className="text-[#64748B] text-sm mt-1">
-                {statusFilter === 'open' ? 'All systems operational!' : 'No issues match the current filters.'}
-              </p>
-            </div>
+            <EmptyState
+              icon={<CheckCircle2 className="w-12 h-12 text-[var(--success)]" />}
+              title={statusFilter === 'open' ? 'All systems operational!' : 'No issues match the current filters'}
+              description={
+                statusFilter === 'open'
+                  ? 'No open issues detected across your nodes. SkyNet auto-detection runs continuously in the background.'
+                  : 'Try clearing your filters or switching to a different status view to see more issues.'
+              }
+              action={
+                statusFilter !== 'all'
+                  ? { label: 'Clear filters', onClick: () => { setStatusFilter('all'); setSeverityFilter('all'); } }
+                  : undefined
+              }
+            />
           ) : (
             filteredIssues.map((issue) => (
               <IssueCard
