@@ -191,7 +191,7 @@ export default function V2RegisterPage() {
               </button>
             ))}
           </div>
-          {errors.role && <div style={{ fontSize: 11, color: '#FF453A', marginTop: 8 }}>{errors.role}</div>}
+          {errors.role && <div id="field-role-error" role="alert" style={{ fontSize: 11, color: '#FF453A', marginTop: 8 }}>{errors.role}</div>}
         </div>
 
         {/* Basic Info */}
@@ -199,22 +199,43 @@ export default function V2RegisterPage() {
           <div style={{ fontSize: 11, fontWeight: 600, color: 'rgba(255,255,255,0.5)', marginBottom: 14, letterSpacing: '.06em' }}>NODE DETAILS</div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div>
-              <label style={{ fontSize: 11, color: 'rgba(255,255,255,0.4)', marginBottom: 6, display: 'block' }}>Node Name *</label>
-              <input value={form.name} onChange={e => { setForm({ ...form, name: e.target.value }); setErrors({ ...errors, name: '' }); }}
-                placeholder="e.g. Erigon-Main-1" style={inputStyle('name')} />
-              {errors.name && <div style={{ fontSize: 11, color: '#FF453A', marginTop: 4 }}>{errors.name}</div>}
+              <label htmlFor="field-name" style={{ fontSize: 11, color: 'rgba(255,255,255,0.4)', marginBottom: 6, display: 'block' }}>Node Name *</label>
+              <input
+                id="field-name"
+                value={form.name}
+                onChange={e => { setForm({ ...form, name: e.target.value }); setErrors({ ...errors, name: '' }); }}
+                placeholder="e.g. Erigon-Main-1"
+                aria-invalid={!!errors.name}
+                aria-describedby={errors.name ? 'field-name-error' : undefined}
+                style={inputStyle('name')}
+              />
+              {errors.name && <div id="field-name-error" role="alert" style={{ fontSize: 11, color: '#FF453A', marginTop: 4 }}>{errors.name}</div>}
             </div>
             <div>
-              <label style={{ fontSize: 11, color: 'rgba(255,255,255,0.4)', marginBottom: 6, display: 'block' }}>Host / IP Address *</label>
-              <input value={form.host} onChange={e => { setForm({ ...form, host: e.target.value }); setErrors({ ...errors, host: '' }); }}
-                placeholder="e.g. 192.168.1.100 or node.example.com" style={inputStyle('host')} />
-              {errors.host && <div style={{ fontSize: 11, color: '#FF453A', marginTop: 4 }}>{errors.host}</div>}
+              <label htmlFor="field-host" style={{ fontSize: 11, color: 'rgba(255,255,255,0.4)', marginBottom: 6, display: 'block' }}>Host / IP Address *</label>
+              <input
+                id="field-host"
+                value={form.host}
+                onChange={e => { setForm({ ...form, host: e.target.value }); setErrors({ ...errors, host: '' }); }}
+                placeholder="e.g. 192.168.1.100 or node.example.com"
+                aria-invalid={!!errors.host}
+                aria-describedby={errors.host ? 'field-host-error' : undefined}
+                style={inputStyle('host')}
+              />
+              {errors.host && <div id="field-host-error" role="alert" style={{ fontSize: 11, color: '#FF453A', marginTop: 4 }}>{errors.host}</div>}
             </div>
             <div>
-              <label style={{ fontSize: 11, color: 'rgba(255,255,255,0.4)', marginBottom: 6, display: 'block' }}>RPC URL *</label>
-              <input value={form.rpcUrl} onChange={e => { setForm({ ...form, rpcUrl: e.target.value }); setErrors({ ...errors, rpcUrl: '' }); }}
-                placeholder="e.g. http://192.168.1.100:8545" style={inputStyle('rpcUrl')} />
-              {errors.rpcUrl && <div style={{ fontSize: 11, color: '#FF453A', marginTop: 4 }}>{errors.rpcUrl}</div>}
+              <label htmlFor="field-rpcUrl" style={{ fontSize: 11, color: 'rgba(255,255,255,0.4)', marginBottom: 6, display: 'block' }}>RPC URL *</label>
+              <input
+                id="field-rpcUrl"
+                value={form.rpcUrl}
+                onChange={e => { setForm({ ...form, rpcUrl: e.target.value }); setErrors({ ...errors, rpcUrl: '' }); }}
+                placeholder="e.g. http://192.168.1.100:8545"
+                aria-invalid={!!errors.rpcUrl}
+                aria-describedby={errors.rpcUrl ? 'field-rpcUrl-error' : undefined}
+                style={inputStyle('rpcUrl')}
+              />
+              {errors.rpcUrl && <div id="field-rpcUrl-error" role="alert" style={{ fontSize: 11, color: '#FF453A', marginTop: 4 }}>{errors.rpcUrl}</div>}
             </div>
           </div>
         </div>
@@ -245,10 +266,18 @@ export default function V2RegisterPage() {
           <div style={{ fontSize: 11, fontWeight: 600, color: 'rgba(255,255,255,0.5)', marginBottom: 14, letterSpacing: '.06em' }}>OPTIONAL INFO</div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div>
-              <label style={{ fontSize: 11, color: 'rgba(255,255,255,0.4)', marginBottom: 6, display: 'block' }}>Email (for alerts)</label>
-              <input type="email" value={form.email} onChange={e => { setForm({ ...form, email: e.target.value }); setErrors({ ...errors, email: '' }); }}
-                placeholder="ops@example.com" style={inputStyle('email')} />
-              {errors.email && <div style={{ fontSize: 11, color: '#FF453A', marginTop: 4 }}>{errors.email}</div>}
+              <label htmlFor="field-email" style={{ fontSize: 11, color: 'rgba(255,255,255,0.4)', marginBottom: 6, display: 'block' }}>Email (for alerts)</label>
+              <input
+                id="field-email"
+                type="email"
+                value={form.email}
+                onChange={e => { setForm({ ...form, email: e.target.value }); setErrors({ ...errors, email: '' }); }}
+                placeholder="ops@example.com"
+                aria-invalid={!!errors.email}
+                aria-describedby={errors.email ? 'field-email-error' : undefined}
+                style={inputStyle('email')}
+              />
+              {errors.email && <div id="field-email-error" role="alert" style={{ fontSize: 11, color: '#FF453A', marginTop: 4 }}>{errors.email}</div>}
             </div>
             <div className="v2-grid-2">
               <div>
