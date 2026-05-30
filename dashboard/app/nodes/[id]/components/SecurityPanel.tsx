@@ -43,9 +43,24 @@ function ScoreArc({ score }: { score: number }) {
     score >= 40 ? '#F97316' :
     '#EF4444';
 
+  const { label } = scoreLabel(score);
+
   return (
-    <div className="relative flex flex-col items-center">
-      <svg width={size} height={size / 2 + strokeWidth} viewBox={`0 0 ${size} ${size / 2 + strokeWidth}`}>
+    <div
+      className="relative flex flex-col items-center"
+      role="meter"
+      aria-valuenow={score}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-label={`Security score: ${score} out of 100 — ${label}`}
+    >
+      <svg
+        width={size}
+        height={size / 2 + strokeWidth}
+        viewBox={`0 0 ${size} ${size / 2 + strokeWidth}`}
+        aria-hidden="true"
+      >
+        <title>Security score arc</title>
         {/* Background arc */}
         <path
           d={`M ${strokeWidth / 2},${size / 2} A ${radius},${radius} 0 0 1 ${size - strokeWidth / 2},${size / 2}`}
@@ -66,7 +81,7 @@ function ScoreArc({ score }: { score: number }) {
           style={{ transition: 'stroke-dashoffset 0.8s ease-out' }}
         />
       </svg>
-      <div className="absolute bottom-0 flex flex-col items-center">
+      <div className="absolute bottom-0 flex flex-col items-center" aria-hidden="true">
         <div className="text-3xl font-bold" style={{ color }}>
           {score}
         </div>

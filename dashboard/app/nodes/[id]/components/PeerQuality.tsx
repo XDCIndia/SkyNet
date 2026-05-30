@@ -147,10 +147,13 @@ export default function PeerQuality({ nodeId }: PeerQualityProps) {
 
   return (
     <div className="card-xdc">
-      {/* Header */}
-      <div
-        className="flex items-center justify-between cursor-pointer"
+      {/* Header — #286: was a non-interactive div, now a button with aria-expanded/controls */}
+      <button
+        type="button"
+        className="flex items-center justify-between w-full text-left cursor-pointer"
         onClick={() => setExpanded(!expanded)}
+        aria-expanded={expanded}
+        aria-controls="peer-quality-body"
       >
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[var(--accent-blue)]/20 to-purple-500/10 flex items-center justify-center">
@@ -159,8 +162,8 @@ export default function PeerQuality({ nodeId }: PeerQualityProps) {
           <div>
             <h2 className="text-lg font-semibold text-[var(--text-primary)]">Peer Quality</h2>
             <div className="flex items-center gap-2">
-              <span className="status-dot active" />
-              <span className="text-sm text-[var(--text-tertiary)]">Client diversity & connections</span>
+              <span className="status-dot active" aria-hidden="true" />
+              <span className="text-sm text-[var(--text-tertiary)]">Client diversity &amp; connections</span>
             </div>
           </div>
         </div>
@@ -169,12 +172,14 @@ export default function PeerQuality({ nodeId }: PeerQualityProps) {
             <div className="text-2xl font-bold font-mono-nums text-[var(--accent-blue)]">{data.diversity.total}</div>
             <div className="section-header">Total Peers</div>
           </div>
-          {expanded ? <ChevronUp className="w-5 h-5 text-[var(--text-tertiary)]" /> : <ChevronDown className="w-5 h-5 text-[var(--text-tertiary)]" />}
+          {expanded
+            ? <ChevronUp className="w-5 h-5 text-[var(--text-tertiary)]" aria-hidden="true" />
+            : <ChevronDown className="w-5 h-5 text-[var(--text-tertiary)]" aria-hidden="true" />}
         </div>
-      </div>
+      </button>
 
       {expanded && (
-        <div className="mt-6 space-y-6">
+        <div id="peer-quality-body" className="mt-6 space-y-6">
           {/* Section 1: Diversity Donut + Legend */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             {/* Donut Chart */}

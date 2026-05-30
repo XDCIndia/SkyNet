@@ -163,12 +163,15 @@ export default function RestartHistory({ nodeId }: RestartHistoryProps) {
             <RefreshCw className="w-4 h-4" />
           </button>
 
-          {/* Collapse */}
+          {/* Collapse — #286: add aria-expanded + aria-controls */}
           <button
             onClick={() => setCollapsed(!collapsed)}
             className="p-1.5 hover:bg-white/10 rounded-lg text-[#64748B] hover:text-white transition-colors"
+            aria-expanded={!collapsed}
+            aria-controls="restart-history-body"
+            aria-label={collapsed ? 'Expand restart history' : 'Collapse restart history'}
           >
-            {collapsed ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
+            {collapsed ? <ChevronDown className="w-4 h-4" aria-hidden="true" /> : <ChevronUp className="w-4 h-4" aria-hidden="true" />}
           </button>
         </div>
       </div>
@@ -187,7 +190,7 @@ export default function RestartHistory({ nodeId }: RestartHistoryProps) {
 
       {/* Collapsible timeline */}
       {!collapsed && (
-        <>
+        <div id="restart-history-body">
           {loading ? (
             <div className="flex items-center justify-center py-8 text-[#64748B]">
               <RefreshCw className="w-5 h-5 animate-spin mr-2" />
@@ -257,7 +260,7 @@ export default function RestartHistory({ nodeId }: RestartHistoryProps) {
               </div>
             </div>
           )}
-        </>
+        </div>
       )}
     </div>
   );
