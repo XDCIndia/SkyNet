@@ -1,6 +1,59 @@
 import { NextRequest, NextResponse } from 'next/server';
+import * as fs from 'fs';
+import * as path from 'path';
+import { fileURLToPath } from 'url';
 import { Pool } from 'pg';
 import { authenticateRequest, unauthorizedResponse } from '@/lib/auth';
+
+// ---------------------------------------------------------------------------
+// Playbook — loaded once at module startup (#290)
+// Eliminates hardcoded /root/.openclaw path; uses PLAYBOOK_PATH env or a set
+// of candidate paths following the same pattern as lib/name-resolver.ts.
+// ---------------------------------------------------------------------------
+
+function resolvePlaybookPath(): string {
+  const candidates: string[] = [];
+
+  // Explicit env override always wins
+  if (process.env.PLAYBOOK_PATH) {
+    candidates.push(process.env.PLAYBOOK_PATH);
+  }
+
+  // Relative to this source file (stable in dev + Next.js standalone builds)
+  try {
+    const __filename = fileURLToPath(import.meta.url);
+    const __dirname = path.dirname(__filename);
+    candidates.push(path.resolve(__dirname, '../../../../../config/healing-playbook.json'));
+  } catch {
+    // CJS context — skip
+  }
+
+  // Relative to process.cwd() (local dev with cwd=dashboard/)
+  candidates.push(path.resolve(process.cwd(), 'config', 'healing-playbook.json'));
+
+  for (const p of candidates) {
+    if (fs.existsSync(p)) return p;
+  }
+
+  // Return last candidate; caller handles ENOENT gracefully
+  return candidates[candidates.length - 1];
+}
+
+let _playbook: { playbook: any[] } | null = null;
+
+function getPlaybook(): { playbook: any[] } | null {
+  if (_playbook !== null) return _playbook;
+  const playbookPath = resolvePlaybookPath();
+  try {
+    _playbook = JSON.parse(fs.readFileSync(playbookPath, 'utf8'));
+  } catch {
+    console.warn('[incidents] Playbook not found; escalation disabled. Set PLAYBOOK_PATH env to enable.');
+    _playbook = { playbook: [] }; // empty — checkEscalation will always return false
+  }
+  return _playbook;
+}
+
+// ---------------------------------------------------------------------------
 
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL || 'postgresql://gateway:***@localhost:5433/xdc_gateway',
@@ -217,29 +270,15 @@ export async function POST(request: NextRequest) {
   }
 }
 
-// Check if incident needs escalation based on playbook rules
+// Check if incident needs escalation based on playbook rules (#290)
 async function checkEscalation(incident: any): Promise<boolean> {
-  // Load playbook (in production, cache this)
-  const fs = require('fs');
-  const path = require('path');
-  
   try {
-    const playbookPath = path.join(process.cwd(), '../../../../XDC-Node-Setup/configs/healing-playbook.json');
-    let playbook;
-    
-    try {
-      const playbookContent = fs.readFileSync(playbookPath, 'utf8');
-      playbook = JSON.parse(playbookContent);
-    } catch (e) {
-      console.warn('Could not load playbook from relative path, trying absolute');
-      const absolutePath = '/root/.openclaw/workspace/XDC-Node-Setup/configs/healing-playbook.json';
-      const playbookContent = fs.readFileSync(absolutePath, 'utf8');
-      playbook = JSON.parse(playbookContent);
-    }
+    const playbook = getPlaybook();
+    if (!playbook || playbook.playbook.length === 0) return false;
 
     // Find matching playbook entry
-    const playbookEntry = playbook.playbook.find((entry: any) => 
-      incident.type === entry.id || 
+    const playbookEntry = playbook.playbook.find((entry: any) =>
+      incident.type === entry.id ||
       (entry.pattern && incident.message.toLowerCase().includes(entry.pattern.toLowerCase()))
     );
 

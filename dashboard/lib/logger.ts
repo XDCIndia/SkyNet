@@ -167,6 +167,21 @@ class Logger {
 export const logger = new Logger();
 
 // =============================================================================
+// Log Sanitization Helper
+// =============================================================================
+
+/**
+ * Sanitize a node-supplied value before including it in a log string.
+ * Strips control characters (including newlines and ANSI escapes) that could
+ * forge log lines or corrupt log aggregator output, and caps length to prevent
+ * sensitive-data leakage from large raw bodies.
+ */
+export function safeForLog(s: unknown, maxLen = 200): string {
+  if (s == null) return '';
+  return String(s).replace(/[\r\n\x1b]+/g, ' ').slice(0, maxLen);
+}
+
+// =============================================================================
 // Convenience Exports
 // =============================================================================
 
