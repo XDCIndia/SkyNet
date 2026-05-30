@@ -2,12 +2,13 @@
 
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import DashboardLayout from '@/components/DashboardLayout';
-import { 
-  Activity, 
-  Clock, 
-  Zap, 
-  Server, 
-  Layers, 
+import { Term } from '@/components/ui/Glossary';
+import {
+  Activity,
+  Clock,
+  Zap,
+  Server,
+  Layers,
   RefreshCw,
   BarChart3,
   Hash,
@@ -276,7 +277,9 @@ function GasUsageChart({ data, gasLimit }: { data: number[]; gasLimit: number })
     <div className="card-xdc">
       <div className="flex items-center gap-2 mb-4">
         <Flame className="w-4 h-4 text-[#F59E0B]" />
-        <h3 className="text-sm font-semibold text-[#F1F5F9]">Gas Usage (% of limit)</h3>
+        <h3 className="text-sm font-semibold text-[#F1F5F9]">
+          <Term name="gas">Gas</Term> Usage (% of limit)
+        </h3>
       </div>
       
       <div className="relative h-[140px]">
@@ -342,7 +345,9 @@ function EpochProgress({ epoch }: { epoch: NetworkStats['epoch'] }) {
     <div className="card-xdc">
       <div className="flex items-center gap-2 mb-4">
         <Timer className="w-4 h-4 text-[#1E90FF]" />
-        <h3 className="text-sm font-semibold text-[#F1F5F9]">Epoch Progress</h3>
+        <h3 className="text-sm font-semibold text-[#F1F5F9]">
+          <Term name="epoch">Epoch</Term> Progress
+        </h3>
       </div>
       
       <div className="flex items-center justify-center">
@@ -373,7 +378,7 @@ function EpochProgress({ epoch }: { epoch: NetworkStats['epoch'] }) {
           
           <div className="absolute inset-0 flex flex-col items-center justify-center">
             <span className="text-2xl font-bold text-[#F1F5F9] font-mono-nums">{epoch.number}</span>
-            <span className="text-[12px] text-[#64748B]">Epoch</span>
+            <span className="text-[12px] text-[#64748B]"><Term name="epoch">Epoch</Term></span>
           </div>
         </div>
       </div>

@@ -9,6 +9,7 @@ import NetworkFilter from '@/components/NetworkFilter';
 import IncidentsPanel from '@/components/IncidentsPanel';
 import { DashboardPageSkeleton } from '@/components/Skeleton';
 import { formatTimeAgo } from '@/lib/formatters';
+import { Term } from '@/components/ui/Glossary';
 import { 
   Server, 
   Activity, 
@@ -571,7 +572,9 @@ function NetworkStatsBar({
             <Zap className="w-4 h-4 text-[var(--warning)]" />
           </div>
           <div>
-            <p className="text-[12px] text-[var(--text-tertiary)] uppercase tracking-wider">Gas Price</p>
+            <p className="text-[12px] text-[var(--text-tertiary)] uppercase tracking-wider">
+              <Term name="gas">Gas</Term> Price
+            </p>
             <p className="text-lg font-bold text-[var(--text-primary)] font-mono-nums">
               {stats.gasPrice}
             </p>
@@ -621,7 +624,7 @@ function NetworkStatsBar({
       {/* Bottom Row - Epoch Info */}
       <div className="flex flex-wrap items-center gap-4 pt-3 border-t border-[var(--border-subtle)]">
         <div className="flex items-center gap-2">
-          <span className="text-xs text-[var(--text-tertiary)]">Epoch</span>
+          <span className="text-xs text-[var(--text-tertiary)]"><Term name="epoch">Epoch</Term></span>
           <span className="text-sm font-bold text-[var(--accent-blue)] font-mono-nums">{stats.epoch.number.toLocaleString()}</span>
         </div>
         

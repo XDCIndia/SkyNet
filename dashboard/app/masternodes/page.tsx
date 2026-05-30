@@ -24,6 +24,7 @@ import {
   RefreshCw
 } from 'lucide-react';
 import { EmptyState } from '@/components/ui';
+import { Term } from '@/components/ui/Glossary';
 
 interface MasternodeInfo {
   address: string;
@@ -419,8 +420,10 @@ export default function MasternodesPage() {
         {/* Header */}
         <div className="flex items-center justify-between">
           <div>
-            <h1 className="text-2xl font-semibold text-[var(--text-primary)]">Masternodes</h1>
-            <p className="text-[var(--text-tertiary)] mt-1">XDC Validator network overview — Live from XDCValidator Contract</p>
+            <h1 className="text-2xl font-semibold text-[var(--text-primary)]">
+              <Term name="masternode">Masternodes</Term>
+            </h1>
+            <p className="text-[var(--text-tertiary)] mt-1">XDC <Term name="validator">Validator</Term> network overview — Live from XDCValidator Contract</p>
           </div>
           <div className="flex items-center gap-4">
             <button
@@ -450,7 +453,9 @@ export default function MasternodesPage() {
             <div className="text-2xl font-bold font-mono-nums text-[var(--warning)]">{stats?.totalStandby || '--'}</div>
           </div>
           <div className="card-xdc">
-            <div className="section-header mb-1 text-[var(--critical)]">Penalized</div>
+            <div className="section-header mb-1 text-[var(--critical)]">
+              <Term name="slashing">Penalized</Term>
+            </div>
             <div className="text-2xl font-bold font-mono-nums text-[var(--critical)]">{stats?.totalPenalized || '--'}</div>
           </div>
           <div className="card-xdc">
@@ -464,7 +469,9 @@ export default function MasternodesPage() {
             <div className="text-xs text-[var(--text-tertiary)]">XDC</div>
           </div>
           <div className="card-xdc">
-            <div className="section-header mb-1">Nakamoto Coeff</div>
+            <div className="section-header mb-1">
+              <Term name="nakamoto">Nakamoto Coeff</Term>
+            </div>
             <div className="text-2xl font-bold font-mono-nums">{stats?.nakamotoCoefficient || '--'}</div>
           </div>
         </div>
@@ -765,12 +772,14 @@ export default function MasternodesPage() {
               
               <div className="text-center mb-4">
                 <div className="text-4xl font-bold font-mono-nums text-[var(--accent-blue)]">{stats?.nakamotoCoefficient || '--'}</div>
-                <div className="text-sm text-[var(--text-tertiary)]">Nakamoto Coefficient</div>
+                <div className="text-sm text-[var(--text-tertiary)]">
+                  <Term name="nakamoto">Nakamoto Coefficient</Term>
+                </div>
                 <p className="text-xs text-[var(--text-tertiary)] mt-1">Min validators for 33% control</p>
               </div>
               
               <div className="pt-4 border-t border-white/10">
-                <div className="text-sm font-medium mb-3">Top 10 Validators</div>
+                <div className="text-sm font-medium mb-3">Top 10 <Term name="validator">Validators</Term></div>
                 <div className="space-y-2">
                   {stats?.topValidators.slice(0, 5).map((v, i) => (
                     <div key={v.address} className="flex items-center justify-between">
