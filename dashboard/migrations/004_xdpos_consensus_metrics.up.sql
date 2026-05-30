@@ -112,6 +112,4 @@ WHERE nm.collected_at = (
   SELECT MAX(collected_at) FROM skynet.node_metrics WHERE block_height IS NOT NULL
 );
 
--- Record migration
-INSERT INTO skynet.migrations (name) VALUES ('004_xdpos_consensus_metrics')
-ON CONFLICT (name) DO NOTHING;
+-- (Migration ledger is managed by the runner — no manual insert needed)

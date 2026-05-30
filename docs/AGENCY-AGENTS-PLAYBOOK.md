@@ -1,5 +1,77 @@
 # Agency-Agents Audit Playbook
 
+---
+
+## Single migration path (Sprint 7 Day 1 — PR closes #145 #249 #132 #268)
+
+**One command, one directory, one convention.** Do not use `db:init`.
+
+### Adding a new migration
+
+```bash
+# Create the file pair
+npm run db:migrate -- create my_feature_name
+# Produces:
+#   dashboard/migrations/NNN_my_feature_name.up.sql
+#   dashboard/migrations/NNN_my_feature_name.down.sql
+```
+
+Fill in the SQL, then apply:
+
+```bash
+npm run db:migrate           # apply all pending
+npm run db:migrate:status    # inspect ledger
+npm run db:migrate:down      # rollback one step
+npm run db:migrate -- up --dry-run   # preview without applying
+```
+
+### Naming convention
+
+Every migration file MUST match `NNN_description.(up|down).sql`:
+
+- `NNN` — zero-padded three-digit sequence number (e.g. `022`)
+- `description` — snake_case summary (e.g. `add_alert_channel_type`)
+- Extension — `.up.sql` for forward, `.down.sql` for rollback
+
+**NEVER** create a bare `NNN_description.sql` file — the runner blocks on startup if it
+finds one and will print an error telling you to rename it.
+
+### Fresh DB setup
+
+```bash
+# Drop and recreate (docker dev only)
+docker compose down -v && docker compose up -d skynet-postgres
+# Apply all migrations from scratch
+npm run db:migrate
+```
+
+### Recovery from the old db:init path
+
+If a DB was initialised with the deprecated `db:init` command, `schema_migrations` will be
+empty even though schema objects exist. The runner detects this and refuses to run.
+
+```bash
+# 1. Find the last migration already in the DB (match tables/columns you can see)
+#    e.g. if restart_history_table exists, that is migration 019
+# 2. Stamp the ledger without re-running SQL
+npm run db:migrate:baseline 19
+# 3. Apply only the delta
+npm run db:migrate
+```
+
+### PR auto-close: verb on every issue
+
+GitHub's auto-close only fires when the verb appears before each issue number.
+Use this form in every PR body:
+
+```
+Closes #A, closes #B, closes #C
+```
+
+Not: `Closes #A, #B, #C` (only closes #A).
+
+---
+
 Reusable workflow for running multi-persona codebase audits against any
 project, modelled on the [msitarzewski/agency-agents](https://github.com/msitarzewski/agency-agents)
 pattern and battle-tested across Rounds 1 and 2 of the SkyNet campaign

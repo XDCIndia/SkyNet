@@ -80,8 +80,15 @@ SELECT
   30
 WHERE NOT EXISTS (SELECT 1 FROM skynet.alert_rules WHERE type = 'sync_stall' AND node_id IS NULL);
 
--- Grant permissions
-GRANT ALL ON skynet.alert_rules TO gateway;
-GRANT ALL ON skynet.alert_history TO gateway;
-GRANT USAGE, SELECT ON SEQUENCE skynet.alert_rules_id_seq TO gateway;
-GRANT USAGE, SELECT ON SEQUENCE skynet.alert_history_id_seq TO gateway;
+-- Grant permissions to the gateway role if it exists.
+-- The role is present in production but not in local dev — skip silently if missing.
+DO $$
+BEGIN
+  IF EXISTS (SELECT FROM pg_roles WHERE rolname = 'gateway') THEN
+    GRANT ALL ON skynet.alert_rules TO gateway;
+    GRANT ALL ON skynet.alert_history TO gateway;
+    GRANT USAGE, SELECT ON SEQUENCE skynet.alert_rules_id_seq TO gateway;
+    GRANT USAGE, SELECT ON SEQUENCE skynet.alert_history_id_seq TO gateway;
+  END IF;
+END
+$$;
