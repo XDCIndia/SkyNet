@@ -1,11 +1,75 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { Pool } from 'pg';
+import { z } from 'zod';
 import { broadcastNewBlock, broadcastNodeStatus } from '@/lib/websocket';
 import { authenticateRequest, unauthorizedResponse, forbiddenResponse } from '@/lib/auth';
 import { safeForLog } from '@/lib/logger';
+import { env } from '@/lib/env';
+
+// Zod schema for heartbeat request body — validates at the API boundary (#164)
+const HeartbeatSchema = z.object({
+  nodeId: z.string().uuid({ message: 'nodeId must be a valid UUID' }),
+  blockHeight: z.number().int().nonnegative().optional().default(0),
+  peerCount: z.number().int().nonnegative().optional().default(0),
+  network: z.enum(['mainnet', 'apothem', 'devnet']).optional().default('mainnet'),
+  // isSyncing / syncing — both field names supported for legacy compat
+  syncing: z.boolean().optional(),
+  isSyncing: z.boolean().optional(),
+  clientType: z.string().optional(),
+  clientVersion: z.string().optional(),
+  nodeType: z.string().optional(),
+  coinbase: z.string().optional(),
+  ipv4: z.string().optional(),
+  chainId: z.union([z.string(), z.number()]).optional(),
+  genesisHash: z.string().optional(),
+  healthScore: z.number().optional(),
+  rpcLatencyMs: z.number().optional(),
+  syncProgress: z.number().optional(),
+  gasPrice: z.string().optional(),
+  dockerImage: z.string().optional(),
+  system: z.object({
+    cpuPercent: z.number().optional(),
+    memoryPercent: z.number().optional(),
+    diskPercent: z.number().optional(),
+    diskUsedGb: z.number().optional(),
+    diskTotalGb: z.number().optional(),
+  }).optional(),
+  cpuPercent: z.number().optional(),
+  memoryPercent: z.number().optional(),
+  diskPercent: z.number().optional(),
+  txPool: z.object({
+    pending: z.number().optional(),
+    queued: z.number().optional(),
+  }).optional(),
+  consensus: z.object({
+    epoch: z.number().optional(),
+    round: z.number().optional(),
+    v2Active: z.boolean().optional(),
+    epochProgress: z.number().optional(),
+    chainId: z.union([z.string(), z.number()]).optional(),
+  }).optional(),
+  os: z.object({
+    type: z.string().optional(),
+    release: z.string().optional(),
+    arch: z.string().optional(),
+    kernel: z.string().optional(),
+  }).optional(),
+  security: z.object({
+    score: z.number().optional(),
+  }).optional(),
+  database: z.object({
+    engine: z.string().optional(),
+    totalSize: z.number().optional(),
+    chaindata: z.number().optional(),
+    ancient: z.number().optional(),
+    state: z.number().optional(),
+  }).optional(),
+});
+
+type HeartbeatBody = z.infer<typeof HeartbeatSchema>;
 
 const pool = new Pool({
-  connectionString: process.env.DATABASE_URL || 'postgresql://gateway:gateway@localhost:5433/xdc_gateway'
+  connectionString: env.DATABASE_URL,
 });
 
 export async function POST(request: NextRequest) {
@@ -17,27 +81,38 @@ export async function POST(request: NextRequest) {
   }
 
   const client = await pool.connect();
-  let body: any;
   try {
-    // Issue #38: log JSON parse errors instead of silently dropping them
+    // Issue #38 / #164: parse JSON and validate via zod schema
+    let rawBody: unknown;
     try {
-      body = await request.json();
-    } catch (parseError: any) {
-      console.error('[heartbeat] JSON parse error from', request.headers.get('x-forwarded-for') ?? 'unknown', ':', parseError.message);
+      rawBody = await request.json();
+    } catch (parseError: unknown) {
+      const msg = parseError instanceof Error ? parseError.message : 'unknown parse error';
+      console.error('[heartbeat] JSON parse error from', request.headers.get('x-forwarded-for') ?? 'unknown', ':', msg);
       return NextResponse.json(
-        { success: false, error: 'Invalid JSON body', detail: parseError.message },
+        { success: false, error: 'Invalid JSON body', detail: msg },
         { status: 400 }
       );
     }
 
+    const parsed = HeartbeatSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { success: false, error: 'Validation failed', details: parsed.error.errors },
+        { status: 400 }
+      );
+    }
+
+    const body: HeartbeatBody = parsed.data;
+
     // Support both official agent format and legacy format
-    const nodeId     = body.nodeId;
+    const nodeId      = body.nodeId;
     const blockHeight = body.blockHeight ?? 0;
-    const peerCount  = body.peerCount ?? 0;
-    const network    = body.network ?? 'mainnet';
-    const isSyncing  = body.syncing ?? body.isSyncing ?? false;
+    const peerCount   = body.peerCount ?? 0;
+    const network     = body.network ?? 'mainnet';
+    const isSyncing   = body.syncing ?? body.isSyncing ?? false;
+
     // Issue #32 — Client type auto-detection from RPC fingerprint
-    // If clientType not provided or 'unknown', detect from web3_clientVersion string.
     let clientType = body.clientType ?? 'unknown';
     const clientVersionRaw: string = body.clientVersion ?? '';
     if (!clientType || clientType === 'unknown' || clientType === '') {
@@ -50,9 +125,9 @@ export async function POST(request: NextRequest) {
 
     // Rich fields from official skynet-agent.sh
     const sys        = body.system ?? {};
-    const cpuPct     = sys.cpuPercent   ?? body.cpuPercent    ?? 0;
-    const memPct     = sys.memoryPercent?? body.memoryPercent ?? 0;
-    const diskPct    = sys.diskPercent  ?? body.diskPercent   ?? 0;
+    const cpuPct     = sys.cpuPercent    ?? body.cpuPercent    ?? 0;
+    const memPct     = sys.memoryPercent ?? body.memoryPercent ?? 0;
+    const diskPct    = sys.diskPercent   ?? body.diskPercent   ?? 0;
     const diskUsed   = sys.diskUsedGb   ?? 0;
     const diskTotal  = sys.diskTotalGb  ?? 0;
     const txPending  = body.txPool?.pending ?? 0;
@@ -73,12 +148,12 @@ export async function POST(request: NextRequest) {
     const healthScore = body.healthScore ?? null;
 
     // Consensus fields
-    const consensus       = body.consensus ?? {};
-    const consensusEpoch  = consensus.epoch   ?? null;
-    const consensusRound  = consensus.round   ?? null;
-    const consensusV2     = consensus.v2Active ?? false;
-    const epochProgress   = consensus.epochProgress ?? null;
-    const chainId         = body.chainId ?? consensus.chainId ?? null;
+    const consensus      = body.consensus ?? {};
+    const consensusEpoch = consensus.epoch        ?? null;
+    const consensusRound = consensus.round        ?? null;
+    const consensusV2    = consensus.v2Active     ?? false;
+    const epochProgress  = consensus.epochProgress ?? null;
+    const chainId        = body.chainId ?? consensus.chainId ?? null;
 
     // Genesis/ChainID verification (Issue #30)
     const GENESIS_HASHES: Record<number, string> = {
@@ -92,31 +167,16 @@ export async function POST(request: NextRequest) {
       if (expectedGenesis && genesisHash.toLowerCase() !== expectedGenesis.toLowerCase()) {
         genesisWarning = `Genesis hash mismatch for chainId ${chainId}: expected ${expectedGenesis}, got ${genesisHash}`;
         console.warn(`[heartbeat] ${safeForLog(genesisWarning)} (node: ${safeForLog(nodeId)})`);
-        // We still accept the heartbeat but flag it — return a warning in response
       }
     }
 
     // Database metrics (from SkyOne DB collection, ~every 5 min)
-    const dbMetrics  = body.database ?? null;
-    const dbEngine   = dbMetrics?.engine ?? null;
-    const dbTotal    = dbMetrics?.totalSize ?? null;
+    const dbMetrics   = body.database ?? null;
+    const dbEngine    = dbMetrics?.engine    ?? null;
+    const dbTotal     = dbMetrics?.totalSize ?? null;
     const dbChaindata = dbMetrics?.chaindata ?? null;
-    const dbAncient  = dbMetrics?.ancient ?? null;
-    const dbState    = dbMetrics?.state ?? null;
-
-    if (!nodeId) {
-      return NextResponse.json({ success: false, error: 'nodeId required' }, { status: 400 });
-    }
-
-    // #177 — validate nodeId is a UUID (v1–v5). Reject early to avoid burning
-    // a DB roundtrip on obviously malformed payloads.
-    const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-    if (typeof nodeId !== 'string' || !UUID_REGEX.test(nodeId)) {
-      return NextResponse.json(
-        { success: false, error: 'nodeId must be a valid UUID', code: 'INVALID_NODE_ID' },
-        { status: 400 }
-      );
-    }
+    const dbAncient   = dbMetrics?.ancient   ?? null;
+    const dbState     = dbMetrics?.state     ?? null;
 
     // #275: Node-ownership check — a node-specific key must only write its own heartbeat.
     // Master keys (permissions=['*']) bypass this to allow background jobs / ops tooling.

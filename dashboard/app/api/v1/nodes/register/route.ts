@@ -40,19 +40,15 @@ function parseSmartNodeName(name: string): {
 } | null {
   const parts = name.split('-');
   if (parts.length < 5) return null;
-  
-  // Last part is network
-  const network = parts[parts.length - 1];
-  // Second to last is IP (with dashes instead of dots)
-  const ip = parts[parts.length - 2].replace(/-/g, '.');
-  // Third from last is node type
-  const nodeType = parts[parts.length - 3];
-  // Version is typically second part (starts with v)
-  const versionPart = parts.find(p => p.startsWith('v') && /v?\d/.test(p));
-  const version = versionPart || 'unknown';
-  // Client is first part
-  const clientType = parts[0];
-  
+
+  // Safe casts: length >= 5 guarantees these indices exist
+  const network = parts[parts.length - 1] as string;
+  const ip = (parts[parts.length - 2] as string).replace(/-/g, '.');
+  const nodeType = parts[parts.length - 3] as string;
+  const versionPart = parts.find((p: string) => p.startsWith('v') && /v?\d/.test(p));
+  const version = versionPart ?? 'unknown';
+  const clientType = parts[0] as string;
+
   return { clientType, version, nodeType, ip, network };
 }
 

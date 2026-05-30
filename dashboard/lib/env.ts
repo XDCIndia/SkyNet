@@ -1,10 +1,15 @@
 /**
  * XDC SkyNet - Environment Validation
- * Validates all required environment variables on startup
+ * Validates all required environment variables on startup using zod.
+ *
+ * Two usage patterns:
+ *   import { env } from '@/lib/env'          // direct parsed object (fail-fast)
+ *   import { getEnv } from '@/lib/env'       // lazy-init getter (legacy compat)
+ *
+ * feat(#164): strict env typing — all process.env accesses go through this module.
  */
 
 import { z } from 'zod';
-import { logger } from './logger';
 
 // =============================================================================
 // Environment Schema
@@ -12,89 +17,146 @@ import { logger } from './logger';
 
 const envSchema = z.object({
   // Required
-  DATABASE_URL: z.string().url('DATABASE_URL must be a valid PostgreSQL URL'),
-  API_KEYS: z.string().min(1, 'API_KEYS must contain at least one key'),
+  DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
+  API_KEYS: z.string().min(1, 'API_KEYS is required'),
 
   // Optional with defaults
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
   PORT: z.coerce.number().default(3005),
   WS_PORT: z.coerce.number().default(3006),
   DB_SCHEMA: z.string().default('skynet'),
-  
+
+  // RPC endpoints
+  XDC_RPC_URL: z.string().url().default('https://new.xdcrpc.com'),
+  XDC_APOTHEM_RPC_URL: z.string().url().default('https://apothem.xdcrpc.com'),
+  RPC_URL: z.string().optional(),
+  ERIGON_RPC_URL: z.string().optional(),
+  GETH_RPC_URL: z.string().optional(),
+  NETHERMIND_RPC_URL: z.string().optional(),
+  RETH_RPC_URL: z.string().optional(),
+
   // Optional Redis
-  REDIS_URL: z.string().url().optional(),
-  
+  REDIS_URL: z.string().optional(),
+
   // Optional rate limiting
   RATE_LIMIT_WINDOW_MS: z.coerce.number().optional().default(60000),
   RATE_LIMIT_MAX_REQUESTS: z.coerce.number().optional().default(120),
-  
+  RATE_LIMIT_PUBLIC: z.coerce.number().optional().default(600),
+  RATE_LIMIT_AUTHENTICATED: z.coerce.number().optional().default(1200),
+  RATE_LIMIT_HEARTBEAT: z.coerce.number().optional().default(600),
+
   // Optional database pool
   DB_POOL_MAX: z.coerce.number().optional().default(20),
   DB_POOL_MIN: z.coerce.number().optional().default(5),
   DB_CONNECTION_TIMEOUT: z.coerce.number().optional().default(10000),
-  
+  DB_IDLE_TIMEOUT: z.coerce.number().optional().default(30000),
+  DB_ACQUIRE_TIMEOUT: z.coerce.number().optional().default(10000),
+  DB_STATEMENT_TIMEOUT: z.coerce.number().optional().default(30000),
+
   // Optional notifications
   SMTP_HOST: z.string().optional(),
   SMTP_PORT: z.coerce.number().optional(),
   SMTP_USER: z.string().optional(),
   SMTP_PASS: z.string().optional(),
+  SMTP_FROM: z.string().optional(),
   TELEGRAM_BOT_TOKEN: z.string().optional(),
   TELEGRAM_CHAT_ID: z.string().optional(),
-  
+  SLACK_WEBHOOK_URL: z.string().optional(),
+  ALERT_WEBHOOK_URL: z.string().optional(),
+  ALERT_EMAIL: z.string().optional(),
+  WEBHOOK_URL: z.string().optional(),
+  WEBHOOK_SECRET: z.string().optional(),
+
+  // Optional alert thresholds
+  ALERT_OFFLINE_MINUTES: z.coerce.number().optional().default(5),
+  ALERT_SYNC_STALL_MINUTES: z.coerce.number().optional().default(10),
+  ALERT_PEER_DROP_THRESHOLD: z.coerce.number().optional().default(2),
+  ALERT_COOLDOWN_MINUTES: z.coerce.number().optional().default(30),
+
   // Optional features
   ENABLE_WEBSOCKET: z.coerce.boolean().optional().default(true),
   ENABLE_METRICS_COLLECTION: z.coerce.boolean().optional().default(true),
-  // Default 'true' to match isRateLimitingEnabled() — middleware enforces unless
-  // explicitly set to 'false' or NODE_ENV=test (#182). ENABLE_AUTH removed
-  // entirely by #170 (was a dangerous kill-switch).
   ENABLE_RATE_LIMIT: z.enum(['true', 'false']).optional().default('true'),
   REQUIRE_WS_AUTH: z.enum(['true', 'false']).optional().default('true'),
-  
+  WS_MAX_CLIENTS: z.coerce.number().optional().default(1000),
+
   // Optional CORS
   CORS_ALLOWED_ORIGINS: z.string().optional(),
-  
+  ALLOWED_ORIGINS: z.string().optional(),
+
   // Optional logging
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).optional().default('info'),
-  
+  APP_VERSION: z.string().optional(),
+
   // Optional shutdown
   SHUTDOWN_TIMEOUT: z.coerce.number().optional().default(30000),
+
+  // Optional paths / discovery
+  KNOWN_ADDRESSES_PATH: z.string().optional(),
+  MIGRATIONS_DIR: z.string().optional(),
+  PLAYBOOK_PATH: z.string().optional(),
+  NAME_RESOLVER_TTL_MS: z.coerce.number().optional().default(3600000),
+
+  // Optional auth
+  JWT_SECRET: z.string().optional(),
+  ADMIN_API_KEY: z.string().optional(),
+  ADMIN_SECRET: z.string().optional(),
+  DASHBOARD_API_KEY: z.string().optional(),
+  CLEANUP_SECRET: z.string().optional(),
+  CRON_SECRET: z.string().optional(),
+
+  // Optional URLs
+  NEXTAUTH_URL: z.string().optional(),
+  NEXT_PUBLIC_APP_URL: z.string().optional(),
+  NEXT_PUBLIC_WS_URL: z.string().optional(),
+  NEXT_PUBLIC_BUILD_SHA: z.string().optional(),
+  DASHBOARD_URL: z.string().optional(),
+  AGENT_INSTALL_URL: z.string().optional(),
+  PROMETHEUS_URL: z.string().optional(),
+
+  // Optional collection intervals
+  COLLECTOR_INTERVAL: z.coerce.number().optional().default(30000),
+  HEALTH_INTERVAL: z.coerce.number().optional().default(60000),
+
+  // Optional node identity (for agent deployments)
+  NODE_NAME: z.string().optional(),
+  CORS_ORIGINS: z.string().optional(),
 });
 
 export type ValidatedEnv = z.infer<typeof envSchema>;
 
 // =============================================================================
-// Validation
+// Fail-fast parse — used at module load time for server-side code
+// Import this in lib/ and app/api/ files that run server-side only.
 // =============================================================================
 
-let validatedEnv: ValidatedEnv | null = null;
-
-export function validateEnvironment(): ValidatedEnv {
-  if (validatedEnv) return validatedEnv;
-  
+function parseEnv(): ValidatedEnv {
   const result = envSchema.safeParse(process.env);
-  
+
   if (!result.success) {
     const issues = result.error.issues;
-    
-    console.error('\n❌ Environment Validation Failed\n');
+
+    // Use console.error directly — logger may not be initialised yet
+    console.error('\nEnvironment Validation Failed\n');
     console.error('The following environment variables have issues:\n');
-    
+
     for (const issue of issues) {
       const path = issue.path.join('.');
-      console.error(`  • ${path}: ${issue.message}`);
+      console.error(`  ${path}: ${issue.message}`);
     }
-    
+
     console.error('\nRequired environment variables:');
     console.error('  DATABASE_URL - PostgreSQL connection string');
     console.error('  API_KEYS     - Comma-separated list of API keys\n');
-    
-    if (process.env.NODE_ENV === 'production') {
-      throw new Error('Environment validation failed');
+
+    if (process.env['NODE_ENV'] === 'production') {
+      throw new Error('Environment validation failed — refusing to start in production with missing env vars');
     }
-    
-    console.warn('⚠️  Running with partial configuration in development mode\n');
-    
-    // Return defaults for development
+
+    // In development/test, warn and fall back to safe defaults so the dev
+    // server still starts without a full .env file.
+    console.warn('Running with partial configuration in development/test mode\n');
+
     return {
       DATABASE_URL: 'postgresql://localhost:5432/skynet',
       API_KEYS: 'dev_key_not_for_production',
@@ -102,45 +164,70 @@ export function validateEnvironment(): ValidatedEnv {
       PORT: 3005,
       WS_PORT: 3006,
       DB_SCHEMA: 'skynet',
+      XDC_RPC_URL: 'https://new.xdcrpc.com',
+      XDC_APOTHEM_RPC_URL: 'https://apothem.xdcrpc.com',
       RATE_LIMIT_WINDOW_MS: 60000,
       RATE_LIMIT_MAX_REQUESTS: 120,
+      RATE_LIMIT_PUBLIC: 600,
+      RATE_LIMIT_AUTHENTICATED: 1200,
+      RATE_LIMIT_HEARTBEAT: 600,
       DB_POOL_MAX: 20,
       DB_POOL_MIN: 5,
       DB_CONNECTION_TIMEOUT: 10000,
+      DB_IDLE_TIMEOUT: 30000,
+      DB_ACQUIRE_TIMEOUT: 10000,
+      DB_STATEMENT_TIMEOUT: 30000,
       ENABLE_RATE_LIMIT: 'true' as const,
       REQUIRE_WS_AUTH: 'true' as const,
       ENABLE_WEBSOCKET: true,
       ENABLE_METRICS_COLLECTION: true,
+      WS_MAX_CLIENTS: 1000,
       LOG_LEVEL: 'info' as const,
       SHUTDOWN_TIMEOUT: 30000,
+      ALERT_OFFLINE_MINUTES: 5,
+      ALERT_SYNC_STALL_MINUTES: 10,
+      ALERT_PEER_DROP_THRESHOLD: 2,
+      ALERT_COOLDOWN_MINUTES: 30,
+      NAME_RESOLVER_TTL_MS: 3600000,
+      COLLECTOR_INTERVAL: 30000,
+      HEALTH_INTERVAL: 60000,
     };
   }
-  
-  validatedEnv = result.data;
-  logger.info('Environment validated successfully');
-  
-  return validatedEnv;
+
+  return result.data;
 }
 
+/**
+ * Parsed and validated environment.
+ * Fails fast on startup in production if required vars are missing.
+ * Falls back to dev defaults in development/test.
+ */
+export const env: ValidatedEnv = parseEnv();
+
 // =============================================================================
-// Convenience Getters
+// Legacy lazy-init getter (kept for backward compatibility)
 // =============================================================================
+
+export function validateEnvironment(): ValidatedEnv {
+  return env;
+}
 
 export function getEnv(): ValidatedEnv {
-  if (!validatedEnv) {
-    return validateEnvironment();
-  }
-  return validatedEnv;
+  return env;
 }
 
+// =============================================================================
+// Convenience predicates
+// =============================================================================
+
 export function isDevelopment(): boolean {
-  return getEnv().NODE_ENV === 'development';
+  return env.NODE_ENV === 'development';
 }
 
 export function isProduction(): boolean {
-  return getEnv().NODE_ENV === 'production';
+  return env.NODE_ENV === 'production';
 }
 
 export function isTest(): boolean {
-  return getEnv().NODE_ENV === 'test';
+  return env.NODE_ENV === 'test';
 }
