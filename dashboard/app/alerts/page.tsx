@@ -28,6 +28,7 @@ import {
   ChevronRight,
 } from 'lucide-react';
 import DashboardLayout from '@/components/DashboardLayout';
+import { EmptyState } from '@/components/ui';
 import {
   fetchWithAdminAuth,
   getAdminToken,
@@ -515,11 +516,12 @@ export default function AlertsPage() {
               ))}
 
               {activeAlerts.length === 0 && (
-                <div className="text-center py-12 text-[var(--text-tertiary)]">
-                  <CheckCircle className="w-12 h-12 mx-auto mb-4 opacity-50 text-[var(--success)]" />
-                  <p className="text-[var(--success)]">All clear — no active alerts</p>
-                  <p className="text-sm mt-1">Alert evaluation runs every 5 minutes via heartbeat</p>
-                </div>
+                <EmptyState
+                  icon={<CheckCircle className="w-12 h-12 text-[var(--success)]" />}
+                  title="All clear — no active alerts"
+                  description="Your nodes are healthy. Alert evaluation runs every 5 minutes. Set up rules to get notified when something needs attention."
+                  action={{ label: 'Create an alert rule', onClick: () => { setActiveTab('rules'); } }}
+                />
               )}
             </div>
           </div>
@@ -619,16 +621,12 @@ export default function AlertsPage() {
               ))}
 
               {rules.length === 0 && (
-                <div className="text-center py-12 text-[var(--text-tertiary)]">
-                  <Bell className="w-12 h-12 mx-auto mb-4 opacity-50" />
-                  <p>No alert rules configured</p>
-                  <button
-                    onClick={() => { setEditingRule(null); setShowRuleModal(true); }}
-                    className="mt-4 text-[var(--accent-blue)] hover:underline"
-                  >
-                    Create your first rule
-                  </button>
-                </div>
+                <EmptyState
+                  icon={<Bell className="w-12 h-12" />}
+                  title="No alert rules configured"
+                  description="Alert rules watch your nodes for conditions like high CPU, low peers, or block stalls, then fire notifications to your channels."
+                  action={{ label: 'Create your first rule', onClick: () => { setEditingRule(null); setShowRuleModal(true); } }}
+                />
               )}
             </div>
           </div>
@@ -705,9 +703,13 @@ export default function AlertsPage() {
               ))}
 
               {channels.length === 0 && (
-                <div className="col-span-2 text-center py-12 text-[var(--text-tertiary)]">
-                  <Mail className="w-12 h-12 mx-auto mb-4 opacity-50" />
-                  <p>No notification channels configured</p>
+                <div className="col-span-2">
+                  <EmptyState
+                    icon={<Mail className="w-12 h-12" />}
+                    title="No notification channels configured"
+                    description="Add a Telegram bot, email address, or webhook so that alert rules have somewhere to send notifications when conditions fire."
+                    action={{ label: 'Add a channel', onClick: () => { setEditingChannel(null); setShowChannelModal(true); } }}
+                  />
                 </div>
               )}
             </div>
@@ -807,10 +809,12 @@ export default function AlertsPage() {
               ))}
 
               {history.length === 0 && (
-                <div className="text-center py-12 text-[var(--text-tertiary)]">
-                  <CheckCircle className="w-12 h-12 mx-auto mb-4 opacity-50 text-[var(--success)]" />
-                  <p>No alerts in history</p>
-                </div>
+                <EmptyState
+                  icon={<CheckCircle className="w-12 h-12 text-[var(--success)]" />}
+                  title="No alert history yet"
+                  description="Fired alerts will be recorded here. History lets you audit past incidents and see how quickly issues were resolved."
+                  action={{ label: 'View alert rules', onClick: () => setActiveTab('rules') }}
+                />
               )}
             </div>
 

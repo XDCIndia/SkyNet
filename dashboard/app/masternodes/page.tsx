@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import DashboardLayout from '@/components/DashboardLayout';
 import { SkeletonTableRows } from '@/components/Skeleton';
 import { useDelayedLoading } from '@/lib/hooks/useDelayedLoading';
-import { 
+import {
   Pickaxe,
   Users,
   AlertTriangle,
@@ -23,6 +23,7 @@ import {
   ChevronFirst,
   RefreshCw
 } from 'lucide-react';
+import { EmptyState } from '@/components/ui';
 
 interface MasternodeInfo {
   address: string;
@@ -540,10 +541,12 @@ export default function MasternodesPage() {
                   ))}
                 </div>
               ) : currentNodes.length === 0 ? (
-                <div className="py-8 text-center text-[var(--text-tertiary)]">
-                  No masternodes found
-                  {searchTerm && <div className="text-xs mt-1">Try a different search term</div>}
-                </div>
+                <EmptyState
+                  icon={<Pickaxe className="w-10 h-10" />}
+                  title="No masternodes found"
+                  description={searchTerm ? 'No masternodes match your search. Try a different address fragment.' : 'No masternodes are registered under the current filter.'}
+                  action={searchTerm ? { label: 'Clear search', onClick: () => handleSearchChange('') } : undefined}
+                />
               ) : (
                 currentNodes.map((node) => (
                   <div
@@ -633,9 +636,13 @@ export default function MasternodesPage() {
                     <SkeletonTableRows colSpan={7} rows={5} />
                   ) : loading ? null : currentNodes.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="py-8 text-center text-[var(--text-tertiary)]">
-                        No masternodes found
-                        {searchTerm && <div className="text-xs mt-1">Try a different search term</div>}
+                      <td colSpan={7}>
+                        <EmptyState
+                          icon={<Pickaxe className="w-10 h-10" />}
+                          title="No masternodes found"
+                          description={searchTerm ? 'No masternodes match your search. Try a different address fragment.' : 'No masternodes are registered under the current filter.'}
+                          action={searchTerm ? { label: 'Clear search', onClick: () => handleSearchChange('') } : undefined}
+                        />
                       </td>
                     </tr>
                   ) : (

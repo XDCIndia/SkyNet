@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { RefreshCw, RotateCcw, ChevronDown, ChevronUp, CheckCircle2, XCircle, Clock, Zap, Shield } from 'lucide-react';
+import { EmptyState } from '@/components/ui';
 
 interface RestartEvent {
   id: number;
@@ -197,11 +198,11 @@ export default function RestartHistory({ nodeId }: RestartHistoryProps) {
               Loading restart history…
             </div>
           ) : restarts.length === 0 ? (
-            <div className="flex flex-col items-center py-8 text-center">
-              <CheckCircle2 className="w-8 h-8 text-[#10B981] mb-2" />
-              <p className="text-sm text-[#64748B]">No restarts recorded yet</p>
-              <p className="text-xs text-[#475569] mt-1">Restart events will appear here when SkyOne triggers auto-heal.</p>
-            </div>
+            <EmptyState
+              icon={<CheckCircle2 className="w-10 h-10 text-[var(--success)]" />}
+              title="No restarts recorded yet"
+              description="Auto-heal restart events will appear here when SkyNet detects a block stall and triggers a recovery. This node has been running without interruption."
+            />
           ) : (
             <div className="relative">
               {/* Timeline line */}

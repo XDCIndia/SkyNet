@@ -1,6 +1,8 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
+import { EmptyState } from '@/components/ui';
+import { AlertCircle } from 'lucide-react';
 
 interface Issue {
   id: string;
@@ -147,8 +149,13 @@ export default function V2IssuesPage() {
       {/* Issues List */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         {filtered.length === 0 ? (
-          <div className="glass-card" style={{ padding: 40, textAlign: 'center', animationDelay: '0.2s' }}>
-            <div style={{ fontSize: 12, color: 'rgba(255,255,255,0.3)' }}>No issues match your filters</div>
+          <div className="glass-card" style={{ animationDelay: '0.2s' }}>
+            <EmptyState
+              icon={<AlertCircle className="w-10 h-10" />}
+              title="No issues match your filters"
+              description="Try adjusting the status, repo, or severity filters to broaden your view, or check back once issues have been detected."
+              action={{ label: 'Clear filters', onClick: () => { setSearch(''); setFilterRepo('all'); setFilterSeverity('all'); setFilterStatus('all'); } }}
+            />
           </div>
         ) : filtered.map((issue, i) => {
           const sc = severityColor(issue.severity);
