@@ -1,8 +1,9 @@
 'use client';
 
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef, type ReactNode } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import DashboardLayout from '@/components/DashboardLayout';
+import { Term } from '@/components/ui/Glossary';
 import { 
   Server, 
   AlertTriangle, 
@@ -247,13 +248,13 @@ function SecuritySuggestions({ issues }: { issues?: string | string[] | null }) 
     );
   }
   
-  const issueMap: Record<string, { icon: React.ReactNode; text: string }> = {
+  const issueMap: Record<string, { icon: ReactNode; text: ReactNode }> = {
     ssh_default_port: { icon: <AlertCircle className="w-4 h-4 text-[#F59E0B]" />, text: 'SSH running on default port 22 — Change to non-standard port' },
     root_login_enabled: { icon: <AlertCircle className="w-4 h-4 text-[#F59E0B]" />, text: 'Root login via SSH is enabled — Disable in /etc/ssh/sshd_config' },
     no_firewall: { icon: <ShieldAlert className="w-4 h-4 text-[#EF4444]" />, text: 'No active firewall (UFW) — Install and enable UFW' },
     no_fail2ban: { icon: <ShieldAlert className="w-4 h-4 text-[#F59E0B]" />, text: 'Fail2ban is not running — Install fail2ban to protect against brute force' },
     no_auto_updates: { icon: <Info className="w-4 h-4 text-[#F59E0B]" />, text: 'Unattended upgrades not installed — Enable automatic security updates' },
-    rpc_exposed: { icon: <ShieldAlert className="w-4 h-4 text-[#EF4444]" />, text: 'RPC API exposed to all interfaces (0.0.0.0) — Bind to 127.0.0.1 only' },
+    rpc_exposed: { icon: <ShieldAlert className="w-4 h-4 text-[#EF4444]" />, text: <><Term name="rpc">RPC</Term> API exposed to all interfaces (0.0.0.0) — Bind to 127.0.0.1 only</> },
     docker_root: { icon: <Info className="w-4 h-4 text-[#F59E0B]" />, text: 'Docker running as root — Consider rootless Docker mode' },
   };
   
@@ -844,7 +845,7 @@ export default function NodeDetailPage() {
               <AlertTriangle className="w-4 h-4" />Set Alert
             </button>
             <button onClick={() => setToast({ message: 'Add peers dialog not implemented', type: 'error' })} className="flex items-center gap-2 px-4 py-2 bg-[#10B981]/10 hover:bg-[#10B981]/20 text-[#10B981] rounded-lg text-sm transition-colors">
-              <UserPlus className="w-4 h-4" />Add Peers
+              <UserPlus className="w-4 h-4" /><Term name="peer">Add Peers</Term>
             </button>
             <button
               ref={removeNodeBtnRef}
@@ -991,7 +992,9 @@ export default function NodeDetailPage() {
                 <div className="w-6 h-6 rounded-lg bg-[#10B981]/10 flex items-center justify-center">
                   <span className="text-xs">💰</span>
                 </div>
-                <div className="text-[12px] uppercase text-[#64748B] font-medium tracking-wider">Coinbase Address</div>
+                <div className="text-[12px] uppercase text-[#64748B] font-medium tracking-wider">
+                  <Term name="coinbase">Coinbase Address</Term>
+                </div>
               </div>
               <CoinbaseDisplay coinbase={status.coinbase} />
             </div>

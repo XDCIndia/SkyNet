@@ -1,6 +1,7 @@
 'use client';
 
 import { Layers, Zap, RotateCcw, TrendingUp } from 'lucide-react';
+import { Term } from '@/components/ui/Glossary';
 
 interface ConsensusPanelProps {
   epoch?: number;
@@ -55,8 +56,8 @@ export function ConsensusPanel({
           <Layers className="w-5 h-5 text-[#1E90FF]" />
         </div>
         <div>
-          <h2 className="text-lg font-semibold flex items-center gap-2">XDPoS Consensus <span className="ml-2 px-2 py-0.5 text-[10px] font-bold bg-gradient-to-r from-blue-500 to-purple-500 text-white rounded-full uppercase tracking-wide">New</span></h2>
-          <p className="text-xs text-[#64748B]">Epoch progress &amp; protocol version</p>
+          <h2 className="text-lg font-semibold flex items-center gap-2"><Term name="xdpos">XDPoS</Term> Consensus <span className="ml-2 px-2 py-0.5 text-[10px] font-bold bg-gradient-to-r from-blue-500 to-purple-500 text-white rounded-full uppercase tracking-wide">New</span></h2>
+          <p className="text-xs text-[#64748B]"><Term name="epoch">Epoch</Term> progress &amp; protocol version</p>
         </div>
 
         {/* V1/V2 Badge */}
@@ -82,7 +83,7 @@ export function ConsensusPanel({
             <div className="w-6 h-6 rounded-lg bg-[#1E90FF]/10 flex items-center justify-center">
               <Layers className="w-3 h-3 text-[#1E90FF]" />
             </div>
-            <span className="text-[11px] uppercase text-[#64748B] font-medium tracking-wider">Epoch</span>
+            <span className="text-[11px] uppercase text-[#64748B] font-medium tracking-wider"><Term name="epoch">Epoch</Term></span>
           </div>
           <div className="text-xl font-bold font-mono-nums text-[#1E90FF]">
             {epoch != null ? epoch.toLocaleString() : '—'}
