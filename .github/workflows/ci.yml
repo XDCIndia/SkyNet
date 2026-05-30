@@ -104,16 +104,23 @@ jobs:
             --schema=skynet \
             > /tmp/actual_schema.sql
 
-          # Normalise both files: strip pg_dump header comments and blank lines
-          # so timestamp/version noise doesn't cause false failures
-          grep -vE '^(--|$)' /tmp/actual_schema.sql | sort > /tmp/actual_norm.sql
-          grep -vE '^(--|$)' lib/db/schema.sql | sort > /tmp/expected_norm.sql
+          # Normalise both files preserving DDL order (order matters for FK deps).
+          # Strip only version-volatile noise:
+          #   - SQL SET statements  (SET foo = bar;)
+          #   - pg_catalog config   (SELECT pg_catalog.set_config(...))
+          #   - comment lines       (-- ...)
+          #   - blank lines
+          #   - trailing whitespace per line
+          # Do NOT sort — column and constraint ordering is semantically significant.
+          node scripts/normalize-schema-dump.mjs /tmp/actual_schema.sql > /tmp/actual_norm.sql
+          node scripts/normalize-schema-dump.mjs lib/db/schema.sql     > /tmp/expected_norm.sql
 
           if ! diff -u /tmp/expected_norm.sql /tmp/actual_norm.sql > /tmp/schema_diff.txt 2>&1; then
             echo "::error::schema.sql is out of sync with migrations."
             echo ""
             echo "The checked-in lib/db/schema.sql does not match the result of running"
-            echo "all migrations against a fresh database. Diff:"
+            echo "all migrations against a fresh database. Diff (normalised — SET/comment"
+            echo "lines stripped, order preserved):"
             echo ""
             cat /tmp/schema_diff.txt
             echo ""
