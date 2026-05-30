@@ -36,8 +36,8 @@ function StatusDot({ status }: { status: string }) {
 function NodeTypeBadge({ nodeType }: { nodeType?: string }) {
   if (!nodeType) return null;
   const styles: Record<string, string> = {
-    masternode: 'bg-[var(--success)]/10 text-[var(--success)] border-[#10B981]/20',
-    standby: 'bg-[var(--warning)]/10 text-[var(--warning)] border-[#F59E0B]/20',
+    masternode: 'bg-[var(--success)]/10 text-[var(--success)] border-[var(--success)]/20',
+    standby: 'bg-[var(--warning)]/10 text-[var(--warning)] border-[var(--warning)]/20',
     fullnode: 'bg-[var(--accent-blue)]/10 text-[var(--accent-blue)] border-[var(--accent-blue)]/20',
   };
   const bg = styles[nodeType.toLowerCase()] ?? styles.fullnode ?? '';
@@ -78,7 +78,7 @@ function MiniRingGauge({ value, label }: { value: number | null; label: string }
   const pct = value ?? 0;
   const r = 9;
   const circ = 2 * Math.PI * r;
-  const stroke = pct > 80 ? '#EF4444' : pct > 60 ? '#F59E0B' : '#10B981';
+  const stroke = pct > 80 ? 'var(--critical)' : pct > 60 ? 'var(--warning)' : 'var(--success)';
   const trackColor = 'var(--border-subtle)';
   const arc = (pct / 100) * circ;
   return (
@@ -172,7 +172,7 @@ function TableRow({
           className={`w-4 h-4 rounded border flex items-center justify-center transition-colors ${
             isSelected
               ? 'bg-[var(--accent-blue)] border-[var(--accent-blue)]'
-              : 'border-[#64748B] hover:border-[var(--accent-blue)]'
+              : 'border-[var(--text-muted)] hover:border-[var(--accent-blue)]'
           }`}
         >
           {isSelected && <CheckSquare className="w-3 h-3 text-white" />}
@@ -356,7 +356,7 @@ export default function NodeTable({
                       ? 'bg-[var(--accent-blue)] border-[var(--accent-blue)]'
                       : selectedNodes.size > 0
                         ? 'bg-[var(--accent-blue)]/50 border-[var(--accent-blue)]'
-                        : 'border-[#64748B] hover:border-[var(--accent-blue)]'
+                        : 'border-[var(--text-muted)] hover:border-[var(--accent-blue)]'
                   }`}
                   onClick={() => onSelectAll(!allSelected)}
                 >

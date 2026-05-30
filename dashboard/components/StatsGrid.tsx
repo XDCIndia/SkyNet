@@ -31,7 +31,7 @@ function StatCard({ icon, label, value, change, changeType = 'neutral', suffix =
   const getChangeColor = () => {
     if (changeType === 'positive') return 'text-[var(--success)]';
     if (changeType === 'negative') return 'text-[var(--critical)]';
-    return 'text-[#6B7280]';
+    return 'text-[var(--text-secondary)]';
   };
   
   const ChangeIcon = change && change >= 0 ? TrendingUp : TrendingDown;
@@ -55,7 +55,7 @@ function StatCard({ icon, label, value, change, changeType = 'neutral', suffix =
         <span className="stat-value font-mono-nums">
           {value > 0 ? formatValue(displayValue) : '—'}
         </span>
-        {suffix && <span className="text-sm text-[#6B7280]">{suffix}</span>}
+        {suffix && <span className="text-sm text-[var(--text-secondary)]">{suffix}</span>}
       </div>
     </div>
   );

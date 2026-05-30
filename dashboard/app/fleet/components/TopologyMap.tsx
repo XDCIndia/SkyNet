@@ -30,8 +30,8 @@ interface TopologyMapProps {
 const STATUS_COLORS: Record<string, string> = {
   online: '#22c55e',
   syncing: '#eab308',
-  offline: '#ef4444',
-  unknown: '#6b7280',
+  offline: 'var(--critical)',
+  unknown: 'var(--text-secondary)',
 };
 
 const CLIENT_ACCENT: Record<string, string> = {
@@ -136,8 +136,8 @@ export default function TopologyMap({
               (nodes.find((n) => n.id === activeNode)?.connectedTo.includes(node.id) ||
                 node.connectedTo.includes(activeNode ?? ''));
 
-            const accent = CLIENT_ACCENT[node.clientType.toLowerCase()] ?? '#9ca3af';
-            const statusColor = STATUS_COLORS[node.status] ?? '#6b7280';
+            const accent = CLIENT_ACCENT[node.clientType.toLowerCase()] ?? 'var(--text-secondary)';
+            const statusColor = STATUS_COLORS[node.status] ?? 'var(--text-secondary)';
             const nodeR = isActive ? 22 : isConnected ? 18 : 14;
 
             return (
@@ -177,7 +177,7 @@ export default function TopologyMap({
                   textAnchor="middle"
                   y={nodeR + 14}
                   fontSize={9}
-                  fill={isActive ? '#f3f4f6' : '#9ca3af'}
+                  fill={isActive ? '#f3f4f6' : 'var(--text-secondary)'}
                   style={{ pointerEvents: 'none', userSelect: 'none' }}
                 >
                   {node.name.length > 12 ? node.name.slice(0, 11) + '…' : node.name}

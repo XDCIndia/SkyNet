@@ -49,9 +49,9 @@ function HealthScoreGauge({ score, rating }: { score: number; rating: string }) 
   const strokeDashoffset = circumference - (score / 100) * circumference;
 
   const getColor = () => {
-    if (score >= 80) return '#10B981';
-    if (score >= 50) return '#F59E0B';
-    return '#EF4444';
+    if (score >= 80) return 'var(--success)';
+    if (score >= 50) return 'var(--warning)';
+    return 'var(--critical)';
   };
 
   return (
@@ -312,7 +312,7 @@ export default function ExecutiveDashboard() {
           {/* Validator Leaderboard */}
           <div className="card-xdc lg:col-span-2">
             <div className="flex items-center gap-3 mb-6">
-              <div className="w-10 h-10 rounded-xl bg-[rgba(139,92,246,0.1)] flex items-center justify-center text-[#8B5CF6]">
+              <div className="w-10 h-10 rounded-xl bg-[rgba(139,92,246,0.1)] flex items-center justify-center text-[var(--purple)]">
                 <Users className="w-5 h-5" />
               </div>
               <div>
@@ -368,7 +368,7 @@ export default function ExecutiveDashboard() {
       {/* Social Card Modal */}
       {showSocialCard && (
         <div className="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center z-50">
-          <div className="bg-[#111827] rounded-2xl p-6 max-w-lg w-full mx-4 border border-white/10">
+          <div className="bg-[var(--bg-card)] rounded-2xl p-6 max-w-lg w-full mx-4 border border-white/10">
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-lg font-semibold">Social Card Preview</h3>
               <button
@@ -380,7 +380,7 @@ export default function ExecutiveDashboard() {
             </div>
 
             <div
-              className="aspect-[1200/675] bg-gradient-to-br from-[#0A0E1A] to-[#111827] rounded-xl p-6 border border-white/10 relative overflow-hidden"
+              className="aspect-[1200/675] bg-gradient-to-br from-[var(--bg-body)] to-[var(--bg-card)] rounded-xl p-6 border border-white/10 relative overflow-hidden"
               style={{ aspectRatio: '1200/675' }}
             >
               <div className="absolute inset-0 opacity-20"
@@ -392,7 +392,7 @@ export default function ExecutiveDashboard() {
 
               <div className="relative z-10 h-full flex flex-col">
                 <div className="flex items-center gap-3 mb-4">
-                  <div className="w-10 h-10 rounded-full bg-gradient-to-br from-[#1E90FF]/20 to-[#10B981]/20 flex items-center justify-center border border-[var(--accent-blue)]/30">
+                  <div className="w-10 h-10 rounded-full bg-gradient-to-br from-[var(--accent-blue)]/20 to-[var(--success)]/20 flex items-center justify-center border border-[var(--accent-blue)]/30">
                     <Pickaxe className="w-5 h-5 text-[var(--accent-blue)]" />
                   </div>
                   <div>

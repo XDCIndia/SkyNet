@@ -73,12 +73,12 @@ function StatCard({
         <div className={`w-6 h-6 rounded-lg flex items-center justify-center`} style={{ background: `${color}20` }}>
           <Icon className="w-3 h-3" style={{ color }} />
         </div>
-        <span className="text-[11px] uppercase tracking-wider font-medium text-[#64748B]">{label}</span>
+        <span className="text-[11px] uppercase tracking-wider font-medium text-[var(--text-muted)]">{label}</span>
       </div>
       <div className="text-xl font-bold font-mono" style={{ color }}>
         {value}
       </div>
-      {sub && <div className="text-xs text-[#64748B] mt-0.5">{sub}</div>}
+      {sub && <div className="text-xs text-[var(--text-muted)] mt-0.5">{sub}</div>}
     </div>
   );
 }
@@ -147,24 +147,24 @@ export default function ChainDataPanel({ nodeId, status }: ChainDataPanelProps) 
   return (
     <div className="card-xdc">
       <div className="flex items-center gap-3 mb-5">
-        <div className="w-10 h-10 rounded-xl bg-[#3B82F6]/10 flex items-center justify-center">
-          <Layers className="w-5 h-5 text-[#3B82F6]" />
+        <div className="w-10 h-10 rounded-xl bg-[var(--accent-blue)]/10 flex items-center justify-center">
+          <Layers className="w-5 h-5 text-[var(--accent-blue)]" />
         </div>
         <div>
           <h2 className="text-lg font-semibold text-white flex items-center gap-2">Chain Data Breakdown <span className="ml-2 px-2 py-0.5 text-[10px] font-bold bg-gradient-to-r from-blue-500 to-purple-500 text-white rounded-full uppercase tracking-wide">New</span></h2>
-          <p className="text-sm text-[#64748B]">
+          <p className="text-sm text-[var(--text-muted)]">
             Headers / bodies / receipts / state / freezer
           </p>
         </div>
         {stats?.collectedAt && (
-          <span className="ml-auto text-xs text-[#64748B]">
+          <span className="ml-auto text-xs text-[var(--text-muted)]">
             {new Date(stats.collectedAt).toLocaleTimeString()}
           </span>
         )}
       </div>
 
       {noData ? (
-        <div className="py-8 text-center text-[#64748B] text-sm">
+        <div className="py-8 text-center text-[var(--text-muted)] text-sm">
           <Database className="w-8 h-8 mx-auto mb-2 opacity-40" />
           <p>No chain data stats available.</p>
           <p className="text-xs mt-1">SkyOne agent will collect on next cycle.</p>
@@ -177,28 +177,28 @@ export default function ChainDataPanel({ nodeId, status }: ChainDataPanelProps) 
               label="Live Chaindata"
               value={formatBytes(liveChaindata)}
               sub="headers + bodies + receipts"
-              color="#3B82F6"
+              color="var(--accent-blue)"
             />
             <StatCard
               icon={Archive}
               label="Freezer (Ancient)"
               value={formatBytes(ancient)}
               sub="immutable chain history"
-              color="#10B981"
+              color="var(--success)"
             />
             <StatCard
               icon={Database}
               label="State (Trie)"
               value={formatBytes(stateSize)}
               sub="current world state"
-              color="#8B5CF6"
+              color="var(--purple)"
             />
             <StatCard
               icon={HardDrive}
               label="Total Chaindata"
               value={formatBytes(chaindata)}
               sub="live + freezer"
-              color="#F59E0B"
+              color="var(--warning)"
             />
             <StatCard
               icon={FileText}
@@ -209,46 +209,46 @@ export default function ChainDataPanel({ nodeId, status }: ChainDataPanelProps) 
                   : '—'
               }
               sub="archived / total"
-              color="#64748B"
+              color="var(--text-muted)"
             />
           </div>
 
           {/* Visual breakdown bar */}
           {chaindata != null && chaindata > 0 && (
             <div className="p-4 rounded-xl bg-white/[0.02] border border-white/[0.06]">
-              <div className="text-xs text-[#64748B] mb-2 uppercase tracking-wider">Size breakdown</div>
+              <div className="text-xs text-[var(--text-muted)] mb-2 uppercase tracking-wider">Size breakdown</div>
               <div className="flex h-3 rounded-full overflow-hidden gap-0.5">
                 {liveChaindata != null && liveChaindata > 0 && (
                   <div
                     className="h-full"
-                    style={{ width: `${(liveChaindata / chaindata) * 100}%`, backgroundColor: '#3B82F6', minWidth: 4 }}
+                    style={{ width: `${(liveChaindata / chaindata) * 100}%`, backgroundColor: 'var(--accent-blue)', minWidth: 4 }}
                     title={`Live: ${formatBytes(liveChaindata)}`}
                   />
                 )}
                 {ancient != null && ancient > 0 && (
                   <div
                     className="h-full"
-                    style={{ width: `${(ancient / chaindata) * 100}%`, backgroundColor: '#10B981', minWidth: 4 }}
+                    style={{ width: `${(ancient / chaindata) * 100}%`, backgroundColor: 'var(--success)', minWidth: 4 }}
                     title={`Freezer: ${formatBytes(ancient)}`}
                   />
                 )}
                 {stateSize != null && stateSize > 0 && chaindata > 0 && (
                   <div
                     className="h-full"
-                    style={{ width: `${Math.min(100, (stateSize / (chaindata + stateSize)) * 100)}%`, backgroundColor: '#8B5CF6', minWidth: 4 }}
+                    style={{ width: `${Math.min(100, (stateSize / (chaindata + stateSize)) * 100)}%`, backgroundColor: 'var(--purple)', minWidth: 4 }}
                     title={`State: ${formatBytes(stateSize)}`}
                   />
                 )}
               </div>
               <div className="flex flex-wrap gap-3 mt-2">
                 {[
-                  { label: 'Live', color: '#3B82F6', value: formatBytes(liveChaindata) },
-                  { label: 'Freezer', color: '#10B981', value: formatBytes(ancient) },
-                  { label: 'State', color: '#8B5CF6', value: formatBytes(stateSize) },
+                  { label: 'Live', color: 'var(--accent-blue)', value: formatBytes(liveChaindata) },
+                  { label: 'Freezer', color: 'var(--success)', value: formatBytes(ancient) },
+                  { label: 'State', color: 'var(--purple)', value: formatBytes(stateSize) },
                 ].filter(s => s.value !== '—').map(s => (
                   <div key={s.label} className="flex items-center gap-1.5 text-xs">
                     <div className="w-2.5 h-2.5 rounded-sm" style={{ backgroundColor: s.color }} />
-                    <span className="text-[#94A3B8]">{s.label}</span>
+                    <span className="text-[var(--text-secondary)]">{s.label}</span>
                     <span className="font-medium text-white">{s.value}</span>
                   </div>
                 ))}

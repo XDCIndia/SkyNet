@@ -78,29 +78,29 @@ export default function PeerDistribution({ peers }: PeerDistributionProps) {
       {/* Header */}
       <div className="flex items-center justify-between mb-5">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#1E90FF]/20 to-[#10B981]/10 flex items-center justify-center">
-            <Globe className="w-5 h-5 text-[#1E90FF]" />
+          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[var(--accent-blue)]/20 to-[var(--success)]/10 flex items-center justify-center">
+            <Globe className="w-5 h-5 text-[var(--accent-blue)]" />
           </div>
           <div>
-            <h2 className="text-lg font-semibold text-[#F9FAFB]">Global Peer Distribution</h2>
-            <div className="text-sm text-[#6B7280]">
+            <h2 className="text-lg font-semibold text-[var(--text-primary)]">Global Peer Distribution</h2>
+            <div className="text-sm text-[var(--text-secondary)]">
               {peers.length} peers · {countryStats.length} countries ·{' '}
-              <span className="text-[#10B981]">{inbound} in</span> / <span className="text-[#1E90FF]">{outbound} out</span>
+              <span className="text-[var(--success)]">{inbound} in</span> / <span className="text-[var(--accent-blue)]">{outbound} out</span>
             </div>
           </div>
         </div>
         {/* View toggle */}
-        <div className="flex items-center gap-1 bg-[#111827] rounded-lg p-1">
+        <div className="flex items-center gap-1 bg-[var(--bg-card)] rounded-lg p-1">
           <button
             onClick={() => setViewMode('map')}
-            className={`p-1.5 rounded-md transition-colors ${viewMode === 'map' ? 'bg-[#1E90FF]/20 text-[#1E90FF]' : 'text-[#6B7280] hover:text-[#F9FAFB]'}`}
+            className={`p-1.5 rounded-md transition-colors ${viewMode === 'map' ? 'bg-[var(--accent-blue)]/20 text-[var(--accent-blue)]' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}`}
             title="Map view"
           >
             <Map className="w-4 h-4" />
           </button>
           <button
             onClick={() => setViewMode('list')}
-            className={`p-1.5 rounded-md transition-colors ${viewMode === 'list' ? 'bg-[#1E90FF]/20 text-[#1E90FF]' : 'text-[#6B7280] hover:text-[#F9FAFB]'}`}
+            className={`p-1.5 rounded-md transition-colors ${viewMode === 'list' ? 'bg-[var(--accent-blue)]/20 text-[var(--accent-blue)]' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}`}
             title="List view"
           >
             <List className="w-4 h-4" />
@@ -111,7 +111,7 @@ export default function PeerDistribution({ peers }: PeerDistributionProps) {
       {viewMode === 'map' ? (
         <div className="relative">
           {/* SVG World Map */}
-          <div className="h-[300px] bg-gradient-to-b from-[#0A0E1A] to-[#111827] rounded-xl border border-[rgba(255,255,255,0.06)] overflow-hidden">
+          <div className="h-[300px] bg-gradient-to-b from-[var(--bg-body)] to-[var(--bg-card)] rounded-xl border border-[rgba(255,255,255,0.06)] overflow-hidden">
             <svg viewBox="0 0 1000 500" className="w-full h-full" preserveAspectRatio="xMidYMid meet">
               {/* Grid lines */}
               {[...Array(9)].map((_, i) => (
@@ -145,13 +145,13 @@ export default function PeerDistribution({ peers }: PeerDistributionProps) {
                   <g key={i}>
                     {/* Pulse ring */}
                     <circle cx={cx} cy={cy} r={isHovered ? 8 : 5} fill="none"
-                      stroke={isInbound ? '#10B981' : '#1E90FF'} strokeWidth="0.5" opacity={0.3}>
+                      stroke={isInbound ? 'var(--success)' : 'var(--accent-blue)'} strokeWidth="0.5" opacity={0.3}>
                       <animate attributeName="r" from={isHovered ? 6 : 3} to={isHovered ? 12 : 8} dur="2s" repeatCount="indefinite" />
                       <animate attributeName="opacity" from="0.4" to="0" dur="2s" repeatCount="indefinite" />
                     </circle>
                     {/* Dot */}
                     <circle cx={cx} cy={cy} r={isHovered ? 4 : 2.5}
-                      fill={isInbound ? '#10B981' : '#1E90FF'} opacity={isHovered ? 1 : 0.8} />
+                      fill={isInbound ? 'var(--success)' : 'var(--accent-blue)'} opacity={isHovered ? 1 : 0.8} />
                   </g>
                 );
               })}
@@ -159,7 +159,7 @@ export default function PeerDistribution({ peers }: PeerDistributionProps) {
 
             {/* No geo warning */}
             {!hasGeo && peers.length > 0 && (
-              <div className="absolute bottom-2 left-2 px-2 py-1 rounded bg-[#111827]/80 text-[12px] text-[#6B7280] border border-[rgba(255,255,255,0.06)]">
+              <div className="absolute bottom-2 left-2 px-2 py-1 rounded bg-[var(--bg-card)]/80 text-[12px] text-[var(--text-secondary)] border border-[rgba(255,255,255,0.06)]">
                 ⓘ Approximate positions — geo-location pending
               </div>
             )}
@@ -180,12 +180,12 @@ export default function PeerDistribution({ peers }: PeerDistributionProps) {
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-1.5">
                       <span className="text-sm">{getFlag(stat.code)}</span>
-                      <span className="text-xs text-[#F9FAFB] truncate max-w-[60px]">{stat.name}</span>
+                      <span className="text-xs text-[var(--text-primary)] truncate max-w-[60px]">{stat.name}</span>
                     </div>
-                    <span className="text-sm font-bold font-mono-nums text-[#1E90FF]">{stat.count}</span>
+                    <span className="text-sm font-bold font-mono-nums text-[var(--accent-blue)]">{stat.count}</span>
                   </div>
                   <div className="mt-1 w-full h-1 rounded-full bg-[rgba(255,255,255,0.06)]">
-                    <div className="h-full rounded-full bg-[#1E90FF]"
+                    <div className="h-full rounded-full bg-[var(--accent-blue)]"
                       style={{ width: `${Math.min(100, (stat.count / peers.length) * 100)}%` }} />
                   </div>
                 </div>
@@ -197,29 +197,29 @@ export default function PeerDistribution({ peers }: PeerDistributionProps) {
         /* List/Table View — always accurate */
         <div>
           {countryStats.length === 0 ? (
-            <div className="text-center text-[#6B7280] py-12">No peer data available</div>
+            <div className="text-center text-[var(--text-secondary)] py-12">No peer data available</div>
           ) : (
             <div className="space-y-1 max-h-[400px] overflow-y-auto">
               {countryStats.map(([country, stat], i) => (
                 <div key={country} className="flex items-center justify-between p-3 rounded-lg hover:bg-[rgba(255,255,255,0.03)] transition-colors">
                   <div className="flex items-center gap-3">
-                    <span className="w-6 h-6 rounded-full bg-[#111827] flex items-center justify-center text-xs font-bold text-[#6B7280]">{i + 1}</span>
+                    <span className="w-6 h-6 rounded-full bg-[var(--bg-card)] flex items-center justify-center text-xs font-bold text-[var(--text-secondary)]">{i + 1}</span>
                     <span className="text-lg">{getFlag(stat.code)}</span>
                     <div>
-                      <div className="text-sm font-medium text-[#F9FAFB]">{stat.name}</div>
-                      <div className="text-xs text-[#6B7280]">
-                        <span className="text-[#10B981]">{stat.inbound} <ArrowDownLeft className="w-3 h-3 inline" /></span>
+                      <div className="text-sm font-medium text-[var(--text-primary)]">{stat.name}</div>
+                      <div className="text-xs text-[var(--text-secondary)]">
+                        <span className="text-[var(--success)]">{stat.inbound} <ArrowDownLeft className="w-3 h-3 inline" /></span>
                         {' · '}
-                        <span className="text-[#1E90FF]">{stat.outbound} <ArrowUpRight className="w-3 h-3 inline" /></span>
+                        <span className="text-[var(--accent-blue)]">{stat.outbound} <ArrowUpRight className="w-3 h-3 inline" /></span>
                       </div>
                     </div>
                   </div>
                   <div className="flex items-center gap-3">
                     <div className="w-24 h-2 rounded-full bg-[rgba(255,255,255,0.06)]">
-                      <div className="h-full rounded-full bg-gradient-to-r from-[#1E90FF] to-[#10B981]"
+                      <div className="h-full rounded-full bg-gradient-to-r from-[var(--accent-blue)] to-[var(--success)]"
                         style={{ width: `${Math.min(100, (stat.count / peers.length) * 100)}%` }} />
                     </div>
-                    <span className="text-lg font-bold font-mono-nums text-[#F9FAFB] w-8 text-right">{stat.count}</span>
+                    <span className="text-lg font-bold font-mono-nums text-[var(--text-primary)] w-8 text-right">{stat.count}</span>
                   </div>
                 </div>
               ))}

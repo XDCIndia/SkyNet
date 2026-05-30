@@ -85,40 +85,40 @@ export default function PeerInjectionWidget({ nodeId }: PeerInjectionWidgetProps
 
   return (
     <div className="flex items-center gap-3 p-3 rounded-xl bg-white/[0.03] border border-white/[0.08]">
-      <div className="w-8 h-8 rounded-lg bg-[#1E90FF]/10 flex items-center justify-center flex-shrink-0">
-        <Users className="w-4 h-4 text-[#1E90FF]" />
+      <div className="w-8 h-8 rounded-lg bg-[var(--accent-blue)]/10 flex items-center justify-center flex-shrink-0">
+        <Users className="w-4 h-4 text-[var(--accent-blue)]" />
       </div>
 
       <div className="flex-1 min-w-0">
         <div className="text-xs font-medium text-white flex items-center gap-1.5">Peer Injection <span className="px-1.5 py-0.5 text-[9px] font-bold bg-gradient-to-r from-blue-500 to-purple-500 text-white rounded-full uppercase tracking-wide">New</span></div>
         {latest ? (
-          <div className="text-xs text-[#64748B]">
+          <div className="text-xs text-[var(--text-muted)]">
             Last:{' '}
-            <span className="text-[#10B981]">{timeAgo(latest.injectedAt)}</span>
+            <span className="text-[var(--success)]">{timeAgo(latest.injectedAt)}</span>
             {' '}(
-            <span className="text-[#1E90FF]">+{latest.injectedCount} peers</span>
+            <span className="text-[var(--accent-blue)]">+{latest.injectedCount} peers</span>
             {latest.failedCount > 0 && (
-              <span className="text-[#F59E0B]">, {latest.failedCount} failed</span>
+              <span className="text-[var(--warning)]">, {latest.failedCount} failed</span>
             )}
             )
-            {' '}<span className="text-[#475569]">[{latest.source}]</span>
+            {' '}<span className="text-[var(--text-secondary)]">[{latest.source}]</span>
           </div>
         ) : (
-          <div className="text-xs text-[#475569]">No injection history</div>
+          <div className="text-xs text-[var(--text-secondary)]">No injection history</div>
         )}
 
         {/* Result feedback */}
         {result && (
-          <div className="flex items-center gap-1 text-xs text-[#10B981] mt-0.5">
+          <div className="flex items-center gap-1 text-xs text-[var(--success)] mt-0.5">
             <CheckCircle className="w-3 h-3" />
             Injected {result.injected} peers
             {result.failed > 0 && (
-              <span className="text-[#F59E0B]"> ({result.failed} failed)</span>
+              <span className="text-[var(--warning)]"> ({result.failed} failed)</span>
             )}
           </div>
         )}
         {error && (
-          <div className="flex items-center gap-1 text-xs text-[#EF4444] mt-0.5">
+          <div className="flex items-center gap-1 text-xs text-[var(--critical)] mt-0.5">
             <AlertCircle className="w-3 h-3" />
             {error}
           </div>
@@ -128,7 +128,7 @@ export default function PeerInjectionWidget({ nodeId }: PeerInjectionWidgetProps
       <button
         onClick={handleInject}
         disabled={injecting}
-        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#1E90FF]/10 hover:bg-[#1E90FF]/20 text-[#1E90FF] text-xs font-medium border border-[#1E90FF]/20 transition-colors disabled:opacity-50"
+        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--accent-blue)]/10 hover:bg-[var(--accent-blue)]/20 text-[var(--accent-blue)] text-xs font-medium border border-[var(--accent-blue)]/20 transition-colors disabled:opacity-50"
       >
         <RefreshCw className={`w-3.5 h-3.5 ${injecting ? 'animate-spin' : ''}`} />
         {injecting ? 'Injecting...' : 'Inject Peers'}

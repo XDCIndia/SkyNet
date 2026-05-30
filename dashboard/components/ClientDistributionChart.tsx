@@ -83,7 +83,7 @@ export default function ClientDistributionChart({
   if (total === 0 || data.length === 0) {
     return (
       <div className="flex items-center justify-center h-[200px]">
-        <p className="text-sm text-[#6B7280]">No client data available</p>
+        <p className="text-sm text-[var(--text-secondary)]">No client data available</p>
       </div>
     );
   }
@@ -163,16 +163,16 @@ export default function ClientDistributionChart({
             );
           })}
           
-          <circle cx={size / 2} cy={size / 2} r={radius - strokeWidth} fill="#111827" stroke="rgba(255,255,255,0.05)" strokeWidth="1" />
+          <circle cx={size / 2} cy={size / 2} r={radius - strokeWidth} fill="var(--bg-card)" stroke="rgba(255,255,255,0.05)" strokeWidth="1" />
           
           {showCenterGlow && is3D && (
             <circle cx={size / 2} cy={size / 2} r={radius - strokeWidth - 5} fill="url(#glow-center)" opacity="0.5" />
           )}
           
-          <text x={size / 2} y={size / 2 - 10} textAnchor="middle" dominantBaseline="middle" fill="#F9FAFB" fontSize="28" fontWeight="bold" className="pointer-events-none" style={{ textShadow: is3D ? '0 2px 8px rgba(0,0,0,0.5)' : undefined }}>
+          <text x={size / 2} y={size / 2 - 10} textAnchor="middle" dominantBaseline="middle" fill="var(--text-primary)" fontSize="28" fontWeight="bold" className="pointer-events-none" style={{ textShadow: is3D ? '0 2px 8px rgba(0,0,0,0.5)' : undefined }}>
             {total}
           </text>
-          <text x={size / 2} y={size / 2 + 14} textAnchor="middle" dominantBaseline="middle" fill="#6B7280" fontSize="13" className="pointer-events-none">
+          <text x={size / 2} y={size / 2 + 14} textAnchor="middle" dominantBaseline="middle" fill="var(--text-secondary)" fontSize="13" className="pointer-events-none">
             nodes
           </text>
           
@@ -199,14 +199,14 @@ export default function ClientDistributionChart({
           >
             <div className="flex items-center gap-3">
               <div className="w-4 h-4 rounded-full flex-shrink-0 shadow-lg" style={{ backgroundColor: segment.color, boxShadow: "0 0 12px " + segment.color + "60" }} />
-              <span className="text-sm text-[#F9FAFB] capitalize font-medium">
+              <span className="text-sm text-[var(--text-primary)] capitalize font-medium">
                 {segment.icon && <span className="mr-1.5">{segment.icon}</span>}
                 {segment.type}
               </span>
             </div>
             <div className="flex items-center gap-4">
-              <span className="text-sm font-bold text-[#F9FAFB] min-w-[30px] text-right">{segment.count}</span>
-              <span className="text-xs text-[#6B7280] min-w-[45px] text-right font-mono">{segment.percentage.toFixed(1)}%</span>
+              <span className="text-sm font-bold text-[var(--text-primary)] min-w-[30px] text-right">{segment.count}</span>
+              <span className="text-xs text-[var(--text-secondary)] min-w-[45px] text-right font-mono">{segment.percentage.toFixed(1)}%</span>
             </div>
           </div>
         ))}

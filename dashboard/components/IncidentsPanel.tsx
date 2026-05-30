@@ -150,23 +150,23 @@ export default function IncidentsPanel({ refreshInterval = 30000, defaultCollaps
 
   if (loading) {
     return (
-      <div className="bg-[#111827] rounded-lg p-6 border border-gray-700">
+      <div className="bg-[var(--bg-card)] rounded-lg p-6 border border-gray-700">
         <div className="flex items-center justify-center h-40">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-[#1E90FF]"></div>
+          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-[var(--accent-blue)]"></div>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="bg-[#111827] rounded-lg border border-gray-700 overflow-hidden">
+    <div className="bg-[var(--bg-card)] rounded-lg border border-gray-700 overflow-hidden">
       {/* Header with Collapse Toggle */}
       <div 
         className="flex items-center justify-between p-4 cursor-pointer hover:bg-white/5 transition-colors border-b border-gray-700"
         onClick={() => setIsCollapsed(!isCollapsed)}
       >
         <h2 className="text-xl font-semibold text-white flex items-center gap-2">
-          <AlertCircle className="w-6 h-6 text-[#1E90FF]" />
+          <AlertCircle className="w-6 h-6 text-[var(--accent-blue)]" />
           Active Incidents
           {incidents.length > 0 && (
             <span className="px-2 py-0.5 bg-red-500 text-white text-sm rounded-full">
@@ -185,7 +185,7 @@ export default function IncidentsPanel({ refreshInterval = 30000, defaultCollaps
                   onClick={() => setFilter(f as any)}
                   className={`px-3 py-1 rounded text-sm font-medium transition-colors ${
                     filter === f
-                      ? 'bg-[#1E90FF] text-white'
+                      ? 'bg-[var(--accent-blue)] text-white'
                       : 'bg-gray-700 text-gray-300 hover:bg-gray-600'
                   }`}
                 >
@@ -258,7 +258,7 @@ export default function IncidentsPanel({ refreshInterval = 30000, defaultCollaps
                               href={incident.github_issue_url}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="text-[#1E90FF] hover:text-blue-400 transition-colors"
+                              className="text-[var(--accent-blue)] hover:text-blue-400 transition-colors"
                               onClick={(e) => e.stopPropagation()}
                             >
                               <ExternalLink className="w-4 h-4" />

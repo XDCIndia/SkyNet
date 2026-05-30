@@ -82,7 +82,7 @@ function SyncProgressBar({ blockHeight, networkHeight, syncPercent }: {
       : 0
   );
 
-  const color = pct >= 99 ? '#10B981' : pct >= 90 ? '#F59E0B' : '#1E90FF';
+  const color = pct >= 99 ? 'var(--success)' : pct >= 90 ? 'var(--warning)' : 'var(--accent-blue)';
 
   return (
     <div className="space-y-2">

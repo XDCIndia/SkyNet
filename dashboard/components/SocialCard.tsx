@@ -165,12 +165,12 @@ export default function SocialCard() {
       {/* Header */}
       <div className="flex items-center justify-between mb-6">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#1E90FF]/20 to-[#10B981]/10 flex items-center justify-center">
+          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[var(--accent-blue)]/20 to-[var(--success)]/10 flex items-center justify-center">
             <Share2 className="w-5 h-5 text-[var(--accent-blue)]" />
           </div>
           <div>
-            <h2 className="text-lg font-semibold text-[#F9FAFB]">Social Media Cards</h2>
-            <p className="text-sm text-[#6B7280]">Auto-generated shareable content</p>
+            <h2 className="text-lg font-semibold text-[var(--text-primary)]">Social Media Cards</h2>
+            <p className="text-sm text-[var(--text-secondary)]">Auto-generated shareable content</p>
           </div>
         </div>
       </div>
@@ -184,7 +184,7 @@ export default function SocialCard() {
             className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
               activeCard === type
                 ? 'bg-[var(--accent-blue)] text-white'
-                : 'bg-[var(--bg-card)] text-[#9CA3AF] hover:text-[#F9FAFB] border border-[rgba(255,255,255,0.06)]'
+                : 'bg-[var(--bg-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-[rgba(255,255,255,0.06)]'
             }`}
           >
             {type.charAt(0).toUpperCase() + type.slice(1)} Card
@@ -204,21 +204,21 @@ export default function SocialCard() {
       <div className="flex flex-wrap gap-3">
         <button
           onClick={handleShareTwitter}
-          className="flex items-center gap-2 px-4 py-2 rounded-lg bg-[#1DA1F2]/15 text-[#1DA1F2] hover:bg-[#1DA1F2]/25 transition-colors"
+          className="flex items-center gap-2 px-4 py-2 rounded-lg bg-[var(--twitter)]/15 text-[var(--twitter)] hover:bg-[var(--twitter)]/25 transition-colors"
         >
           <Twitter className="w-4 h-4" />
           Share to X
         </button>
         <button
           onClick={handleShareLinkedIn}
-          className="flex items-center gap-2 px-4 py-2 rounded-lg bg-[#0A66C2]/15 text-[#0A66C2] hover:bg-[#0A66C2]/25 transition-colors"
+          className="flex items-center gap-2 px-4 py-2 rounded-lg bg-[var(--linkedin)]/15 text-[var(--linkedin)] hover:bg-[var(--linkedin)]/25 transition-colors"
         >
           <Linkedin className="w-4 h-4" />
           LinkedIn
         </button>
         <button
           onClick={handleCopyToClipboard}
-          className="flex items-center gap-2 px-4 py-2 rounded-lg bg-[rgba(255,255,255,0.1)] text-[#F9FAFB] hover:bg-[rgba(255,255,255,0.15)] transition-colors"
+          className="flex items-center gap-2 px-4 py-2 rounded-lg bg-[rgba(255,255,255,0.1)] text-[var(--text-primary)] hover:bg-[rgba(255,255,255,0.15)] transition-colors"
         >
           {copied ? <Check className="w-4 h-4 text-[var(--success)]" /> : <Copy className="w-4 h-4" />}
           {copied ? 'Copied!' : 'Copy Text'}
@@ -235,7 +235,7 @@ export default function SocialCard() {
 
       {/* Hashtag Suggestions */}
       <div className="mt-6 p-4 rounded-xl bg-[var(--bg-card)] border border-[rgba(255,255,255,0.06)]">
-        <div className="text-xs text-[#6B7280] mb-2">Suggested Hashtags</div>
+        <div className="text-xs text-[var(--text-secondary)] mb-2">Suggested Hashtags</div>
         <div className="flex flex-wrap gap-2">
           {['#XDC', '#XDCNetwork', '#WeAreXDC', '#Blockchain', '#EnterpriseBlockchain', '#Validator', '#DeFi', '#Web3'].map(tag => (
             <span 
@@ -255,38 +255,38 @@ export default function SocialCard() {
 // Stats Card Component
 function StatsCard({ stats }: { stats: NetworkStats }) {
   return (
-    <div className="rounded-2xl overflow-hidden bg-gradient-to-br from-[#0A0E1A] to-[#111827] border border-[rgba(255,255,255,0.1)] p-6">
+    <div className="rounded-2xl overflow-hidden bg-gradient-to-br from-[var(--bg-body)] to-[var(--bg-card)] border border-[rgba(255,255,255,0.1)] p-6">
       {/* Card Header */}
       <div className="flex items-center justify-between mb-6">
         <div className="flex items-center gap-3">
-          <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-[#1E90FF] to-[#10B981] flex items-center justify-center">
+          <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-[var(--accent-blue)] to-[var(--success)] flex items-center justify-center">
             <Activity className="w-4 h-4 text-white" />
           </div>
-          <span className="text-sm font-medium text-[#F9FAFB]">XDC Network Stats</span>
+          <span className="text-sm font-medium text-[var(--text-primary)]">XDC Network Stats</span>
         </div>
-        <span className="text-xs text-[#6B7280]">{new Date().toLocaleDateString()}</span>
+        <span className="text-xs text-[var(--text-secondary)]">{new Date().toLocaleDateString()}</span>
       </div>
 
       {/* Stats Grid */}
       <div className="grid grid-cols-3 gap-4 mb-6">
-        <StatBox icon={<Server className="w-4 h-4" />} label="Nodes" value={stats.nodeCount.toLocaleString()} color="#1E90FF" />
-        <StatBox icon={<Clock className="w-4 h-4" />} label="Uptime" value={`${stats.uptime}%`} color="#10B981" />
-        <StatBox icon={<Zap className="w-4 h-4" />} label="Block Time" value="2.0s" color="#F59E0B" />
-        <StatBox icon={<BarChart3 className="w-4 h-4" />} label="Blocks" value={`${(stats.blockHeight / 1000000).toFixed(1)}M+`} color="#1E90FF" />
-        <StatBox icon={<Users className="w-4 h-4" />} label="Peers" value={stats.peerCount.toLocaleString()} color="#10B981" />
-        <StatBox icon={<Activity className="w-4 h-4" />} label="Daily TX" value={`${stats.dailyTx}M`} color="#F59E0B" />
+        <StatBox icon={<Server className="w-4 h-4" />} label="Nodes" value={stats.nodeCount.toLocaleString()} color="var(--accent-blue)" />
+        <StatBox icon={<Clock className="w-4 h-4" />} label="Uptime" value={`${stats.uptime}%`} color="var(--success)" />
+        <StatBox icon={<Zap className="w-4 h-4" />} label="Block Time" value="2.0s" color="var(--warning)" />
+        <StatBox icon={<BarChart3 className="w-4 h-4" />} label="Blocks" value={`${(stats.blockHeight / 1000000).toFixed(1)}M+`} color="var(--accent-blue)" />
+        <StatBox icon={<Users className="w-4 h-4" />} label="Peers" value={stats.peerCount.toLocaleString()} color="var(--success)" />
+        <StatBox icon={<Activity className="w-4 h-4" />} label="Daily TX" value={`${stats.dailyTx}M`} color="var(--warning)" />
       </div>
 
       {/* Footer */}
       <div className="flex items-center justify-between pt-4 border-t border-[rgba(255,255,255,0.06)]">
-        <span className="text-xs text-[#6B7280]">
+        <span className="text-xs text-[var(--text-secondary)]">
           🌍 {stats.countryCount} Countries • 🔗 {stats.ispCount} ISPs • 🏆 {stats.masternodeCount} Validators
         </span>
       </div>
 
       {/* Branding */}
       <div className="text-center mt-4">
-        <span className="text-[12px] text-[#6B7280]">Powered by XDCNetOwn • xdc.network</span>
+        <span className="text-[12px] text-[var(--text-secondary)]">Powered by XDCNetOwn • xdc.network</span>
       </div>
     </div>
   );
@@ -302,21 +302,21 @@ function GrowthCard({ stats }: { stats: GrowthStats }) {
   ];
 
   return (
-    <div className="rounded-2xl overflow-hidden bg-gradient-to-br from-[#0A0E1A] to-[#111827] border border-[rgba(255,255,255,0.1)] p-6">
+    <div className="rounded-2xl overflow-hidden bg-gradient-to-br from-[var(--bg-body)] to-[var(--bg-card)] border border-[rgba(255,255,255,0.1)] p-6">
       {/* Card Header */}
       <div className="flex items-center justify-between mb-6">
         <div className="flex items-center gap-3">
-          <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-[#10B981] to-[#1E90FF] flex items-center justify-center">
+          <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-[var(--success)] to-[var(--accent-blue)] flex items-center justify-center">
             <TrendingUp className="w-4 h-4 text-white" />
           </div>
-          <span className="text-sm font-medium text-[#F9FAFB]">Monthly Growth Report</span>
+          <span className="text-sm font-medium text-[var(--text-primary)]">Monthly Growth Report</span>
         </div>
-        <span className="text-xs text-[#6B7280]">Feb 2026</span>
+        <span className="text-xs text-[var(--text-secondary)]">Feb 2026</span>
       </div>
 
       {/* Metrics Table */}
       <div className="space-y-3">
-        <div className="grid grid-cols-4 gap-2 text-xs text-[#6B7280] pb-2 border-b border-[rgba(255,255,255,0.06)]">
+        <div className="grid grid-cols-4 gap-2 text-xs text-[var(--text-secondary)] pb-2 border-b border-[rgba(255,255,255,0.06)]">
           <span>Metric</span>
           <span className="text-center">Last Month</span>
           <span className="text-center">This Month</span>
@@ -325,9 +325,9 @@ function GrowthCard({ stats }: { stats: GrowthStats }) {
         
         {metrics.map((metric, i) => (
           <div key={i} className="grid grid-cols-4 gap-2 items-center">
-            <span className="text-sm text-[#F9FAFB]">{metric.label}</span>
-            <span className="text-sm text-[#6B7280] text-center">{typeof metric.last === 'number' ? metric.last.toLocaleString() : metric.last}</span>
-            <span className="text-sm text-[#F9FAFB] text-center font-medium">{typeof metric.current === 'number' ? metric.current.toLocaleString() : metric.current}</span>
+            <span className="text-sm text-[var(--text-primary)]">{metric.label}</span>
+            <span className="text-sm text-[var(--text-secondary)] text-center">{typeof metric.last === 'number' ? metric.last.toLocaleString() : metric.last}</span>
+            <span className="text-sm text-[var(--text-primary)] text-center font-medium">{typeof metric.current === 'number' ? metric.current.toLocaleString() : metric.current}</span>
             <div className="flex items-center justify-end gap-1">
               <span className="text-sm font-medium text-[var(--success)]">+{metric.growth}%</span>
               {metric.growth > 30 ? <span>🚀</span> : <span>📈</span>}
@@ -340,10 +340,10 @@ function GrowthCard({ stats }: { stats: GrowthStats }) {
       <div className="mt-6 space-y-2">
         {metrics.slice(0, 2).map((metric, i) => (
           <div key={i} className="space-y-1">
-            <div className="text-xs text-[#6B7280]">{metric.label}</div>
+            <div className="text-xs text-[var(--text-secondary)]">{metric.label}</div>
             <div className="h-2 bg-[rgba(255,255,255,0.1)] rounded-full overflow-hidden">
               <div 
-                className="h-full rounded-full bg-gradient-to-r from-[#1E90FF] to-[#10B981]"
+                className="h-full rounded-full bg-gradient-to-r from-[var(--accent-blue)] to-[var(--success)]"
                 style={{ width: `${Math.min(100, (1 + metric.growth / 100) * 50)}%` }}
               />
             </div>
@@ -353,7 +353,7 @@ function GrowthCard({ stats }: { stats: GrowthStats }) {
 
       {/* Branding */}
       <div className="text-center mt-6">
-        <span className="text-[12px] text-[#6B7280]">Powered by XDCNetOwn • xdc.network</span>
+        <span className="text-[12px] text-[var(--text-secondary)]">Powered by XDCNetOwn • xdc.network</span>
       </div>
     </div>
   );
@@ -362,28 +362,28 @@ function GrowthCard({ stats }: { stats: GrowthStats }) {
 // Milestone Card Component
 function MilestoneCard({ data, stats }: { data: MilestoneData; stats: NetworkStats }) {
   return (
-    <div className="rounded-2xl overflow-hidden bg-gradient-to-br from-[#0A0E1A] via-[#111827] to-[#1E90FF]/10 border border-[rgba(30,144,255,0.3)] p-6">
+    <div className="rounded-2xl overflow-hidden bg-gradient-to-br from-[var(--bg-body)] via-[var(--bg-card)] to-[var(--accent-blue)]/10 border border-[rgba(30,144,255,0.3)] p-6">
       {/* Celebration Header */}
       <div className="text-center mb-6">
         <div className="text-3xl mb-2">🎉</div>
-        <h3 className="text-lg font-bold text-[#F9FAFB]">MILESTONE REACHED</h3>
+        <h3 className="text-lg font-bold text-[var(--text-primary)]">MILESTONE REACHED</h3>
       </div>
 
       {/* Big Number */}
       <div className="text-center mb-6">
-        <div className="text-6xl font-bold text-transparent bg-clip-text bg-gradient-to-r from-[#1E90FF] to-[#10B981]">
+        <div className="text-6xl font-bold text-transparent bg-clip-text bg-gradient-to-r from-[var(--accent-blue)] to-[var(--success)]">
           {data.value.toLocaleString()}
         </div>
-        <div className="text-xl font-medium text-[#F9FAFB] mt-2">{data.unit.toUpperCase()}</div>
+        <div className="text-xl font-medium text-[var(--text-primary)] mt-2">{data.unit.toUpperCase()}</div>
       </div>
 
       {/* Description */}
       <div className="text-center mb-6">
-        <p className="text-[#9CA3AF]">{data.description}</p>
+        <p className="text-[var(--text-secondary)]">{data.description}</p>
       </div>
 
       {/* Achievement Stats */}
-      <div className="flex items-center justify-center gap-6 text-sm text-[#6B7280]">
+      <div className="flex items-center justify-center gap-6 text-sm text-[var(--text-secondary)]">
         <span>🌍 {stats.countryCount} countries</span>
         <span>🔗 {stats.ispCount} ISPs</span>
         <span>⏱️ {stats.uptime}% uptime</span>
@@ -391,7 +391,7 @@ function MilestoneCard({ data, stats }: { data: MilestoneData; stats: NetworkSta
 
       {/* Thank You */}
       <div className="text-center mt-6 pt-4 border-t border-[rgba(255,255,255,0.06)]">
-        <p className="text-sm text-[#9CA3AF]">Thank you to our incredible validator community! 🙏</p>
+        <p className="text-sm text-[var(--text-secondary)]">Thank you to our incredible validator community! 🙏</p>
       </div>
 
       {/* Hashtags */}
@@ -405,41 +405,41 @@ function MilestoneCard({ data, stats }: { data: MilestoneData; stats: NetworkSta
 // Validator Card Component
 function ValidatorCard({ data }: { data: ValidatorData }) {
   return (
-    <div className="rounded-2xl overflow-hidden bg-gradient-to-br from-[#0A0E1A] to-[#111827] border border-[rgba(245,158,11,0.3)] p-6">
+    <div className="rounded-2xl overflow-hidden bg-gradient-to-br from-[var(--bg-body)] to-[var(--bg-card)] border border-[rgba(245,158,11,0.3)] p-6">
       {/* Card Header */}
       <div className="flex items-center justify-between mb-6">
         <div className="flex items-center gap-3">
-          <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-[#F59E0B] to-[#EF4444] flex items-center justify-center">
+          <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-[var(--warning)] to-[var(--critical)] flex items-center justify-center">
             <Award className="w-4 h-4 text-white" />
           </div>
-          <span className="text-sm font-medium text-[#F9FAFB]">Validator Spotlight</span>
+          <span className="text-sm font-medium text-[var(--text-primary)]">Validator Spotlight</span>
         </div>
-        <span className="text-xs text-[#6B7280]">{new Date().toLocaleDateString()}</span>
+        <span className="text-xs text-[var(--text-secondary)]">{new Date().toLocaleDateString()}</span>
       </div>
 
       {/* Validator Hero */}
       <div className="text-center mb-6">
         <div className="text-2xl mb-2">🏆</div>
-        <h3 className="text-lg font-bold text-[#F9FAFB]">Validator of the Month</h3>
-        <div className="mt-4 w-20 h-20 mx-auto rounded-full bg-gradient-to-br from-[#F59E0B]/20 to-[#F59E0B]/10 flex items-center justify-center text-3xl border-2 border-[#F59E0B]">
+        <h3 className="text-lg font-bold text-[var(--text-primary)]">Validator of the Month</h3>
+        <div className="mt-4 w-20 h-20 mx-auto rounded-full bg-gradient-to-br from-[var(--warning)]/20 to-[var(--warning)]/10 flex items-center justify-center text-3xl border-2 border-[var(--warning)]">
           {data.name.charAt(0)}
         </div>
-        <h4 className="mt-3 text-xl font-semibold text-[#F9FAFB]">{data.name}</h4>
+        <h4 className="mt-3 text-xl font-semibold text-[var(--text-primary)]">{data.name}</h4>
       </div>
 
       {/* Stats Grid */}
       <div className="grid grid-cols-3 gap-4 mb-6">
         <div className="text-center p-3 rounded-xl bg-[rgba(255,255,255,0.03)]">
           <div className="text-xl font-bold text-[var(--success)]">{data.uptime}%</div>
-          <div className="text-xs text-[#6B7280] mt-1">Uptime (30d)</div>
+          <div className="text-xs text-[var(--text-secondary)] mt-1">Uptime (30d)</div>
         </div>
         <div className="text-center p-3 rounded-xl bg-[rgba(255,255,255,0.03)]">
           <div className="text-xl font-bold text-[var(--accent-blue)]">{(data.blocksProduced / 1000).toFixed(1)}K</div>
-          <div className="text-xs text-[#6B7280] mt-1">Blocks</div>
+          <div className="text-xs text-[var(--text-secondary)] mt-1">Blocks</div>
         </div>
         <div className="text-center p-3 rounded-xl bg-[rgba(255,255,255,0.03)]">
           <div className="text-xl font-bold text-[var(--warning)]">{(data.rewards / 1000).toFixed(1)}K</div>
-          <div className="text-xs text-[#6B7280] mt-1">XDC Earned</div>
+          <div className="text-xs text-[var(--text-secondary)] mt-1">XDC Earned</div>
         </div>
       </div>
 
@@ -450,12 +450,12 @@ function ValidatorCard({ data }: { data: ValidatorData }) {
 
       {/* Call to Action */}
       <div className="text-center mt-6">
-        <span className="text-xs text-[#6B7280]">Run your own validator: validators.xdc.network</span>
+        <span className="text-xs text-[var(--text-secondary)]">Run your own validator: validators.xdc.network</span>
       </div>
 
       {/* Branding */}
       <div className="text-center mt-4">
-        <span className="text-[12px] text-[#6B7280]">#XDC #Validator #Staking #XDCNetwork</span>
+        <span className="text-[12px] text-[var(--text-secondary)]">#XDC #Validator #Staking #XDCNetwork</span>
       </div>
     </div>
   );
@@ -468,8 +468,8 @@ function StatBox({ icon, label, value, color }: { icon: React.ReactNode; label: 
       <div className="flex items-center justify-center gap-1.5 mb-1" style={{ color }}>
         {icon}
       </div>
-      <div className="text-lg font-bold text-[#F9FAFB]">{value}</div>
-      <div className="text-[12px] text-[#6B7280] mt-1">{label}</div>
+      <div className="text-lg font-bold text-[var(--text-primary)]">{value}</div>
+      <div className="text-[12px] text-[var(--text-secondary)] mt-1">{label}</div>
     </div>
   );
 }

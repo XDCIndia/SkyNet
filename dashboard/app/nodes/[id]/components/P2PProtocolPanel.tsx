@@ -21,20 +21,20 @@ interface ProtocolStat {
 }
 
 const PROTOCOL_COLORS: Record<string, string> = {
-  'eth/62':    '#3B82F6',
+  'eth/62':    'var(--accent-blue)',
   'eth/63':    '#6366F1',
-  'eth/64':    '#8B5CF6',
+  'eth/64':    'var(--purple)',
   'eth/65':    '#A855F7',
-  'eth/66':    '#EC4899',
+  'eth/66':    'var(--pink)',
   'eth/67':    '#F43F5E',
   'eth/68':    '#F97316',
-  'eth/100':   '#10B981',
-  'xdcsnap/1': '#1E90FF',
+  'eth/100':   'var(--success)',
+  'xdcsnap/1': 'var(--accent-blue)',
   'snap/1':    '#22D3EE',
 };
 
 function getProtocolColor(proto: string): string {
-  return PROTOCOL_COLORS[proto] ?? '#64748B';
+  return PROTOCOL_COLORS[proto] ?? 'var(--text-muted)';
 }
 
 function PeerRow({ peer }: { peer: Peer }) {
@@ -42,7 +42,7 @@ function PeerRow({ peer }: { peer: Peer }) {
     <div className="flex items-center gap-3 py-2 border-b border-white/5 last:border-0">
       <div className="flex-1 min-w-0">
         <div className="text-sm font-medium text-white truncate">{peer.name || peer.ip}</div>
-        <div className="text-xs text-[#64748B] font-mono truncate">{peer.ip}:{peer.port}</div>
+        <div className="text-xs text-[var(--text-muted)] font-mono truncate">{peer.ip}:{peer.port}</div>
       </div>
       <div className="flex flex-wrap gap-1 justify-end">
         {(peer.protocols ?? []).map(proto => (
@@ -59,14 +59,14 @@ function PeerRow({ peer }: { peer: Peer }) {
           </span>
         ))}
         {(!peer.protocols || peer.protocols.length === 0) && (
-          <span className="text-[10px] text-[#475569]">—</span>
+          <span className="text-[10px] text-[var(--text-secondary)]">—</span>
         )}
       </div>
       <span
         className={`text-[10px] px-2 py-0.5 rounded-full font-medium ${
           peer.direction === 'inbound'
-            ? 'bg-[#10B981]/10 text-[#10B981]'
-            : 'bg-[#1E90FF]/10 text-[#1E90FF]'
+            ? 'bg-[var(--success)]/10 text-[var(--success)]'
+            : 'bg-[var(--accent-blue)]/10 text-[var(--accent-blue)]'
         }`}
       >
         {peer.direction}
@@ -101,15 +101,15 @@ export default function P2PProtocolPanel({ peers }: P2PProtocolPanelProps) {
     return (
       <div className="card-xdc">
         <div className="flex items-center gap-3 mb-3">
-          <div className="w-10 h-10 rounded-xl bg-[#1E90FF]/10 flex items-center justify-center">
-            <Network className="w-5 h-5 text-[#1E90FF]" />
+          <div className="w-10 h-10 rounded-xl bg-[var(--accent-blue)]/10 flex items-center justify-center">
+            <Network className="w-5 h-5 text-[var(--accent-blue)]" />
           </div>
           <div>
             <h2 className="text-lg font-semibold flex items-center gap-2">P2P Protocol Versions <span className="ml-2 px-2 py-0.5 text-[10px] font-bold bg-gradient-to-r from-blue-500 to-purple-500 text-white rounded-full uppercase tracking-wide">New</span></h2>
-            <p className="text-xs text-[#64748B]">Multi-client protocol negotiation</p>
+            <p className="text-xs text-[var(--text-muted)]">Multi-client protocol negotiation</p>
           </div>
         </div>
-        <div className="text-center py-8 text-[#64748B] text-sm">No peers connected</div>
+        <div className="text-center py-8 text-[var(--text-muted)] text-sm">No peers connected</div>
       </div>
     );
   }
@@ -117,14 +117,14 @@ export default function P2PProtocolPanel({ peers }: P2PProtocolPanelProps) {
   return (
     <div className="card-xdc">
       <div className="flex items-center gap-3 mb-5">
-        <div className="w-10 h-10 rounded-xl bg-[#1E90FF]/10 flex items-center justify-center">
-          <Network className="w-5 h-5 text-[#1E90FF]" />
+        <div className="w-10 h-10 rounded-xl bg-[var(--accent-blue)]/10 flex items-center justify-center">
+          <Network className="w-5 h-5 text-[var(--accent-blue)]" />
         </div>
         <div className="flex-1">
           <h2 className="text-lg font-semibold flex items-center gap-2">P2P Protocol Versions <span className="ml-2 px-2 py-0.5 text-[10px] font-bold bg-gradient-to-r from-blue-500 to-purple-500 text-white rounded-full uppercase tracking-wide">New</span></h2>
-          <p className="text-xs text-[#64748B]">Protocol negotiation across {peers.length} peers</p>
+          <p className="text-xs text-[var(--text-muted)]">Protocol negotiation across {peers.length} peers</p>
         </div>
-        <div className="flex items-center gap-2 text-xs text-[#64748B]">
+        <div className="flex items-center gap-2 text-xs text-[var(--text-muted)]">
           <Users className="w-3.5 h-3.5" />
           <span>{inbound} in / {outbound} out</span>
         </div>
@@ -133,7 +133,7 @@ export default function P2PProtocolPanel({ peers }: P2PProtocolPanelProps) {
       {/* Protocol distribution */}
       {stats.length > 0 && (
         <div className="p-4 rounded-xl bg-white/[0.02] border border-white/[0.06] mb-4">
-          <div className="text-xs uppercase text-[#64748B] tracking-wider mb-3">Protocol Distribution</div>
+          <div className="text-xs uppercase text-[var(--text-muted)] tracking-wider mb-3">Protocol Distribution</div>
           <div className="space-y-2">
             {stats.map(s => (
               <div key={s.protocol} className="flex items-center gap-3">
@@ -149,7 +149,7 @@ export default function P2PProtocolPanel({ peers }: P2PProtocolPanelProps) {
                     style={{ width: `${s.pct}%`, backgroundColor: s.color }}
                   />
                 </div>
-                <span className="text-xs text-[#94A3B8] w-12 text-right">
+                <span className="text-xs text-[var(--text-secondary)] w-12 text-right">
                   {s.count} ({s.pct}%)
                 </span>
               </div>
@@ -164,7 +164,7 @@ export default function P2PProtocolPanel({ peers }: P2PProtocolPanelProps) {
           <PeerRow key={peer.id} peer={peer} />
         ))}
         {peers.length > 50 && (
-          <div className="text-center text-xs text-[#64748B] pt-2">
+          <div className="text-center text-xs text-[var(--text-muted)] pt-2">
             + {peers.length - 50} more peers
           </div>
         )}

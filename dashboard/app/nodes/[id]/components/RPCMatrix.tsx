@@ -50,20 +50,20 @@ const RPC_METHODS: RPCMethod[] = [
 const NAMESPACES = ['eth', 'debug', 'admin', 'net', 'txpool', 'xdpos', 'erigon'];
 
 const NAMESPACE_COLORS: Record<string, string> = {
-  eth:      'text-[#1E90FF] bg-[#1E90FF]/10',
-  debug:    'text-[#F59E0B] bg-[#F59E0B]/10',
-  admin:    'text-[#EF4444] bg-[#EF4444]/10',
-  net:      'text-[#10B981] bg-[#10B981]/10',
-  txpool:   'text-[#8B5CF6] bg-[#8B5CF6]/10',
-  xdpos:    'text-[#06B6D4] bg-[#06B6D4]/10',
+  eth:      'text-[var(--accent-blue)] bg-[var(--accent-blue)]/10',
+  debug:    'text-[var(--warning)] bg-[var(--warning)]/10',
+  admin:    'text-[var(--critical)] bg-[var(--critical)]/10',
+  net:      'text-[var(--success)] bg-[var(--success)]/10',
+  txpool:   'text-[var(--purple)] bg-[var(--purple)]/10',
+  xdpos:    'text-[var(--cyan)] bg-[var(--cyan)]/10',
   erigon:   'text-[#F97316] bg-[#F97316]/10',
 };
 
 const CLIENTS = [
-  { key: 'geth',       label: 'Geth/GP5',   color: '#1E90FF' },
+  { key: 'geth',       label: 'Geth/GP5',   color: 'var(--accent-blue)' },
   { key: 'erigon',     label: 'Erigon',     color: '#F97316' },
-  { key: 'nethermind', label: 'Nethermind', color: '#8B5CF6' },
-  { key: 'reth',       label: 'Reth',       color: '#10B981' },
+  { key: 'nethermind', label: 'Nethermind', color: 'var(--purple)' },
+  { key: 'reth',       label: 'Reth',       color: 'var(--success)' },
 ] as const;
 
 type ClientKey = typeof CLIENTS[number]['key'];
@@ -72,20 +72,20 @@ function SupportBadge({ level }: { level: SupportLevel }) {
   if (level === 'yes') {
     return (
       <div className="flex items-center justify-center">
-        <CheckCircle2 className="w-4 h-4 text-[#10B981]" />
+        <CheckCircle2 className="w-4 h-4 text-[var(--success)]" />
       </div>
     );
   }
   if (level === 'partial') {
     return (
       <div className="flex items-center justify-center" title="Partial support">
-        <AlertTriangle className="w-4 h-4 text-[#F59E0B]" />
+        <AlertTriangle className="w-4 h-4 text-[var(--warning)]" />
       </div>
     );
   }
   return (
     <div className="flex items-center justify-center">
-      <XCircle className="w-4 h-4 text-[#EF4444]/60" />
+      <XCircle className="w-4 h-4 text-[var(--critical)]/60" />
     </div>
   );
 }
@@ -121,19 +121,19 @@ export default function RPCMatrix({ node, status }: RPCMatrixProps) {
         onClick={() => setIsExpanded(v => !v)}
       >
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-[#1E90FF]/10 flex items-center justify-center text-[#1E90FF]">
+          <div className="w-10 h-10 rounded-xl bg-[var(--accent-blue)]/10 flex items-center justify-center text-[var(--accent-blue)]">
             <Code2 className="w-5 h-5" />
           </div>
           <div>
             <h2 className="text-lg font-semibold">RPC Compatibility</h2>
-            <p className="text-xs text-[#64748B]">
-              <span className="font-mono text-[#10B981] font-bold">{supported}</span>
-              <span className="text-[#475569]">/{total}</span>
+            <p className="text-xs text-[var(--text-muted)]">
+              <span className="font-mono text-[var(--success)] font-bold">{supported}</span>
+              <span className="text-[var(--text-secondary)]">/{total}</span>
               <span className="ml-1">methods supported for {clientLabel}</span>
             </p>
           </div>
         </div>
-        <button className="p-2 text-[#64748B] hover:text-white transition-colors rounded-lg hover:bg-white/5">
+        <button className="p-2 text-[var(--text-muted)] hover:text-white transition-colors rounded-lg hover:bg-white/5">
           {isExpanded ? <ChevronUp className="w-5 h-5" /> : <ChevronDown className="w-5 h-5" />}
         </button>
       </div>
@@ -145,7 +145,7 @@ export default function RPCMatrix({ node, status }: RPCMatrixProps) {
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-white/10 bg-white/5">
-                  <th className="text-left px-4 py-3 text-[#64748B] font-medium text-xs uppercase tracking-wider w-1/3">
+                  <th className="text-left px-4 py-3 text-[var(--text-muted)] font-medium text-xs uppercase tracking-wider w-1/3">
                     Method
                   </th>
                   {CLIENTS.map(client => (
@@ -153,8 +153,8 @@ export default function RPCMatrix({ node, status }: RPCMatrixProps) {
                       key={client.key}
                       className={`text-center px-4 py-3 text-xs font-medium uppercase tracking-wider transition-colors ${
                         client.key === clientKey
-                          ? 'bg-[#1E90FF]/10 text-[#1E90FF]'
-                          : 'text-[#64748B]'
+                          ? 'bg-[var(--accent-blue)]/10 text-[var(--accent-blue)]'
+                          : 'text-[var(--text-muted)]'
                       }`}
                       style={client.key === clientKey ? { color: client.color } : {}}
                     >
@@ -189,14 +189,14 @@ export default function RPCMatrix({ node, status }: RPCMatrixProps) {
                           {idx === 0 && (
                             <span
                               className={`text-[10px] font-bold uppercase px-1.5 py-0.5 rounded mr-1 ${
-                                NAMESPACE_COLORS[ns] ?? 'text-[#64748B] bg-white/10'
+                                NAMESPACE_COLORS[ns] ?? 'text-[var(--text-muted)] bg-white/10'
                               }`}
                             >
                               {ns}
                             </span>
                           )}
                           {idx !== 0 && <span className="w-[50px]" />}
-                          <code className="text-xs text-[#94A3B8] font-mono">{method.name}</code>
+                          <code className="text-xs text-[var(--text-secondary)] font-mono">{method.name}</code>
                         </div>
                       </td>
                       {CLIENTS.map(client => (
@@ -204,7 +204,7 @@ export default function RPCMatrix({ node, status }: RPCMatrixProps) {
                           key={client.key}
                           className={`px-4 py-2.5 ${
                             client.key === clientKey
-                              ? 'bg-[#1E90FF]/5'
+                              ? 'bg-[var(--accent-blue)]/5'
                               : ''
                           }`}
                         >
@@ -219,14 +219,14 @@ export default function RPCMatrix({ node, status }: RPCMatrixProps) {
           </div>
 
           {/* Footer */}
-          <div className="mt-3 flex items-center justify-between text-xs text-[#475569]">
+          <div className="mt-3 flex items-center justify-between text-xs text-[var(--text-secondary)]">
             <span>
               Legend:{' '}
-              <CheckCircle2 className="w-3 h-3 text-[#10B981] inline-block mx-1" /> Supported{' '}
-              <AlertTriangle className="w-3 h-3 text-[#F59E0B] inline-block mx-1" /> Partial{' '}
-              <XCircle className="w-3 h-3 text-[#EF4444]/60 inline-block mx-1" /> Unsupported
+              <CheckCircle2 className="w-3 h-3 text-[var(--success)] inline-block mx-1" /> Supported{' '}
+              <AlertTriangle className="w-3 h-3 text-[var(--warning)] inline-block mx-1" /> Partial{' '}
+              <XCircle className="w-3 h-3 text-[var(--critical)]/60 inline-block mx-1" /> Unsupported
             </span>
-            <span>Based on client type: <strong className="text-[#94A3B8]">{clientLabel}</strong></span>
+            <span>Based on client type: <strong className="text-[var(--text-secondary)]">{clientLabel}</strong></span>
           </div>
         </div>
       )}

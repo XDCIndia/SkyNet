@@ -35,9 +35,9 @@ function formatTimeAgo(timestamp: string): string {
 
 function ResultBadge({ result }: { result: RestartEvent['result'] }) {
   const styles: Record<string, string> = {
-    success: 'bg-[#10B981]/10 text-[#10B981] border-[#10B981]/20',
-    failed:  'bg-[#EF4444]/10 text-[#EF4444] border-[#EF4444]/20',
-    pending: 'bg-[#F59E0B]/10 text-[#F59E0B] border-[#F59E0B]/20',
+    success: 'bg-[var(--success)]/10 text-[var(--success)] border-[var(--success)]/20',
+    failed:  'bg-[var(--critical)]/10 text-[var(--critical)] border-[var(--critical)]/20',
+    pending: 'bg-[var(--warning)]/10 text-[var(--warning)] border-[var(--warning)]/20',
   };
   const icons: Record<string, React.ReactNode> = {
     success: <CheckCircle2 className="w-3 h-3" />,
@@ -54,9 +54,9 @@ function ResultBadge({ result }: { result: RestartEvent['result'] }) {
 
 function TypeBadge({ type }: { type: RestartEvent['restart_type'] }) {
   const styles: Record<string, string> = {
-    soft:     'bg-[#1E90FF]/10 text-[#1E90FF]',
-    hard:     'bg-[#8B5CF6]/10 text-[#8B5CF6]',
-    recovery: 'bg-[#F59E0B]/10 text-[#F59E0B]',
+    soft:     'bg-[var(--accent-blue)]/10 text-[var(--accent-blue)]',
+    hard:     'bg-[var(--purple)]/10 text-[var(--purple)]',
+    recovery: 'bg-[var(--warning)]/10 text-[var(--warning)]',
   };
   return (
     <span className={`px-2 py-0.5 text-xs rounded font-mono ${styles[type] ?? styles.soft}`}>
@@ -122,12 +122,12 @@ export default function RestartHistory({ nodeId }: RestartHistoryProps) {
       {/* Header */}
       <div className="flex items-center justify-between mb-4">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-[#1E90FF]/10 flex items-center justify-center text-[#1E90FF]">
+          <div className="w-10 h-10 rounded-xl bg-[var(--accent-blue)]/10 flex items-center justify-center text-[var(--accent-blue)]">
             <RotateCcw className="w-5 h-5" />
           </div>
           <div>
             <h2 className="text-lg font-semibold">Auto-Heal &amp; Restart History</h2>
-            <p className="text-xs text-[#64748B]">
+            <p className="text-xs text-[var(--text-muted)]">
               {restartCount} total restart{restartCount !== 1 ? 's' : ''}
               {lastRestartAt ? ` · Last: ${formatTimeAgo(lastRestartAt)}` : ''}
             </p>
@@ -137,13 +137,13 @@ export default function RestartHistory({ nodeId }: RestartHistoryProps) {
         <div className="flex items-center gap-3">
           {/* Auto-heal toggle */}
           <div className="flex items-center gap-2">
-            <Shield className={`w-4 h-4 ${autoHealEnabled ? 'text-[#10B981]' : 'text-[#64748B]'}`} />
-            <span className="text-xs text-[#64748B]">Auto-heal</span>
+            <Shield className={`w-4 h-4 ${autoHealEnabled ? 'text-[var(--success)]' : 'text-[var(--text-muted)]'}`} />
+            <span className="text-xs text-[var(--text-muted)]">Auto-heal</span>
             <button
               onClick={toggleAutoHeal}
               disabled={toggling}
               className={`relative w-10 h-5 rounded-full transition-colors duration-200 focus:outline-none ${
-                autoHealEnabled ? 'bg-[#10B981]' : 'bg-white/10'
+                autoHealEnabled ? 'bg-[var(--success)]' : 'bg-white/10'
               } ${toggling ? 'opacity-50 cursor-wait' : 'cursor-pointer'}`}
               title={autoHealEnabled ? 'Disable auto-heal' : 'Enable auto-heal'}
             >
@@ -158,7 +158,7 @@ export default function RestartHistory({ nodeId }: RestartHistoryProps) {
           {/* Refresh */}
           <button
             onClick={fetchRestarts}
-            className="p-1.5 hover:bg-white/10 rounded-lg text-[#64748B] hover:text-white transition-colors"
+            className="p-1.5 hover:bg-white/10 rounded-lg text-[var(--text-muted)] hover:text-white transition-colors"
             title="Refresh"
           >
             <RefreshCw className="w-4 h-4" />
@@ -167,7 +167,7 @@ export default function RestartHistory({ nodeId }: RestartHistoryProps) {
           {/* Collapse — #286: add aria-expanded + aria-controls */}
           <button
             onClick={() => setCollapsed(!collapsed)}
-            className="p-1.5 hover:bg-white/10 rounded-lg text-[#64748B] hover:text-white transition-colors"
+            className="p-1.5 hover:bg-white/10 rounded-lg text-[var(--text-muted)] hover:text-white transition-colors"
             aria-expanded={!collapsed}
             aria-controls="restart-history-body"
             aria-label={collapsed ? 'Expand restart history' : 'Collapse restart history'}
@@ -180,8 +180,8 @@ export default function RestartHistory({ nodeId }: RestartHistoryProps) {
       {/* Auto-heal status banner */}
       <div className={`flex items-center gap-2 px-3 py-2 rounded-lg mb-4 text-xs ${
         autoHealEnabled
-          ? 'bg-[#10B981]/10 border border-[#10B981]/20 text-[#10B981]'
-          : 'bg-white/5 border border-white/10 text-[#64748B]'
+          ? 'bg-[var(--success)]/10 border border-[var(--success)]/20 text-[var(--success)]'
+          : 'bg-white/5 border border-white/10 text-[var(--text-muted)]'
       }`}>
         <Zap className="w-3.5 h-3.5" />
         {autoHealEnabled
@@ -193,7 +193,7 @@ export default function RestartHistory({ nodeId }: RestartHistoryProps) {
       {!collapsed && (
         <div id="restart-history-body">
           {loading ? (
-            <div className="flex items-center justify-center py-8 text-[#64748B]">
+            <div className="flex items-center justify-center py-8 text-[var(--text-muted)]">
               <RefreshCw className="w-5 h-5 animate-spin mr-2" />
               Loading restart history…
             </div>
@@ -213,9 +213,9 @@ export default function RestartHistory({ nodeId }: RestartHistoryProps) {
                   <div key={r.id} className="relative">
                     {/* Timeline dot */}
                     <div className={`absolute -left-[26px] top-2 w-2.5 h-2.5 rounded-full border-2 border-[#0F172A] ${
-                      r.result === 'success' ? 'bg-[#10B981]'
-                      : r.result === 'failed'  ? 'bg-[#EF4444]'
-                      :                          'bg-[#F59E0B] animate-pulse'
+                      r.result === 'success' ? 'bg-[var(--success)]'
+                      : r.result === 'failed'  ? 'bg-[var(--critical)]'
+                      :                          'bg-[var(--warning)] animate-pulse'
                     }`} />
 
                     <div className="bg-white/5 rounded-lg px-4 py-3 border border-white/5 hover:border-white/10 transition-colors">
@@ -223,35 +223,35 @@ export default function RestartHistory({ nodeId }: RestartHistoryProps) {
                         <ResultBadge result={r.result} />
                         <TypeBadge type={r.restart_type} />
                         {r.client_type && (
-                          <span className="px-2 py-0.5 text-xs rounded bg-white/5 text-[#94A3B8] font-mono">
+                          <span className="px-2 py-0.5 text-xs rounded bg-white/5 text-[var(--text-secondary)] font-mono">
                             {r.client_type}
                           </span>
                         )}
-                        <span className="ml-auto text-xs text-[#64748B]">
+                        <span className="ml-auto text-xs text-[var(--text-muted)]">
                           {formatTimeAgo(r.restarted_at)}
                         </span>
                       </div>
 
-                      <div className="flex flex-wrap gap-4 text-xs text-[#94A3B8]">
+                      <div className="flex flex-wrap gap-4 text-xs text-[var(--text-secondary)]">
                         <span>
-                          <span className="text-[#64748B]">Reason: </span>
-                          <span className="font-medium text-[#F1F5F9]">
+                          <span className="text-[var(--text-muted)]">Reason: </span>
+                          <span className="font-medium text-[var(--text-primary)]">
                             {r.reason ?? 'unknown'}
                           </span>
                         </span>
                         {r.blocks_before !== null && (
                           <span>
-                            <span className="text-[#64748B]">Block before: </span>
-                            <span className="font-mono text-[#F1F5F9]">{r.blocks_before.toLocaleString()}</span>
+                            <span className="text-[var(--text-muted)]">Block before: </span>
+                            <span className="font-mono text-[var(--text-primary)]">{r.blocks_before.toLocaleString()}</span>
                           </span>
                         )}
                         {r.blocks_after !== null && (
                           <span>
-                            <span className="text-[#64748B]">Block after: </span>
-                            <span className="font-mono text-[#10B981]">{r.blocks_after.toLocaleString()}</span>
+                            <span className="text-[var(--text-muted)]">Block after: </span>
+                            <span className="font-mono text-[var(--success)]">{r.blocks_after.toLocaleString()}</span>
                           </span>
                         )}
-                        <span className="text-[#475569]">
+                        <span className="text-[var(--text-secondary)]">
                           {new Date(r.restarted_at).toLocaleString()}
                         </span>
                       </div>

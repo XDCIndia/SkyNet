@@ -78,7 +78,7 @@ function CircularProgress({
         <span className="text-2xl font-bold font-mono-nums" style={{ color }}>
           {percentage.toFixed(1)}%
         </span>
-        <span className="text-xs text-[#6B7280]">{label}</span>
+        <span className="text-xs text-[var(--text-secondary)]">{label}</span>
       </div>
     </div>
   );
@@ -143,8 +143,8 @@ function ProtocolBadges({ clientType }: { clientType?: string }) {
           className={[
             'text-[10px] font-semibold px-2 py-0.5 rounded-full border',
             p.compatible
-              ? 'bg-[#10B981]/10 text-[#10B981] border-[#10B981]/20'
-              : 'bg-[#F59E0B]/10 text-[#F59E0B] border-[#F59E0B]/20',
+              ? 'bg-[var(--success)]/10 text-[var(--success)] border-[var(--success)]/20'
+              : 'bg-[var(--warning)]/10 text-[var(--warning)] border-[var(--warning)]/20',
           ].join(' ')}
         >
           {p.name}{p.tooltip ? ` ⚠` : ''}
@@ -256,7 +256,7 @@ export default function HeroSection({ node, status, metrics }: HeroSectionProps)
           {/* Health Score Badge */}
           {(() => {
             const score = status.healthScore ?? 0;
-            const healthColor = score >= 80 ? '#10B981' : score >= 50 ? '#F59E0B' : '#EF4444';
+            const healthColor = score >= 80 ? 'var(--success)' : score >= 50 ? 'var(--warning)' : 'var(--critical)';
             const healthLabel = score >= 80 ? 'Healthy' : score >= 50 ? 'Fair' : 'Poor';
             return (
               <div

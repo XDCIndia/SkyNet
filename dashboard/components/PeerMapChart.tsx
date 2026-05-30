@@ -51,7 +51,7 @@ export default function PeerMapChart({ peers }: PeerMapChartProps) {
             name: `${p.city}, ${p.country}`,
             value: [p.lon, p.lat, p.inbound ? 1 : 0],
             itemStyle: {
-              color: p.inbound ? '#10B981' : '#1E90FF',
+              color: p.inbound ? 'var(--success)' : 'var(--accent-blue)',
             },
           }));
 
@@ -62,7 +62,7 @@ export default function PeerMapChart({ peers }: PeerMapChartProps) {
             backgroundColor: 'rgba(17, 24, 39, 0.95)',
             borderColor: 'rgba(255, 255, 255, 0.06)',
             textStyle: {
-              color: '#F9FAFB',
+              color: 'var(--text-primary)',
               fontFamily: 'var(--font-fira-sans)',
             },
             formatter: (params: any) => {
@@ -72,10 +72,10 @@ export default function PeerMapChart({ peers }: PeerMapChartProps) {
                 );
                 if (peer) {
                   return [
-                    `<div style="font-weight: 600; margin-bottom: 4px; color: #F9FAFB;">${peer.city}, ${peer.country}</div>`,
-                    `<div style="font-size: 12px; color: #6B7280;">IP: ${peer.ip}</div>`,
-                    `<div style="font-size: 12px; color: #6B7280;">ISP: ${peer.isp}</div>`,
-                    `<div style="font-size: 12px; color: ${peer.inbound ? '#10B981' : '#1E90FF'};">`,
+                    `<div style="font-weight: 600; margin-bottom: 4px; color: var(--text-primary);">${peer.city}, ${peer.country}</div>`,
+                    `<div style="font-size: 12px; color: var(--text-secondary);">IP: ${peer.ip}</div>`,
+                    `<div style="font-size: 12px; color: var(--text-secondary);">ISP: ${peer.isp}</div>`,
+                    `<div style="font-size: 12px; color: ${peer.inbound ? 'var(--success)' : 'var(--accent-blue)'};">`,
                     `  ${peer.inbound ? '↘ Inbound' : '↗ Outbound'}`,
                     `</div>`,
                   ].join('');
@@ -83,7 +83,7 @@ export default function PeerMapChart({ peers }: PeerMapChartProps) {
               }
               if (params.seriesType === 'map') {
                 const count = params.value || 0;
-                return `<div style="color: #F9FAFB; font-weight: 500;">${params.name}</div><div style="color: #6B7280;">Peers: <b style="color: #1E90FF;">${count}</b></div>`;
+                return `<div style="color: var(--text-primary); font-weight: 500;">${params.name}</div><div style="color: var(--text-secondary);">Peers: <b style="color: var(--accent-blue);">${count}</b></div>`;
               }
               return params.name;
             },
@@ -93,7 +93,7 @@ export default function PeerMapChart({ peers }: PeerMapChartProps) {
             min: 0,
             max: Math.max(1, ...countryData.map((d: any) => d.value)),
             inRange: {
-              color: ['#111827', '#1a2332', '#1E90FF'],
+              color: ['var(--bg-card)', '#1a2332', 'var(--accent-blue)'],
             },
           },
           geo: {
@@ -102,7 +102,7 @@ export default function PeerMapChart({ peers }: PeerMapChartProps) {
             zoom: 1.2,
             center: [10, 30] as [number, number],
             itemStyle: {
-              areaColor: '#111827',
+              areaColor: 'var(--bg-card)',
               borderColor: 'rgba(255, 255, 255, 0.06)',
               borderWidth: 0.5,
             },

@@ -79,9 +79,9 @@ export default function SyncStages({ clientType, syncPercent = 0, isSyncing }: S
                   className={[
                     'w-7 h-7 rounded-full flex items-center justify-center border-2 transition-all',
                     isDone
-                      ? 'bg-[#10B981]/20 border-[#10B981] text-[#10B981]'
+                      ? 'bg-[var(--success)]/20 border-[var(--success)] text-[var(--success)]'
                       : isActive
-                      ? 'bg-[#3B82F6]/20 border-[#3B82F6] text-[#3B82F6] shadow-[0_0_10px_#3B82F680] animate-pulse'
+                      ? 'bg-[var(--accent-blue)]/20 border-[var(--accent-blue)] text-[var(--accent-blue)] shadow-[0_0_10px_var(--accent-blue)80] animate-pulse'
                       : 'bg-[var(--bg-hover)] border-[var(--border-subtle)] text-[var(--text-tertiary)]',
                   ].join(' ')}
                 >
@@ -97,7 +97,7 @@ export default function SyncStages({ clientType, syncPercent = 0, isSyncing }: S
                 <span
                   className={[
                     'mt-1.5 text-[10px] font-medium text-center leading-tight max-w-[60px] break-words',
-                    isDone ? 'text-[#10B981]' : isActive ? 'text-[#3B82F6]' : 'text-[var(--text-tertiary)]',
+                    isDone ? 'text-[var(--success)]' : isActive ? 'text-[var(--accent-blue)]' : 'text-[var(--text-tertiary)]',
                   ].join(' ')}
                 >
                   {stage}
@@ -109,7 +109,7 @@ export default function SyncStages({ clientType, syncPercent = 0, isSyncing }: S
                 <div
                   className={[
                     'flex-1 h-0.5 mx-0.5 mt-[-14px]',
-                    isDone ? 'bg-[#10B981]/60' : 'bg-[var(--border-subtle)]',
+                    isDone ? 'bg-[var(--success)]/60' : 'bg-[var(--border-subtle)]',
                   ].join(' ')}
                 />
               )}
@@ -131,9 +131,9 @@ export default function SyncStages({ clientType, syncPercent = 0, isSyncing }: S
                   className={[
                     'w-6 h-6 rounded-full flex items-center justify-center border-2 shrink-0',
                     isDone
-                      ? 'bg-[#10B981]/20 border-[#10B981] text-[#10B981]'
+                      ? 'bg-[var(--success)]/20 border-[var(--success)] text-[var(--success)]'
                       : isActive
-                      ? 'bg-[#3B82F6]/20 border-[#3B82F6] text-[#3B82F6] shadow-[0_0_8px_#3B82F680] animate-pulse'
+                      ? 'bg-[var(--accent-blue)]/20 border-[var(--accent-blue)] text-[var(--accent-blue)] shadow-[0_0_8px_var(--accent-blue)80] animate-pulse'
                       : 'bg-[var(--bg-hover)] border-[var(--border-subtle)] text-[var(--text-tertiary)]',
                   ].join(' ')}
                 >
@@ -146,13 +146,13 @@ export default function SyncStages({ clientType, syncPercent = 0, isSyncing }: S
                   )}
                 </div>
                 {i < total - 1 && (
-                  <div className={['w-0.5 h-4', isDone ? 'bg-[#10B981]/60' : 'bg-[var(--border-subtle)]'].join(' ')} />
+                  <div className={['w-0.5 h-4', isDone ? 'bg-[var(--success)]/60' : 'bg-[var(--border-subtle)]'].join(' ')} />
                 )}
               </div>
               <span
                 className={[
                   'text-xs font-medium pt-0.5',
-                  isDone ? 'text-[#10B981]' : isActive ? 'text-[#3B82F6]' : 'text-[var(--text-tertiary)]',
+                  isDone ? 'text-[var(--success)]' : isActive ? 'text-[var(--accent-blue)]' : 'text-[var(--text-tertiary)]',
                 ].join(' ')}
               >
                 {stage}

@@ -11,7 +11,7 @@ interface SyncPanelProps {
   blockchain?: BlockchainData;
 }
 
-function Sparkline({ data, color = '#1E90FF' }: { data: number[]; color?: string }) {
+function Sparkline({ data, color = 'var(--accent-blue)' }: { data: number[]; color?: string }) {
   if (data.length < 2) return null;
   
   const min = Math.min(...data);
@@ -113,12 +113,12 @@ export default function SyncPanel({ data, blockchain }: SyncPanelProps) {
     <div id="sync" className="card-xdc">
       {/* Header */}
       <div className="flex items-center gap-3 mb-5">
-        <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#1E90FF]/20 to-[#1E90FF]/10 flex items-center justify-center">
+        <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[var(--accent-blue)]/20 to-[var(--accent-blue)]/10 flex items-center justify-center">
           <RefreshCw className="w-5 h-5 text-[var(--accent-blue)]" />
         </div>
         <div>
-          <h2 className="text-lg font-semibold text-[#F9FAFB]">Sync & Performance</h2>
-          <div className="text-sm text-[#6B7280]">Block synchronization metrics</div>
+          <h2 className="text-lg font-semibold text-[var(--text-primary)]">Sync & Performance</h2>
+          <div className="text-sm text-[var(--text-secondary)]">Block synchronization metrics</div>
         </div>
       </div>
       
@@ -152,10 +152,10 @@ export default function SyncPanel({ data, blockchain }: SyncPanelProps) {
             <Zap className="w-3 h-3" /> Sync Rate
           </div>
           <div className="flex items-baseline gap-1">
-            <span className="text-2xl font-bold font-mono-nums text-[#F9FAFB]">
+            <span className="text-2xl font-bold font-mono-nums text-[var(--text-primary)]">
               {syncRatePerMin > 0 ? formatNumber(displaySyncRate) : '—'}
             </span>
-            <span className="text-sm text-[#6B7280]">b/min</span>
+            <span className="text-sm text-[var(--text-secondary)]">b/min</span>
           </div>
         </div>
         
@@ -195,7 +195,7 @@ export default function SyncPanel({ data, blockchain }: SyncPanelProps) {
               }}
             />
           </div>
-          <div className="flex justify-between mt-2 text-xs text-[#6B7280]">
+          <div className="flex justify-between mt-2 text-xs text-[var(--text-secondary)]">
             <span className="font-mono-nums">{formatNumber(blockchain.blockHeight || 0)}</span>
             <span className="font-mono-nums">{formatNumber(blockchain.highestBlock || 0)}</span>
           </div>
