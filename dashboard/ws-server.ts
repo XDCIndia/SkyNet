@@ -4,44 +4,94 @@
 import WebSocket, { WebSocketServer } from 'ws';
 import { Pool } from 'pg';
 import { verify } from 'jsonwebtoken';
+import { safeForLog } from './lib/logger';
+
+// =============================================================================
+// Configuration
+// =============================================================================
 
 const WS_PORT = parseInt(process.env.WS_PORT || '3006');
 const DATABASE_URL = process.env.DATABASE_URL;
 const JWT_SECRET = process.env.JWT_SECRET || process.env.API_KEYS?.split(',')[0] || 'dev-secret-change-in-production';
 const WS_AUTH_REQUIRED = process.env.WS_AUTH_REQUIRED !== 'false'; // Default to true
 
+// Hardening knobs (all overridable via env)
+const WS_MAX_CONNECTIONS = parseInt(process.env.WS_MAX_CONNECTIONS || '500');
+const PING_INTERVAL_MS    = parseInt(process.env.WS_PING_INTERVAL_MS  || '30000'); // 30 s
+const PONG_TIMEOUT_MS     = parseInt(process.env.WS_PONG_TIMEOUT_MS   || '10000'); // 10 s after ping
+const IDLE_SWEEP_MS       = parseInt(process.env.WS_IDLE_SWEEP_MS     || '60000'); // 60 s sweep
+const IDLE_TIMEOUT_MS     = parseInt(process.env.WS_IDLE_TIMEOUT_MS   || '300000'); // 5 min idle
+const BACKPRESSURE_WARN   = parseInt(process.env.WS_BACKPRESSURE_WARN || String(1 * 1024 * 1024));  // 1 MB
+const BACKPRESSURE_KILL   = parseInt(process.env.WS_BACKPRESSURE_KILL || String(4 * 1024 * 1024));  // 4 MB
+
 if (!DATABASE_URL) {
-  console.error('Error: DATABASE_URL environment variable is required');
+  process.stderr.write(JSON.stringify({
+    timestamp: new Date().toISOString(), level: 'fatal',
+    service: 'skynet-ws', message: 'DATABASE_URL environment variable is required',
+  }) + '\n');
   process.exit(1);
 }
 
-// Type assertion since we checked above
 const DB_URL: string = DATABASE_URL;
 
+// =============================================================================
+// Structured logging (JSON-lines, matching dashboard Sprint 7 Day 4 format)
+// =============================================================================
+
+type LogLevel = 'debug' | 'info' | 'warn' | 'error' | 'fatal';
+
+function jsonLog(level: LogLevel, message: string, context?: Record<string, unknown>): void {
+  const entry: Record<string, unknown> = {
+    timestamp: new Date().toISOString(),
+    level,
+    service: 'skynet-ws',
+    message,
+    ...context,
+  };
+  process.stdout.write(JSON.stringify(entry) + '\n');
+}
+
+// =============================================================================
+// Extended socket type
+// =============================================================================
+
+interface HardenedWebSocket extends WebSocket {
+  // Auth
+  isAuthenticated: boolean;
+  userId?: string;
+  nodeId?: string;
+  // Heartbeat
+  pingTimer?: NodeJS.Timeout;
+  pongDeadline?: NodeJS.Timeout;
+  // Idle tracking
+  lastActivityAt: number;
+  // Connection tracking
+  connectedAt: number;
+  remoteIp: string;
+}
+
+// =============================================================================
 // Database pool
+// =============================================================================
+
 const pool = new Pool({
   connectionString: DB_URL,
   max: 5,
   idleTimeoutMillis: 30000,
 });
 
-// Track subscribed channels per client
+// =============================================================================
+// Per-client state
+// =============================================================================
+
 const clientSubscriptions = new Map<WebSocket, Set<string>>();
 const authenticatedClients = new WeakSet<WebSocket>();
 
-interface BroadcastMessage {
-  type: 'metrics' | 'incidents' | 'peers' | 'health' | 'error' | 'ack' | 'auth_required' | 'auth_success';
-  data: unknown;
-  timestamp: string;
-}
+// =============================================================================
+// Data query helpers
+// =============================================================================
 
-interface AuthenticatedWebSocket extends WebSocket {
-  userId?: string;
-  nodeId?: string;
-  isAuthenticated: boolean;
-}
-
-async function query(text: string, params?: any[]): Promise<any> {
+async function dbQuery(text: string, params?: unknown[]): Promise<{ rows: unknown[] }> {
   const client = await pool.connect();
   try {
     return await client.query(text, params);
@@ -50,9 +100,9 @@ async function query(text: string, params?: any[]): Promise<any> {
   }
 }
 
-async function getLatestMetrics(): Promise<any[]> {
+async function getLatestMetrics(): Promise<unknown[]> {
   try {
-    const result = await query(`
+    const result = await dbQuery(`
       SELECT DISTINCT ON (node_id)
         node_id, block_height, sync_percent, peer_count, cpu_percent,
         memory_percent, disk_percent, tx_pool_pending, tx_pool_queued,
@@ -67,9 +117,9 @@ async function getLatestMetrics(): Promise<any[]> {
   }
 }
 
-async function getActiveIncidents(): Promise<any[]> {
+async function getActiveIncidents(): Promise<unknown[]> {
   try {
-    const result = await query(`
+    const result = await dbQuery(`
       SELECT i.*, n.name as node_name
       FROM skynet.incidents i
       JOIN skynet.nodes n ON i.node_id = n.id
@@ -89,22 +139,21 @@ async function getPeersOverview(): Promise<{
   byDirection: { inbound: number; outbound: number };
 }> {
   try {
-    const result = await query(`
+    const result = await dbQuery(`
       WITH latest_peers AS (
-        SELECT DISTINCT ON (peer_enode) 
+        SELECT DISTINCT ON (peer_enode)
           peer_enode, remote_ip, country, direction
         FROM skynet.peer_snapshots
         WHERE collected_at > NOW() - INTERVAL '10 minutes'
         ORDER BY peer_enode, collected_at DESC
       )
-      SELECT 
+      SELECT
         COUNT(*) as total_peers,
         COUNT(*) FILTER (WHERE direction = 'inbound') as inbound,
         COUNT(*) FILTER (WHERE direction = 'outbound') as outbound
       FROM latest_peers
     `);
-
-    const row = result.rows[0] || {};
+    const row = (result.rows[0] as Record<string, string>) || {};
     return {
       totalPeers: parseInt(row.total_peers || '0'),
       byCountry: {},
@@ -118,9 +167,9 @@ async function getPeersOverview(): Promise<{
   }
 }
 
-async function getLatestHealth(): Promise<any | null> {
+async function getLatestHealth(): Promise<unknown | null> {
   try {
-    const result = await query(`
+    const result = await dbQuery(`
       SELECT * FROM skynet.network_health
       ORDER BY collected_at DESC
       LIMIT 1
@@ -131,22 +180,52 @@ async function getLatestHealth(): Promise<any | null> {
   }
 }
 
+// =============================================================================
+// Backpressure-aware broadcast
+// =============================================================================
+
+interface BroadcastMessage {
+  type: 'metrics' | 'incidents' | 'peers' | 'health' | 'error' | 'ack' | 'auth_required' | 'auth_success';
+  data: unknown;
+  timestamp: string;
+}
+
 function broadcastToChannel(wss: WebSocketServer, channel: string, data: unknown): void {
   const message: BroadcastMessage = {
     type: channel as BroadcastMessage['type'],
     data,
     timestamp: new Date().toISOString(),
   };
-
   const messageStr = JSON.stringify(message);
 
-  wss.clients.forEach((client) => {
-    if (client.readyState === WebSocket.OPEN) {
-      const subs = clientSubscriptions.get(client);
-      if (subs?.has(channel) || subs?.has('all')) {
-        client.send(messageStr);
-      }
+  wss.clients.forEach((socket) => {
+    const ws = socket as HardenedWebSocket;
+    if (ws.readyState !== WebSocket.OPEN) return;
+
+    const subs = clientSubscriptions.get(ws);
+    if (!subs?.has(channel) && !subs?.has('all')) return;
+
+    // --- Primitive 4: Backpressure ---
+    const buffered = ws.bufferedAmount;
+    if (buffered > BACKPRESSURE_KILL) {
+      jsonLog('warn', 'ws_backpressure_kill', {
+        remoteIp: safeForLog(ws.remoteIp),
+        bufferedBytes: buffered,
+        threshold: BACKPRESSURE_KILL,
+      });
+      ws.terminate();
+      return;
     }
+    if (buffered > BACKPRESSURE_WARN) {
+      jsonLog('warn', 'ws_backpressure_skip', {
+        remoteIp: safeForLog(ws.remoteIp),
+        bufferedBytes: buffered,
+        threshold: BACKPRESSURE_WARN,
+      });
+      return; // skip this client, don't block the loop
+    }
+
+    ws.send(messageStr);
   });
 }
 
@@ -158,25 +237,33 @@ async function broadcastUpdates(wss: WebSocketServer): Promise<void> {
       getPeersOverview(),
       getLatestHealth(),
     ]);
-
-    broadcastToChannel(wss, 'metrics', { nodes: metrics.length, data: metrics });
-    broadcastToChannel(wss, 'incidents', { count: incidents.length, data: incidents });
-    broadcastToChannel(wss, 'peers', peers);
-    broadcastToChannel(wss, 'health', health);
+    broadcastToChannel(wss, 'metrics',   { nodes: (metrics as unknown[]).length, data: metrics });
+    broadcastToChannel(wss, 'incidents', { count: (incidents as unknown[]).length, data: incidents });
+    broadcastToChannel(wss, 'peers',   peers);
+    broadcastToChannel(wss, 'health',  health);
   } catch (error) {
-    console.error('[WebSocket] Broadcast error:', error);
+    jsonLog('error', 'ws_broadcast_error', {
+      stack: safeForLog(error instanceof Error ? error.stack : String(error)),
+    });
   }
+}
+
+// =============================================================================
+// Authentication
+// =============================================================================
+
+interface AuthenticatedWebSocket extends WebSocket {
+  userId?: string;
+  nodeId?: string;
+  isAuthenticated: boolean;
 }
 
 function authenticateClient(token: string): { valid: boolean; userId?: string; nodeId?: string } {
   try {
-    // Check if token matches API key (simple auth)
     const apiKeys = process.env.API_KEYS?.split(',') || [];
     if (apiKeys.includes(token)) {
       return { valid: true, userId: 'api-key-user' };
     }
-    
-    // Try JWT verification
     const decoded = verify(token, JWT_SECRET) as { userId?: string; nodeId?: string };
     return { valid: true, ...decoded };
   } catch {
@@ -184,7 +271,14 @@ function authenticateClient(token: string): { valid: boolean; userId?: string; n
   }
 }
 
-function handleClientMessage(ws: AuthenticatedWebSocket, message: string): void {
+// =============================================================================
+// Message handler
+// =============================================================================
+
+function handleClientMessage(ws: HardenedWebSocket, message: string): void {
+  // Primitive 3: update idle timestamp on every incoming message
+  ws.lastActivityAt = Date.now();
+
   try {
     const data = JSON.parse(message);
 
@@ -198,7 +292,6 @@ function handleClientMessage(ws: AuthenticatedWebSocket, message: string): void 
           }));
           return;
         }
-        
         const auth = authenticateClient(data.token);
         if (!auth.valid) {
           ws.send(JSON.stringify({
@@ -209,12 +302,10 @@ function handleClientMessage(ws: AuthenticatedWebSocket, message: string): void 
           ws.close(1008, 'Invalid token');
           return;
         }
-        
         ws.isAuthenticated = true;
         ws.userId = auth.userId;
         ws.nodeId = auth.nodeId;
         authenticatedClients.add(ws);
-        
         ws.send(JSON.stringify({
           type: 'auth_success',
           data: { userId: auth.userId },
@@ -224,7 +315,6 @@ function handleClientMessage(ws: AuthenticatedWebSocket, message: string): void 
       }
 
       case 'subscribe': {
-        // Check authentication if required
         if (WS_AUTH_REQUIRED && !ws.isAuthenticated) {
           ws.send(JSON.stringify({
             type: 'auth_required',
@@ -233,9 +323,8 @@ function handleClientMessage(ws: AuthenticatedWebSocket, message: string): void 
           }));
           return;
         }
-        
-        const subs = clientSubscriptions.get(ws) || new Set();
-        data.channels?.forEach((ch: string) => subs.add(ch));
+        const subs = clientSubscriptions.get(ws) || new Set<string>();
+        (data.channels as string[] | undefined)?.forEach((ch) => subs.add(ch));
         clientSubscriptions.set(ws, subs);
         ws.send(JSON.stringify({
           type: 'ack',
@@ -247,12 +336,11 @@ function handleClientMessage(ws: AuthenticatedWebSocket, message: string): void 
 
       case 'unsubscribe': {
         const subs = clientSubscriptions.get(ws);
-        data.channels?.forEach((ch: string) => subs?.delete(ch));
+        (data.channels as string[] | undefined)?.forEach((ch) => subs?.delete(ch));
         break;
       }
 
       case 'action': {
-        // Actions require authentication
         if (WS_AUTH_REQUIRED && !ws.isAuthenticated) {
           ws.send(JSON.stringify({
             type: 'auth_required',
@@ -261,8 +349,10 @@ function handleClientMessage(ws: AuthenticatedWebSocket, message: string): void 
           }));
           return;
         }
-        
-        console.log('[WebSocket] Action received:', data.action, data.payload);
+        jsonLog('info', 'ws_action_received', {
+          action: safeForLog(data.action),
+          userId: safeForLog(ws.userId),
+        });
         ws.send(JSON.stringify({
           type: 'ack',
           data: { action: data.action, status: 'queued' },
@@ -287,18 +377,92 @@ function handleClientMessage(ws: AuthenticatedWebSocket, message: string): void 
   }
 }
 
+// =============================================================================
+// Heartbeat helpers
+// =============================================================================
+
+function scheduleNextPing(ws: HardenedWebSocket): void {
+  ws.pingTimer = setTimeout(() => {
+    if (ws.readyState !== WebSocket.OPEN) return;
+
+    ws.ping();
+
+    // Arm the pong deadline
+    ws.pongDeadline = setTimeout(() => {
+      jsonLog('warn', 'ws_pong_timeout', {
+        remoteIp: safeForLog(ws.remoteIp),
+        pongTimeoutMs: PONG_TIMEOUT_MS,
+      });
+      ws.terminate(); // close code 4001 is set in the terminate path via close event
+    }, PONG_TIMEOUT_MS);
+  }, PING_INTERVAL_MS);
+}
+
+function clearHeartbeat(ws: HardenedWebSocket): void {
+  if (ws.pingTimer)    clearTimeout(ws.pingTimer);
+  if (ws.pongDeadline) clearTimeout(ws.pongDeadline);
+}
+
+// =============================================================================
+// Main
+// =============================================================================
+
 function main(): void {
   const wss = new WebSocketServer({ port: WS_PORT });
 
-  wss.on('connection', (ws: AuthenticatedWebSocket) => {
-    console.log('[WebSocket] Client connected');
-    
-    ws.isAuthenticated = false;
+  // --- Primitive 1: Heartbeat ---
+  // Each connection manages its own ping/pong cycle (self-rescheduling timer)
+  // so the server is not blocked by a single setInterval sweep.
 
-    // Default subscription to all channels
+  // --- Primitive 3: Idle sweep ---
+  const idleSweep = setInterval(() => {
+    const now = Date.now();
+    wss.clients.forEach((socket) => {
+      const ws = socket as HardenedWebSocket;
+      if (ws.readyState !== WebSocket.OPEN) return;
+      const idleMs = now - ws.lastActivityAt;
+      if (idleMs > IDLE_TIMEOUT_MS) {
+        jsonLog('info', 'ws_idle_close', {
+          remoteIp: safeForLog(ws.remoteIp),
+          idleSeconds: Math.round(idleMs / 1000),
+        });
+        ws.close(1000, 'Idle timeout');
+      }
+    });
+  }, IDLE_SWEEP_MS);
+
+  wss.on('connection', (socket, req) => {
+    const ws = socket as HardenedWebSocket;
+
+    // --- Primitive 2: Connection cap ---
+    if (wss.clients.size > WS_MAX_CONNECTIONS) {
+      jsonLog('warn', 'ws_conn_cap_exceeded', {
+        maxConnections: WS_MAX_CONNECTIONS,
+        current: wss.clients.size,
+      });
+      ws.close(1013, 'Server at capacity — retry later');
+      return;
+    }
+
+    const remoteIp =
+      (req.headers['x-forwarded-for'] as string | undefined)?.split(',')[0]?.trim() ||
+      req.socket.remoteAddress ||
+      'unknown';
+
+    ws.remoteIp        = remoteIp;
+    ws.isAuthenticated = false;
+    ws.connectedAt     = Date.now();
+    ws.lastActivityAt  = Date.now();
+
+    // Default subscriptions
     clientSubscriptions.set(ws, new Set(['metrics', 'incidents', 'peers', 'health']));
 
-    // If auth is required, send auth_required message
+    // Primitive 5: structured open log
+    jsonLog('info', 'ws_connected', {
+      remoteIp: safeForLog(remoteIp),
+      activeConnections: wss.clients.size,
+    });
+
     if (WS_AUTH_REQUIRED) {
       ws.send(JSON.stringify({
         type: 'auth_required',
@@ -307,51 +471,95 @@ function main(): void {
       }));
     }
 
+    // Primitive 1: arm heartbeat for this client
+    scheduleNextPing(ws);
+
+    ws.on('pong', () => {
+      // Pong received — cancel the kill deadline, reschedule next ping
+      if (ws.pongDeadline) {
+        clearTimeout(ws.pongDeadline);
+        ws.pongDeadline = undefined;
+      }
+      ws.lastActivityAt = Date.now(); // pong also counts as activity
+      scheduleNextPing(ws);
+    });
+
     ws.on('message', (message) => {
       handleClientMessage(ws, message.toString());
     });
 
-    ws.on('close', () => {
-      console.log('[WebSocket] Client disconnected');
+    ws.on('close', (code, reason) => {
+      clearHeartbeat(ws);
       clientSubscriptions.delete(ws);
       authenticatedClients.delete(ws);
+      const durationSeconds = Math.round((Date.now() - ws.connectedAt) / 1000);
+      // Primitive 5: structured close log
+      jsonLog('info', 'ws_disconnected', {
+        remoteIp: safeForLog(ws.remoteIp),
+        code,
+        reason: safeForLog(reason?.toString()),
+        duration_seconds: durationSeconds,
+        activeConnections: wss.clients.size,
+      });
     });
 
     ws.on('error', (error) => {
-      console.error('[WebSocket] Client error:', error);
+      clearHeartbeat(ws);
       clientSubscriptions.delete(ws);
       authenticatedClients.delete(ws);
+      // Primitive 5: structured error log
+      jsonLog('error', 'ws_client_error', {
+        remoteIp: safeForLog(ws.remoteIp),
+        stack: safeForLog(error instanceof Error ? error.stack : String(error)),
+      });
     });
 
-    // Send initial data only if auth is not required
     if (!WS_AUTH_REQUIRED) {
-      broadcastUpdates(wss).catch(console.error);
+      broadcastUpdates(wss).catch((err) =>
+        jsonLog('error', 'ws_initial_broadcast_error', {
+          stack: safeForLog(err instanceof Error ? err.stack : String(err)),
+        })
+      );
     }
   });
 
   // Periodic broadcasts every 10 seconds
   setInterval(() => {
-    broadcastUpdates(wss).catch(console.error);
+    broadcastUpdates(wss).catch((err) =>
+      jsonLog('error', 'ws_broadcast_error', {
+        stack: safeForLog(err instanceof Error ? err.stack : String(err)),
+      })
+    );
   }, 10000);
 
-  console.log(`[WebSocket] Server started on port ${WS_PORT}`);
-  console.log(`[WebSocket] Database: ${DB_URL.replace(/:[^:@]+@/, ':***@')}`);
-  console.log(`[WebSocket] Auth required: ${WS_AUTH_REQUIRED}`);
+  jsonLog('info', 'ws_server_started', {
+    port: WS_PORT,
+    maxConnections: WS_MAX_CONNECTIONS,
+    pingIntervalMs: PING_INTERVAL_MS,
+    pongTimeoutMs: PONG_TIMEOUT_MS,
+    idleSweepMs: IDLE_SWEEP_MS,
+    idleTimeoutMs: IDLE_TIMEOUT_MS,
+    backpressureWarnBytes: BACKPRESSURE_WARN,
+    backpressureKillBytes: BACKPRESSURE_KILL,
+    authRequired: WS_AUTH_REQUIRED,
+    db: DB_URL.replace(/:[^:@]+@/, ':***@'),
+  });
 
   // Graceful shutdown
-  process.on('SIGTERM', () => {
-    console.log('[WebSocket] SIGTERM received, shutting down...');
-    wss.close();
-    pool.end();
-    process.exit(0);
-  });
+  const shutdown = (signal: string) => {
+    jsonLog('info', 'ws_shutdown', { signal });
+    clearInterval(idleSweep);
+    wss.clients.forEach((s) => {
+      clearHeartbeat(s as HardenedWebSocket);
+      s.close(1001, 'Server shutting down');
+    });
+    wss.close(() => {
+      pool.end().then(() => process.exit(0)).catch(() => process.exit(1));
+    });
+  };
 
-  process.on('SIGINT', () => {
-    console.log('[WebSocket] SIGINT received, shutting down...');
-    wss.close();
-    pool.end();
-    process.exit(0);
-  });
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT',  () => shutdown('SIGINT'));
 }
 
 main();
