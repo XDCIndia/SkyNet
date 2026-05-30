@@ -294,7 +294,7 @@ export default function AlertsPage() {
           </div>
 
           <button
-            onClick={fetchData}
+            onClick={() => fetchData()}
             className="p-2 hover:bg-[var(--bg-hover)] rounded-lg transition-colors"
             title="Refresh"
           >
