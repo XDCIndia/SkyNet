@@ -268,9 +268,10 @@ export default function Sidebar() {
         {isMobile && (
           <button
             onClick={() => setMobileOpen(false)}
-            className="ml-auto p-2 hover:bg-[var(--bg-hover)] rounded-lg"
+            className="ml-auto p-2 min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-[var(--bg-hover)] rounded-lg"
+            aria-label="Close menu"
           >
-            <X className="w-5 h-5 text-[var(--text-secondary)]" />
+            <X className="w-5 h-5 text-[var(--text-secondary)]" aria-hidden="true" />
           </button>
         )}
       </div>
@@ -403,9 +404,10 @@ export default function Sidebar() {
       {!isMobile && (
         <button
           onClick={() => setCollapsed(!collapsed)}
-          className="flex items-center justify-center py-3 border-t border-[var(--border-subtle)] text-[var(--text-tertiary)] hover:text-[var(--text-primary)] transition-colors"
+          className="flex items-center justify-center py-3 min-h-[44px] border-t border-[var(--border-subtle)] text-[var(--text-tertiary)] hover:text-[var(--text-primary)] transition-colors"
+          aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
         >
-          {collapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
+          {collapsed ? <ChevronRight className="w-4 h-4" aria-hidden="true" /> : <ChevronLeft className="w-4 h-4" aria-hidden="true" />}
         </button>
       )}
     </>
@@ -419,10 +421,10 @@ export default function Sidebar() {
           <div className="flex items-center gap-3">
             <button
               onClick={() => setMobileOpen(true)}
-              className="p-2 -ml-2 hover:bg-[var(--bg-hover)] rounded-lg"
+              className="p-2 -ml-2 min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-[var(--bg-hover)] rounded-lg"
               aria-label="Open menu"
             >
-              <Menu className="w-6 h-6 text-[var(--text-secondary)]" />
+              <Menu className="w-6 h-6 text-[var(--text-secondary)]" aria-hidden="true" />
             </button>
             <div className="flex items-center gap-2">
               <div className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 overflow-hidden">
@@ -441,15 +443,15 @@ export default function Sidebar() {
                 const nextTheme = themes[(currentIndex + 1) % themes.length];
                 setTheme(nextTheme);
               }}
-              className="p-2 hover:bg-[var(--bg-hover)] rounded-lg transition-colors"
+              className="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-[var(--bg-hover)] rounded-lg transition-colors"
               aria-label={`Current theme: ${theme}. Click to change.`}
             >
               {theme === 'dark' ? (
-                <Moon className="w-5 h-5 text-[var(--text-secondary)]" />
+                <Moon className="w-5 h-5 text-[var(--text-secondary)]" aria-hidden="true" />
               ) : theme === 'light' ? (
-                <Sun className="w-5 h-5 text-[var(--warning)]" />
+                <Sun className="w-5 h-5 text-[var(--warning)]" aria-hidden="true" />
               ) : (
-                <Monitor className="w-5 h-5 text-[var(--text-secondary)]" />
+                <Monitor className="w-5 h-5 text-[var(--text-secondary)]" aria-hidden="true" />
               )}
             </button>
             

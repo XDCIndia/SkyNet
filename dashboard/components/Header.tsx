@@ -89,10 +89,10 @@ export default function Header({
         <div className="flex items-center gap-4">
           {/* Auto-refresh indicator */}
           <div className="flex items-center gap-2">
-            <button 
+            <button
               onClick={handleRefreshClick}
-              className="p-2 rounded-lg hover:bg-[rgba(30,144,255,0.1)] transition-colors"
-              aria-label="Refresh"
+              className="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg hover:bg-[rgba(30,144,255,0.1)] transition-colors"
+              aria-label="Refresh dashboard"
             >
               <RefreshCw 
                 className={`w-4 h-4 text-[var(--accent-blue)] ${isSpinning ? 'animate-spin' : ''}`}
