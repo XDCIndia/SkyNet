@@ -25,6 +25,7 @@
   "dependencies": {
     "@amcharts/amcharts5": "^5.15.6",
     "@amcharts/amcharts5-geodata": "^5.1.5",
+    "@sentry/nextjs": "^10.55.0",
     "@types/jsonwebtoken": "^9.0.10",
     "echarts": "^6.0.0",
     "ioredis": "^5.9.3",

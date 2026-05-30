@@ -18,6 +18,7 @@ import {
   maybeWarnNoRedis,
 } from './lib/rate-limiter';
 import { csrfMiddleware } from './lib/csrf';
+import { logApiRequest } from './lib/request-logger';
 
 // =============================================================================
 // Configuration
@@ -331,6 +332,9 @@ export async function middleware(req: NextRequest) {
 
         // Remove X-Powered-By
         response.headers.delete('X-Powered-By');
+
+        // Structured request log (JSON line) for every API route
+        logApiRequest(req, response, startTime, requestId);
 
         return handleCORS(req, response);
       } catch (error) {
