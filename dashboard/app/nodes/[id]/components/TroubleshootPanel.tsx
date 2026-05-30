@@ -188,10 +188,12 @@ export default function TroubleshootPanel({ nodeId, status }: TroubleshootPanelP
 
   // Group results by category
   const groupedResults = data?.results.reduce((acc, result) => {
-    if (!acc[result.category]) {
-      acc[result.category] = [];
+    const existing = acc[result.category];
+    if (!existing) {
+      acc[result.category] = [result];
+    } else {
+      existing.push(result);
     }
-    acc[result.category].push(result);
     return acc;
   }, {} as Record<string, DiagnosticResult[]>) || {};
 

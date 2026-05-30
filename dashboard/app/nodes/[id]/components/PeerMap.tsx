@@ -21,10 +21,12 @@ export default function PeerMap({ peers }: PeerMapProps) {
     const stats: Record<string, { name: string; count: number; code: string }> = {};
     peers.forEach(peer => {
       if (peer.country) {
-        if (!stats[peer.country]) {
+        const countryStat = stats[peer.country];
+        if (!countryStat) {
           stats[peer.country] = { name: peer.country, count: 0, code: peer.country?.slice(0, 2).toUpperCase() };
+        } else {
+          countryStat.count++;
         }
-        stats[peer.country].count++;
       }
     });
     return Object.entries(stats)

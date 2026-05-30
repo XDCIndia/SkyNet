@@ -24,7 +24,7 @@ export default function NetworkFilter({ value, onChange, className = '' }: Netwo
   const [isOpen, setIsOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
   
-  const selectedOption = NETWORK_OPTIONS.find(opt => opt.value === value) || NETWORK_OPTIONS[0];
+  const selectedOption = NETWORK_OPTIONS.find(opt => opt.value === value) ?? NETWORK_OPTIONS[0] ?? { value: 'all', label: 'All Networks', icon: '🌐' };
 
   // Close dropdown when clicking outside
   useEffect(() => {

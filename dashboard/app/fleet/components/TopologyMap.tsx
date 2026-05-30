@@ -108,6 +108,7 @@ export default function TopologyMap({
           {edges.map(([aId, bId]) => {
             const a = positions[aId];
             const b = positions[bId];
+            if (!a || !b) return null;
             const isHighlighted =
               activeNode === aId || activeNode === bId;
             return (

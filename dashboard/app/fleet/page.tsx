@@ -140,7 +140,7 @@ function BulkDeleteConfirmDialog({
   onConfirm: () => void;
   onCancel: () => void;
   isLoading?: boolean;
-  triggerButtonRef?: React.RefObject<HTMLButtonElement>;
+  triggerButtonRef?: React.RefObject<HTMLButtonElement | null>;
 }) {
   const [confirmText, setConfirmText] = useState('');
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -617,8 +617,8 @@ export default function FleetPage() {
                 value={`${sortField}-${sortDirection}`}
                 onChange={(e) => {
                   const [field, dir] = e.target.value.split('-');
-                  setSortField(field);
-                  setSortDirection(dir as 'asc' | 'desc');
+                  setSortField(field ?? 'name');
+                  setSortDirection((dir ?? 'asc') as 'asc' | 'desc');
                 }}
                 aria-label="Sort nodes"
                 className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[var(--accent-blue)]"

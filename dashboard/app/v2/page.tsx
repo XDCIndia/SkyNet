@@ -47,7 +47,7 @@ function Sparkline({ data, color, w = 90, h = 26 }: { data: number[]; color: str
   const max = Math.max(...data), min = Math.min(...data), range = max - min || 1;
   const pts = data.map((v, i) => `${(i / (data.length - 1)) * w},${h - ((v - min) / range) * (h - 4) - 2}`).join(" ");
   const id = `sp${color.replace(/[^a-z0-9]/gi, "")}${Math.random().toString(36).slice(2,5)}`;
-  const ly = parseFloat(pts.split(" ").pop()!.split(",")[1]);
+  const ly = parseFloat(pts.split(" ").pop()!.split(",")[1] ?? '0');
   return (
     <svg width={w} height={h} style={{ overflow: "visible" }}>
       <defs><linearGradient id={id} x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor={color} stopOpacity="0.18" /><stop offset="100%" stopColor={color} stopOpacity="0" /></linearGradient></defs>

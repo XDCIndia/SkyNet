@@ -66,7 +66,7 @@ export function LineChart({
 
   // Area path (close the polygon at bottom)
   const areaPath = showArea
-    ? `${linePath} L ${points[points.length - 1].x},${padding.top + chartHeight} L ${padding.left},${padding.top + chartHeight} Z`
+    ? `${linePath} L ${points[points.length - 1]!.x},${padding.top + chartHeight} L ${padding.left},${padding.top + chartHeight} Z`
     : '';
 
   // Gradient ID (unique per component instance)

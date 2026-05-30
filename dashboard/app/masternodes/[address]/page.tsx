@@ -147,7 +147,7 @@ function NodeTypeBadge({ nodeType, confirmed = false }: { nodeType?: string; con
     },
   };
 
-  const style = styles[nodeType.toLowerCase()] || styles.fullnode;
+  const style = styles[nodeType.toLowerCase()] ?? styles.fullnode ?? { bg: '', icon: null, label: nodeType };
 
   return (
     <span className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-lg border ${style.bg}`}>

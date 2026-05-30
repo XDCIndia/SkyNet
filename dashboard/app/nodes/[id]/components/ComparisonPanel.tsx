@@ -36,16 +36,16 @@ function parseNodeName(name: string): ParsedNodeName {
   const parts = name.split('-');
   if (parts.length >= 4) {
     return {
-      server: parts[0],
-      client: parts[1],
-      network: parts[2],
+      server: parts[0] ?? '',
+      client: parts[1] ?? '',
+      network: parts[2] ?? '',
       suffix: parts.slice(3).join('-'),
       raw: name,
     };
   } else if (parts.length === 3) {
-    return { server: parts[0], client: parts[1], network: parts[2], suffix: '', raw: name };
+    return { server: parts[0] ?? '', client: parts[1] ?? '', network: parts[2] ?? '', suffix: '', raw: name };
   } else if (parts.length === 2) {
-    return { server: parts[0], client: parts[1], network: '', suffix: '', raw: name };
+    return { server: parts[0] ?? '', client: parts[1] ?? '', network: '', suffix: '', raw: name };
   }
   return { server: name, client: '', network: '', suffix: '', raw: name };
 }

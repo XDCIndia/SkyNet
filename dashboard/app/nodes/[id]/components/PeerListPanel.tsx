@@ -25,7 +25,7 @@ function truncateEnode(enode: string) {
   try {
     const inner = enode.replace('enode://', '');
     const [pubkey, addr] = inner.split('@');
-    return `enode://${pubkey.slice(0, 16)}…@${addr}`;
+    return `enode://${(pubkey ?? '').slice(0, 16)}…@${addr ?? ''}`;
   } catch {
     return enode.slice(0, 40) + '…';
   }

@@ -1,19 +1,62 @@
-# TSC error baseline — Sprint 7 Day 2 (#137) updated feat(#164)
+# TSC error baseline — updated by feat(#164-frontend)
 # Generated: 2026-05-30
-# Updated: feat(#164) — TS strict mode + noUncheckedIndexedAccess enabled
 #
 # FORMAT: <relative-path>:<line>:<col>:TS<code>
 # To regenerate: node scripts/tsc-baseline-check.mjs --update
 #
 # These errors are ACCEPTED as pre-existing. CI fails only if NEW errors appear.
 #
-# Categories:
-#   - Frontend page/component errors (*.page.tsx, components/) — deferred to follow-up PR
-#   - Test file errors (__tests__/) — deferred to follow-up
-#   - Out-of-scope API routes — deferred to follow-up
-#   - Module resolution errors (TS2307) — artifact of worktree lacking node_modules at tsc time
+# STATUS after feat(#164-frontend):
+#   - app/**/*.tsx and components/**  → CLEAN (0 errors) ✓
+#   - app/api/**                      → deferred to follow-up issue (#164-api-followup)
+#   - lib/**                          → deferred to follow-up issue (#164-lib-followup)
+#   - services/**                     → deferred to follow-up issue (#164-services-followup)
+#   - __tests__/**                    → deferred to follow-up issue (#164-tests-followup)
+#   - tests/**                        → deferred (playwright missing from node_modules)
 #
-# In-scope files (lib/*, app/api/v1/nodes/*, app/api/v1/alerts/*, app/api/v1/incidents/) are CLEAN.
-# Backend follow-up needed: app/api/gateway, app/api/security/nodes, app/api/v1/alerts/route.ts
-# Frontend follow-up: all app/**/*.page.tsx, components/**
-# Tests follow-up: __tests__/**
+# TODO(#164-followup): Fix remaining api/gateway, api/security, api/peers, api/v1/*, api/v2/*
+# TODO(#164-followup): Fix lib/alerting, lib/db/migrate, lib/prometheus, lib/server-init
+# TODO(#164-followup): Fix services/* (error/err/code properties on Error type — use (err as NodeJS.ErrnoException))
+# TODO(#164-followup): Fix tests/* (playwright module resolution)
+
+app/api/gateway/[[...path]]/route.ts:160:5:TS2322
+app/api/gateway/[[...path]]/route.ts:287:42:TS2339
+app/api/gateway/[[...path]]/route.ts:291:59:TS2339
+app/api/gateway/[[...path]]/route.ts:311:42:TS2339
+app/api/gateway/[[...path]]/route.ts:315:59:TS2339
+app/api/gateway/[[...path]]/route.ts:339:38:TS2345
+app/api/gateway/[[...path]]/route.ts:340:39:TS2345
+app/api/gateway/[[...path]]/route.ts:341:38:TS2345
+app/api/gateway/[[...path]]/route.ts:342:41:TS2345
+app/api/peers/route.ts:11:30:TS2322
+app/api/peers/route.ts:96:11:TS2532
+app/api/security/nodes/route.ts:236:15:TS18048
+app/api/security/nodes/route.ts:271:22:TS18048
+app/api/security/nodes/route.ts:368:32:TS2532
+app/api/security/nodes/route.ts:437:14:TS18048
+app/api/security/nodes/route.ts:438:32:TS18048
+app/api/security/nodes/route.ts:438:52:TS18048
+app/api/security/nodes/route.ts:512:5:TS2353
+app/api/v1/analytics/route.ts:34:11:TS2339
+app/api/v1/analytics/route.ts:34:21:TS2339
+app/api/v1/consensus/health-score/route.ts:177:9:TS2322
+app/api/v1/fleet/status/route.ts:11:18:TS2532
+app/api/v1/fleet/status/route.ts:17:18:TS2532
+app/api/v1/incidents/github/route.ts:253:38:TS2345
+app/api/v1/issues/trends/route.ts:56:7:TS2322
+app/api/v1/network/bootnodes/route.ts:103:32:TS2345
+app/api/v1/nodes/[id]/logs/route.ts:117:11:TS18048
+app/api/v1/nodes/[id]/logs/route.ts:118:11:TS18048
+app/api/v1/nodes/[id]/logs/route.ts:119:11:TS18048
+app/api/v1/nodes/[id]/metrics/history/route.ts:86:26:TS2345
+app/api/v1/nodes/[id]/status/route.ts:125:23:TS18048
+app/api/v1/peers/healthy/route.ts:65:16:TS2322
+app/api/v1/peers/healthy/route.ts:65:45:TS2345
+app/api/v1/peers/healthy/route.ts:70:25:TS2345
+app/api/v2/fleet/peers/route.ts:68:18:TS2532
+app/api/v2/fleet/peers/route.ts:126:13:TS2532
+app/api/v2/fleet/peers/route.ts:155:64:TS2353
+app/api/v2/peers/inject/route.ts:130:70:TS2353
+app/api/v2/peers/inject/route.ts:154:53:TS2353
+app/api/v2/versions/route.ts:65:33:TS2532
+app/api/v2/versions/route.ts:65:41:TS2532

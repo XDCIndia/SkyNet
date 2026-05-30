@@ -122,11 +122,11 @@ export default function PeerQuality({ nodeId }: PeerQualityProps) {
     if (total === 0) return [];
 
     const segments: { client: string; count: number; color: string; pct: number }[] = [];
-    if (geth > 0) segments.push({ client: 'Geth/XDC', count: geth, color: CLIENT_COLORS.geth, pct: (geth / total) * 100 });
-    if (erigon > 0) segments.push({ client: 'Erigon', count: erigon, color: CLIENT_COLORS.erigon, pct: (erigon / total) * 100 });
-    if (nethermind > 0) segments.push({ client: 'Nethermind', count: nethermind, color: CLIENT_COLORS.nethermind, pct: (nethermind / total) * 100 });
-    if (reth > 0) segments.push({ client: 'Reth', count: reth, color: CLIENT_COLORS.reth, pct: (reth / total) * 100 });
-    if (unknown > 0) segments.push({ client: 'Unknown', count: unknown, color: CLIENT_COLORS.unknown, pct: (unknown / total) * 100 });
+    if (geth > 0) segments.push({ client: 'Geth/XDC', count: geth, color: CLIENT_COLORS.geth!, pct: (geth / total) * 100 });
+    if (erigon > 0) segments.push({ client: 'Erigon', count: erigon, color: CLIENT_COLORS.erigon!, pct: (erigon / total) * 100 });
+    if (nethermind > 0) segments.push({ client: 'Nethermind', count: nethermind, color: CLIENT_COLORS.nethermind!, pct: (nethermind / total) * 100 });
+    if (reth > 0) segments.push({ client: 'Reth', count: reth, color: CLIENT_COLORS.reth!, pct: (reth / total) * 100 });
+    if (unknown > 0) segments.push({ client: 'Unknown', count: unknown, color: CLIENT_COLORS.unknown!, pct: (unknown / total) * 100 });
 
     return segments;
   }, [data.diversity]);

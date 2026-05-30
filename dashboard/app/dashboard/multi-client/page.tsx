@@ -80,12 +80,12 @@ export default function MultiClientPage() {
     nodes.forEach(node => {
       // Extract server name (e.g., "xdc01" from "xdc01-gp5" or "xdc01.erigon")
       const serverMatch = node.name.match(/^([a-zA-Z0-9]+)[-.]/);
-      const serverName = serverMatch ? serverMatch[1] : node.name;
-      
+      const serverName = serverMatch ? (serverMatch[1] ?? node.name) : node.name;
+
       if (!grouped[serverName]) {
         grouped[serverName] = {};
       }
-      
+
       const clientType = node.client_type?.toLowerCase() || 'unknown';
       // Map client types
       let normalizedType = clientType;
@@ -93,9 +93,10 @@ export default function MultiClientPage() {
       else if (clientType.includes('erigon')) normalizedType = 'erigon';
       else if (clientType.includes('nethermind') || clientType === 'nm') normalizedType = 'nethermind';
       else if (clientType.includes('reth')) normalizedType = 'reth';
-      
+
       if (CLIENT_TYPES.includes(normalizedType)) {
-        grouped[serverName][normalizedType] = node;
+        // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+        grouped[serverName]![normalizedType] = node;
       }
     });
     
@@ -252,7 +253,7 @@ export default function MultiClientPage() {
                           const node = clients[type];
                           return (
                             <td key={type} className="px-4 py-3 text-center">
-                              <span className={getBlockHeightClass(node?.latest_block, diff)}>
+                              <span className={getBlockHeightClass(node?.latest_block ?? null, diff)}>
                                 {formatNumber(node?.latest_block)}
                               </span>
                             </td>

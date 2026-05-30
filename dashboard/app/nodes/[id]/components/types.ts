@@ -67,6 +67,8 @@ export interface NodeStatus {
     iopsEstimate?: number;
     mountPoint?: string;
     mountPercent?: number;
+    diskUsedGb?: number;
+    diskTotalGb?: number;
   };
   dbEngine?: string | null;
   os?: {

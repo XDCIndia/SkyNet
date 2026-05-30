@@ -1125,7 +1125,7 @@ export default function NodeDetailPage() {
         </div>
 
         {/* Database Deep-Dive Panel */}
-        <DatabasePanel status={status} />
+        <DatabasePanel nodeId={nodeId} dbEngine={status.dbEngine} />
 
         {/* Fleet Comparison Panel */}
         <ComparisonPanel currentNodeId={node.id} currentNodeName={node.name} />
@@ -1289,8 +1289,8 @@ export default function NodeDetailPage() {
             if (e.key === 'Tab') {
               const focusable = [cancelBtnRef.current, document.getElementById('remove-node-confirm-btn')].filter(Boolean) as HTMLElement[];
               if (focusable.length < 2) return;
-              const first = focusable[0];
-              const last = focusable[focusable.length - 1];
+              const first = focusable[0]!;
+              const last = focusable[focusable.length - 1]!;
               if (e.shiftKey && document.activeElement === first) {
                 e.preventDefault();
                 last.focus();

@@ -78,8 +78,8 @@ export default function SyncTimeline({ metrics, networkHeight }: SyncTimelinePro
   const bottomY = PADDING.top + innerH;
   const areaPath = `M${firstX},${bottomY} ` + points.join(' L') + ` L${lastX},${bottomY} Z`;
 
-  const latest = data[data.length - 1];
-  const oldest = data[0];
+  const latest = data[data.length - 1]!;
+  const oldest = data[0]!;
   const blockGain = latest.block_height - oldest.block_height;
   const timeMs = new Date(latest.timestamp).getTime() - new Date(oldest.timestamp).getTime();
   const bps = timeMs > 0 ? (blockGain / (timeMs / 1000)).toFixed(2) : null;
@@ -162,7 +162,7 @@ export default function SyncTimeline({ metrics, networkHeight }: SyncTimelinePro
           />
 
           {/* Dots at ends */}
-          {[data[0], data[data.length - 1]].map((d, i) => {
+          {[data[0]!, data[data.length - 1]!].map((d, i) => {
             const idx = i === 0 ? 0 : data.length - 1;
             const x = PADDING.left + (idx / Math.max(data.length - 1, 1)) * innerW;
             const y = PADDING.top + innerH - ((d.block_height - minH) / range) * innerH;
@@ -175,7 +175,7 @@ export default function SyncTimeline({ metrics, networkHeight }: SyncTimelinePro
         {/* X-axis labels */}
         <div className="flex justify-between text-[10px] text-[#475569] mt-1 px-1">
           {labelIndices.filter((idx, i, arr) => arr.indexOf(idx) === i).map(idx => (
-            <span key={idx}>{formatTime(data[idx].timestamp)}</span>
+            <span key={idx}>{formatTime(data[idx]?.timestamp ?? '')}</span>
           ))}
         </div>
       </div>

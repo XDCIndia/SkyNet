@@ -37,7 +37,7 @@ function getActiveIndex(stages: Stage[], syncPercent: number, isSyncing?: boolea
 
 export default function SyncStages({ clientType, syncPercent = 0, isSyncing }: SyncStagesProps) {
   const key    = resolveClientKey(clientType);
-  const stages = STAGES[key] || STAGES['geth'];
+  const stages = STAGES[key] ?? STAGES['geth'] ?? [];
   const total  = stages.length;
 
   // activeIdx: index of the currently active stage (0-based). total = all done.
@@ -55,7 +55,7 @@ export default function SyncStages({ clientType, syncPercent = 0, isSyncing }: S
           <p className="text-xs text-[var(--text-tertiary)] mt-0.5">
             {allDone
               ? `All ${total} stages complete`
-              : `Stage ${displayStage} of ${total} — ${stages[activeIdx]}`}
+              : `Stage ${displayStage} of ${total} — ${stages[activeIdx] ?? ''}`}
           </p>
         </div>
         <span className="text-xs px-2 py-1 rounded-full bg-[var(--bg-hover)] text-[var(--text-secondary)]">

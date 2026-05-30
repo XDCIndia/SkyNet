@@ -5,7 +5,7 @@
  * Pie/bar chart showing client type + version distribution across fleet.
  */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactElement } from 'react';
 
 interface VersionBucket {
   clientType: string;
@@ -27,7 +27,7 @@ const CLIENT_COLORS: Record<string, string> = {
 };
 
 function clientColor(type: string): string {
-  return CLIENT_COLORS[type.toLowerCase()] ?? CLIENT_COLORS.unknown;
+  return CLIENT_COLORS[type.toLowerCase()] ?? CLIENT_COLORS.unknown ?? '#6b7280';
 }
 
 export default function VersionDistribution({ data: propData }: Props) {
@@ -51,7 +51,7 @@ export default function VersionDistribution({ data: propData }: Props) {
         setData(
           [...buckets.entries()].map(([k, count]) => {
             const [clientType, clientVersion] = k.split('__');
-            return { clientType, clientVersion, count };
+            return { clientType: clientType ?? 'unknown', clientVersion: clientVersion ?? 'unknown', count };
           })
         );
       })
@@ -187,7 +187,7 @@ function PieView({ byType, total }: { byType: Map<string, number>; total: number
   const CX = SIZE / 2;
   const CY = SIZE / 2;
 
-  const slices: JSX.Element[] = [];
+  const slices: ReactElement[] = [];
   let cumAngle = -Math.PI / 2; // start from top
 
   const entries = [...byType.entries()].sort((a, b) => b[1] - a[1]);

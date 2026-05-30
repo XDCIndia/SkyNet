@@ -440,7 +440,7 @@ export default function Sidebar() {
               onClick={() => {
                 const themes = ['dark', 'light', 'system'];
                 const currentIndex = themes.indexOf(theme || 'system');
-                const nextTheme = themes[(currentIndex + 1) % themes.length];
+                const nextTheme = themes[(currentIndex + 1) % themes.length] ?? 'system';
                 setTheme(nextTheme);
               }}
               className="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-[var(--bg-hover)] rounded-lg transition-colors"

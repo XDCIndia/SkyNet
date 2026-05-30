@@ -91,15 +91,15 @@ export default function SyncProgressPanel({ status, history }: SyncProgressPanel
   let blocksPerSec: number | null = null;
   let etaSeconds: number | null = null;
   if (history.length >= 2) {
-    const now = new Date(history[history.length - 1].timestamp).getTime();
+    const now = new Date(history[history.length - 1]!.timestamp).getTime();
     const windowMs = 5 * 60 * 1000; // 5 minutes
     const windowPoints = history.filter(
       (h) => now - new Date(h.timestamp).getTime() <= windowMs
     );
 
     if (windowPoints.length >= 2) {
-      const oldest = windowPoints[0];
-      const newest = windowPoints[windowPoints.length - 1];
+      const oldest = windowPoints[0]!;
+      const newest = windowPoints[windowPoints.length - 1]!;
       const dtWindow =
         (new Date(newest.timestamp).getTime() - new Date(oldest.timestamp).getTime()) / 1000;
       const dbWindow = newest.block_height - oldest.block_height;
@@ -109,8 +109,8 @@ export default function SyncProgressPanel({ status, history }: SyncProgressPanel
       }
     } else {
       // Fallback: last two points
-      const last = history[history.length - 1];
-      const prev = history[history.length - 2];
+      const last = history[history.length - 1]!;
+      const prev = history[history.length - 2]!;
       const dt =
         (new Date(last.timestamp).getTime() - new Date(prev.timestamp).getTime()) / 1000;
       const db = last.block_height - prev.block_height;

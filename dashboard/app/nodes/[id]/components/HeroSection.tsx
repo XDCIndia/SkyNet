@@ -133,7 +133,7 @@ function resolveClientKeyForProtocol(clientType?: string): string {
 
 function ProtocolBadges({ clientType }: { clientType?: string }) {
   const key = resolveClientKeyForProtocol(clientType);
-  const protocols = PROTOCOL_MAP[key] || PROTOCOL_MAP['geth'];
+  const protocols = PROTOCOL_MAP[key] ?? PROTOCOL_MAP['geth'] ?? [];
   return (
     <div className="flex flex-wrap items-center gap-1.5">
       {protocols.map(p => (
@@ -192,8 +192,8 @@ export default function HeroSection({ node, status, metrics }: HeroSectionProps)
     if (metrics.length < 2) return 0;
     const recent = metrics.slice(-10);
     if (recent.length < 2) return 0;
-    const first = recent[0];
-    const last = recent[recent.length - 1];
+    const first = recent[0]!;
+    const last = recent[recent.length - 1]!;
     const blockDiff = last.block_height - first.block_height;
     const timeDiff = (new Date(last.timestamp).getTime() - new Date(first.timestamp).getTime()) / 1000 / 60;
     return timeDiff > 0 ? Math.round(blockDiff / timeDiff) : 0;
@@ -213,7 +213,7 @@ export default function HeroSection({ node, status, metrics }: HeroSectionProps)
     if (metrics.length < 2) return 0;
     const recent = metrics.slice(-5);
     if (recent.length < 2) return 0;
-    return recent[recent.length - 1].block_height - recent[0].block_height;
+    return recent[recent.length - 1]!.block_height - recent[0]!.block_height;
   }, [metrics]);
   
   // Get trend

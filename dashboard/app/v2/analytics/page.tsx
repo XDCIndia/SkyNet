@@ -36,7 +36,7 @@ function Sparkline({ data, color = '#0AD4FF', height = 60, fillOpacity = 0.1 }: 
 }
 
 function LineChart({ series, labels, height = 180 }: { series: { name: string; data: number[]; color: string }[]; labels: string[]; height?: number }) {
-  if (!series.length || !series[0].data.length) {
+  if (!series.length || !series[0]?.data.length) {
     return <div style={{ height, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'rgba(255,255,255,0.2)', fontSize: 12 }}>No data available</div>;
   }
 
@@ -48,7 +48,7 @@ function LineChart({ series, labels, height = 180 }: { series: { name: string; d
   const pad = { t: 10, r: 10, b: 30, l: 45 };
   const cw = w - pad.l - pad.r;
   const ch = h - pad.t - pad.b;
-  const n = series[0].data.length;
+  const n = series[0]!.data.length;
 
   const getX = (i: number) => pad.l + (i / (n - 1)) * cw;
   const getY = (v: number) => pad.t + ch - ((v - min) / range) * ch;
@@ -159,7 +159,7 @@ export default function V2AnalyticsPage() {
     return nodes.slice(0, 5).map((n: any, i: number) => ({
       name: n.name || `Node ${i + 1}`,
       data: [n.blockHeight || 0],
-      color: ['#0AD4FF', '#30D158', '#FF9F0A', '#BF5AF2', '#FF453A'][i % 5],
+      color: (['#0AD4FF', '#30D158', '#FF9F0A', '#BF5AF2', '#FF453A'][i % 5] ?? '#0AD4FF'),
     }));
   }, [nodes]);
 
@@ -170,12 +170,12 @@ export default function V2AnalyticsPage() {
     if (!metric) return [];
 
     // Try to find keys in the timeseries
-    const firstPoint = data[0];
+    const firstPoint = data[0]!;
     const keys = Object.keys(firstPoint).filter(k => k !== 'time');
     return keys.slice(0, 5).map((k, i) => ({
       name: k,
       data: data.map(d => Number(d[k]) || 0),
-      color: ['#0AD4FF', '#30D158', '#FF9F0A', '#BF5AF2', '#FF453A'][i % 5],
+      color: (['#0AD4FF', '#30D158', '#FF9F0A', '#BF5AF2', '#FF453A'][i % 5] ?? '#0AD4FF'),
     }));
   }, [data, selectedMetric]);
 

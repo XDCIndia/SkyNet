@@ -606,7 +606,7 @@ export default function MultiClientPage() {
                 {clientMetrics.map((client, idx) => {
                   const hash = client.consensusHash;
                   const isFirst = idx === 0;
-                  const matchesFirst = isFirst || hash === clientMetrics[0].consensusHash;
+                  const matchesFirst = isFirst || hash === clientMetrics[0]?.consensusHash;
                   
                   return (
                     <td key={client.clientType} style={{ 
