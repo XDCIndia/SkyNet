@@ -508,13 +508,103 @@ export default function MasternodesPage() {
               />
             </div>
             
-            {/* Table */}
-            <div className="overflow-x-auto">
+            {/* Mobile sort control */}
+            <div className="md:hidden mb-3">
+              <select
+                value={`${sortField}-${sortDirection}`}
+                onChange={(e) => {
+                  const [field, dir] = e.target.value.split('-');
+                  setSortField(field as 'stake' | 'rank' | 'address');
+                  setSortDirection(dir as 'asc' | 'desc');
+                }}
+                aria-label="Sort masternodes"
+                className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[var(--accent-blue)]"
+              >
+                <option value="rank-asc">Rank (ascending)</option>
+                <option value="rank-desc">Rank (descending)</option>
+                <option value="stake-desc">Stake (high–low)</option>
+                <option value="stake-asc">Stake (low–high)</option>
+                <option value="address-asc">Address A–Z</option>
+              </select>
+            </div>
+
+            {/* Mobile card stack — hidden at md+ */}
+            <div className="md:hidden space-y-3">
+              {showSkeleton ? (
+                <div className="space-y-3">
+                  {[...Array(3)].map((_, i) => (
+                    <div key={i} className="border border-white/10 rounded-lg p-4 space-y-2 animate-pulse">
+                      <div className="h-4 bg-white/10 rounded w-1/2" />
+                      <div className="h-3 bg-white/5 rounded w-3/4" />
+                    </div>
+                  ))}
+                </div>
+              ) : currentNodes.length === 0 ? (
+                <div className="py-8 text-center text-[var(--text-tertiary)]">
+                  No masternodes found
+                  {searchTerm && <div className="text-xs mt-1">Try a different search term</div>}
+                </div>
+              ) : (
+                currentNodes.map((node) => (
+                  <div
+                    key={node.address}
+                    role="group"
+                    aria-label={node.xdcAddress}
+                    className="border border-white/10 rounded-lg p-4 space-y-2 bg-white/[0.02]"
+                  >
+                    {/* Primary identifier */}
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        {node.rank && (
+                          <span className="text-xs text-[var(--text-tertiary)] font-mono">#{node.rank}</span>
+                        )}
+                        <StatusBadge status={node.status} />
+                      </div>
+                      <span className="font-mono text-sm">{truncateAddress(node.xdcAddress)}</span>
+                      <CopyButton text={node.xdcAddress} />
+                    </div>
+                    <div className="flex justify-between text-sm">
+                      <span className="text-[var(--text-tertiary)]">Stake</span>
+                      <span className="font-mono-nums">{node.stake || '0'} XDC</span>
+                    </div>
+                    {node.owner && (
+                      <div className="flex justify-between text-sm">
+                        <span className="text-[var(--text-tertiary)]">Owner</span>
+                        <div className="flex items-center gap-1">
+                          <span className="font-mono text-xs">{truncateAddress(toXdcAddress(node.owner))}</span>
+                          <CopyButton text={toXdcAddress(node.owner)} />
+                        </div>
+                      </div>
+                    )}
+                    {node.voterCount !== undefined && (
+                      <div className="flex justify-between text-sm">
+                        <span className="text-[var(--text-tertiary)]">Voters</span>
+                        <span className="font-mono-nums">{node.voterCount}</span>
+                      </div>
+                    )}
+                    {/* Action — 44×44px touch target */}
+                    <div className="pt-2 border-t border-white/10">
+                      <button
+                        onClick={() => handleNavigateToDetail(node.xdcAddress)}
+                        aria-label={`View details for ${truncateAddress(node.xdcAddress)}`}
+                        className="w-full min-h-[44px] flex items-center justify-center gap-2 rounded-lg bg-white/5 hover:bg-white/10 text-sm transition-colors"
+                      >
+                        <ExternalLink className="w-4 h-4 text-[var(--accent-blue)]" />
+                        View Details
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {/* Desktop table — hidden below md */}
+            <div className="hidden md:block overflow-x-auto">
               <table className="w-full min-w-[800px]">
                 <thead>
                   <tr className="border-b border-white/10">
                     <th className="text-left py-3 px-3 text-xs font-medium text-[var(--text-tertiary)] w-8"></th>
-                    <th 
+                    <th
                       className="text-left py-3 px-3 text-xs font-medium text-[var(--text-tertiary)] cursor-pointer hover:text-[var(--text-primary)]"
                       onClick={() => handleSort('rank')}
                     >
@@ -525,7 +615,7 @@ export default function MasternodesPage() {
                     </th>
                     <th className="text-left py-3 px-3 text-xs font-medium text-[var(--text-tertiary)]">Address</th>
                     <th className="text-left py-3 px-3 text-xs font-medium text-[var(--text-tertiary)]">Owner</th>
-                    <th 
+                    <th
                       className="text-left py-3 px-3 text-xs font-medium text-[var(--text-tertiary)] cursor-pointer hover:text-[var(--text-primary)]"
                       onClick={() => handleSort('stake')}
                     >
