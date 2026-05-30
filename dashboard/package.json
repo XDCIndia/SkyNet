@@ -26,6 +26,8 @@
   "dependencies": {
     "@amcharts/amcharts5": "^5.15.6",
     "@amcharts/amcharts5-geodata": "^5.1.5",
+    "@axe-core/playwright": "^4.11.3",
+    "@playwright/test": "^1.60.0",
     "@sentry/nextjs": "^10.55.0",
     "@types/jsonwebtoken": "^9.0.10",
     "echarts": "^6.0.0",
