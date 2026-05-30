@@ -1,3 +1,6 @@
+// @ts-check
+import { withSentryConfig } from '@sentry/nextjs';
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   // output: 'standalone', // disabled - causes prerender copy issues
@@ -84,4 +87,19 @@ const nextConfig = {
   },
 };
 
-export default nextConfig;
+// Wrap with Sentry only when DSN is present; otherwise export plain config so
+// local dev without SENTRY_DSN works exactly as before (no-op, no crashes).
+export default process.env.SENTRY_DSN
+  ? withSentryConfig(nextConfig, {
+      // Sentry webpack plugin options
+      org: process.env.SENTRY_ORG,
+      project: process.env.SENTRY_PROJECT,
+      authToken: process.env.SENTRY_AUTH_TOKEN,
+      silent: true,
+      // Upload source maps in CI/prod only
+      widenClientFileUpload: true,
+      hideSourceMaps: true,
+      disableLogger: true,
+      automaticVercelMonitors: false,
+    })
+  : nextConfig;

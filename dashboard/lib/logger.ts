@@ -182,6 +182,95 @@ export function safeForLog(s: unknown, maxLen = 200): string {
 }
 
 // =============================================================================
+// Sensitive-Data Scrubber
+// =============================================================================
+
+/**
+ * Keys and patterns that must never appear in log output or Sentry payloads.
+ *
+ * Patterns scrubbed:
+ *   - Authorization header (Bearer tokens, Basic auth)
+ *   - api_key / agent_key / apikey / api-key
+ *   - password
+ *   - DATABASE_URL (contains credentials)
+ *   - xdc_[a-f0-9]+ wallet/token strings
+ */
+const SENSITIVE_KEY_RE =
+  /^(authorization|api[_-]?key|agent[_-]?key|password|database_url)$/i;
+
+const XDC_TOKEN_RE = /xdc_[a-f0-9]+/gi;
+
+/** Redact a single string value of any embedded XDC tokens. */
+function scrubString(v: string): string {
+  return v.replace(XDC_TOKEN_RE, '[xdc_token]');
+}
+
+/**
+ * Recursively scrub a plain object: redacts sensitive keys entirely and
+ * replaces embedded XDC tokens in string values.
+ *
+ * Returns a new object; the original is not mutated.
+ */
+export function scrubForLog(
+  obj: Record<string, unknown>
+): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(obj).map(([k, v]) => {
+      if (SENSITIVE_KEY_RE.test(k)) return [k, '[Filtered]'];
+      if (typeof v === 'string') return [k, scrubString(v)];
+      if (v && typeof v === 'object' && !Array.isArray(v))
+        return [k, scrubForLog(v as Record<string, unknown>)];
+      return [k, v];
+    })
+  );
+}
+
+// =============================================================================
+// Query-String Scrubber (for request URLs)
+// =============================================================================
+
+/**
+ * Sensitive query-parameter names whose values are replaced with [Filtered]
+ * before the URL is logged or forwarded to Sentry.
+ */
+const SENSITIVE_QS_PARAMS = new Set([
+  'token',
+  'key',
+  'api_key',
+  'apikey',
+  'agent_key',
+  'secret',
+  'password',
+  'access_token',
+  'auth',
+]);
+
+/**
+ * Strips sensitive query parameters from a URL string so it is safe to log.
+ * Non-sensitive params are kept verbatim.
+ */
+export function scrubUrl(url: string): string {
+  try {
+    // Use a dummy base so relative paths parse correctly
+    const parsed = new URL(url, 'http://x');
+    let changed = false;
+    for (const [key] of parsed.searchParams.entries()) {
+      if (SENSITIVE_QS_PARAMS.has(key.toLowerCase())) {
+        parsed.searchParams.set(key, '[Filtered]');
+        changed = true;
+      }
+    }
+    if (!changed) return url;
+    // Return just the path+query portion for relative URLs
+    return url.startsWith('http')
+      ? parsed.toString()
+      : `${parsed.pathname}${parsed.search}`;
+  } catch {
+    return url;
+  }
+}
+
+// =============================================================================
 // Convenience Exports
 // =============================================================================
 
