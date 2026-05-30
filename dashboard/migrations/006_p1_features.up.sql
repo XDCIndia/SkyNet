@@ -17,9 +17,9 @@ ALTER TABLE skynet.nodes
 CREATE TABLE IF NOT EXISTS skynet.block_divergence_events (
   id            BIGSERIAL PRIMARY KEY,
   block_height  BIGINT       NOT NULL,
-  node_a_id     TEXT         NOT NULL REFERENCES skynet.nodes(id) ON DELETE CASCADE,
+  node_a_id     UUID         NOT NULL REFERENCES skynet.nodes(id) ON DELETE CASCADE,
   node_a_hash   TEXT         NOT NULL,
-  node_b_id     TEXT         NOT NULL REFERENCES skynet.nodes(id) ON DELETE CASCADE,
+  node_b_id     UUID         NOT NULL REFERENCES skynet.nodes(id) ON DELETE CASCADE,
   node_b_hash   TEXT         NOT NULL,
   detected_at   TIMESTAMPTZ  NOT NULL DEFAULT NOW()
 );
@@ -30,7 +30,26 @@ CREATE INDEX IF NOT EXISTS idx_divergence_block_height
 CREATE INDEX IF NOT EXISTS idx_divergence_detected_at
   ON skynet.block_divergence_events (detected_at DESC);
 
--- #33: alerts table fingerprint column (for idempotent inserts)
+-- #33: alerts table — create if missing, then ensure fingerprint column exists.
+-- The table was present in the schema.sql dump but not in the original migration sequence.
+CREATE TABLE IF NOT EXISTS skynet.alerts (
+  id              BIGSERIAL PRIMARY KEY,
+  rule_id         UUID,
+  node_id         UUID,
+  node_name       VARCHAR(100),
+  severity        VARCHAR(20) NOT NULL DEFAULT 'warning',
+  title           TEXT NOT NULL,
+  message         TEXT,
+  status          VARCHAR(20) NOT NULL DEFAULT 'active',
+  fingerprint     TEXT,
+  triggered_at    TIMESTAMPTZ DEFAULT NOW(),
+  resolved_at     TIMESTAMPTZ,
+  acknowledged_at TIMESTAMPTZ,
+  acknowledged_by TEXT,
+  created_at      TIMESTAMPTZ DEFAULT NOW(),
+  rule_type       VARCHAR(50)
+);
+
 ALTER TABLE skynet.alerts
   ADD COLUMN IF NOT EXISTS fingerprint TEXT;
 

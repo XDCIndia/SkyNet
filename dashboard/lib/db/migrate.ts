@@ -1,6 +1,15 @@
 /**
  * XDC SkyNet - Database Migration System
  * Manages schema versioning with up/down migrations
+ *
+ * SINGLE MIGRATION PATH (Sprint 7 Day 1, PR closes #145 #249 #132 #268)
+ * - Only *.up.sql / *.down.sql files are picked up. Loose *.sql files in
+ *   migrations/ will cause a startup error — rename them or they will block runs.
+ * - Use `npm run db:migrate` (this runner). Do NOT use `npm run db:init`.
+ * - On a fresh DB, run `npm run db:migrate` to replay all migrations from 001.
+ * - If a DB was initialised via the old `db:init` (schema.sql dump) and
+ *   schema_migrations is empty, run `npm run db:migrate:baseline <id>` first
+ *   to mark migrations 001-<id> as applied without re-executing their SQL.
  */
 
 import { Pool } from 'pg';
@@ -37,6 +46,10 @@ const DB_SCHEMA = process.env.DB_SCHEMA || 'skynet';
 // =============================================================================
 
 async function ensureMigrationTable(pool: Pool): Promise<void> {
+  // Ensure the schema itself exists before trying to create the ledger table.
+  // On a completely fresh DB, migration 001 creates the schema — but the ledger
+  // table must exist before we can run any migration, so we bootstrap it here.
+  await pool.query(`CREATE SCHEMA IF NOT EXISTS ${DB_SCHEMA}`);
   await pool.query(`
     CREATE TABLE IF NOT EXISTS ${DB_SCHEMA}.schema_migrations (
       id SERIAL PRIMARY KEY,
@@ -47,44 +60,106 @@ async function ensureMigrationTable(pool: Pool): Promise<void> {
 }
 
 // =============================================================================
+// Stale-file guard
+// Fail loudly if any NNN_name.sql file exists that does NOT match *.up.sql
+// or *.down.sql — these are invisible to the runner and a sign of the old
+// half-manual workflow.
+// =============================================================================
+
+async function assertNoLooseSqlFiles(): Promise<void> {
+  const files = await fs.readdir(MIGRATIONS_DIR).catch(() => [] as string[]);
+  const loose = files.filter(
+    f => /^\d+_.+\.sql$/.test(f) && !f.endsWith('.up.sql') && !f.endsWith('.down.sql')
+  );
+  if (loose.length > 0) {
+    console.error(
+      `\nERROR: Found ${loose.length} migration file(s) that the runner will IGNORE:\n` +
+        loose.map(f => `  - ${f}`).join('\n') +
+        '\n\nRename each to NNN_name.up.sql (and optionally NNN_name.down.sql).\n' +
+        'See docs/AGENCY-AGENTS-PLAYBOOK.md §"Single migration path" for the convention.\n'
+    );
+    process.exit(1);
+  }
+}
+
+// =============================================================================
+// Schema-vs-ledger drift guard
+// Detect the db:init footgun: live schema objects exist but schema_migrations
+// is empty — meaning the schema was loaded from a pg_dump snapshot, not the
+// runner. Running migrations on top of that will cause "already exists" errors.
+// =============================================================================
+
+async function assertLedgerConsistency(pool: Pool): Promise<void> {
+  // Count tables in the skynet schema (a proxy for "has objects been created")
+  const objectCountResult = await pool.query<{ cnt: string }>(`
+    SELECT COUNT(*) AS cnt
+    FROM information_schema.tables
+    WHERE table_schema = $1
+      AND table_name != 'schema_migrations'
+  `, [DB_SCHEMA]);
+  const objectCount = parseInt(objectCountResult.rows[0]?.cnt ?? '0', 10);
+
+  const ledgerResult = await pool.query<{ cnt: string }>(
+    `SELECT COUNT(*) AS cnt FROM ${DB_SCHEMA}.schema_migrations`
+  );
+  const ledgerCount = parseInt(ledgerResult.rows[0]?.cnt ?? '0', 10);
+
+  if (objectCount > 0 && ledgerCount === 0) {
+    console.error(
+      '\nERROR: The database has schema objects but schema_migrations is empty.\n' +
+        'This usually means the DB was initialised with the old `db:init` command\n' +
+        '(which loads lib/db/schema.sql and bypasses the migrations ledger).\n\n' +
+        'To fix:\n' +
+        '  1. Determine the last migration already applied (e.g. 019 if you see\n' +
+        '     restart_history_table in the DB).\n' +
+        '  2. Run: npm run db:migrate:baseline <id>   (e.g. db:migrate:baseline 19)\n' +
+        '     This inserts ledger rows for 001-<id> without re-running their SQL.\n' +
+        '  3. Then run: npm run db:migrate\n\n' +
+        'On a FRESH DB (no objects at all) just run: npm run db:migrate\n'
+    );
+    process.exit(1);
+  }
+}
+
+// =============================================================================
 // Migration Loading
 // =============================================================================
 
 async function loadMigrations(): Promise<Migration[]> {
   const migrations: Migration[] = [];
-  
+
   try {
     const files = await fs.readdir(MIGRATIONS_DIR);
-    
-    // Filter and sort migration files
+
+    // Filter and sort migration files — only *.up.sql / *.down.sql
     const migrationFiles = files
       .filter(f => f.match(/^\d+_.+\.(up|down)\.sql$/))
       .sort();
-    
+
     // Group by ID
     const grouped = new Map<number, { name: string; up?: string; down?: string }>();
-    
+
     for (const file of migrationFiles) {
       const match = file.match(/^(\d+)_(.+)\.(up|down)\.sql$/);
       if (!match) continue;
-      
+
       const [, idStr, name, direction] = match;
       const id = parseInt(idStr, 10);
-      
+
       if (!grouped.has(id)) {
         grouped.set(id, { name });
       }
-      
+
       const content = await fs.readFile(path.join(MIGRATIONS_DIR, file), 'utf-8');
       const entry = grouped.get(id)!;
-      
+
       if (direction === 'up') {
         entry.up = content;
       } else {
         entry.down = content;
       }
     }
-    
+
     // Convert to array
     for (const [id, entry] of grouped) {
       if (entry.up) {
@@ -96,7 +171,7 @@ async function loadMigrations(): Promise<Migration[]> {
         });
       }
     }
-    
+
     return migrations.sort((a, b) => a.id - b.id);
   } catch (error) {
     logger.error('Failed to load migrations', error as Error);
@@ -115,13 +190,25 @@ async function getAppliedMigrations(pool: Pool): Promise<MigrationRecord[]> {
 // Migration Execution
 // =============================================================================
 
-export async function migrate(pool: Pool, target?: number): Promise<void> {
+export async function migrate(
+  pool: Pool,
+  target?: number,
+  dryRun: boolean = false
+): Promise<void> {
+  await assertNoLooseSqlFiles();
   await ensureMigrationTable(pool);
-  
+  await assertLedgerConsistency(pool);
+
   const migrations = await loadMigrations();
   const applied = await getAppliedMigrations(pool);
   const appliedIds = new Set(applied.map(a => a.id));
-  
+
+  // Startup summary
+  const pending = migrations.filter(m => !appliedIds.has(m.id));
+  console.log(
+    `[migrate] dir=${MIGRATIONS_DIR}  total=${migrations.length}  applied=${applied.length}  pending=${pending.length}`
+  );
+
   // Determine which migrations to apply
   const toApply = migrations.filter(m => {
     if (target !== undefined) {
@@ -129,28 +216,37 @@ export async function migrate(pool: Pool, target?: number): Promise<void> {
     }
     return !appliedIds.has(m.id);
   });
-  
+
   if (toApply.length === 0) {
     logger.info('No migrations to apply');
     return;
   }
-  
+
+  if (dryRun) {
+    console.log(`\n[dry-run] Would apply ${toApply.length} migration(s):`);
+    for (const m of toApply) {
+      console.log(`  ${m.id.toString().padStart(3, '0')}_${m.name}.up.sql`);
+    }
+    console.log('');
+    return;
+  }
+
   logger.info(`Applying ${toApply.length} migration(s)...`);
-  
+
   for (const migration of toApply) {
     const client = await pool.connect();
-    
+
     try {
       await client.query('BEGIN');
-      
+
       logger.info(`Applying migration ${migration.id}: ${migration.name}`);
       await client.query(migration.up);
-      
+
       await client.query(
         `INSERT INTO ${DB_SCHEMA}.schema_migrations (id, name) VALUES ($1, $2)`,
         [migration.id, migration.name]
       );
-      
+
       await client.query('COMMIT');
       logger.info(`Migration ${migration.id} applied successfully`);
     } catch (error) {
@@ -161,54 +257,54 @@ export async function migrate(pool: Pool, target?: number): Promise<void> {
       client.release();
     }
   }
-  
+
   logger.info('All migrations applied successfully');
 }
 
 export async function rollback(pool: Pool, steps: number = 1): Promise<void> {
   await ensureMigrationTable(pool);
-  
+
   const migrations = await loadMigrations();
   const applied = await getAppliedMigrations(pool);
-  
+
   if (applied.length === 0) {
     logger.info('No migrations to rollback');
     return;
   }
-  
+
   // Get migrations to rollback
   const toRollback = applied
     .slice(-steps)
     .map(a => migrations.find(m => m.id === a.id))
     .filter((m): m is Migration => m !== undefined)
     .reverse();
-  
+
   if (toRollback.length === 0) {
     logger.info('No migrations to rollback');
     return;
   }
-  
+
   logger.info(`Rolling back ${toRollback.length} migration(s)...`);
-  
+
   for (const migration of toRollback) {
     if (!migration.down) {
       logger.warn(`Migration ${migration.id} has no down script, skipping`);
       continue;
     }
-    
+
     const client = await pool.connect();
-    
+
     try {
       await client.query('BEGIN');
-      
+
       logger.info(`Rolling back migration ${migration.id}: ${migration.name}`);
       await client.query(migration.down);
-      
+
       await client.query(
         `DELETE FROM ${DB_SCHEMA}.schema_migrations WHERE id = $1`,
         [migration.id]
       );
-      
+
       await client.query('COMMIT');
       logger.info(`Migration ${migration.id} rolled back successfully`);
     } catch (error) {
@@ -219,69 +315,117 @@ export async function rollback(pool: Pool, steps: number = 1): Promise<void> {
       client.release();
     }
   }
-  
+
   logger.info('Rollback completed');
 }
 
 export async function status(pool: Pool): Promise<void> {
   await ensureMigrationTable(pool);
-  
+
   const migrations = await loadMigrations();
   const applied = await getAppliedMigrations(pool);
   const appliedIds = new Set(applied.map(a => a.id));
-  
-  console.log('\n📊 Migration Status\n');
+
+  console.log('\nMigration Status\n');
   console.log('ID  | Name                           | Status    | Applied At');
   console.log('----|--------------------------------|-----------|----------------------');
-  
+
   for (const migration of migrations) {
     const isApplied = appliedIds.has(migration.id);
     const appliedRecord = applied.find(a => a.id === migration.id);
-    const status = isApplied ? '✅ Applied' : '⏳ Pending';
-    const appliedAt = appliedRecord 
-      ? appliedRecord.applied_at.toISOString() 
+    const statusLabel = isApplied ? 'Applied' : 'Pending';
+    const appliedAt = appliedRecord
+      ? appliedRecord.applied_at.toISOString()
       : '-';
-    
+
     console.log(
-      `${migration.id.toString().padEnd(3)} | ${migration.name.padEnd(30)} | ${status.padEnd(9)} | ${appliedAt}`
+      `${migration.id.toString().padEnd(3)} | ${migration.name.padEnd(30)} | ${statusLabel.padEnd(9)} | ${appliedAt}`
     );
   }
-  
+
   const pending = migrations.filter(m => !appliedIds.has(m.id)).length;
   console.log(`\n${applied.length} applied, ${pending} pending`);
 }
 
 export async function create(name: string): Promise<void> {
   const migrations = await loadMigrations();
-  const nextId = migrations.length > 0 
-    ? Math.max(...migrations.map(m => m.id)) + 1 
+  const nextId = migrations.length > 0
+    ? Math.max(...migrations.map(m => m.id)) + 1
     : 1;
-  
+
   const paddedId = nextId.toString().padStart(3, '0');
   const fileName = name.toLowerCase().replace(/\s+/g, '_');
-  
+
   const upFile = `${paddedId}_${fileName}.up.sql`;
   const downFile = `${paddedId}_${fileName}.down.sql`;
-  
+
   // Ensure migrations directory exists
   await fs.mkdir(MIGRATIONS_DIR, { recursive: true });
-  
+
   // Create files
   await fs.writeFile(
     path.join(MIGRATIONS_DIR, upFile),
     `-- Migration ${nextId}: ${name}\n-- Up\n\n`,
     'utf-8'
   );
-  
+
   await fs.writeFile(
     path.join(MIGRATIONS_DIR, downFile),
     `-- Migration ${nextId}: ${name}\n-- Down\n\n`,
     'utf-8'
   );
-  
+
   logger.info(`Created migration files:`);
   logger.info(`  - ${upFile}`);
   logger.info(`  - ${downFile}`);
+}
+
+/**
+ * baseline <upToId>
+ * Inserts ledger rows for migrations 001 through <upToId> WITHOUT executing
+ * their SQL. Use this when a DB was initialised via the old `db:init` path
+ * (schema.sql dump) and schema_migrations is empty.
+ *
+ * Example:
+ *   npm run db:migrate:baseline 19
+ * marks migrations 001-019 as applied so the next `npm run db:migrate`
+ * only runs the delta (020 onward).
+ */
+export async function baseline(pool: Pool, upToId: number): Promise<void> {
+  await ensureMigrationTable(pool);
+
+  const migrations = await loadMigrations();
+  const applied = await getAppliedMigrations(pool);
+  const appliedIds = new Set(applied.map(a => a.id));
+
+  const toMark = migrations.filter(m => m.id <= upToId && !appliedIds.has(m.id));
+
+  if (toMark.length === 0) {
+    console.log(`[baseline] Nothing to mark — all migrations up to ${upToId} already in ledger.`);
+    return;
+  }
+
+  console.log(`[baseline] Marking ${toMark.length} migration(s) as applied (no SQL executed):`);
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    for (const m of toMark) {
+      await client.query(
+        `INSERT INTO ${DB_SCHEMA}.schema_migrations (id, name) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+        [m.id, m.name]
+      );
+      console.log(`  [baseline] marked ${m.id.toString().padStart(3, '0')}_${m.name}`);
+    }
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+
+  console.log(`[baseline] Done. Run 'npm run db:migrate' to apply remaining migrations.`);
 }
 
 // =============================================================================
@@ -291,24 +435,35 @@ export async function create(name: string): Promise<void> {
 async function main() {
   const command = process.argv[2];
   const arg = process.argv[3];
-  
+  const dryRun = process.argv.includes('--dry-run');
+
   const { getPool } = await import('./client');
   const pool = getPool();
-  
+
   try {
     switch (command) {
       case 'up':
-        await migrate(pool, arg ? parseInt(arg, 10) : undefined);
+        await migrate(pool, arg && !arg.startsWith('--') ? parseInt(arg, 10) : undefined, dryRun);
         break;
-      
+
       case 'down':
-        await rollback(pool, arg ? parseInt(arg, 10) : 1);
+        await rollback(pool, arg && !arg.startsWith('--') ? parseInt(arg, 10) : 1);
         break;
-      
+
       case 'status':
         await status(pool);
         break;
-      
+
+      case 'baseline': {
+        if (!arg || isNaN(parseInt(arg, 10))) {
+          console.error('Usage: migrate baseline <migration-id>');
+          console.error('Example: migrate baseline 19');
+          process.exit(1);
+        }
+        await baseline(pool, parseInt(arg, 10));
+        break;
+      }
+
       case 'create':
         if (!arg) {
           console.error('Usage: migrate create <migration-name>');
@@ -316,15 +471,17 @@ async function main() {
         }
         await create(arg);
         break;
-      
+
       default:
-        console.log('Usage: migrate [up|down|status|create] [arg]');
+        console.log('Usage: migrate [up|down|status|baseline|create] [arg] [--dry-run]');
         console.log('');
         console.log('Commands:');
-        console.log('  up [target]    - Run pending migrations (up to optional target)');
-        console.log('  down [steps]   - Rollback migrations (default: 1)');
-        console.log('  status         - Show migration status');
-        console.log('  create <name> - Create a new migration');
+        console.log('  up [target] [--dry-run]  Apply pending migrations (up to optional target)');
+        console.log('  down [steps]             Rollback migrations (default: 1 step)');
+        console.log('  status                   Show migration status');
+        console.log('  baseline <id>            Mark migrations 001-<id> applied without running SQL');
+        console.log('                           (recovery from old db:init path)');
+        console.log('  create <name>            Create a new migration file pair');
         process.exit(1);
     }
   } finally {
