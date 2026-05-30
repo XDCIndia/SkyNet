@@ -50,7 +50,7 @@ export default function V2AlertsPage() {
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<'active' | 'rules' | 'history'>('active');
   const [showNewRule, setShowNewRule] = useState(false);
-  const [newRule, setNewRule] = useState({ name: '', conditionType: 'node_offline', thresholdValue: 5, durationMinutes: 5, severity: 'warning' as const });
+  const [newRule, setNewRule] = useState<{ name: string; conditionType: string; thresholdValue: number; durationMinutes: number; severity: 'critical' | 'warning' | 'info' }>({ name: '', conditionType: 'node_offline', thresholdValue: 5, durationMinutes: 5, severity: 'warning' });
 
   const fetchData = useCallback(async () => {
     try {

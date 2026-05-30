@@ -202,7 +202,7 @@ export default function SecurityPanel({ node, status }: SecurityPanelProps) {
                 style={{
                   background: score >= parseInt(r.range) ? `${r.color}20` : 'transparent',
                   color: r.color,
-                  opacity: score >= parseInt(r.range.split('-')[0]) ? 1 : 0.4,
+                  opacity: score >= parseInt(r.range.split('-')[0] ?? '0') ? 1 : 0.4,
                 }}
               >
                 <div className="font-bold">{r.label}</div>

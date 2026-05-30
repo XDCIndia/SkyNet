@@ -246,8 +246,8 @@ function ClientBadge({ clientType, clientVersion }: { clientType?: string; clien
   
   // v2.6.8 → XDC stable client takes priority
   const key = isXDCStable ? 'xdc' : normalized;
-  const style = styles[key] || styles['gp5'];
-  
+  const style = styles[key] ?? styles['gp5'] ?? { bg: '', text: '', icon: '', label: key };
+
   return (
     <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium ${style.bg} ${style.text}`}>
       <span>{style.icon}</span>
@@ -473,7 +473,7 @@ export default function FleetOverview() {
           if (!updated[node.id]) {
             updated[node.id] = [];
           }
-          updated[node.id] = [...updated[node.id], node.blockHeight].slice(-10);
+          updated[node.id] = [...(updated[node.id] ?? []), node.blockHeight].slice(-10);
         });
         return updated;
       });

@@ -45,8 +45,8 @@ export default function SyncPanel({ status, metrics }: SyncPanelProps) {
     if (metrics.length < 2) return 0;
     const recent = metrics.slice(-10);
     if (recent.length < 2) return 0;
-    const first = recent[0];
-    const last = recent[recent.length - 1];
+    const first = recent[0]!;
+    const last = recent[recent.length - 1]!;
     const blockDiff = last.block_height - first.block_height;
     const timeDiff = (new Date(last.timestamp).getTime() - new Date(first.timestamp).getTime()) / 1000 / 60;
     return timeDiff > 0 ? Math.round(blockDiff / timeDiff) : 0;

@@ -218,13 +218,13 @@ export default function ClientDistributionChart({
 export function parseOsFromVersion(clientVersion: string): string {
   if (!clientVersion) return 'unknown';
   const match = clientVersion.match(/\/(linux|darwin|windows)-/i);
-  return match ? match[1].toLowerCase() : 'unknown';
+  return match ? (match[1] ?? '').toLowerCase() : 'unknown';
 }
 
 export function parseArchFromVersion(clientVersion: string): string {
   if (!clientVersion) return '';
   const match = clientVersion.match(/\/(?:linux|darwin|windows)-(amd64|arm64|x64|x86|386|armv7)/i);
-  return match ? match[1].toLowerCase() : '';
+  return match ? (match[1] ?? '').toLowerCase() : '';
 }
 
 export function parseClientVersion(clientVersion: string): {

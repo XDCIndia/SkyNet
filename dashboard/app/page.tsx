@@ -196,8 +196,8 @@ function NodeTypeBadge({ nodeType }: { nodeType?: string }) {
     },
   };
   
-  const style = styles[nodeType.toLowerCase()] || styles.fullnode;
-  
+  const style = styles[nodeType.toLowerCase()] ?? styles.fullnode ?? { bg: '', icon: null };
+
   return (
     <span className={`inline-flex items-center gap-1 px-2 py-0.5 text-[12px] font-medium rounded border ${style.bg}`}>
       {style.icon}
@@ -399,7 +399,7 @@ function isNodeStale(node: Node): boolean {
 function parseOsFromClientVersion(clientVersion?: string): { type: string; arch: string } {
   if (!clientVersion) return { type: '', arch: '' };
   const match = clientVersion.match(/\/(linux|darwin|windows)-(amd64|arm64|x64|x86)/i);
-  return match ? { type: match[1].toLowerCase(), arch: match[2].toLowerCase() } : { type: '', arch: '' };
+  return match ? { type: (match[1] ?? '').toLowerCase(), arch: (match[2] ?? '').toLowerCase() } : { type: '', arch: '' };
 }
 
 // Format OS info for display

@@ -8,7 +8,11 @@ import {
   ChevronDown, ChevronRight, Clock, Copy, Check,
   Database, Code2, AlertCircle, Users, Hash,
   Server, Globe,
+  Scan, ShieldOff, Wifi, WifiOff, AlertOctagon, Filter,
+  ChevronUp,
 } from 'lucide-react';
+
+const ChevronDownIcon = ChevronDown;
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface KycFlowStep {
@@ -168,7 +172,7 @@ function FindingRow({ f }: { f: Finding }) {
       </button>
       {open && (
         <div className="px-4 pb-4 pt-3 border-t border-white/5 space-y-3">
-          {[['Description', f.description, false], ['Evidence', f.evidence, true], f.fix ? ['Fix', f.fix, false] : null].filter(Boolean).map(([label, val, mono]) => (
+          {([['Description', f.description, false], ['Evidence', f.evidence, true], f.fix ? ['Fix', f.fix, false] : null] as ([string, string, boolean] | null)[]).filter((x): x is [string, string, boolean] => x !== null).map(([label, val, mono]) => (
             <div key={label as string}>
               <div className="text-xs font-semibold text-[var(--text-tertiary)] uppercase tracking-wide mb-1">{label as string}</div>
               <p className={`text-sm ${mono ? 'font-mono bg-black/30 rounded-lg p-2.5 text-xs text-[var(--text-secondary)]' : label === 'Fix' ? 'text-[var(--success)]' : 'text-[var(--text-secondary)]'}`}>{val as string}</p>
@@ -550,6 +554,48 @@ function NetworkPanel({ networkKey, label }: { networkKey: string; label: string
 
 type SortKey = 'securityScore' | 'role' | 'address' | 'geoCountry' | 'geoIsp' | 'findings';
 type FilterMode = 'all' | 'risk' | 'active';
+
+interface NodeSecurityFinding {
+  id: string;
+  title: string;
+  severity: 'critical' | 'high' | 'medium' | 'low' | 'pass';
+  description: string;
+  evidence: string;
+  fix?: string;
+}
+
+interface NodeSecurityResult {
+  address: string;
+  role: string;
+  securityScore: number;
+  severity: 'secure' | 'caution' | 'risk';
+  geoCountry?: string;
+  geoIsp?: string;
+  geoOrg?: string;
+  ip?: string;
+  rpcOpen?: boolean;
+  wsOpen?: boolean;
+  debugExposed?: boolean;
+  exposedModules: string[];
+  findings: NodeSecurityFinding[];
+}
+
+interface NodeScanSummary {
+  totalNodes: number;
+  nodesWithIp: number;
+  rpcOpenCount: number;
+  wsOpenCount: number;
+  debugExposedCount: number;
+  uniqueProviders: number;
+  scanDurationMs: number;
+  cachedAt: string;
+}
+
+interface NodeScanResponse {
+  nodes: NodeSecurityResult[];
+  summary: NodeScanSummary;
+  error?: string;
+}
 
 function countryFlag(country: string): string {
   if (!country) return '🌐';

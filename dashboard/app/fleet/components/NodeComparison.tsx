@@ -36,7 +36,7 @@ function StatCell({
   highlight = false,
 }: {
   label: string;
-  values: (string | number | null | undefined)[];
+  values: (string | number | boolean | null | undefined)[];
   format?: (v: any) => string;
   highlight?: boolean;
 }) {

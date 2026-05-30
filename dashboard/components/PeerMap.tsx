@@ -58,7 +58,7 @@ const generateExtendedPeerData = (peers: PeerInfo[]): ExtendedPeerInfo[] => {
     latency: Math.floor(Math.random() * 150) + 10, // 10-160ms
     uptime: Math.floor(Math.random() * 30) + 70, // 70-100%
     score: Math.floor(Math.random() * 40) + 60, // 60-100
-    protocolVersion: ['eth/100', 'eth/63', 'eth/62'][Math.floor(Math.random() * 3)],
+    protocolVersion: (['eth/100', 'eth/63', 'eth/62'][Math.floor(Math.random() * 3)] ?? 'eth/63') as string,
     bandwidth: Math.floor(Math.random() * 5000) + 500, // 0.5-5.5 MB/s
     trustLevel: ['untrusted', 'basic', 'trusted', 'whitelisted'][Math.floor(Math.random() * 4)] as any,
     lastSeen: new Date(Date.now() - Math.floor(Math.random() * 3600000)).toISOString(),
