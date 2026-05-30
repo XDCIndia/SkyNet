@@ -9,6 +9,10 @@ import { resolveNames, normalizeAddress } from '@/lib/name-resolver';
 const cacheByNetwork: Map<XdcNetwork, { data: any; timestamp: number }> = new Map();
 const CACHE_TTL_MS = 5000; // 5 seconds
 
+// In-flight dedup: collapses concurrent cache-miss requests for the same network
+// into a single RPC fan-out instead of N independent ones (#281).
+const inflight = new Map<XdcNetwork, Promise<any>>();
+
 async function rpcCall(rpcUrl: string, method: string, params: any[] = []) {
   const res = await fetch(rpcUrl, {
     method: 'POST',
@@ -47,22 +51,11 @@ function timeAgo(timestamp: number): string {
 }
 
 /**
- * GET /api/v1/network/stats
- * Returns comprehensive network stats including blocks, gas, epoch, TPS
+ * Core stats fetch — isolated so in-flight dedup can share one Promise across
+ * concurrent callers that all miss the cache at the same time (#281).
  */
-export async function GET(request: NextRequest) {
-  const network = resolveNetwork(new URL(request.url).searchParams.get('network'));
-  const rpcUrl = getRpcUrl(network);
-  try {
-    // Check cache (per network)
-    const cached = cacheByNetwork.get(network);
-    if (cached && Date.now() - cached.timestamp < CACHE_TTL_MS) {
-      return NextResponse.json(cached.data, {
-        headers: { 'Cache-Control': 'public, s-maxage=5' },
-      });
-    }
-
-    // Get active nodes count from database (filtered by network if provided)
+async function fetchStats(network: XdcNetwork, rpcUrl: string): Promise<any> {
+  // Get active nodes count from database (filtered by network if provided)
     const nodesResult = await query(
       `SELECT COUNT(*) as count FROM skynet.nodes WHERE is_active = true AND ($1::text IS NULL OR network = $1)`,
       [network]
@@ -212,6 +205,34 @@ export async function GET(request: NextRequest) {
     // Update cache (per network)
     cacheByNetwork.set(network, { data: result, timestamp: Date.now() });
 
+    return result;
+}
+
+/**
+ * GET /api/v1/network/stats
+ * Returns comprehensive network stats including blocks, gas, epoch, TPS
+ */
+export async function GET(request: NextRequest) {
+  const network = resolveNetwork(new URL(request.url).searchParams.get('network'));
+  const rpcUrl = getRpcUrl(network);
+
+  // Check cache (per network)
+  const cached = cacheByNetwork.get(network);
+  if (cached && Date.now() - cached.timestamp < CACHE_TTL_MS) {
+    return NextResponse.json(cached.data, {
+      headers: { 'Cache-Control': 'public, s-maxage=5' },
+    });
+  }
+
+  // In-flight dedup (#281): if a fetch is already running for this network,
+  // await it instead of firing another 25+ RPC calls in parallel.
+  if (!inflight.has(network)) {
+    const promise = fetchStats(network, rpcUrl).finally(() => inflight.delete(network));
+    inflight.set(network, promise);
+  }
+
+  try {
+    const result = await inflight.get(network)!;
     return NextResponse.json(result, {
       headers: { 'Cache-Control': 'public, s-maxage=5' },
     });

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { Pool } from 'pg';
 import { broadcastNewBlock, broadcastNodeStatus } from '@/lib/websocket';
 import { authenticateRequest, unauthorizedResponse, forbiddenResponse } from '@/lib/auth';
+import { safeForLog } from '@/lib/logger';
 
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL || 'postgresql://gateway:gateway@localhost:5433/xdc_gateway'
@@ -90,7 +91,7 @@ export async function POST(request: NextRequest) {
       const expectedGenesis = GENESIS_HASHES[Number(chainId)];
       if (expectedGenesis && genesisHash.toLowerCase() !== expectedGenesis.toLowerCase()) {
         genesisWarning = `Genesis hash mismatch for chainId ${chainId}: expected ${expectedGenesis}, got ${genesisHash}`;
-        console.warn(`[heartbeat] ${genesisWarning} (node: ${nodeId})`);
+        console.warn(`[heartbeat] ${safeForLog(genesisWarning)} (node: ${safeForLog(nodeId)})`);
         // We still accept the heartbeat but flag it — return a warning in response
       }
     }

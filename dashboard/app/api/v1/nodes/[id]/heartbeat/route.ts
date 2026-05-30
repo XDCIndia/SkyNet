@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { queryWithResilience } from '@/lib/db/resilient-client';
 import { authenticateRequest, unauthorizedResponse, forbiddenResponse } from '@/lib/auth';
+import { safeForLog } from '@/lib/logger';
 
 // Severity levels for incident classification (Issue #511)
 type Severity = 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
@@ -80,7 +81,7 @@ export async function POST(
     try {
       body = JSON.parse(sanitizedBody);
     } catch (e) {
-      console.error(`[Heartbeat:${nodeId}] Failed to parse JSON:`, rawBody.substring(0, 500));
+      console.error(`[Heartbeat:${safeForLog(nodeId)}] Failed to parse JSON (fingerprint: ${safeForLog(rawBody.substring(0, 32))})`);
       return NextResponse.json(
         { error: 'Invalid JSON in heartbeat' },
         { status: 400 }
@@ -705,7 +706,7 @@ async function checkForForkAndCreateIncident(
       ]
     );
 
-    console.log(`🚨 FORK DETECTED at block ${blockHeight} by node ${nodeName}`);
+    console.log(`FORK DETECTED at block ${blockHeight} by node ${safeForLog(nodeName)}`);
   } catch (error) {
     console.error('Error checking for fork:', error);
     // Don't throw - we don't want fork detection to break heartbeats
