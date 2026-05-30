@@ -3,6 +3,28 @@ import { withSentryConfig } from '@sentry/nextjs';
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  experimental: {
+    serverComponentsExternalPackages: ["ioredis", "prom-client"],
+  },
+  webpack: (config, { isServer }) => {
+    // ioredis + prom-client use Node.js built-ins (node:diagnostics_channel, etc.).
+    // These are only loaded on the Node.js runtime, not Edge. Mark as external so
+    // webpack does not try to bundle them for Edge/browser.
+    if (isServer) {
+      config.externals = [...(config.externals || []), "ioredis", "prom-client"];
+    } else {
+      config.resolve = config.resolve || {};
+      config.resolve.fallback = {
+        ...(config.resolve.fallback || {}),
+        "node:diagnostics_channel": false,
+        "node:stream": false,
+        "node:buffer": false,
+        "node:events": false,
+        "node:net": false,
+      };
+    }
+    return config;
+  },
   // output: 'standalone', // disabled - causes prerender copy issues
   poweredByHeader: false,
   typescript: { ignoreBuildErrors: true },
