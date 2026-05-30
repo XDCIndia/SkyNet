@@ -1,8 +1,11 @@
 /**
  * CSRF Protection Utility (Issue #610)
- * 
- * Checks Origin header on state-changing requests (POST/PUT/DELETE)
+ *
+ * Checks Origin header on state-changing requests (POST/PUT/DELETE/PATCH)
  * to prevent cross-site request forgery attacks.
+ *
+ * Fix #283: Strict mode — missing Origin on a browser-UI endpoint is now
+ * rejected with 403.  Agent/heartbeat paths use Bearer auth and are exempt.
  */
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -20,45 +23,74 @@ const ALLOWED_ORIGINS = [
 const STATE_CHANGING_METHODS = ['POST', 'PUT', 'DELETE', 'PATCH'];
 
 /**
- * Check if a request passes CSRF validation
- * Returns true if allowed, false if rejected
+ * Paths exempt from Origin validation.
+ * These are server-to-server agent calls that authenticate with Bearer tokens;
+ * browser Origin is neither sent nor meaningful for them.
+ */
+export const CSRF_EXEMPT_PATHS = [
+  '/api/v1/nodes/heartbeat',
+  '/api/v1/nodes/register',
+] as const;
+
+/**
+ * Return true when the pathname matches one of the agent-facing exempt paths.
+ */
+function isCsrfExemptPath(pathname: string): boolean {
+  return CSRF_EXEMPT_PATHS.some((exempt) => pathname === exempt || pathname.startsWith(exempt + '/'));
+}
+
+/**
+ * Check if a request passes CSRF validation.
+ * Returns true if allowed, false if rejected.
+ *
+ * Strict rules (fix #283):
+ *  - Safe methods (GET/HEAD/OPTIONS) → always allowed.
+ *  - Paths in CSRF_EXEMPT_PATHS → always allowed (rely on Bearer auth).
+ *  - No allowed origins configured → warn + allow (misconfiguration guard).
+ *  - Missing Origin on a browser-UI state-changing request → REJECT (403).
+ *  - Present Origin must be in ALLOWED_ORIGINS → REJECT if not.
  */
 export function validateCSRF(request: NextRequest): boolean {
   // Skip CSRF check for GET/HEAD/OPTIONS (safe methods)
   if (!STATE_CHANGING_METHODS.includes(request.method)) {
     return true;
   }
-  
-  // Skip CSRF check if no allowed origins configured
+
+  // Agent/heartbeat paths authenticate via Bearer token — exempt from Origin check
+  if (isCsrfExemptPath(request.nextUrl.pathname)) {
+    return true;
+  }
+
+  // Skip CSRF check if no allowed origins configured (misconfiguration guard)
   if (ALLOWED_ORIGINS.length === 0) {
     console.warn('CSRF: No allowed origins configured, skipping validation');
     return true;
   }
-  
+
   const origin = request.headers.get('Origin');
-  
-  // No origin header - could be legitimate non-browser request or missing header
-  // In strict mode we might reject, but for API compatibility we allow
+
+  // Strict mode: missing Origin on a browser-UI endpoint is now rejected
   if (!origin) {
-    // Allow requests without Origin header (e.g., from mobile apps, curl)
-    // but log for monitoring
-    console.debug('CSRF: No Origin header, allowing request');
-    return true;
+    console.warn(
+      `CSRF: Missing Origin header on state-changing request — rejecting. ` +
+      `method=${request.method} path=${request.nextUrl.pathname}`
+    );
+    return false;
   }
-  
+
   // Check if origin matches allowed origins
-  const isAllowed = ALLOWED_ORIGINS.some(allowed => {
+  const isAllowed = ALLOWED_ORIGINS.some((allowed) => {
     // Exact match
     if (allowed === origin) return true;
     // Subdomain match for xdc.network
     if (origin.endsWith('.xdc.network') && allowed.includes('xdc.network')) return true;
     return false;
   });
-  
+
   if (!isAllowed) {
     console.warn(`CSRF: Rejected request from origin: ${origin}`);
   }
-  
+
   return isAllowed;
 }
 
