@@ -52,7 +52,7 @@ export default function ClientDiversityChart({ data, total, className = '' }: Cl
   if (!data.length || total === 0) {
     return (
       <div className={`flex flex-col items-center justify-center p-6 ${className}`}>
-        <div className="text-[#6B7280] text-sm">No client data available</div>
+        <div className="text-[var(--text-secondary)] text-sm">No client data available</div>
       </div>
     );
   }
@@ -98,8 +98,8 @@ export default function ClientDiversityChart({ data, total, className = '' }: Cl
         
         {/* Center text */}
         <div className="absolute inset-0 flex flex-col items-center justify-center">
-          <span className="text-2xl font-bold text-[#F9FAFB]">{chartData.centerText}</span>
-          <span className="text-xs text-[#6B7280]">nodes</span>
+          <span className="text-2xl font-bold text-[var(--text-primary)]">{chartData.centerText}</span>
+          <span className="text-xs text-[var(--text-secondary)]">nodes</span>
         </div>
       </div>
       
@@ -117,14 +117,14 @@ export default function ClientDiversityChart({ data, total, className = '' }: Cl
                   className="w-3 h-3 rounded-full"
                   style={{ backgroundColor: segment.color }}
                 />
-                <span className="text-sm text-[#F9FAFB] capitalize">
+                <span className="text-sm text-[var(--text-primary)] capitalize">
                   {segment.type === 'geth-pr5' ? 'Geth PR5' : segment.type}
                 </span>
               </div>
             </div>
             <div className="flex items-center gap-3">
-              <span className="text-sm font-medium text-[#F9FAFB]">{segment.count}</span>
-              <span className="text-xs text-[#6B7280] w-12 text-right">
+              <span className="text-sm font-medium text-[var(--text-primary)]">{segment.count}</span>
+              <span className="text-xs text-[var(--text-secondary)] w-12 text-right">
                 {segment.percentage.toFixed(1)}%
               </span>
             </div>

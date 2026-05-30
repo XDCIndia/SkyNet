@@ -48,10 +48,9 @@ export default [
       'jsx-a11y': jsxA11y,
     },
     rules: {
-      // TODO: Promote to 'error' after Sprint 6 hex cleanup (issue #112).
-      // Rule currently set to 'warn' to prevent build failures on ~1156 existing violations.
-      // Use `npx eslint --fix` to auto-repair mapped hex values → design tokens.
-      'no-hardcoded-hex/no-hardcoded-hex': 'warn',
+      // Promoted from 'warn' → 'error' after Track E hex cleanup (META #331).
+      // All 1159 violations resolved; zero remaining as of this commit.
+      'no-hardcoded-hex/no-hardcoded-hex': 'error',
 
       // ── jsx-a11y (#149) ─────────────────────────────────────────────────────
       // Plugin added Sprint 14; codebase already clean so using 'error' severity

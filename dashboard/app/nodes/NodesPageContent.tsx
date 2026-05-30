@@ -115,11 +115,11 @@ export default function NodesPageContent() {
       });
       
       const clientColors: Record<string, string> = {
-        geth: '#1E90FF', 'geth-pr5': '#1E90FF',
-        nethermind: '#10B981',
-        erigon: '#F59E0B',
-        xdc: '#1E90FF',
-        unknown: '#6B7280',
+        geth: 'var(--accent-blue)', 'geth-pr5': 'var(--accent-blue)',
+        nethermind: 'var(--success)',
+        erigon: 'var(--warning)',
+        xdc: 'var(--accent-blue)',
+        unknown: 'var(--text-secondary)',
       };
       const clientDisplayNames: Record<string, string> = {
         geth: 'Geth', 'geth-pr5': 'GP5', nethermind: 'Nethermind', erigon: 'Erigon', reth: 'Reth', xdc: 'XDC', unknown: 'Unknown',
@@ -128,7 +128,7 @@ export default function NodesPageContent() {
       const clientDistribution = Object.entries(clientCounts).map(([type, count]) => ({
         type: clientDisplayNames[type] || type,
         count,
-        color: clientColors[type] || '#6B7280',
+        color: clientColors[type] || 'var(--text-secondary)',
         percentage: (count / mappedNodes.length) * 100,
       }));
       
@@ -194,13 +194,13 @@ export default function NodesPageContent() {
   const getStatusColor = (status: string) => {
     switch (status) {
       case 'healthy':
-        return 'bg-[rgba(16,185,129,0.15)] text-[#10B981] border-[rgba(16,185,129,0.3)]';
+        return 'bg-[rgba(16,185,129,0.15)] text-[var(--success)] border-[rgba(16,185,129,0.3)]';
       case 'syncing':
-        return 'bg-[rgba(245,158,11,0.15)] text-[#F59E0B] border-[rgba(245,158,11,0.3)]';
+        return 'bg-[rgba(245,158,11,0.15)] text-[var(--warning)] border-[rgba(245,158,11,0.3)]';
       case 'offline':
-        return 'bg-[rgba(239,68,68,0.15)] text-[#EF4444] border-[rgba(239,68,68,0.3)]';
+        return 'bg-[rgba(239,68,68,0.15)] text-[var(--critical)] border-[rgba(239,68,68,0.3)]';
       default:
-        return 'bg-[rgba(107,114,128,0.15)] text-[#6B7280] border-[rgba(107,114,128,0.3)]';
+        return 'bg-[rgba(107,114,128,0.15)] text-[var(--text-secondary)] border-[rgba(107,114,128,0.3)]';
     }
   };
 
@@ -223,25 +223,25 @@ export default function NodesPageContent() {
     const client = clientType.toLowerCase();
     switch (client) {
       case 'geth': case 'xdc':
-        return 'bg-[rgba(30,144,255,0.15)] text-[#1E90FF]';
+        return 'bg-[rgba(30,144,255,0.15)] text-[var(--accent-blue)]';
       case 'geth-pr5': case 'gp5':
         return 'bg-[rgba(14,165,233,0.15)] text-[#0EA5E9]';
       case 'nethermind':
-        return 'bg-[rgba(139,92,246,0.15)] text-[#8B5CF6]';
+        return 'bg-[rgba(139,92,246,0.15)] text-[var(--purple)]';
       case 'erigon':
-        return 'bg-[rgba(245,158,11,0.15)] text-[#F59E0B]';
+        return 'bg-[rgba(245,158,11,0.15)] text-[var(--warning)]';
       case 'reth':
-        return 'bg-[rgba(16,185,129,0.15)] text-[#10B981]';
+        return 'bg-[rgba(16,185,129,0.15)] text-[var(--success)]';
       default:
-        return 'bg-[rgba(107,114,128,0.15)] text-[#6B7280]';
+        return 'bg-[rgba(107,114,128,0.15)] text-[var(--text-secondary)]';
     }
   };
 
   // Get resource usage color (green <50%, yellow 50-80%, red >80%)
   const getResourceColor = (value: number): string => {
-    if (value < 50) return '#10B981';
-    if (value < 80) return '#F59E0B';
-    return '#EF4444';
+    if (value < 50) return 'var(--success)';
+    if (value < 80) return 'var(--warning)';
+    return 'var(--critical)';
   };
 
   // Get OS icon based on OS type
@@ -289,8 +289,8 @@ export default function NodesPageContent() {
     return (
       <div className="flex items-center justify-center min-h-[60vh]">
         <div className="flex flex-col items-center gap-3">
-          <RefreshCw className="w-8 h-8 text-[#1E90FF] animate-spin" />
-          <p className="text-sm text-[#6B7280]">Loading fleet status...</p>
+          <RefreshCw className="w-8 h-8 text-[var(--accent-blue)] animate-spin" />
+          <p className="text-sm text-[var(--text-secondary)]">Loading fleet status...</p>
         </div>
       </div>
     );
@@ -301,16 +301,16 @@ export default function NodesPageContent() {
       <div className="flex items-center justify-center min-h-[60vh]">
         <div className="flex flex-col items-center gap-3 max-w-md text-center">
           <div className="w-16 h-16 rounded-xl bg-[rgba(239,68,68,0.15)] flex items-center justify-center">
-            <AlertTriangle className="w-8 h-8 text-[#EF4444]" />
+            <AlertTriangle className="w-8 h-8 text-[var(--critical)]" />
           </div>
-          <h3 className="text-lg font-semibold text-[#F9FAFB]">Failed to Load Fleet Status</h3>
-          <p className="text-sm text-[#6B7280]">{error}</p>
+          <h3 className="text-lg font-semibold text-[var(--text-primary)]">Failed to Load Fleet Status</h3>
+          <p className="text-sm text-[var(--text-secondary)]">{error}</p>
           <button
             onClick={() => {
               setLoading(true);
               fetchFleetStatus();
             }}
-            className="flex items-center gap-2 px-4 py-2 rounded-lg bg-[#1E90FF] text-white hover:bg-[#1E90FF]/90 transition-colors"
+            className="flex items-center gap-2 px-4 py-2 rounded-lg bg-[var(--accent-blue)] text-white hover:bg-[var(--accent-blue)]/90 transition-colors"
           >
             <RefreshCw className="w-4 h-4" />
             Retry
@@ -326,8 +326,8 @@ export default function NodesPageContent() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-[#F9FAFB]">SkyNet Nodes</h1>
-          <p className="text-sm text-[#6B7280] mt-1">
+          <h1 className="text-2xl font-bold text-[var(--text-primary)]">SkyNet Nodes</h1>
+          <p className="text-sm text-[var(--text-secondary)] mt-1">
             Monitor and manage XDC fleet nodes
             {lastUpdated && (
               <span className="ml-2">
@@ -340,7 +340,7 @@ export default function NodesPageContent() {
           <NetworkFilter value={filterNetwork} onChange={setFilterNetwork} />
           <button
             onClick={fetchFleetStatus}
-            className="flex items-center gap-2 px-3 py-2 rounded-lg bg-[#1E90FF] text-white hover:bg-[#1E90FF]/90 transition-colors"
+            className="flex items-center gap-2 px-3 py-2 rounded-lg bg-[var(--accent-blue)] text-white hover:bg-[var(--accent-blue)]/90 transition-colors"
           >
             <RefreshCw className="w-4 h-4" />
             Refresh
@@ -350,43 +350,43 @@ export default function NodesPageContent() {
 
       {/* Stats Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="p-4 rounded-xl border bg-[#111827] border-[rgba(255,255,255,0.06)]">
+        <div className="p-4 rounded-xl border bg-[var(--bg-card)] border-[rgba(255,255,255,0.06)]">
           <div className="flex items-center gap-3 mb-2">
-            <Server className="w-5 h-5 text-[#1E90FF]" />
-            <span className="text-sm text-[#6B7280]">Total Nodes</span>
+            <Server className="w-5 h-5 text-[var(--accent-blue)]" />
+            <span className="text-sm text-[var(--text-secondary)]">Total Nodes</span>
           </div>
-          <div className="text-2xl font-bold text-[#F9FAFB]">{stats.total}</div>
+          <div className="text-2xl font-bold text-[var(--text-primary)]">{stats.total}</div>
         </div>
 
-        <div className="p-4 rounded-xl border bg-[#111827] border-[rgba(255,255,255,0.06)]">
+        <div className="p-4 rounded-xl border bg-[var(--bg-card)] border-[rgba(255,255,255,0.06)]">
           <div className="flex items-center gap-3 mb-2">
-            <CheckCircle2 className="w-5 h-5 text-[#10B981]" />
-            <span className="text-sm text-[#6B7280]">Healthy</span>
+            <CheckCircle2 className="w-5 h-5 text-[var(--success)]" />
+            <span className="text-sm text-[var(--text-secondary)]">Healthy</span>
           </div>
-          <div className="text-2xl font-bold text-[#10B981]">{stats.healthy}</div>
-          <div className="text-xs text-[#6B7280] mt-1">
+          <div className="text-2xl font-bold text-[var(--success)]">{stats.healthy}</div>
+          <div className="text-xs text-[var(--text-secondary)] mt-1">
             {stats.total > 0 ? ((stats.healthy / stats.total) * 100).toFixed(1) : 0}% of fleet
           </div>
         </div>
 
-        <div className="p-4 rounded-xl border bg-[#111827] border-[rgba(255,255,255,0.06)]">
+        <div className="p-4 rounded-xl border bg-[var(--bg-card)] border-[rgba(255,255,255,0.06)]">
           <div className="flex items-center gap-3 mb-2">
-            <Activity className="w-5 h-5 text-[#F59E0B]" />
-            <span className="text-sm text-[#6B7280]">Syncing</span>
+            <Activity className="w-5 h-5 text-[var(--warning)]" />
+            <span className="text-sm text-[var(--text-secondary)]">Syncing</span>
           </div>
-          <div className="text-2xl font-bold text-[#F59E0B]">{stats.syncing}</div>
-          <div className="text-xs text-[#6B7280] mt-1">
+          <div className="text-2xl font-bold text-[var(--warning)]">{stats.syncing}</div>
+          <div className="text-xs text-[var(--text-secondary)] mt-1">
             Avg: {stats.avgSyncPercent.toFixed(1)}% synced
           </div>
         </div>
 
-        <div className="p-4 rounded-xl border bg-[#111827] border-[rgba(255,255,255,0.06)]">
+        <div className="p-4 rounded-xl border bg-[var(--bg-card)] border-[rgba(255,255,255,0.06)]">
           <div className="flex items-center gap-3 mb-2">
-            <AlertTriangle className="w-5 h-5 text-[#EF4444]" />
-            <span className="text-sm text-[#6B7280]">Offline</span>
+            <AlertTriangle className="w-5 h-5 text-[var(--critical)]" />
+            <span className="text-sm text-[var(--text-secondary)]">Offline</span>
           </div>
-          <div className="text-2xl font-bold text-[#EF4444]">{stats.offline}</div>
-          <div className="text-xs text-[#6B7280] mt-1">
+          <div className="text-2xl font-bold text-[var(--critical)]">{stats.offline}</div>
+          <div className="text-xs text-[var(--text-secondary)] mt-1">
             {stats.total > 0 ? ((stats.offline / stats.total) * 100).toFixed(1) : 0}% of fleet
           </div>
         </div>
@@ -395,8 +395,8 @@ export default function NodesPageContent() {
       {/* Client Distribution Chart */}
       {fleetStatus && fleetStatus.clientDistribution.length > 0 && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <div className="p-4 rounded-xl border bg-[#111827] border-[rgba(255,255,255,0.06)]">
-            <h3 className="text-lg font-semibold text-[#F9FAFB] mb-4">Client Distribution</h3>
+          <div className="p-4 rounded-xl border bg-[var(--bg-card)] border-[rgba(255,255,255,0.06)]">
+            <h3 className="text-lg font-semibold text-[var(--text-primary)] mb-4">Client Distribution</h3>
             <ClientDistributionChart
               data={fleetStatus.clientDistribution}
               total={stats.total}
@@ -404,44 +404,44 @@ export default function NodesPageContent() {
           </div>
 
           {/* Fleet Max Block */}
-          <div className="p-4 rounded-xl border bg-[#111827] border-[rgba(255,255,255,0.06)]">
-            <h3 className="text-lg font-semibold text-[#F9FAFB] mb-4">Fleet Status</h3>
+          <div className="p-4 rounded-xl border bg-[var(--bg-card)] border-[rgba(255,255,255,0.06)]">
+            <h3 className="text-lg font-semibold text-[var(--text-primary)] mb-4">Fleet Status</h3>
             <div className="space-y-4">
               <div className="flex items-center justify-between p-3 rounded-lg bg-[rgba(30,144,255,0.1)]">
                 <div className="flex items-center gap-2">
-                  <Zap className="w-5 h-5 text-[#1E90FF]" />
-                  <span className="text-sm text-[#F9FAFB]">Max Block Height</span>
+                  <Zap className="w-5 h-5 text-[var(--accent-blue)]" />
+                  <span className="text-sm text-[var(--text-primary)]">Max Block Height</span>
                 </div>
-                <span className="text-lg font-bold font-mono text-[#1E90FF]">
+                <span className="text-lg font-bold font-mono text-[var(--accent-blue)]">
                   {fleetStatus.fleetMaxBlock.toLocaleString()}
                 </span>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div className="p-3 rounded-lg bg-[rgba(16,185,129,0.1)]">
-                  <div className="text-xs text-[#6B7280] mb-1">Healthy Nodes</div>
-                  <div className="text-xl font-bold text-[#10B981]">
+                  <div className="text-xs text-[var(--text-secondary)] mb-1">Healthy Nodes</div>
+                  <div className="text-xl font-bold text-[var(--success)]">
                     {fleetStatus.healthyNodes}
                   </div>
                 </div>
 
                 <div className="p-3 rounded-lg bg-[rgba(245,158,11,0.1)]">
-                  <div className="text-xs text-[#6B7280] mb-1">Syncing Nodes</div>
-                  <div className="text-xl font-bold text-[#F59E0B]">
+                  <div className="text-xs text-[var(--text-secondary)] mb-1">Syncing Nodes</div>
+                  <div className="text-xl font-bold text-[var(--warning)]">
                     {fleetStatus.syncingNodes}
                   </div>
                 </div>
 
                 <div className="p-3 rounded-lg bg-[rgba(239,68,68,0.1)]">
-                  <div className="text-xs text-[#6B7280] mb-1">Offline Nodes</div>
-                  <div className="text-xl font-bold text-[#EF4444]">
+                  <div className="text-xs text-[var(--text-secondary)] mb-1">Offline Nodes</div>
+                  <div className="text-xl font-bold text-[var(--critical)]">
                     {fleetStatus.offlineNodes}
                   </div>
                 </div>
 
                 <div className="p-3 rounded-lg bg-[rgba(107,114,128,0.1)]">
-                  <div className="text-xs text-[#6B7280] mb-1">Total Nodes</div>
-                  <div className="text-xl font-bold text-[#F9FAFB]">
+                  <div className="text-xs text-[var(--text-secondary)] mb-1">Total Nodes</div>
+                  <div className="text-xl font-bold text-[var(--text-primary)]">
                     {fleetStatus.totalNodes}
                   </div>
                 </div>
@@ -453,13 +453,13 @@ export default function NodesPageContent() {
 
       {/* Node Cards Grid */}
       <div>
-        <h3 className="text-lg font-semibold text-[#F9FAFB] mb-4">
+        <h3 className="text-lg font-semibold text-[var(--text-primary)] mb-4">
           Nodes {filterNetwork !== 'all' && `(${filterNetwork})`}
         </h3>
         
         {filteredNodes.length === 0 ? (
-          <div className="flex items-center justify-center py-12 rounded-xl border bg-[#111827] border-[rgba(255,255,255,0.06)]">
-            <p className="text-sm text-[#6B7280]">
+          <div className="flex items-center justify-center py-12 rounded-xl border bg-[var(--bg-card)] border-[rgba(255,255,255,0.06)]">
+            <p className="text-sm text-[var(--text-secondary)]">
               No nodes found {filterNetwork !== 'all' && `on ${filterNetwork}`}
             </p>
           </div>
@@ -469,13 +469,13 @@ export default function NodesPageContent() {
               <div
                 key={node.id}
                 onClick={() => router.push(`/nodes/${node.id}`)}
-                className="p-4 rounded-xl border bg-[#111827] border-[rgba(255,255,255,0.06)] hover:border-[rgba(255,255,255,0.12)] transition-all cursor-pointer"
+                className="p-4 rounded-xl border bg-[var(--bg-card)] border-[rgba(255,255,255,0.06)] hover:border-[rgba(255,255,255,0.12)] transition-all cursor-pointer"
               >
                 {/* Node Header */}
                 <div className="flex items-start justify-between mb-3">
                   <div className="flex-1 min-w-0">
-                    <h4 className="font-medium text-[#F9FAFB] truncate">{node.name}</h4>
-                    <p className="text-xs text-[#6B7280]">{node.id.slice(0, 8)}</p>
+                    <h4 className="font-medium text-[var(--text-primary)] truncate">{node.name}</h4>
+                    <p className="text-xs text-[var(--text-secondary)]">{node.id.slice(0, 8)}</p>
                   </div>
                   <span
                     className={`inline-flex items-center gap-1 px-2 py-1 rounded text-xs font-medium border ${getStatusColor(
@@ -488,7 +488,7 @@ export default function NodesPageContent() {
 
                 {/* IPv4 Address */}
                 {node.ipv4 && (
-                  <div className="mb-2 flex items-center gap-1 text-xs font-mono text-[#1E90FF]">
+                  <div className="mb-2 flex items-center gap-1 text-xs font-mono text-[var(--accent-blue)]">
                     <span title="IP Address">🌐</span>
                     <span>{node.ipv4}</span>
                   </div>
@@ -520,23 +520,23 @@ export default function NodesPageContent() {
                 </div>
                 {/* Docker Image - show prominently if available */}
                 {node.dockerImage && (
-                  <div className="mb-1 text-[10px] font-mono text-[#6B7280] truncate" title={node.dockerImage}>
+                  <div className="mb-1 text-[10px] font-mono text-[var(--text-secondary)] truncate" title={node.dockerImage}>
                     🐳 {node.dockerImage.split('/').pop()}
                   </div>
                 )}
                 {/* xdc-node-setup link */}
                 {node.ipv4 && (
-                  <div className="mb-2 text-[10px] text-[#4B5563]">
+                  <div className="mb-2 text-[10px] text-[var(--text-muted)]">
                     <a
                       href={`http://${node.ipv4}:3001`}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 hover:text-[#1E90FF] transition-colors"
+                      className="inline-flex items-center gap-1 hover:text-[var(--accent-blue)] transition-colors"
                       title="Open xdc-node-setup dashboard"
                     >
                       <span>🛠</span>
                       <span>xdc-node-setup</span>
-                      <span className="text-[#6B7280]">↗</span>
+                      <span className="text-[var(--text-secondary)]">↗</span>
                     </a>
                   </div>
                 )}
@@ -544,17 +544,17 @@ export default function NodesPageContent() {
                 {/* Block Height + Peak + Last Seen */}
                 <div className="mb-3 p-2 rounded-lg bg-[rgba(30,144,255,0.1)]">
                   <div className="flex items-center justify-between mb-1">
-                    <span className="text-xs text-[#6B7280]">Block Height</span>
+                    <span className="text-xs text-[var(--text-secondary)]">Block Height</span>
                     {node.peakBlock && node.peakBlock > 0 && (
-                      <span className="text-[10px] text-[#6B7280] flex items-center gap-1">
-                        Peak: <span className="text-[#F59E0B] font-mono">{node.peakBlock.toLocaleString()}</span>
-                        <span className="text-[#4B5563]">·</span>
+                      <span className="text-[10px] text-[var(--text-secondary)] flex items-center gap-1">
+                        Peak: <span className="text-[var(--warning)] font-mono">{node.peakBlock.toLocaleString()}</span>
+                        <span className="text-[var(--text-muted)]">·</span>
                         <Clock className="w-2.5 h-2.5" />
                         <span>{formatTimeAgo(node.lastSeen)}</span>
                       </span>
                     )}
                   </div>
-                  <div className="text-lg font-bold font-mono text-[#1E90FF]">
+                  <div className="text-lg font-bold font-mono text-[var(--accent-blue)]">
                     {node.blockHeight.toLocaleString()}
                   </div>
                 </div>
@@ -562,8 +562,8 @@ export default function NodesPageContent() {
                 {/* Sync Progress */}
                 <div className="mb-3">
                   <div className="flex items-center justify-between text-xs mb-1">
-                    <span className="text-[#6B7280]">Sync Progress</span>
-                    <span className="text-[#F9FAFB] font-semibold">
+                    <span className="text-[var(--text-secondary)]">Sync Progress</span>
+                    <span className="text-[var(--text-primary)] font-semibold">
                       {node.syncPercent.toFixed(2)}%
                     </span>
                   </div>
@@ -571,10 +571,10 @@ export default function NodesPageContent() {
                     <div
                       className={`h-full rounded-full transition-all ${
                         node.syncPercent > 99
-                          ? 'bg-[#10B981]'
+                          ? 'bg-[var(--success)]'
                           : node.syncPercent >= 90
-                          ? 'bg-[#F59E0B]'
-                          : 'bg-[#EF4444]'
+                          ? 'bg-[var(--warning)]'
+                          : 'bg-[var(--critical)]'
                       }`}
                       style={{ width: `${Math.min(node.syncPercent, 100)}%` }}
                     />
@@ -584,40 +584,40 @@ export default function NodesPageContent() {
                 {/* Sync Timing */}
                 {node.syncStartedAt && (
                   <div className="mb-3 p-2 rounded-lg bg-[rgba(255,255,255,0.03)] border border-[rgba(255,255,255,0.06)] text-xs space-y-1">
-                    <div className="flex items-center gap-1 text-[#6B7280] mb-1.5">
+                    <div className="flex items-center gap-1 text-[var(--text-secondary)] mb-1.5">
                       <Clock className="w-3 h-3" />
-                      <span className="font-medium text-[#9CA3AF]">Sync Timing</span>
+                      <span className="font-medium text-[var(--text-secondary)]">Sync Timing</span>
                     </div>
                     {/* Sync Started */}
                     <div className="flex items-center justify-between">
-                      <span className="text-[#6B7280]">Started</span>
-                      <span className="text-[#D1D5DB] font-mono">
+                      <span className="text-[var(--text-secondary)]">Started</span>
+                      <span className="text-[var(--text-gray-300)] font-mono">
                         {formatDateTime(node.syncStartedAt)}{' '}
-                        <span className="text-[#6B7280]">({formatTimeAgo(node.syncStartedAt)})</span>
+                        <span className="text-[var(--text-secondary)]">({formatTimeAgo(node.syncStartedAt)})</span>
                       </span>
                     </div>
                     {/* Sync Duration */}
                     <div className="flex items-center justify-between">
-                      <span className="text-[#6B7280]">Duration</span>
+                      <span className="text-[var(--text-secondary)]">Duration</span>
                       {node.syncCompletedAt && node.syncDurationSeconds !== undefined ? (
-                        <span className="text-[#10B981] font-mono">{formatDuration(node.syncDurationSeconds)}</span>
+                        <span className="text-[var(--success)] font-mono">{formatDuration(node.syncDurationSeconds)}</span>
                       ) : (
-                        <span className="text-[#F59E0B] font-mono flex items-center gap-1">
+                        <span className="text-[var(--warning)] font-mono flex items-center gap-1">
                           {formatDuration(Math.floor((Date.now() - new Date(node.syncStartedAt).getTime()) / 1000))}
-                          <span className="text-[#6B7280] italic">syncing...</span>
+                          <span className="text-[var(--text-secondary)] italic">syncing...</span>
                         </span>
                       )}
                     </div>
                     {/* Sync Progress blocks */}
                     {(node.syncStartBlock !== undefined || node.syncTargetBlock !== undefined) && (
                       <div className="flex items-center justify-between">
-                        <span className="text-[#6B7280]">Blocks</span>
-                        <span className="text-[#D1D5DB] font-mono text-[10px]">
+                        <span className="text-[var(--text-secondary)]">Blocks</span>
+                        <span className="text-[var(--text-gray-300)] font-mono text-[10px]">
                           {node.syncStartBlock !== undefined ? node.syncStartBlock.toLocaleString() : '?'}
                           {' → '}
-                          <span className="text-[#1E90FF]">{node.blockHeight.toLocaleString()}</span>
+                          <span className="text-[var(--accent-blue)]">{node.blockHeight.toLocaleString()}</span>
                           {node.syncTargetBlock !== undefined && (
-                            <span className="text-[#6B7280]"> / {node.syncTargetBlock.toLocaleString()}</span>
+                            <span className="text-[var(--text-secondary)]"> / {node.syncTargetBlock.toLocaleString()}</span>
                           )}
                         </span>
                       </div>
@@ -628,42 +628,42 @@ export default function NodesPageContent() {
                 {/* Compact Resource + OS Row */}
                 <div className="mb-3 flex items-center gap-1.5 flex-wrap">
                   <span className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-[rgba(255,255,255,0.05)] text-[10px]">
-                    <Cpu className="w-2.5 h-2.5 text-[#6B7280]" />
+                    <Cpu className="w-2.5 h-2.5 text-[var(--text-secondary)]" />
                     <span style={{ color: getResourceColor(node.cpuPercent) }}>{node.cpuPercent.toFixed(0)}%</span>
                   </span>
                   <span className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-[rgba(255,255,255,0.05)] text-[10px]">
-                    <MemoryStick className="w-2.5 h-2.5 text-[#6B7280]" />
+                    <MemoryStick className="w-2.5 h-2.5 text-[var(--text-secondary)]" />
                     <span style={{ color: getResourceColor(node.memoryPercent) }}>{node.memoryPercent.toFixed(0)}%</span>
                   </span>
                   <span className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-[rgba(255,255,255,0.05)] text-[10px]">
-                    <HardDrive className="w-2.5 h-2.5 text-[#6B7280]" />
+                    <HardDrive className="w-2.5 h-2.5 text-[var(--text-secondary)]" />
                     <span style={{ color: getResourceColor(node.diskPercent) }}>{node.diskPercent.toFixed(0)}%</span>
                   </span>
-                  <span className="px-1.5 py-0.5 rounded bg-[rgba(255,255,255,0.05)] text-[10px] text-[#6B7280]" title={node.osType || 'Linux'}>
+                  <span className="px-1.5 py-0.5 rounded bg-[rgba(255,255,255,0.05)] text-[10px] text-[var(--text-secondary)]" title={node.osType || 'Linux'}>
                     {getOSIcon(node.osType)} {node.osType ? node.osType.split(' ')[0] : 'Linux'}
                   </span>
                 </div>
 
                 {/* Block Diff */}
                 {node.blockDiff !== undefined && node.blockDiff > 0 && (
-                  <div className="mb-3 flex items-center gap-1.5 text-xs text-[#10B981]">
+                  <div className="mb-3 flex items-center gap-1.5 text-xs text-[var(--success)]">
                     <TrendingUp className="w-3 h-3" />
                     <span>↑{node.blockDiff.toLocaleString()} blocks since last update</span>
                   </div>
                 )}
 
                 {/* Peers */}
-                <div className="flex items-center justify-between text-xs text-[#6B7280] mb-2">
+                <div className="flex items-center justify-between text-xs text-[var(--text-secondary)] mb-2">
                   <span>Peers</span>
-                  <span className="text-[#F9FAFB] font-medium">{node.peerCount}</span>
+                  <span className="text-[var(--text-primary)] font-medium">{node.peerCount}</span>
                 </div>
 
                 {/* Health Score */}
                 {(() => {
                   const score = node.healthScore ?? 0;
-                  const hColor = score >= 80 ? '#10B981' : score >= 50 ? '#F59E0B' : '#EF4444';
+                  const hColor = score >= 80 ? 'var(--success)' : score >= 50 ? 'var(--warning)' : 'var(--critical)';
                   return (
-                    <div className="flex items-center justify-between text-xs text-[#6B7280] mb-2">
+                    <div className="flex items-center justify-between text-xs text-[var(--text-secondary)] mb-2">
                       <span>Health</span>
                       <div className="flex items-center gap-1.5">
                         <div className="w-16 h-1.5 bg-[rgba(255,255,255,0.1)] rounded-full overflow-hidden">
@@ -679,7 +679,7 @@ export default function NodesPageContent() {
                 })()}
 
                 {/* Footer */}
-                <div className="pt-3 border-t border-[rgba(255,255,255,0.06)] flex items-center justify-between text-xs text-[#6B7280]">
+                <div className="pt-3 border-t border-[rgba(255,255,255,0.06)] flex items-center justify-between text-xs text-[var(--text-secondary)]">
                   {!node.peakBlock || node.peakBlock === 0 ? (
                     <span className="flex items-center gap-1">
                       <Clock className="w-3 h-3" />

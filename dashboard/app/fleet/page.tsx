@@ -74,9 +74,9 @@ interface Incident {
 
 function StatusDot({ status }: { status: NodeStatus }) {
   const colors = {
-    online: 'bg-[#10B981]',
-    degraded: 'bg-[#F59E0B]',
-    offline: 'bg-[#EF4444]',
+    online: 'bg-[var(--success)]',
+    degraded: 'bg-[var(--warning)]',
+    offline: 'bg-[var(--critical)]',
   };
   
   return (
@@ -86,9 +86,9 @@ function StatusDot({ status }: { status: NodeStatus }) {
 
 function SeverityBadge({ severity }: { severity: 'critical' | 'warning' | 'info' }) {
   const styles = {
-    critical: 'bg-[#EF4444]/10 text-[#EF4444] border-[#EF4444]/20',
-    warning: 'bg-[#F59E0B]/10 text-[#F59E0B] border-[#F59E0B]/20',
-    info: 'bg-[#1E90FF]/10 text-[#1E90FF] border-[#1E90FF]/20',
+    critical: 'bg-[var(--critical)]/10 text-[var(--critical)] border-[var(--critical)]/20',
+    warning: 'bg-[var(--warning)]/10 text-[var(--warning)] border-[var(--warning)]/20',
+    info: 'bg-[var(--accent-blue)]/10 text-[var(--accent-blue)] border-[var(--accent-blue)]/20',
   };
   
   return (
@@ -116,10 +116,10 @@ function Toast({ message, onClose }: { message: string; onClose: () => void }) {
   }, [onClose]);
 
   return (
-    <div className="fixed bottom-24 right-6 bg-[#111827] border border-white/10 rounded-lg px-4 py-3 shadow-lg z-50 flex items-center gap-3 animate-fade-in">
-      <CheckCircle2 className="w-5 h-5 text-[#10B981]" />
+    <div className="fixed bottom-24 right-6 bg-[var(--bg-card)] border border-white/10 rounded-lg px-4 py-3 shadow-lg z-50 flex items-center gap-3 animate-fade-in">
+      <CheckCircle2 className="w-5 h-5 text-[var(--success)]" />
       <span className="text-sm">{message}</span>
-      <button onClick={onClose} className="text-[#64748B] hover:text-white">
+      <button onClick={onClose} className="text-[var(--text-muted)] hover:text-white">
         <X className="w-4 h-4" />
       </button>
     </div>
@@ -203,26 +203,26 @@ function BulkDeleteConfirmDialog({
         aria-modal="true"
         aria-labelledby="bulk-delete-title"
         aria-describedby="bulk-delete-description"
-        className="bg-[#111827] border border-white/10 rounded-xl p-6 max-w-md w-full mx-4 shadow-2xl"
+        className="bg-[var(--bg-card)] border border-white/10 rounded-xl p-6 max-w-md w-full mx-4 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
         onKeyDown={handleKeyDown}
       >
         <div className="flex items-center gap-3 mb-4">
-          <div className="w-10 h-10 rounded-xl bg-[#EF4444]/10 flex items-center justify-center">
-            <AlertCircle className="w-5 h-5 text-[#EF4444]" aria-hidden="true" />
+          <div className="w-10 h-10 rounded-xl bg-[var(--critical)]/10 flex items-center justify-center">
+            <AlertCircle className="w-5 h-5 text-[var(--critical)]" aria-hidden="true" />
           </div>
-          <h2 id="bulk-delete-title" className="text-lg font-semibold text-[#F1F5F9]">
+          <h2 id="bulk-delete-title" className="text-lg font-semibold text-[var(--text-primary)]">
             Delete {nodeCount} Nodes
           </h2>
         </div>
 
         <div id="bulk-delete-description" className="space-y-4 mb-6">
-          <p className="text-[#94A3B8] leading-relaxed">
-            Selected nodes will be soft-deleted (marked <code className="text-[#F1F5F9] bg-white/5 px-1.5 py-0.5 rounded text-xs font-mono">is_active=false</code>). Historical metrics are retained for 90 days per retention policy.
+          <p className="text-[var(--text-secondary)] leading-relaxed">
+            Selected nodes will be soft-deleted (marked <code className="text-[var(--text-primary)] bg-white/5 px-1.5 py-0.5 rounded text-xs font-mono">is_active=false</code>). Historical metrics are retained for 90 days per retention policy.
           </p>
 
           <div>
-            <label htmlFor="bulk-delete-confirm-input" className="block text-sm font-medium text-[#F1F5F9] mb-2">
+            <label htmlFor="bulk-delete-confirm-input" className="block text-sm font-medium text-[var(--text-primary)] mb-2">
               Type <span className="font-mono bg-white/5 px-1.5 py-0.5 rounded text-xs">DELETE</span> to confirm:
             </label>
             <input
@@ -232,7 +232,7 @@ function BulkDeleteConfirmDialog({
               value={confirmText}
               onChange={(e) => setConfirmText(e.target.value)}
               placeholder="Enter DELETE to confirm"
-              className="w-full px-3 py-2 bg-white/5 border border-white/10 rounded-lg text-sm focus:outline-none focus:border-[#1E90FF] transition-colors"
+              className="w-full px-3 py-2 bg-white/5 border border-white/10 rounded-lg text-sm focus:outline-none focus:border-[var(--accent-blue)] transition-colors"
               disabled={isLoading}
             />
           </div>
@@ -243,7 +243,7 @@ function BulkDeleteConfirmDialog({
             ref={cancelButtonRef}
             onClick={handleClose}
             disabled={isLoading}
-            className="flex-1 px-4 py-2 bg-[#1E90FF] hover:bg-[#1E90FF]/90 rounded-lg text-sm font-medium text-white transition-colors disabled:opacity-50"
+            className="flex-1 px-4 py-2 bg-[var(--accent-blue)] hover:bg-[var(--accent-blue)]/90 rounded-lg text-sm font-medium text-white transition-colors disabled:opacity-50"
             aria-label="Cancel delete operation"
           >
             Cancel
@@ -254,8 +254,8 @@ function BulkDeleteConfirmDialog({
             disabled={!isConfirmed || isLoading}
             className={`flex-1 px-4 py-2 rounded-lg text-sm font-medium transition-colors flex items-center justify-center gap-2 ${
               isConfirmed && !isLoading
-                ? 'bg-[#EF4444] hover:bg-[#EF4444]/90 text-white cursor-pointer'
-                : 'bg-[#EF4444]/50 text-white/50 cursor-not-allowed'
+                ? 'bg-[var(--critical)] hover:bg-[var(--critical)]/90 text-white cursor-pointer'
+                : 'bg-[var(--critical)]/50 text-white/50 cursor-not-allowed'
             }`}
             aria-label={`Delete ${nodeCount} nodes - button ${isConfirmed ? 'enabled' : 'disabled'}`}
           >
@@ -504,15 +504,15 @@ export default function FleetPage() {
       <div className="space-y-8">
         <div className="flex items-center justify-between">
           <div>
-            <h1 className="text-2xl font-semibold text-[#F1F5F9]">Fleet Management</h1>
-            <p className="text-[#64748B] mt-1">Monitor and manage all nodes in your fleet</p>
+            <h1 className="text-2xl font-semibold text-[var(--text-primary)]">Fleet Management</h1>
+            <p className="text-[var(--text-muted)] mt-1">Monitor and manage all nodes in your fleet</p>
           </div>
           <div className="flex items-center gap-3">
             {selectedNodes.size > 0 && (
               <button
                 ref={bulkDeleteButtonRef}
                 onClick={() => setShowBulkDeleteConfirm(true)}
-                className="flex items-center gap-2 px-3 py-2 rounded-lg bg-[#EF4444] text-white hover:bg-[#EF4444]/90 transition-colors"
+                className="flex items-center gap-2 px-3 py-2 rounded-lg bg-[var(--critical)] text-white hover:bg-[var(--critical)]/90 transition-colors"
               >
                 <Trash2 className="w-4 h-4" />
                 Delete {selectedNodes.size} nodes
@@ -520,8 +520,8 @@ export default function FleetPage() {
             )}
             {wsConnected && (
               <div className="flex items-center gap-2">
-                <Wifi className="w-4 h-4 text-[#10B981]" />
-                <span className="text-sm text-[#10B981]">Live</span>
+                <Wifi className="w-4 h-4 text-[var(--success)]" />
+                <span className="text-sm text-[var(--success)]">Live</span>
               </div>
             )}
           </div>
@@ -533,16 +533,16 @@ export default function FleetPage() {
             <div className="text-2xl font-bold font-mono-nums">{stats.totalNodes}</div>
           </div>
           <div className="card-xdc">
-            <div className="section-header mb-1 text-[#10B981]">Healthy</div>
-            <div className="text-2xl font-bold font-mono-nums text-[#10B981]">{stats.healthyNodes}</div>
+            <div className="section-header mb-1 text-[var(--success)]">Healthy</div>
+            <div className="text-2xl font-bold font-mono-nums text-[var(--success)]">{stats.healthyNodes}</div>
           </div>
           <div className="card-xdc">
-            <div className="section-header mb-1 text-[#F59E0B]">Degraded</div>
-            <div className="text-2xl font-bold font-mono-nums text-[#F59E0B]">{stats.degradedNodes}</div>
+            <div className="section-header mb-1 text-[var(--warning)]">Degraded</div>
+            <div className="text-2xl font-bold font-mono-nums text-[var(--warning)]">{stats.degradedNodes}</div>
           </div>
           <div className="card-xdc">
-            <div className="section-header mb-1 text-[#EF4444]">Offline</div>
-            <div className="text-2xl font-bold font-mono-nums text-[#EF4444]">{stats.offlineNodes}</div>
+            <div className="section-header mb-1 text-[var(--critical)]">Offline</div>
+            <div className="text-2xl font-bold font-mono-nums text-[var(--critical)]">{stats.offlineNodes}</div>
           </div>
         </div>
 
@@ -550,12 +550,12 @@ export default function FleetPage() {
           <div className="card-xdc lg:col-span-2">
             <div className="flex items-center justify-between mb-6 flex-wrap gap-4">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-[rgba(30,144,255,0.1)] flex items-center justify-center text-[#1E90FF]">
+                <div className="w-10 h-10 rounded-xl bg-[rgba(30,144,255,0.1)] flex items-center justify-center text-[var(--accent-blue)]">
                   <Server className="w-5 h-5" />
                 </div>
                 <div>
-                  <h2 className="text-lg font-semibold text-[#F1F5F9]">Fleet Status Matrix</h2>
-                  <p className="text-xs text-[#64748B]">{filteredAndSortedNodes.length} nodes visible</p>
+                  <h2 className="text-lg font-semibold text-[var(--text-primary)]">Fleet Status Matrix</h2>
+                  <p className="text-xs text-[var(--text-muted)]">{filteredAndSortedNodes.length} nodes visible</p>
                 </div>
               </div>
               
@@ -565,8 +565,8 @@ export default function FleetPage() {
                   onClick={() => setShowZeroBlockNodes(!showZeroBlockNodes)}
                   className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm transition-colors ${
                     showZeroBlockNodes 
-                      ? 'bg-[#F59E0B]/20 text-[#F59E0B] border border-[#F59E0B]/30' 
-                      : 'bg-white/5 text-[#64748B] border border-white/10 hover:bg-white/10'
+                      ? 'bg-[var(--warning)]/20 text-[var(--warning)] border border-[var(--warning)]/30' 
+                      : 'bg-white/5 text-[var(--text-muted)] border border-white/10 hover:bg-white/10'
                   }`}
                   title={showZeroBlockNodes ? 'Hide 0-block nodes' : `Show ${zeroBlockCount} 0-block nodes`}
                 >
@@ -577,7 +577,7 @@ export default function FleetPage() {
                 {/* Remove Non-Active Button */}
                 <button
                   onClick={deleteNonActiveNodes}
-                  className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#EF4444]/10 text-[#EF4444] border border-[#EF4444]/20 text-sm hover:bg-[#EF4444]/20 transition-colors"
+                  className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[var(--critical)]/10 text-[var(--critical)] border border-[var(--critical)]/20 text-sm hover:bg-[var(--critical)]/20 transition-colors"
                   title="Remove offline nodes with 0 blocks"
                 >
                   <Trash2 className="w-4 h-4" />
@@ -588,7 +588,7 @@ export default function FleetPage() {
                   value={roleFilter}
                   onChange={(e) => setRoleFilter(e.target.value as NodeRole | 'all')}
                   aria-label="Filter by role"
-                  className="bg-white/5 border border-white/10 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:border-[#1E90FF]"
+                  className="bg-white/5 border border-white/10 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:border-[var(--accent-blue)]"
                 >
                   <option value="all">All Roles</option>
                   <option value="masternode">Masternode</option>
@@ -601,7 +601,7 @@ export default function FleetPage() {
                   value={statusFilter}
                   onChange={(e) => setStatusFilter(e.target.value as NodeStatus | 'all')}
                   aria-label="Filter by status"
-                  className="bg-white/5 border border-white/10 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:border-[#1E90FF]"
+                  className="bg-white/5 border border-white/10 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:border-[var(--accent-blue)]"
                 >
                   <option value="all">All Status</option>
                   <option value="online">Online</option>
@@ -749,10 +749,10 @@ export default function FleetPage() {
               <table className="w-full min-w-[800px]">
                 <thead>
                   <tr className="border-b border-white/10">
-                    <th className="text-left py-3 px-2 text-xs font-medium text-[#64748B]">
+                    <th className="text-left py-3 px-2 text-xs font-medium text-[var(--text-muted)]">
                       <button
                         onClick={toggleSelectAll}
-                        className="hover:text-[#F1F5F9] transition-colors"
+                        className="hover:text-[var(--text-primary)] transition-colors"
                         title={selectedNodes.size === filteredAndSortedNodes.length ? 'Deselect all' : 'Select all'}
                       >
                         {selectedNodes.size === filteredAndSortedNodes.length && filteredAndSortedNodes.length > 0 ? (
@@ -762,18 +762,18 @@ export default function FleetPage() {
                         )}
                       </button>
                     </th>
-                    <th className="text-left py-3 px-3 text-xs font-medium text-[#64748B] cursor-pointer hover:text-[#F1F5F9]" onClick={() => handleSort('status')}>Status</th>
-                    <th className="text-left py-3 px-3 text-xs font-medium text-[#64748B] cursor-pointer hover:text-[#F1F5F9]" onClick={() => handleSort('name')}>Name</th>
-                    <th className="text-left py-3 px-3 text-xs font-medium text-[#64748B]">Role</th>
-                    <th className="text-left py-3 px-3 text-xs font-medium text-[#64748B]">Location</th>
-                    <th className="text-left py-3 px-3 text-xs font-medium text-[#64748B] cursor-pointer hover:text-[#F1F5F9]" onClick={() => handleSort('blockHeight')}>Height</th>
-                    <th className="text-left py-3 px-3 text-xs font-medium text-[#64748B] cursor-pointer hover:text-[#F1F5F9]" onClick={() => handleSort('syncPercent')}>Sync</th>
-                    <th className="text-left py-3 px-3 text-xs font-medium text-[#64748B] cursor-pointer hover:text-[#F1F5F9]" onClick={() => handleSort('peers')}>Peers</th>
-                    <th className="text-left py-3 px-3 text-xs font-medium text-[#64748B]">CPU</th>
-                    <th className="text-left py-3 px-3 text-xs font-medium text-[#64748B]">Mem</th>
-                    <th className="text-left py-3 px-3 text-xs font-medium text-[#64748B]">Disk</th>
-                    <th className="text-left py-3 px-3 text-xs font-medium text-[#64748B]">Client</th>
-                    <th className="text-left py-3 px-3 text-xs font-medium text-[#64748B]">Version</th>
+                    <th className="text-left py-3 px-3 text-xs font-medium text-[var(--text-muted)] cursor-pointer hover:text-[var(--text-primary)]" onClick={() => handleSort('status')}>Status</th>
+                    <th className="text-left py-3 px-3 text-xs font-medium text-[var(--text-muted)] cursor-pointer hover:text-[var(--text-primary)]" onClick={() => handleSort('name')}>Name</th>
+                    <th className="text-left py-3 px-3 text-xs font-medium text-[var(--text-muted)]">Role</th>
+                    <th className="text-left py-3 px-3 text-xs font-medium text-[var(--text-muted)]">Location</th>
+                    <th className="text-left py-3 px-3 text-xs font-medium text-[var(--text-muted)] cursor-pointer hover:text-[var(--text-primary)]" onClick={() => handleSort('blockHeight')}>Height</th>
+                    <th className="text-left py-3 px-3 text-xs font-medium text-[var(--text-muted)] cursor-pointer hover:text-[var(--text-primary)]" onClick={() => handleSort('syncPercent')}>Sync</th>
+                    <th className="text-left py-3 px-3 text-xs font-medium text-[var(--text-muted)] cursor-pointer hover:text-[var(--text-primary)]" onClick={() => handleSort('peers')}>Peers</th>
+                    <th className="text-left py-3 px-3 text-xs font-medium text-[var(--text-muted)]">CPU</th>
+                    <th className="text-left py-3 px-3 text-xs font-medium text-[var(--text-muted)]">Mem</th>
+                    <th className="text-left py-3 px-3 text-xs font-medium text-[var(--text-muted)]">Disk</th>
+                    <th className="text-left py-3 px-3 text-xs font-medium text-[var(--text-muted)]">Client</th>
+                    <th className="text-left py-3 px-3 text-xs font-medium text-[var(--text-muted)]">Version</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/5">
@@ -783,16 +783,16 @@ export default function FleetPage() {
                     <tr>
                       <td colSpan={14} className="py-8">
                         <div className="flex flex-col items-center justify-center gap-3">
-                          <Filter className="w-8 h-8 text-[#64748B]" />
+                          <Filter className="w-8 h-8 text-[var(--text-muted)]" />
                           <div className="text-center">
-                            <p className="text-[#F1F5F9] font-medium">{stats.totalNodes} nodes hidden by current filters</p>
+                            <p className="text-[var(--text-primary)] font-medium">{stats.totalNodes} nodes hidden by current filters</p>
                             <button
                               onClick={() => {
                                 setRoleFilter('all');
                                 setStatusFilter('all');
                                 setShowZeroBlockNodes(true);
                               }}
-                              className="mt-2 px-3 py-1.5 bg-[#1E90FF] hover:bg-[#1E90FF]/90 text-white rounded-lg text-sm transition-colors"
+                              className="mt-2 px-3 py-1.5 bg-[var(--accent-blue)] hover:bg-[var(--accent-blue)]/90 text-white rounded-lg text-sm transition-colors"
                             >
                               Reset Filters
                             </button>
@@ -809,9 +809,9 @@ export default function FleetPage() {
                       >
                         <td className="py-3 px-2" onClick={(e) => { e.stopPropagation(); toggleNodeSelection(node.id); }}>
                           {selectedNodes.has(node.id) ? (
-                            <CheckSquare className="w-4 h-4 text-[#1E90FF]" />
+                            <CheckSquare className="w-4 h-4 text-[var(--accent-blue)]" />
                           ) : (
-                            <Square className="w-4 h-4 text-[#64748B]" />
+                            <Square className="w-4 h-4 text-[var(--text-muted)]" />
                           )}
                         </td>
                         <td className="py-3 px-3">
@@ -822,42 +822,42 @@ export default function FleetPage() {
                           <span className="px-2 py-0.5 bg-white/5 rounded text-xs">{node.role}</span>
                         </td>
                         <td className="py-3 px-3">
-                          <div className="flex items-center gap-1 text-xs text-[#64748B]">
+                          <div className="flex items-center gap-1 text-xs text-[var(--text-muted)]">
                             <MapPin className="w-3 h-3" />
                             {node.location_city}
                           </div>
                         </td>
                         <td className="py-3 px-3 font-mono-nums">{(node.block_height || 0).toLocaleString()}</td>
                         <td className="py-3 px-3">
-                          <span className={node.sync_percent >= 99 ? 'text-[#10B981]' : 'text-[#F59E0B]'} >
+                          <span className={node.sync_percent >= 99 ? 'text-[var(--success)]' : 'text-[var(--warning)]'} >
                             {(node.sync_percent || 0).toFixed(1)}%
                           </span>
                         </td>
                         <td className="py-3 px-3 font-mono-nums">{node.peer_count || 0}</td>
                         <td className="py-3 px-3">
                           <div className="flex items-center gap-2">
-                            <Cpu className="w-3 h-3 text-[#64748B]" />
-                            <span className={(node.cpu_percent || 0) > 80 ? 'text-[#EF4444]' : ''}>{Math.round(node.cpu_percent || 0)}%</span>
+                            <Cpu className="w-3 h-3 text-[var(--text-muted)]" />
+                            <span className={(node.cpu_percent || 0) > 80 ? 'text-[var(--critical)]' : ''}>{Math.round(node.cpu_percent || 0)}%</span>
                           </div>
                         </td>
                         <td className="py-3 px-3">
                           <div className="flex items-center gap-2">
-                            <MemoryStick className="w-3 h-3 text-[#64748B]" />
-                            <span className={(node.memory_percent || 0) > 90 ? 'text-[#EF4444]' : ''}>{Math.round(node.memory_percent || 0)}%</span>
+                            <MemoryStick className="w-3 h-3 text-[var(--text-muted)]" />
+                            <span className={(node.memory_percent || 0) > 90 ? 'text-[var(--critical)]' : ''}>{Math.round(node.memory_percent || 0)}%</span>
                           </div>
                         </td>
                         <td className="py-3 px-3">
                           <div className="flex items-center gap-2">
-                            <HardDrive className="w-3 h-3 text-[#64748B]" />
-                            <span className={(node.disk_percent || 0) > 85 ? 'text-[#F59E0B]' : ''}>{Math.round(node.disk_percent || 0)}%</span>
+                            <HardDrive className="w-3 h-3 text-[var(--text-muted)]" />
+                            <span className={(node.disk_percent || 0) > 85 ? 'text-[var(--warning)]' : ''}>{Math.round(node.disk_percent || 0)}%</span>
                           </div>
                         </td>
                         <td className="py-3 px-3">
-                          <span className="px-2 py-0.5 rounded text-xs font-medium bg-[#1E90FF]/10 text-[#1E90FF] border border-[#1E90FF]/20">
+                          <span className="px-2 py-0.5 rounded text-xs font-medium bg-[var(--accent-blue)]/10 text-[var(--accent-blue)] border border-[var(--accent-blue)]/20">
                             {(node.client_type || 'unknown')?.toUpperCase()}
                           </span>
                         </td>
-                        <td className="py-3 px-3 text-xs text-[#64748B]" title={node.client_version}>
+                        <td className="py-3 px-3 text-xs text-[var(--text-muted)]" title={node.client_version}>
                           {node.client_version?.split('/')[0] || 'Unknown'}
                         </td>
                       </tr>
@@ -876,19 +876,19 @@ export default function FleetPage() {
                 onClick={() => setIncidentsCollapsed(!incidentsCollapsed)}
               >
                 <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-[rgba(239,68,68,0.1)] flex items-center justify-center text-[#EF4444]">
+                  <div className="w-10 h-10 rounded-xl bg-[rgba(239,68,68,0.1)] flex items-center justify-center text-[var(--critical)]">
                     <AlertTriangle className="w-5 h-5" />
                   </div>
                   <div>
-                    <h2 className="text-lg font-semibold text-[#F1F5F9]">Active Incidents</h2>
-                    <p className="text-xs text-[#64748B]">{activeIncidents.length} requiring attention</p>
+                    <h2 className="text-lg font-semibold text-[var(--text-primary)]">Active Incidents</h2>
+                    <p className="text-xs text-[var(--text-muted)]">{activeIncidents.length} requiring attention</p>
                   </div>
                 </div>
                 <button className="p-2 hover:bg-white/5 rounded-lg transition-colors">
                   {incidentsCollapsed ? (
-                    <ChevronDown className="w-5 h-5 text-[#64748B]" />
+                    <ChevronDown className="w-5 h-5 text-[var(--text-muted)]" />
                   ) : (
-                    <ChevronUp className="w-5 h-5 text-[#64748B]" />
+                    <ChevronUp className="w-5 h-5 text-[var(--text-muted)]" />
                   )}
                 </button>
               </div>
@@ -896,8 +896,8 @@ export default function FleetPage() {
               {!incidentsCollapsed && (
                 <div className="space-y-3 mt-4">
                   {activeIncidents.length === 0 ? (
-                    <div className="text-center py-6 text-[#64748B]">
-                      <CheckCircle2 className="w-8 h-8 mx-auto mb-2 text-[#10B981]" />
+                    <div className="text-center py-6 text-[var(--text-muted)]">
+                      <CheckCircle2 className="w-8 h-8 mx-auto mb-2 text-[var(--success)]" />
                       <p>All systems operational</p>
                     </div>
                   ) : (
@@ -908,11 +908,11 @@ export default function FleetPage() {
                             <SeverityBadge severity={incident.severity} />
                             <span className="text-sm font-medium">{incident.type}</span>
                           </div>
-                          <span className="text-xs text-[#64748B]">{formatTimeAgo(incident.detected_at)}</span>
+                          <span className="text-xs text-[var(--text-muted)]">{formatTimeAgo(incident.detected_at)}</span>
                         </div>
-                        <p className="text-xs text-[#64748B] mb-2">{incident.description}</p>
+                        <p className="text-xs text-[var(--text-muted)] mb-2">{incident.description}</p>
                         <div className="flex items-center gap-2 text-xs">
-                          <Server className="w-3 h-3 text-[#64748B]" />
+                          <Server className="w-3 h-3 text-[var(--text-muted)]" />
                           <span>{incident.node_name}</span>
                         </div>
                       </div>
@@ -924,27 +924,27 @@ export default function FleetPage() {
 
             <div className="card-xdc">
               <div className="flex items-center gap-3 mb-4">
-                <div className="w-10 h-10 rounded-xl bg-[rgba(245,158,11,0.1)] flex items-center justify-center text-[#F59E0B]">
+                <div className="w-10 h-10 rounded-xl bg-[rgba(245,158,11,0.1)] flex items-center justify-center text-[var(--warning)]">
                   <Clock className="w-5 h-5" />
                 </div>
                 <div>
-                  <h2 className="text-lg font-semibold text-[#F1F5F9]">Health Score</h2>
-                  <p className="text-xs text-[#64748B]">Fleet-wide health</p>
+                  <h2 className="text-lg font-semibold text-[var(--text-primary)]">Health Score</h2>
+                  <p className="text-xs text-[var(--text-muted)]">Fleet-wide health</p>
                 </div>
               </div>
               
               <div className="text-center">
                 <div className={`text-4xl font-bold font-mono-nums ${
-                  stats.healthScore >= 90 ? 'text-[#10B981]' :
-                  stats.healthScore >= 70 ? 'text-[#F59E0B]' : 'text-[#EF4444]'
+                  stats.healthScore >= 90 ? 'text-[var(--success)]' :
+                  stats.healthScore >= 70 ? 'text-[var(--warning)]' : 'text-[var(--critical)]'
                 }`}>
                   {stats.healthScore}%
                 </div>
                 <div className="mt-2 h-2 bg-white/10 rounded-full overflow-hidden">
                   <div
                     className={`h-full rounded-full ${
-                      stats.healthScore >= 90 ? 'bg-[#10B981]' :
-                      stats.healthScore >= 70 ? 'bg-[#F59E0B]' : 'bg-[#EF4444]'
+                      stats.healthScore >= 90 ? 'bg-[var(--success)]' :
+                      stats.healthScore >= 70 ? 'bg-[var(--warning)]' : 'bg-[var(--critical)]'
                     }`}
                     style={{ width: `${stats.healthScore}%` }}
                   />

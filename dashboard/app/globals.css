@@ -887,6 +887,19 @@ input::placeholder, textarea::placeholder {
   --space-card-gap: 16px;
   --space-card-pad: 20px;
   --space-inset: 24px;
+
+  /* ── Track E: additional tokens for hex cleanup (issue #331) ── */
+  --cyan: #06B6D4;           /* XDC Erigon/RPC accent, teal highlight */
+  --orange: #F97316;         /* Erigon client color, security "At Risk" */
+  --indigo: #6366F1;         /* P2P protocol (eth/63) color */
+  --lime: #84CC16;           /* Data-viz accent (chart palette) */
+  --twitter: #1DA1F2;        /* Twitter/X brand color */
+  --linkedin: #0A66C2;       /* LinkedIn brand color */
+  --text-on-surface: #CBD5E1; /* Light overlay text on dark surfaces */
+  --text-gray-300: #D1D5DB;  /* Mono/code text on dark cards */
+  --bg-card-alt: #1A2234;    /* Alternate dark card background */
+  --bg-deep-alt: #0F1729;    /* Deeper dark background variant */
+  --blue-hover: #1A7FD9;     /* Hover state for --accent-blue */
 }
 
 /* Section Alternation Utilities */

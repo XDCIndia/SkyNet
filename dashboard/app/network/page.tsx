@@ -88,7 +88,7 @@ function StatCard({
   value,
   subValue,
   icon: Icon,
-  color = '#1E90FF',
+  color = 'var(--accent-blue)',
   pulse = false,
   stale = false,
 }: {
@@ -102,7 +102,7 @@ function StatCard({
 }) {
   return (
     <div
-      className="bg-gradient-to-br from-[#111827] to-[#0f1729] rounded-xl p-5 border border-white/5 relative overflow-hidden transition-opacity"
+      className="bg-gradient-to-br from-[var(--bg-card)] to-[var(--bg-deep-alt)] rounded-xl p-5 border border-white/5 relative overflow-hidden transition-opacity"
       style={{ opacity: stale ? 0.55 : 1 }}
       title={stale ? 'Value may be stale — stats are being retried' : undefined}
     >
@@ -112,20 +112,20 @@ function StatCard({
             className="p-2.5 rounded-lg"
             style={{ backgroundColor: `${color}15` }}
           >
-            <Icon className="w-5 h-5" style={{ color: stale ? '#94A3B8' : color }} />
+            <Icon className="w-5 h-5" style={{ color: stale ? 'var(--text-secondary)' : color }} />
           </div>
           <div>
-            <p className="text-xs text-[#64748B] uppercase tracking-wider mb-0.5">{label}</p>
-            <p className="text-2xl font-bold text-[#F1F5F9] font-mono-nums">{value}</p>
+            <p className="text-xs text-[var(--text-muted)] uppercase tracking-wider mb-0.5">{label}</p>
+            <p className="text-2xl font-bold text-[var(--text-primary)] font-mono-nums">{value}</p>
             {subValue && (
-              <p className="text-xs text-[#64748B] mt-0.5">{subValue}</p>
+              <p className="text-xs text-[var(--text-muted)] mt-0.5">{subValue}</p>
             )}
           </div>
         </div>
         {pulse && !stale && (
           <span className="relative flex h-2.5 w-2.5">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#10B981] opacity-75"></span>
-            <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-[#10B981]"></span>
+            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[var(--success)] opacity-75"></span>
+            <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-[var(--success)]"></span>
           </span>
         )}
       </div>
@@ -140,8 +140,8 @@ function BlockTimeChart({ data }: { data: number[] }) {
   return (
     <div className="card-xdc">
       <div className="flex items-center gap-2 mb-4">
-        <Clock className="w-4 h-4 text-[#1E90FF]" />
-        <h3 className="text-sm font-semibold text-[#F1F5F9]">Block Time (last 25 blocks)</h3>
+        <Clock className="w-4 h-4 text-[var(--accent-blue)]" />
+        <h3 className="text-sm font-semibold text-[var(--text-primary)]">Block Time (last 25 blocks)</h3>
       </div>
       
       <div className="relative h-[140px]">
@@ -159,7 +159,7 @@ function BlockTimeChart({ data }: { data: number[] }) {
               <text
                 x="15"
                 y={chartHeight - (val / maxValue) * chartHeight + 3}
-                fill="#64748B"
+                fill="var(--text-muted)"
                 fontSize="6"
                 textAnchor="end"
               >
@@ -170,7 +170,7 @@ function BlockTimeChart({ data }: { data: number[] }) {
           
           {data.map((time, i) => {
             const height = (time / maxValue) * chartHeight;
-            const color = time <= 2.5 ? '#10B981' : time <= 5 ? '#F59E0B' : '#EF4444';
+            const color = time <= 2.5 ? 'var(--success)' : time <= 5 ? 'var(--warning)' : 'var(--critical)';
             
             return (
               <rect
@@ -188,17 +188,17 @@ function BlockTimeChart({ data }: { data: number[] }) {
         </svg>
       </div>
       
-      <div className="flex items-center justify-between text-[12px] text-[#64748B] mt-2">
+      <div className="flex items-center justify-between text-[12px] text-[var(--text-muted)] mt-2">
         <span>Latest &rarr;</span>
         <div className="flex items-center gap-3">
           <span className="flex items-center gap-1">
-            <span className="w-2 h-2 rounded-sm bg-[#10B981]"></span> Fast (&lt;2.5s)
+            <span className="w-2 h-2 rounded-sm bg-[var(--success)]"></span> Fast (&lt;2.5s)
           </span>
           <span className="flex items-center gap-1">
-            <span className="w-2 h-2 rounded-sm bg-[#F59E0B]"></span> Slow (&gt;2.5s)
+            <span className="w-2 h-2 rounded-sm bg-[var(--warning)]"></span> Slow (&gt;2.5s)
           </span>
           <span className="flex items-center gap-1">
-            <span className="w-2 h-2 rounded-sm bg-[#EF4444]"></span> Slow (&gt;5s)
+            <span className="w-2 h-2 rounded-sm bg-[var(--critical)]"></span> Slow (&gt;5s)
           </span>
         </div>
       </div>
@@ -213,8 +213,8 @@ function TransactionsChart({ data }: { data: number[] }) {
   return (
     <div className="card-xdc">
       <div className="flex items-center gap-2 mb-4">
-        <Layers className="w-4 h-4 text-[#1E90FF]" />
-        <h3 className="text-sm font-semibold text-[#F1F5F9]">Transactions Per Block</h3>
+        <Layers className="w-4 h-4 text-[var(--accent-blue)]" />
+        <h3 className="text-sm font-semibold text-[var(--text-primary)]">Transactions Per Block</h3>
       </div>
       
       <div className="relative h-[140px]">
@@ -232,7 +232,7 @@ function TransactionsChart({ data }: { data: number[] }) {
               <text
                 x="15"
                 y={chartHeight - (val / maxValue) * chartHeight + 3}
-                fill="#64748B"
+                fill="var(--text-muted)"
                 fontSize="6"
                 textAnchor="end"
               >
@@ -251,7 +251,7 @@ function TransactionsChart({ data }: { data: number[] }) {
                 y={chartHeight - height}
                 width="8"
                 height={height}
-                fill="#1E90FF"
+                fill="var(--accent-blue)"
                 rx="1"
                 opacity={0.8}
               />
@@ -260,7 +260,7 @@ function TransactionsChart({ data }: { data: number[] }) {
         </svg>
       </div>
       
-      <div className="flex items-center justify-between text-[12px] text-[#64748B] mt-2">
+      <div className="flex items-center justify-between text-[12px] text-[var(--text-muted)] mt-2">
         <span>Latest &rarr;</span>
         <span>Max: {maxValue} txns</span>
       </div>
@@ -276,8 +276,8 @@ function GasUsageChart({ data, gasLimit }: { data: number[]; gasLimit: number })
   return (
     <div className="card-xdc">
       <div className="flex items-center gap-2 mb-4">
-        <Flame className="w-4 h-4 text-[#F59E0B]" />
-        <h3 className="text-sm font-semibold text-[#F1F5F9]">
+        <Flame className="w-4 h-4 text-[var(--warning)]" />
+        <h3 className="text-sm font-semibold text-[var(--text-primary)]">
           <Term name="gas">Gas</Term> Usage (% of limit)
         </h3>
       </div>
@@ -297,7 +297,7 @@ function GasUsageChart({ data, gasLimit }: { data: number[]; gasLimit: number })
               <text
                 x="15"
                 y={chartHeight - (val / maxValue) * chartHeight + 3}
-                fill="#64748B"
+                fill="var(--text-muted)"
                 fontSize="6"
                 textAnchor="end"
               >
@@ -308,7 +308,7 @@ function GasUsageChart({ data, gasLimit }: { data: number[]; gasLimit: number })
           
           {percentages.map((pct, i) => {
             const height = (pct / maxValue) * chartHeight;
-            const color = pct > 80 ? '#EF4444' : pct > 50 ? '#F59E0B' : '#10B981';
+            const color = pct > 80 ? 'var(--critical)' : pct > 50 ? 'var(--warning)' : 'var(--success)';
             
             return (
               <rect
@@ -326,7 +326,7 @@ function GasUsageChart({ data, gasLimit }: { data: number[]; gasLimit: number })
         </svg>
       </div>
       
-      <div className="flex items-center justify-between text-[12px] text-[#64748B] mt-2">
+      <div className="flex items-center justify-between text-[12px] text-[var(--text-muted)] mt-2">
         <span>Latest &rarr;</span>
         <span>Gas Limit: {(gasLimit / 1e6).toFixed(0)}M</span>
       </div>
@@ -344,8 +344,8 @@ function EpochProgress({ epoch }: { epoch: NetworkStats['epoch'] }) {
   return (
     <div className="card-xdc">
       <div className="flex items-center gap-2 mb-4">
-        <Timer className="w-4 h-4 text-[#1E90FF]" />
-        <h3 className="text-sm font-semibold text-[#F1F5F9]">
+        <Timer className="w-4 h-4 text-[var(--accent-blue)]" />
+        <h3 className="text-sm font-semibold text-[var(--text-primary)]">
           <Term name="epoch">Epoch</Term> Progress
         </h3>
       </div>
@@ -367,7 +367,7 @@ function EpochProgress({ epoch }: { epoch: NetworkStats['epoch'] }) {
               cy="60"
               r={normalizedRadius}
               fill="transparent"
-              stroke="#1E90FF"
+              stroke="var(--accent-blue)"
               strokeWidth={strokeWidth}
               strokeDasharray={`${circumference} ${circumference}`}
               strokeDashoffset={strokeDashoffset}
@@ -377,25 +377,25 @@ function EpochProgress({ epoch }: { epoch: NetworkStats['epoch'] }) {
           </svg>
           
           <div className="absolute inset-0 flex flex-col items-center justify-center">
-            <span className="text-2xl font-bold text-[#F1F5F9] font-mono-nums">{epoch.number}</span>
-            <span className="text-[12px] text-[#64748B]"><Term name="epoch">Epoch</Term></span>
+            <span className="text-2xl font-bold text-[var(--text-primary)] font-mono-nums">{epoch.number}</span>
+            <span className="text-[12px] text-[var(--text-muted)]"><Term name="epoch">Epoch</Term></span>
           </div>
         </div>
       </div>
       
       <div className="mt-4 grid grid-cols-2 gap-3">
         <div className="text-center">
-          <p className="text-lg font-bold text-[#1E90FF] font-mono-nums">{epoch.progress}%</p>
-          <p className="text-[12px] text-[#64748B]">Progress</p>
+          <p className="text-lg font-bold text-[var(--accent-blue)] font-mono-nums">{epoch.progress}%</p>
+          <p className="text-[12px] text-[var(--text-muted)]">Progress</p>
         </div>
         <div className="text-center">
-          <p className="text-lg font-bold text-[#F1F5F9] font-mono-nums">{epoch.blocksRemaining}</p>
-          <p className="text-[12px] text-[#64748B]">Blocks Left</p>
+          <p className="text-lg font-bold text-[var(--text-primary)] font-mono-nums">{epoch.blocksRemaining}</p>
+          <p className="text-[12px] text-[var(--text-muted)]">Blocks Left</p>
         </div>
       </div>      
       
       <div className="mt-3 pt-3 border-t border-white/5 text-center">
-        <p className="text-[12px] text-[#64748B]">
+        <p className="text-[12px] text-[var(--text-muted)]">
           Next epoch in ~{formatTimeRemaining(epoch.secondsToNextEpoch)}
         </p>
       </div>
@@ -408,22 +408,22 @@ function LastBlocksTable({ blocks }: { blocks: NetworkStats['lastBlocks'] }) {
     <div className="card-xdc overflow-hidden">
       <div className="flex items-center justify-between mb-4">
         <div className="flex items-center gap-2">
-          <Box className="w-4 h-4 text-[#1E90FF]" />
-          <h3 className="text-sm font-semibold text-[#F1F5F9]">Last 25 Blocks</h3>
+          <Box className="w-4 h-4 text-[var(--accent-blue)]" />
+          <h3 className="text-sm font-semibold text-[var(--text-primary)]">Last 25 Blocks</h3>
         </div>
-        <span className="text-xs text-[#64748B]">Auto-refreshing</span>
+        <span className="text-xs text-[var(--text-muted)]">Auto-refreshing</span>
       </div>
       
       <div className="overflow-x-auto">
         <table className="w-full">
           <thead>
             <tr className="border-b border-white/5">
-              <th className="text-left py-2 px-2 text-[12px] font-medium text-[#64748B] uppercase">#</th>
-              <th className="text-left py-2 px-2 text-[12px] font-medium text-[#64748B] uppercase">Block</th>
-              <th className="text-left py-2 px-2 text-[12px] font-medium text-[#64748B] uppercase">Txns</th>
-              <th className="text-left py-2 px-2 text-[12px] font-medium text-[#64748B] uppercase">Gas Used</th>
-              <th className="text-left py-2 px-2 text-[12px] font-medium text-[#64748B] uppercase">Miner</th>
-              <th className="text-left py-2 px-2 text-[12px] font-medium text-[#64748B] uppercase">Time</th>
+              <th className="text-left py-2 px-2 text-[12px] font-medium text-[var(--text-muted)] uppercase">#</th>
+              <th className="text-left py-2 px-2 text-[12px] font-medium text-[var(--text-muted)] uppercase">Block</th>
+              <th className="text-left py-2 px-2 text-[12px] font-medium text-[var(--text-muted)] uppercase">Txns</th>
+              <th className="text-left py-2 px-2 text-[12px] font-medium text-[var(--text-muted)] uppercase">Gas Used</th>
+              <th className="text-left py-2 px-2 text-[12px] font-medium text-[var(--text-muted)] uppercase">Miner</th>
+              <th className="text-left py-2 px-2 text-[12px] font-medium text-[var(--text-muted)] uppercase">Time</th>
             </tr>
           </thead>
           <tbody>
@@ -432,29 +432,29 @@ function LastBlocksTable({ blocks }: { blocks: NetworkStats['lastBlocks'] }) {
                 key={block.number} 
                 className="border-b border-white/5 hover:bg-white/[0.02] transition-colors"
               >
-                <td className="py-2.5 px-2 text-xs text-[#64748B]">{index + 1}</td>
+                <td className="py-2.5 px-2 text-xs text-[var(--text-muted)]">{index + 1}</td>
                 <td className="py-2.5 px-2">
-                  <span className="text-xs font-mono text-[#1E90FF]">
+                  <span className="text-xs font-mono text-[var(--accent-blue)]">
                     {formatNumber(block.number)}
                   </span>
                 </td>
                 <td className="py-2.5 px-2">
-                  <span className={`text-xs font-mono ${block.txCount > 0 ? 'text-[#10B981]' : 'text-[#64748B]'}`}>
+                  <span className={`text-xs font-mono ${block.txCount > 0 ? 'text-[var(--success)]' : 'text-[var(--text-muted)]'}`}>
                     {block.txCount}
                   </span>
                 </td>
                 <td className="py-2.5 px-2">
-                  <span className="text-xs text-[#F1F5F9]">
+                  <span className="text-xs text-[var(--text-primary)]">
                     {(block.gasUsed / 1e6).toFixed(2)}M
                   </span>
                 </td>
                 <td className="py-2.5 px-2">
-                  <span className="text-xs font-mono text-[#94A3B8]">
+                  <span className="text-xs font-mono text-[var(--text-secondary)]">
                     {block.miner}
                   </span>
                 </td>
                 <td className="py-2.5 px-2">
-                  <span className="text-xs text-[#64748B]">{block.time}</span>
+                  <span className="text-xs text-[var(--text-muted)]">{block.time}</span>
                 </td>
               </tr>
             ))}
@@ -469,19 +469,19 @@ function NodePerformanceTable({ nodes }: { nodes: NodeInfo[] }) {
   return (
     <div className="card-xdc overflow-hidden">
       <div className="flex items-center gap-2 mb-4">
-        <Server className="w-4 h-4 text-[#1E90FF]" />
-        <h3 className="text-sm font-semibold text-[#F1F5F9]">Node Performance</h3>
+        <Server className="w-4 h-4 text-[var(--accent-blue)]" />
+        <h3 className="text-sm font-semibold text-[var(--text-primary)]">Node Performance</h3>
       </div>
       
       <div className="overflow-x-auto">
         <table className="w-full">
           <thead>
             <tr className="border-b border-white/5">
-              <th className="text-left py-2 px-2 text-[12px] font-medium text-[#64748B] uppercase">Node</th>
-              <th className="text-left py-2 px-2 text-[12px] font-medium text-[#64748B] uppercase">Location</th>
-              <th className="text-left py-2 px-2 text-[12px] font-medium text-[#64748B] uppercase">Peers</th>
-              <th className="text-left py-2 px-2 text-[12px] font-medium text-[#64748B] uppercase">Block</th>
-              <th className="text-left py-2 px-2 text-[12px] font-medium text-[#64748B] uppercase">Status</th>
+              <th className="text-left py-2 px-2 text-[12px] font-medium text-[var(--text-muted)] uppercase">Node</th>
+              <th className="text-left py-2 px-2 text-[12px] font-medium text-[var(--text-muted)] uppercase">Location</th>
+              <th className="text-left py-2 px-2 text-[12px] font-medium text-[var(--text-muted)] uppercase">Peers</th>
+              <th className="text-left py-2 px-2 text-[12px] font-medium text-[var(--text-muted)] uppercase">Block</th>
+              <th className="text-left py-2 px-2 text-[12px] font-medium text-[var(--text-muted)] uppercase">Status</th>
             </tr>
           </thead>
           <tbody>
@@ -493,27 +493,27 @@ function NodePerformanceTable({ nodes }: { nodes: NodeInfo[] }) {
                 <td className="py-2.5 px-2">
                   <div className="flex items-center gap-2">
                     <span className={`w-2 h-2 rounded-full ${
-                      node.status === 'healthy' ? 'bg-[#10B981]' : 
-                      node.status === 'syncing' ? 'bg-[#F59E0B]' : 'bg-[#EF4444]'
+                      node.status === 'healthy' ? 'bg-[var(--success)]' : 
+                      node.status === 'syncing' ? 'bg-[var(--warning)]' : 'bg-[var(--critical)]'
                     }`}></span>
-                    <span className="text-xs font-medium text-[#F1F5F9]">{node.name}</span>
+                    <span className="text-xs font-medium text-[var(--text-primary)]">{node.name}</span>
                   </div>
                 </td>
                 <td className="py-2.5 px-2">
-                  <span className="text-xs text-[#94A3B8]">{node.ipv4 || '—'}</span>
+                  <span className="text-xs text-[var(--text-secondary)]">{node.ipv4 || '—'}</span>
                 </td>
                 <td className="py-2.5 px-2">
-                  <span className="text-xs font-mono text-[#F1F5F9]">{node.peerCount}</span>
+                  <span className="text-xs font-mono text-[var(--text-primary)]">{node.peerCount}</span>
                 </td>
                 <td className="py-2.5 px-2">
-                  <span className="text-xs font-mono text-[#1E90FF]">
+                  <span className="text-xs font-mono text-[var(--accent-blue)]">
                     {formatNumber(node.blockHeight)}
                   </span>
                 </td>
                 <td className="py-2.5 px-2">
                   <span className={`text-xs capitalize ${
-                    node.status === 'healthy' ? 'text-[#10B981]' : 
-                    node.status === 'syncing' ? 'text-[#F59E0B]' : 'text-[#EF4444]'
+                    node.status === 'healthy' ? 'text-[var(--success)]' : 
+                    node.status === 'syncing' ? 'text-[var(--warning)]' : 'text-[var(--critical)]'
                   }`}>
                     {node.status}
                   </span>
@@ -640,19 +640,19 @@ export default function NetworkPage() {
     <DashboardLayout>
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
             <div>
-              <h1 className="text-2xl font-bold text-[#F1F5F9] flex items-center gap-3">
-                <Activity className="w-6 h-6 text-[#1E90FF]" />
+              <h1 className="text-2xl font-bold text-[var(--text-primary)] flex items-center gap-3">
+                <Activity className="w-6 h-6 text-[var(--accent-blue)]" />
                 Network Stats
               </h1>
-              <p className="text-sm text-[#64748B] mt-1">
+              <p className="text-sm text-[var(--text-muted)] mt-1">
                 Real-time XDC network monitoring
                 {!statsStale && lastUpdated < 3 && (
                   <span className="inline-flex items-center gap-1 ml-2">
                     <span className="relative flex h-2 w-2">
-                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#10B981] opacity-75"></span>
-                      <span className="relative inline-flex rounded-full h-2 w-2 bg-[#10B981]"></span>
+                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[var(--success)] opacity-75"></span>
+                      <span className="relative inline-flex rounded-full h-2 w-2 bg-[var(--success)]"></span>
                     </span>
-                    <span className="text-[#10B981] text-xs">Live</span>
+                    <span className="text-[var(--success)] text-xs">Live</span>
                   </span>
                 )}
                 {statsStale && (
@@ -669,7 +669,7 @@ export default function NetworkPage() {
 
             <button
               onClick={fetchData}
-              className="flex items-center gap-2 px-4 py-2 bg-white/5 hover:bg-white/10 border border-white/10 rounded-lg text-sm text-[#F1F5F9] transition-colors"
+              className="flex items-center gap-2 px-4 py-2 bg-white/5 hover:bg-white/10 border border-white/10 rounded-lg text-sm text-[var(--text-primary)] transition-colors"
             >
               <RefreshCw className="w-4 h-4" />
               Refresh
@@ -693,7 +693,7 @@ export default function NetworkPage() {
           )}
 
           {error && !statsStale && (
-            <div className="mb-6 p-4 rounded-xl bg-[#EF4444]/10 border border-[#EF4444]/30 text-[#EF4444]">
+            <div className="mb-6 p-4 rounded-xl bg-[var(--critical)]/10 border border-[var(--critical)]/30 text-[var(--critical)]">
               {error}
             </div>
           )}
@@ -703,7 +703,7 @@ export default function NetworkPage() {
               label="Best Block"
               value={formatNumber(stats.bestBlock)}
               icon={Hash}
-              color="#1E90FF"
+              color="var(--accent-blue)"
               pulse
               stale={statsStale}
             />
@@ -713,7 +713,7 @@ export default function NetworkPage() {
               value={`${stats.avgBlockTime}s`}
               subValue="~2s target"
               icon={Clock}
-              color="#10B981"
+              color="var(--success)"
               stale={statsStale}
             />
 
@@ -721,7 +721,7 @@ export default function NetworkPage() {
               label="Gas Price"
               value={stats.gasPrice}
               icon={Zap}
-              color="#F59E0B"
+              color="var(--warning)"
               stale={statsStale}
             />
 
@@ -729,7 +729,7 @@ export default function NetworkPage() {
               label="Active Nodes"
               value={stats.activeNodes}
               icon={Server}
-              color="#8B5CF6"
+              color="var(--purple)"
               stale={statsStale}
             />
 
@@ -738,7 +738,7 @@ export default function NetworkPage() {
               value={stats.tps.toFixed(1)}
               subValue="avg"
               icon={TrendingUp}
-              color="#EC4899"
+              color="var(--pink)"
               stale={statsStale}
             />
 
@@ -746,7 +746,7 @@ export default function NetworkPage() {
               label="Pending Txs"
               value={stats.pendingTxs}
               icon={BarChart3}
-              color="#64748B"
+              color="var(--text-muted)"
               stale={statsStale}
             />
           </div>

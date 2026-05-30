@@ -56,15 +56,15 @@ function formatGrowthRate(bytesPerDay: number | null): string {
 // ─── Engine Badge ─────────────────────────────────────────────────────────────
 
 const ENGINE_STYLES: Record<string, { bg: string; color: string; icon: string }> = {
-  LevelDB:  { bg: 'bg-[#10B981]/10', color: 'text-[#10B981]', icon: '🟢' },
-  PebbleDB: { bg: 'bg-[#10B981]/10', color: 'text-[#10B981]', icon: '🪨' },
-  MDBX:     { bg: 'bg-[#F59E0B]/10', color: 'text-[#F59E0B]', icon: '⚡' },
-  RocksDB:  { bg: 'bg-[#8B5CF6]/10', color: 'text-[#8B5CF6]', icon: '🪨' },
+  LevelDB:  { bg: 'bg-[var(--success)]/10', color: 'text-[var(--success)]', icon: '🟢' },
+  PebbleDB: { bg: 'bg-[var(--success)]/10', color: 'text-[var(--success)]', icon: '🪨' },
+  MDBX:     { bg: 'bg-[var(--warning)]/10', color: 'text-[var(--warning)]', icon: '⚡' },
+  RocksDB:  { bg: 'bg-[var(--purple)]/10', color: 'text-[var(--purple)]', icon: '🪨' },
 };
 
 function EngineBadge({ engine }: { engine: string | null | undefined }) {
   if (!engine) return <span className="text-[var(--text-tertiary)]">—</span>;
-  const style = ENGINE_STYLES[engine] || { bg: 'bg-white/10', color: 'text-[#94A3B8]', icon: '🗄️' };
+  const style = ENGINE_STYLES[engine] || { bg: 'bg-white/10', color: 'text-[var(--text-secondary)]', icon: '🗄️' };
   return (
     <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium border ${style.bg} ${style.color} border-current/20`}>
       <span>{style.icon}</span>
@@ -90,10 +90,10 @@ function StackedBar({ chaindata, ancient, state, total }: StackedBarProps) {
   const other = Math.max(0, total - chaindata - state);
 
   const segments = [
-    { label: 'Chaindata', value: chaindataNet, color: '#3B82F6' },
-    { label: 'Ancient', value: ancient, color: '#10B981' },
-    { label: 'State', value: state, color: '#8B5CF6' },
-    { label: 'Other', value: other, color: '#64748B' },
+    { label: 'Chaindata', value: chaindataNet, color: 'var(--accent-blue)' },
+    { label: 'Ancient', value: ancient, color: 'var(--success)' },
+    { label: 'State', value: state, color: 'var(--purple)' },
+    { label: 'Other', value: other, color: 'var(--text-muted)' },
   ].filter((s) => s.value > 0);
 
   return (
@@ -254,21 +254,21 @@ export default function DatabasePanel({ nodeId, dbEngine }: DatabasePanelProps) 
             </div>
 
             {/* Growth Rate */}
-            <div className="p-4 rounded-xl bg-[#10B981]/5 border border-[#10B981]/10">
+            <div className="p-4 rounded-xl bg-[var(--success)]/5 border border-[var(--success)]/10">
               <div className="section-header mb-1 flex items-center gap-1">
                 <TrendingUp className="w-3.5 h-3.5" /> Growth Rate
               </div>
-              <div className="text-lg font-semibold font-mono-nums text-[#10B981]">
+              <div className="text-lg font-semibold font-mono-nums text-[var(--success)]">
                 {formatGrowthRate(data?.growthRatePerDay ?? null)}
               </div>
             </div>
 
             {/* Est. Time to Fill */}
-            <div className="p-4 rounded-xl bg-[#F59E0B]/5 border border-[#F59E0B]/10">
+            <div className="p-4 rounded-xl bg-[var(--warning)]/5 border border-[var(--warning)]/10">
               <div className="section-header mb-1 flex items-center gap-1">
                 <Clock className="w-3.5 h-3.5" /> Est. Disk Full
               </div>
-              <div className="text-lg font-semibold font-mono-nums text-[#F59E0B]">
+              <div className="text-lg font-semibold font-mono-nums text-[var(--warning)]">
                 {data?.estDaysToFill
                   ? `~${data.estDaysToFill} days`
                   : '—'}

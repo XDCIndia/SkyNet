@@ -21,7 +21,7 @@ function EpochProgressBar({ progress }: { progress: number }) {
           className="h-full rounded-full transition-all duration-500 ease-out"
           style={{
             width: `${progress}%`,
-            background: 'linear-gradient(90deg, #1E90FF, #10B981)',
+            background: 'linear-gradient(90deg, var(--accent-blue), var(--success))',
             boxShadow: '0 0 10px rgba(30, 144, 255, 0.5)',
           }}
         />
@@ -37,9 +37,9 @@ function ParticipationRing({ rate }: { rate: number }) {
   const circumference = radius * 2 * Math.PI;
   const offset = circumference - (rate / 100) * circumference;
   
-  let color = '#10B981';
-  if (rate < 80) color = '#EF4444';
-  else if (rate < 90) color = '#F59E0B';
+  let color = 'var(--success)';
+  if (rate < 80) color = 'var(--critical)';
+  else if (rate < 90) color = 'var(--warning)';
   
   return (
     <div className="relative" style={{ width: size, height: size }}>
@@ -112,7 +112,7 @@ export default function ConsensusPanel({ data }: ConsensusPanelProps) {
       {/* Header */}
       <div className="flex items-center justify-between mb-6">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#F59E0B]/20 to-[#F59E0B]/10 flex items-center justify-center">
+          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[var(--warning)]/20 to-[var(--warning)]/10 flex items-center justify-center">
             <Crown className="w-5 h-5 text-[var(--warning)]" />
           </div>
           <div>

@@ -56,7 +56,7 @@ export function DashboardPageSkeleton() {
         {Array.from({ length: 4 }, (_, i) => (
           <div
             key={i}
-            className="p-4 rounded-xl border bg-[#111827] border-white/[0.06] animate-pulse space-y-3"
+            className="p-4 rounded-xl border bg-[var(--bg-card)] border-white/[0.06] animate-pulse space-y-3"
           >
             <Shimmer className="h-3 w-1/2" />
             <Shimmer className="h-8 w-3/4" />
@@ -70,7 +70,7 @@ export function DashboardPageSkeleton() {
         {Array.from({ length: 2 }, (_, i) => (
           <div
             key={i}
-            className="p-4 rounded-xl border bg-[#111827] border-white/[0.06] animate-pulse space-y-3"
+            className="p-4 rounded-xl border bg-[var(--bg-card)] border-white/[0.06] animate-pulse space-y-3"
           >
             <Shimmer className="h-5 w-1/3" />
             <Shimmer className="h-48 w-full" />
@@ -79,7 +79,7 @@ export function DashboardPageSkeleton() {
       </div>
 
       {/* Recent incidents list */}
-      <div className="rounded-xl border bg-[#111827] border-white/[0.06] p-4 animate-pulse space-y-3">
+      <div className="rounded-xl border bg-[var(--bg-card)] border-white/[0.06] p-4 animate-pulse space-y-3">
         <Shimmer className="h-5 w-1/4 mb-4" />
         {Array.from({ length: 5 }, (_, i) => (
           <div key={i} className="flex items-center gap-3">

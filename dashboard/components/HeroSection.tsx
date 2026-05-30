@@ -53,7 +53,7 @@ function CircularProgress({ percentage, size = 120, strokeWidth = 8 }: { percent
   );
 }
 
-function Sparkline({ data, color = '#1E90FF' }: { data: number[]; color?: string }) {
+function Sparkline({ data, color = 'var(--accent-blue)' }: { data: number[]; color?: string }) {
   const min = Math.min(...data);
   const max = Math.max(...data);
   const range = max - min || 1;

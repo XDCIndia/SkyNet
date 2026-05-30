@@ -36,12 +36,12 @@ type MetricType = 'uptime' | 'peers' | 'blocks' | 'latency' | 'cpu' | 'memory' |
 type TimeRange = '24h' | '7d' | '30d' | '90d';
 
 const METRICS: { id: MetricType; label: string; icon: React.ReactNode; color: string; unit: string }[] = [
-  { id: 'uptime', label: 'Node Uptime', icon: <Activity className="w-4 h-4" />, color: '#10B981', unit: '%' },
-  { id: 'peers', label: 'Peer Count', icon: <Wifi className="w-4 h-4" />, color: '#1E90FF', unit: 'peers' },
-  { id: 'blocks', label: 'Block Height', icon: <Server className="w-4 h-4" />, color: '#8B5CF6', unit: 'blocks' },
-  { id: 'latency', label: 'Response Latency', icon: <Clock className="w-4 h-4" />, color: '#F59E0B', unit: 'ms' },
-  { id: 'cpu', label: 'CPU Usage', icon: <Cpu className="w-4 h-4" />, color: '#EF4444', unit: '%' },
-  { id: 'memory', label: 'Memory Usage', icon: <Server className="w-4 h-4" />, color: '#EC4899', unit: '%' },
+  { id: 'uptime', label: 'Node Uptime', icon: <Activity className="w-4 h-4" />, color: 'var(--success)', unit: '%' },
+  { id: 'peers', label: 'Peer Count', icon: <Wifi className="w-4 h-4" />, color: 'var(--accent-blue)', unit: 'peers' },
+  { id: 'blocks', label: 'Block Height', icon: <Server className="w-4 h-4" />, color: 'var(--purple)', unit: 'blocks' },
+  { id: 'latency', label: 'Response Latency', icon: <Clock className="w-4 h-4" />, color: 'var(--warning)', unit: 'ms' },
+  { id: 'cpu', label: 'CPU Usage', icon: <Cpu className="w-4 h-4" />, color: 'var(--critical)', unit: '%' },
+  { id: 'memory', label: 'Memory Usage', icon: <Server className="w-4 h-4" />, color: 'var(--pink)', unit: '%' },
   { id: 'disk', label: 'Disk Usage', icon: <HardDrive className="w-4 h-4" />, color: '#14B8A6', unit: '%' },
 ];
 

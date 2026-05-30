@@ -17,8 +17,8 @@ const CLIENT_COLORS: Record<string, string> = {
   erigon:     '#EA580C', // Orange
   nethermind: '#7C3AED', // Purple
   reth:       '#16A34A', // Green
-  xdc:        '#1E90FF', // XDC Network official blue
-  unknown:    '#6B7280', // Gray
+  xdc:        'var(--accent-blue)', // XDC Network official blue
+  unknown:    'var(--text-secondary)', // Gray
 };
 
 // Client display names

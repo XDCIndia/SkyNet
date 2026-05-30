@@ -11,16 +11,16 @@ interface StoragePanelProps {
 }
 
 function StorageTypeIcon({ type }: { type: string }) {
-  if (type.includes('NVMe')) return <Zap className="w-4 h-4 text-[#10B981]" />;
-  if (type.includes('SSD')) return <Server className="w-4 h-4 text-[#3B82F6]" />;
-  return <HardDrive className="w-4 h-4 text-[#F59E0B]" />;
+  if (type.includes('NVMe')) return <Zap className="w-4 h-4 text-[var(--success)]" />;
+  if (type.includes('SSD')) return <Server className="w-4 h-4 text-[var(--accent-blue)]" />;
+  return <HardDrive className="w-4 h-4 text-[var(--warning)]" />;
 }
 
 function IOPSGauge({ iops }: { iops: number }) {
   // Typical max: NVMe ~100K, SSD ~50K, HDD ~200
   const maxIops = iops > 50000 ? 200000 : iops > 1000 ? 100000 : 1000;
   const pct = Math.min(100, (iops / maxIops) * 100);
-  const color = iops > 50000 ? '#10B981' : iops > 5000 ? '#3B82F6' : '#F59E0B';
+  const color = iops > 50000 ? 'var(--success)' : iops > 5000 ? 'var(--accent-blue)' : 'var(--warning)';
 
   return (
     <div className="p-4 rounded-xl bg-white/5 border border-white/5">
@@ -44,7 +44,7 @@ function IOPSGauge({ iops }: { iops: number }) {
 
 function DiskUsageBar({ usedGb, totalGb }: { usedGb: number; totalGb: number }) {
   const pct = totalGb > 0 ? Math.min(100, (usedGb / totalGb) * 100) : 0;
-  const color = pct > 90 ? '#EF4444' : pct > 75 ? '#F59E0B' : '#10B981';
+  const color = pct > 90 ? 'var(--critical)' : pct > 75 ? 'var(--warning)' : 'var(--success)';
 
   return (
     <div className="p-4 rounded-xl bg-white/5 border border-white/5">
@@ -144,9 +144,9 @@ export default function StoragePanel({ status, metrics }: StoragePanelProps) {
 
   // Storage type styling
   const storageTypeStyle =
-    storageType?.includes('NVMe') ? { bg: 'bg-[#10B981]/10', text: 'text-[#10B981]', border: 'border-[#10B981]/20' } :
-    storageType?.includes('SSD') ? { bg: 'bg-[#3B82F6]/10', text: 'text-[#3B82F6]', border: 'border-[#3B82F6]/20' } :
-    { bg: 'bg-[#F59E0B]/10', text: 'text-[#F59E0B]', border: 'border-[#F59E0B]/20' };
+    storageType?.includes('NVMe') ? { bg: 'bg-[var(--success)]/10', text: 'text-[var(--success)]', border: 'border-[var(--success)]/20' } :
+    storageType?.includes('SSD') ? { bg: 'bg-[var(--accent-blue)]/10', text: 'text-[var(--accent-blue)]', border: 'border-[var(--accent-blue)]/20' } :
+    { bg: 'bg-[var(--warning)]/10', text: 'text-[var(--warning)]', border: 'border-[var(--warning)]/20' };
 
   return (
     <div className="card-xdc">

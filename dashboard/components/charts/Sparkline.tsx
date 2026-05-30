@@ -17,7 +17,7 @@ export interface SparklineProps {
  */
 export function Sparkline({
   data,
-  color = '#1E90FF',
+  color = 'var(--accent-blue)',
   width = 120,
   height = 40,
   strokeWidth = 2,
@@ -27,7 +27,7 @@ export function Sparkline({
   if (!data || data.length < 2) {
     return (
       <svg width={width} height={height} className={className}>
-        <text x="50%" y="50%" textAnchor="middle" fill="#6B7280" fontSize="10">
+        <text x="50%" y="50%" textAnchor="middle" fill="var(--text-secondary)" fontSize="10">
           No data
         </text>
       </svg>

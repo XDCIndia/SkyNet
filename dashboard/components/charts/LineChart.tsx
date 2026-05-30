@@ -22,7 +22,7 @@ export interface LineChartProps {
  */
 export function LineChart({
   data,
-  color = '#1E90FF',
+  color = 'var(--accent-blue)',
   height = 200,
   width = 600,
   showDots = false,
@@ -120,7 +120,7 @@ export function LineChart({
                 y={y}
                 textAnchor="end"
                 alignmentBaseline="middle"
-                fill="#6B7280"
+                fill="var(--text-secondary)"
                 fontSize="11"
               >
                 {value.toFixed(0)}
@@ -154,7 +154,7 @@ export function LineChart({
               cy={point.y}
               r={3}
               fill={color}
-              stroke="#0A0E1A"
+              stroke="var(--bg-body)"
               strokeWidth={1.5}
             />
           ))}
@@ -170,7 +170,7 @@ export function LineChart({
                   x={point.x}
                   y={padding.top + chartHeight + 15}
                   textAnchor="middle"
-                  fill="#6B7280"
+                  fill="var(--text-secondary)"
                   fontSize="10"
                 >
                   {labels[index]}

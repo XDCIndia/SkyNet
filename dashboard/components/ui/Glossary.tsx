@@ -129,8 +129,8 @@ function TermInner({
           className={[
             'absolute z-50 bottom-full left-1/2 -translate-x-1/2 mb-2',
             'w-72 rounded-xl shadow-2xl',
-            'bg-[var(--bg-card,#111827)] border border-[var(--border-subtle,rgba(255,255,255,0.08))]',
-            'text-[var(--text-primary,#F1F5F9)]',
+            'bg-[var(--bg-card,var(--bg-card))] border border-[var(--border-subtle,rgba(255,255,255,0.08))]',
+            'text-[var(--text-primary,var(--text-primary))]',
             'transition-opacity duration-150 opacity-100',
           ].join(' ')}
         >
@@ -140,13 +140,13 @@ function TermInner({
             className={[
               'absolute top-full left-1/2 -translate-x-1/2',
               'border-4 border-transparent',
-              'border-t-[var(--bg-card,#111827)]',
+              'border-t-[var(--bg-card,var(--bg-card))]',
             ].join(' ')}
           />
 
           <div className="p-4">
             {/* Header */}
-            <p className="text-xs font-semibold uppercase tracking-widest text-[var(--accent-blue,#1E90FF)] mb-1">
+            <p className="text-xs font-semibold uppercase tracking-widest text-[var(--accent-blue,var(--accent-blue))] mb-1">
               {entry.label}
             </p>
 
@@ -155,7 +155,7 @@ function TermInner({
 
             {/* Long explanation — collapsible */}
             {expanded && (
-              <p className="text-xs text-[var(--text-secondary,#94A3B8)] mt-2 leading-relaxed">
+              <p className="text-xs text-[var(--text-secondary,var(--text-secondary))] mt-2 leading-relaxed">
                 {entry.long}
               </p>
             )}
@@ -165,7 +165,7 @@ function TermInner({
               <button
                 type="button"
                 onClick={() => setExpanded((v) => !v)}
-                className="text-[11px] text-[var(--accent-blue,#1E90FF)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--accent-blue,#1E90FF)]"
+                className="text-[11px] text-[var(--accent-blue,var(--accent-blue))] hover:underline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--accent-blue,var(--accent-blue))]"
               >
                 {expanded ? 'Show less' : 'Learn more'}
               </button>
@@ -175,7 +175,7 @@ function TermInner({
                   href={entry.learnMore}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-[11px] text-[var(--text-tertiary,#64748B)] hover:text-[var(--accent-blue,#1E90FF)] transition-colors"
+                  className="text-[11px] text-[var(--text-tertiary,var(--text-muted))] hover:text-[var(--accent-blue,var(--accent-blue))] transition-colors"
                   onClick={(e) => e.stopPropagation()}
                 >
                   Docs &rarr;
@@ -209,10 +209,10 @@ export function GlossaryPanel({ className = '' }: { className?: string }) {
       ].join(' ')}
     >
       <div className="flex items-center gap-3 p-4 pb-3">
-        <h2 className="text-lg font-semibold text-[var(--text-primary,#F1F5F9)]">
+        <h2 className="text-lg font-semibold text-[var(--text-primary,var(--text-primary))]">
           Glossary
         </h2>
-        <span className="text-xs text-[var(--text-tertiary,#64748B)]">
+        <span className="text-xs text-[var(--text-tertiary,var(--text-muted))]">
           {entries.length} terms
         </span>
       </div>
@@ -233,16 +233,16 @@ export function GlossaryPanel({ className = '' }: { className?: string }) {
                 className={[
                   'w-full flex items-center justify-between gap-4 px-4 py-3 text-left',
                   'hover:bg-[var(--bg-hover,rgba(255,255,255,0.04))] transition-colors',
-                  'focus-visible:outline-2 focus-visible:outline-[var(--accent-blue,#1E90FF)]',
+                  'focus-visible:outline-2 focus-visible:outline-[var(--accent-blue,var(--accent-blue))]',
                 ].join(' ')}
               >
-                <dt className="text-sm font-medium text-[var(--text-primary,#F1F5F9)]">
+                <dt className="text-sm font-medium text-[var(--text-primary,var(--text-primary))]">
                   {entry.label}
                 </dt>
                 <span
                   aria-hidden="true"
                   className={[
-                    'text-[var(--text-tertiary,#64748B)] transition-transform duration-150',
+                    'text-[var(--text-tertiary,var(--text-muted))] transition-transform duration-150',
                     isOpen ? 'rotate-180' : '',
                   ].join(' ')}
                 >
@@ -255,10 +255,10 @@ export function GlossaryPanel({ className = '' }: { className?: string }) {
               {/* Expanded definition */}
               {isOpen && (
                 <dd className="px-4 pb-4">
-                  <p className="text-sm text-[var(--text-secondary,#CBD5E1)] mb-1">
+                  <p className="text-sm text-[var(--text-secondary,var(--text-on-surface))] mb-1">
                     {entry.short}
                   </p>
-                  <p className="text-xs text-[var(--text-tertiary,#64748B)] leading-relaxed">
+                  <p className="text-xs text-[var(--text-tertiary,var(--text-muted))] leading-relaxed">
                     {entry.long}
                   </p>
                   {entry.learnMore && (
@@ -266,7 +266,7 @@ export function GlossaryPanel({ className = '' }: { className?: string }) {
                       href={entry.learnMore}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="mt-2 inline-block text-xs text-[var(--accent-blue,#1E90FF)] hover:underline"
+                      className="mt-2 inline-block text-xs text-[var(--accent-blue,var(--accent-blue))] hover:underline"
                     >
                       Official docs &rarr;
                     </a>

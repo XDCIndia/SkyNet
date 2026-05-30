@@ -16,7 +16,7 @@ function CacheHitGauge({ rate }: { rate: number }) {
   const circumference = radius * 2 * Math.PI;
   const offset = circumference - (rate / 100) * circumference;
   
-  const color = rate >= 90 ? '#10B981' : rate >= 70 ? '#F59E0B' : '#EF4444';
+  const color = rate >= 90 ? 'var(--success)' : rate >= 70 ? 'var(--warning)' : 'var(--critical)';
   
   return (
     <div className="flex flex-col items-center">
@@ -63,8 +63,8 @@ function DistributionBar({ label, value, color, max }: { label: string; value: n
   return (
     <div className="space-y-1">
       <div className="flex items-center justify-between">
-        <span className="text-sm text-[#9CA3AF]">{label}</span>
-        <span className="text-sm font-medium font-mono-nums text-[#F9FAFB]">{formatBytes(value)}</span>
+        <span className="text-sm text-[var(--text-secondary)]">{label}</span>
+        <span className="text-sm font-medium font-mono-nums text-[var(--text-primary)]">{formatBytes(value)}</span>
       </div>
       <div className="w-full h-2 bg-[rgba(255,255,255,0.06)] rounded-full overflow-hidden">
         <div 
@@ -89,12 +89,12 @@ export default function StoragePanel({ data }: StoragePanelProps) {
     <div id="storage" className="card-xdc">
       {/* Header */}
       <div className="flex items-center gap-3 mb-5">
-        <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#8B5CF6]/20 to-[#EC4899]/10 flex items-center justify-center">
+        <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[var(--purple)]/20 to-[var(--pink)]/10 flex items-center justify-center">
           <HardDrive className="w-5 h-5 text-[var(--purple)]" />
         </div>
         <div>
-          <h2 className="text-lg font-semibold text-[#F9FAFB]">Storage & Database</h2>
-          <div className="text-sm text-[#6B7280]">Chain data metrics</div>
+          <h2 className="text-lg font-semibold text-[var(--text-primary)]">Storage & Database</h2>
+          <div className="text-sm text-[var(--text-secondary)]">Chain data metrics</div>
         </div>
       </div>
       
@@ -106,7 +106,7 @@ export default function StoragePanel({ data }: StoragePanelProps) {
               <Database className="w-5 h-5 text-[var(--purple)]" />
               <div>
                 <div className="section-header">Chain Data Size</div>
-                <div className="text-2xl font-bold font-mono-nums text-[#F9FAFB]">
+                <div className="text-2xl font-bold font-mono-nums text-[var(--text-primary)]">
                   {formatBytes(data.chainDataSize)}
                 </div>
               </div>
@@ -123,14 +123,14 @@ export default function StoragePanel({ data }: StoragePanelProps) {
             <DistributionBar
               label="Chain Data"
               value={data.chainDataSize}
-              color="#8B5CF6"
+              color="var(--purple)"
               max={estimatedTotalSize}
             />
             
             <DistributionBar
               label="Metadata & Indexes"
               value={estimatedTotalSize - data.chainDataSize}
-              color="#6B7280"
+              color="var(--text-secondary)"
               max={estimatedTotalSize}
             />
           </div>
@@ -142,7 +142,7 @@ export default function StoragePanel({ data }: StoragePanelProps) {
                 <ArrowUpDown className="w-4 h-4 text-[var(--accent-blue)]" />
                 <span className="section-header">Read Rate</span>
               </div>
-              <div className="text-lg font-semibold font-mono-nums text-[#F9FAFB]">
+              <div className="text-lg font-semibold font-mono-nums text-[var(--text-primary)]">
                 {formatBytes(data.diskReadRate)}/s
               </div>
             </div>
@@ -152,7 +152,7 @@ export default function StoragePanel({ data }: StoragePanelProps) {
                 <ArrowUpDown className="w-4 h-4 text-[var(--success)]" />
                 <span className="section-header">Write Rate</span>
               </div>
-              <div className="text-lg font-semibold font-mono-nums text-[#F9FAFB]">
+              <div className="text-lg font-semibold font-mono-nums text-[var(--text-primary)]">
                 {formatBytes(data.diskWriteRate)}/s
               </div>
             </div>
@@ -177,7 +177,7 @@ export default function StoragePanel({ data }: StoragePanelProps) {
           
           <div className="p-4 rounded-xl bg-[rgba(255,255,255,0.02)]">
             <div className="section-header mb-2">Compaction Time</div>
-            <div className="text-2xl font-bold font-mono-nums text-[#F9FAFB]">
+            <div className="text-2xl font-bold font-mono-nums text-[var(--text-primary)]">
               {data.compactTime.toFixed(2)}s
             </div>
           </div>

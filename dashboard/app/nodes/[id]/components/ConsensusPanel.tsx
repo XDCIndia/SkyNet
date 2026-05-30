@@ -52,23 +52,23 @@ export function ConsensusPanel({
     <div className="card-xdc">
       {/* Header */}
       <div className="flex items-center gap-3 mb-5">
-        <div className="w-10 h-10 rounded-xl bg-[#1E90FF]/10 flex items-center justify-center">
-          <Layers className="w-5 h-5 text-[#1E90FF]" />
+        <div className="w-10 h-10 rounded-xl bg-[var(--accent-blue)]/10 flex items-center justify-center">
+          <Layers className="w-5 h-5 text-[var(--accent-blue)]" />
         </div>
         <div>
           <h2 className="text-lg font-semibold flex items-center gap-2"><Term name="xdpos">XDPoS</Term> Consensus <span className="ml-2 px-2 py-0.5 text-[10px] font-bold bg-gradient-to-r from-blue-500 to-purple-500 text-white rounded-full uppercase tracking-wide">New</span></h2>
-          <p className="text-xs text-[#64748B]"><Term name="epoch">Epoch</Term> progress &amp; protocol version</p>
+          <p className="text-xs text-[var(--text-muted)]"><Term name="epoch">Epoch</Term> progress &amp; protocol version</p>
         </div>
 
         {/* V1/V2 Badge */}
         <div className="ml-auto">
           {v2Active ? (
-            <span className="flex items-center gap-1.5 px-3 py-1.5 bg-[#10B981]/10 text-[#10B981] border border-[#10B981]/20 rounded-lg text-sm font-semibold">
+            <span className="flex items-center gap-1.5 px-3 py-1.5 bg-[var(--success)]/10 text-[var(--success)] border border-[var(--success)]/20 rounded-lg text-sm font-semibold">
               <Zap className="w-4 h-4" />
               XDPoS V2 Active
             </span>
           ) : (
-            <span className="flex items-center gap-1.5 px-3 py-1.5 bg-[#F59E0B]/10 text-[#F59E0B] border border-[#F59E0B]/20 rounded-lg text-sm font-semibold">
+            <span className="flex items-center gap-1.5 px-3 py-1.5 bg-[var(--warning)]/10 text-[var(--warning)] border border-[var(--warning)]/20 rounded-lg text-sm font-semibold">
               <Layers className="w-4 h-4" />
               XDPoS V1
             </span>
@@ -80,59 +80,59 @@ export function ConsensusPanel({
         {/* Epoch */}
         <div className="bg-white/5 rounded-xl p-4 border border-white/5">
           <div className="flex items-center gap-2 mb-2">
-            <div className="w-6 h-6 rounded-lg bg-[#1E90FF]/10 flex items-center justify-center">
-              <Layers className="w-3 h-3 text-[#1E90FF]" />
+            <div className="w-6 h-6 rounded-lg bg-[var(--accent-blue)]/10 flex items-center justify-center">
+              <Layers className="w-3 h-3 text-[var(--accent-blue)]" />
             </div>
-            <span className="text-[11px] uppercase text-[#64748B] font-medium tracking-wider"><Term name="epoch">Epoch</Term></span>
+            <span className="text-[11px] uppercase text-[var(--text-muted)] font-medium tracking-wider"><Term name="epoch">Epoch</Term></span>
           </div>
-          <div className="text-xl font-bold font-mono-nums text-[#1E90FF]">
+          <div className="text-xl font-bold font-mono-nums text-[var(--accent-blue)]">
             {epoch != null ? epoch.toLocaleString() : '—'}
           </div>
           {epochProgress != null && (
-            <div className="text-xs text-[#64748B] mt-0.5">{epochProgress}% complete</div>
+            <div className="text-xs text-[var(--text-muted)] mt-0.5">{epochProgress}% complete</div>
           )}
         </div>
 
         {/* Epoch Progress */}
         <div className="bg-white/5 rounded-xl p-4 border border-white/5">
           <div className="flex items-center gap-2 mb-2">
-            <div className="w-6 h-6 rounded-lg bg-[#8B5CF6]/10 flex items-center justify-center">
-              <TrendingUp className="w-3 h-3 text-[#8B5CF6]" />
+            <div className="w-6 h-6 rounded-lg bg-[var(--purple)]/10 flex items-center justify-center">
+              <TrendingUp className="w-3 h-3 text-[var(--purple)]" />
             </div>
-            <span className="text-[11px] uppercase text-[#64748B] font-medium tracking-wider">In-Epoch Block</span>
+            <span className="text-[11px] uppercase text-[var(--text-muted)] font-medium tracking-wider">In-Epoch Block</span>
           </div>
           {epochProgress != null && blockHeight != null && epoch != null ? (
             <>
-              <div className="text-xl font-bold font-mono-nums text-[#8B5CF6]">
+              <div className="text-xl font-bold font-mono-nums text-[var(--purple)]">
                 {(blockHeight % EPOCH_SIZE).toLocaleString()}
-                <span className="text-sm font-normal text-[#64748B]"> / {EPOCH_SIZE}</span>
+                <span className="text-sm font-normal text-[var(--text-muted)]"> / {EPOCH_SIZE}</span>
               </div>
-              <div className="text-xs text-[#64748B] mt-0.5">block in epoch</div>
+              <div className="text-xs text-[var(--text-muted)] mt-0.5">block in epoch</div>
             </>
           ) : (
-            <div className="text-xl font-bold text-[#64748B]">—</div>
+            <div className="text-xl font-bold text-[var(--text-muted)]">—</div>
           )}
         </div>
 
         {/* Round (V2 only) */}
         <div className="bg-white/5 rounded-xl p-4 border border-white/5">
           <div className="flex items-center gap-2 mb-2">
-            <div className="w-6 h-6 rounded-lg bg-[#10B981]/10 flex items-center justify-center">
-              <RotateCcw className="w-3 h-3 text-[#10B981]" />
+            <div className="w-6 h-6 rounded-lg bg-[var(--success)]/10 flex items-center justify-center">
+              <RotateCcw className="w-3 h-3 text-[var(--success)]" />
             </div>
-            <span className="text-[11px] uppercase text-[#64748B] font-medium tracking-wider">Round</span>
+            <span className="text-[11px] uppercase text-[var(--text-muted)] font-medium tracking-wider">Round</span>
           </div>
           {v2Active ? (
             <>
-              <div className="text-xl font-bold font-mono-nums text-[#10B981]">
+              <div className="text-xl font-bold font-mono-nums text-[var(--success)]">
                 {round != null ? round.toLocaleString() : '—'}
               </div>
-              <div className="text-xs text-[#64748B] mt-0.5">V2 consensus round</div>
+              <div className="text-xs text-[var(--text-muted)] mt-0.5">V2 consensus round</div>
             </>
           ) : (
             <>
-              <div className="text-xl font-bold text-[#64748B]">N/A</div>
-              <div className="text-xs text-[#64748B] mt-0.5">V1 (no rounds)</div>
+              <div className="text-xl font-bold text-[var(--text-muted)]">N/A</div>
+              <div className="text-xs text-[var(--text-muted)] mt-0.5">V1 (no rounds)</div>
             </>
           )}
         </div>
@@ -140,15 +140,15 @@ export function ConsensusPanel({
         {/* Chain / Network */}
         <div className="bg-white/5 rounded-xl p-4 border border-white/5">
           <div className="flex items-center gap-2 mb-2">
-            <div className="w-6 h-6 rounded-lg bg-[#F59E0B]/10 flex items-center justify-center">
-              <Zap className="w-3 h-3 text-[#F59E0B]" />
+            <div className="w-6 h-6 rounded-lg bg-[var(--warning)]/10 flex items-center justify-center">
+              <Zap className="w-3 h-3 text-[var(--warning)]" />
             </div>
-            <span className="text-[11px] uppercase text-[#64748B] font-medium tracking-wider">Chain ID</span>
+            <span className="text-[11px] uppercase text-[var(--text-muted)] font-medium tracking-wider">Chain ID</span>
           </div>
-          <div className="text-xl font-bold font-mono-nums text-[#F59E0B]">
+          <div className="text-xl font-bold font-mono-nums text-[var(--warning)]">
             {chainId ?? '—'}
           </div>
-          <div className="text-xs text-[#64748B] mt-0.5">
+          <div className="text-xs text-[var(--text-muted)] mt-0.5">
             {isMainnet ? 'XDC Mainnet' : isApothem ? 'Apothem Testnet' : 'Unknown Network'}
           </div>
         </div>
@@ -158,21 +158,21 @@ export function ConsensusPanel({
       {epochProgress != null && (
         <div className="mb-4">
           <div className="flex items-center justify-between mb-2">
-            <span className="text-xs text-[#64748B]">
+            <span className="text-xs text-[var(--text-muted)]">
               Epoch {epoch != null ? epoch.toLocaleString() : '?'} Progress
             </span>
-            <span className="text-xs font-mono text-[#1E90FF]">{epochProgress}%</span>
+            <span className="text-xs font-mono text-[var(--accent-blue)]">{epochProgress}%</span>
           </div>
           <div className="w-full h-2.5 bg-white/5 rounded-full overflow-hidden">
             <div
               className="h-full rounded-full transition-all duration-500"
               style={{
                 width: `${Math.min(100, progress)}%`,
-                background: 'linear-gradient(90deg, #1E90FF 0%, #10B981 100%)',
+                background: 'linear-gradient(90deg, var(--accent-blue) 0%, var(--success) 100%)',
               }}
             />
           </div>
-          <div className="flex justify-between text-[10px] text-[#475569] mt-1">
+          <div className="flex justify-between text-[10px] text-[var(--text-secondary)] mt-1">
             <span>Epoch start</span>
             <span>{EPOCH_SIZE} blocks</span>
           </div>
@@ -181,20 +181,20 @@ export function ConsensusPanel({
 
       {/* V2 Activation Info (V1 nodes only) */}
       {!v2Active && blocksToV2 != null && v2Target != null && (
-        <div className="p-3 bg-[#F59E0B]/5 border border-[#F59E0B]/20 rounded-lg">
+        <div className="p-3 bg-[var(--warning)]/5 border border-[var(--warning)]/20 rounded-lg">
           <div className="flex items-center gap-2 mb-1">
-            <Zap className="w-4 h-4 text-[#F59E0B]" />
-            <span className="text-sm font-medium text-[#F59E0B]">XDPoS V2 Activation</span>
+            <Zap className="w-4 h-4 text-[var(--warning)]" />
+            <span className="text-sm font-medium text-[var(--warning)]">XDPoS V2 Activation</span>
           </div>
-          <div className="text-xs text-[#94A3B8] space-y-0.5">
-            <div>Target block: <span className="font-mono text-[#F1F5F9]">{v2Target.toLocaleString()}</span></div>
+          <div className="text-xs text-[var(--text-secondary)] space-y-0.5">
+            <div>Target block: <span className="font-mono text-[var(--text-primary)]">{v2Target.toLocaleString()}</span></div>
             {blockHeight != null && (
-              <div>Current block: <span className="font-mono text-[#F1F5F9]">{blockHeight.toLocaleString()}</span></div>
+              <div>Current block: <span className="font-mono text-[var(--text-primary)]">{blockHeight.toLocaleString()}</span></div>
             )}
             <div>
-              Remaining: <span className="font-mono text-[#F59E0B]">{blocksToV2.toLocaleString()} blocks</span>
+              Remaining: <span className="font-mono text-[var(--warning)]">{blocksToV2.toLocaleString()} blocks</span>
               {epochsToV2 != null && (
-                <span className="ml-1 text-[#64748B]">≈ {epochsToV2.toLocaleString()} epochs</span>
+                <span className="ml-1 text-[var(--text-muted)]">≈ {epochsToV2.toLocaleString()} epochs</span>
               )}
             </div>
           </div>

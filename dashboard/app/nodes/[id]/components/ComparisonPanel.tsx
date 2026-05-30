@@ -57,14 +57,14 @@ function getClientStyle(client: string): { bg: string; text: string; label: stri
   if (c === 'erigon') return { bg: 'bg-orange-500/15', text: 'text-orange-400', label: 'Erigon' };
   if (c === 'nm' || c === 'nethermind') return { bg: 'bg-purple-500/15', text: 'text-purple-400', label: c === 'nm' ? 'NM' : 'Nethermind' };
   if (c === 'reth') return { bg: 'bg-green-500/15', text: 'text-green-400', label: 'Reth' };
-  return { bg: 'bg-white/10', text: 'text-[#94A3B8]', label: client?.toUpperCase() || '?' };
+  return { bg: 'bg-white/10', text: 'text-[var(--text-secondary)]', label: client?.toUpperCase() || '?' };
 }
 
 function getNetworkStyle(network: string): { bg: string; text: string } {
   const n = network.toLowerCase();
   if (n === 'mainnet') return { bg: 'bg-blue-500/15', text: 'text-blue-400' };
   if (n === 'apothem' || n === 'testnet') return { bg: 'bg-purple-500/15', text: 'text-purple-400' };
-  return { bg: 'bg-white/10', text: 'text-[#94A3B8]' };
+  return { bg: 'bg-white/10', text: 'text-[var(--text-secondary)]' };
 }
 
 function getNodeStatus(lastSeen?: string, statusStr?: string): 'healthy' | 'syncing' | 'offline' {
@@ -78,9 +78,9 @@ function getNodeStatus(lastSeen?: string, statusStr?: string): 'healthy' | 'sync
 
 function StatusDot({ status }: { status: 'healthy' | 'syncing' | 'offline' }) {
   const classes = {
-    healthy: 'bg-[#10B981]',
-    syncing: 'bg-[#F59E0B] animate-pulse',
-    offline: 'bg-[#EF4444] animate-pulse',
+    healthy: 'bg-[var(--success)]',
+    syncing: 'bg-[var(--warning)] animate-pulse',
+    offline: 'bg-[var(--critical)] animate-pulse',
   };
   return <span className={`inline-block w-2.5 h-2.5 rounded-full ${classes[status]}`} />;
 }
@@ -93,28 +93,28 @@ function formatBlockHeight(n: number) {
 function BlockDelta({ current, other }: { current: number; other: number }) {
   if (!current || !other) return null;
   const delta = other - current;
-  if (Math.abs(delta) < 10) return <span className="text-xs text-[#64748B]">≈ same</span>;
+  if (Math.abs(delta) < 10) return <span className="text-xs text-[var(--text-muted)]">≈ same</span>;
   const formatted = Math.abs(delta).toLocaleString();
   if (delta > 0) {
     return (
-      <span className="flex items-center gap-0.5 text-xs text-[#10B981]">
+      <span className="flex items-center gap-0.5 text-xs text-[var(--success)]">
         <TrendingUp className="w-3 h-3" />+{formatted} ahead
       </span>
     );
   }
   return (
-    <span className="flex items-center gap-0.5 text-xs text-[#EF4444]">
+    <span className="flex items-center gap-0.5 text-xs text-[var(--critical)]">
       <TrendingDown className="w-3 h-3" />-{formatted} behind
     </span>
   );
 }
 
 function getBlockHeightColor(blockHeight: number, maxHeight: number): string {
-  if (!blockHeight || !maxHeight) return 'text-[#94A3B8]';
+  if (!blockHeight || !maxHeight) return 'text-[var(--text-secondary)]';
   const delta = maxHeight - blockHeight;
-  if (delta <= 10) return 'text-[#10B981]';
-  if (delta <= 500) return 'text-[#F59E0B]';
-  return 'text-[#EF4444]';
+  if (delta <= 10) return 'text-[var(--success)]';
+  if (delta <= 500) return 'text-[var(--warning)]';
+  return 'text-[var(--critical)]';
 }
 
 function NodeCard({
@@ -144,12 +144,12 @@ function NodeCard({
     <div
       className={`relative flex-shrink-0 w-56 rounded-xl p-4 border transition-all duration-300 bg-white/5 ${
         isCurrent
-          ? 'border-[#1E90FF]/60 shadow-[0_0_16px_rgba(30,144,255,0.25)] ring-1 ring-[#1E90FF]/30'
+          ? 'border-[var(--accent-blue)]/60 shadow-[0_0_16px_rgba(30,144,255,0.25)] ring-1 ring-[var(--accent-blue)]/30'
           : 'border-white/10 hover:border-white/20'
       }`}
     >
       {isCurrent && (
-        <span className="absolute -top-2 left-3 px-2 py-0.5 bg-[#1E90FF] text-white text-[10px] font-semibold rounded-full">
+        <span className="absolute -top-2 left-3 px-2 py-0.5 bg-[var(--accent-blue)] text-white text-[10px] font-semibold rounded-full">
           This Node
         </span>
       )}
@@ -157,7 +157,7 @@ function NodeCard({
       {/* Node name */}
       <Link
         href={`/nodes/${node.id}`}
-        className="block text-sm font-semibold text-[#F1F5F9] hover:text-[#1E90FF] transition-colors truncate mb-2"
+        className="block text-sm font-semibold text-[var(--text-primary)] hover:text-[var(--accent-blue)] transition-colors truncate mb-2"
         title={node.name}
       >
         {node.name}
@@ -183,7 +183,7 @@ function NodeCard({
 
       {/* Block height */}
       <div className="mb-2">
-        <div className="text-[10px] text-[#64748B] uppercase tracking-wider mb-0.5">Block Height</div>
+        <div className="text-[10px] text-[var(--text-muted)] uppercase tracking-wider mb-0.5">Block Height</div>
         <div className={`text-base font-bold font-mono ${blockColor}`}>
           {formatBlockHeight(blockHeight)}
         </div>
@@ -194,13 +194,13 @@ function NodeCard({
 
       {/* Sync progress */}
       <div className="mb-2">
-        <div className="flex items-center justify-between text-[10px] text-[#64748B] uppercase tracking-wider mb-1">
+        <div className="flex items-center justify-between text-[10px] text-[var(--text-muted)] uppercase tracking-wider mb-1">
           <span>Sync</span>
           <span>{syncPct.toFixed(1)}%</span>
         </div>
         <div className="h-1.5 bg-white/10 rounded-full overflow-hidden">
           <div
-            className={`h-full rounded-full transition-all duration-500 ${syncPct >= 99.9 ? 'bg-[#10B981]' : syncPct > 90 ? 'bg-[#F59E0B]' : 'bg-[#EF4444]'}`}
+            className={`h-full rounded-full transition-all duration-500 ${syncPct >= 99.9 ? 'bg-[var(--success)]' : syncPct > 90 ? 'bg-[var(--warning)]' : 'bg-[var(--critical)]'}`}
             style={{ width: `${Math.min(100, syncPct)}%` }}
           />
         </div>
@@ -208,8 +208,8 @@ function NodeCard({
 
       {/* Peer count */}
       <div className="flex items-center justify-between text-xs">
-        <span className="text-[#64748B]">Peers</span>
-        <span className={`font-mono font-semibold ${(node.peerCount ?? 0) > 0 ? 'text-[#10B981]' : 'text-[#EF4444]'}`}>
+        <span className="text-[var(--text-muted)]">Peers</span>
+        <span className={`font-mono font-semibold ${(node.peerCount ?? 0) > 0 ? 'text-[var(--success)]' : 'text-[var(--critical)]'}`}>
           {node.peerCount ?? 0}
         </span>
       </div>
@@ -305,21 +305,21 @@ export default function ComparisonPanel({ currentNodeId, currentNodeName }: Comp
         onClick={() => setExpanded((v) => !v)}
       >
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-[#1E90FF]/10 flex items-center justify-center">
-            <Layers className="w-5 h-5 text-[#1E90FF]" />
+          <div className="w-10 h-10 rounded-xl bg-[var(--accent-blue)]/10 flex items-center justify-center">
+            <Layers className="w-5 h-5 text-[var(--accent-blue)]" />
           </div>
           <div className="text-left">
             <h2 className="text-lg font-semibold">Fleet Comparison</h2>
-            <p className="text-xs text-[#64748B]">
+            <p className="text-xs text-[var(--text-muted)]">
               {sameServerNodes.length} node{sameServerNodes.length !== 1 ? 's' : ''} on server{' '}
-              <span className="text-[#F1F5F9] font-medium">{currentParsed.server}</span>
+              <span className="text-[var(--text-primary)] font-medium">{currentParsed.server}</span>
             </p>
           </div>
         </div>
         {expanded ? (
-          <ChevronUp className="w-5 h-5 text-[#64748B]" />
+          <ChevronUp className="w-5 h-5 text-[var(--text-muted)]" />
         ) : (
-          <ChevronDown className="w-5 h-5 text-[#64748B]" />
+          <ChevronDown className="w-5 h-5 text-[var(--text-muted)]" />
         )}
       </button>
 
@@ -328,8 +328,8 @@ export default function ComparisonPanel({ currentNodeId, currentNodeName }: Comp
           {/* Same Server Group */}
           {sameServerNodes.length > 1 && (
             <div>
-              <div className="text-xs font-semibold text-[#64748B] uppercase tracking-wider mb-3 flex items-center gap-2">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#1E90FF]" />
+              <div className="text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider mb-3 flex items-center gap-2">
+                <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent-blue)]" />
                 Same Server — {currentParsed.server}
               </div>
               {/* Horizontal scroll on mobile, grid on desktop */}
@@ -355,8 +355,8 @@ export default function ComparisonPanel({ currentNodeId, currentNodeName }: Comp
           {/* Same Client, Different Network */}
           {sameClientNodes.length > 0 && (
             <div>
-              <div className="text-xs font-semibold text-[#64748B] uppercase tracking-wider mb-3 flex items-center gap-2">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#8B5CF6]" />
+              <div className="text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider mb-3 flex items-center gap-2">
+                <span className="w-1.5 h-1.5 rounded-full bg-[var(--purple)]" />
                 Same Client ({currentParsed.client?.toUpperCase()}) — Cross Network
               </div>
               <div className="flex gap-4 overflow-x-auto pb-2 md:grid md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 md:overflow-x-visible md:pb-0 scrollbar-thin scrollbar-track-transparent scrollbar-thumb-white/10">

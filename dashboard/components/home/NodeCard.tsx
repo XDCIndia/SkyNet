@@ -76,9 +76,9 @@ function StatusDot({ status }: { status: string }) {
 function RoleBadge({ role }: { role: string }) {
   const colors: Record<string, string> = {
     masternode: 'bg-[var(--accent-blue)]/10 text-[var(--accent-blue)] border-[var(--accent-blue)]/20',
-    fullnode: 'bg-[var(--success)]/10 text-[var(--success)] border-[#10B981]/20',
-    archive: 'bg-[var(--purple)]/10 text-[var(--purple)] border-[#8B5CF6]/20',
-    rpc: 'bg-[var(--warning)]/10 text-[var(--warning)] border-[#F59E0B]/20',
+    fullnode: 'bg-[var(--success)]/10 text-[var(--success)] border-[var(--success)]/20',
+    archive: 'bg-[var(--purple)]/10 text-[var(--purple)] border-[var(--purple)]/20',
+    rpc: 'bg-[var(--warning)]/10 text-[var(--warning)] border-[var(--warning)]/20',
   };
   return (
     <span className={`px-2 py-0.5 text-[12px] font-medium rounded border ${colors[role] || colors.fullnode}`}>
@@ -90,8 +90,8 @@ function RoleBadge({ role }: { role: string }) {
 function NodeTypeBadge({ nodeType }: { nodeType?: string }) {
   if (!nodeType) return null;
   const styles: Record<string, { bg: string; icon: React.ReactNode }> = {
-    masternode: { bg: 'bg-[var(--success)]/10 text-[var(--success)] border-[#10B981]/20', icon: <Pickaxe className="w-3 h-3" /> },
-    standby: { bg: 'bg-[var(--warning)]/10 text-[var(--warning)] border-[#F59E0B]/20', icon: <Clock className="w-3 h-3" /> },
+    masternode: { bg: 'bg-[var(--success)]/10 text-[var(--success)] border-[var(--success)]/20', icon: <Pickaxe className="w-3 h-3" /> },
+    standby: { bg: 'bg-[var(--warning)]/10 text-[var(--warning)] border-[var(--warning)]/20', icon: <Clock className="w-3 h-3" /> },
     fullnode: { bg: 'bg-[var(--accent-blue)]/10 text-[var(--accent-blue)] border-[var(--accent-blue)]/20', icon: <Link2 className="w-3 h-3" /> },
   };
   const style = styles[nodeType.toLowerCase()] ?? styles.fullnode ?? { bg: '', icon: null };
@@ -117,8 +117,8 @@ function ClientTypeBadge({ clientType, clientVersion }: { clientType?: string; c
   const ct = clientType.toLowerCase();
   const styles: Record<string, { bg: string; icon: React.ReactNode }> = {
     geth: { bg: 'bg-[var(--accent-blue)]/10 text-[var(--accent-blue)] border-[var(--accent-blue)]/20', icon: <Globe className="w-3 h-3" /> },
-    erigon: { bg: 'bg-[var(--purple)]/10 text-[var(--purple)] border-[#8B5CF6]/20', icon: <Layers className="w-3 h-3" /> },
-    nethermind: { bg: 'bg-[var(--success)]/10 text-[var(--success)] border-[#10B981]/20', icon: <Terminal className="w-3 h-3" /> },
+    erigon: { bg: 'bg-[var(--purple)]/10 text-[var(--purple)] border-[var(--purple)]/20', icon: <Layers className="w-3 h-3" /> },
+    nethermind: { bg: 'bg-[var(--success)]/10 text-[var(--success)] border-[var(--success)]/20', icon: <Terminal className="w-3 h-3" /> },
   };
   const style = styles[ct] || { bg: 'bg-[var(--bg-hover)] text-[var(--text-tertiary)] border-[var(--border-subtle)]', icon: <Terminal className="w-3 h-3" /> };
   return (
@@ -157,7 +157,7 @@ function OSIcon({ osType }: { osType?: string }) {
 
 function SecurityBadge({ score }: { score?: number }) {
   if (score === undefined || score === null) return <span className="text-[var(--text-tertiary)]">—</span>;
-  const color = score >= 90 ? '#10B981' : score >= 70 ? '#1E90FF' : score >= 50 ? '#F59E0B' : '#EF4444';
+  const color = score >= 90 ? 'var(--success)' : score >= 70 ? 'var(--accent-blue)' : score >= 50 ? 'var(--warning)' : 'var(--critical)';
   return (
     <span
       className="inline-flex items-center justify-center w-8 h-5 rounded text-[12px] font-bold font-mono"
@@ -168,7 +168,7 @@ function SecurityBadge({ score }: { score?: number }) {
   );
 }
 
-function ProgressBar({ value, color = '#1E90FF', height = 6 }: { value: number; color?: string; height?: number }) {
+function ProgressBar({ value, color = 'var(--accent-blue)', height = 6 }: { value: number; color?: string; height?: number }) {
   const clampedValue = Math.max(0, Math.min(100, value));
   return (
     <div className="w-full bg-[var(--bg-hover)] rounded-full overflow-hidden" style={{ height }}>
@@ -180,7 +180,7 @@ function ProgressBar({ value, color = '#1E90FF', height = 6 }: { value: number; 
   );
 }
 
-function MiniSparkline({ value, color = '#1E90FF' }: { value: number; color?: string }) {
+function MiniSparkline({ value, color = 'var(--accent-blue)' }: { value: number; color?: string }) {
   const points = useMemo(() => {
     const seed = value || 1;
     const pts = [];
@@ -346,7 +346,7 @@ export default function NodeCard({ node, onClick }: { node: NodeShape; onClick: 
         {node.blockHeight > 0 && (
           <MiniSparkline
             value={node.blockHeight}
-            color={node.status === 'healthy' ? '#10B981' : node.status === 'syncing' ? '#F59E0B' : '#EF4444'}
+            color={node.status === 'healthy' ? 'var(--success)' : node.status === 'syncing' ? 'var(--warning)' : 'var(--critical)'}
           />
         )}
 
@@ -382,7 +382,7 @@ export default function NodeCard({ node, onClick }: { node: NodeShape; onClick: 
                 <div className="flex-1">
                   <ProgressBar
                     value={node.cpuPercent}
-                    color={node.cpuPercent > 80 ? '#EF4444' : node.cpuPercent > 60 ? '#F59E0B' : '#10B981'}
+                    color={node.cpuPercent > 80 ? 'var(--critical)' : node.cpuPercent > 60 ? 'var(--warning)' : 'var(--success)'}
                     height={3}
                   />
                 </div>
@@ -395,7 +395,7 @@ export default function NodeCard({ node, onClick }: { node: NodeShape; onClick: 
                 <div className="flex-1">
                   <ProgressBar
                     value={node.memoryPercent}
-                    color={node.memoryPercent > 80 ? '#EF4444' : node.memoryPercent > 60 ? '#F59E0B' : '#10B981'}
+                    color={node.memoryPercent > 80 ? 'var(--critical)' : node.memoryPercent > 60 ? 'var(--warning)' : 'var(--success)'}
                     height={3}
                   />
                 </div>
@@ -408,7 +408,7 @@ export default function NodeCard({ node, onClick }: { node: NodeShape; onClick: 
                 <div className="flex-1">
                   <ProgressBar
                     value={node.diskPercent}
-                    color={node.diskPercent > 80 ? '#EF4444' : node.diskPercent > 60 ? '#F59E0B' : '#10B981'}
+                    color={node.diskPercent > 80 ? 'var(--critical)' : node.diskPercent > 60 ? 'var(--warning)' : 'var(--success)'}
                     height={3}
                   />
                 </div>

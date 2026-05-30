@@ -50,7 +50,7 @@ export default function NetworkFilter({ value, onChange, className = '' }: Netwo
         className={`
           flex items-center gap-2 px-3 py-2 rounded-lg 
           bg-[var(--bg-body)] border border-[rgba(255,255,255,0.1)]
-          text-sm text-[#F9FAFB] hover:border-[var(--accent-blue)]
+          text-sm text-[var(--text-primary)] hover:border-[var(--accent-blue)]
           transition-colors min-w-[160px] justify-between
           ${isOpen ? 'border-[var(--accent-blue)]' : ''}
         `}
@@ -60,7 +60,7 @@ export default function NetworkFilter({ value, onChange, className = '' }: Netwo
           <span>{selectedOption.label}</span>
         </div>
         <ChevronDown 
-          className={`w-4 h-4 text-[#6B7280] transition-transform ${isOpen ? 'rotate-180' : ''}`} 
+          className={`w-4 h-4 text-[var(--text-secondary)] transition-transform ${isOpen ? 'rotate-180' : ''}`} 
         />
       </button>
 
@@ -68,7 +68,7 @@ export default function NetworkFilter({ value, onChange, className = '' }: Netwo
         <div className="
           absolute top-full left-0 mt-1 
           w-full min-w-[200px] rounded-lg 
-          bg-[#1a2234] border border-[rgba(255,255,255,0.1)]
+          bg-[var(--bg-card-alt)] border border-[rgba(255,255,255,0.1)]
           shadow-lg z-50 overflow-hidden
         ">
           {NETWORK_OPTIONS.map((option) => (
@@ -80,7 +80,7 @@ export default function NetworkFilter({ value, onChange, className = '' }: Netwo
                 text-sm transition-colors
                 ${value === option.value 
                   ? 'bg-[rgba(30,144,255,0.15)] text-[var(--accent-blue)]' 
-                  : 'text-[#F9FAFB] hover:bg-[rgba(255,255,255,0.05)]'
+                  : 'text-[var(--text-primary)] hover:bg-[rgba(255,255,255,0.05)]'
                 }
               `}
             >

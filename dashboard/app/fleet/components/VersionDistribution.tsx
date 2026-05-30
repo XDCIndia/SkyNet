@@ -23,11 +23,11 @@ const CLIENT_COLORS: Record<string, string> = {
   erigon: '#a78bfa',
   nethermind: '#fb923c',
   reth: '#4ade80',
-  unknown: '#6b7280',
+  unknown: 'var(--text-secondary)',
 };
 
 function clientColor(type: string): string {
-  return CLIENT_COLORS[type.toLowerCase()] ?? CLIENT_COLORS.unknown ?? '#6b7280';
+  return CLIENT_COLORS[type.toLowerCase()] ?? CLIENT_COLORS.unknown ?? 'var(--text-secondary)';
 }
 
 export default function VersionDistribution({ data: propData }: Props) {

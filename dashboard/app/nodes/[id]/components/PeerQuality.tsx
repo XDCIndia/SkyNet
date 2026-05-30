@@ -34,11 +34,11 @@ interface PeerQualityProps {
 
 // Client type colors
 const CLIENT_COLORS: Record<string, string> = {
-  geth: '#1E90FF',        // Blue
+  geth: 'var(--accent-blue)',        // Blue
   erigon: '#F97316',      // Orange
-  nethermind: '#8B5CF6',  // Purple
-  reth: '#10B981',        // Green
-  unknown: '#6B7280',     // Gray
+  nethermind: 'var(--purple)',  // Purple
+  reth: 'var(--success)',        // Green
+  unknown: 'var(--text-secondary)',     // Gray
 };
 
 export default function PeerQuality({ nodeId }: PeerQualityProps) {

@@ -427,7 +427,7 @@ export default function TroubleshootPanel() {
       case 'warn':
         return { color: 'text-[var(--warning)]', bg: 'bg-[rgba(245,158,11,0.15)]' };
       case 'info':
-        return { color: 'text-[#6B7280]', bg: 'bg-[rgba(107,114,128,0.15)]' };
+        return { color: 'text-[var(--text-secondary)]', bg: 'bg-[rgba(107,114,128,0.15)]' };
     }
   };
 
@@ -452,12 +452,12 @@ export default function TroubleshootPanel() {
       {/* Header */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between mb-6 gap-4">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#EF4444]/20 to-[#F59E0B]/10 flex items-center justify-center">
+          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[var(--critical)]/20 to-[var(--warning)]/10 flex items-center justify-center">
             <Wrench className="w-5 h-5 text-[var(--critical)]" />
           </div>
           <div>
             <h2 className="text-lg font-semibold text-[var(--text-primary)]">DevOps Troubleshooting</h2>
-            <p className="text-sm text-[#6B7280]">Diagnose and fix issues in seconds</p>
+            <p className="text-sm text-[var(--text-secondary)]">Diagnose and fix issues in seconds</p>
           </div>
         </div>
 
@@ -492,7 +492,7 @@ export default function TroubleshootPanel() {
             className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
               activeTab === tab.id
                 ? 'bg-[var(--accent-blue)] text-white'
-                : 'bg-[var(--bg-card)] text-[#9CA3AF] hover:text-[#F9FAFB] border border-[rgba(255,255,255,0.06)]'
+                : 'bg-[var(--bg-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-[rgba(255,255,255,0.06)]'
             }`}
           >
             <tab.icon className="w-4 h-4" />
@@ -511,13 +511,13 @@ export default function TroubleshootPanel() {
       {/* Search */}
       <div className="mb-6">
         <div className="relative">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#6B7280]" />
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--text-secondary)]" />
           <input
             type="text"
             placeholder="Search alerts, logs, or issues..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full pl-10 pr-4 py-2 rounded-lg bg-[var(--bg-card)] border border-[rgba(255,255,255,0.06)] text-[#F9FAFB] placeholder-[#6B7280] text-sm focus:outline-none focus:border-[var(--accent-blue)]"
+            className="w-full pl-10 pr-4 py-2 rounded-lg bg-[var(--bg-card)] border border-[rgba(255,255,255,0.06)] text-[var(--text-primary)] placeholder-[var(--text-secondary)] text-sm focus:outline-none focus:border-[var(--accent-blue)]"
           />
         </div>
       </div>
@@ -527,7 +527,7 @@ export default function TroubleshootPanel() {
         <div>
           {/* Alert Filters */}
           <div className="flex items-center gap-2 mb-4">
-            <Filter className="w-4 h-4 text-[#6B7280]" />
+            <Filter className="w-4 h-4 text-[var(--text-secondary)]" />
             {(['all', 'critical', 'warning', 'info'] as const).map((filter) => (
               <button
                 key={filter}
@@ -535,7 +535,7 @@ export default function TroubleshootPanel() {
                 className={`px-3 py-1 rounded-lg text-xs font-medium transition-colors ${
                   alertFilter === filter
                     ? 'bg-[rgba(30,144,255,0.25)] text-[var(--accent-blue)]'
-                    : 'text-[#6B7280] hover:text-[#F9FAFB]'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 {filter.charAt(0).toUpperCase() + filter.slice(1)}
@@ -558,15 +558,15 @@ export default function TroubleshootPanel() {
                     <Icon className={`w-5 h-5 ${config.color} mt-0.5`} />
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between gap-2 mb-1">
-                        <h4 className="font-medium text-[#F9FAFB]">{alert.title}</h4>
-                        <span className="text-xs text-[#6B7280]">{formatTimestamp(alert.timestamp)}</span>
+                        <h4 className="font-medium text-[var(--text-primary)]">{alert.title}</h4>
+                        <span className="text-xs text-[var(--text-secondary)]">{formatTimestamp(alert.timestamp)}</span>
                       </div>
-                      <p className="text-sm text-[#9CA3AF] mb-2">{alert.description}</p>
+                      <p className="text-sm text-[var(--text-secondary)] mb-2">{alert.description}</p>
                       
-                      <div className="flex items-center gap-4 text-xs text-[#6B7280] mb-3">
-                        <span>Node: <span className="text-[#F9FAFB]">{alert.nodeName}</span></span>
+                      <div className="flex items-center gap-4 text-xs text-[var(--text-secondary)] mb-3">
+                        <span>Node: <span className="text-[var(--text-primary)]">{alert.nodeName}</span></span>
                         {alert.metric && (
-                          <span>Metric: <span className="text-[#F9FAFB]">{alert.metric}</span></span>
+                          <span>Metric: <span className="text-[var(--text-primary)]">{alert.metric}</span></span>
                         )}
                         {alert.value && (
                           <span>Value: <span className={config.color}>{alert.value}</span></span>
@@ -575,8 +575,8 @@ export default function TroubleshootPanel() {
 
                       {alert.suggestedFix && (
                         <div className="p-3 rounded-lg bg-[rgba(0,0,0,0.2)] border border-[rgba(255,255,255,0.06)]">
-                          <div className="text-xs text-[#6B7280] mb-1">Suggested Fix:</div>
-                          <p className="text-sm text-[#F9FAFB]">{alert.suggestedFix}</p>
+                          <div className="text-xs text-[var(--text-secondary)] mb-1">Suggested Fix:</div>
+                          <p className="text-sm text-[var(--text-primary)]">{alert.suggestedFix}</p>
                         </div>
                       )}
 
@@ -590,7 +590,7 @@ export default function TroubleshootPanel() {
                             View Runbook
                           </a>
                         )}
-                        <button className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[rgba(255,255,255,0.1)] text-[#F9FAFB] text-xs hover:bg-[rgba(255,255,255,0.15)] transition-colors">
+                        <button className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[rgba(255,255,255,0.1)] text-[var(--text-primary)] text-xs hover:bg-[rgba(255,255,255,0.15)] transition-colors">
                           <CheckCircle2 className="w-3.5 h-3.5" />
                           Acknowledge
                         </button>
@@ -627,20 +627,20 @@ export default function TroubleshootPanel() {
                       <Icon className={`w-5 h-5 ${config.color} mt-0.5`} />
                       <div>
                         <div className="flex items-center gap-2 mb-1">
-                          <h4 className="font-medium text-[#F9FAFB]">{issue.type}</h4>
+                          <h4 className="font-medium text-[var(--text-primary)]">{issue.type}</h4>
                           <span className={`px-2 py-0.5 rounded-full text-xs ${config.bg} ${config.color}`}>
                             {issue.confidence}% confidence
                           </span>
                         </div>
-                        <p className="text-sm text-[#9CA3AF]">{issue.description}</p>
-                        <div className="flex items-center gap-2 mt-2 text-xs text-[#6B7280]">
+                        <p className="text-sm text-[var(--text-secondary)]">{issue.description}</p>
+                        <div className="flex items-center gap-2 mt-2 text-xs text-[var(--text-secondary)]">
                           <span>Affected: {issue.affectedNodes.join(', ')}</span>
                           <span>•</span>
                           <span>Detected: {formatTimestamp(issue.detectedAt)}</span>
                         </div>
                       </div>
                     </div>
-                    <button className="p-1 text-[#6B7280]">
+                    <button className="p-1 text-[var(--text-secondary)]">
                       {isExpanded ? <ChevronUp className="w-5 h-5" /> : <ChevronDown className="w-5 h-5" />}
                     </button>
                   </div>
@@ -649,7 +649,7 @@ export default function TroubleshootPanel() {
                 {/* Expanded Content */}
                 {isExpanded && (
                   <div className="p-4 bg-[var(--bg-card)] border-t border-[rgba(255,255,255,0.06)]">
-                    <h5 className="text-sm font-medium text-[#F9FAFB] mb-3">Suggested Fixes</h5>
+                    <h5 className="text-sm font-medium text-[var(--text-primary)] mb-3">Suggested Fixes</h5>
                     <div className="space-y-2">
                       {issue.suggestedFixes.map((fix, i) => (
                         <div 
@@ -657,7 +657,7 @@ export default function TroubleshootPanel() {
                           className="flex items-start justify-between p-3 rounded-lg bg-[rgba(255,255,255,0.02)] border border-[rgba(255,255,255,0.06)]"
                         >
                           <div className="flex-1">
-                            <p className="text-sm text-[#F9FAFB]">{fix.description}</p>
+                            <p className="text-sm text-[var(--text-primary)]">{fix.description}</p>
                             {fix.command && (
                               <code className="block mt-2 p-2 rounded bg-[var(--bg-body)] text-xs text-[var(--accent-blue)] font-mono">
                                 {fix.command}
@@ -668,7 +668,7 @@ export default function TroubleshootPanel() {
                             {fix.command && (
                               <button 
                                 onClick={() => handleCopyCommand(fix.command!, `fix-${issue.id}-${i}`)}
-                                className="p-1.5 rounded hover:bg-[rgba(255,255,255,0.1)] text-[#6B7280] hover:text-[#F9FAFB] transition-colors"
+                                className="p-1.5 rounded hover:bg-[rgba(255,255,255,0.1)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors"
                               >
                                 {copiedCommand === `fix-${issue.id}-${i}` ? <Check className="w-4 h-4 text-[var(--success)]" /> : <Copy className="w-4 h-4" />}
                               </button>
@@ -710,7 +710,7 @@ export default function TroubleshootPanel() {
         <div>
           {/* Log Filters */}
           <div className="flex items-center gap-2 mb-4">
-            <Filter className="w-4 h-4 text-[#6B7280]" />
+            <Filter className="w-4 h-4 text-[var(--text-secondary)]" />
             {(['all', 'error', 'warn'] as const).map((filter) => (
               <button
                 key={filter}
@@ -718,7 +718,7 @@ export default function TroubleshootPanel() {
                 className={`px-3 py-1 rounded-lg text-xs font-medium transition-colors ${
                   logFilter === filter
                     ? 'bg-[rgba(30,144,255,0.25)] text-[var(--accent-blue)]'
-                    : 'text-[#6B7280] hover:text-[#F9FAFB]'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 {filter.charAt(0).toUpperCase() + filter.slice(1)}
@@ -729,7 +729,7 @@ export default function TroubleshootPanel() {
           {/* Log List */}
           <div className="rounded-xl border border-[rgba(255,255,255,0.06)] overflow-hidden">
             <div className="bg-[var(--bg-card)] p-3 flex items-center justify-between border-b border-[rgba(255,255,255,0.06)]">
-              <span className="text-xs text-[#6B7280]">Recent Logs (Last 5 minutes)</span>
+              <span className="text-xs text-[var(--text-secondary)]">Recent Logs (Last 5 minutes)</span>
               <button className="flex items-center gap-1.5 text-xs text-[var(--accent-blue)] hover:underline">
                 <RefreshCw className="w-3.5 h-3.5" />
                 Refresh
@@ -746,8 +746,8 @@ export default function TroubleshootPanel() {
                         {log.level.toUpperCase()}
                       </span>
                       <div className="flex-1 min-w-0">
-                        <p className="text-sm text-[#F9FAFB] font-mono break-all">{log.message}</p>
-                        <div className="flex items-center gap-3 mt-1 text-xs text-[#6B7280]">
+                        <p className="text-sm text-[var(--text-primary)] font-mono break-all">{log.message}</p>
+                        <div className="flex items-center gap-3 mt-1 text-xs text-[var(--text-secondary)]">
                           <span>{formatTimestamp(log.timestamp)}</span>
                           <span>•</span>
                           <span>{log.nodeId}</span>
@@ -767,7 +767,7 @@ export default function TroubleshootPanel() {
       {/* Diagnostics Tab */}
       {activeTab === 'diagnostics' && (
         <div>
-          <p className="text-sm text-[#6B7280] mb-4">Quick diagnostic commands to troubleshoot common issues.</p>
+          <p className="text-sm text-[var(--text-secondary)] mb-4">Quick diagnostic commands to troubleshoot common issues.</p>
           
           {/* Commands by Category */}
           {['sync', 'peers', 'resources', 'consensus', 'database'].map((category) => {
@@ -780,7 +780,7 @@ export default function TroubleshootPanel() {
               <div key={category} className="mb-6">
                 <div className="flex items-center gap-2 mb-3">
                   <CategoryIcon className="w-4 h-4 text-[var(--accent-blue)]" />
-                  <h3 className="text-sm font-medium text-[#F9FAFB] capitalize">{category}</h3>
+                  <h3 className="text-sm font-medium text-[var(--text-primary)] capitalize">{category}</h3>
                 </div>
                 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -791,8 +791,8 @@ export default function TroubleshootPanel() {
                     >
                       <div className="flex items-start justify-between mb-2">
                         <div>
-                          <h4 className="font-medium text-[#F9FAFB]">{cmd.name}</h4>
-                          <p className="text-xs text-[#6B7280] mt-0.5">{cmd.description}</p>
+                          <h4 className="font-medium text-[var(--text-primary)]">{cmd.name}</h4>
+                          <p className="text-xs text-[var(--text-secondary)] mt-0.5">{cmd.description}</p>
                         </div>
                       </div>
                       <code className="block p-2 rounded bg-[var(--bg-body)] text-xs text-[var(--accent-blue)] font-mono mb-3 overflow-x-auto">
@@ -801,7 +801,7 @@ export default function TroubleshootPanel() {
                       <div className="flex items-center gap-2">
                         <button 
                           onClick={() => handleCopyCommand(cmd.command, cmd.id)}
-                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[rgba(255,255,255,0.1)] text-[#F9FAFB] text-xs hover:bg-[rgba(255,255,255,0.15)] transition-colors"
+                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[rgba(255,255,255,0.1)] text-[var(--text-primary)] text-xs hover:bg-[rgba(255,255,255,0.15)] transition-colors"
                         >
                           {copiedCommand === cmd.id ? <Check className="w-3.5 h-3.5 text-[var(--success)]" /> : <Copy className="w-3.5 h-3.5" />}
                           {copiedCommand === cmd.id ? 'Copied!' : 'Copy'}
@@ -827,8 +827,8 @@ export default function TroubleshootPanel() {
       {activeTab === 'alerts' && filteredAlerts.length === 0 && (
         <div className="text-center py-12">
           <CheckCircle2 className="w-12 h-12 text-[var(--success)] mx-auto mb-4" />
-          <h3 className="text-lg font-medium text-[#F9FAFB] mb-2">All Clear!</h3>
-          <p className="text-[#6B7280]">No active alerts matching your filters.</p>
+          <h3 className="text-lg font-medium text-[var(--text-primary)] mb-2">All Clear!</h3>
+          <p className="text-[var(--text-secondary)]">No active alerts matching your filters.</p>
         </div>
       )}
     </div>

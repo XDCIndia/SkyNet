@@ -38,10 +38,10 @@ function ScoreArc({ score }: { score: number }) {
   const offset = circumference - (score / 100) * circumference;
 
   const color =
-    score >= 80 ? '#10B981' :
-    score >= 60 ? '#F59E0B' :
+    score >= 80 ? 'var(--success)' :
+    score >= 60 ? 'var(--warning)' :
     score >= 40 ? '#F97316' :
-    '#EF4444';
+    'var(--critical)';
 
   const { label } = scoreLabel(score);
 
@@ -85,24 +85,24 @@ function ScoreArc({ score }: { score: number }) {
         <div className="text-3xl font-bold" style={{ color }}>
           {score}
         </div>
-        <div className="text-xs text-[#64748B]">/ 100</div>
+        <div className="text-xs text-[var(--text-muted)]">/ 100</div>
       </div>
     </div>
   );
 }
 
 function scoreLabel(score: number): { label: string; color: string; Icon: React.ElementType } {
-  if (score >= 80) return { label: 'Secure', color: '#10B981', Icon: ShieldCheck };
-  if (score >= 60) return { label: 'Fair', color: '#F59E0B', Icon: Shield };
+  if (score >= 80) return { label: 'Secure', color: 'var(--success)', Icon: ShieldCheck };
+  if (score >= 60) return { label: 'Fair', color: 'var(--warning)', Icon: Shield };
   if (score >= 40) return { label: 'At Risk', color: '#F97316', Icon: ShieldAlert };
-  return { label: 'Vulnerable', color: '#EF4444', Icon: ShieldX };
+  return { label: 'Vulnerable', color: 'var(--critical)', Icon: ShieldX };
 }
 
 function IssueItem({ text }: { text: string }) {
   return (
     <div className="flex items-start gap-2 py-1.5">
-      <AlertTriangle className="w-3.5 h-3.5 mt-0.5 text-[#F59E0B] flex-shrink-0" />
-      <span className="text-sm text-[#CBD5E1]">{text}</span>
+      <AlertTriangle className="w-3.5 h-3.5 mt-0.5 text-[var(--warning)] flex-shrink-0" />
+      <span className="text-sm text-[var(--text-on-surface)]">{text}</span>
     </div>
   );
 }
@@ -125,15 +125,15 @@ export default function SecurityPanel({ node, status }: SecurityPanelProps) {
     return (
       <div className="card-xdc">
         <div className="flex items-center gap-3 mb-3">
-          <div className="w-10 h-10 rounded-xl bg-[#10B981]/10 flex items-center justify-center">
-            <Shield className="w-5 h-5 text-[#10B981]" />
+          <div className="w-10 h-10 rounded-xl bg-[var(--success)]/10 flex items-center justify-center">
+            <Shield className="w-5 h-5 text-[var(--success)]" />
           </div>
           <div>
             <h2 className="text-lg font-semibold flex items-center gap-2">Security Score <span className="ml-2 px-2 py-0.5 text-[10px] font-bold bg-gradient-to-r from-blue-500 to-purple-500 text-white rounded-full uppercase tracking-wide">New</span></h2>
-            <p className="text-xs text-[#64748B]">From SkyOne agent security scan</p>
+            <p className="text-xs text-[var(--text-muted)]">From SkyOne agent security scan</p>
           </div>
         </div>
-        <div className="text-center py-6 text-[#64748B] text-sm">
+        <div className="text-center py-6 text-[var(--text-muted)] text-sm">
           <Shield className="w-8 h-8 mx-auto mb-2 opacity-30" />
           <p>Security score not yet reported.</p>
           <p className="text-xs mt-1">SkyOne agent will include it on next heartbeat.</p>
@@ -152,7 +152,7 @@ export default function SecurityPanel({ node, status }: SecurityPanelProps) {
         </div>
         <div className="flex-1">
           <h2 className="text-lg font-semibold flex items-center gap-2">Security Score <span className="ml-2 px-2 py-0.5 text-[10px] font-bold bg-gradient-to-r from-blue-500 to-purple-500 text-white rounded-full uppercase tracking-wide">New</span></h2>
-          <p className="text-xs text-[#64748B]">From SkyOne agent security scan</p>
+          <p className="text-xs text-[var(--text-muted)]">From SkyOne agent security scan</p>
         </div>
         <span
           className="px-3 py-1.5 rounded-lg text-sm font-semibold border"
@@ -172,7 +172,7 @@ export default function SecurityPanel({ node, status }: SecurityPanelProps) {
         <div className="flex-1 w-full">
           {issues.length > 0 ? (
             <>
-              <div className="text-xs uppercase text-[#64748B] tracking-wider mb-2">
+              <div className="text-xs uppercase text-[var(--text-muted)] tracking-wider mb-2">
                 Detected Issues ({issues.length})
               </div>
               <div className="space-y-0.5 max-h-40 overflow-y-auto">
@@ -182,7 +182,7 @@ export default function SecurityPanel({ node, status }: SecurityPanelProps) {
               </div>
             </>
           ) : (
-            <div className="flex items-center gap-2 text-[#10B981]">
+            <div className="flex items-center gap-2 text-[var(--success)]">
               <ShieldCheck className="w-5 h-5" />
               <span className="text-sm font-medium">No security issues detected</span>
             </div>
@@ -191,10 +191,10 @@ export default function SecurityPanel({ node, status }: SecurityPanelProps) {
           {/* Score meaning */}
           <div className="mt-4 pt-3 border-t border-white/5 grid grid-cols-4 gap-1 text-center">
             {[
-              { range: '80-100', label: 'Secure', color: '#10B981' },
-              { range: '60-79', label: 'Fair', color: '#F59E0B' },
+              { range: '80-100', label: 'Secure', color: 'var(--success)' },
+              { range: '60-79', label: 'Fair', color: 'var(--warning)' },
               { range: '40-59', label: 'At Risk', color: '#F97316' },
-              { range: '0-39', label: 'Vuln.', color: '#EF4444' },
+              { range: '0-39', label: 'Vuln.', color: 'var(--critical)' },
             ].map(r => (
               <div
                 key={r.range}

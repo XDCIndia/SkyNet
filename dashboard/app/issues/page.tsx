@@ -99,15 +99,15 @@ interface TrendData {
 const severityConfig: Record<IssueSeverity, { icon: React.ReactNode; color: string; bg: string; border: string }> = {
   critical: {
     icon: <AlertCircle className="w-4 h-4" />,
-    color: 'text-[#EF4444]',
-    bg: 'bg-[#EF4444]/10',
-    border: 'border-[#EF4444]/20',
+    color: 'text-[var(--critical)]',
+    bg: 'bg-[var(--critical)]/10',
+    border: 'border-[var(--critical)]/20',
   },
   high: {
     icon: <AlertTriangle className="w-4 h-4" />,
-    color: 'text-[#F59E0B]',
-    bg: 'bg-[#F59E0B]/10',
-    border: 'border-[#F59E0B]/20',
+    color: 'text-[var(--warning)]',
+    bg: 'bg-[var(--warning)]/10',
+    border: 'border-[var(--warning)]/20',
   },
   medium: {
     icon: <AlertTriangle className="w-4 h-4" />,
@@ -117,15 +117,15 @@ const severityConfig: Record<IssueSeverity, { icon: React.ReactNode; color: stri
   },
   low: {
     icon: <Info className="w-4 h-4" />,
-    color: 'text-[#1E90FF]',
-    bg: 'bg-[#1E90FF]/10',
-    border: 'border-[#1E90FF]/20',
+    color: 'text-[var(--accent-blue)]',
+    bg: 'bg-[var(--accent-blue)]/10',
+    border: 'border-[var(--accent-blue)]/20',
   },
   info: {
     icon: <Info className="w-4 h-4" />,
-    color: 'text-[#64748B]',
-    bg: 'bg-[#64748B]/10',
-    border: 'border-[#64748B]/20',
+    color: 'text-[var(--text-muted)]',
+    bg: 'bg-[var(--text-muted)]/10',
+    border: 'border-[var(--text-muted)]/20',
   },
 };
 
@@ -152,14 +152,14 @@ function SeverityBadge({ severity }: { severity: IssueSeverity }) {
 function StatusBadge({ status }: { status: IssueStatus }) {
   if (status === 'open') {
     return (
-      <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-xs font-semibold text-[#EF4444] bg-[#EF4444]/10 border border-[#EF4444]/20">
-        <span className="w-1.5 h-1.5 rounded-full bg-[#EF4444] animate-pulse" />
+      <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-xs font-semibold text-[var(--critical)] bg-[var(--critical)]/10 border border-[var(--critical)]/20">
+        <span className="w-1.5 h-1.5 rounded-full bg-[var(--critical)] animate-pulse" />
         Open
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-xs font-semibold text-[#10B981] bg-[#10B981]/10 border border-[#10B981]/20">
+    <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-xs font-semibold text-[var(--success)] bg-[var(--success)]/10 border border-[var(--success)]/20">
       <CheckCircle2 className="w-3.5 h-3.5" />
       Resolved
     </span>
@@ -181,10 +181,10 @@ function formatDuration(from: string, to?: string): string {
 // Issue Timeline Component
 function IssueTimeline({ issue }: { issue: Issue }) {
   const events = [
-    { label: 'Created', time: issue.created_at, icon: <Clock className="w-4 h-4" />, color: 'text-[#64748B]' },
-    { label: 'First Seen', time: issue.first_seen, icon: <AlertCircle className="w-4 h-4" />, color: 'text-[#F59E0B]' },
-    ...(issue.last_seen !== issue.first_seen ? [{ label: 'Last Seen', time: issue.last_seen, icon: <Activity className="w-4 h-4" />, color: 'text-[#1E90FF]' }] : []),
-    ...(issue.resolved_at ? [{ label: 'Resolved', time: issue.resolved_at, icon: <CheckCircle2 className="w-4 h-4" />, color: 'text-[#10B981]' }] : []),
+    { label: 'Created', time: issue.created_at, icon: <Clock className="w-4 h-4" />, color: 'text-[var(--text-muted)]' },
+    { label: 'First Seen', time: issue.first_seen, icon: <AlertCircle className="w-4 h-4" />, color: 'text-[var(--warning)]' },
+    ...(issue.last_seen !== issue.first_seen ? [{ label: 'Last Seen', time: issue.last_seen, icon: <Activity className="w-4 h-4" />, color: 'text-[var(--accent-blue)]' }] : []),
+    ...(issue.resolved_at ? [{ label: 'Resolved', time: issue.resolved_at, icon: <CheckCircle2 className="w-4 h-4" />, color: 'text-[var(--success)]' }] : []),
   ];
 
   return (
@@ -243,16 +243,16 @@ function TrendsChart({ data }: { data: TrendData[] }) {
         ))}
 
         {/* Opened line */}
-        <path d={openedPoints} fill="none" stroke="#EF4444" strokeWidth="2" strokeLinecap="round" />
+        <path d={openedPoints} fill="none" stroke="var(--critical)" strokeWidth="2" strokeLinecap="round" />
         
         {/* Resolved line */}
-        <path d={resolvedPoints} fill="none" stroke="#10B981" strokeWidth="2" strokeLinecap="round" strokeDasharray="4,4" />
+        <path d={resolvedPoints} fill="none" stroke="var(--success)" strokeWidth="2" strokeLinecap="round" strokeDasharray="4,4" />
 
         {/* Data points */}
         {data.map((d, i) => (
           <>
-            <circle key={`opened-${i}`} cx={getX(i)} cy={getY(d.opened)} r="4" fill="#EF4444" />
-            <circle key={`resolved-${i}`} cx={getX(i)} cy={getY(d.resolved)} r="4" fill="#10B981" />
+            <circle key={`opened-${i}`} cx={getX(i)} cy={getY(d.opened)} r="4" fill="var(--critical)" />
+            <circle key={`resolved-${i}`} cx={getX(i)} cy={getY(d.resolved)} r="4" fill="var(--success)" />
           </>
         ))}
 
@@ -263,7 +263,7 @@ function TrendsChart({ data }: { data: TrendData[] }) {
             x={getX(i)}
             y={height - 10}
             textAnchor="middle"
-            fill="#64748B"
+            fill="var(--text-muted)"
             fontSize="10"
           >
             {new Date(d.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
@@ -271,7 +271,7 @@ function TrendsChart({ data }: { data: TrendData[] }) {
         ))}
 
         {/* Y-axis label */}
-        <text x="20" y={height / 2} textAnchor="middle" fill="#64748B" fontSize="10" transform={`rotate(-90, 20, ${height / 2})`}>
+        <text x="20" y={height / 2} textAnchor="middle" fill="var(--text-muted)" fontSize="10" transform={`rotate(-90, 20, ${height / 2})`}>
           Issues
         </text>
       </svg>
@@ -279,11 +279,11 @@ function TrendsChart({ data }: { data: TrendData[] }) {
       {/* Legend */}
       <div className="flex items-center justify-center gap-6 mt-2">
         <div className="flex items-center gap-2">
-          <div className="w-4 h-0.5 bg-[#EF4444] rounded" />
+          <div className="w-4 h-0.5 bg-[var(--critical)] rounded" />
           <span className="text-xs text-[var(--text-tertiary)]">Opened</span>
         </div>
         <div className="flex items-center gap-2">
-          <div className="w-4 h-0.5 bg-[#10B981] rounded border-dashed" style={{ borderTop: '2px dashed #10B981' }} />
+          <div className="w-4 h-0.5 bg-[var(--success)] rounded border-dashed" style={{ borderTop: '2px dashed var(--success)' }} />
           <span className="text-xs text-[var(--text-tertiary)]">Resolved</span>
         </div>
       </div>
@@ -295,36 +295,36 @@ function TrendsChart({ data }: { data: TrendData[] }) {
 function ResolutionStats({ stats }: { stats: ResolutionStats }) {
   return (
     <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-      <div className="bg-[#111827]/50 border border-white/10 rounded-xl p-4">
+      <div className="bg-[var(--bg-card)]/50 border border-white/10 rounded-xl p-4">
         <div className="flex items-center gap-2 mb-2">
-          <Clock className="w-4 h-4 text-[#1E90FF]" />
-          <span className="text-xs text-[#64748B]">Avg Resolution</span>
+          <Clock className="w-4 h-4 text-[var(--accent-blue)]" />
+          <span className="text-xs text-[var(--text-muted)]">Avg Resolution</span>
         </div>
-        <div className="text-2xl font-bold text-[#F1F5F9]">{stats.avgResolutionTime}</div>
+        <div className="text-2xl font-bold text-[var(--text-primary)]">{stats.avgResolutionTime}</div>
       </div>
 
-      <div className="bg-[#111827]/50 border border-white/10 rounded-xl p-4">
+      <div className="bg-[var(--bg-card)]/50 border border-white/10 rounded-xl p-4">
         <div className="flex items-center gap-2 mb-2">
-          <AlertCircle className="w-4 h-4 text-[#EF4444]" />
-          <span className="text-xs text-[#64748B]">Open</span>
+          <AlertCircle className="w-4 h-4 text-[var(--critical)]" />
+          <span className="text-xs text-[var(--text-muted)]">Open</span>
         </div>
-        <div className="text-2xl font-bold text-[#EF4444]">{stats.openCount}</div>
+        <div className="text-2xl font-bold text-[var(--critical)]">{stats.openCount}</div>
       </div>
 
-      <div className="bg-[#111827]/50 border border-white/10 rounded-xl p-4">
+      <div className="bg-[var(--bg-card)]/50 border border-white/10 rounded-xl p-4">
         <div className="flex items-center gap-2 mb-2">
-          <CheckCircle2 className="w-4 h-4 text-[#10B981]" />
-          <span className="text-xs text-[#64748B]">Resolved</span>
+          <CheckCircle2 className="w-4 h-4 text-[var(--success)]" />
+          <span className="text-xs text-[var(--text-muted)]">Resolved</span>
         </div>
-        <div className="text-2xl font-bold text-[#10B981]">{stats.resolvedCount}</div>
+        <div className="text-2xl font-bold text-[var(--success)]">{stats.resolvedCount}</div>
       </div>
 
-      <div className="bg-[#111827]/50 border border-white/10 rounded-xl p-4">
+      <div className="bg-[var(--bg-card)]/50 border border-white/10 rounded-xl p-4">
         <div className="flex items-center gap-2 mb-2">
-          <Activity className="w-4 h-4 text-[#F59E0B]" />
-          <span className="text-xs text-[#64748B]">Resolution Rate</span>
+          <Activity className="w-4 h-4 text-[var(--warning)]" />
+          <span className="text-xs text-[var(--text-muted)]">Resolution Rate</span>
         </div>
-        <div className="text-2xl font-bold text-[#F59E0B]">
+        <div className="text-2xl font-bold text-[var(--warning)]">
           {stats.resolvedCount + stats.openCount > 0 
             ? Math.round((stats.resolvedCount / (stats.resolvedCount + stats.openCount)) * 100) 
             : 0}%
@@ -339,10 +339,10 @@ function SeverityBreakdown({ bySeverity }: { bySeverity: ResolutionStats['bySeve
   const severities: IssueSeverity[] = ['critical', 'high', 'medium', 'low', 'info'];
   
   return (
-    <div className="bg-[#111827]/50 border border-white/10 rounded-xl p-4">
+    <div className="bg-[var(--bg-card)]/50 border border-white/10 rounded-xl p-4">
       <div className="flex items-center gap-2 mb-4">
-        <TrendingUp className="w-4 h-4 text-[#64748B]" />
-        <span className="text-sm font-medium text-[#F1F5F9]">By Severity</span>
+        <TrendingUp className="w-4 h-4 text-[var(--text-muted)]" />
+        <span className="text-sm font-medium text-[var(--text-primary)]">By Severity</span>
       </div>
       
       <div className="space-y-3">
@@ -355,11 +355,11 @@ function SeverityBreakdown({ bySeverity }: { bySeverity: ResolutionStats['bySeve
             <div key={sev} className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <div className={`w-2 h-2 rounded-full ${severityConfig[sev].color.replace('text-', 'bg-')}`} />
-                <span className="text-sm text-[#F1F5F9] capitalize">{sev}</span>
+                <span className="text-sm text-[var(--text-primary)] capitalize">{sev}</span>
               </div>
               <div className="flex items-center gap-3">
-                <span className="text-xs text-[#EF4444]">{data.open} open</span>
-                <span className="text-xs text-[#10B981]">{data.resolved} resolved</span>
+                <span className="text-xs text-[var(--critical)]">{data.open} open</span>
+                <span className="text-xs text-[var(--success)]">{data.resolved} resolved</span>
               </div>
             </div>
           );
@@ -385,7 +385,7 @@ function IssueCard({
   const hasSolution = issue.solution_description || issue.solution_code;
 
   return (
-    <div className="bg-[#111827]/50 border border-white/10 rounded-xl overflow-hidden">
+    <div className="bg-[var(--bg-card)]/50 border border-white/10 rounded-xl overflow-hidden">
       <div 
         className="p-3 sm:p-4 cursor-pointer hover:bg-white/[0.02] transition-colors"
         onClick={() => setExpanded(!expanded)}
@@ -394,34 +394,34 @@ function IssueCard({
           <div className="flex items-start gap-2 sm:gap-3 flex-1 min-w-0">
             <div className="mt-0.5 flex-shrink-0">
               {expanded ? (
-                <ChevronDown className="w-5 h-5 text-[#64748B]" />
+                <ChevronDown className="w-5 h-5 text-[var(--text-muted)]" />
               ) : (
-                <ChevronRight className="w-5 h-5 text-[#64748B]" />
+                <ChevronRight className="w-5 h-5 text-[var(--text-muted)]" />
               )}
             </div>
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <SeverityBadge severity={issue.severity} />
-                <span className="px-2 py-0.5 bg-white/5 rounded text-xs text-[#64748B]">
+                <span className="px-2 py-0.5 bg-white/5 rounded text-xs text-[var(--text-muted)]">
                   {typeLabels[issue.type]}
                 </span>
                 {issue.occurrence_count > 1 && (
-                  <span className="px-2 py-0.5 bg-[#F59E0B]/10 text-[#F59E0B] rounded text-xs">
+                  <span className="px-2 py-0.5 bg-[var(--warning)]/10 text-[var(--warning)] rounded text-xs">
                     {issue.occurrence_count}×
                   </span>
                 )}
                 {issue.duplicate_of && (
-                  <span className="px-2 py-0.5 bg-[#64748B]/20 text-[#64748B] rounded text-xs">
+                  <span className="px-2 py-0.5 bg-[var(--text-muted)]/20 text-[var(--text-muted)] rounded text-xs">
                     Duplicate
                   </span>
                 )}
               </div>
               
-              <h3 className="text-sm font-medium text-[#F1F5F9] mt-2 line-clamp-2">
+              <h3 className="text-sm font-medium text-[var(--text-primary)] mt-2 line-clamp-2">
                 {issue.title}
               </h3>
               
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-2 text-xs text-[#64748B]">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-2 text-xs text-[var(--text-muted)]">
                 <span className="flex items-center gap-1">
                   <Server className="w-3.5 h-3.5" />
                   <span className="truncate max-w-[120px] sm:max-w-none">{issue.node_name || 'Unknown'}</span>
@@ -431,7 +431,7 @@ function IssueCard({
                   {formatTimeAgo(issue.last_seen)}
                 </span>
                 <span className="hidden sm:flex items-center gap-1">
-                  <span className="text-[#64748B]">Duration: </span>
+                  <span className="text-[var(--text-muted)]">Duration: </span>
                   {formatDuration(issue.first_seen, issue.resolved_at || undefined)}
                 </span>
               </div>
@@ -452,7 +452,7 @@ function IssueCard({
                   onResolve(issue.id);
                 }}
                 disabled={isResolving}
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-[#10B981]/10 hover:bg-[#10B981]/20 text-[#10B981] rounded-lg text-xs font-medium transition-colors disabled:opacity-50 min-h-[44px] sm:min-h-0"
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-[var(--success)]/10 hover:bg-[var(--success)]/20 text-[var(--success)] rounded-lg text-xs font-medium transition-colors disabled:opacity-50 min-h-[44px] sm:min-h-0"
               >
                 {isResolving ? (
                   <>
@@ -477,78 +477,78 @@ function IssueCard({
             {/* Description */}
             {issue.description && (
               <div>
-                <h4 className="text-xs font-semibold text-[#64748B] uppercase tracking-wider mb-2">Description</h4>
-                <p className="text-sm text-[#F1F5F9]/80">{issue.description}</p>
+                <h4 className="text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider mb-2">Description</h4>
+                <p className="text-sm text-[var(--text-primary)]/80">{issue.description}</p>
               </div>
             )}
 
             {/* Diagnostics Grid */}
             <div>
-              <h4 className="text-xs font-semibold text-[#64748B] uppercase tracking-wider mb-2">Diagnostics</h4>
+              <h4 className="text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider mb-2">Diagnostics</h4>
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                 {diagnostics.blockHeight !== undefined && (
                   <div className="bg-white/5 rounded-lg p-3">
-                    <div className="text-xs text-[#64748B]">Block Height</div>
-                    <div className="text-sm font-mono text-[#F1F5F9]">{diagnostics.blockHeight.toLocaleString()}</div>
+                    <div className="text-xs text-[var(--text-muted)]">Block Height</div>
+                    <div className="text-sm font-mono text-[var(--text-primary)]">{diagnostics.blockHeight.toLocaleString()}</div>
                   </div>
                 )}
                 {diagnostics.peerCount !== undefined && (
                   <div className="bg-white/5 rounded-lg p-3">
-                    <div className="text-xs text-[#64748B]">Peers</div>
-                    <div className={`text-sm font-mono ${diagnostics.peerCount < 3 ? 'text-[#EF4444]' : 'text-[#F1F5F9]'}`}>
+                    <div className="text-xs text-[var(--text-muted)]">Peers</div>
+                    <div className={`text-sm font-mono ${diagnostics.peerCount < 3 ? 'text-[var(--critical)]' : 'text-[var(--text-primary)]'}`}>
                       {diagnostics.peerCount}
                     </div>
                   </div>
                 )}
                 {diagnostics.cpuPercent !== undefined && (
                   <div className="bg-white/5 rounded-lg p-3">
-                    <div className="text-xs text-[#64748B] flex items-center gap-1">
+                    <div className="text-xs text-[var(--text-muted)] flex items-center gap-1">
                       <Cpu className="w-3 h-3" /> CPU
                     </div>
-                    <div className={`text-sm font-mono ${diagnostics.cpuPercent > 80 ? 'text-[#EF4444]' : 'text-[#F1F5F9]'}`}>
+                    <div className={`text-sm font-mono ${diagnostics.cpuPercent > 80 ? 'text-[var(--critical)]' : 'text-[var(--text-primary)]'}`}>
                       {diagnostics.cpuPercent}%
                     </div>
                   </div>
                 )}
                 {diagnostics.memoryPercent !== undefined && (
                   <div className="bg-white/5 rounded-lg p-3">
-                    <div className="text-xs text-[#64748B] flex items-center gap-1">
+                    <div className="text-xs text-[var(--text-muted)] flex items-center gap-1">
                       <MemoryStick className="w-3 h-3" /> Memory
                     </div>
-                    <div className={`text-sm font-mono ${diagnostics.memoryPercent > 90 ? 'text-[#EF4444]' : 'text-[#F1F5F9]'}`}>
+                    <div className={`text-sm font-mono ${diagnostics.memoryPercent > 90 ? 'text-[var(--critical)]' : 'text-[var(--text-primary)]'}`}>
                       {diagnostics.memoryPercent}%
                     </div>
                   </div>
                 )}
                 {diagnostics.diskPercent !== undefined && (
                   <div className="bg-white/5 rounded-lg p-3">
-                    <div className="text-xs text-[#64748B] flex items-center gap-1">
+                    <div className="text-xs text-[var(--text-muted)] flex items-center gap-1">
                       <HardDrive className="w-3 h-3" /> Disk
                     </div>
-                    <div className={`text-sm font-mono ${diagnostics.diskPercent > 85 ? 'text-[#EF4444]' : diagnostics.diskPercent > 70 ? 'text-[#F59E0B]' : 'text-[#F1F5F9]'}`}>
+                    <div className={`text-sm font-mono ${diagnostics.diskPercent > 85 ? 'text-[var(--critical)]' : diagnostics.diskPercent > 70 ? 'text-[var(--warning)]' : 'text-[var(--text-primary)]'}`}>
                       {diagnostics.diskPercent}%
                     </div>
                   </div>
                 )}
                 {diagnostics.rpcLatencyMs !== undefined && (
                   <div className="bg-white/5 rounded-lg p-3">
-                    <div className="text-xs text-[#64748B] flex items-center gap-1">
+                    <div className="text-xs text-[var(--text-muted)] flex items-center gap-1">
                       <Wifi className="w-3 h-3" /> RPC Latency
                     </div>
-                    <div className="text-sm font-mono text-[#F1F5F9]">{diagnostics.rpcLatencyMs}ms</div>
+                    <div className="text-sm font-mono text-[var(--text-primary)]">{diagnostics.rpcLatencyMs}ms</div>
                   </div>
                 )}
                 {diagnostics.syncPercent !== undefined && (
                   <div className="bg-white/5 rounded-lg p-3">
-                    <div className="text-xs text-[#64748B]">Sync Progress</div>
-                    <div className={`text-sm font-mono ${diagnostics.syncPercent >= 99 ? 'text-[#10B981]' : 'text-[#F59E0B]'}`}>
+                    <div className="text-xs text-[var(--text-muted)]">Sync Progress</div>
+                    <div className={`text-sm font-mono ${diagnostics.syncPercent >= 99 ? 'text-[var(--success)]' : 'text-[var(--warning)]'}`}>
                       {diagnostics.syncPercent}%
                     </div>
                   </div>
                 )}
                 <div className="bg-white/5 rounded-lg p-3">
-                  <div className="text-xs text-[#64748B]">Client</div>
-                  <div className="text-sm text-[#F1F5F9]">{diagnostics.clientType || issue.client_type || 'Unknown'}</div>
+                  <div className="text-xs text-[var(--text-muted)]">Client</div>
+                  <div className="text-sm text-[var(--text-primary)]">{diagnostics.clientType || issue.client_type || 'Unknown'}</div>
                 </div>
               </div>
             </div>
@@ -556,10 +556,10 @@ function IssueCard({
             {/* Recent Errors */}
             {diagnostics.recentErrors && diagnostics.recentErrors.length > 0 && (
               <div>
-                <h4 className="text-xs font-semibold text-[#64748B] uppercase tracking-wider mb-2">Recent Errors</h4>
+                <h4 className="text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider mb-2">Recent Errors</h4>
                 <div className="bg-black/30 rounded-lg p-3 space-y-1">
                   {diagnostics.recentErrors.map((err, idx) => (
-                    <div key={idx} className="text-xs font-mono text-[#EF4444]">
+                    <div key={idx} className="text-xs font-mono text-[var(--critical)]">
                       {err}
                     </div>
                   ))}
@@ -569,31 +569,31 @@ function IssueCard({
 
             {/* Solution Section */}
             {hasSolution && (
-              <div className="bg-[#1E90FF]/5 border border-[#1E90FF]/20 rounded-lg overflow-hidden">
+              <div className="bg-[var(--accent-blue)]/5 border border-[var(--accent-blue)]/20 rounded-lg overflow-hidden">
                 <button
                   onClick={() => setShowSolution(!showSolution)}
-                  className="w-full flex items-center justify-between p-3 hover:bg-[#1E90FF]/10 transition-colors"
+                  className="w-full flex items-center justify-between p-3 hover:bg-[var(--accent-blue)]/10 transition-colors"
                 >
                   <div className="flex items-center gap-2">
-                    <FileCode className="w-4 h-4 text-[#1E90FF]" />
-                    <span className="text-sm font-medium text-[#1E90FF]">Suggested Solution</span>
+                    <FileCode className="w-4 h-4 text-[var(--accent-blue)]" />
+                    <span className="text-sm font-medium text-[var(--accent-blue)]">Suggested Solution</span>
                   </div>
                   {showSolution ? (
-                    <ChevronDown className="w-4 h-4 text-[#64748B]" />
+                    <ChevronDown className="w-4 h-4 text-[var(--text-muted)]" />
                   ) : (
-                    <ChevronRight className="w-4 h-4 text-[#64748B]" />
+                    <ChevronRight className="w-4 h-4 text-[var(--text-muted)]" />
                   )}
                 </button>
                 
                 {showSolution && (
                   <div className="px-3 pb-3 space-y-3">
                     {issue.solution_description && (
-                      <p className="text-sm text-[#F1F5F9]/80">{issue.solution_description}</p>
+                      <p className="text-sm text-[var(--text-primary)]/80">{issue.solution_description}</p>
                     )}
                     
                     {issue.solution_code && (
                       <div className="bg-black/50 rounded-lg p-3 overflow-x-auto">
-                        <pre className="text-xs font-mono text-[#F1F5F9]/80 whitespace-pre">{issue.solution_code}</pre>
+                        <pre className="text-xs font-mono text-[var(--text-primary)]/80 whitespace-pre">{issue.solution_code}</pre>
                       </div>
                     )}
                   </div>
@@ -608,7 +608,7 @@ function IssueCard({
                   href={issue.github_issue_url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex items-center gap-1.5 px-3 py-1.5 bg-white/5 hover:bg-white/10 text-[#F1F5F9] rounded-lg text-xs transition-colors"
+                  className="flex items-center gap-1.5 px-3 py-1.5 bg-white/5 hover:bg-white/10 text-[var(--text-primary)] rounded-lg text-xs transition-colors"
                 >
                   <Github className="w-3.5 h-3.5" />
                   GitHub Issue
@@ -620,7 +620,7 @@ function IssueCard({
                   href={issue.github_pr_url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex items-center gap-1.5 px-3 py-1.5 bg-white/5 hover:bg-white/10 text-[#F1F5F9] rounded-lg text-xs transition-colors"
+                  className="flex items-center gap-1.5 px-3 py-1.5 bg-white/5 hover:bg-white/10 text-[var(--text-primary)] rounded-lg text-xs transition-colors"
                 >
                   <GitPullRequest className="w-3.5 h-3.5" />
                   Pull Request
@@ -719,8 +719,8 @@ export default function IssuesPage() {
         {/* Header */}
         <div className="flex items-center justify-between">
           <div>
-            <h1 className="text-2xl font-semibold text-[#F1F5F9]">Issues</h1>
-            <p className="text-[#64748B] mt-1">Automated issue detection and resolution tracking</p>
+            <h1 className="text-2xl font-semibold text-[var(--text-primary)]">Issues</h1>
+            <p className="text-[var(--text-muted)] mt-1">Automated issue detection and resolution tracking</p>
           </div>
           <button
             onClick={fetchIssues}
@@ -737,10 +737,10 @@ export default function IssuesPage() {
 
         {/* Trends Chart & Severity Breakdown */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <div className="lg:col-span-2 bg-[#111827]/50 border border-white/10 rounded-xl p-4">
+          <div className="lg:col-span-2 bg-[var(--bg-card)]/50 border border-white/10 rounded-xl p-4">
             <div className="flex items-center gap-2 mb-4">
-              <TrendingUp className="w-5 h-5 text-[#1E90FF]" />
-              <span className="text-lg font-semibold text-[#F1F5F9]">Issue Trends (7 Days)</span>
+              <TrendingUp className="w-5 h-5 text-[var(--accent-blue)]" />
+              <span className="text-lg font-semibold text-[var(--text-primary)]">Issue Trends (7 Days)</span>
             </div>
             <TrendsChart data={trends} />
           </div>
@@ -750,55 +750,55 @@ export default function IssuesPage() {
 
         {/* Stats Cards */}
         <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
-          <div className="bg-[#111827]/50 border border-white/10 rounded-xl p-4">
-            <div className="text-xs text-[#64748B] uppercase tracking-wider">Open Issues</div>
-            <div className="text-2xl font-bold text-[#F1F5F9] mt-1">{summary.open}</div>
+          <div className="bg-[var(--bg-card)]/50 border border-white/10 rounded-xl p-4">
+            <div className="text-xs text-[var(--text-muted)] uppercase tracking-wider">Open Issues</div>
+            <div className="text-2xl font-bold text-[var(--text-primary)] mt-1">{summary.open}</div>
           </div>
-          <div className="bg-[#111827]/50 border border-[#EF4444]/20 rounded-xl p-4">
-            <div className="text-xs text-[#EF4444] uppercase tracking-wider">Critical</div>
-            <div className="text-2xl font-bold text-[#EF4444] mt-1">{summary.critical}</div>
+          <div className="bg-[var(--bg-card)]/50 border border-[var(--critical)]/20 rounded-xl p-4">
+            <div className="text-xs text-[var(--critical)] uppercase tracking-wider">Critical</div>
+            <div className="text-2xl font-bold text-[var(--critical)] mt-1">{summary.critical}</div>
           </div>
-          <div className="bg-[#111827]/50 border border-[#F59E0B]/20 rounded-xl p-4">
-            <div className="text-xs text-[#F59E0B] uppercase tracking-wider">High</div>
-            <div className="text-2xl font-bold text-[#F59E0B] mt-1">{summary.high}</div>
+          <div className="bg-[var(--bg-card)]/50 border border-[var(--warning)]/20 rounded-xl p-4">
+            <div className="text-xs text-[var(--warning)] uppercase tracking-wider">High</div>
+            <div className="text-2xl font-bold text-[var(--warning)] mt-1">{summary.high}</div>
           </div>
-          <div className="bg-[#111827]/50 border border-[#10B981]/20 rounded-xl p-4">
-            <div className="text-xs text-[#10B981] uppercase tracking-wider">Resolved</div>
-            <div className="text-2xl font-bold text-[#10B981] mt-1">{summary.resolved}</div>
+          <div className="bg-[var(--bg-card)]/50 border border-[var(--success)]/20 rounded-xl p-4">
+            <div className="text-xs text-[var(--success)] uppercase tracking-wider">Resolved</div>
+            <div className="text-2xl font-bold text-[var(--success)] mt-1">{summary.resolved}</div>
           </div>
-          <div className="bg-[#111827]/50 border border-white/10 rounded-xl p-4">
-            <div className="text-xs text-[#64748B] uppercase tracking-wider">Total</div>
-            <div className="text-2xl font-bold text-[#F1F5F9] mt-1">{summary.total}</div>
+          <div className="bg-[var(--bg-card)]/50 border border-white/10 rounded-xl p-4">
+            <div className="text-xs text-[var(--text-muted)] uppercase tracking-wider">Total</div>
+            <div className="text-2xl font-bold text-[var(--text-primary)] mt-1">{summary.total}</div>
           </div>
         </div>
 
         {/* Filters - Collapsible on mobile */}
-        <div className="bg-[#111827]/50 border border-white/10 rounded-xl overflow-hidden">
+        <div className="bg-[var(--bg-card)]/50 border border-white/10 rounded-xl overflow-hidden">
           <button
             onClick={() => setFiltersExpanded(!filtersExpanded)}
             className="w-full flex items-center justify-between p-3 sm:hidden"
           >
             <div className="flex items-center gap-2">
-              <Filter className="w-4 h-4 text-[#64748B]" />
-              <span className="text-sm text-[#F1F5F9]">Filters</span>
+              <Filter className="w-4 h-4 text-[var(--text-muted)]" />
+              <span className="text-sm text-[var(--text-primary)]">Filters</span>
               {(statusFilter !== 'all' || severityFilter !== 'all') && (
-                <span className="w-2 h-2 rounded-full bg-[#1E90FF]" />
+                <span className="w-2 h-2 rounded-full bg-[var(--accent-blue)]" />
               )}
             </div>
-            {filtersExpanded ? <ChevronDown className="w-4 h-4 text-[#64748B]" /> : <ChevronRight className="w-4 h-4 text-[#64748B]" />}
+            {filtersExpanded ? <ChevronDown className="w-4 h-4 text-[var(--text-muted)]" /> : <ChevronRight className="w-4 h-4 text-[var(--text-muted)]" />}
           </button>
           
           <div className={`${filtersExpanded ? 'block' : 'hidden'} sm:block p-3 sm:p-0 border-t sm:border-t-0 border-white/10`}>
             <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3">
               <div className="hidden sm:flex items-center gap-2">
-                <Filter className="w-4 h-4 text-[#64748B]" />
-                <span className="text-sm text-[#64748B]">Filters:</span>
+                <Filter className="w-4 h-4 text-[var(--text-muted)]" />
+                <span className="text-sm text-[var(--text-muted)]">Filters:</span>
               </div>
               
               <select
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value as IssueStatus | 'all')}
-                className="w-full sm:w-auto bg-white/5 border border-white/10 rounded-lg px-3 py-2 sm:py-1.5 text-sm focus:outline-none focus:border-[#1E90FF] min-h-[44px]"
+                className="w-full sm:w-auto bg-white/5 border border-white/10 rounded-lg px-3 py-2 sm:py-1.5 text-sm focus:outline-none focus:border-[var(--accent-blue)] min-h-[44px]"
               >
                 <option value="all">All Status</option>
                 <option value="open">Open</option>
@@ -808,7 +808,7 @@ export default function IssuesPage() {
               <select
                 value={severityFilter}
                 onChange={(e) => setSeverityFilter(e.target.value as IssueSeverity | 'all')}
-                className="w-full sm:w-auto bg-white/5 border border-white/10 rounded-lg px-3 py-2 sm:py-1.5 text-sm focus:outline-none focus:border-[#1E90FF] min-h-[44px]"
+                className="w-full sm:w-auto bg-white/5 border border-white/10 rounded-lg px-3 py-2 sm:py-1.5 text-sm focus:outline-none focus:border-[var(--accent-blue)] min-h-[44px]"
               >
                 <option value="all">All Severities</option>
                 <option value="critical">Critical</option>
@@ -824,7 +824,7 @@ export default function IssuesPage() {
                     setStatusFilter('all');
                     setSeverityFilter('all');
                   }}
-                  className="flex items-center gap-1 px-2 py-1.5 text-xs text-[#64748B] hover:text-[#F1F5F9] transition-colors"
+                  className="flex items-center gap-1 px-2 py-1.5 text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors"
                 >
                   <X className="w-3 h-3" />
                   Clear
@@ -838,8 +838,8 @@ export default function IssuesPage() {
         <div className="space-y-3">
           {loading && filteredIssues.length === 0 ? (
             <div className="text-center py-12">
-              <RefreshCw className="w-8 h-8 mx-auto mb-4 text-[#64748B] animate-spin" />
-              <p className="text-[#64748B]">Loading issues...</p>
+              <RefreshCw className="w-8 h-8 mx-auto mb-4 text-[var(--text-muted)] animate-spin" />
+              <p className="text-[var(--text-muted)]">Loading issues...</p>
             </div>
           ) : filteredIssues.length === 0 ? (
             <EmptyState
@@ -872,7 +872,7 @@ export default function IssuesPage() {
       {/* Toast */}
       {toast && (
         <div className={`fixed bottom-6 right-6 px-4 py-3 rounded-lg shadow-lg flex items-center gap-3 z-50 ${
-          toast.type === 'success' ? 'bg-[#10B981]/10 border border-[#10B981]/30 text-[#10B981]' : 'bg-[#EF4444]/10 border border-[#EF4444]/30 text-[#EF4444]'
+          toast.type === 'success' ? 'bg-[var(--success)]/10 border border-[var(--success)]/30 text-[var(--success)]' : 'bg-[var(--critical)]/10 border border-[var(--critical)]/30 text-[var(--critical)]'
         }`}>
           {toast.type === 'success' ? (
             <CheckCircle2 className="w-5 h-5" />

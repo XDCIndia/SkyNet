@@ -48,10 +48,10 @@ export async function GET() {
       status: health?.health_score >= 90 ? 'healthy' : 
               health?.health_score >= 70 ? 'degraded' : 'critical',
       colors: {
-        primary: '#1E90FF',
-        secondary: '#10B981',
-        warning: '#F59E0B',
-        danger: '#EF4444',
+        primary: 'var(--accent-blue)',
+        secondary: 'var(--success)',
+        warning: 'var(--warning)',
+        danger: 'var(--critical)',
       },
       generatedAt: new Date().toISOString(),
     };

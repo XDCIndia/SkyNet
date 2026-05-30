@@ -64,9 +64,9 @@ interface PaginationInfo {
 
 function StatusBadge({ status }: { status: 'active' | 'standby' | 'penalized' }) {
   const styles = {
-    active: 'bg-[var(--success)]/10 text-[var(--success)] border-[#10B981]/20',
-    standby: 'bg-[var(--warning)]/10 text-[var(--warning)] border-[#F59E0B]/20',
-    penalized: 'bg-[var(--critical)]/10 text-[var(--critical)] border-[#EF4444]/20',
+    active: 'bg-[var(--success)]/10 text-[var(--success)] border-[var(--success)]/20',
+    standby: 'bg-[var(--warning)]/10 text-[var(--warning)] border-[var(--warning)]/20',
+    penalized: 'bg-[var(--critical)]/10 text-[var(--critical)] border-[var(--critical)]/20',
   };
   
   return (
@@ -135,7 +135,7 @@ function StakeDistributionChart({ validators }: { validators: { address: string;
                 y={160 - height}
                 width="20"
                 height={height}
-                fill={i < 10 ? '#1E90FF' : '#1E90FF80'}
+                fill={i < 10 ? 'var(--accent-blue)' : 'var(--accent-blue)80'}
                 rx="2"
               />
               <text

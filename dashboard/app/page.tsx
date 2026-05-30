@@ -186,7 +186,7 @@ function NetworkHealthBanner({
   lastUpdated: number;
   masternodeCount?: number;
 }) {
-  const healthColor = fleet.healthScore >= 90 ? '#10B981' : fleet.healthScore >= 70 ? '#F59E0B' : '#EF4444';
+  const healthColor = fleet.healthScore >= 90 ? 'var(--success)' : fleet.healthScore >= 70 ? 'var(--warning)' : 'var(--critical)';
   
   return (
     <div className="card-xdc mb-6">
@@ -237,9 +237,9 @@ function NetworkHealthBanner({
         {/* Stats Row */}
         <div className="flex-1 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3">
           <StatBox label="Total Nodes" value={fleet.totalNodes} />
-          <StatBox label="Healthy" value={fleet.healthyNodes} color="#10B981" />
-          <StatBox label="Syncing" value={fleet.syncingNodes} color="#F59E0B" />
-          <StatBox label="Offline" value={fleet.offlineNodes} color="#EF4444" />
+          <StatBox label="Healthy" value={fleet.healthyNodes} color="var(--success)" />
+          <StatBox label="Syncing" value={fleet.syncingNodes} color="var(--warning)" />
+          <StatBox label="Offline" value={fleet.offlineNodes} color="var(--critical)" />
           <StatBox label="Total Peers" value={fleet.totalPeers} />
           <StatBox 
             label="Mainnet Tip" 
@@ -255,7 +255,7 @@ function NetworkHealthBanner({
             label="Avg Sync" 
             value={`${fleet.avgSyncPercent.toFixed(1)}%`}
             isNumber={false}
-            color={fleet.avgSyncPercent >= 90 ? '#10B981' : fleet.avgSyncPercent >= 50 ? '#F59E0B' : '#EF4444'}
+            color={fleet.avgSyncPercent >= 90 ? 'var(--success)' : fleet.avgSyncPercent >= 50 ? 'var(--warning)' : 'var(--critical)'}
           />
         </div>
       </div>
@@ -439,8 +439,8 @@ function StatBox({
 
 function SeverityBadge({ severity }: { severity: 'critical' | 'warning' | 'info' }) {
   const styles = {
-    critical: 'bg-[var(--critical)]/10 text-[var(--critical)] border-[#EF4444]/20',
-    warning: 'bg-[var(--warning)]/10 text-[var(--warning)] border-[#F59E0B]/20',
+    critical: 'bg-[var(--critical)]/10 text-[var(--critical)] border-[var(--critical)]/20',
+    warning: 'bg-[var(--warning)]/10 text-[var(--warning)] border-[var(--warning)]/20',
     info: 'bg-[var(--accent-blue)]/10 text-[var(--accent-blue)] border-[var(--accent-blue)]/20',
   };
   return (
@@ -488,8 +488,8 @@ function IncidentsStrip({ incidents, isCollapsed, onToggle }: { incidents: Incid
               {/* Dot */}
               <div className="flex-shrink-0 mt-1.5">
                 <div className={`w-[10px] h-[10px] rounded-full border-2 ${
-                  incident.severity === 'critical' ? 'border-[#EF4444] bg-[var(--critical)]/30' :
-                  incident.severity === 'warning' ? 'border-[#F59E0B] bg-[var(--warning)]/30' :
+                  incident.severity === 'critical' ? 'border-[var(--critical)] bg-[var(--critical)]/30' :
+                  incident.severity === 'warning' ? 'border-[var(--warning)] bg-[var(--warning)]/30' :
                   'border-[var(--accent-blue)] bg-[var(--accent-blue)]/30'
                 }`} />
               </div>
@@ -845,8 +845,8 @@ function HomeContent() {
       erigon:     '#EA580C', // Orange
       nethermind: '#7C3AED', // Purple
       reth:       '#16A34A', // Green
-      xdc:        '#1E90FF', // XDC blue
-      unknown:    '#6B7280', // Gray
+      xdc:        'var(--accent-blue)', // XDC blue
+      unknown:    'var(--text-secondary)', // Gray
     };
     const clientDisplayNames: Record<string, string> = {
       geth:       'Geth',
@@ -879,7 +879,7 @@ function HomeContent() {
       .map(([type, count]) => ({
         type: clientDisplayNames[type] || type,
         count,
-        color: clientColors[type] || '#6B7280',
+        color: clientColors[type] || 'var(--text-secondary)',
         icon: clientIcons[type] || '⚪',
         percentage: globalFilteredNodes.length > 0 ? (count / globalFilteredNodes.length) * 100 : 0,
       }));
@@ -922,10 +922,10 @@ function HomeContent() {
       'Alpine 3.18':  '#0A4F70',
       'Debian 12':    '#A80030',
       'Debian 11':    '#A80030',
-      'Linux':        '#F59E0B',
-      'macOS':        '#64748B',
-      'Windows':      '#3B82F6',
-      'Unknown':      '#6B7280',
+      'Linux':        'var(--warning)',
+      'macOS':        'var(--text-muted)',
+      'Windows':      'var(--accent-blue)',
+      'Unknown':      'var(--text-secondary)',
     };
     const osIcons: Record<string, string> = {
       'Ubuntu 22.04': '🐧',
@@ -953,7 +953,7 @@ function HomeContent() {
       .map(([type, count]) => ({
         type,
         count,
-        color: osColors[type] || '#6B7280',
+        color: osColors[type] || 'var(--text-secondary)',
         icon: osIcons[type] || '🐧',
         percentage: globalFilteredNodes.length > 0 ? (count / globalFilteredNodes.length) * 100 : 0,
       }));
@@ -1289,7 +1289,7 @@ function HomeContent() {
                     const netNodes = globalFilteredNodes.filter(n => (n as any).network === net || (net === 'mainnet' && !(n as any).network));
                     if (netNodes.length === 0) return null;
                     const avgSync = netNodes.reduce((s, n) => s + (n.syncPercent || 0), 0) / netNodes.length;
-                    const syncColor = avgSync >= 90 ? '#10B981' : avgSync >= 50 ? '#F59E0B' : '#EF4444';
+                    const syncColor = avgSync >= 90 ? 'var(--success)' : avgSync >= 50 ? 'var(--warning)' : 'var(--critical)';
                     return (
                       <div key={net} className="p-3 rounded-lg bg-[var(--bg-hover)]">
                         <div className="flex items-center justify-between mb-1">
@@ -1350,7 +1350,7 @@ function HomeContent() {
                     placeholder="Search nodes..."
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    className="pl-9 pr-4 py-2 bg-[var(--bg-hover)] border border-[var(--border-subtle)] rounded-lg text-sm text-[var(--text-primary)] placeholder-[#64748B] focus:outline-none focus:border-[var(--accent-blue)] w-64"
+                    className="pl-9 pr-4 py-2 bg-[var(--bg-hover)] border border-[var(--border-subtle)] rounded-lg text-sm text-[var(--text-primary)] placeholder-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-blue)] w-64"
                   />
                 </div>
                 
