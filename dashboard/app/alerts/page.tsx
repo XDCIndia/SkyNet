@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useState, useCallback } from 'react';
+import { useSearchParams } from 'next/navigation';
 import {
   Bell,
   Plus,
@@ -120,6 +121,7 @@ function StatusBadge({ status }: { status: string }) {
 }
 
 export default function AlertsPage() {
+  const searchParams = useSearchParams();
   const [activeTab, setActiveTab] = useState<'active' | 'rules' | 'channels' | 'history'>('active');
   const [rules, setRules] = useState<AlertRule[]>([]);
   const [channels, setChannels] = useState<AlertChannel[]>([]);
@@ -140,10 +142,26 @@ export default function AlertsPage() {
   const [hasAdminToken, setHasAdminToken] = useState(false);
   const [showTokenInput, setShowTokenInput] = useState(false);
   const [tokenDraft, setTokenDraft] = useState('');
+  // #271 — preselected node for rule creation from node detail page
+  const [preselectedNodeId, setPreselectedNodeId] = useState<string>('');
+  const [preselectedNodeName, setPreselectedNodeName] = useState<string>('');
 
   useEffect(() => {
     setHasAdminToken(Boolean(getAdminToken()));
   }, []);
+
+  useEffect(() => {
+    const createRule = searchParams.get('createRule');
+    const nodeId = searchParams.get('node_id');
+    const nodeName = searchParams.get('node_name');
+
+    if (createRule === '1' && nodeId) {
+      setPreselectedNodeId(nodeId);
+      setPreselectedNodeName(nodeName ? decodeURIComponent(nodeName) : '');
+      setShowRuleModal(true);
+      setActiveTab('rules');
+    }
+  }, [searchParams]);
 
   const fetchData = useCallback(async (offset = 0) => {
     try {
@@ -825,8 +843,19 @@ export default function AlertsPage() {
         <RuleModal
           rule={editingRule}
           channels={channels}
-          onClose={() => setShowRuleModal(false)}
-          onSave={() => { setShowRuleModal(false); fetchData(); }}
+          preselectedNodeId={preselectedNodeId}
+          preselectedNodeName={preselectedNodeName}
+          onClose={() => {
+            setShowRuleModal(false);
+            setPreselectedNodeId('');
+            setPreselectedNodeName('');
+          }}
+          onSave={() => {
+            setShowRuleModal(false);
+            setPreselectedNodeId('');
+            setPreselectedNodeName('');
+            fetchData();
+          }}
         />
       )}
 
@@ -844,16 +873,18 @@ export default function AlertsPage() {
 }
 
 // Rule Modal Component
-function RuleModal({ rule, channels, onClose, onSave }: { 
+function RuleModal({ rule, channels, preselectedNodeId, preselectedNodeName, onClose, onSave }: {
   rule: AlertRule | null;
   channels: AlertChannel[];
+  preselectedNodeId?: string;
+  preselectedNodeName?: string;
   onClose: () => void;
   onSave: () => void;
 }) {
   const [form, setForm] = useState({
     name: rule?.name || '',
     description: rule?.description || '',
-    nodeId: rule?.nodeId || '',
+    nodeId: rule?.nodeId || preselectedNodeId || '',
     conditionType: rule?.conditionType || 'node_offline',
     thresholdValue: rule?.thresholdValue || 5,
     durationMinutes: rule?.durationMinutes || 5,
@@ -954,6 +985,14 @@ function RuleModal({ rule, channels, onClose, onSave }: {
               className="w-full px-3 py-2 bg-[var(--bg-hover)] border border-[var(--border-subtle)] rounded-lg text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)]"
             />
           </div>
+
+          {preselectedNodeName && (
+            <div className="p-3 bg-[var(--accent-blue)]/10 border border-[var(--accent-blue)]/20 rounded-lg">
+              <p className="text-sm text-[var(--text-primary)]">
+                Monitoring node: <span className="font-medium">{preselectedNodeName}</span>
+              </p>
+            </div>
+          )}
 
           <div>
             <label className="block text-sm font-medium text-[var(--text-secondary)] mb-1">Condition *</label>

@@ -824,7 +824,7 @@ export default function NodeDetailPage() {
             <button onClick={() => router.push('/')} className="flex items-center gap-2 px-3 py-2 bg-white/5 hover:bg-white/10 rounded-lg text-sm transition-colors">
               <ChevronLeft className="w-4 h-4" />Back
             </button>
-            
+
             <div className="text-right mr-4">
               <div className="flex items-center gap-2 text-xs text-[#64748B] mb-1">
                 <span className={`w-2 h-2 rounded-full ${nodeStatus === 'healthy' ? 'bg-[#10B981] animate-pulse' : nodeStatus === 'degraded' ? 'bg-[#F59E0B]' : 'bg-[#EF4444]'}`} />
@@ -839,6 +839,9 @@ export default function NodeDetailPage() {
             </button>
             <button onClick={handleForceSync} className="flex items-center gap-2 px-4 py-2 bg-[#1E90FF]/10 hover:bg-[#1E90FF]/20 text-[#1E90FF] rounded-lg text-sm transition-colors">
               <RefreshCw className="w-4 h-4" />Force Sync
+            </button>
+            <button onClick={() => router.push(`/alerts?createRule=1&node_id=${nodeId}&node_name=${encodeURIComponent(node?.name || '')}`)} className="flex items-center gap-2 px-4 py-2 bg-[#F59E0B]/10 hover:bg-[#F59E0B]/20 text-[#F59E0B] rounded-lg text-sm transition-colors" title="Set up alert for this node">
+              <AlertTriangle className="w-4 h-4" />Set Alert
             </button>
             <button onClick={() => setToast({ message: 'Add peers dialog not implemented', type: 'error' })} className="flex items-center gap-2 px-4 py-2 bg-[#10B981]/10 hover:bg-[#10B981]/20 text-[#10B981] rounded-lg text-sm transition-colors">
               <UserPlus className="w-4 h-4" />Add Peers
