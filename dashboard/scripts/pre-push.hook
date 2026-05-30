@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# pre-push hook (advisory) — warns on schema drift, does NOT block the push.
+#
+# Install via: bash dashboard/scripts/install-hooks.sh
+# To skip on a specific push: git push --no-verify
+#
+# This hook only runs if pg_dump is available. It is intentionally advisory:
+# schema drift is enforced hard by the REQUIRED CI migration-smoke gate.
+# The hook gives early feedback in environments where a local DB is running.
+
+REPO_ROOT="$(git rev-parse --show-toplevel)"
+DASHBOARD_DIR="${REPO_ROOT}/dashboard"
+
+if ! command -v pg_dump &>/dev/null; then
+  # pg_dump not installed — skip silently; CI catches drift
+  exit 0
+fi
+
+if ! command -v node &>/dev/null; then
+  exit 0
+fi
+
+echo "[pre-push] Checking schema drift (advisory)..."
+
+if DATABASE_URL="${DATABASE_URL:-postgresql://skynet:skynet@localhost:5432/skynet}" \
+     node "${DASHBOARD_DIR}/scripts/schema-check.mjs" 2>&1; then
+  true  # PASS
+else
+  echo ""
+  echo "WARNING: schema drift detected. The CI REQUIRED gate will FAIL this push."
+  echo "To fix: cd dashboard && npm run schema:dump && git add lib/db/schema.sql"
+  echo "To push without this check: git push --no-verify"
+  echo ""
+  # Exit 0 keeps the hook advisory. Change to exit 1 to make it blocking.
+fi
+
+exit 0
