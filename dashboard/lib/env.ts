@@ -10,6 +10,10 @@
  */
 
 import { z } from 'zod';
+import { config } from 'dotenv';
+
+// Load .env file before parsing
+config();
 
 // =============================================================================
 // Environment Schema

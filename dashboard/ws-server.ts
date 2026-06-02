@@ -1,6 +1,9 @@
 // Standalone WebSocket server for XDCNetOwn Dashboard
 // Run with: npx tsx ws-server.ts
 
+import dotenv from 'dotenv';
+dotenv.config({ path: '.env.local' });
+
 import WebSocket, { WebSocketServer } from 'ws';
 import { Pool } from 'pg';
 import { verify } from 'jsonwebtoken';

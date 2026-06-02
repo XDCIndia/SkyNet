@@ -28,23 +28,23 @@ warn()    { printf "${YELLOW}[bootstrap]${NC} %s\n" "$*"; }
 err_exit(){ printf "${RED}[bootstrap] ERROR:${NC} %s\n" "$*" >&2; exit 1; }
 
 # ---------------------------------------------------------------------------
-# Step 1 — Docker is running
+# Step 1 â€” Docker is running
 # ---------------------------------------------------------------------------
-info "Checking Docker…"
+info "Checking Dockerâ€¦"
 if ! docker info >/dev/null 2>&1; then
   err_exit "Docker is not running. Start Docker Desktop (or the Docker daemon) and retry."
 fi
 
 # ---------------------------------------------------------------------------
-# Step 2 — Bring up docker-compose.dev.yml in detached mode
+# Step 2 â€” Bring up docker-compose.dev.yml in detached mode
 # ---------------------------------------------------------------------------
-info "Starting dev containers (postgres + redis)…"
+info "Starting dev containers (postgres + redis)â€¦"
 docker compose -f "${REPO_ROOT}/docker-compose.dev.yml" up -d --remove-orphans
 
 # ---------------------------------------------------------------------------
-# Step 3 — Wait for Postgres to be ready
+# Step 3 â€” Wait for Postgres to be ready
 # ---------------------------------------------------------------------------
-info "Waiting for Postgres to accept connections…"
+info "Waiting for Postgres to accept connectionsâ€¦"
 RETRIES=30
 until docker exec skynet-postgres pg_isready -U skynet -d skynet -q 2>/dev/null || \
       pg_isready -h localhost -p 5433 -U skynet -d skynet -q 2>/dev/null; do
@@ -57,19 +57,19 @@ done
 info "Postgres is ready."
 
 # ---------------------------------------------------------------------------
-# Step 4 — npm install (skip if node_modules already present)
+# Step 4 â€” npm install (skip if node_modules already present)
 # ---------------------------------------------------------------------------
 if [ ! -d "${DASHBOARD_DIR}/node_modules" ]; then
-  info "Installing Node dependencies (this takes a moment the first time)…"
+  info "Installing Node dependencies (this takes a moment the first time)â€¦"
   npm install --prefix "${DASHBOARD_DIR}"
 else
-  info "node_modules present — skipping npm install."
+  info "node_modules present â€” skipping npm install."
 fi
 
 # ---------------------------------------------------------------------------
-# Step 5 — Run database migrations
+# Step 5 â€” Run database migrations
 # ---------------------------------------------------------------------------
-info "Running database migrations…"
+info "Running database migrationsâ€¦"
 # Prefer the consolidated npm script (`npm run db:migrate`).
 # Fall back to running migrate.ts directly if the script resolves to the old
 # `node scripts/migrate.js` path that Day 1 (issue #132) may not have landed yet.
@@ -95,14 +95,14 @@ MIGRATIONS_DIR="${DASHBOARD_DIR}/migrations" \
 info "Migrations applied."
 
 # ---------------------------------------------------------------------------
-# Step 6 — Seed demo data (idempotent — skips if nodes already exist)
+# Step 6 â€” Seed demo data (idempotent â€” skips if nodes already exist)
 # ---------------------------------------------------------------------------
-info "Seeding dev data…"
+info "Seeding dev dataâ€¦"
 DATABASE_URL="postgresql://skynet:devonly_change_me@localhost:5433/skynet" \
   npx --prefix "${DASHBOARD_DIR}" tsx "${REPO_ROOT}/scripts/seed-dev.ts"
 
 # ---------------------------------------------------------------------------
-# Done — print the banner
+# Done â€” print the banner
 # ---------------------------------------------------------------------------
 printf "\n"
 printf "${GREEN}=========================================================${NC}\n"
