@@ -3,9 +3,7 @@ import { withSentryConfig } from '@sentry/nextjs';
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  experimental: {
-    serverComponentsExternalPackages: ["ioredis", "prom-client"],
-  },
+  serverExternalPackages: ["ioredis", "prom-client"],
   webpack: (config, { isServer }) => {
     // ioredis + prom-client use Node.js built-ins (node:diagnostics_channel, etc.).
     // These are only loaded on the Node.js runtime, not Edge. Mark as external so
