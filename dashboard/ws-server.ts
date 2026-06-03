@@ -8,6 +8,7 @@ import WebSocket, { WebSocketServer } from 'ws';
 import { Pool } from 'pg';
 import { verify } from 'jsonwebtoken';
 import { safeForLog } from './lib/logger';
+import { URL } from 'url';
 
 // =============================================================================
 // Configuration
@@ -274,6 +275,34 @@ function authenticateClient(token: string): { valid: boolean; userId?: string; n
   }
 }
 
+/**
+ * Extract and validate token from WebSocket URL query parameters.
+ * Returns null if no token or invalid token.
+ */
+function authenticateFromUrl(req: any): { valid: boolean; userId?: string; nodeId?: string; token?: string } {
+  try {
+    // Get the URL from the request
+    const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+    const token = url.searchParams.get('token');
+    
+    if (!token) {
+      return { valid: false };
+    }
+    
+    const result = authenticateClient(token);
+    if (result.valid) {
+      return { valid: true, userId: result.userId, nodeId: result.nodeId, token };
+    }
+    
+    return { valid: false };
+  } catch (error) {
+    jsonLog('error', 'ws_url_auth_error', {
+      error: safeForLog(error instanceof Error ? error.message : String(error)),
+    });
+    return { valid: false };
+  }
+}
+
 // =============================================================================
 // Message handler
 // =============================================================================
@@ -466,10 +495,28 @@ function main(): void {
       activeConnections: wss.clients.size,
     });
 
-    if (WS_AUTH_REQUIRED) {
+    // --- URL-based Authentication (Issue #WS-AUTH) ---
+    // Try to authenticate from URL query parameters first
+    const urlAuth = authenticateFromUrl(req);
+    if (urlAuth.valid) {
+      ws.isAuthenticated = true;
+      ws.userId = urlAuth.userId;
+      ws.nodeId = urlAuth.nodeId;
+      authenticatedClients.add(ws);
+      jsonLog('info', 'ws_auth_url_success', {
+        remoteIp: safeForLog(remoteIp),
+        userId: safeForLog(urlAuth.userId),
+      });
+      ws.send(JSON.stringify({
+        type: 'auth_success',
+        data: { userId: urlAuth.userId },
+        timestamp: new Date().toISOString(),
+      }));
+    } else if (WS_AUTH_REQUIRED) {
+      // No valid token in URL, request auth via message
       ws.send(JSON.stringify({
         type: 'auth_required',
-        data: { message: 'Please authenticate with { type: "auth", token: "your-token" }' },
+        data: { message: 'Please authenticate with { type: "auth", token: "your-token" } or pass token as URL query parameter: ?token=YOUR_TOKEN' },
         timestamp: new Date().toISOString(),
       }));
     }
