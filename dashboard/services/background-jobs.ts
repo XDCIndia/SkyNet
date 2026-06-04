@@ -89,10 +89,10 @@ async function checkBlockHashDivergence(): Promise<void> {
           } catch (insertErr: any) {
             // Table may not exist yet — log and continue
             if (!insertErr.message?.includes('does not exist')) {
-              logger.error('[Divergence] Failed to insert divergence event', {
-              message: insertErr?.message ?? String(insertErr),
-              code: insertErr?.code,
-            });
+              logger.error('[Divergence] Failed to insert divergence event', insertErr, {
+                message: insertErr?.message ?? String(insertErr),
+                code: insertErr?.code,
+              });
             }
           }
 
@@ -114,7 +114,7 @@ async function checkBlockHashDivergence(): Promise<void> {
               ]
             );
           } catch (alertErr: any) {
-            logger.error('[Divergence] Failed to create alert', {
+            logger.error('[Divergence] Failed to create alert', alertErr, {
               message: alertErr?.message ?? String(alertErr),
               code: alertErr?.code,
             });
@@ -123,8 +123,8 @@ async function checkBlockHashDivergence(): Promise<void> {
       }
     }
   } catch (err: any) {
-    // #208 — serialize the error properly; the prior `{ err }` form rendered as `{}`.
-    logger.error('[Divergence] checkBlockHashDivergence error', {
+    // #208 — serialize the error properly; pass Error as 2nd arg, context as 3rd.
+    logger.error('[Divergence] checkBlockHashDivergence error', err, {
       message: err?.message ?? String(err),
       code: err?.code,
     });
@@ -246,7 +246,7 @@ async function resolveDivergence(): Promise<void> {
             ]
           ).catch(() => {});
         } else {
-          logger.error('[Divergence] Failed to create resolution incident', {
+          logger.error('[Divergence] Failed to create resolution incident', incErr, {
             message: incErr?.message ?? String(incErr),
             code: incErr?.code,
           });
@@ -263,7 +263,7 @@ async function resolveDivergence(): Promise<void> {
       ).catch(() => {});
     }
   } catch (err: any) {
-    logger.error('[Divergence] resolveDivergence error', {
+    logger.error('[Divergence] resolveDivergence error', err, {
       message: err?.message ?? String(err),
       code: err?.code,
     });
@@ -363,7 +363,7 @@ async function checkInvalidAncestorErrors(): Promise<void> {
         });
       } catch (insertErr: any) {
         if (!insertErr.message?.includes('does not exist')) {
-          logger.error('[InvalidAncestor] Failed to create incident', {
+          logger.error('[InvalidAncestor] Failed to create incident', insertErr, {
             message: insertErr?.message ?? String(insertErr),
             code: insertErr?.code,
           });
@@ -371,7 +371,7 @@ async function checkInvalidAncestorErrors(): Promise<void> {
       }
     }
   } catch (err: any) {
-    logger.error('[InvalidAncestor] Error in checkInvalidAncestorErrors', {
+    logger.error('[InvalidAncestor] Error in checkInvalidAncestorErrors', err, {
       message: err?.message ?? String(err),
       code: err?.code,
     });
@@ -442,7 +442,7 @@ export function startBackgroundJobs(): void {
         job.startFunction();
         logger.info(`Background job started: ${job.name}`);
       } catch (error: any) {
-        logger.error(`Failed to start background job: ${job.name}`, {
+        logger.error(`Failed to start background job: ${job.name}`, error, {
           message: error?.message ?? String(error),
           code: error?.code,
         });

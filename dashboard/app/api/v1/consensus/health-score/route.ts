@@ -72,7 +72,7 @@ export async function GET(request: NextRequest) {
 
     // Get current epoch
     const epochResult = await client.query(`
-      SELECT DISTINCT consensus_epoch
+      SELECT consensus_epoch
       FROM skynet.node_metrics
       WHERE consensus_epoch IS NOT NULL
       ORDER BY collected_at DESC

@@ -62,6 +62,8 @@ export async function GET(request: NextRequest) {
 
     const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
 
+    // Fix: Properly parameterized LIMIT with correct parameter index
+    const limitParamIdx = idx++;
     const result = await client.query(`
       SELECT
         a.*,
@@ -71,7 +73,7 @@ export async function GET(request: NextRequest) {
       LEFT JOIN skynet.alert_rules ar ON a.rule_id = ar.id
       ${where}
       ORDER BY a.triggered_at DESC
-      LIMIT $${idx}
+      LIMIT $${limitParamIdx}
     `, [...values, limit]);
 
     // Count active alerts

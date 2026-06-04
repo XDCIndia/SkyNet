@@ -30,8 +30,8 @@ interface PoolMetrics {
 }
 
 const POOL_CONFIG = {
-  max: parseInt(process.env.DB_POOL_MAX || '20'),
-  min: parseInt(process.env.DB_POOL_MIN || '5'),
+  max: parseInt(process.env.DB_POOL_MAX || '10'),
+  min: parseInt(process.env.DB_POOL_MIN || '2'),
   idleTimeoutMillis: parseInt(process.env.DB_IDLE_TIMEOUT || '30000'),
   connectionTimeoutMillis: parseInt(process.env.DB_CONNECTION_TIMEOUT || '5000'),
   acquireTimeoutMillis: parseInt(process.env.DB_ACQUIRE_TIMEOUT || '10000'),

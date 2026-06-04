@@ -78,8 +78,11 @@ async function checkAllContainers(): Promise<void> {
        ORDER BY name
     `);
     nodes = result.rows;
-  } catch (err) {
-    logger.error('[HealthChecker] Failed to fetch nodes', { err });
+  } catch (err: any) {
+    logger.error('[HealthChecker] Failed to fetch nodes', err, {
+      message: err?.message ?? String(err),
+      code: err?.code,
+    });
     return;
   }
 

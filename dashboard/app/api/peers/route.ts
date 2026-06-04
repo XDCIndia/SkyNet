@@ -58,22 +58,27 @@ export async function GET() {
   try {
     const RPC_URL = process.env.RPC_URL || 'http://127.0.0.1:8989';
     
-    // Fetch real-time peers from RPC
-    const rpcResponse = await fetch(RPC_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        jsonrpc: '2.0',
-        method: 'admin_peers',
-        params: [],
-        id: 1,
-      }),
-    });
-
+    // Fetch real-time peers from RPC (optional — local node may not be running)
     let livePeers: any[] = [];
-    if (rpcResponse.ok) {
-      const rpcData = await rpcResponse.json();
-      livePeers = rpcData.result || [];
+    try {
+      const rpcResponse = await fetch(RPC_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          method: 'admin_peers',
+          params: [],
+          id: 1,
+        }),
+        signal: AbortSignal.timeout(3000),
+      });
+
+      if (rpcResponse.ok) {
+        const rpcData = await rpcResponse.json();
+        livePeers = rpcData.result || [];
+      }
+    } catch {
+      // RPC unavailable (e.g. local node not running) — silently fall back to DB-only data
     }
 
     // Enrich with geo data and store in DB

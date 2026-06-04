@@ -23,7 +23,8 @@ export function getPool(): Pool {
   if (!pool) {
     pool = new Pool({
       connectionString: DATABASE_URL,
-      max: 20,
+      max: 10,
+      min: 2,
       idleTimeoutMillis: 30000,
       connectionTimeoutMillis: 5000,
     });

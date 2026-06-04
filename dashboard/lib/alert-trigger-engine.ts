@@ -12,12 +12,8 @@
  * Alerts are stored in skynet.alerts and broadcast via WebSocket.
  */
 
-import { Pool } from 'pg';
+import { query } from './db';
 import { broadcastAlert } from './websocket';
-
-const pool = new Pool({
-  connectionString: process.env.DATABASE_URL || 'postgresql://gateway:gateway@localhost:5433/xdc_gateway',
-});
 
 // ─────────────────────────────────────────────────────────────
 // Thresholds (Issue #35 — make configurable, default 10 min)
@@ -33,18 +29,15 @@ const ALERT_COOLDOWN_MINUTES = parseInt(process.env.ALERT_COOLDOWN_MINUTES    ||
 // ─────────────────────────────────────────────────────────────
 
 export async function runAlertEngine(): Promise<void> {
-  const client = await pool.connect();
   try {
     await Promise.all([
-      checkSyncStalls(client),
-      checkPeerDrop(client),
-      checkNodeOffline(client),
-      checkBlockDivergence(client),
+      checkSyncStalls(),
+      checkPeerDrop(),
+      checkNodeOffline(),
+      checkBlockDivergence(),
     ]);
   } catch (err) {
     console.error('[AlertEngine] run error:', err);
-  } finally {
-    client.release();
   }
 }
 
@@ -52,9 +45,9 @@ export async function runAlertEngine(): Promise<void> {
 // Rule 1 — Sync Stall
 // ─────────────────────────────────────────────────────────────
 
-async function checkSyncStalls(client: any): Promise<void> {
+async function checkSyncStalls(): Promise<void> {
   // Find nodes whose block_height hasn't changed in SYNC_STALL_MINUTES
-  const result = await client.query(`
+  const result = await query(`
     WITH metric_window AS (
       SELECT
         node_id,
@@ -73,7 +66,7 @@ async function checkSyncStalls(client: any): Promise<void> {
   `);
 
   for (const row of result.rows) {
-    await fireAlert(client, {
+    await fireAlert({
       ruleType:  'sync_stall',
       nodeId:    row.node_id,
       nodeName:  row.node_name,
@@ -88,8 +81,8 @@ async function checkSyncStalls(client: any): Promise<void> {
 // Rule 2 — Peer Drop
 // ─────────────────────────────────────────────────────────────
 
-async function checkPeerDrop(client: any): Promise<void> {
-  const result = await client.query(`
+async function checkPeerDrop(): Promise<void> {
+  const result = await query(`
     SELECT DISTINCT ON (m.node_id)
       m.node_id, n.name AS node_name, m.peer_count
     FROM skynet.node_metrics m
@@ -100,7 +93,7 @@ async function checkPeerDrop(client: any): Promise<void> {
 
   for (const row of result.rows) {
     if (row.peer_count < PEER_DROP_THRESHOLD) {
-      await fireAlert(client, {
+      await fireAlert({
         ruleType:  'peer_drop',
         nodeId:    row.node_id,
         nodeName:  row.node_name,
@@ -116,8 +109,8 @@ async function checkPeerDrop(client: any): Promise<void> {
 // Rule 3 — Node Offline
 // ─────────────────────────────────────────────────────────────
 
-async function checkNodeOffline(client: any): Promise<void> {
-  const result = await client.query(`
+async function checkNodeOffline(): Promise<void> {
+  const result = await query(`
     SELECT n.id AS node_id, n.name AS node_name, n.last_heartbeat
     FROM skynet.nodes n
     WHERE n.is_active = true
@@ -128,7 +121,7 @@ async function checkNodeOffline(client: any): Promise<void> {
   `);
 
   for (const row of result.rows) {
-    await fireAlert(client, {
+    await fireAlert({
       ruleType:  'node_offline',
       nodeId:    row.node_id,
       nodeName:  row.node_name,
@@ -143,11 +136,11 @@ async function checkNodeOffline(client: any): Promise<void> {
 // Rule 4 — Block Divergence
 // ─────────────────────────────────────────────────────────────
 
-async function checkBlockDivergence(client: any): Promise<void> {
+async function checkBlockDivergence(): Promise<void> {
   // Look for nodes that report different hashes at the same block height
   // Requires block_hash column in node_metrics; skip gracefully if absent
   try {
-    const result = await client.query(`
+    const result = await query(`
       SELECT
         block_height,
         COUNT(DISTINCT block_hash) AS hash_count,
@@ -168,7 +161,7 @@ async function checkBlockDivergence(client: any): Promise<void> {
     for (const row of result.rows) {
       // Fire one alert per divergence event (use height+hash as pseudo node_id)
       const pseudoNodeId = `divergence:${row.block_height}`;
-      await fireAlert(client, {
+      await fireAlert({
         ruleType:  'block_divergence',
         nodeId:    row.node_ids[0], // attribute to first disagreeing node
         nodeName:  `Fleet (height ${row.block_height})`,
@@ -200,11 +193,11 @@ interface AlertPayload {
   extraKey?: string; // used as dedup key when nodeId isn't unique enough
 }
 
-async function fireAlert(client: any, payload: AlertPayload): Promise<void> {
+async function fireAlert(payload: AlertPayload): Promise<void> {
   const dedupKey = payload.extraKey ?? payload.nodeId;
 
   // Cooldown: don't re-fire the same rule+node within ALERT_COOLDOWN_MINUTES
-  const existing = await client.query(`
+  const existing = await query(`
     SELECT id FROM skynet.alerts
     WHERE rule_type = $1
       AND (node_id = $2 OR $3 = node_id)
@@ -218,7 +211,7 @@ async function fireAlert(client: any, payload: AlertPayload): Promise<void> {
   // Insert into skynet.alerts
   let alertId: number;
   try {
-    const ins = await client.query(`
+    const ins = await query(`
       INSERT INTO skynet.alerts
         (node_id, node_name, rule_type, severity, title, message, status, triggered_at)
       VALUES ($1, $2, $3, $4, $5, $6, 'active', NOW())
@@ -228,7 +221,7 @@ async function fireAlert(client: any, payload: AlertPayload): Promise<void> {
   } catch (insertErr: any) {
     // Fallback: try without rule_type column (older schema)
     try {
-      const ins2 = await client.query(`
+      const ins2 = await query(`
         INSERT INTO skynet.alerts
           (node_id, node_name, severity, title, message, status, triggered_at)
         VALUES ($1, $2, $3, $4, $5, 'active', NOW())

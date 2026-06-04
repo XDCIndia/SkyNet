@@ -68,8 +68,11 @@ async function refreshTargets(): Promise<void> {
         removed,
       });
     }
-  } catch (err) {
-    logger.error('[NodeDiscovery] Failed to refresh targets', { err });
+  } catch (err: any) {
+    logger.error('[NodeDiscovery] Failed to refresh targets', err, {
+      message: err?.message ?? String(err),
+      code: err?.code,
+    });
     // Keep stale targets so polling doesn't stop on DB hiccup
   }
 }
