@@ -14,7 +14,6 @@ import { logger } from '@/lib/logger';
 interface NodeMetrics {
   nodeId: string;
   blockNumber: number;
-  highestBlock: number;
   peers: number;
   cpuPercent: number;
   memoryPercent: number;
@@ -81,9 +80,8 @@ async function getNodeMetrics(nodeId?: string): Promise<NodeMetrics[]> {
   let query = `
     SELECT 
       n.id as node_id,
-      nm.block_number,
-      nm.highest_block,
-      nm.peers,
+      nm.block_height,
+      nm.peer_count,
       nm.cpu_percent,
       nm.memory_percent,
       nm.disk_percent,
@@ -91,25 +89,23 @@ async function getNodeMetrics(nodeId?: string): Promise<NodeMetrics[]> {
       nm.is_syncing
     FROM skynet.nodes n
     LEFT JOIN skynet.node_metrics nm ON n.id = nm.node_id
-    WHERE n.deleted_at IS NULL
   `;
   
   const params: any[] = [];
   
   if (nodeId) {
-    query += ' AND n.id = $1';
+    query += ' WHERE n.id = $1';
     params.push(nodeId);
   }
   
-  query += ' ORDER BY nm.recorded_at DESC';
+  query += ' ORDER BY nm.collected_at DESC';
   
   const metrics = await queryAll(query, params);
   
   return metrics.map((m: any) => ({
     nodeId: m.node_id,
-    blockNumber: m.block_number || 0,
-    highestBlock: m.highest_block || 0,
-    peers: m.peers || 0,
+    blockNumber: m.block_height || 0,
+    peers: m.peer_count || 0,
     cpuPercent: m.cpu_percent || 0,
     memoryPercent: m.memory_percent || 0,
     diskPercent: m.disk_percent || 0,
@@ -140,12 +136,11 @@ function evaluateCondition(
       };
 
     case 'sync_behind':
-      // Sync is behind if difference between highest and current > threshold
-      const behind = metrics.highestBlock - metrics.blockNumber;
+      // Sync is behind if node is syncing (highest_block column removed - using isSyncing as proxy)
       return {
-        triggered: behind > rule.thresholdValue,
-        message: `Node is ${behind} blocks behind network`,
-        value: behind,
+        triggered: metrics.isSyncing,
+        message: `Node is syncing (block ${metrics.blockNumber})`,
+        value: metrics.blockNumber,
       };
 
     case 'disk_usage':
