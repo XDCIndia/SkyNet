@@ -12,6 +12,7 @@
  *   to mark migrations 001-<id> as applied without re-executing their SQL.
  */
 
+import 'dotenv/config';
 import { Pool } from 'pg';
 import * as fs from 'fs/promises';
 import * as path from 'path';

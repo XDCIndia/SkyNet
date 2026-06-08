@@ -318,22 +318,25 @@ export async function persistTelemetry(payload: TelemetryPayload): Promise<void>
       ]
     );
 
-    // Append to metrics_history for time-series data
+    // Insert into node_metrics for time-series data
+    // Note: metrics_history table intentionally not created — using node_metrics instead
     await query(
-      `INSERT INTO skynet.metrics_history
-         (node_id, block_height, peer_count, sync_percent, cpu_percent, memory_percent, disk_percent, timestamp)
-       SELECT id, $2, $3, $4, $5, $6, $7, $8
+      `INSERT INTO skynet.node_metrics
+         (node_id, block_height, block_hash, peer_count, sync_percent, cpu_percent, memory_percent, disk_percent, is_syncing, collected_at)
+       SELECT id, $2, $3, $4, $5, $6, $7, $8, $9, $10
          FROM skynet.nodes
         WHERE id::text = $1 OR name = $1
         LIMIT 1`,
       [
         payload.nodeId,
         payload.blockHeight,
+        payload.blockHash,
         payload.peerCount,
         payload.syncPercent,
         payload.cpuPercent,
         payload.memoryPercent,
         payload.diskPercent,
+        payload.isSyncing,
         payload.timestamp,
       ]
     );
