@@ -25,7 +25,10 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   try {
     const result = await getAuditLog(filter);
     return NextResponse.json(result);
-  } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500 });
+  } catch (err) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : String(err) },
+      { status: 500 }
+    );
   }
 }

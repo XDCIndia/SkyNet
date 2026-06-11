@@ -92,8 +92,9 @@ export function validateCSRF(request: NextRequest): boolean {
   const isAllowed = ALLOWED_ORIGINS.some((allowed) => {
     // Exact match
     if (allowed === origin) return true;
-    // Subdomain match for xdc.network
-    if (origin.endsWith('.xdc.network') && allowed.includes('xdc.network')) return true;
+    // Subdomain match for xdc.network — exact apex or a true dotted subdomain,
+    // never a substring (which would also match e.g. "evil-xdc.network.attacker").
+    if (origin.endsWith('.xdc.network') && (allowed === 'https://xdc.network' || allowed.endsWith('.xdc.network'))) return true;
     return false;
   });
 

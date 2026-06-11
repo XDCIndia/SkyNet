@@ -57,7 +57,10 @@ class RateLimiter {
     multi.incr(key);
     
     const results = await multi.exec();
-    const currentCount = parseInt(results?.[2]?.[1] as string || '0');
+    // Queue order above is [0] get, [1] setnx, [2] pexpireat, [3] incr.
+    // The post-increment count is at index 3 — reading [2] returns the
+    // pexpireat flag (0/1) and silently defeats the limiter.
+    const currentCount = parseInt(results?.[3]?.[1] as string || '0');
     
     const allowed = currentCount <= config.maxRequests;
     const remaining = Math.max(0, config.maxRequests - currentCount);

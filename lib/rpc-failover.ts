@@ -311,13 +311,18 @@ export class RpcFailoverManager extends EventEmitter {
     
     if (circuit.state === CircuitState.HALF_OPEN) {
       circuit.successes++;
-      
+
       if (circuit.successes >= this.upstreams.get(name)!.circuitBreaker.successThreshold) {
         circuit.state = CircuitState.CLOSED;
         circuit.failures = 0;
         circuit.successes = 0;
         console.log(`[RpcFailover] Circuit closed for ${name}`);
       }
+    } else {
+      // CLOSED: a success clears the consecutive-failure tally. Without this the
+      // counter only ever grows and the breaker trips on cumulative lifetime
+      // failures rather than consecutive ones.
+      circuit.failures = 0;
     }
   }
 

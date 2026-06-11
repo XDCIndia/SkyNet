@@ -116,12 +116,12 @@ export async function GET(request: NextRequest) {
         majorityCount = count;
         majorityHash = group.blockHash;
       }
-      for (const client of group.clients) {
+      for (const nodeClient of group.clients) {
         allClients.push({
-          name: client.name,
+          name: nodeClient.name,
           blockHash: group.blockHash,
           blockHeight: parseInt(divergence.block_height),
-          clientType: client.clientType
+          clientType: nodeClient.clientType
         });
       }
     }

@@ -1,8 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { Pool } from 'pg';
 
+if (!process.env.DATABASE_URL) {
+  throw new Error('DATABASE_URL is required');
+}
 const pool = new Pool({
-  connectionString: process.env.DATABASE_URL || 'postgresql://gateway:gateway@localhost:5433/xdc_gateway'
+  connectionString: process.env.DATABASE_URL,
 });
 
 export const dynamic = 'force-dynamic';
@@ -68,7 +71,9 @@ export async function GET(request: NextRequest) {
   const client = await pool.connect();
   try {
     const { searchParams } = new URL(request.url);
-    const historyHours = parseInt(searchParams.get('history') || '24');
+    // Clamp to a sane integer window (1h–7d). This value is interpolated into an
+    // INTERVAL literal below, so it must never be attacker-controlled or NaN.
+    const historyHours = Math.min(Math.max(parseInt(searchParams.get('history') || '24', 10) || 24, 1), 168);
 
     // Get current epoch
     const epochResult = await client.query(`

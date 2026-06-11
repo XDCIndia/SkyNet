@@ -23,7 +23,7 @@ export interface BlockData {
   parentHash: string;
   timestamp: number;
   stateRoot: string;
-  receiptRoot: string;
+  receiptsRoot: string;
 }
 
 export interface ForkReport {
@@ -184,7 +184,9 @@ export class ForkDetector {
       parentHash: data.result.parentHash,
       timestamp: parseInt(data.result.timestamp, 16),
       stateRoot: data.result.stateRoot,
-      receiptRoot: data.result.receiptRoot,
+      // JSON-RPC returns `receiptsRoot` (plural); the singular spelling was
+      // always undefined, so receipts-root divergence could never be detected.
+      receiptsRoot: data.result.receiptsRoot,
     };
   }
 

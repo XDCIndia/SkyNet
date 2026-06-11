@@ -68,7 +68,9 @@ export async function GET(request: NextRequest) {
 
       case 'leaderboard': {
         const epoch = parseInt(searchParams.get('epoch') || '0', 10);
-        const limit = parseInt(searchParams.get('limit') || '100', 10);
+        // Cap the page size: the leaderboard query windows over the whole epoch
+        // partition, so an unbounded limit is a resource-exhaustion vector.
+        const limit = Math.min(Math.max(parseInt(searchParams.get('limit') || '100', 10) || 100, 1), 500);
         const currentEpoch = epoch || await getCurrentEpoch(networkId);
         
         const leaderboard = await getMasternodeLeaderboard(currentEpoch, limit, networkId);

@@ -13,7 +13,12 @@ import { getCurrentRequestId as getRequestId } from '../request-context';
 // =============================================================================
 
 const DATABASE_URL = process.env.DATABASE_URL;
+// Schema is a SQL identifier (cannot be bound as a parameter) and is interpolated
+// into `SET search_path`; validate it so it can never carry an injection payload.
 const DB_SCHEMA = process.env.DB_SCHEMA || 'skynet';
+if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(DB_SCHEMA)) {
+  throw new Error(`Invalid DB_SCHEMA "${DB_SCHEMA}": must be a plain SQL identifier`);
+}
 
 if (!DATABASE_URL) {
   throw new Error('DATABASE_URL environment variable is required');

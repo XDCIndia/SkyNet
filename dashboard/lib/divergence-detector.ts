@@ -1,8 +1,6 @@
 // Cross-Client Block Divergence Detection for SkyNet
 // Monitors multiple XDC clients and detects block divergence
 
-import { consensus } from './consensus';
-
 // Client RPC endpoints
 interface ClientEndpoint {
   name: string;

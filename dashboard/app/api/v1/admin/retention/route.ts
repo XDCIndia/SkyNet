@@ -1,15 +1,24 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { timingSafeEqual } from 'crypto';
 import { runRetentionJob } from '@/scripts/retention-job';
 
 /**
  * Admin Retention API Endpoint (Issue #614)
  * GET /api/v1/admin/retention
- * 
+ *
  * Runs the data retention cleanup job.
  * Protected by ADMIN_SECRET header.
  */
 
 const ADMIN_SECRET = process.env.ADMIN_SECRET;
+
+/** Constant-time secret comparison to avoid leaking the value via response timing. */
+function secretMatches(provided: string | null, expected: string): boolean {
+  if (!provided) return false;
+  const a = Buffer.from(provided);
+  const b = Buffer.from(expected);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
 
 export async function GET(request: NextRequest) {
   // Check for admin secret
@@ -23,7 +32,7 @@ export async function GET(request: NextRequest) {
     );
   }
   
-  if (!authHeader || authHeader !== ADMIN_SECRET) {
+  if (!secretMatches(authHeader, ADMIN_SECRET)) {
     return NextResponse.json(
       { error: 'Unauthorized' },
       { status: 401 }

@@ -71,9 +71,9 @@ async function fetchStats(network: XdcNetwork, rpcUrl: string): Promise<any> {
     const gasPriceHex = await rpcCall(rpcUrl, 'eth_gasPrice');
     const gasPrice = formatGwei(gasPriceHex);
 
-    // Fetch difficulty
-    const difficultyHex = await rpcCall(rpcUrl, 'eth_getBlockByNumber', [blockNumHex, false]);
-    const difficulty = parseInt(difficultyHex?.difficulty || '1', 16).toString();
+    // Difficulty comes from the block we already fetched above — no need for a
+    // second eth_getBlockByNumber round-trip.
+    const difficulty = parseInt(latestBlock?.difficulty || '1', 16).toString();
 
     // Get last 25 blocks for charts
     const blocks: any[] = [];

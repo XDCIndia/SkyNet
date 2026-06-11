@@ -132,9 +132,29 @@ function hexToInt(hex: string | null | undefined): number {
   return parseInt(hex, 16);
 }
 
+// Reject anything that isn't a public IPv4 literal before we make an outbound
+// connection to it. XDC network nodes are public; loopback/private/link-local
+// targets (incl. the 169.254.169.254 cloud-metadata endpoint) are SSRF vectors.
+function isPublicIPv4(ip: string): boolean {
+  const parts = ip.split('.');
+  if (parts.length !== 4) return false;
+  const o = parts.map(Number);
+  if (o.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return false;
+  const a = o[0] as number;
+  const b = o[1] as number;
+  if (a === 0 || a === 10 || a === 127) return false;            // this-host, private, loopback
+  if (a === 172 && b >= 16 && b <= 31) return false;             // private
+  if (a === 192 && b === 168) return false;                      // private
+  if (a === 169 && b === 254) return false;                      // link-local + cloud metadata
+  if (a === 100 && b >= 64 && b <= 127) return false;            // CGNAT
+  if (a >= 224) return false;                                     // multicast / reserved
+  return true;
+}
+
 // TCP port probe using Node.js net module
 function probeTCP(ip: string, port: number): Promise<boolean> {
   return new Promise((resolve) => {
+    if (!isPublicIPv4(ip)) return resolve(false);
     const sock = new net.Socket();
     const done = (result: boolean) => {
       sock.destroy();
@@ -150,6 +170,7 @@ function probeTCP(ip: string, port: number): Promise<boolean> {
 
 // Check RPC modules if port is open
 async function getRpcModules(ip: string): Promise<string[]> {
+  if (!isPublicIPv4(ip)) return [];
   try {
     const res = await fetch(`http://${ip}:8545`, {
       method: 'POST',

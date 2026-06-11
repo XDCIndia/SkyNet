@@ -7,14 +7,16 @@
  */
 const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN ?? '';
 const CHAT_ID = process.env.TELEGRAM_CHAT_ID ?? '';
-const API = `https://api.telegram.org/bot${BOT_TOKEN}`;
 
 import { query } from '@/lib/db';
 import { scoreNode } from '@/services/scoring-engine';
 
 async function sendMessage(chatId: string, text: string, parseMode = 'HTML') {
   if (!BOT_TOKEN) return;
-  await fetch(`${API}/sendMessage`, {
+  // Build the token-bearing URL locally so the secret never lives in a
+  // module-level constant that could surface in logs or stack traces.
+  const url = `https://api.telegram.org/bot${BOT_TOKEN}/sendMessage`;
+  await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ chat_id: chatId, text, parse_mode: parseMode })
@@ -25,6 +27,14 @@ export async function handleUpdate(update: any) {
   const msg = update.message;
   if (!msg?.text) return;
   const chatId = msg.chat.id.toString();
+
+  // Only the configured operator chat may drive the bot. Without this any caller
+  // who reaches the webhook could run fleet commands by spoofing an update.
+  if (CHAT_ID && chatId !== CHAT_ID) {
+    await sendMessage(chatId, '⛔ Unauthorized');
+    return;
+  }
+
   const [cmd, ...args] = msg.text.split(' ');
 
   switch (cmd) {

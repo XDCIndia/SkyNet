@@ -265,13 +265,16 @@ export async function getConsensusHealthTrend(
   networkId: string,
   hours: number = 24
 ): Promise<Array<{ timestamp: Date; score: number }>> {
+  // Clamp to a sane integer window and bind as a parameter — never interpolate
+  // a caller-supplied value into the SQL string (SQL-injection vector).
+  const windowHours = Math.min(Math.max(Math.trunc(Number(hours)) || 24, 1), 24 * 90);
   const result = await query(
     `SELECT recorded_at as timestamp, overall_score as score
      FROM skynet.consensus_health_scores
      WHERE network_id = $1
-     AND recorded_at > NOW() - INTERVAL '${hours} hours'
+     AND recorded_at > NOW() - ($2 * INTERVAL '1 hour')
      ORDER BY recorded_at ASC`,
-    [networkId]
+    [networkId, windowHours]
   );
   
   return result.rows;
@@ -339,13 +342,13 @@ async function getMasternodeMetrics(
   networkId: string
 ): Promise<any> {
   const result = await query(
-    `SELECT 
-      uptime_percentage,
-      blocks_signed,
-      block_opportunities,
-      avg_vote_latency_ms,
-      qc_participation_rate,
-      avg_peer_count
+    `SELECT
+      uptime_percentage   AS "uptimePercentage",
+      blocks_signed       AS "blocksSigned",
+      block_opportunities AS "blockOpportunities",
+      avg_vote_latency_ms AS "avgVoteLatencyMs",
+      qc_participation_rate AS "qcParticipationRate",
+      avg_peer_count      AS "avgPeerCount"
      FROM skynet.masternode_metrics
      WHERE address = $1
      AND epoch = $2
@@ -354,7 +357,7 @@ async function getMasternodeMetrics(
      LIMIT 1`,
     [address, epoch, networkId]
   );
-  
+
   return result.rows[0] || {
     uptimePercentage: 100,
     blocksSigned: 0,
