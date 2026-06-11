@@ -271,8 +271,9 @@ export async function detectGapBlocks(
 export function calculateHealthScore(health: Partial<ConsensusHealth>): number {
   let score = 100;
 
-  // Deduct for insufficient masternodes
-  if (health.masternodeCount && health.masternodeCount < MIN_QUORUM) {
+  // Deduct for insufficient masternodes. Use an explicit null check: a count of
+  // 0 is the *worst* case and must still be penalised (a truthy guard skips it).
+  if (health.masternodeCount != null && health.masternodeCount < MIN_QUORUM) {
     score -= 50;
   }
 
@@ -281,8 +282,8 @@ export function calculateHealthScore(health: Partial<ConsensusHealth>): number {
     score -= 30;
   }
 
-  // Deduct for insufficient votes
-  if (health.voteCount && health.voteCount < MIN_QUORUM) {
+  // Deduct for insufficient votes (0 votes must still be penalised).
+  if (health.voteCount != null && health.voteCount < MIN_QUORUM) {
     score -= 20;
   }
 

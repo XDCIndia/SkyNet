@@ -30,8 +30,10 @@ export async function scoreNode(nodeId: string): Promise<NodeScore> {
   const n = node.rows[0];
 
   // Sync: 1.0 if at head, decreasing by gap
-  const maxBlock = (await query(`SELECT MAX(block_number) as max FROM nodes WHERE network = $1`, [n.network])).rows[0]?.max ?? 0;
-  const gap = Math.max(0, maxBlock - (n.block_number ?? 0));
+  // Postgres returns bigint columns (and MAX of them) as strings; coerce to
+  // Number explicitly so the gap is always numeric arithmetic, not string-y.
+  const maxBlock = Number((await query(`SELECT MAX(block_number) as max FROM nodes WHERE network = $1`, [n.network])).rows[0]?.max ?? 0);
+  const gap = Math.max(0, maxBlock - Number(n.block_number ?? 0));
   const syncScore = Math.max(0, 1 - gap / 1000);
 
   // Peers: 1.0 at 10+, linear below

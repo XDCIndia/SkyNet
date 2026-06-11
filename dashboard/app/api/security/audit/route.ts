@@ -159,7 +159,7 @@ async function runAudit(networkKey: string) {
         fn: 'uploadKYC(string kychash)',
         status: 'broken',
         description: 'Anyone can upload any string as KYC. No admin approval, no identity check. Just pushing a string makes you "KYC whitelisted".',
-        selector: '0x9d888e86',
+        selector: '0xf5c95125',
       },
       {
         step: 2,
@@ -173,7 +173,7 @@ async function runAudit(networkKey: string) {
         fn: 'voteInvalidKYC(address _invalidCandidate)',
         status: 'broken',
         description: `Requires invalidKYCCount * 100 / getOwnerCount() >= 75. With ownerCount=${ownerCount.toLocaleString()}, need ${votesNeeded75pct.toLocaleString()} votes. Only ${candidateCount} candidates exist. Permanently unreachable.`,
-        selector: '0x8f35a75e',
+        selector: '0xf2ee3c7d',
       },
       {
         step: 4,

@@ -12,6 +12,7 @@
  *   await auditLog({ actor: req.user, action: 'node.restart', target: nodeId });
  */
 
+import { createHash } from 'crypto';
 import { query } from '@/lib/db';
 import { logger } from '@/lib/logger';
 
@@ -215,14 +216,16 @@ export function extractRequestMeta(req: Request): {
 
   const userAgent = req.headers.get('user-agent') ?? null;
 
-  // Try to get actor from API key header or auth header
+  // Identify the actor by a short hash of the credential — never persist any
+  // prefix of the raw secret in the (readable) audit log.
+  const fp = (secret: string) => createHash('sha256').update(secret).digest('hex').slice(0, 12);
   const apiKey = req.headers.get('x-api-key');
   const auth = req.headers.get('authorization');
   const actor =
     apiKey
-      ? `api-key:${apiKey.slice(0, 8)}…`
+      ? `api-key:${fp(apiKey)}`
       : auth
-      ? `bearer:${auth.slice(0, 16)}…`
+      ? `bearer:${fp(auth)}`
       : 'anonymous';
 
   return { actor, ipAddress, userAgent };

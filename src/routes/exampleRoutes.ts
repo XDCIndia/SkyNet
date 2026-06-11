@@ -1,4 +1,5 @@
 import { Request, Response } from 'express';
+import { randomBytes } from 'crypto';
 import { z } from 'zod';
 import { RateLimiter } from '../middleware/rateLimiter';
 import {
@@ -236,8 +237,9 @@ export function configureApiKeyRoutes(app: any) {
       try {
         const keyData = req.body;
         
-        // API key generation logic here
-        const generatedKey = 'xdc_' + Buffer.from(Math.random().toString()).toString('base64').slice(0, 32);
+        // API key generation logic here. Use the OS CSPRNG — Math.random() is not
+        // cryptographically secure and yields a guessable, low-entropy credential.
+        const generatedKey = 'xdc_' + randomBytes(24).toString('base64url');
         
         res.status(201).json({
           success: true,

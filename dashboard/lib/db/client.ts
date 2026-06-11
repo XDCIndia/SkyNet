@@ -11,7 +11,13 @@ import { env } from '../env';
 // =============================================================================
 
 const DATABASE_URL = env.DATABASE_URL;
+// A schema name is a SQL identifier and cannot be passed as a bind parameter, so
+// it is interpolated into `SET search_path`. Validate it once to guarantee it can
+// never carry an injection payload (defense-in-depth even though it is env-sourced).
 const DB_SCHEMA = env.DB_SCHEMA;
+if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(DB_SCHEMA)) {
+  throw new Error(`Invalid DB_SCHEMA "${DB_SCHEMA}": must be a plain SQL identifier`);
+}
 
 // =============================================================================
 // Connection Pool Singleton

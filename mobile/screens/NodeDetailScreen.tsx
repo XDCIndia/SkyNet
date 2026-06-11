@@ -25,7 +25,10 @@ export default function NodeDetailScreen({ route }: Props) {
 
   useEffect(() => {
     fetch(`${API_BASE}/api/nodes/${nodeId}`)
-      .then((res) => res.json())
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.json();
+      })
       .then(setMetrics)
       .catch((err) => console.error("Failed to fetch node:", err))
       .finally(() => setLoading(false));
