@@ -1743,6 +1743,13 @@ CREATE INDEX IF NOT EXISTS idx_metrics_block_hash ON skynet.node_metrics USING b
 
 
 --
+-- Name: idx_nodes_block_hash; Type: INDEX; Schema: skynet; Owner: skynet
+--
+
+CREATE INDEX IF NOT EXISTS idx_nodes_block_hash ON skynet.nodes USING btree (block_hash) WHERE (block_hash IS NOT NULL);
+
+
+--
 -- Name: idx_metrics_client_time; Type: INDEX; Schema: skynet; Owner: skynet
 --
 
