@@ -906,6 +906,7 @@ CREATE TABLE IF NOT EXISTS skynet.nodes (
     last_heartbeat timestamp with time zone,
     last_seen timestamp with time zone,
     block_height bigint,
+    block_hash character varying(66),
     agent_url text,
     rpc_url text,
     sync_percent real,
