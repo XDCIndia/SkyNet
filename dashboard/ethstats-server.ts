@@ -1,0 +1,415 @@
+// Standalone ethstats-compatible WebSocket ingestion server for XDC SkyNet
+// Run with: npx tsx ethstats-server.ts
+//
+// geth nodes connect with:
+//   --ethstats nodename:SECRET@skynet.xdcindia.com:443
+//
+// The nginx `location = /api` block proxies ws(s) traffic to this server
+// on port ETHSTATS_PORT (default 3007).  The existing `/api/` prefix block
+// continues to serve the Next.js API.
+
+import WebSocket, { WebSocketServer } from 'ws';
+import { Pool } from 'pg';
+import { IncomingMessage } from 'http';
+import {
+  parseEnvelope,
+  validateSecret,
+  mapHello,
+  mapBlock,
+  mapStats,
+  mapPending,
+  mapLatency,
+  makeNodePong,
+  upsertEthstatsNode,
+  type HelloPayload,
+  type BlockPayload,
+  type StatsPayload,
+  type PendingPayload,
+  type LatencyPayload,
+  type NodePingPayload,
+  type EthstatsNodeRecord,
+} from './lib/ethstats-ingest';
+
+// =============================================================================
+// Configuration
+// =============================================================================
+
+const ETHSTATS_PORT   = parseInt(process.env.ETHSTATS_PORT || '3007');
+const DATABASE_URL    = process.env.DATABASE_URL;
+const SECRETS_RAW     = process.env.ETHSTATS_WS_SECRET || '';
+const PRIMUS_PING_MS  = parseInt(process.env.ETHSTATS_PING_MS || '20000'); // 20 s
+const MAX_MSG_BYTES   = 15 * 1024 * 1024; // 15 MB — ethstats spec
+const MAX_CONNECTIONS = parseInt(process.env.ETHSTATS_MAX_CONN || '200');
+
+if (!DATABASE_URL) {
+  process.stderr.write(JSON.stringify({
+    timestamp: new Date().toISOString(), level: 'fatal',
+    service: 'skynet-ethstats', message: 'DATABASE_URL environment variable is required',
+  }) + '\n');
+  process.exit(1);
+}
+
+if (!SECRETS_RAW) {
+  process.stderr.write(JSON.stringify({
+    timestamp: new Date().toISOString(), level: 'warn',
+    service: 'skynet-ethstats',
+    message: 'ETHSTATS_WS_SECRET is not set — ALL connections will be REJECTED (fail-closed)',
+  }) + '\n');
+}
+
+// =============================================================================
+// Structured logging (JSON-lines, same shape as ws-server.ts)
+// =============================================================================
+
+type LogLevel = 'debug' | 'info' | 'warn' | 'error' | 'fatal';
+
+function jsonLog(level: LogLevel, message: string, context?: Record<string, unknown>): void {
+  const entry: Record<string, unknown> = {
+    timestamp: new Date().toISOString(),
+    level,
+    service: 'skynet-ethstats',
+    message,
+    ...context,
+  };
+  process.stdout.write(JSON.stringify(entry) + '\n');
+}
+
+// =============================================================================
+// Database pool
+// =============================================================================
+
+const pool = new Pool({
+  connectionString: DATABASE_URL as string,
+  max: 5,
+  idleTimeoutMillis: 30_000,
+});
+
+// =============================================================================
+// Per-connection state
+// =============================================================================
+
+interface EthstatsSocket extends WebSocket {
+  /** Remote IP (via X-Forwarded-For or socket) */
+  remoteIp: string;
+  /** Wall-clock ms when connection was opened */
+  connectedAt: number;
+  /** true after a valid hello handshake */
+  authenticated: boolean;
+  /** node name from hello.id */
+  nodeName: string;
+  /** accumulated partial record for this session */
+  nodeRecord: Partial<EthstatsNodeRecord> & { name: string };
+  /** primus ping timer */
+  primusPingTimer?: NodeJS.Timeout;
+}
+
+// =============================================================================
+// Helpers
+// =============================================================================
+
+function send(ws: WebSocket, payload: unknown): void {
+  if (ws.readyState !== WebSocket.OPEN) return;
+  try {
+    ws.send(JSON.stringify(payload));
+  } catch {
+    // ignore send errors on a closing socket
+  }
+}
+
+function sendEmit(ws: WebSocket, event: string, payload?: unknown): void {
+  if (payload !== undefined) {
+    send(ws, { emit: [event, payload] });
+  } else {
+    send(ws, { emit: [event] });
+  }
+}
+
+function clearPrimusPing(ws: EthstatsSocket): void {
+  if (ws.primusPingTimer) {
+    clearInterval(ws.primusPingTimer);
+    ws.primusPingTimer = undefined;
+  }
+}
+
+function armPrimusPing(ws: EthstatsSocket): void {
+  clearPrimusPing(ws);
+  ws.primusPingTimer = setInterval(() => {
+    if (ws.readyState !== WebSocket.OPEN) {
+      clearPrimusPing(ws);
+      return;
+    }
+    // Primus ping: bare JSON string "primus::ping::<ts>"
+    const ts = Date.now();
+    try {
+      ws.send(JSON.stringify(`primus::ping::${ts}`));
+    } catch {
+      clearPrimusPing(ws);
+    }
+  }, PRIMUS_PING_MS);
+}
+
+// =============================================================================
+// Message handler
+// =============================================================================
+
+async function handleMessage(ws: EthstatsSocket, raw: string): Promise<void> {
+  // Primus pong — ignore
+  if (raw.startsWith('"primus::pong::') || raw.startsWith('"primus::ping::')) return;
+
+  const envelope = parseEnvelope(raw);
+  if (!envelope) {
+    jsonLog('warn', 'ethstats_parse_fail', {
+      remoteIp: ws.remoteIp,
+      preview: raw.slice(0, 80),
+    });
+    return;
+  }
+
+  const { event, payload } = envelope;
+
+  // ── hello ──────────────────────────────────────────────────────────────────
+  if (event === 'hello') {
+    if (!payload || typeof payload !== 'object') {
+      ws.close(1008, 'bad hello payload');
+      return;
+    }
+    const hp = payload as HelloPayload;
+    // Validate secret (fail-closed: empty SECRETS_RAW means no valid secret)
+    if (!SECRETS_RAW || !validateSecret(String(hp.secret ?? ''), SECRETS_RAW)) {
+      jsonLog('warn', 'ethstats_auth_fail', {
+        remoteIp: ws.remoteIp,
+        nodeId: String(hp.id ?? ''),
+      });
+      ws.close(1008, 'invalid secret');
+      return;
+    }
+    const rec = mapHello(hp);
+    ws.authenticated = true;
+    ws.nodeName = rec.name;
+    ws.nodeRecord = rec;
+
+    jsonLog('info', 'ethstats_hello', {
+      remoteIp: ws.remoteIp,
+      node: rec.name,
+      net: hp.info?.net,
+      client: hp.info?.node,
+    });
+
+    sendEmit(ws, 'ready');
+    armPrimusPing(ws);
+    return;
+  }
+
+  // All subsequent events require authentication
+  if (!ws.authenticated) {
+    ws.close(1008, 'not authenticated');
+    return;
+  }
+
+  switch (event) {
+    // ── node-ping ────────────────────────────────────────────────────────────
+    case 'node-ping': {
+      const pong = makeNodePong(payload as NodePingPayload);
+      sendEmit(ws, 'node-pong', pong);
+      break;
+    }
+
+    // ── block ────────────────────────────────────────────────────────────────
+    case 'block': {
+      const blockRec = mapBlock(payload as BlockPayload);
+      // Merge: newer block data overwrites existing fields
+      Object.assign(ws.nodeRecord, blockRec);
+      ws.nodeRecord.isActive = true;
+      try {
+        await upsertEthstatsNode(pool, ws.nodeRecord);
+      } catch (err) {
+        jsonLog('error', 'ethstats_db_error', {
+          event,
+          node: ws.nodeName,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+      break;
+    }
+
+    // ── stats ────────────────────────────────────────────────────────────────
+    case 'stats': {
+      const statsRec = mapStats(payload as StatsPayload);
+      Object.assign(ws.nodeRecord, statsRec);
+      try {
+        await upsertEthstatsNode(pool, ws.nodeRecord);
+      } catch (err) {
+        jsonLog('error', 'ethstats_db_error', {
+          event,
+          node: ws.nodeName,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+      break;
+    }
+
+    // ── pending ──────────────────────────────────────────────────────────────
+    case 'pending': {
+      const pendingRec = mapPending(payload as PendingPayload);
+      Object.assign(ws.nodeRecord, pendingRec);
+      try {
+        await upsertEthstatsNode(pool, ws.nodeRecord);
+      } catch (err) {
+        jsonLog('error', 'ethstats_db_error', {
+          event,
+          node: ws.nodeName,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+      break;
+    }
+
+    // ── latency ──────────────────────────────────────────────────────────────
+    case 'latency': {
+      const latRec = mapLatency(payload as LatencyPayload);
+      Object.assign(ws.nodeRecord, latRec);
+      try {
+        await upsertEthstatsNode(pool, ws.nodeRecord);
+      } catch (err) {
+        jsonLog('error', 'ethstats_db_error', {
+          event,
+          node: ws.nodeName,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+      break;
+    }
+
+    // ── history ──────────────────────────────────────────────────────────────
+    case 'history': {
+      // Ingest index-0 block (the newest) and ignore the rest for v1
+      if (payload && typeof payload === 'object') {
+        const hist = payload as { id?: string; history?: BlockPayload['block'][] };
+        if (Array.isArray(hist.history) && hist.history.length > 0) {
+          const newest = hist.history[0];
+          if (newest) {
+            const blockRec = mapBlock({ id: ws.nodeName, block: newest });
+            Object.assign(ws.nodeRecord, blockRec);
+            try {
+              await upsertEthstatsNode(pool, ws.nodeRecord);
+            } catch (err) {
+              jsonLog('error', 'ethstats_db_error', {
+                event,
+                node: ws.nodeName,
+                error: err instanceof Error ? err.message : String(err),
+              });
+            }
+          }
+        }
+      }
+      break;
+    }
+
+    default:
+      // Ignore unknown events — do NOT crash
+      jsonLog('debug', 'ethstats_unknown_event', { event, node: ws.nodeName });
+  }
+}
+
+// =============================================================================
+// Main
+// =============================================================================
+
+function main(): void {
+  const wss = new WebSocketServer({
+    port: ETHSTATS_PORT,
+    path: '/api',                  // geth dials wss://host:port/api
+    maxPayload: MAX_MSG_BYTES,
+  });
+
+  wss.on('connection', (socket: WebSocket, req: IncomingMessage) => {
+    // ── Connection cap ────────────────────────────────────────────────────────
+    if (wss.clients.size > MAX_CONNECTIONS) {
+      jsonLog('warn', 'ethstats_conn_cap', {
+        max: MAX_CONNECTIONS,
+        current: wss.clients.size,
+      });
+      socket.close(1013, 'server at capacity');
+      return;
+    }
+
+    const ws = socket as EthstatsSocket;
+    ws.remoteIp =
+      (req.headers['x-forwarded-for'] as string | undefined)?.split(',')[0]?.trim() ||
+      req.socket.remoteAddress ||
+      'unknown';
+    ws.connectedAt    = Date.now();
+    ws.authenticated  = false;
+    ws.nodeName       = '';
+    ws.nodeRecord     = { name: '' };
+
+    jsonLog('info', 'ethstats_connected', {
+      remoteIp: ws.remoteIp,
+      activeConnections: wss.clients.size,
+    });
+
+    ws.on('message', (data: Buffer | string) => {
+      let raw: string;
+      try {
+        raw = Buffer.isBuffer(data) ? data.toString('utf8') : String(data);
+      } catch {
+        return;
+      }
+      handleMessage(ws, raw).catch((err) => {
+        jsonLog('error', 'ethstats_handler_error', {
+          node: ws.nodeName,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      });
+    });
+
+    ws.on('close', (code: number, reason: Buffer) => {
+      clearPrimusPing(ws);
+      const durationSeconds = Math.round((Date.now() - ws.connectedAt) / 1000);
+      jsonLog('info', 'ethstats_disconnected', {
+        remoteIp: ws.remoteIp,
+        node: ws.nodeName || '(unauthenticated)',
+        code,
+        reason: reason?.toString() ?? '',
+        durationSeconds,
+        activeConnections: wss.clients.size,
+      });
+    });
+
+    ws.on('error', (err: Error) => {
+      clearPrimusPing(ws);
+      jsonLog('error', 'ethstats_socket_error', {
+        remoteIp: ws.remoteIp,
+        node: ws.nodeName || '(unauthenticated)',
+        error: err.message,
+      });
+    });
+  });
+
+  jsonLog('info', 'ethstats_server_started', {
+    port: ETHSTATS_PORT,
+    path: '/api',
+    maxPayloadMb: MAX_MSG_BYTES / (1024 * 1024),
+    maxConnections: MAX_CONNECTIONS,
+    primusPingMs: PRIMUS_PING_MS,
+    secretsConfigured: SECRETS_RAW.split('|').filter(Boolean).length,
+    db: (DATABASE_URL as string).replace(/:[^:@]+@/, ':***@'),
+  });
+
+  // ── Graceful shutdown ───────────────────────────────────────────────────────
+  const shutdown = (signal: string): void => {
+    jsonLog('info', 'ethstats_shutdown', { signal });
+    wss.clients.forEach((s) => {
+      clearPrimusPing(s as EthstatsSocket);
+      s.close(1001, 'server shutting down');
+    });
+    wss.close(() => {
+      pool.end().then(() => process.exit(0)).catch(() => process.exit(1));
+    });
+  };
+
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT',  () => shutdown('SIGINT'));
+}
+
+main();

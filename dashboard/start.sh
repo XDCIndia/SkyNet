@@ -18,6 +18,7 @@ export DATABASE_URL=${DATABASE_URL:-postgresql://gateway:***@localhost:5433/xdc_
 export RPC_URL=${RPC_URL:-http://127.0.0.1:8989}
 export PROMETHEUS_URL=${PROMETHEUS_URL:-http://localhost:9090}
 export WS_PORT=${WS_PORT:-3006}
+export ETHSTATS_PORT=${ETHSTATS_PORT:-3007}
 export PORT=${PORT:-3005}
 
 echo "=== XDCNetOwn Dashboard ==="
@@ -26,6 +27,7 @@ echo "Database: ${DATABASE_URL//:*@/:***@}"
 echo "RPC: $RPC_URL"
 echo "Dashboard Port: $PORT"
 echo "WebSocket Port: $WS_PORT"
+echo "Ethstats Port: $ETHSTATS_PORT"
 echo ""
 
 # Initialize database schema (ignore errors if already exists)
@@ -42,7 +44,13 @@ npx tsx ws-server.ts &
 WS_PID=$!
 echo "WebSocket PID: $WS_PID"
 
-# Give WS server time to start
+# Start ethstats ingestion server in background
+echo "[2b/3] Starting ethstats server on port $ETHSTATS_PORT..."
+npx tsx ethstats-server.ts &
+ETHSTATS_PID=$!
+echo "Ethstats PID: $ETHSTATS_PID"
+
+# Give servers time to start
 sleep 2
 
 # Cleanup function
@@ -52,6 +60,10 @@ cleanup() {
   if [ -n "$WS_PID" ] && kill -0 $WS_PID 2>/dev/null; then
     kill $WS_PID
     echo "Stopped WebSocket server"
+  fi
+  if [ -n "$ETHSTATS_PID" ] && kill -0 $ETHSTATS_PID 2>/dev/null; then
+    kill $ETHSTATS_PID
+    echo "Stopped ethstats server"
   fi
   exit 0
 }
