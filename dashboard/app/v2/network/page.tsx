@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { ErrorState } from '@/components/ui';
 
 const V2_BACKOFF_BASE_MS = 5_000;
 const V2_BACKOFF_MAX_MS = 60_000;
@@ -51,11 +52,13 @@ export default function V2NetworkPage() {
   const [statsStale, setStatsStale] = useState(false);
   const [masternodeCount, setMasternodeCount] = useState<{ active: number; standby: number } | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const retryDelayRef = useRef(V2_BACKOFF_BASE_MS);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const fetchData = useCallback(async () => {
     try {
+      setError(null);
       const [netRes, mnRes] = await Promise.all([
         fetch('/api/v1/network/stats', { cache: 'no-store' }),
         fetch('/api/v1/masternodes', { cache: 'no-store' }),
@@ -86,8 +89,12 @@ export default function V2NetworkPage() {
           standby: mns.filter((m: any) => m.isStandby || m.status === 'standby').length,
         });
       }
+
+      if (!netRes.ok && !mnRes.ok) {
+        setError('Network and masternode data unavailable');
+      }
     } catch (e) {
-      console.error(e);
+      setError(e instanceof Error ? e.message : 'Failed to load network stats');
       setStatsStale(true);
       retryDelayRef.current = Math.min(retryDelayRef.current * 2, V2_BACKOFF_MAX_MS);
       retryTimerRef.current = setTimeout(fetchData, retryDelayRef.current);
@@ -96,6 +103,13 @@ export default function V2NetworkPage() {
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const handleRetry = useCallback(() => {
+    retryDelayRef.current = V2_BACKOFF_BASE_MS;
+    if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
+    setLoading(true);
+    fetchData();
+  }, [fetchData]);
 
   useEffect(() => {
     fetchData();
@@ -112,6 +126,10 @@ export default function V2NetworkPage() {
         <div style={{ width: 36, height: 36, borderRadius: '50%', border: '2px solid rgba(255,255,255,0.05)', borderTop: '2px solid rgba(0,212,255,0.8)', animation: 'spin 0.8s linear infinite' }} />
       </div>
     );
+  }
+
+  if (error) {
+    return <ErrorState title="Failed to load network stats" message={error} onRetry={handleRetry} />;
   }
 
   const epoch = stats?.epoch;

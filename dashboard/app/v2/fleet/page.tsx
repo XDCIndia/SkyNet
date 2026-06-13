@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
+import { ErrorState, Modal } from '@/components/ui';
 
 interface FleetNode {
   id: string;
@@ -46,11 +47,17 @@ export default function V2FleetPage() {
   const [nodes, setNodes] = useState<FleetNode[]>([]);
   const [alerts, setAlerts] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [expandedHosts, setExpandedHosts] = useState<Set<string>>(new Set());
+  const [alertModal, setAlertModal] = useState<{ open: boolean; title: string; message: string } | null>(null);
+
+  const showAlert = (title: string, message: string) => setAlertModal({ open: true, title, message });
+  const hideAlert = () => setAlertModal(null);
 
   const fetchData = useCallback(async () => {
     try {
+      setError(null);
       const [fleetRes, alertsRes] = await Promise.all([
         fetch('/api/v1/fleet/overview', { cache: 'no-store' }),
         fetch('/api/v1/alerts', { cache: 'no-store' }),
@@ -62,17 +69,24 @@ export default function V2FleetPage() {
         // Auto-expand all hosts
         const hosts = new Set<string>(n.map((node: FleetNode) => node.host || 'unknown'));
         setExpandedHosts(hosts);
+      } else {
+        setError('Failed to load fleet overview');
       }
       if (alertsRes.ok) {
         const d = await alertsRes.json();
         setAlerts(d.alerts || []);
       }
     } catch (e) {
-      console.error(e);
+      setError(e instanceof Error ? e.message : 'Failed to load fleet overview');
     } finally {
       setLoading(false);
     }
   }, []);
+
+  const handleRetry = useCallback(() => {
+    setLoading(true);
+    fetchData();
+  }, [fetchData]);
 
   useEffect(() => {
     fetchData();
@@ -123,6 +137,10 @@ export default function V2FleetPage() {
         <div style={{ width: 36, height: 36, borderRadius: '50%', border: '2px solid rgba(255,255,255,0.05)', borderTop: '2px solid rgba(0,212,255,0.8)', animation: 'spin 0.8s linear infinite' }} />
       </div>
     );
+  }
+
+  if (error) {
+    return <ErrorState title="Failed to load fleet overview" message={error} onRetry={handleRetry} />;
   }
 
   return (
@@ -176,7 +194,7 @@ export default function V2FleetPage() {
               { label: '↑ Update Selected', color: '#30D158' },
               { label: '⊘ Force Sync', color: '#FF9F0A' },
             ].map(a => (
-              <button key={a.label} onClick={() => alert('Action: ' + a.label + ' — implement via API')}
+              <button key={a.label} onClick={() => showAlert('Action not implemented', `${a.label} will be implemented via API.`)}
                 style={{ padding: '6px 14px', borderRadius: 8, background: `${a.color}15`, border: `1px solid ${a.color}30`, color: a.color, fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>
                 {a.label}
               </button>
@@ -296,6 +314,14 @@ export default function V2FleetPage() {
             })}
           </div>
         </div>
+      )}
+      {alertModal && (
+        <Modal
+          isOpen={alertModal.open}
+          title={alertModal.title}
+          message={alertModal.message}
+          onClose={hideAlert}
+        />
       )}
     </div>
   );

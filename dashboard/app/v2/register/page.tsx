@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
+import Link from 'next/link';
 import { Button } from '@/components/ui/Button';
 
 // ── Types ────────────────────────────────────────────────────
@@ -497,12 +498,12 @@ export default function V2RegisterPage() {
             >
               Register Another Node
             </button>
-            <a
+            <Link
               href="/v2/nodes"
               style={{ flex: 1, padding: '11px 0', borderRadius: 10, background: 'rgba(0,212,255,0.08)', border: '1px solid rgba(0,212,255,0.2)', color: '#0AD4FF', fontSize: 13, fontWeight: 700, cursor: 'pointer', textAlign: 'center', textDecoration: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
             >
               View Fleet →
-            </a>
+            </Link>
           </div>
         </div>
       </div>

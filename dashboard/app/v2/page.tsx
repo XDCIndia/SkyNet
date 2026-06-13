@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef, useCallback } from "react";
+import { ErrorState } from "@/components/ui";
 
 interface NodeData {
   id: string; name: string; host: string; clientType: string; nodeType: string;
@@ -165,15 +166,23 @@ export default function SkyNetV2Dashboard() {
   const [activeFilter, setActiveFilter] = useState("all");
   const [fleet, setFleet] = useState<FleetData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [lastRefresh, setLastRefresh] = useState(Date.now());
 
   const fetchFleet = useCallback(async () => {
     try {
+      setError(null);
       const res = await fetch('/api/v1/fleet/status', { cache: 'no-store' });
       const json = await res.json();
       if (json.success) { setFleet(json.data); setLastRefresh(Date.now()); }
-    } catch (e) { console.error(e); } finally { setLoading(false); }
+      else { setError(json.error || 'Failed to load fleet data'); }
+    } catch (e) { setError(e instanceof Error ? e.message : 'Failed to load fleet data'); } finally { setLoading(false); }
   }, []);
+
+  const handleRetry = useCallback(() => {
+    setLoading(true);
+    fetchFleet();
+  }, [fetchFleet]);
 
   useEffect(() => { fetchFleet(); const t = setInterval(fetchFleet, 15000); return () => clearInterval(t); }, [fetchFleet]);
 
@@ -204,6 +213,10 @@ export default function SkyNetV2Dashboard() {
       <div style={{ width: 36, height: 36, borderRadius: "50%", border: "2px solid rgba(0,212,255,0.2)", borderTop: "2px solid rgba(0,212,255,0.8)", animation: "spin 1s linear infinite" }} />
       <span style={{ color: "rgba(255,255,255,0.3)", fontSize: 13 }}>Loading fleet…</span>
     </div>
+  );
+
+  if (error) return (
+    <ErrorState title="Failed to load fleet" message={error} onRetry={handleRetry} />
   );
 
   return (

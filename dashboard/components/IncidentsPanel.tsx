@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { ChevronDown, ChevronUp, ExternalLink, AlertCircle, AlertTriangle, Info, CheckCircle, Minimize2, Maximize2 } from 'lucide-react';
+import { Modal } from '@/components/ui';
 
 interface Incident {
   id: number;
@@ -37,6 +38,10 @@ export default function IncidentsPanel({ refreshInterval = 30000, defaultCollaps
   const [filter, setFilter] = useState<'all' | 'critical' | 'warning' | 'info'>('all');
   const [isCollapsed, setIsCollapsed] = useState(defaultCollapsed);
   const [resolvingId, setResolvingId] = useState<number | null>(null);
+  const [modal, setModal] = useState<{ open: boolean; title: string; message: string } | null>(null);
+
+  const showAlert = (title: string, message: string) => setModal({ open: true, title, message });
+  const hideModal = () => setModal(null);
 
   const fetchIncidents = async () => {
     try {
@@ -88,11 +93,11 @@ export default function IncidentsPanel({ refreshInterval = 30000, defaultCollaps
           setExpandedIncident(null);
         }
       } else {
-        alert(`Failed to resolve: ${data.error}`);
+        showAlert('Failed to resolve', data.error || 'Could not resolve incident.');
       }
     } catch (error) {
       console.error('Error resolving incident:', error);
-      alert('Failed to resolve incident');
+      showAlert('Failed to resolve', 'Network error while resolving incident.');
     } finally {
       setResolvingId(null);
     }
@@ -371,6 +376,15 @@ export default function IncidentsPanel({ refreshInterval = 30000, defaultCollaps
             </div>
           )}
         </div>
+      )}
+
+      {modal && (
+        <Modal
+          isOpen={modal.open}
+          title={modal.title}
+          message={modal.message}
+          onClose={hideModal}
+        />
       )}
     </div>
   );

@@ -4,6 +4,7 @@ import { ThemeProvider } from "next-themes";
 import "./globals.css";
 import { ServiceWorkerRegistration } from "@/components/ServiceWorkerRegistration";
 import { WebVitalsReporter } from "@/components/WebVitalsReporter";
+import { ErrorBoundary } from "@/components/ui";
 
 // Import server initialization (only runs on server)
 import "@/lib/server-init";
@@ -77,16 +78,18 @@ export default function RootLayout({
         <link rel="apple-touch-icon" href="/xdc-logo.png" />
       </head>
       <body className={`${firaSans.variable} ${firaCode.variable} ${dmSans.variable} ${jetbrainsMono.variable} antialiased`}>
-        <ThemeProvider
-          attribute="data-theme"
-          defaultTheme="dark"
-          enableSystem={true}
-          disableTransitionOnChange={false}
-        >
-          {children}
-        </ThemeProvider>
-        <ServiceWorkerRegistration />
-        <WebVitalsReporter />
+        <ErrorBoundary>
+          <ThemeProvider
+            attribute="data-theme"
+            defaultTheme="dark"
+            enableSystem={true}
+            disableTransitionOnChange={false}
+          >
+            {children}
+          </ThemeProvider>
+          <ServiceWorkerRegistration />
+          <WebVitalsReporter />
+        </ErrorBoundary>
       </body>
     </html>
   );

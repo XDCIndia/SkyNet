@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
+import { ErrorState } from '@/components/ui';
 
 interface Node {
   id: string;
@@ -65,16 +66,20 @@ function blockHeightColor(height: number, maxHeight: number): string {
 export default function MultiClientPage() {
   const [nodes, setNodes] = useState<Node[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [forkStatus, setForkStatus] = useState<any>(null);
   const [lastUpdated, setLastUpdated] = useState(0);
 
   const fetchData = useCallback(async () => {
     try {
+      setError(null);
       // Fetch nodes
       const nodesRes = await fetch('/api/v1/nodes', { cache: 'no-store' });
       if (nodesRes.ok) {
         const nodesData = await nodesRes.json();
         setNodes(nodesData.nodes || []);
+      } else {
+        setError('Failed to load nodes');
       }
 
       // Fetch fork status
@@ -86,11 +91,16 @@ export default function MultiClientPage() {
 
       setLastUpdated(0);
     } catch (e) {
-      console.error('Error fetching data:', e);
+      setError(e instanceof Error ? e.message : 'Failed to load multi-client data');
     } finally {
       setLoading(false);
     }
   }, []);
+
+  const handleRetry = useCallback(() => {
+    setLoading(true);
+    fetchData();
+  }, [fetchData]);
 
   useEffect(() => {
     fetchData();
@@ -195,6 +205,10 @@ export default function MultiClientPage() {
         }} />
       </div>
     );
+  }
+
+  if (error) {
+    return <ErrorState title="Failed to load multi-client data" message={error} onRetry={handleRetry} />;
   }
 
   return (

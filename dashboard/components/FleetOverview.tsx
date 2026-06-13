@@ -2,6 +2,7 @@
 
 import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
+import { Modal } from '@/components/ui';
 import { 
   Server, 
   Activity, 
@@ -340,6 +341,11 @@ export default function FleetOverview() {
   // Previous block heights for calculating blocks/min and block increase
   const prevBlockDataRef = useRef<PreviousBlockData>({});
   const [blockIncreases, setBlockIncreases] = useState<{ [nodeId: string]: number }>({});
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [alertModal, setAlertModal] = useState<{ open: boolean; title: string; message: string } | null>(null);
+
+  const showAlert = (title: string, message: string) => setAlertModal({ open: true, title, message });
+  const hideAlert = () => setAlertModal(null);
 
   // Fetch nodes from API with network filter (Issue #68)
   const fetchNodes = useCallback(async () => {
@@ -596,31 +602,34 @@ export default function FleetOverview() {
 
   const handleBulkAction = async (action: string) => {
     if (action === 'delete') {
-      if (!confirm(`Delete ${selectedNodes.size} selected node(s)? This cannot be undone.`)) return;
-      const ids = Array.from(selectedNodes);
-      try {
-        const res = await fetch('/api/v1/nodes/bulk-delete', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-api-key': 'xdc-netown-key-2026-prod',
-          },
-          body: JSON.stringify({ nodeIds: ids, confirm: true }),
-        });
-        if (res.ok) {
-          setNodes(prev => prev.filter(n => !selectedNodes.has(n.id)));
-          setSelectedNodes(new Set());
-        } else {
-          const err = await res.json();
-          alert(`Delete failed: ${err.error || res.statusText}`);
-        }
-      } catch (e) {
-        alert('Delete failed: network error');
-      }
+      setConfirmDelete(true);
       return;
     }
-    console.log(`Bulk ${action} for nodes:`, Array.from(selectedNodes));
-    setSelectedNodes(new Set());
+    // other actions remain unchanged
+  };
+
+  const handleConfirmDelete = async () => {
+    setConfirmDelete(false);
+    const ids = Array.from(selectedNodes);
+    try {
+      const res = await fetch('/api/v1/nodes/bulk-delete', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-api-key': 'xdc-netown-key-2026-prod',
+        },
+        body: JSON.stringify({ nodeIds: ids, confirm: true }),
+      });
+      if (res.ok) {
+        setNodes(prev => prev.filter(n => !selectedNodes.has(n.id)));
+        setSelectedNodes(new Set());
+      } else {
+        const err = await res.json();
+        showAlert('Delete failed', err.error || res.statusText);
+      }
+    } catch (e) {
+      showAlert('Delete failed', 'Network error');
+    }
   };
 
   const handleNodeAction = (nodeId: string, action: string) => {
@@ -1527,6 +1536,25 @@ export default function FleetOverview() {
             Clear filters
           </button>
         </div>
+      )}
+
+      <Modal
+        isOpen={confirmDelete}
+        title={`Delete ${selectedNodes.size} selected node(s)?`}
+        message="This action cannot be undone."
+        onClose={() => setConfirmDelete(false)}
+        onConfirm={handleConfirmDelete}
+        confirmText="Delete"
+        variant="destructive"
+      />
+
+      {alertModal && (
+        <Modal
+          isOpen={alertModal.open}
+          title={alertModal.title}
+          message={alertModal.message}
+          onClose={hideAlert}
+        />
       )}
     </div>
   );

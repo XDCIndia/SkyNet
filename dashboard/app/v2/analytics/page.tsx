@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
+import { ErrorState } from '@/components/ui';
 
 interface AnalyticsPoint {
   time: string;
@@ -118,11 +119,13 @@ export default function V2AnalyticsPage() {
   const [data, setData] = useState<AnalyticsPoint[]>([]);
   const [fleetData, setFleetData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [selectedMetric, setSelectedMetric] = useState<string>('blocks');
   const [range, setRange] = useState<string>('24h');
 
   const fetchData = useCallback(async () => {
     try {
+      setError(null);
       const [analyticsRes, fleetRes] = await Promise.all([
         fetch(`/api/v1/analytics?metric=${selectedMetric}&range=${range}`, { cache: 'no-store' }),
         fetch('/api/v1/fleet/status', { cache: 'no-store' }),
@@ -131,17 +134,24 @@ export default function V2AnalyticsPage() {
       if (analyticsRes.ok) {
         const d = await analyticsRes.json();
         setData(d.timeseries || d.data?.timeseries || []);
+      } else {
+        setError('Failed to load analytics');
       }
       if (fleetRes.ok) {
         const d = await fleetRes.json();
         setFleetData(d.data);
       }
     } catch (e) {
-      console.error(e);
+      setError(e instanceof Error ? e.message : 'Failed to load analytics');
     } finally {
       setLoading(false);
     }
   }, [selectedMetric, range]);
+
+  const handleRetry = useCallback(() => {
+    setLoading(true);
+    fetchData();
+  }, [fetchData]);
 
   useEffect(() => {
     fetchData();
@@ -197,6 +207,10 @@ export default function V2AnalyticsPage() {
         <div style={{ width: 36, height: 36, borderRadius: '50%', border: '2px solid rgba(255,255,255,0.05)', borderTop: '2px solid rgba(0,212,255,0.8)', animation: 'spin 0.8s linear infinite' }} />
       </div>
     );
+  }
+
+  if (error) {
+    return <ErrorState title="Failed to load analytics" message={error} onRetry={handleRetry} />;
   }
 
   return (

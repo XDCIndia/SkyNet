@@ -9,6 +9,7 @@ import NetworkFilter from '@/components/NetworkFilter';
 import { DashboardPageSkeleton } from '@/components/Skeleton';
 import { formatTimeAgo } from '@/lib/formatters';
 import { Term } from '@/components/ui/Glossary';
+import { Modal } from '@/components/ui';
 import {
   Server,
   AlertTriangle,
@@ -701,6 +702,7 @@ function HomeContent() {
   const [lastUpdated, setLastUpdated] = useState(0);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [resultModal, setResultModal] = useState<{ open: boolean; title: string; message: string } | null>(null);
   const [networkFilter, setNetworkFilter] = useState(() => searchParams.get('network') || 'all');
   const [clientFilter, setClientFilter] = useState(() => searchParams.get('client') || 'all');
   const [osFilter, setOsFilter] = useState('all');
@@ -1134,12 +1136,12 @@ function HomeContent() {
         setSelectedNodes(new Set());
         setShowDeleteConfirm(false);
         // Show success message
-        alert(`Successfully deleted ${result.summary.deleted} node(s)`);
+        setResultModal({ open: true, title: 'Nodes deleted', message: `Successfully deleted ${result.summary.deleted} node(s)` });
       } else {
-        alert(`Delete failed: ${result.error || 'Unknown error'}`);
+        setResultModal({ open: true, title: 'Delete failed', message: result.error || 'Unknown error' });
       }
     } catch (error: any) {
-      alert(`Delete failed: ${error.message}`);
+      setResultModal({ open: true, title: 'Delete failed', message: error.message });
     } finally {
       setDeleting(false);
     }
@@ -1437,50 +1439,38 @@ function HomeContent() {
 
       {/* Bulk Delete Confirmation Modal */}
       {showDeleteConfirm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
-          <div className="bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-xl p-6 max-w-md w-full mx-4 shadow-xl">
-            <div className="flex items-start gap-3 mb-4">
-              <div className="w-10 h-10 rounded-xl bg-red-500/10 flex items-center justify-center text-red-500">
-                <AlertTriangle className="w-5 h-5" />
-              </div>
-              <div className="flex-1">
-                <h3 className="text-lg font-semibold text-[var(--text-primary)] mb-1">
-                  Delete {selectedNodes.size} Node{selectedNodes.size !== 1 ? 's' : ''}?
-                </h3>
-                <p className="text-sm text-[var(--text-secondary)]">
-                  This will permanently delete all node data including metrics, peers, incidents, and command history. This action cannot be undone.
-                </p>
-              </div>
-            </div>
-
-            <div className="flex gap-3 justify-end">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <div className="bg-[var(--bg-card)] rounded-xl border border-[var(--border-subtle)] w-full max-w-md p-6 shadow-[var(--shadow-md)]">
+            <h3 className="text-lg font-semibold text-[var(--text-primary)]">Delete selected nodes?</h3>
+            <p className="mt-2 text-sm text-[var(--text-secondary)]">
+              This will delete {selectedNodes.size} selected node{selectedNodes.size !== 1 ? 's' : ''}. This action cannot be undone.
+            </p>
+            <div className="mt-6 flex justify-end gap-3">
               <button
                 onClick={() => setShowDeleteConfirm(false)}
-                disabled={deleting}
-                className="px-4 py-2 text-sm bg-[var(--bg-hover)] hover:bg-[var(--bg-hover)] text-[var(--text-primary)] rounded-lg transition-colors disabled:opacity-50"
+                className="px-4 py-2 text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] rounded-lg transition-colors"
               >
                 Cancel
               </button>
               <button
                 onClick={handleBulkDelete}
                 disabled={deleting}
-                className="px-4 py-2 text-sm bg-red-500 hover:bg-red-600 text-white rounded-lg transition-colors disabled:opacity-50 flex items-center gap-2"
+                className="px-4 py-2 text-sm font-medium bg-[var(--critical)] text-white rounded-lg hover:opacity-90 disabled:opacity-50 transition-colors"
               >
-                {deleting ? (
-                  <>
-                    <RefreshCw className="w-4 h-4 animate-spin" />
-                    Deleting...
-                  </>
-                ) : (
-                  <>
-                    <Trash2 className="w-4 h-4" />
-                    Delete Permanently
-                  </>
-                )}
+                {deleting ? 'Deleting...' : 'Delete'}
               </button>
             </div>
           </div>
         </div>
+      )}
+
+      {resultModal && (
+        <Modal
+          isOpen={resultModal.open}
+          title={resultModal.title}
+          message={resultModal.message}
+          onClose={() => setResultModal(null)}
+        />
       )}
     </DashboardLayout>
   );

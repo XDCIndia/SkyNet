@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
+import { ErrorState } from '@/components/ui';
 
 interface Peer {
   enode: string;
@@ -27,6 +28,7 @@ export default function V2PeersPage() {
   const [peers, setPeers] = useState<Peer[]>([]);
   const [healthyPeers, setHealthyPeers] = useState<Peer[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [filterClient, setFilterClient] = useState('all');
   const [minBlock, setMinBlock] = useState('');
@@ -35,6 +37,7 @@ export default function V2PeersPage() {
 
   const fetchData = useCallback(async () => {
     try {
+      setError(null);
       const [peersRes, healthyRes] = await Promise.all([
         fetch('/api/v1/peers', { cache: 'no-store' }),
         fetch('/api/v1/peers/healthy', { cache: 'no-store' }),
@@ -42,17 +45,26 @@ export default function V2PeersPage() {
       if (peersRes.ok) {
         const d = await peersRes.json();
         setPeers(d.peers || []);
+      } else {
+        setError('Failed to load peers');
       }
       if (healthyRes.ok) {
         const d = await healthyRes.json();
         setHealthyPeers(d.peers || []);
+      } else {
+        setError('Failed to load healthy peers');
       }
     } catch (e) {
-      console.error(e);
+      setError(e instanceof Error ? e.message : 'Failed to load peers');
     } finally {
       setLoading(false);
     }
   }, []);
+
+  const handleRetry = useCallback(() => {
+    setLoading(true);
+    fetchData();
+  }, [fetchData]);
 
   useEffect(() => {
     fetchData();
@@ -94,6 +106,10 @@ export default function V2PeersPage() {
         <div style={{ width: 36, height: 36, borderRadius: '50%', border: '2px solid rgba(255,255,255,0.05)', borderTop: '2px solid rgba(0,212,255,0.8)', animation: 'spin 0.8s linear infinite' }} />
       </div>
     );
+  }
+
+  if (error) {
+    return <ErrorState title="Failed to load peers" message={error} onRetry={handleRetry} />;
   }
 
   const clientDist = useMemo(() => {

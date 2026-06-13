@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { EmptyState } from '@/components/ui';
+import { EmptyState, ErrorState } from '@/components/ui';
 import { AlertCircle } from 'lucide-react';
 
 interface Issue {
@@ -40,6 +40,7 @@ function timeAgo(ts: string) {
 export default function V2IssuesPage() {
   const [issues, setIssues] = useState<Issue[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [filterRepo, setFilterRepo] = useState('all');
   const [filterSeverity, setFilterSeverity] = useState('all');
@@ -48,17 +49,25 @@ export default function V2IssuesPage() {
 
   const fetchData = useCallback(async () => {
     try {
+      setError(null);
       const res = await fetch('/api/v1/issues', { cache: 'no-store' });
       if (res.ok) {
         const d = await res.json();
         setIssues(d.issues || []);
+      } else {
+        setError('Failed to load issues');
       }
     } catch (e) {
-      console.error(e);
+      setError(e instanceof Error ? e.message : 'Failed to load issues');
     } finally {
       setLoading(false);
     }
   }, []);
+
+  const handleRetry = useCallback(() => {
+    setLoading(true);
+    fetchData();
+  }, [fetchData]);
 
   useEffect(() => {
     fetchData();
@@ -97,6 +106,10 @@ export default function V2IssuesPage() {
         <div style={{ width: 36, height: 36, borderRadius: '50%', border: '2px solid rgba(255,255,255,0.05)', borderTop: '2px solid rgba(0,212,255,0.8)', animation: 'spin 0.8s linear infinite' }} />
       </div>
     );
+  }
+
+  if (error) {
+    return <ErrorState title="Failed to load issues" message={error} onRetry={handleRetry} />;
   }
 
   return (

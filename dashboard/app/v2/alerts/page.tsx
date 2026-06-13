@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
+import { ErrorState } from '@/components/ui';
 
 interface Alert {
   id: string;
@@ -48,12 +49,14 @@ export default function V2AlertsPage() {
   const [alerts, setAlerts] = useState<Alert[]>([]);
   const [rules, setRules] = useState<AlertRule[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<'active' | 'rules' | 'history'>('active');
   const [showNewRule, setShowNewRule] = useState(false);
   const [newRule, setNewRule] = useState<{ name: string; conditionType: string; thresholdValue: number; durationMinutes: number; severity: 'critical' | 'warning' | 'info' }>({ name: '', conditionType: 'node_offline', thresholdValue: 5, durationMinutes: 5, severity: 'warning' });
 
   const fetchData = useCallback(async () => {
     try {
+      setError(null);
       const [alertsRes, rulesRes] = await Promise.all([
         fetch('/api/v1/alerts', { cache: 'no-store' }),
         fetch('/api/v1/alerts/rules', { cache: 'no-store' }),
@@ -61,17 +64,24 @@ export default function V2AlertsPage() {
       if (alertsRes.ok) {
         const d = await alertsRes.json();
         setAlerts(d.alerts || []);
+      } else {
+        setError('Failed to load alerts');
       }
       if (rulesRes.ok) {
         const d = await rulesRes.json();
         setRules(d.data || d.rules || []);
       }
     } catch (e) {
-      console.error(e);
+      setError(e instanceof Error ? e.message : 'Failed to load alerts');
     } finally {
       setLoading(false);
     }
   }, []);
+
+  const handleRetry = useCallback(() => {
+    setLoading(true);
+    fetchData();
+  }, [fetchData]);
 
   useEffect(() => {
     fetchData();
@@ -94,7 +104,7 @@ export default function V2AlertsPage() {
       setShowNewRule(false);
       fetchData();
     } catch (e) {
-      console.error(e);
+      setError(e instanceof Error ? e.message : 'Failed to create alert rule');
     }
   };
 
@@ -104,6 +114,10 @@ export default function V2AlertsPage() {
         <div style={{ width: 36, height: 36, borderRadius: '50%', border: '2px solid rgba(255,255,255,0.05)', borderTop: '2px solid rgba(0,212,255,0.8)', animation: 'spin 0.8s linear infinite' }} />
       </div>
     );
+  }
+
+  if (error) {
+    return <ErrorState title="Failed to load alerts" message={error} onRetry={handleRetry} />;
   }
 
   return (

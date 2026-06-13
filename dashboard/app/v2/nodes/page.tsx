@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
+import { ErrorState } from '@/components/ui';
 
 interface Node {
   id: string;
@@ -76,6 +77,7 @@ function MiniBar({ value, color }: { value: number; color: string }) {
 export default function V2NodesPage() {
   const [nodes, setNodes] = useState<Node[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [filterStatus, setFilterStatus] = useState('all');
   const [filterClient, setFilterClient] = useState('all');
@@ -84,15 +86,22 @@ export default function V2NodesPage() {
 
   const fetchNodes = useCallback(async () => {
     try {
+      setError(null);
       const res = await fetch('/api/v1/fleet/status', { cache: 'no-store' });
       const data = await res.json();
       if (data.success) setNodes(data.data?.nodes || []);
+      else setError(data.error || 'Failed to load nodes');
     } catch (e) {
-      console.error(e);
+      setError(e instanceof Error ? e.message : 'Failed to load nodes');
     } finally {
       setLoading(false);
     }
   }, []);
+
+  const handleRetry = useCallback(() => {
+    setLoading(true);
+    fetchNodes();
+  }, [fetchNodes]);
 
   useEffect(() => {
     fetchNodes();
@@ -136,6 +145,10 @@ export default function V2NodesPage() {
         <div style={{ width: 36, height: 36, borderRadius: '50%', border: '2px solid rgba(255,255,255,0.05)', borderTop: '2px solid rgba(0,212,255,0.8)', animation: 'spin 0.8s linear infinite' }} />
       </div>
     );
+  }
+
+  if (error) {
+    return <ErrorState title="Failed to load nodes" message={error} onRetry={handleRetry} />;
   }
 
   return (

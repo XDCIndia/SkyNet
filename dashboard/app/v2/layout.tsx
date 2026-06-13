@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react';
 import Image from 'next/image';
+import Link from 'next/link';
 
 // ── Canvas ──────────────────────────────────────────────────
 function NetworkCanvas() {
@@ -34,14 +35,14 @@ function NetworkCanvas() {
 function NavItem({ icon, label, active, badge, href, onClick }: { icon: string; label: string; active?: boolean; badge?: number | string; href: string; onClick?: () => void }) {
   const [hov, setHov] = useState(false);
   return (
-    <a href={href} onClick={onClick} style={{ textDecoration: 'none' }} onMouseEnter={() => setHov(true)} onMouseLeave={() => setHov(false)}>
+    <Link href={href} onClick={onClick} style={{ textDecoration: 'none' }} onMouseEnter={() => setHov(true)} onMouseLeave={() => setHov(false)}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px 14px', borderRadius: 12, background: active ? 'rgba(0,212,255,0.08)' : hov ? 'rgba(255,255,255,0.04)' : 'transparent', cursor: 'pointer', transition: 'all 0.2s', position: 'relative' }}>
         {active && <div style={{ position: 'absolute', left: -1, top: '25%', bottom: '25%', width: 2, background: 'rgba(0,212,255,0.8)', borderRadius: 1, boxShadow: '0 0 6px rgba(0,212,255,0.4)' }} />}
         <span style={{ fontSize: 13, opacity: active ? 0.9 : 0.35, filter: active ? 'drop-shadow(0 0 3px rgba(0,212,255,0.3))' : 'none' }}>{icon}</span>
         <span style={{ fontSize: 13, fontWeight: active ? 600 : 400, color: active ? 'rgba(0,212,255,0.9)' : hov ? 'rgba(255,255,255,0.6)' : 'rgba(255,255,255,0.4)', flex: 1 }}>{label}</span>
         {badge !== undefined && <span style={{ fontSize: 9, fontWeight: 700, padding: '2px 7px', borderRadius: 10, background: 'rgba(255,69,58,0.15)', color: '#FF453A', border: '1px solid rgba(255,69,58,0.2)' }}>{badge}</span>}
       </div>
-    </a>
+    </Link>
   );
 }
 

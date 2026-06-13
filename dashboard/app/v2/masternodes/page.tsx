@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
+import { ErrorState } from '@/components/ui';
 
 interface Masternode {
   address: string;
@@ -53,6 +54,7 @@ const PAGE_SIZE = 25;
 export default function V2MasternodesPage() {
   const [masternodes, setMasternodes] = useState<Masternode[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [filterStatus, setFilterStatus] = useState('all');
   const [page, setPage] = useState(1);
@@ -60,17 +62,25 @@ export default function V2MasternodesPage() {
 
   const fetchData = useCallback(async () => {
     try {
+      setError(null);
       const res = await fetch('/api/v1/masternodes', { cache: 'no-store' });
       if (res.ok) {
         const d = await res.json();
         setMasternodes(d.masternodes || []);
+      } else {
+        setError('Failed to load masternodes');
       }
     } catch (e) {
-      console.error(e);
+      setError(e instanceof Error ? e.message : 'Failed to load masternodes');
     } finally {
       setLoading(false);
     }
   }, []);
+
+  const handleRetry = useCallback(() => {
+    setLoading(true);
+    fetchData();
+  }, [fetchData]);
 
   useEffect(() => {
     fetchData();
@@ -115,6 +125,10 @@ export default function V2MasternodesPage() {
         <div style={{ width: 36, height: 36, borderRadius: '50%', border: '2px solid rgba(255,255,255,0.05)', borderTop: '2px solid rgba(0,212,255,0.8)', animation: 'spin 0.8s linear infinite' }} />
       </div>
     );
+  }
+
+  if (error) {
+    return <ErrorState title="Failed to load masternodes" message={error} onRetry={handleRetry} />;
   }
 
   return (

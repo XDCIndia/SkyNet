@@ -29,7 +29,7 @@ import {
   Send,
 } from 'lucide-react';
 import DashboardLayout from '@/components/DashboardLayout';
-import { Button, EmptyState } from '@/components/ui';
+import { Button, EmptyState, Modal } from '@/components/ui';
 import {
   fetchWithAdminAuth,
   getAdminToken,
@@ -122,7 +122,13 @@ function StatusBadge({ status }: { status: string }) {
   );
 }
 
-export default function AlertsPage() {
+function AlertsPage({
+  onShowAlert,
+  onShowConfirm,
+}: {
+  onShowAlert: (title: string, message: string) => void;
+  onShowConfirm: (title: string, message: string, onConfirm: () => void) => void;
+}) {
   const [activeTab, setActiveTab] = useState<'active' | 'rules' | 'channels' | 'history'>('active');
   const [rules, setRules] = useState<AlertRule[]>([]);
   const [channels, setChannels] = useState<AlertChannel[]>([]);
@@ -149,6 +155,14 @@ export default function AlertsPage() {
   // #131 — per-channel test-fire results keyed by channel id
   type TestResult = { delivered: boolean; latencyMs: number; error?: string; testedAt: number } | 'pending';
   const [testResults, setTestResults] = useState<Record<string, TestResult>>({});
+  const [alertModal, setAlertModal] = useState<{ open: boolean; title: string; message: string } | null>(null);
+  const [confirmModal, setConfirmModal] = useState<{ open: boolean; title: string; message: string; onConfirm: () => void } | null>(null);
+
+  const internalShowAlert = (title: string, message: string) => setAlertModal({ open: true, title, message });
+  const hideAlert = () => setAlertModal(null);
+
+  const internalShowConfirm = (title: string, message: string, onConfirm: () => void) => setConfirmModal({ open: true, title, message, onConfirm });
+  const hideConfirm = () => setConfirmModal(null);
 
   const handleTestChannel = useCallback(async (channelId: string) => {
     setTestResults((prev: Record<string, TestResult>) => ({ ...prev, [channelId]: 'pending' }));
@@ -270,34 +284,47 @@ export default function AlertsPage() {
   }, [fetchData, historyOffset]);
 
   const handleDeleteRule = async (id: string) => {
-    if (!confirm('Are you sure you want to delete this alert rule?')) return;
-    
-    try {
-      const res = await fetch(`/api/v1/alerts/rules?id=${id}`, { method: 'DELETE' });
-      if (res.ok) {
-        setRules(prev => prev.filter(r => r.id !== id));
+    onShowConfirm('Delete alert rule?', 'This action cannot be undone.', async () => {
+      try {
+        const res = await fetch(`/api/v1/alerts/rules?id=${id}`, { method: 'DELETE' });
+        if (res.ok) {
+          setRules(prev => prev.filter(r => r.id !== id));
+        } else {
+          onShowAlert('Delete failed', 'Could not delete alert rule.');
+        }
+      } catch (err) {
+        onShowAlert('Delete failed', 'Network error while deleting alert rule.');
       }
-    } catch (err) {
-      console.error('Error deleting rule:', err);
-    }
+    });
   };
 
   const handleDeleteChannel = async (id: string) => {
-    if (!confirm('Are you sure you want to delete this notification channel?')) return;
+    onShowConfirm('Delete notification channel?', 'This action cannot be undone.', async () => {
+      try {
+        const res = await fetchWithAdminAuth(`/api/v1/alerts/channels?id=${id}`, { method: 'DELETE' });
+        if (res.ok) {
+          setChannels(prev => prev.filter(c => c.id !== id));
+        } else if (res.status === 401) {
+          onShowAlert('Authentication failed', 'Please re-enter your admin token at the top of the page.');
+        } else {
+          onShowAlert('Delete failed', 'Could not delete notification channel.');
+        }
+      } catch (err) {
+        if (err instanceof MissingAdminTokenError) {
+          onShowAlert('Authentication failed', err.message);
+        } else {
+          onShowAlert('Delete failed', 'Network error while deleting notification channel.');
+        }
+      }
+    });
+  };
 
+  const handleResolveAlert = async (id: number) => {
     try {
-      const res = await fetchWithAdminAuth(`/api/v1/alerts/channels?id=${id}`, { method: 'DELETE' });
-      if (res.ok) {
-        setChannels(prev => prev.filter(c => c.id !== id));
-      } else if (res.status === 401) {
-        alert('Authentication failed — please re-enter your admin token at the top of the page.');
-      }
+      const res = await fetch(`/api/v1/alerts/${id}/resolve`, { method: 'POST' });
+      if (res.ok) fetchData();
     } catch (err) {
-      if (err instanceof MissingAdminTokenError) {
-        alert(err.message);
-      } else {
-        console.error('Error deleting channel:', err);
-      }
+      console.error('Error resolving alert:', err);
     }
   };
 
@@ -946,6 +973,7 @@ export default function AlertsPage() {
           hasAdminToken={hasAdminToken}
           onClose={() => setShowChannelModal(false)}
           onSave={() => { setShowChannelModal(false); fetchData(); }}
+          onShowAlert={onShowAlert}
         />
       )}
     </DashboardLayout>
@@ -1210,11 +1238,12 @@ function RuleModal({ rule, channels, preselectedNodeId, preselectedNodeName, onC
 }
 
 // Channel Modal Component
-function ChannelModal({ channel, hasAdminToken, onClose, onSave }: {
+function ChannelModal({ channel, hasAdminToken, onClose, onSave, onShowAlert }: {
   channel: AlertChannel | null;
   hasAdminToken: boolean;
   onClose: () => void;
   onSave: () => void;
+  onShowAlert: (title: string, message: string) => void;
 }) {
   const [channelType, setChannelType] = useState<'telegram' | 'email' | 'webhook'>(channel?.channelType || 'telegram');
   const [form, setForm] = useState({
@@ -1282,21 +1311,21 @@ function ChannelModal({ channel, hasAdminToken, onClose, onSave }: {
           const msg = explained.nextStep
             ? `${explained.headline} ${explained.nextStep}`
             : explained.headline;
-          alert(msg);
+          onShowAlert('Save failed', msg);
         } catch {
           if (res.status === 401) {
-            alert('Authentication failed — please re-enter your admin token at the top of the page.');
+            onShowAlert('Authentication failed', 'Please re-enter your admin token at the top of the page.');
           } else {
-            alert(`Save failed (${res.status}). Please try again.`);
+            onShowAlert('Save failed', `Save failed (${res.status}). Please try again.`);
           }
         }
       }
     } catch (err) {
       if (err instanceof MissingAdminTokenError) {
-        alert(err.message);
+        onShowAlert('Authentication failed', err.message);
         return;
       }
-      console.error('Error saving channel:', err);
+      onShowAlert('Save failed', 'Network error while saving channel.');
     } finally {
       setSaving(false);
     }
@@ -1522,4 +1551,40 @@ function ChannelModal({ channel, hasAdminToken, onClose, onSave }: {
       </div>
     </div>
   );
+}
+
+export default function AlertsPageWithModals() {
+  const [alertModal, setAlertModal] = useState<{ open: boolean; title: string; message: string } | null>(null);
+  const [confirmModal, setConfirmModal] = useState<{ open: boolean; title: string; message: string; onConfirm: () => void } | null>(null);
+
+  const internalShowAlert = (title: string, message: string) => setAlertModal({ open: true, title, message });
+  const hideAlert = () => setAlertModal(null);
+
+  const internalShowConfirm = (title: string, message: string, onConfirm: () => void) => setConfirmModal({ open: true, title, message, onConfirm });
+  const hideConfirm = () => setConfirmModal(null);
+
+  return (
+    <DashboardLayout>
+      <AlertsPage onShowAlert={internalShowAlert} onShowConfirm={internalShowConfirm} />
+      <Modal
+        isOpen={alertModal?.open ?? false}
+        title={alertModal?.title ?? ''}
+        message={alertModal?.message}
+        onClose={hideAlert}
+      />
+      <Modal
+        isOpen={confirmModal?.open ?? false}
+        title={confirmModal?.title ?? ''}
+        message={confirmModal?.message}
+        onClose={hideConfirm}
+        onConfirm={confirmModal?.onConfirm}
+        confirmText="Delete"
+        variant="destructive"
+      />
+    </DashboardLayout>
+  );
+}
+
+function AlertPageInner() {
+  return null;
 }
