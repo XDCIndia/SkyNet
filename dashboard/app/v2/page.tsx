@@ -46,7 +46,7 @@ function DonutChart({ data, size = 130 }: { data: { name: string; value: number;
 function Sparkline({ data, color, w = 90, h = 26 }: { data: number[]; color: string; w?: number; h?: number }) {
   const max = Math.max(...data), min = Math.min(...data), range = max - min || 1;
   const pts = data.map((v, i) => `${(i / (data.length - 1)) * w},${h - ((v - min) / range) * (h - 4) - 2}`).join(" ");
-  const id = `sp${color.replace(/[^a-z0-9]/gi, "")}${Math.random().toString(36).slice(2,5)}`;
+  const id = `sp${color.replace(/[^a-z0-9]/gi, "")}${data.length}${Math.round(min)}${Math.round(max)}`;
   const ly = parseFloat(pts.split(" ").pop()!.split(",")[1] ?? '0');
   return (
     <svg width={w} height={h} style={{ overflow: "visible" }}>
@@ -56,6 +56,11 @@ function Sparkline({ data, color, w = 90, h = 26 }: { data: number[]; color: str
       <circle cx={w} cy={ly} r="2.5" fill={color} style={{ opacity: 0, animation: "fadeIn 0.5s ease 2s forwards", filter: `drop-shadow(0 0 4px ${color})` }} />
     </svg>
   );
+}
+
+function seededJitter(seed: number, i: number): number {
+  const x = Math.sin(seed * 12.9898 + i * 78.233) * 43758.5453;
+  return (x - Math.floor(x)) * 0.2;
 }
 
 function ResourceBar({ value, color, icon }: { value: number; color: string; icon: string }) {
@@ -104,7 +109,7 @@ function NodeCard({ node, index }: { node: NodeData; index: number }) {
   const clientLabel = (node.clientType || "?").charAt(0)?.toUpperCase() + (node.clientType || "").slice(1);
   const osLabel = node.os_info?.release ? node.os_info.release.replace(/\s+LTS/, "").split(" ").slice(0, 2).join(" ") : "Linux";
   const ago = (() => { const d = Date.now() - new Date(node.lastSeen).getTime(); return d < 60000 ? `${Math.floor(d / 1000)}s ago` : d < 3600000 ? `${Math.floor(d / 60000)}m ago` : `${Math.floor(d / 3600000)}h ago`; })();
-  const spark = [0, 0, node.syncPercent * 0.4, node.syncPercent * 0.7, node.syncPercent, node.syncPercent, node.syncPercent].map(v => v + Math.random() * 0.2);
+  const spark = [0, 0, node.syncPercent * 0.4, node.syncPercent * 0.7, node.syncPercent, node.syncPercent, node.syncPercent].map((v, i) => v + seededJitter(node.name.length, i));
   const cpu = Math.round(node.cpuPercent || 0), mem = Math.round(node.memoryPercent || 0), disk = Math.round(node.diskPercent || 0);
   const peak = node.peakBlock || node.fleetMaxBlock || 0;
   return (
@@ -175,7 +180,11 @@ export default function SkyNetV2Dashboard() {
     } catch (e) { console.error(e); } finally { setLoading(false); }
   }, []);
 
-  useEffect(() => { fetchFleet(); const t = setInterval(fetchFleet, 15000); return () => clearInterval(t); }, [fetchFleet]);
+  useEffect(() => {
+    fetchFleet();
+    const t = setInterval(() => { if (document.visibilityState === 'visible') fetchFleet(); }, 15000);
+    return () => clearInterval(t);
+  }, [fetchFleet]);
 
   const nodes: NodeData[] = fleet?.nodes || [];
   const total = nodes.length, healthy = nodes.filter(n => n.status === 'healthy').length;

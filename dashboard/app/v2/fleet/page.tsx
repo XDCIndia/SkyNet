@@ -76,7 +76,7 @@ export default function V2FleetPage() {
 
   useEffect(() => {
     fetchData();
-    const t = setInterval(fetchData, 15000);
+    const t = setInterval(() => { if (document.visibilityState === 'visible') fetchData(); }, 15000);
     return () => clearInterval(t);
   }, [fetchData]);
 

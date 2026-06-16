@@ -99,7 +99,7 @@ export default function V2NetworkPage() {
 
   useEffect(() => {
     fetchData();
-    const t = setInterval(fetchData, 15000);
+    const t = setInterval(() => { if (document.visibilityState === 'visible') fetchData(); }, 15000);
     return () => {
       clearInterval(t);
       if (retryTimerRef.current) clearTimeout(retryTimerRef.current);

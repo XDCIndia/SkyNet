@@ -37,10 +37,20 @@ function timeAgo(ts: string) {
   return 'just now';
 }
 
+function useDebounce<T>(value: T, delay = 250): T {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const t = setTimeout(() => setDebounced(value), delay);
+    return () => clearTimeout(t);
+  }, [value, delay]);
+  return debounced;
+}
+
 export default function V2IssuesPage() {
   const [issues, setIssues] = useState<Issue[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const debouncedSearch = useDebounce(search, 250);
   const [filterRepo, setFilterRepo] = useState('all');
   const [filterSeverity, setFilterSeverity] = useState('all');
   const [filterStatus, setFilterStatus] = useState('open');
@@ -62,7 +72,7 @@ export default function V2IssuesPage() {
 
   useEffect(() => {
     fetchData();
-    const t = setInterval(fetchData, 15000);
+    const t = setInterval(() => { if (document.visibilityState === 'visible') fetchData(); }, 15000);
     return () => clearInterval(t);
   }, [fetchData]);
 
@@ -74,9 +84,9 @@ export default function V2IssuesPage() {
     if (filterStatus !== 'all') r = r.filter(i => i.status === filterStatus);
     if (filterRepo !== 'all') r = r.filter(i => i.repo === filterRepo);
     if (filterSeverity !== 'all') r = r.filter(i => i.severity === filterSeverity);
-    if (search) r = r.filter(i => i.title.toLowerCase().includes(search.toLowerCase()) || i.body?.toLowerCase().includes(search.toLowerCase()));
+    if (debouncedSearch) r = r.filter(i => i.title.toLowerCase().includes(debouncedSearch.toLowerCase()) || i.body?.toLowerCase().includes(debouncedSearch.toLowerCase()));
     return r;
-  }, [issues, filterRepo, filterSeverity, filterStatus, search]);
+  }, [issues, filterRepo, filterSeverity, filterStatus, debouncedSearch]);
 
   const stats = useMemo(() => ({
     open: issues.filter(i => i.status === 'open').length,

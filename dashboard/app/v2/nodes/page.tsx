@@ -73,14 +73,24 @@ function MiniBar({ value, color }: { value: number; color: string }) {
   );
 }
 
+function useDebounce<T>(value: T, delay = 250): T {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const t = setTimeout(() => setDebounced(value), delay);
+    return () => clearTimeout(t);
+  }, [value, delay]);
+  return debounced;
+}
+
 export default function V2NodesPage() {
   const [nodes, setNodes] = useState<Node[]>([]);
   const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState('');
   const [filterStatus, setFilterStatus] = useState('all');
   const [filterClient, setFilterClient] = useState('all');
   const [filterNetwork, setFilterNetwork] = useState('all');
   const [sortBy, setSortBy] = useState<'name' | 'blockHeight' | 'syncPercent'>('blockHeight');
+  const [searchInput, setSearchInput] = useState('');
+  const search = useDebounce(searchInput, 250);
 
   const fetchNodes = useCallback(async () => {
     try {
@@ -96,7 +106,7 @@ export default function V2NodesPage() {
 
   useEffect(() => {
     fetchNodes();
-    const t = setInterval(fetchNodes, 15000);
+    const t = setInterval(() => { if (document.visibilityState === 'visible') fetchNodes(); }, 15000);
     return () => clearInterval(t);
   }, [fetchNodes]);
 
@@ -166,7 +176,7 @@ export default function V2NodesPage() {
       <div className="glass-card" style={{ padding: '14px 16px', marginBottom: 16, animationDelay: '0.2s' }}>
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
           <input
-            value={search} onChange={e => setSearch(e.target.value)}
+            value={searchInput} onChange={e => setSearchInput(e.target.value)}
             placeholder="Search nodes..."
             style={{ flex: 1, minWidth: 160, padding: '7px 12px', borderRadius: 8, background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)', color: 'white', fontSize: 12, outline: 'none' }}
           />

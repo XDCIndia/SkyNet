@@ -23,11 +23,21 @@ function clientColor(c: string) {
   return 'rgba(255,255,255,0.4)';
 }
 
+function useDebounce<T>(value: T, delay = 250): T {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const t = setTimeout(() => setDebounced(value), delay);
+    return () => clearTimeout(t);
+  }, [value, delay]);
+  return debounced;
+}
+
 export default function V2PeersPage() {
   const [peers, setPeers] = useState<Peer[]>([]);
   const [healthyPeers, setHealthyPeers] = useState<Peer[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const debouncedSearch = useDebounce(search, 250);
   const [filterClient, setFilterClient] = useState('all');
   const [minBlock, setMinBlock] = useState('');
   const [tab, setTab] = useState<'all' | 'healthy'>('all');
@@ -56,7 +66,7 @@ export default function V2PeersPage() {
 
   useEffect(() => {
     fetchData();
-    const t = setInterval(fetchData, 15000);
+    const t = setInterval(() => { if (document.visibilityState === 'visible') fetchData(); }, 15000);
     return () => clearInterval(t);
   }, [fetchData]);
 
@@ -65,11 +75,11 @@ export default function V2PeersPage() {
 
   const filtered = useMemo(() => {
     let r = sourcePeers;
-    if (search) r = r.filter(p => p.ip?.includes(search) || p.enode?.includes(search) || p.clientType?.toLowerCase().includes(search.toLowerCase()));
+    if (debouncedSearch) r = r.filter(p => p.ip?.includes(debouncedSearch) || p.enode?.includes(debouncedSearch) || p.clientType?.toLowerCase().includes(debouncedSearch.toLowerCase()));
     if (filterClient !== 'all') r = r.filter(p => p.clientType === filterClient);
     if (minBlock) r = r.filter(p => (p.blockHeight || 0) >= Number(minBlock));
     return r;
-  }, [sourcePeers, search, filterClient, minBlock]);
+  }, [sourcePeers, debouncedSearch, filterClient, minBlock]);
 
   const copyEnode = async (enode: string) => {
     try {

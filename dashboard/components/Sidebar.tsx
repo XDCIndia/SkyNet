@@ -191,6 +191,47 @@ function ThemeToggle({ collapsed }: { collapsed: boolean }) {
   );
 }
 
+// ─── MobileThemeToggle ───────────────────────────────────────────────────────
+
+function MobileThemeToggle() {
+  const { theme, setTheme, resolvedTheme } = useTheme();
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => { setMounted(true); }, []);
+
+  if (!mounted) {
+    return (
+      <button
+        className="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-[var(--bg-hover)] rounded-lg transition-colors"
+        aria-label="Toggle theme"
+      >
+        <Monitor className="w-5 h-5 text-[var(--text-secondary)]" aria-hidden="true" />
+      </button>
+    );
+  }
+
+  const currentTheme = resolvedTheme || theme;
+  const themes = ['dark', 'light', 'system'];
+  const currentIndex = themes.indexOf(theme || 'system');
+  const nextTheme = themes[(currentIndex + 1) % themes.length] ?? 'system';
+
+  return (
+    <button
+      onClick={() => setTheme(nextTheme)}
+      className="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-[var(--bg-hover)] rounded-lg transition-colors"
+      aria-label={`Current theme: ${currentTheme}. Click to change.`}
+    >
+      {currentTheme === 'dark' ? (
+        <Moon className="w-5 h-5 text-[var(--text-secondary)]" aria-hidden="true" />
+      ) : currentTheme === 'light' ? (
+        <Sun className="w-5 h-5 text-[var(--warning)]" aria-hidden="true" />
+      ) : (
+        <Monitor className="w-5 h-5 text-[var(--text-secondary)]" aria-hidden="true" />
+      )}
+    </button>
+  );
+}
+
 // ─── OnboardingStrip ──────────────────────────────────────────────────────────
 
 function OnboardingStrip({ onNavigate }: { onNavigate: (path: string) => void }) {
@@ -398,7 +439,6 @@ function CollapsibleGroup({
           return (
             <button
               key={item.id}
-              role="listitem"
               onClick={() => onNavClick(item.path)}
               className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg mb-0.5 transition-all text-left ${
                 isActive
@@ -446,7 +486,6 @@ export default function Sidebar() {
   const [searchQuery, setSearchQuery] = useState('');
   const pathname = usePathname();
   const router = useRouter();
-  const { theme, setTheme } = useTheme();
   const [networkStatus, setNetworkStatus] = useState<NetworkStatus | null>(null);
   const [lastFetched, setLastFetched] = useState<number>(0);
   const [statsError, setStatsError] = useState(false);
@@ -742,24 +781,7 @@ export default function Sidebar() {
 
           <div className="flex items-center gap-3">
             {/* Mobile Theme Toggle */}
-            <button
-              onClick={() => {
-                const themes = ['dark', 'light', 'system'];
-                const currentIndex = themes.indexOf(theme || 'system');
-                const nextTheme = themes[(currentIndex + 1) % themes.length] ?? 'system';
-                setTheme(nextTheme);
-              }}
-              className="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-[var(--bg-hover)] rounded-lg transition-colors"
-              aria-label={`Current theme: ${theme}. Click to change.`}
-            >
-              {theme === 'dark' ? (
-                <Moon className="w-5 h-5 text-[var(--text-secondary)]" aria-hidden="true" />
-              ) : theme === 'light' ? (
-                <Sun className="w-5 h-5 text-[var(--warning)]" aria-hidden="true" />
-              ) : (
-                <Monitor className="w-5 h-5 text-[var(--text-secondary)]" aria-hidden="true" />
-              )}
-            </button>
+            <MobileThemeToggle />
 
             {networkStatus && (
               <div className="flex items-center gap-2">
