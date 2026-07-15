@@ -29,7 +29,7 @@ export function getPool(): Pool {
   if (!pool) {
     pool = new Pool({
       connectionString: DATABASE_URL,
-      max: 20,
+      max: parseInt(process.env.DB_POOL_MAX || '5'),
       idleTimeoutMillis: 30000,
       connectionTimeoutMillis: 5000,
     });
@@ -299,10 +299,12 @@ export interface UpgradePlan {
   target_version: string | null;
   strategy: 'rolling' | 'canary' | 'blue-green';
   node_ids: string[];
-  status: 'planned' | 'in_progress' | 'completed' | 'failed';
+  status: 'planned' | 'in_progress' | 'paused' | 'completed' | 'failed' | 'cancelled';
   scheduled_at: Date | null;
   started_at: Date | null;
   completed_at: Date | null;
+  paused_at: Date | null;
+  cancelled_at: Date | null;
   notes: string | null;
   created_at: Date;
 }
@@ -328,4 +330,23 @@ export interface CommandQueue {
   sent_at: Date | null;
   completed_at: Date | null;
   result: Record<string, unknown> | null;
+  acknowledged_at: Date | null;
+  acknowledged_by: string | null;
+  source: string | null;
+  upgrade_plan_id: number | null;
+  error_message: string | null;
+}
+
+export interface UpgradePlanNodeProgress {
+  id: number;
+  plan_id: number;
+  node_id: string;
+  status: 'pending' | 'in_progress' | 'completed' | 'failed' | 'skipped';
+  previous_version: string | null;
+  target_version: string | null;
+  started_at: Date | null;
+  completed_at: Date | null;
+  result: Record<string, unknown> | null;
+  error_message: string | null;
+  created_at: Date;
 }
