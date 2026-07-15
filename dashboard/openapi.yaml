@@ -5792,6 +5792,74 @@ paths:
       responses:
         '200':
           description: Cost breakdown
+  /api/incidents/replay:
+    get:
+      summary: Reconstruct fleet state at a past timestamp
+      operationId: getIncidentReplay
+      description: >-
+        Incident replay / time machine (#413). Reconstructs fleet state as of a
+        given timestamp from retained telemetry, so an operator can scrub back to
+        the moment an incident began.
+      tags: [incidents]
+      parameters:
+        - name: timestamp
+          in: query
+          required: true
+          description: Point in time to reconstruct (ISO 8601).
+          schema:
+            type: string
+            format: date-time
+        - name: nodeIds
+          in: query
+          required: false
+          description: Comma-separated node ids to restrict the snapshot to.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Reconstructed fleet snapshot
+        '400':
+          description: Missing or invalid timestamp
+        '401':
+          description: Authentication required
+  /api/v2/fleet/history:
+    get:
+      summary: Fleet metric history over a time range
+      operationId: getFleetHistory
+      description: >-
+        Time-bucketed fleet history backing the replay timeline and charts (#413).
+      tags: [v2, fleet]
+      security: []
+      parameters:
+        - name: start
+          in: query
+          required: false
+          description: Range start (ISO 8601).
+          schema:
+            type: string
+            format: date-time
+        - name: end
+          in: query
+          required: false
+          description: Range end (ISO 8601).
+          schema:
+            type: string
+            format: date-time
+        - name: nodeIds
+          in: query
+          required: false
+          description: Comma-separated node ids to restrict the series to.
+          schema:
+            type: string
+        - name: bucket
+          in: query
+          required: false
+          description: Bucket width for aggregation.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Bucketed fleet history series
   /api/v2/fleet/peers:
     get:
       summary: Get fleet-wide peer view
