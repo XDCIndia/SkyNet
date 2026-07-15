@@ -675,6 +675,214 @@ paths:
       responses:
         '200':
           description: Success
+  /api/notifications:
+    get:
+      summary: List in-app notifications
+      operationId: listNotifications
+      description: >-
+        In-app notification feed (#412). Backed by skynet.notifications, written by
+        the upgrade planner on plan state changes.
+      tags: [notifications]
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [unread, read]
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Notification list
+        '401':
+          description: Authentication required
+    patch:
+      summary: Mark notifications read
+      operationId: markNotificationsRead
+      description: Marks one or all notifications as read.
+      tags: [notifications]
+      responses:
+        '200':
+          description: Updated
+        '401':
+          description: Authentication required
+  /api/upgrades/review:
+    get:
+      summary: Review upgrade readiness
+      operationId: reviewUpgrades
+      description: >-
+        Pre-flight review for upgrade planning (#412): surfaces candidate nodes and
+        version drift before a plan is executed.
+      tags: [upgrades]
+      responses:
+        '200':
+          description: Success
+        '401':
+          description: Authentication required
+  /api/upgrades/{id}/audit:
+    get:
+      summary: Get upgrade plan audit trail
+      operationId: getUpgradePlanAudit
+      description: Append-only audit log of control actions taken on a plan (#412).
+      tags: [upgrades]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Upgrade plan id.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+        '401':
+          description: Authentication required
+        '404':
+          description: Upgrade plan not found
+  /api/upgrades/{id}/cancel:
+    post:
+      summary: Cancel an upgrade plan
+      operationId: cancelUpgradePlan
+      description: Cancels a plan and stamps cancelled_at (#412).
+      tags: [upgrades]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Upgrade plan id.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+        '401':
+          description: Authentication required
+        '404':
+          description: Upgrade plan not found
+  /api/upgrades/{id}/continue:
+    post:
+      summary: Continue a canary rollout
+      operationId: continueUpgradePlan
+      description: Promotes a passing canary cohort to the remaining nodes (#412).
+      tags: [upgrades]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Upgrade plan id.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+        '401':
+          description: Authentication required
+        '404':
+          description: Upgrade plan not found
+  /api/upgrades/{id}/execute:
+    post:
+      summary: Execute an upgrade plan
+      operationId: executeUpgradePlan
+      description: Starts execution, queueing per-node upgrade commands (#412).
+      tags: [upgrades]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Upgrade plan id.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+        '401':
+          description: Authentication required
+        '404':
+          description: Upgrade plan not found
+  /api/upgrades/{id}/logs:
+    get:
+      summary: Get upgrade plan logs
+      operationId: getUpgradePlanLogs
+      description: Per-node execution logs for a plan (#412).
+      tags: [upgrades]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Upgrade plan id.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+        '401':
+          description: Authentication required
+        '404':
+          description: Upgrade plan not found
+  /api/upgrades/{id}/pause:
+    post:
+      summary: Pause an upgrade plan
+      operationId: pauseUpgradePlan
+      description: Pauses an in-progress plan and stamps paused_at (#412).
+      tags: [upgrades]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Upgrade plan id.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+        '401':
+          description: Authentication required
+        '404':
+          description: Upgrade plan not found
+  /api/upgrades/{id}/progress:
+    get:
+      summary: Get upgrade plan progress
+      operationId: getUpgradePlanProgress
+      description: Per-node rollout progress from skynet.upgrade_plan_node_progress (#412).
+      tags: [upgrades]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Upgrade plan id.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+        '401':
+          description: Authentication required
+        '404':
+          description: Upgrade plan not found
+  /api/upgrades/{id}/resume:
+    post:
+      summary: Resume a paused upgrade plan
+      operationId: resumeUpgradePlan
+      description: Resumes a paused plan (#412).
+      tags: [upgrades]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Upgrade plan id.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+        '401':
+          description: Authentication required
+        '404':
+          description: Upgrade plan not found
   /api/upgrades:
     get:
       summary: List upgrade status
