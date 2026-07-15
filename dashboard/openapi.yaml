@@ -5931,6 +5931,62 @@ paths:
           description: Diagnosis report
         '404':
           description: Node not found
+  /api/v2/nodes/benchmark:
+    get:
+      summary: Rank and compare fleet nodes
+      operationId: getNodeBenchmark
+      description: >-
+        Ranked fleet benchmark (#411). Returns every node with a composite score
+        weighted 40% sync, 20% peers, 15% CPU, 15% memory, 10% disk, alongside
+        fleet-wide stats and the distinct network/role values available for
+        filtering.
+      tags: [v2, nodes]
+      security: []
+      parameters:
+        - name: network
+          in: query
+          required: false
+          description: Filter by network name, or "all".
+          schema:
+            type: string
+            default: all
+        - name: role
+          in: query
+          required: false
+          description: Filter by node role, or "all".
+          schema:
+            type: string
+            default: all
+      responses:
+        '200':
+          description: Ranked benchmark for the fleet
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      nodes:
+                        type: array
+                        items:
+                          type: object
+                      stats:
+                        type: object
+                      filters:
+                        type: object
+                        properties:
+                          networks:
+                            type: array
+                            items:
+                              type: string
+                          roles:
+                            type: array
+                            items:
+                              type: string
   /api/v2/nodes/{id}/score:
     get:
       summary: Get node health score
