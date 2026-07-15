@@ -3,6 +3,32 @@ import { query } from '@/lib/db';
 import { queryWithResilience } from '@/lib/db/resilient-client';
 import { authenticateRequest, unauthorizedResponse, forbiddenResponse } from '@/lib/auth';
 import { safeForLog } from '@/lib/logger';
+import { finalizeUpgradePlan } from '@/lib/upgrades';
+
+function normalizeClientType(client?: string): string {
+  if (!client) return 'unknown';
+  const lower = client.toLowerCase();
+  if (lower.includes('geth')) return 'geth';
+  if (lower.includes('erigon')) return 'erigon';
+  if (lower.includes('nethermind')) return 'nethermind';
+  if (lower.includes('reth')) return 'reth';
+  if (lower.includes('xdc')) return 'xdc';
+  return 'unknown';
+}
+
+function parseRemoteAddress(remoteAddress?: string): { ip: string | null; port: number | null } {
+  if (!remoteAddress) return { ip: null, port: null };
+  // Handles IPv4:port and [IPv6]:port. For IPv6 without brackets we fall back to last colon.
+  const ipv6Match = remoteAddress.match(/^\[([0-9a-fA-F:]+)\]:(\d+)$/);
+  if (ipv6Match) return { ip: ipv6Match[1]!, port: parseInt(ipv6Match[2]!, 10) };
+  const parts = remoteAddress.split(':');
+  if (parts.length >= 2) {
+    const port = parseInt(parts.pop()!, 10);
+    const ip = parts.join(':');
+    return { ip, port: Number.isNaN(port) ? null : port };
+  }
+  return { ip: remoteAddress, port: null };
+}
 
 // Severity levels for incident classification (Issue #511)
 type Severity = 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
@@ -411,11 +437,19 @@ export async function POST(
       try {
         const peerDetails = body.peerDetails as {
           peers: Array<{
+            enode?: string;
+            id?: string;
+            remoteAddress?: string;
+            remotePort?: number;
             ip?: string;
             client?: string;
+            clientType?: string;
             clientVersion?: string;
             caps?: string[];
+            protocols?: string[];
             direction?: string;
+            asn?: string;
+            name?: string;
           }>;
           diversity?: {
             geth?: number;
@@ -448,24 +482,45 @@ export async function POST(
         const peerRows = peerDetails.peers.slice(0, 50);
         if (peerRows.length > 0) {
           const valuePlaceholders = peerRows.map((_, i) => {
-            const base = i * 5;
-            return `($1, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6}, NOW())`;
+            const base = i * 9;
+            return `($1, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6}, $${base + 7}, $${base + 8}, $${base + 9}, $${base + 10}, NOW())`;
           }).join(', ');
 
           const flatValues: unknown[] = [resolvedNodeId];
-          for (const p of peerRows) {
+          for (let i = 0; i < peerRows.length; i++) {
+            const p = peerRows[i]!;
+            const address = parseRemoteAddress(p.remoteAddress);
+            const ip = p.ip ?? address.ip ?? '';
+            const port = p.remotePort ?? address.port ?? null;
+            const clientType = normalizeClientType(p.clientType ?? p.client ?? p.clientVersion);
+            const clientVersion = p.clientVersion ?? p.client ?? 'unknown';
+            const protocols = p.protocols ?? p.caps ?? [];
+            const direction = p.direction ?? 'outbound';
+            const asn = p.asn ?? null;
+            const peerName = p.name ?? clientVersion;
+            let enode = p.enode;
+            if (!enode && p.id) {
+              enode = p.id.startsWith('enode://') ? p.id : `enode://${p.id}@${ip}:${port ?? 30303}`;
+            }
+            if (!enode) {
+              enode = `unknown://${ip}:${port ?? i}`;
+            }
             flatValues.push(
-              p.ip ?? '',
-              p.client ?? 'unknown',
-              (p.clientVersion ?? '').slice(0, 200),
-              p.caps ?? [],
-              p.direction ?? 'outbound',
+              enode,
+              peerName,
+              ip,
+              port,
+              clientType,
+              clientVersion.slice(0, 200),
+              protocols,
+              direction,
+              asn,
             );
           }
 
           await queryWithResilience(
             `INSERT INTO skynet.peer_snapshots
-               (node_id, remote_ip, client_type, client_version, protocols, direction, collected_at)
+               (node_id, peer_enode, peer_name, remote_ip, remote_port, client_type, client_version, protocols, direction, asn, collected_at)
              VALUES ${valuePlaceholders}`,
             flatValues,
             { maxRetries: 2, baseDelay: 50 }
@@ -501,6 +556,56 @@ export async function POST(
     }
 
     const duration = Date.now() - startTime;
+
+    // Auto-complete in-progress upgrade progress if heartbeat reports target version
+    if (version) {
+      await queryWithResilience(
+        `UPDATE skynet.upgrade_plan_node_progress
+         SET status = 'completed',
+             completed_at = NOW(),
+             result = COALESCE(result, '{}'::jsonb) || jsonb_build_object('autoCompletedByHeartbeat', true)
+         WHERE node_id = $1
+           AND status = 'in_progress'
+           AND target_version IS NOT NULL
+           AND position(target_version in $2) > 0`,
+        [resolvedNodeId, version],
+        { maxRetries: 2, baseDelay: 50 }
+      ).catch((err: unknown) => {
+        console.error(`[Heartbeat:${nodeId}] Auto-complete upgrade progress failed:`, err);
+      });
+
+      // Finalize any in-progress plans for this node if all nodes are now terminal
+      try {
+        const plans = await queryWithResilience(
+          `SELECT DISTINCT plan_id
+           FROM skynet.upgrade_plan_node_progress
+           WHERE node_id = $1`,
+          [resolvedNodeId],
+          { maxRetries: 2, baseDelay: 50 }
+        );
+
+        for (const row of plans.rows) {
+          const summaryResult = await queryWithResilience(
+            `SELECT
+               COUNT(*) FILTER (WHERE status = 'completed') AS completed,
+               COUNT(*) FILTER (WHERE status = 'failed') AS failed,
+               COUNT(*) AS total
+             FROM skynet.upgrade_plan_node_progress
+             WHERE plan_id = $1`,
+            [row.plan_id],
+            { maxRetries: 2, baseDelay: 50 }
+          );
+          const summary = summaryResult.rows[0];
+          if (summary && Number(summary.completed) + Number(summary.failed) === Number(summary.total)) {
+            const planStatus = Number(summary.failed) > 0 ? 'failed' : 'completed';
+            await finalizeUpgradePlan(row.plan_id, planStatus, 'heartbeat');
+          }
+        }
+      } catch (err) {
+        console.error(`[Heartbeat:${nodeId}] Finalize upgrade plan failed:`, err);
+      }
+    }
+
     return NextResponse.json({
       success: true,
       message: 'Heartbeat recorded',
