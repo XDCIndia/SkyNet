@@ -100,35 +100,40 @@ export async function getMeshTopology(): Promise<MeshTopology> {
       ORDER BY n.name
     `);
 
-    // Fetch peer connections recorded in the peers table
+    // Fetch latest peer observations from snapshots (matches intelligence API source)
     const peersResult = await query(`
-      SELECT
-        p.node_id     AS from_node_id,
-        fn.name       AS from_node_name,
-        p.peer_id     AS peer_enode,
-        p.peer_name   AS to_node_name,
-        p.latency_ms,
-        p.is_trusted,
-        p.created_at  AS first_seen_at,
-        p.updated_at  AS last_seen_at
-      FROM skynet.peers p
-      LEFT JOIN skynet.nodes fn ON fn.id = p.node_id
-      WHERE p.is_active = true
+      SELECT DISTINCT ON (ps.node_id, ps.peer_enode)
+        ps.node_id     AS from_node_id,
+        fn.name        AS from_node_name,
+        ps.peer_enode  AS peer_enode,
+        ps.peer_name   AS to_node_name,
+        ps.latency_ms,
+        ps.remote_ip,
+        ps.asn,
+        ps.score,
+        ps.collected_at AS last_seen_at
+      FROM skynet.peer_snapshots ps
+      LEFT JOIN skynet.nodes fn ON fn.id = ps.node_id
+      WHERE fn.is_active = true
+      ORDER BY ps.node_id, ps.peer_enode, ps.collected_at DESC
     `).catch(() => ({ rows: [] as any[] })); // table may not exist yet
 
     // Build edge list
     const edges: PeerEdge[] = peersResult.rows.map((row: any) => {
       const latencyMs = row.latency_ms ? Number(row.latency_ms) : null;
-      const reliability = row.is_trusted ? 0.95 : 0.7;
+      // Treat peers with a known ASN or explicit score as more reliable
+      const hasAsn = Boolean(row.asn);
+      const reliability = row.score ? Math.min(1, Math.max(0, Number(row.score) / 100)) : (hasAsn ? 0.95 : 0.7);
+      const score = row.score ? Number(row.score) : computeScore(latencyMs, reliability);
       return {
         fromNodeId: String(row.from_node_id),
         fromNodeName: String(row.from_node_name ?? 'unknown'),
-        toNodeId: String(row.peer_enode ?? 'unknown'),
+        toNodeId: String(row.peer_enode),
         toNodeName: String(row.to_node_name ?? 'unknown'),
         latencyMs,
         reliability,
-        score: computeScore(latencyMs, reliability),
-        firstSeenAt: new Date(row.first_seen_at),
+        score,
+        firstSeenAt: new Date(row.last_seen_at),
         lastSeenAt: new Date(row.last_seen_at),
       };
     });
@@ -157,7 +162,7 @@ export async function getMeshTopology(): Promise<MeshTopology> {
 
     return { nodes, edges, generatedAt: new Date() };
   } catch (err) {
-    logger.error('[PeerMesh] getMeshTopology error', { err });
+    logger.error('[PeerMesh] getMeshTopology error', err instanceof Error ? err : new Error(String(err)), { err: String(err) });
     throw err;
   }
 }
@@ -256,7 +261,7 @@ export async function recordPeerObservation(
   } catch (err: any) {
     // Silently skip if peers table not yet created
     if (!err.message?.includes('does not exist')) {
-      logger.error('[PeerMesh] recordPeerObservation error', { err });
+      logger.error('[PeerMesh] recordPeerObservation error', err instanceof Error ? err : new Error(String(err)), { err: String(err) });
     }
   }
 }
