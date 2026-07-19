@@ -35,6 +35,7 @@ export type {
   NetworkHealth,
   BannedPeer,
   UpgradePlan,
+  UpgradePlanNodeProgress,
   ApiKey,
   CommandQueue,
 } from './client';
