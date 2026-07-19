@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { authenticateRequest, unauthorizedResponse, badRequestResponse, notFoundResponse } from '@/lib/auth';
+import { finalizeUpgradePlan } from '@/lib/upgrades';
 import { z } from 'zod';
 
-const VALID_COMMANDS = ['restart', 'update', 'add_peers', 'remove_peers', 'run_diagnostic'] as const;
+const VALID_COMMANDS = ['restart', 'update', 'upgrade', 'add_peers', 'remove_peers', 'run_diagnostic'] as const;
 
 const CommandBodySchema = z.object({
   command: z.enum(VALID_COMMANDS),
@@ -122,6 +123,151 @@ export async function POST(
     
     return NextResponse.json(
       { error: 'Failed to queue command', code: 'INTERNAL_ERROR' },
+      { status: 500 }
+    );
+  }
+}
+
+const UpdateCommandSchema = z.object({
+  commandId: z.number(),
+  status: z.enum(['sent', 'completed', 'failed']),
+  result: z.record(z.unknown()).optional(),
+  errorMessage: z.string().optional(),
+});
+
+/**
+ * PATCH /api/v1/nodes/[id]/commands
+ * Agent reports command status update (ack, completed, failed)
+ * Auth: Bearer API key
+ */
+export async function PATCH(
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const auth = await authenticateRequest(request);
+    if (!auth.valid) {
+      return unauthorizedResponse(auth.error);
+    }
+
+    const { id } = await params;
+
+    if (auth.nodeId && auth.nodeId !== id) {
+      return NextResponse.json(
+        { error: 'API key does not have access to this node', code: 'FORBIDDEN' },
+        { status: 403 }
+      );
+    }
+
+    const body = await request.json();
+    const validation = UpdateCommandSchema.safeParse(body);
+    if (!validation.success) {
+      return badRequestResponse(`Validation failed: ${validation.error.errors.map(e => e.message).join(', ')}`);
+    }
+
+    const { commandId, status, result, errorMessage } = validation.data;
+
+    const updateFields: string[] = ['status = $3'];
+    const paramsArr: (string | number | object | null)[] = [commandId, id, status];
+
+    if (status === 'sent') {
+      paramsArr.push('now()');
+      updateFields.push(`sent_at = $${paramsArr.length}`);
+      paramsArr.push(auth.nodeId || 'master-key');
+      updateFields.push(`acknowledged_by = $${paramsArr.length}`);
+      paramsArr.push('now()');
+      updateFields.push(`acknowledged_at = $${paramsArr.length}`);
+    }
+
+    if (status === 'completed' || status === 'failed') {
+      paramsArr.push('now()');
+      updateFields.push(`completed_at = $${paramsArr.length}`);
+      paramsArr.push(result || {});
+      updateFields.push(`result = $${paramsArr.length}`);
+      if (errorMessage) {
+        paramsArr.push(errorMessage);
+        updateFields.push(`error_message = $${paramsArr.length}`);
+      }
+    }
+
+    const updateResult = await query(
+      `UPDATE skynet.command_queue
+       SET ${updateFields.join(', ')}
+       WHERE id = $1 AND node_id = $2
+       RETURNING *`,
+      paramsArr
+    );
+
+    if (updateResult.rowCount === 0) {
+      return notFoundResponse('Command');
+    }
+
+    const updated = updateResult.rows[0];
+
+    // Mirror completion/failure into upgrade_plan_node_progress if linked
+    if (updated.upgrade_plan_id && updated.command === 'upgrade') {
+      const progressStatus = status === 'completed' ? 'completed' : status === 'failed' ? 'failed' : 'in_progress';
+      const progressFields: string[] = ['status = $3'];
+      const progressParams: (string | number | object | null)[] = [updated.upgrade_plan_id, id, progressStatus];
+
+      if (progressStatus === 'in_progress') {
+        progressParams.push('now()');
+        progressFields.push(`started_at = $${progressParams.length}`);
+      }
+
+      if (progressStatus === 'completed' || progressStatus === 'failed') {
+        progressParams.push('now()');
+        progressFields.push(`completed_at = $${progressParams.length}`);
+        progressParams.push(result || {});
+        progressFields.push(`result = $${progressParams.length}`);
+      }
+
+      if (errorMessage) {
+        progressParams.push(errorMessage);
+        progressFields.push(`error_message = $${progressParams.length}`);
+      }
+
+      await query(
+        `UPDATE skynet.upgrade_plan_node_progress
+         SET ${progressFields.join(', ')}
+         WHERE plan_id = $1 AND node_id = $2`,
+        progressParams
+      );
+
+      // If all nodes in the plan are now completed or failed, mark plan completed/failed
+      if (progressStatus === 'completed' || progressStatus === 'failed') {
+        const summaryResult = await query(
+          `SELECT
+             COUNT(*) FILTER (WHERE status = 'completed') AS completed,
+             COUNT(*) FILTER (WHERE status = 'failed') AS failed,
+             COUNT(*) AS total
+           FROM skynet.upgrade_plan_node_progress
+           WHERE plan_id = $1`,
+          [updated.upgrade_plan_id]
+        );
+        const summary = summaryResult.rows[0];
+
+        if (summary && Number(summary.completed) + Number(summary.failed) === Number(summary.total)) {
+          const planStatus = Number(summary.failed) > 0 ? 'failed' : 'completed';
+          await finalizeUpgradePlan(updated.upgrade_plan_id, planStatus, auth.nodeId || 'master-key');
+        }
+      }
+    }
+
+    return NextResponse.json({
+      ok: true,
+      command: {
+        id: updated.id,
+        status: updated.status,
+        result: updated.result,
+        completedAt: updated.completed_at,
+      },
+    });
+  } catch (error: any) {
+    console.error('Error updating command:', error);
+
+    return NextResponse.json(
+      { error: 'Failed to update command', code: 'INTERNAL_ERROR' },
       { status: 500 }
     );
   }

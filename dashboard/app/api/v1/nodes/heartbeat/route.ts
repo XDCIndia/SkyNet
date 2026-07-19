@@ -5,6 +5,69 @@ import { broadcastNewBlock, broadcastNodeStatus } from '@/lib/websocket';
 import { authenticateRequest, unauthorizedResponse, forbiddenResponse } from '@/lib/auth';
 import { safeForLog } from '@/lib/logger';
 import { env } from '@/lib/env';
+import { geoFromIp } from '@/lib/geoip';
+
+function normalizeClientType(client?: string): string {
+  if (!client) return 'unknown';
+  const lower = client.toLowerCase();
+  if (lower.includes('geth')) return 'geth';
+  if (lower.includes('erigon')) return 'erigon';
+  if (lower.includes('nethermind')) return 'nethermind';
+  if (lower.includes('reth')) return 'reth';
+  if (lower.includes('xdc')) return 'xdc';
+  return 'unknown';
+}
+
+function parseRemoteAddress(remoteAddress?: string): { ip: string | null; port: number | null } {
+  if (!remoteAddress) return { ip: null, port: null };
+  const ipv6Match = remoteAddress.match(/^\[([0-9a-fA-F:]+)\]:(\d+)$/);
+  if (ipv6Match) return { ip: ipv6Match[1]!, port: parseInt(ipv6Match[2]!, 10) };
+  const parts = remoteAddress.split(':');
+  if (parts.length >= 2) {
+    const port = parseInt(parts.pop()!, 10);
+    const ip = parts.join(':');
+    return { ip, port: Number.isNaN(port) ? null : port };
+  }
+  return { ip: remoteAddress, port: null };
+}
+
+interface GeoSnapshotValues {
+  lat: number | null;
+  lng: number | null;
+  country: string | null;
+  countryCode: string | null;
+  city: string | null;
+}
+
+function geoForSnapshot(geo: {
+  lat: number;
+  lng: number;
+  country: string | null;
+  countryCode: string | null;
+  city: string | null;
+}): GeoSnapshotValues {
+  const isKnown = geo.countryCode || geo.country;
+  if (!isKnown) {
+    return { lat: null, lng: null, country: null, countryCode: null, city: null };
+  }
+  return {
+    lat: geo.lat,
+    lng: geo.lng,
+    country: geo.country,
+    countryCode: geo.countryCode,
+    city: geo.city,
+  };
+}
+
+interface PeerGeoRow {
+  ip: string;
+  lat: number | null;
+  lng: number | null;
+  country: string | null;
+  countryCode: string | null;
+  city: string | null;
+  asn: number | null;
+}
 
 // Zod schema for heartbeat request body — validates at the API boundary (#164)
 const HeartbeatSchema = z.object({
@@ -54,6 +117,13 @@ const HeartbeatSchema = z.object({
     arch: z.string().optional(),
     kernel: z.string().optional(),
   }).optional(),
+  location: z.object({
+    lat: z.number(),
+    lng: z.number(),
+    country: z.string().optional().nullable(),
+    countryCode: z.string().max(5).optional().nullable(),
+    city: z.string().optional().nullable(),
+  }).optional(),
   security: z.object({
     score: z.number().optional(),
   }).optional(),
@@ -63,6 +133,30 @@ const HeartbeatSchema = z.object({
     chaindata: z.number().optional(),
     ancient: z.number().optional(),
     state: z.number().optional(),
+  }).optional(),
+  peerDetails: z.object({
+    peers: z.array(z.object({
+      enode: z.string().optional(),
+      id: z.string().optional(),
+      remoteAddress: z.string().optional(),
+      remotePort: z.number().optional(),
+      ip: z.string().optional(),
+      client: z.string().optional(),
+      clientType: z.string().optional(),
+      clientVersion: z.string().optional(),
+      caps: z.array(z.string()).optional(),
+      protocols: z.array(z.string()).optional(),
+      direction: z.string().optional(),
+      asn: z.string().optional(),
+      name: z.string().optional(),
+    })).optional(),
+    diversity: z.object({
+      geth: z.number().optional(),
+      erigon: z.number().optional(),
+      nethermind: z.number().optional(),
+      reth: z.number().optional(),
+      unknown: z.number().optional(),
+    }).optional(),
   }).optional(),
 });
 
@@ -146,6 +240,11 @@ export async function POST(request: NextRequest) {
     const secScore   = body.security?.score ?? null;
     const dockerImg  = body.dockerImage ?? null;
     const healthScore = body.healthScore ?? null;
+    const location   = body.location ?? null;
+    const locationLat = location?.lat ?? null;
+    const locationLng = location?.lng ?? null;
+    const locationCountry = location?.countryCode ?? null;
+    const locationCity = location?.city ?? null;
 
     // Consensus fields
     const consensus      = body.consensus ?? {};
@@ -186,14 +285,10 @@ export async function POST(request: NextRequest) {
     }
 
     // Upsert node record — update network based on chain_id from heartbeat
-    // Fix #29: always set both last_heartbeat AND last_seen to NOW() so API returns the freshest timestamp
-    // #207 — `host` is NOT NULL in skynet.nodes. Include it with an empty
-    // default; the ON CONFLICT path intentionally does NOT touch host, so
-    // existing rows keep the value set at registration.
     await client.query(
       `INSERT INTO skynet.nodes
-         (id, name, host, role, network, status, last_heartbeat, last_seen, client_type, ipv4, coinbase, is_active, docker_image, health_score, chain_id)
-       VALUES ($1, $2, '', 'fullnode', $3, 'active', NOW(), NOW(), $4, $5, $6, true, $10, $11, $12)
+         (id, name, host, role, network, status, last_heartbeat, last_seen, client_type, ipv4, coinbase, is_active, docker_image, health_score, chain_id, location_lat, location_lng, location_country, location_city)
+       VALUES ($1, $2, '', 'fullnode', $3, 'active', NOW(), NOW(), $4, $5, $6, true, $10, $11, $12, $13, $14, $15, $16)
        ON CONFLICT (id) DO UPDATE SET
          network        = $3,
          status         = 'active',
@@ -207,8 +302,12 @@ export async function POST(request: NextRequest) {
          coinbase       = COALESCE(EXCLUDED.coinbase, skynet.nodes.coinbase),
          docker_image   = COALESCE(EXCLUDED.docker_image, skynet.nodes.docker_image),
          health_score   = COALESCE(EXCLUDED.health_score, skynet.nodes.health_score),
-         chain_id       = EXCLUDED.chain_id`,
-      [nodeId, nodeId, network, clientType, ipv4, coinbase, blockHeight, peerCount, isSyncing, dockerImg, healthScore, chainId]
+         chain_id       = EXCLUDED.chain_id,
+         location_lat   = COALESCE(EXCLUDED.location_lat, skynet.nodes.location_lat),
+         location_lng   = COALESCE(EXCLUDED.location_lng, skynet.nodes.location_lng),
+         location_country = COALESCE(EXCLUDED.location_country, skynet.nodes.location_country),
+         location_city  = COALESCE(EXCLUDED.location_city, skynet.nodes.location_city)`,
+      [nodeId, nodeId, network, clientType, ipv4, coinbase, blockHeight, peerCount, isSyncing, dockerImg, healthScore, chainId, locationLat, locationLng, locationCountry, locationCity]
     );
 
     // Insert full metrics row (including DB size columns)
@@ -243,6 +342,140 @@ export async function POST(request: NextRequest) {
         healthScore,
       ]
     );
+
+    // Insert peer snapshots if peerDetails provided
+    const peerDetails = body.peerDetails;
+    if (peerDetails?.peers && peerDetails.peers.length > 0) {
+      // Keep only the 2 most recent batches per node
+      await client.query(
+        `DELETE FROM skynet.peer_snapshots
+         WHERE node_id = $1
+           AND collected_at < (
+             SELECT COALESCE(
+               (SELECT collected_at
+                FROM skynet.peer_snapshots
+                WHERE node_id = $1
+                ORDER BY collected_at DESC
+                LIMIT 1 OFFSET 1),
+               '1970-01-01'
+             )
+           )`,
+        [nodeId]
+      );
+
+      const peerRows = peerDetails.peers.slice(0, 50);
+      const valuePlaceholders = peerRows.map((_, i) => {
+        const base = i * 15;
+        return `($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6}, $${base + 7}, $${base + 8}, $${base + 9}, $${base + 10}, $${base + 11}, $${base + 12}, $${base + 13}, $${base + 14}, $${base + 15}, NOW())`;
+      }).join(', ');
+
+      const flatValues: unknown[] = [];
+      const geoRows: PeerGeoRow[] = [];
+
+      for (let i = 0; i < peerRows.length; i++) {
+        const p = peerRows[i]!;
+        const address = parseRemoteAddress(p.remoteAddress);
+        const ip = p.ip ?? address.ip ?? '';
+        const port = p.remotePort ?? address.port ?? null;
+        const ct = normalizeClientType(p.clientType ?? p.client ?? p.clientVersion);
+        const cv = p.clientVersion ?? p.client ?? 'unknown';
+        const protocols = p.protocols ?? p.caps ?? [];
+        const direction = p.direction ?? 'outbound';
+        const asn = p.asn ?? null;
+        const peerName = p.name ?? cv;
+        let enode = p.enode;
+        if (!enode && p.id) {
+          enode = p.id.startsWith('enode://') ? p.id : `enode://${p.id}@${ip}:${port ?? 30303}`;
+        }
+        if (!enode) {
+          enode = `unknown://${ip}:${port ?? i}`;
+        }
+
+        const rawGeo = geoFromIp(ip);
+        const geo = geoForSnapshot(rawGeo);
+        if (ip && geo.countryCode) {
+          const asnNumber = asn ? parseInt(asn, 10) || null : null;
+          geoRows.push({
+            ip,
+            lat: geo.lat,
+            lng: geo.lng,
+            country: geo.country,
+            countryCode: geo.countryCode,
+            city: geo.city,
+            asn: asnNumber,
+          });
+        }
+
+        flatValues.push(
+          nodeId,
+          enode,
+          peerName,
+          ip,
+          port,
+          ct,
+          cv.slice(0, 200),
+          protocols,
+          direction,
+          asn,
+          geo.lat,
+          geo.lng,
+          geo.country,
+          geo.countryCode,
+          geo.city,
+        );
+      }
+
+      await client.query(
+        `INSERT INTO skynet.peer_snapshots
+           (node_id, peer_enode, peer_name, remote_ip, remote_port, client_type, client_version, protocols, direction, asn, lat, lng, country, country_code, city, collected_at)
+         VALUES ${valuePlaceholders}`,
+        flatValues
+      );
+
+      // Upsert peer_geo cache for external IPs
+      if (geoRows.length > 0) {
+        const geoPlaceholders = geoRows.map((_, i) => {
+          const base = i * 7;
+          return `($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6}, $${base + 7}, NOW())`;
+        }).join(', ');
+        const geoValues = geoRows.flatMap((g) => [
+          g.ip,
+          g.lat,
+          g.lng,
+          g.country,
+          g.countryCode,
+          g.city,
+          g.asn,
+        ]);
+        await client.query(
+          `INSERT INTO skynet.peer_geo
+             (ip, lat, lng, country, country_code, city, asn, updated_at)
+           VALUES ${geoPlaceholders}
+           ON CONFLICT (ip) DO UPDATE SET
+             lat = EXCLUDED.lat,
+             lng = EXCLUDED.lng,
+             country = EXCLUDED.country,
+             country_code = EXCLUDED.country_code,
+             city = EXCLUDED.city,
+             asn = EXCLUDED.asn,
+             updated_at = NOW()`,
+          geoValues
+        );
+      }
+
+      // Update diversity counts in nodes table if provided
+      const div = peerDetails.diversity ?? {};
+      await client.query(
+        `UPDATE skynet.nodes
+         SET peer_geth    = $2,
+             peer_erigon  = $3,
+             peer_nm      = $4,
+             peer_reth    = $5,
+             peer_unknown = $6
+         WHERE id = $1`,
+        [nodeId, div.geth ?? 0, div.erigon ?? 0, div.nethermind ?? 0, div.reth ?? 0, div.unknown ?? 0]
+      );
+    }
 
     // Record DB history snapshot (max 1 per 10 min per node) when DB data is present
     if (dbTotal !== null) {
@@ -323,7 +556,7 @@ async function evaluateAlertsAsync(client: any, nodeId: string): Promise<void> {
   try {
     // Get latest metrics for this node
     const metricsResult = await client.query(`
-      SELECT disk_percent, cpu_percent, peer_count
+      SELECT disk_percent, cpu_percent, memory_percent, peer_count
       FROM skynet.node_metrics
       WHERE node_id = $1
       ORDER BY collected_at DESC
@@ -333,14 +566,13 @@ async function evaluateAlertsAsync(client: any, nodeId: string): Promise<void> {
     const metrics = metricsResult.rows[0];
     if (!metrics) return;
 
-    // #219 — column names had drifted (rule_type/enabled/threshold are leftover
-    // half-renames). Canonical schema uses condition_type / is_active /
-    // threshold_value, and the check constraint accepts
-    // disk_usage|cpu_usage|peer_count (not disk_full|high_cpu|low_peers).
+    // Query active rules for this node. The DB schema stores rules with
+    // `type` (varchar) and `condition` (jsonb) rather than the newer
+    // flattened `condition_type`/`threshold_value` columns.
     const rulesResult = await client.query(`
-      SELECT * FROM skynet.alert_rules
+      SELECT id, type, condition, cooldown_minutes
+      FROM skynet.alert_rules
       WHERE is_active = true
-        AND condition_type IN ('disk_usage', 'cpu_usage', 'peer_count')
         AND (node_id IS NULL OR node_id = $1)
     `, [nodeId]);
 
@@ -350,23 +582,32 @@ async function evaluateAlertsAsync(client: any, nodeId: string): Promise<void> {
     const nodeName = nodeResult.rows[0]?.name || nodeId;
 
     for (const rule of rulesResult.rows) {
+      const condition = rule.condition || {};
+      const threshold = Number(condition.threshold ?? condition.threshold_value ?? 0);
       let breached = false;
-      const threshold = Number(rule.threshold_value);
-      switch (rule.condition_type) {
+      let severity = 'warning';
+
+      switch (rule.type) {
         case 'disk_usage':
           breached = metrics.disk_percent > (threshold || 90);
           break;
         case 'cpu_usage':
           breached = metrics.cpu_percent > (threshold || 95);
           break;
+        case 'memory_usage':
+          breached = metrics.memory_percent > (threshold || 95);
+          break;
         case 'peer_count':
           breached = metrics.peer_count < (threshold || 2);
+          break;
+        case 'node_offline':
+          // Handled by the offline detector separately
           break;
       }
 
       if (!breached) continue;
 
-      const cooldown = rule.duration_minutes || 30;
+      const cooldown = rule.cooldown_minutes || 30;
       const recent = await client.query(`
         SELECT id FROM skynet.alerts
         WHERE rule_id = $1 AND node_id = $2
@@ -382,9 +623,9 @@ async function evaluateAlertsAsync(client: any, nodeId: string): Promise<void> {
           rule.id,
           nodeId,
           nodeName,
-          rule.severity || 'warning',
-          `${rule.name}: ${nodeName}`,
-          `${rule.condition_type} threshold (${threshold}) breached on ${nodeName}`,
+          severity,
+          `${rule.type}: ${nodeName}`,
+          `${rule.type} threshold (${threshold}) breached on ${nodeName}`,
         ]);
       }
     }

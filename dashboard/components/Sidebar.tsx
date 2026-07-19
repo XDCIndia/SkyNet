@@ -13,6 +13,7 @@ import {
   ChevronRight,
   ChevronDown,
   BarChart3,
+  Rocket,
   Sun,
   Moon,
   Monitor,
@@ -28,6 +29,8 @@ import {
   ShieldAlert,
   Search,
   ScanLine,
+  History,
+  BrainCircuit,
 } from 'lucide-react';
 import { Button } from './ui';
 
@@ -86,6 +89,7 @@ const navGroups: NavGroup[] = [
     items: [
       { id: 'alerts', label: 'Alerts', icon: <Bell className="w-5 h-5" />,        path: '/alerts' },
       { id: 'issues', label: 'Issues', icon: <AlertCircle className="w-5 h-5" />, path: '/issues' },
+      { id: 'replay', label: 'Incident Replay', icon: <History className="w-5 h-5" />, path: '/incidents/replay' },
     ],
   },
   {
@@ -97,16 +101,18 @@ const navGroups: NavGroup[] = [
       { id: 'benchmark',   label: 'Node Benchmark',     icon: <BarChart3 className="w-5 h-5" />,   path: '/nodes/benchmark' },
       { id: 'consensus',   label: 'Consensus',          icon: <ShieldCheck className="w-5 h-5" />, path: '/dashboard/consensus' },
       { id: 'multi-client',label: 'Multi-Client',       icon: <Layers className="w-5 h-5" />,      path: '/dashboard/multi-client' },
+      { id: 'peer-intelligence', label: 'Peer Intelligence', icon: <BrainCircuit className="w-5 h-5" />, path: '/peers/intelligence' },
       { id: 'skyone',      label: 'SkyOne Dashboard',   icon: <Monitor className="w-5 h-5" />,     path: '/skyone' },
     ],
   },
-  {
+    {
     id: 'operate',
     label: 'Operate',
     items: [
-      { id: 'register',     label: 'Register Node',  icon: <ServerCog className="w-5 h-5" />,    path: '/register', isPublic: true },
-      { id: 'security',     label: 'Security Audit', icon: <ShieldAlert className="w-5 h-5" />,  path: '/security' },
-      { id: 'node-scanner', label: 'Node Scanner',   icon: <ScanLine className="w-5 h-5" />,     path: '/node-scanner' },
+      { id: 'register',       label: 'Register Node',  icon: <ServerCog className="w-5 h-5" />,    path: '/register', isPublic: true },
+      { id: 'security',       label: 'Security Audit', icon: <ShieldAlert className="w-5 h-5" />,  path: '/security' },
+      { id: 'node-scanner',   label: 'Node Scanner',   icon: <ScanLine className="w-5 h-5" />,     path: '/node-scanner' },
+      { id: 'upgrade-planner',label: 'Upgrade Planner',icon: <Rocket className="w-5 h-5" />,       path: '/upgrades' },
     ],
   },
   {
