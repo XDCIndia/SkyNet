@@ -94,6 +94,7 @@ const navGroups: NavGroup[] = [
     items: [
       { id: 'executive',    label: 'Executive',         icon: <Building2 className="w-5 h-5" />,   path: '/executive' },
       { id: 'analytics',   label: 'Analytics',          icon: <TrendingUp className="w-5 h-5" />,  path: '/analytics' },
+      { id: 'benchmark',   label: 'Node Benchmark',     icon: <BarChart3 className="w-5 h-5" />,   path: '/nodes/benchmark' },
       { id: 'consensus',   label: 'Consensus',          icon: <ShieldCheck className="w-5 h-5" />, path: '/dashboard/consensus' },
       { id: 'multi-client',label: 'Multi-Client',       icon: <Layers className="w-5 h-5" />,      path: '/dashboard/multi-client' },
       { id: 'skyone',      label: 'SkyOne Dashboard',   icon: <Monitor className="w-5 h-5" />,     path: '/skyone' },

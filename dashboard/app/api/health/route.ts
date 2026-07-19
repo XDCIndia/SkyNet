@@ -13,8 +13,8 @@ export async function GET() {
   };
 
   try {
-    // Check Prometheus
-    const promResponse = await fetch(`${PROMETHEUS_URL}/api/v1/status/targets`, {
+    // Check Prometheus (buildinfo is a lightweight endpoint available on all Prometheus instances)
+    const promResponse = await fetch(`${PROMETHEUS_URL}/api/v1/status/buildinfo`, {
       method: 'GET',
       signal: AbortSignal.timeout(5000),
     });

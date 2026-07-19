@@ -54,6 +54,7 @@ function SidebarNav({ pathname, time, onClose }: { pathname: string; time: Date;
     ]},
     { section: 'OPERATIONS', items: [
       { icon: '⬡', label: 'Nodes', href: '/v2/nodes' },
+      { icon: '⚖', label: 'Benchmark', href: '/v2/nodes/benchmark' },
       { icon: '⊞', label: 'Fleet', href: '/v2/fleet' },
       { icon: '⚡', label: 'Alerts', href: '/v2/alerts' },
       { icon: '⚠', label: 'Issues', href: '/v2/issues', badge: 21 },
