@@ -36,11 +36,12 @@ export default function PerformanceRadar({
       radar: {
         indicator: [
           { name: 'Uptime', max: 100 },
-          { name: 'Block Production', max: 100 },
-          { name: 'Vote Participation', max: 100 },
-          { name: 'QC Contribution', max: 100 },
+          { name: 'Blocks', max: 100 },
+          { name: 'Votes', max: 100 },
+          { name: 'QC', max: 100 },
         ],
-        radius: '65%',
+        radius: '55%',
+        center: ['56%', '52%'],
         axisName: { color: '#94A3B8', fontSize: 11 },
         splitArea: { areaStyle: { color: ['rgba(255,255,255,0.02)', 'rgba(255,255,255,0.04)'] } },
         splitLine: { lineStyle: { color: 'rgba(255,255,255,0.08)' } },

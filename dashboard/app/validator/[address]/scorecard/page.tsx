@@ -150,95 +150,117 @@ export default async function ValidatorScorecardPage({ params }: PageProps) {
 
         {/* Hero */}
         <div className="card-xdc">
-          <div className="flex flex-col sm:flex-row items-center gap-6">
-            <ScoreRing score={scorecard.composite} />
-            <div className="flex-1 text-center sm:text-left space-y-3">
-              <div className="flex flex-wrap items-center justify-center sm:justify-start gap-3">
-                <h1 className="text-xl font-bold font-mono break-all">{scorecard.xdcAddress}</h1>
+          <div className="grid gap-6 lg:grid-cols-[auto_minmax(0,1fr)_auto] lg:items-center">
+            <div className="flex justify-center lg:justify-start">
+              <ScoreRing score={scorecard.composite} />
+            </div>
+            <div className="min-w-0 text-center lg:text-left space-y-3">
+              <div className="flex flex-wrap items-center justify-center lg:justify-start gap-3">
+                <h1 className="text-lg font-bold font-mono">
+                  {truncateAddress(scorecard.xdcAddress, 12, 10)}
+                </h1>
                 <span
                   className={`px-2.5 py-1 rounded-full text-xs font-medium border ${STATUS_STYLES[scorecard.status] || ''}`}
                 >
                   {scorecard.status.toUpperCase()}
                 </span>
-              </div>
-              <div className="flex flex-wrap justify-center sm:justify-start gap-x-6 gap-y-1 text-sm text-[var(--text-secondary)]">
-                {scorecard.rank !== null && <span>Stake rank #{scorecard.rank}</span>}
-                {scorecard.stake && <span>{scorecard.stake} XDC staked</span>}
-                {scorecard.ownerXdc && (
-                  <span className="font-mono">Owner {truncateAddress(scorecard.ownerXdc, 8, 6)}</span>
+                {scorecard.monitored && (
+                  <span className="px-2.5 py-1 rounded-full text-xs font-medium border text-[var(--accent-blue)] bg-[var(--accent-blue)]/10 border-[var(--accent-blue)]/30">
+                    MONITORED
+                  </span>
                 )}
               </div>
+              <p className="font-mono text-xs text-[var(--text-secondary)] break-all">{scorecard.xdcAddress}</p>
+              <div className="flex flex-wrap justify-center lg:justify-start gap-2">
+                {scorecard.rank !== null && (
+                  <span className="px-3 py-1.5 rounded-lg bg-white/5 text-xs">
+                    Stake rank <span className="font-bold font-mono-nums">#{scorecard.rank}</span>
+                  </span>
+                )}
+                {scorecard.stake && (
+                  <span className="px-3 py-1.5 rounded-lg bg-white/5 text-xs">
+                    <span className="font-bold font-mono-nums">{scorecard.stake}</span> XDC staked
+                  </span>
+                )}
+                {scorecard.ownerXdc && (
+                  <span className="px-3 py-1.5 rounded-lg bg-white/5 text-xs font-mono">
+                    Owner {truncateAddress(scorecard.ownerXdc, 8, 6)}
+                  </span>
+                )}
+              </div>
+            </div>
+            <div className="flex justify-center lg:justify-end lg:max-w-[220px]">
               <ShareButtons xdcAddress={scorecard.xdcAddress} composite={scorecard.composite} status={scorecard.status} />
             </div>
           </div>
         </div>
 
-        {/* Component breakdown */}
-        <div className="card-xdc">
-          <h2 className="text-sm font-semibold text-[var(--text-secondary)] uppercase tracking-wide mb-4">
-            Score Breakdown
-          </h2>
-          <div className="space-y-4">
-            <ComponentBar label="Performance" icon={Activity} score={components.performance.score} weight={components.performance.weight} available={components.performance.available} />
-            <ComponentBar label="Infrastructure" icon={Server} score={components.infrastructure.score} weight={components.infrastructure.weight} available={components.infrastructure.available} />
-            <ComponentBar label="Security" icon={ShieldCheck} score={components.security.score} weight={components.security.weight} available={components.security.available} />
-            <ComponentBar label="Decentralization" icon={Globe2} score={components.decentralization.score} weight={components.decentralization.weight} available={components.decentralization.available} />
-            <ComponentBar label="Economics" icon={Coins} score={components.economics.score} weight={components.economics.weight} available={components.economics.available} />
-          </div>
-          {!scorecard.monitored && (
-            <p className="mt-4 text-xs text-[var(--text-secondary)] border-t border-white/5 pt-4">
-              This validator is not monitored by SkyNet — infrastructure, security and
-              decentralization are excluded and the score is renormalized over available data.
-              Register the node with SkyNet for a complete scorecard.
-            </p>
-          )}
-        </div>
-
-        {/* Performance */}
-        <div className="card-xdc">
-          <div className="flex items-center gap-2 mb-4">
-            <Award className="w-4 h-4 text-[var(--accent-blue)]" />
-            <h2 className="text-sm font-semibold text-[var(--text-secondary)] uppercase tracking-wide">
-              Consensus Performance
+        {/* Breakdown + Performance */}
+        <div className="grid lg:grid-cols-2 gap-6">
+          <div className="card-xdc">
+            <h2 className="text-sm font-semibold text-[var(--text-secondary)] uppercase tracking-wide mb-4">
+              Score Breakdown
             </h2>
-            {components.performance.available && (
-              <span className="text-xs text-[var(--text-secondary)]">
-                · last {perf.epochsAnalyzed} epoch{perf.epochsAnalyzed === 1 ? '' : 's'}
-              </span>
+            <div className="space-y-4">
+              <ComponentBar label="Performance" icon={Activity} score={components.performance.score} weight={components.performance.weight} available={components.performance.available} />
+              <ComponentBar label="Infrastructure" icon={Server} score={components.infrastructure.score} weight={components.infrastructure.weight} available={components.infrastructure.available} />
+              <ComponentBar label="Security" icon={ShieldCheck} score={components.security.score} weight={components.security.weight} available={components.security.available} />
+              <ComponentBar label="Decentralization" icon={Globe2} score={components.decentralization.score} weight={components.decentralization.weight} available={components.decentralization.available} />
+              <ComponentBar label="Economics" icon={Coins} score={components.economics.score} weight={components.economics.weight} available={components.economics.available} />
+            </div>
+            {!scorecard.monitored && (
+              <p className="mt-4 text-xs text-[var(--text-secondary)] border-t border-white/5 pt-4">
+                Not monitored by SkyNet — infrastructure, security and decentralization are
+                excluded and the score is renormalized. Register the node for a complete scorecard.
+              </p>
             )}
           </div>
-          {components.performance.available ? (
-            <>
-              <PerformanceRadar
-                uptime={perf.uptimePercent}
-                blockProduction={perf.blockProductionRate}
-                voteParticipation={perf.voteParticipationPercent}
-                qcContribution={perf.qcContributionPercent}
-              />
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-4 text-center">
-                <div className="p-3 rounded-lg bg-white/5">
-                  <div className="text-lg font-bold font-mono-nums">{perf.uptimePercent}%</div>
-                  <div className="text-xs text-[var(--text-secondary)]">Uptime</div>
-                </div>
-                <div className="p-3 rounded-lg bg-white/5">
-                  <div className="text-lg font-bold font-mono-nums">{perf.blockProductionRate}%</div>
-                  <div className="text-xs text-[var(--text-secondary)]">Blocks</div>
-                </div>
-                <div className="p-3 rounded-lg bg-white/5">
-                  <div className="text-lg font-bold font-mono-nums">{perf.voteParticipationPercent}%</div>
-                  <div className="text-xs text-[var(--text-secondary)]">Votes</div>
-                </div>
-                <div className="p-3 rounded-lg bg-white/5">
-                  <div className="text-lg font-bold font-mono-nums text-red-400">{perf.missedBlocks}</div>
-                  <div className="text-xs text-[var(--text-secondary)]">Missed</div>
+
+          <div className="card-xdc">
+            <div className="flex items-center gap-2 mb-4">
+              <Award className="w-4 h-4 text-[var(--accent-blue)]" />
+              <h2 className="text-sm font-semibold text-[var(--text-secondary)] uppercase tracking-wide">
+                Consensus Performance
+              </h2>
+              {components.performance.available && (
+                <span className="text-xs text-[var(--text-secondary)]">
+                  · last {perf.epochsAnalyzed} epoch{perf.epochsAnalyzed === 1 ? '' : 's'}
+                </span>
+              )}
+            </div>
+            {components.performance.available ? (
+              <div className="grid sm:grid-cols-2 gap-4 items-center">
+                <PerformanceRadar
+                  uptime={perf.uptimePercent}
+                  blockProduction={perf.blockProductionRate}
+                  voteParticipation={perf.voteParticipationPercent}
+                  qcContribution={perf.qcContributionPercent}
+                />
+                <div className="grid grid-cols-2 gap-3 text-center">
+                  <div className="p-3 rounded-lg bg-white/5">
+                    <div className="text-lg font-bold font-mono-nums">{perf.uptimePercent}%</div>
+                    <div className="text-xs text-[var(--text-secondary)]">Uptime</div>
+                  </div>
+                  <div className="p-3 rounded-lg bg-white/5">
+                    <div className="text-lg font-bold font-mono-nums">{perf.blockProductionRate}%</div>
+                    <div className="text-xs text-[var(--text-secondary)]">Blocks</div>
+                  </div>
+                  <div className="p-3 rounded-lg bg-white/5">
+                    <div className="text-lg font-bold font-mono-nums">{perf.voteParticipationPercent}%</div>
+                    <div className="text-xs text-[var(--text-secondary)]">Votes</div>
+                  </div>
+                  <div className="p-3 rounded-lg bg-white/5">
+                    <div className="text-lg font-bold font-mono-nums text-red-400">{perf.missedBlocks}</div>
+                    <div className="text-xs text-[var(--text-secondary)]">Missed</div>
+                  </div>
                 </div>
               </div>
-            </>
-          ) : (
-            <p className="text-sm text-[var(--text-secondary)]">
-              No consensus performance history recorded for this validator yet.
-            </p>
-          )}
+            ) : (
+              <p className="text-sm text-[var(--text-secondary)]">
+                No consensus performance history recorded for this validator yet.
+              </p>
+            )}
+          </div>
         </div>
 
         {/* History */}

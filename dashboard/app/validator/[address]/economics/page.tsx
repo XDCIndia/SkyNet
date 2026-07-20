@@ -107,19 +107,45 @@ export default async function ValidatorEconomicsPage({ params }: PageProps) {
 
         {/* Hero */}
         <div className="card-xdc">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div>
-              <h1 className="text-xl font-bold font-mono break-all">{economics.xdcAddress}</h1>
-              <p className="text-sm text-[var(--text-secondary)] mt-1">
-                {economics.status.toUpperCase()} · stake {economics.stake} XDC
-                {economics.owner && <> · owner {truncateAddress(toXdcAddress(economics.owner), 8, 6)}</>}
-              </p>
+          <div className="grid gap-6 md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
+            <div className="min-w-0 space-y-3">
+              <div className="flex flex-wrap items-center gap-3">
+                <h1 className="text-lg font-bold font-mono">
+                  {truncateAddress(economics.xdcAddress, 12, 10)}
+                </h1>
+                <span className={`px-2.5 py-1 rounded-full text-xs font-medium border ${
+                  economics.status === 'active'
+                    ? 'text-emerald-400 bg-emerald-500/10 border-emerald-500/30'
+                    : economics.status === 'standby'
+                      ? 'text-amber-400 bg-amber-500/10 border-amber-500/30'
+                      : 'text-red-400 bg-red-500/10 border-red-500/30'
+                }`}>
+                  {economics.status.toUpperCase()}
+                </span>
+              </div>
+              <p className="font-mono text-xs text-[var(--text-secondary)] break-all">{economics.xdcAddress}</p>
+              <div className="flex flex-wrap gap-2">
+                <span className="px-3 py-1.5 rounded-lg bg-white/5 text-xs">
+                  <span className="font-bold font-mono-nums">{economics.stake}</span> XDC staked
+                </span>
+                {economics.coinbaseBalanceXdc !== null && (
+                  <span className="px-3 py-1.5 rounded-lg bg-white/5 text-xs">
+                    Balance <span className="font-bold font-mono-nums">{formatNumber(economics.coinbaseBalanceXdc, 4)}</span> XDC
+                  </span>
+                )}
+                {economics.owner && (
+                  <span className="px-3 py-1.5 rounded-lg bg-white/5 text-xs font-mono">
+                    Owner {truncateAddress(toXdcAddress(economics.owner), 8, 6)}
+                  </span>
+                )}
+              </div>
             </div>
-            <div className="text-right">
-              <div className={`text-3xl font-bold font-mono-nums ${apy.estimatedPct !== null ? 'text-emerald-400' : 'text-[var(--text-secondary)]'}`}>
+            <div className="flex flex-col items-center justify-center p-6 rounded-2xl bg-gradient-to-br from-emerald-500/10 to-transparent border border-emerald-500/20 min-w-[180px]">
+              <div className={`text-4xl font-bold font-mono-nums ${apy.estimatedPct !== null ? 'text-emerald-400' : 'text-[var(--text-secondary)]'}`}>
                 {apy.estimatedPct !== null ? `${apy.estimatedPct}%` : '—'}
               </div>
-              <div className="text-xs text-[var(--text-secondary)]">estimated APY</div>
+              <div className="text-xs text-[var(--text-secondary)] mt-1">estimated APY</div>
+              <div className="text-[10px] text-[var(--text-secondary)] mt-1">{apy.basis}</div>
             </div>
           </div>
           <p className="text-xs text-[var(--text-secondary)] mt-4 border-t border-white/5 pt-3">{apy.note}</p>
