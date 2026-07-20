@@ -2,8 +2,9 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { useParams, useRouter } from 'next/navigation';
+import Link from 'next/link';
 import DashboardLayout from '@/components/DashboardLayout';
-import { 
+import {
   Pickaxe,
   Copy,
   ArrowLeft,
@@ -18,7 +19,8 @@ import {
   Layers,
   Globe,
   CheckCircle2,
-  AlertTriangle
+  AlertTriangle,
+  Award
 } from 'lucide-react';
 
 interface NodeHealth {
@@ -386,9 +388,18 @@ export default function MasternodeDetailPage() {
               </div>
             </div>
             
-            <div className="text-right">
-              <div className="text-3xl font-bold font-mono-nums text-[var(--accent-blue)]">{detail.stake || '0'}</div>
-              <div className="text-sm text-[var(--text-secondary)]">Total Stake (XDC)</div>
+            <div className="text-right space-y-3">
+              <div>
+                <div className="text-3xl font-bold font-mono-nums text-[var(--accent-blue)]">{detail.stake || '0'}</div>
+                <div className="text-sm text-[var(--text-secondary)]">Total Stake (XDC)</div>
+              </div>
+              <Link
+                href={`/validator/${detail.address}/scorecard`}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[var(--accent-blue)]/15 text-[var(--accent-blue)] hover:bg-[var(--accent-blue)]/25 transition-colors text-sm font-medium"
+              >
+                <Award className="w-4 h-4" />
+                Public Scorecard
+              </Link>
             </div>
           </div>
           
