@@ -1,13 +1,15 @@
-import { TrendingUp, TrendingDown, Minus, Coins } from 'lucide-react';
+import Link from 'next/link';
+import { TrendingUp, TrendingDown, Minus, Coins, ArrowRight } from 'lucide-react';
 import { formatNumber } from '@/lib/ui-utils';
 import type { EconomicsBreakdown } from '@/services/validator-score';
 
 interface EconomicsPanelProps {
   economics: EconomicsBreakdown;
   rank: number | null;
+  address?: string;
 }
 
-export default function EconomicsPanel({ economics, rank }: EconomicsPanelProps) {
+export default function EconomicsPanel({ economics, rank, address }: EconomicsPanelProps) {
   const trend = economics.stakeTrend30dPct;
 
   return (
@@ -54,9 +56,19 @@ export default function EconomicsPanel({ economics, rank }: EconomicsPanelProps)
         </div>
       </div>
 
+      {address && (
+        <Link
+          href={`/validator/${address}/economics`}
+          className="flex items-center justify-center gap-2 p-3 rounded-lg bg-[var(--accent-blue)]/10 text-[var(--accent-blue)] hover:bg-[var(--accent-blue)]/20 transition-colors text-sm font-medium"
+        >
+          View full economics
+          <ArrowRight className="w-4 h-4" />
+        </Link>
+      )}
+
       <div className="p-4 rounded-lg border border-dashed border-white/15 bg-white/[0.02]">
         <p className="text-xs text-[var(--text-secondary)]">
-          Commission, delegator APY, and reward forecasting arrive with the Economic Health Layer.
+          Commission and delegator APY are not exposed by the XDC validator contract reads currently available.
         </p>
       </div>
     </div>

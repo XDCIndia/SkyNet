@@ -401,6 +401,13 @@ export async function fetchCandidateDetail(rpcUrl: string | undefined, address: 
   }
 }
 
+// Fetch account balance (wei) via the failover RPC layer
+export async function fetchBalanceWei(rpcUrl: string | undefined, address: string, network?: string): Promise<bigint> {
+  const url = rpcUrl || getRpcUrl(network);
+  const result = await rpcCall(url, 'eth_getBalance', [address.toLowerCase().replace(/^xdc/, '0x'), 'latest']);
+  return BigInt(result);
+}
+
 // Clear cache
 export function clearMasternodeCache(): void {
   cache.clear();

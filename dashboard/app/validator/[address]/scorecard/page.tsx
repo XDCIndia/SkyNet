@@ -98,10 +98,30 @@ export default async function ValidatorScorecardPage({ params }: PageProps) {
     notFound();
   }
 
-  const [scorecard, history] = await Promise.all([
-    getValidatorScorecard(address).catch(() => null),
-    getValidatorHistory(address, 30).catch(() => []),
-  ]);
+  let scorecard = null;
+  let fetchError: string | null = null;
+  try {
+    scorecard = await getValidatorScorecard(address);
+  } catch (e) {
+    fetchError = (e as Error).message;
+  }
+
+  const history = await getValidatorHistory(address, 30).catch(() => []);
+
+  if (fetchError) {
+    return (
+      <div className="min-h-screen bg-[var(--bg-primary)] text-[var(--text-primary)] flex items-center justify-center">
+        <div className="card-xdc max-w-md text-center space-y-3">
+          <h1 className="text-lg font-semibold">Scorecard temporarily unavailable</h1>
+          <p className="text-sm text-[var(--text-secondary)]">
+            Could not reach the XDC network to load validator data. This is usually
+            public-RPC rate limiting — retry in a minute.
+          </p>
+          <p className="text-xs text-[var(--text-secondary)] font-mono">{fetchError}</p>
+        </div>
+      </div>
+    );
+  }
 
   if (!scorecard) {
     notFound();
@@ -251,7 +271,7 @@ export default async function ValidatorScorecardPage({ params }: PageProps) {
                 Economics
               </h2>
             </div>
-            <EconomicsPanel economics={components.economics.breakdown} rank={scorecard.rank} />
+            <EconomicsPanel economics={components.economics.breakdown} rank={scorecard.rank} address={scorecard.address} />
           </div>
         </div>
 
