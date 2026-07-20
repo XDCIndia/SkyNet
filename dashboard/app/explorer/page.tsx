@@ -636,14 +636,22 @@ export default function ExplorerPage() {
                   </td>
                   
                   <td className="py-3 px-4">
-                    <a 
-                      href={`https://explorer.xinfin.network/addr/${validator.xdcAddress}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-xs text-[var(--accent-blue)] hover:underline"
-                    >
-                      View →
-                    </a>
+                    <div className="flex items-center gap-3">
+                      <a
+                        href={`/validator/${validator.address}/scorecard`}
+                        className="text-xs text-[var(--accent-blue)] hover:underline"
+                      >
+                        Scorecard
+                      </a>
+                      <a
+                        href={`https://explorer.xinfin.network/addr/${validator.xdcAddress}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-xs text-[var(--text-tertiary)] hover:underline"
+                      >
+                        View →
+                      </a>
+                    </div>
                   </td>
                 </tr>
               ))}
