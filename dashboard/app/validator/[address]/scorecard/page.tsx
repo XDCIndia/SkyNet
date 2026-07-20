@@ -133,7 +133,7 @@ export default async function ValidatorScorecardPage({ params }: PageProps) {
 
   return (
     <div className="min-h-screen bg-[var(--bg-primary)] text-[var(--text-primary)]">
-      <div className="max-w-4xl mx-auto px-4 py-8 space-y-6">
+      <div className="max-w-6xl mx-auto px-4 lg:px-8 py-8 space-y-6">
         {/* Top bar */}
         <div className="flex items-center justify-between">
           <Link
