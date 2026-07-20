@@ -94,29 +94,66 @@ export function calculateNakamotoCoefficient(masternodes: MasternodeInfo[], tota
   return count;
 }
 
-// Make RPC call
+// RPC endpoint failover — public endpoints rate-limit aggressively, so when the
+// primary times out or 5xx/403s we fall through this list and stick with the
+// first endpoint that answers.
+const RPC_FALLBACKS = {
+  mainnet: [
+    'https://rpc.xdc.network',
+    'https://rpc.xinfin.network',
+    'https://erpc.xinfin.network',
+    'https://rpc.xdcrpc.com',
+  ],
+  apothem: [
+    'https://apothem.xdcrpc.com',
+    'https://rpc.apothem.network',
+  ],
+};
+
+let lastHealthyRpcUrl: string | null = null;
+
+function rpcCandidates(requestedUrl: string): string[] {
+  const pool = requestedUrl.includes('apothem') ? RPC_FALLBACKS.apothem : RPC_FALLBACKS.mainnet;
+  const ordered = [lastHealthyRpcUrl, requestedUrl, ...pool].filter((u): u is string => Boolean(u));
+  return [...new Set(ordered)];
+}
+
+// Make RPC call with endpoint failover + hard timeout
 async function rpcCall(rpcUrl: string, method: string, params: any[]): Promise<any> {
-  const response = await fetch(rpcUrl, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      jsonrpc: '2.0',
-      id: 1,
-      method,
-      params,
-    }),
-  });
-  
-  if (!response.ok) {
-    throw new Error(`RPC error: ${response.status}`);
+  const candidates = rpcCandidates(rpcUrl);
+  let lastError: Error | null = null;
+
+  for (const url of candidates) {
+    try {
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 1,
+          method,
+          params,
+        }),
+        signal: AbortSignal.timeout(8000),
+      });
+
+      if (!response.ok) {
+        throw new Error(`RPC error: ${response.status}`);
+      }
+
+      const data = await response.json();
+      if (data.error) {
+        throw new Error(`RPC error: ${data.error.message}`);
+      }
+
+      lastHealthyRpcUrl = url;
+      return data.result;
+    } catch (err) {
+      lastError = err as Error;
+    }
   }
-  
-  const data = await response.json();
-  if (data.error) {
-    throw new Error(`RPC error: ${data.error.message}`);
-  }
-  
-  return data.result;
+
+  throw lastError ?? new Error('All RPC endpoints unreachable');
 }
 
 // Make eth_call to contract
