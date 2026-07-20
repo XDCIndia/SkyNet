@@ -31,6 +31,7 @@ import {
   ScanLine,
   History,
   BrainCircuit,
+  Swords,
 } from 'lucide-react';
 import { Button } from './ui';
 
@@ -100,6 +101,7 @@ const navGroups: NavGroup[] = [
       { id: 'analytics',   label: 'Analytics',          icon: <TrendingUp className="w-5 h-5" />,  path: '/analytics' },
       { id: 'benchmark',   label: 'Node Benchmark',     icon: <BarChart3 className="w-5 h-5" />,   path: '/nodes/benchmark' },
       { id: 'consensus',   label: 'Consensus',          icon: <ShieldCheck className="w-5 h-5" />, path: '/dashboard/consensus' },
+      { id: 'war-room',    label: 'Consensus War Room', icon: <Swords className="w-5 h-5" />,      path: '/war-room' },
       { id: 'multi-client',label: 'Multi-Client',       icon: <Layers className="w-5 h-5" />,      path: '/dashboard/multi-client' },
       { id: 'peer-intelligence', label: 'Peer Intelligence', icon: <BrainCircuit className="w-5 h-5" />, path: '/peers/intelligence' },
       { id: 'skyone',      label: 'SkyOne Dashboard',   icon: <Monitor className="w-5 h-5" />,     path: '/skyone' },

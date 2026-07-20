@@ -1,0 +1,235 @@
+#!/usr/bin/env node
+/**
+ * scripts/start-heartbeat-loop
+ *
+ * Continuously sends synthetic heartbeats for the 6 sandbox nodes to the
+ * local SkyNet dashboard.  Run alongside `npm run dev` in a separate terminal.
+ *
+ * Usage:
+ *   node scripts/start-heartbeat-loop
+ *
+ * Environment:
+ *   SKYNET_API_URL   - dashboard base URL (default: http://localhost:3005)
+ *   SKYNET_API_KEY   - master API key     (default: dev-local-key-1)
+ *   HEARTBEAT_INTERVAL_MS - loop interval (default: 10000)
+ */
+
+const http = require('http');
+
+const API_URL = process.env.SKYNET_API_URL || 'http://localhost:3005';
+const API_KEY = process.env.SKYNET_API_KEY || 'dev-local-key-1';
+const INTERVAL_MS = parseInt(process.env.HEARTBEAT_INTERVAL_MS || '10000', 10);
+
+const nodes = [
+  {
+    id: '83492d4d-3d9d-433c-8f63-49e91c26c111',
+    name: 'sandbox-mainnet-healthy-01',
+    network: 'mainnet',
+    baseHeight: 89_500_000,
+    basePeers: 28,
+    baseCpu: 32,
+    baseMemory: 45,
+    baseDisk: 55,
+    syncing: false,
+    syncProgress: 100,
+    healthy: true,
+    location: { lat: 1.3521, lng: 103.8198, country: 'SG', city: 'Singapore' },
+  },
+  {
+    id: 'a6e3590e-cda1-433d-a4ad-153ef93e660e',
+    name: 'sandbox-apothem-syncing-01',
+    network: 'apothem',
+    baseHeight: 87_200_000,
+    basePeers: 14,
+    baseCpu: 55,
+    baseMemory: 62,
+    baseDisk: 70,
+    syncing: true,
+    syncProgress: 94.2,
+    healthy: true,
+    location: { lat: 50.1109, lng: 8.6821, country: 'DE', city: 'Frankfurt' },
+  },
+  {
+    id: '65e81892-e35d-46b3-90b3-2897e8eba41e',
+    name: 'sandbox-mainnet-healthy-02',
+    network: 'mainnet',
+    baseHeight: 89_500_050,
+    basePeers: 30,
+    baseCpu: 28,
+    baseMemory: 40,
+    baseDisk: 48,
+    syncing: false,
+    syncProgress: 100,
+    healthy: true,
+    location: { lat: 37.7749, lng: -122.4194, country: 'US', city: 'San Francisco' },
+  },
+  {
+    id: 'd3a73dce-0333-4413-b596-87d74cdf0bed',
+    name: 'sandbox-mainnet-degraded-01',
+    network: 'mainnet',
+    baseHeight: 89_499_980,
+    basePeers: 8,
+    baseCpu: 78,
+    baseMemory: 85,
+    baseDisk: 91,
+    syncing: false,
+    syncProgress: 100,
+    healthy: false,
+    location: { lat: 51.5074, lng: -0.1278, country: 'GB', city: 'London' },
+  },
+  {
+    id: '153163f2-8e75-4f1f-98e0-a6d52b8739f3',
+    name: 'sandbox-apothem-syncing-02',
+    network: 'apothem',
+    baseHeight: 87_199_950,
+    basePeers: 12,
+    baseCpu: 48,
+    baseMemory: 58,
+    baseDisk: 66,
+    syncing: true,
+    syncProgress: 88.5,
+    healthy: true,
+    location: { lat: 35.6762, lng: 139.6503, country: 'JP', city: 'Tokyo' },
+  },
+  {
+    id: '596f5938-8ba9-4889-88e2-4ce6c51026d8',
+    name: 'sandbox-mainnet-degraded-02',
+    network: 'mainnet',
+    baseHeight: 89_499_950,
+    basePeers: 6,
+    baseCpu: 82,
+    baseMemory: 88,
+    baseDisk: 93,
+    syncing: false,
+    syncProgress: 100,
+    healthy: false,
+    location: { lat: -33.8688, lng: 151.2093, country: 'AU', city: 'Sydney' },
+  },
+];
+
+const state = new Map(nodes.map((n) => [n.id, { height: n.baseHeight, syncProgress: n.syncProgress }]));
+
+function jitter(base, percent) {
+  const delta = base * (percent / 100);
+  return Math.max(0, base + (Math.random() * delta * 2 - delta));
+}
+
+function buildPayload(node) {
+  const s = state.get(node.id);
+
+  // Advance block height a little every tick; syncing nodes catch up slowly.
+  const advance = node.syncing ? 0 : Math.floor(Math.random() * 3);
+  s.height += advance;
+  if (node.syncing && s.syncProgress < 100) {
+    s.syncProgress = Math.min(100, s.syncProgress + Math.random() * 0.05);
+  }
+
+  const cpu = jitter(node.baseCpu, 8);
+  const memory = jitter(node.baseMemory, 5);
+  const disk = jitter(node.baseDisk, 2);
+  const peers = Math.max(0, Math.floor(jitter(node.basePeers, 15)));
+  const healthScore = node.healthy
+    ? Math.floor(jitter(96, 4))
+    : Math.floor(jitter(62, 12));
+
+  return {
+    nodeId: node.id,
+    name: node.name,
+    blockHeight: s.height,
+    peerCount: peers,
+    network: node.network,
+    syncing: node.syncing,
+    syncProgress: parseFloat(s.syncProgress.toFixed(2)),
+    clientType: 'geth',
+    clientVersion: 'v2.6.8-stable',
+    nodeType: 'full',
+    coinbase: node.name === 'sandbox-mainnet-healthy-01'
+      ? '0x047ffe1fc7f6d0b7168c4ccc312221089629f470'
+      : '0x0000000000000000000000000000000000000000',
+    ipv4: '127.0.0.1',
+    chainId: node.network === 'mainnet' ? 50 : 51,
+    healthScore,
+    system: {
+      cpuPercent: parseFloat(cpu.toFixed(1)),
+      memoryPercent: parseFloat(memory.toFixed(1)),
+      diskPercent: parseFloat(disk.toFixed(1)),
+      diskUsedGb: parseFloat((disk * 5).toFixed(1)),
+      diskTotalGb: 500,
+    },
+    location: node.location,
+    os: { type: 'linux', release: 'Ubuntu 22.04', arch: 'amd64', kernel: '5.15.0' },
+  };
+}
+
+function postHeartbeat(node) {
+  const payload = buildPayload(node);
+  const body = JSON.stringify(payload);
+  const url = new URL(`${API_URL}/api/v1/nodes/heartbeat`);
+
+  const options = {
+    hostname: url.hostname,
+    port: url.port || 80,
+    path: url.pathname,
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${API_KEY}`,
+      'Content-Length': Buffer.byteLength(body),
+    },
+  };
+
+  return new Promise((resolve) => {
+    const req = http.request(options, (res) => {
+      let data = '';
+      res.on('data', (chunk) => { data += chunk; });
+      res.on('end', () => {
+        resolve({ node: node.name, status: res.statusCode, body: data });
+      });
+    });
+
+    req.on('error', (err) => {
+      resolve({ node: node.name, status: 0, error: err.message });
+    });
+
+    req.write(body);
+    req.end();
+  });
+}
+
+async function tick() {
+  const results = await Promise.all(nodes.map(postHeartbeat));
+  const timestamp = new Date().toISOString();
+  for (const r of results) {
+    if (r.status === 200) {
+      console.log(`[${timestamp}] ${r.node} -> ${r.status}`);
+    } else if (r.error) {
+      console.error(`[${timestamp}] ${r.node} -> ERROR: ${r.error}`);
+    } else {
+      console.error(`[${timestamp}] ${r.node} -> ${r.status}: ${r.body}`);
+    }
+  }
+}
+
+async function main() {
+  console.log(`Heartbeat loop starting…`);
+  console.log(`  API URL: ${API_URL}`);
+  console.log(`  API Key: ${API_KEY}`);
+  console.log(`  Interval: ${INTERVAL_MS}ms`);
+  console.log(`  Nodes: ${nodes.length}`);
+  console.log('');
+
+  // Send one heartbeat immediately, then loop.
+  await tick();
+  const interval = setInterval(tick, INTERVAL_MS);
+
+  process.on('SIGINT', () => {
+    console.log('\nStopping heartbeat loop…');
+    clearInterval(interval);
+    process.exit(0);
+  });
+}
+
+main().catch((err) => {
+  console.error('Fatal error:', err);
+  process.exit(1);
+});

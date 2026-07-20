@@ -1,11 +1,22 @@
 'use client';
 
 import { useEffect, useRef, useState, useCallback } from 'react';
+import { getAdminToken } from '@/lib/admin-token';
 
 interface WebSocketMessage {
-  type: 'metrics' | 'incidents' | 'peers' | 'health' | 'error' | 'ack';
+  type: 'metrics' | 'incidents' | 'peers' | 'health' | 'consensus' | 'error' | 'ack';
   data: unknown;
   timestamp: string;
+}
+
+export interface ConsensusWsData {
+  blockNumber: number | null;
+  epoch: number | null;
+  blocksInEpoch: number | null;
+  qcValid: boolean | null;
+  qcSignatures: number | null;
+  voteParticipationPercent: number | null;
+  gapBlockDetected: boolean;
 }
 
 interface UseWebSocketReturn {
@@ -13,6 +24,7 @@ interface UseWebSocketReturn {
   incidents: unknown | null;
   peers: unknown | null;
   health: unknown | null;
+  consensus: ConsensusWsData | null;
   connected: boolean;
   error: string | null;
   send: (message: Record<string, unknown>) => void;
@@ -34,6 +46,7 @@ export function useWebSocket(): UseWebSocketReturn {
   const [incidents, setIncidents] = useState<unknown | null>(null);
   const [peers, setPeers] = useState<unknown | null>(null);
   const [health, setHealth] = useState<unknown | null>(null);
+  const [consensus, setConsensus] = useState<ConsensusWsData | null>(null);
 
   const connect = useCallback(() => {
     if (ws.current?.readyState === WebSocket.OPEN) return;
@@ -47,7 +60,14 @@ export function useWebSocket(): UseWebSocketReturn {
         setConnected(true);
         setError(null);
         reconnectAttempts.current = 0;
-        
+
+        // Operator auth (required when WS_AUTH_REQUIRED=true) — uses the admin
+        // token the operator already set for protected dashboard actions.
+        const token = getAdminToken();
+        if (token) {
+          socket.send(JSON.stringify({ type: 'auth', token }));
+        }
+
         // Subscribe to default channels
         socket.send(JSON.stringify({
           type: 'subscribe',
@@ -71,6 +91,9 @@ export function useWebSocket(): UseWebSocketReturn {
               break;
             case 'health':
               setHealth(message.data);
+              break;
+            case 'consensus':
+              setConsensus(message.data as ConsensusWsData);
               break;
             case 'error':
               console.error('[WebSocket] Server error:', message.data);
@@ -141,6 +164,7 @@ export function useWebSocket(): UseWebSocketReturn {
     incidents,
     peers,
     health,
+    consensus,
     connected,
     error,
     send,

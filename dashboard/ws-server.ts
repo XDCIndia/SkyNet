@@ -181,11 +181,77 @@ async function getLatestHealth(): Promise<unknown | null> {
 }
 
 // =============================================================================
+// Consensus war-room channel (operators)
+// =============================================================================
+
+interface ConsensusSnapshot {
+  blockNumber: number | null;
+  epoch: number | null;
+  blocksInEpoch: number | null;
+  qcValid: boolean | null;
+  qcSignatures: number | null;
+  voteParticipationPercent: number | null;
+  gapBlockDetected: boolean;
+}
+
+const CONSENSUS_EPOCH_LENGTH = 900;
+
+async function getConsensusSnapshot(): Promise<ConsensusSnapshot> {
+  const empty: ConsensusSnapshot = {
+    blockNumber: null,
+    epoch: null,
+    blocksInEpoch: null,
+    qcValid: null,
+    qcSignatures: null,
+    voteParticipationPercent: null,
+    gapBlockDetected: false,
+  };
+  try {
+    const result = await dbQuery(`
+      SELECT block_height, consensus_epoch, qc_valid, qc_signatures,
+             vote_participation_percent, gap_block_detected
+      FROM skynet.node_metrics
+      WHERE block_height = (
+        SELECT MAX(block_height) FROM skynet.node_metrics
+        WHERE block_height IS NOT NULL AND collected_at > NOW() - INTERVAL '2 minutes'
+      )
+      ORDER BY collected_at DESC
+      LIMIT 1
+    `);
+    const row = result.rows[0] as Record<string, unknown> | undefined;
+    if (!row || row.block_height === null || row.block_height === undefined) return empty;
+    const block = Number(row.block_height);
+    return {
+      blockNumber: block,
+      epoch: (row.consensus_epoch as number | null) ?? Math.floor(block / CONSENSUS_EPOCH_LENGTH),
+      blocksInEpoch: block % CONSENSUS_EPOCH_LENGTH,
+      qcValid: (row.qc_valid as boolean | null) ?? null,
+      qcSignatures: (row.qc_signatures as number | null) ?? null,
+      voteParticipationPercent: (row.vote_participation_percent as number | null) ?? null,
+      gapBlockDetected: (row.gap_block_detected as boolean | null) ?? false,
+    };
+  } catch {
+    return empty;
+  }
+}
+
+let lastConsensusKey = '';
+
+async function broadcastConsensusIfChanged(wss: WebSocketServer): Promise<void> {
+  const snap = await getConsensusSnapshot();
+  if (snap.blockNumber === null) return;
+  const key = `${snap.blockNumber}:${snap.qcValid}:${snap.gapBlockDetected}:${snap.voteParticipationPercent}`;
+  if (key === lastConsensusKey) return;
+  lastConsensusKey = key;
+  broadcastToChannel(wss, 'consensus', snap);
+}
+
+// =============================================================================
 // Backpressure-aware broadcast
 // =============================================================================
 
 interface BroadcastMessage {
-  type: 'metrics' | 'incidents' | 'peers' | 'health' | 'error' | 'ack' | 'auth_required' | 'auth_success';
+  type: 'metrics' | 'incidents' | 'peers' | 'health' | 'consensus' | 'error' | 'ack' | 'auth_required' | 'auth_success';
   data: unknown;
   timestamp: string;
 }
@@ -331,6 +397,22 @@ function handleClientMessage(ws: HardenedWebSocket, message: string): void {
           data: { subscribed: Array.from(subs) },
           timestamp: new Date().toISOString(),
         }));
+        // Push current consensus state immediately so new subscribers don't
+        // wait for the next on-chain change (blocks are ~2s, but a quiet
+        // network or static window would otherwise send nothing).
+        if (subs.has('consensus') || subs.has('all')) {
+          getConsensusSnapshot()
+            .then((snap) => {
+              if (snap.blockNumber !== null && ws.readyState === WebSocket.OPEN) {
+                ws.send(JSON.stringify({
+                  type: 'consensus',
+                  data: snap,
+                  timestamp: new Date().toISOString(),
+                }));
+              }
+            })
+            .catch(() => { /* snapshot is best-effort */ });
+        }
         break;
       }
 
@@ -531,6 +613,15 @@ function main(): void {
       })
     );
   }, 10000);
+
+  // Consensus war-room channel every 2 seconds (matches XDC block time)
+  setInterval(() => {
+    broadcastConsensusIfChanged(wss).catch((err) =>
+      jsonLog('error', 'ws_consensus_broadcast_error', {
+        stack: safeForLog(err instanceof Error ? err.stack : String(err)),
+      })
+    );
+  }, 2000);
 
   jsonLog('info', 'ws_server_started', {
     port: WS_PORT,
