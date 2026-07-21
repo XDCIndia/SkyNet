@@ -14,9 +14,10 @@ interface ShareButtonsProps {
 export default function ShareButtons({ xdcAddress, composite, status }: ShareButtonsProps) {
   const [copied, setCopied] = useState(false);
 
+  // Built from the address prop — never from window.location, so the href is
+  // correct even before hydration (empty href = reloads the scorecard page).
+  const ogImageUrl = `/validator/${xdcAddress}/scorecard/opengraph-image`;
   const pageUrl = typeof window !== 'undefined' ? window.location.href : '';
-  const ogImageUrl =
-    typeof window !== 'undefined' ? `${window.location.pathname}/opengraph-image` : '';
   const grade = scoreGrade(composite);
 
   const shareText = `XDC Validator Scorecard: ${truncateAddress(xdcAddress, 8, 6)}\nScore: ${Math.round(composite)}/100 (Grade ${grade}) — ${status.toUpperCase()}\n\nView the full public scorecard on XDC SkyNet:\n${pageUrl}\n\n#XDC #XDCNetwork #Validator`;
