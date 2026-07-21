@@ -23,7 +23,7 @@ interface CacheEntry {
 }
 
 const cache = new Map<string, CacheEntry>();
-const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
+const CACHE_TTL = 15 * 60 * 1000; // 15 minutes — stake/rank drift slowly
 
 export interface MasternodeData {
   epoch: number;
@@ -223,20 +223,26 @@ async function fetchVoterCap(rpcUrl: string, candidate: string, voter: string): 
   return decodeUint256(result);
 }
 
-// Batch process with concurrency limit
+// Batch process with concurrency limit + inter-batch stagger to stay under
+// public-RPC burst rate limits (bursts trigger 403s, which then double the
+// latency when every call fails over to a second endpoint).
 async function batchProcess<T, R>(
   items: T[],
   processor: (item: T) => Promise<R>,
-  concurrency = 10
+  concurrency = 16,
+  staggerMs = 150
 ): Promise<R[]> {
   const results: R[] = [];
-  
+
   for (let i = 0; i < items.length; i += concurrency) {
     const batch = items.slice(i, i + concurrency);
     const batchResults = await Promise.all(batch.map(item => processor(item)));
     results.push(...batchResults);
+    if (staggerMs > 0 && i + concurrency < items.length) {
+      await new Promise((r) => setTimeout(r, staggerMs));
+    }
   }
-  
+
   return results;
 }
 
@@ -296,7 +302,8 @@ export async function fetchMasternodeData(rpcUrl?: string, network?: string): Pr
         return { address: candidate.address, stake: '0', owner: undefined };
       }
     },
-    10
+    16,
+    150
   );
   
   // Merge stake data
