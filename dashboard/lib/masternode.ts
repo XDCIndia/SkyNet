@@ -127,7 +127,10 @@ async function rpcCall(rpcUrl: string, method: string, params: any[]): Promise<a
     try {
       const response = await fetch(url, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'User-Agent': 'XDC-SkyNet/0.3 (+https://xdc.openscan.ai)',
+        },
         body: JSON.stringify({
           jsonrpc: '2.0',
           id: 1,
