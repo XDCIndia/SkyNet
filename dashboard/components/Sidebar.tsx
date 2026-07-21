@@ -33,6 +33,7 @@ import {
   BrainCircuit,
   Swords,
   Fingerprint,
+  Workflow,
 } from 'lucide-react';
 import { Button } from './ui';
 
@@ -90,6 +91,7 @@ const navGroups: NavGroup[] = [
     label: 'Respond',
     items: [
       { id: 'alerts', label: 'Alerts', icon: <Bell className="w-5 h-5" />,        path: '/alerts' },
+      { id: 'runbooks', label: 'Runbooks', icon: <Workflow className="w-5 h-5" />, path: '/runbooks' },
       { id: 'issues', label: 'Issues', icon: <AlertCircle className="w-5 h-5" />, path: '/issues' },
       { id: 'replay', label: 'Incident Replay', icon: <History className="w-5 h-5" />, path: '/incidents/replay' },
     ],

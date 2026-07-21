@@ -46,6 +46,14 @@ export async function runAlertEngine(): Promise<void> {
   } finally {
     client.release();
   }
+
+  // Runbook engine: resume waiting runs + expire stale approvals (same loop)
+  try {
+    const { tickRunbooks } = await import('@/services/runbook-engine');
+    await tickRunbooks();
+  } catch (err) {
+    console.error('[AlertEngine] runbook tick error:', (err as Error).message);
+  }
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -256,6 +264,21 @@ async function fireAlert(client: any, payload: AlertPayload): Promise<void> {
   }
 
   console.log(`[AlertEngine] fired ${payload.ruleType} on ${payload.nodeName}: ${payload.title}`);
+
+  // Runbook engine: start a run if an active runbook matches this trigger.
+  // Fire-and-forget — a runbook failure must never break alerting.
+  try {
+    const { handleAlertFired } = await import('@/services/runbook-engine');
+    await handleAlertFired({
+      alertId,
+      ruleType: payload.ruleType,
+      nodeId: payload.nodeId,
+      nodeName: payload.nodeName,
+      title: payload.title,
+    });
+  } catch (err) {
+    console.error('[AlertEngine] runbook trigger error:', (err as Error).message);
+  }
 }
 
 // ─────────────────────────────────────────────────────────────
