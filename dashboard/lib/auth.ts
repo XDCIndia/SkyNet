@@ -55,24 +55,28 @@ export async function authenticateRequest(req: NextRequest): Promise<AuthResult>
     };
   }
 
-  // Check if token is a node-specific API key in the database
+  // Check if token is a node-specific API key in the database.
+  // Keys are stored hashed (key_hash, migration 034); the plaintext `key`
+  // column only remains for rows created before that migration, so we
+  // match hash first and fall back to plaintext for legacy rows.
   try {
     const { getPool } = await import('./db');
     const pool = getPool();
+    const tokenHash = hashApiKey(token);
     const result = await pool.query(
-      `SELECT node_id, permissions FROM skynet.api_keys 
-       WHERE key = $1 AND is_active = true`,
-      [token]
+      `SELECT node_id, permissions FROM skynet.api_keys
+       WHERE (key_hash = $1 OR key = $2) AND is_active = true`,
+      [tokenHash, token]
     );
-    
+
     if (result.rows.length === 0) {
       return { valid: false, error: 'Invalid API key' };
     }
 
     // Update last_used_at
     await pool.query(
-      `UPDATE skynet.api_keys SET last_used_at = NOW() WHERE key = $1`,
-      [token]
+      `UPDATE skynet.api_keys SET last_used_at = NOW() WHERE key_hash = $1 OR key = $2`,
+      [tokenHash, token]
     );
 
     return {
@@ -152,6 +156,14 @@ export function generateApiKey(): string {
   // Generate 32 bytes of random data and convert to hex
   const randomBytes = crypto.randomBytes(32).toString('hex');
   return 'xdc_' + randomBytes;
+}
+
+/**
+ * SHA-256 hex digest of an API key — this is what we store at rest.
+ * The plaintext key is only ever returned once, at issuance.
+ */
+export function hashApiKey(key: string): string {
+  return crypto.createHash('sha256').update(key).digest('hex');
 }
 
 /**

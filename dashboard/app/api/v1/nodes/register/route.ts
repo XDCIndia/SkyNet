@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withTransaction } from '@/lib/db';
-import { generateApiKey, authenticateRequest } from '@/lib/auth';
+import { generateApiKey, authenticateRequest, hashApiKey } from '@/lib/auth';
 import { createErrorResponse, withErrorHandling } from '@/lib/errors';
 import { logger } from '@/lib/logger';
 import { z } from 'zod';
@@ -196,22 +196,32 @@ async function postHandler(request: NextRequest) {
         node = nodeResult.rows[0];
       }
 
-      // Create or refresh API key for this node
+      // Create or refresh API key for this node — stored hashed
+      // (migration 034); the plaintext is returned exactly once.
       if (isUpdate) {
         // Delete old keys and create fresh one
         await client.query('DELETE FROM skynet.api_keys WHERE node_id = $1', [node.id]);
       }
       await client.query(
-        `INSERT INTO skynet.api_keys 
-         (key, node_id, name, permissions)
-         VALUES ($1, $2, $3, $4)`,
+        `INSERT INTO skynet.api_keys
+         (key, key_hash, node_id, name, permissions)
+         VALUES (NULL, $1, $2, $3, $4)`,
         [
-          apiKey, 
-          node.id, 
-          `${data.name} auto-generated key`, 
+          hashApiKey(apiKey),
+          node.id,
+          `${data.name} auto-generated key`,
           ['heartbeat', 'metrics', 'notifications', 'errors']
         ]
       );
+
+      // #443 — nodes.agent_key is the server→agent credential used by
+      // health-checker; keep it decoupled from the agent's own key.
+      if (!isUpdate) {
+        await client.query(
+          'UPDATE skynet.nodes SET agent_key = $1 WHERE id = $2',
+          [generateSecureApiKey(), node.id]
+        );
+      }
 
       // Log registration
       logger.info('Node registered via public form with smart name', { 
