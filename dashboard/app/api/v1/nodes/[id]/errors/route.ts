@@ -1,12 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withTransaction, query } from '@/lib/db';
 import { createErrorResponse, withErrorHandling } from '@/lib/errors';
+import { authenticateRequest, unauthorizedResponse, forbiddenResponse } from '@/lib/auth';
 import { logger } from '@/lib/logger';
 import { z } from 'zod';
-import { exec } from 'child_process';
-import { promisify } from 'util';
-
-const execAsync = promisify(exec);
+import { spawnSync } from 'child_process';
+import crypto from 'crypto';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 
 // Error report schema
 const ErrorReportSchema = z.object({
@@ -43,14 +45,14 @@ async function hasExistingError(
   sinceMinutes: number = 60
 ): Promise<{ exists: boolean; githubIssueUrl?: string }> {
   const result = await query(
-    `SELECT github_issue_url 
-     FROM skynet.node_errors 
-     WHERE node_id = $1 
-       AND error_type = $2 
-       AND created_at > NOW() - INTERVAL '${sinceMinutes} minutes'
-     ORDER BY created_at DESC 
+    `SELECT github_issue_url
+     FROM skynet.node_errors
+     WHERE node_id = $1
+       AND error_type = $2
+       AND created_at > NOW() - make_interval(mins => $3)
+     ORDER BY created_at DESC
      LIMIT 1`,
-    [nodeId, errorType]
+    [nodeId, errorType, sinceMinutes]
   );
   
   if (result.rows.length > 0) {
@@ -98,34 +100,65 @@ ${details ? `**Additional Details:**\n\`\`\`json\n${JSON.stringify(details, null
 
   try {
     // Check if gh CLI is available
-    const { stdout: ghCheck } = await execAsync('which gh');
-    if (!ghCheck.trim()) {
+    const ghCheck = spawnSync('gh', ['--version'], { timeout: 5000, encoding: 'utf-8' });
+    if (ghCheck.error || ghCheck.status !== 0) {
       logger.warn('GitHub CLI (gh) not found, skipping issue creation');
       return null;
     }
 
-    // Create the issue using gh CLI
-    const { stdout, stderr } = await execAsync(
-      `gh issue create --repo AnilChinchawale/${repo} --title "${title.replace(/"/g, '\\"')}" --body "${body.replace(/"/g, '\\"').replace(/\$/g, '\\$')}" --label "bug,skynet"`,
-      { timeout: 30000 }
+    // Create the issue using gh CLI. Every argument goes through
+    // spawnSync's argv array so the shell never parses any value —
+    // title/body content (backticks, $(...), quotes) is passed to gh
+    // literally. The body goes via --body-file to keep it off the
+    // command line entirely.
+    const tmpBody = path.join(
+      os.tmpdir(),
+      `skynet-node-error-${Date.now()}-${process.pid}-${crypto.randomBytes(6).toString('hex')}.md`
     );
+    try {
+      fs.writeFileSync(tmpBody, body, { mode: 0o600 });
 
-    if (stdout) {
-      // Extract issue URL from output
-      const issueUrl = stdout.trim();
-      logger.info('GitHub issue created', { 
-        repo: `AnilChinchawale/${repo}`,
-        issueUrl,
-        nodeId,
-        errorType 
-      });
-      return issueUrl;
+      const buildArgs = (withLabels: boolean): string[] => {
+        const args = [
+          'issue', 'create',
+          '--repo', `AnilChinchawale/${repo}`,
+          '--title', title.slice(0, 200),
+          '--body-file', tmpBody,
+        ];
+        if (withLabels) {
+          args.push('-l', 'bug', '-l', 'skynet');
+        }
+        return args;
+      };
+
+      let r = spawnSync('gh', buildArgs(true), { timeout: 30000, encoding: 'utf-8' });
+      if (r.status !== 0) {
+        // Retry without labels in case they don't exist on the repo
+        r = spawnSync('gh', buildArgs(false), { timeout: 30000, encoding: 'utf-8' });
+      }
+
+      if (r.status === 0 && r.stdout) {
+        const issueUrl = r.stdout.trim();
+        logger.info('GitHub issue created', {
+          repo: `AnilChinchawale/${repo}`,
+          issueUrl,
+          nodeId,
+          errorType
+        });
+        return issueUrl;
+      }
+
+      logger.error(
+        `gh issue create failed: exit=${r.status} signal=${r.signal} stderr=${(r.stderr || '').slice(0, 500)}`
+      );
+    } finally {
+      try { fs.unlinkSync(tmpBody); } catch {}
     }
   } catch (err) {
     const errorMessage = err instanceof Error ? err.message : String(err);
     logger.error(`Failed to create GitHub issue for repo AnilChinchawale/${repo}: ${errorMessage}`);
   }
-  
+
   return null;
 }
 
@@ -137,7 +170,20 @@ async function postHandler(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  // Require authentication: error reports can trigger `gh issue create`,
+  // so an unauthenticated endpoint is both a spam vector and was an RCE
+  // vector (see issue #442).
+  const auth = await authenticateRequest(request);
+  if (!auth.valid) {
+    return unauthorizedResponse(auth.error);
+  }
+
   const nodeId = (await params).id;
+
+  // Node-scoped keys may only report errors for their own node.
+  if (auth.nodeId && auth.nodeId !== nodeId) {
+    return forbiddenResponse('API key is not authorized for this node');
+  }
   
   // Verify node exists and get its details
   const nodeResult = await query(

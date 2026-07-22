@@ -1,10 +1,37 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { Pool } from 'pg';
-import { execSync } from 'child_process';
+import { spawnSync } from 'child_process';
+import crypto from 'crypto';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import { authenticateRequest, unauthorizedResponse, forbiddenResponse, hasPermission } from '@/lib/auth';
 
 const pool = new Pool({
-  connectionString: process.env.DATABASE_URL || 'postgresql://gateway:***@localhost:5433/xdc_gateway',
+  connectionString: process.env.DATABASE_URL,
 });
+
+/**
+ * Run the gh CLI with an argv array so the shell never parses any value.
+ * Incident fingerprints, titles and labels are attacker-influenced (they
+ * embed node-supplied heartbeat data), so every dynamic value MUST go
+ * through argv — never string interpolation into a shell command.
+ */
+function runGh(args: string[], timeoutMs = 15000): { ok: boolean; stdout: string; stderr: string } {
+  const r = spawnSync('gh', args, { encoding: 'utf-8', timeout: timeoutMs });
+  return {
+    ok: !r.error && r.status === 0,
+    stdout: (r.stdout || '').trim(),
+    stderr: (r.stderr || '').slice(0, 500),
+  };
+}
+
+function tmpFilePath(prefix: string): string {
+  return path.join(
+    os.tmpdir(),
+    `${prefix}-${Date.now()}-${process.pid}-${crypto.randomBytes(6).toString('hex')}.md`
+  );
+}
 
 interface GitHubEscalationPayload {
   incidentId: number;
@@ -104,6 +131,16 @@ function formatIncidentForGitHub(incident: any, node: any, playbook: any): { tit
 
 // POST /api/v1/incidents/github — escalate incident to GitHub
 export async function POST(request: NextRequest) {
+  // Escalation triggers `gh` CLI calls and mutates incident state —
+  // requires an operator/master key (see issue #442).
+  const auth = await authenticateRequest(request);
+  if (!auth.valid) {
+    return unauthorizedResponse(auth.error);
+  }
+  if (!hasPermission(auth, '*')) {
+    return forbiddenResponse('Escalating incidents requires an operator API key');
+  }
+
   try {
     const payload: GitHubEscalationPayload = await request.json();
 
@@ -138,7 +175,6 @@ export async function POST(request: NextRequest) {
     };
 
     // Load playbook
-    const fs = require('fs');
     let playbook;
     try {
       const playbookPath = '/root/.openclaw/workspace/XDC-Node-Setup/configs/healing-playbook.json';
@@ -163,30 +199,44 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Repo flows into gh argv and a URL — enforce owner/name format
+    if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) {
+      return NextResponse.json(
+        { success: false, error: 'Invalid GitHub repository format' },
+        { status: 400 }
+      );
+    }
+
     // Format issue content
     const { title, body, labels } = formatIncidentForGitHub(incident, node, playbook);
 
     // Search for existing issue with fingerprint
     let existingIssueNumber: number | null = null;
     try {
-      const searchQuery = incident.fingerprint;
-      const searchCmd = `gh issue list --repo ${repo} --state open --search "${searchQuery}" --json number,title --limit 5`;
-      const searchResult = execSync(searchCmd, { encoding: 'utf8', timeout: 10000 });
-      const issues = JSON.parse(searchResult);
-      
+      const search = runGh(
+        ['issue', 'list', '--repo', repo, '--state', 'open', '--search', incident.fingerprint, '--json', 'number,title', '--limit', '5'],
+        10000
+      );
+      const issues = search.ok ? JSON.parse(search.stdout) : [];
+
       // Check if any issue matches our fingerprint in the body
       for (const issue of issues) {
+        const view = runGh(
+          ['issue', 'view', String(issue.number), '--repo', repo, '--json', 'body'],
+          10000
+        );
+        if (!view.ok) {
+          console.warn(`Could not check issue ${issue.number}: ${view.stderr}`);
+          continue;
+        }
         try {
-          const viewCmd = `gh issue view ${issue.number} --repo ${repo} --json body`;
-          const viewResult = execSync(viewCmd, { encoding: 'utf8', timeout: 10000 });
-          const issueData = JSON.parse(viewResult);
-          
+          const issueData = JSON.parse(view.stdout);
           if (issueData.body && issueData.body.includes(incident.fingerprint)) {
             existingIssueNumber = issue.number;
             break;
           }
-        } catch (e) {
-          console.warn(`Could not check issue ${issue.number}:`, e);
+        } catch {
+          console.warn(`Could not parse issue ${issue.number} body`);
         }
       }
     } catch (error) {
@@ -199,32 +249,36 @@ export async function POST(request: NextRequest) {
 
     if (existingIssueNumber) {
       // Update existing issue with comment
-      const comment = `## New Occurrence Detected\n\n`;
-      const commentBody = `**Timestamp:** ${new Date().toISOString()}\n` +
+      const commentBody = `## New Occurrence Detected\n\n` +
+        `**Timestamp:** ${new Date().toISOString()}\n` +
         `**Occurrence Count:** ${incident.occurrence_count}\n` +
         `**Block:** ${incident.context?.block || 'unknown'}\n` +
         `**Peers:** ${incident.context?.peers || 'unknown'}\n` +
         `**Heal Success:** ${incident.heal_success ? '✅' : '❌'}\n\n` +
         `Still experiencing this issue. Auto-heal attempts: ${incident.heal_attempts}`;
 
-      const os = require('os');
-      const path = require('path');
-      const tmpCommentFile = path.join(os.tmpdir(), `skynet-comment-${Date.now()}.md`);
-      fs.writeFileSync(tmpCommentFile, comment + commentBody);
+      const tmpCommentFile = tmpFilePath('skynet-comment');
+      fs.writeFileSync(tmpCommentFile, commentBody, { mode: 0o600 });
       try {
-        const commentCmd = `gh issue comment ${existingIssueNumber} --repo ${repo} --body-file ${tmpCommentFile}`;
-        execSync(commentCmd, { encoding: 'utf8', timeout: 10000 });
+        const comment = runGh(
+          ['issue', 'comment', String(existingIssueNumber), '--repo', repo, '--body-file', tmpCommentFile],
+          10000
+        );
+        if (!comment.ok) {
+          console.warn(`Could not comment on issue #${existingIssueNumber}: ${comment.stderr}`);
+        }
       } finally {
-        try { fs.unlinkSync(tmpCommentFile); } catch (e) {}
+        try { fs.unlinkSync(tmpCommentFile); } catch {}
       }
 
       // Update labels if severity changed
-      const labelsStr = labels.join(',');
-      const labelCmd = `gh issue edit ${existingIssueNumber} --repo ${repo} --add-label "${labelsStr}"`;
-      try {
-        execSync(labelCmd, { encoding: 'utf8', timeout: 10000 });
-      } catch (e) {
-        console.warn('Could not update labels:', e);
+      const labelArgs = ['issue', 'edit', String(existingIssueNumber), '--repo', repo];
+      for (const l of labels) {
+        labelArgs.push('--add-label', l);
+      }
+      const labelResult = runGh(labelArgs, 10000);
+      if (!labelResult.ok) {
+        console.warn(`Could not update labels: ${labelResult.stderr}`);
       }
 
       issueNumber = existingIssueNumber;
@@ -233,24 +287,39 @@ export async function POST(request: NextRequest) {
 
       console.log(`Added comment to existing issue #${existingIssueNumber}`);
     } else {
-      // Create new issue (use temp file to avoid shell escaping issues with backticks)
-      const labelsStr = labels.join(',');
-      const os = require('os');
-      const path = require('path');
-      const tmpFile = path.join(os.tmpdir(), `skynet-issue-${Date.now()}.md`);
-      fs.writeFileSync(tmpFile, body);
+      // Create new issue. Title and labels go through argv (never a shell
+      // string); the body goes via --body-file so it stays off the command
+      // line entirely.
+      const tmpFile = tmpFilePath('skynet-issue');
+      fs.writeFileSync(tmpFile, body, { mode: 0o600 });
       let createResult: string;
       try {
-        const createCmd = `gh issue create --repo ${repo} --title ${JSON.stringify(title)} --body-file ${tmpFile} --label "${labelsStr}"`;
-        createResult = execSync(createCmd, { encoding: 'utf8', timeout: 15000 });
+        const createArgs = [
+          'issue', 'create',
+          '--repo', repo,
+          '--title', title.slice(0, 200),
+          '--body-file', tmpFile,
+        ];
+        for (const l of labels) {
+          createArgs.push('-l', l);
+        }
+        let created = runGh(createArgs, 15000);
+        if (!created.ok && labels.length > 0) {
+          // Retry without labels in case they don't exist on the repo
+          created = runGh(createArgs.slice(0, createArgs.length - labels.length * 2), 15000);
+        }
+        if (!created.ok) {
+          throw new Error(`gh issue create failed: ${created.stderr}`);
+        }
+        createResult = created.stdout;
       } finally {
-        try { fs.unlinkSync(tmpFile); } catch (e) {}
+        try { fs.unlinkSync(tmpFile); } catch {}
       }
       issueUrl = createResult.trim();
       
       // Extract issue number from URL
       const match = issueUrl.match(/\/issues\/(\d+)/);
-      issueNumber = match ? parseInt(match[1]) : 0;
+      issueNumber = match?.[1] ? parseInt(match[1], 10) : 0;
 
       action = 'created';
 
@@ -275,7 +344,7 @@ export async function POST(request: NextRequest) {
   } catch (error: any) {
     console.error('Error escalating to GitHub:', error);
     return NextResponse.json(
-      { success: false, error: error.message, stack: error.stack },
+      { success: false, error: 'Failed to escalate incident' },
       { status: 500 }
     );
   }
