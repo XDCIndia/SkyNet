@@ -1,10 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { authenticateRequest, unauthorizedResponse } from '@/lib/auth';
-import { exec } from 'child_process';
-import { promisify } from 'util';
-
-const execAsync = promisify(exec);
+import { assertSafeRpcUrl, UnsafeUrlError } from '@/lib/url-safety';
 
 // POST /api/diagnostics - Run diagnostics on a node (protected)
 export async function POST(request: NextRequest) {
@@ -39,7 +36,22 @@ export async function POST(request: NextRequest) {
     }
 
     const node = nodeResult.rows[0];
-    const diagnosticsDir = '/root/.openclaw/workspace/XDC-Node-Setup/scripts';
+
+    // #446 — node.host is free-form text supplied at public registration.
+    // Validate it before any server-side fetch so a registered node cannot
+    // point the dashboard at cloud metadata or internal services (SSRF).
+    let rpcUrl: string;
+    try {
+      rpcUrl = assertSafeRpcUrl(node.host);
+    } catch (e) {
+      if (e instanceof UnsafeUrlError) {
+        return NextResponse.json(
+          { error: `Node host failed safety validation: ${e.message}` },
+          { status: 422 }
+        );
+      }
+      throw e;
+    }
 
     let result: { stdout: string; stderr: string } = { stdout: '', stderr: '' };
     let diagnosticData: Record<string, unknown> = {};
@@ -49,7 +61,7 @@ export async function POST(request: NextRequest) {
         // Check node health via RPC
         const startTime = Date.now();
         try {
-          const response = await fetch(node.host, {
+          const response = await fetch(rpcUrl, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -81,17 +93,17 @@ export async function POST(request: NextRequest) {
 
       case 'sync_status': {
         const [syncing, blockNumber, peers] = await Promise.all([
-          fetch(node.host, {
+          fetch(rpcUrl, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ jsonrpc: '2.0', method: 'eth_syncing', params: [], id: 1 }),
           }).then(r => r.json()).catch(() => ({ result: null })),
-          fetch(node.host, {
+          fetch(rpcUrl, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ jsonrpc: '2.0', method: 'eth_blockNumber', params: [], id: 1 }),
           }).then(r => r.json()).catch(() => ({ result: '0x0' })),
-          fetch(node.host, {
+          fetch(rpcUrl, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ jsonrpc: '2.0', method: 'admin_peers', params: [], id: 1 }),
@@ -109,7 +121,7 @@ export async function POST(request: NextRequest) {
       }
 
       case 'peer_discovery': {
-        const peersResponse = await fetch(node.host, {
+        const peersResponse = await fetch(rpcUrl, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ jsonrpc: '2.0', method: 'admin_peers', params: [], id: 1 }),
@@ -176,7 +188,7 @@ export async function POST(request: NextRequest) {
         for (const method of methods) {
           const startTime = Date.now();
           try {
-            const response = await fetch(node.host, {
+            const response = await fetch(rpcUrl, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ jsonrpc: '2.0', method, params: [], id: 1 }),

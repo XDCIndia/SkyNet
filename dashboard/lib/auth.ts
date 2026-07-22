@@ -36,9 +36,15 @@ export async function authenticateRequest(req: NextRequest): Promise<AuthResult>
       console.error('AUTH FAIL-CLOSED: API_KEYS not configured in production');
       return { valid: false, error: 'Authentication not configured' };
     }
-    // In non-production, still require a token but accept any non-empty value
-    // so contributors can run locally without setting API_KEYS at all.
-    return { valid: true, permissions: ['*'] };
+    // #446 — the non-production bypass now requires an explicit opt-in.
+    // Previously ANY non-empty bearer token was accepted with master
+    // permissions whenever API_KEYS was unset outside production, which
+    // silently opened the whole API on misconfigured staging deploys.
+    if (process.env.ALLOW_DEV_AUTH_BYPASS === 'true') {
+      console.warn('AUTH WARNING: ALLOW_DEV_AUTH_BYPASS=true — accepting any bearer token (dev only)');
+      return { valid: true, permissions: ['*'] };
+    }
+    return { valid: false, error: 'Authentication not configured' };
   }
 
   // Check if token is a valid master API key (timing-safe comparison)

@@ -1,8 +1,28 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { queryWithResilience, queryAll, queryOne } from '@/lib/db';
+import { authenticateRequest, unauthorizedResponse, forbiddenResponse, hasPermission } from '@/lib/auth';
 
 // UUID regex validator per RFC 4122
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const RESTART_TYPES = new Set(['soft', 'hard', 'container', 'service']);
+const RESTART_RESULTS = new Set(['pending', 'success', 'failed']);
+
+/**
+ * #446 — restart records feed the auto-heal loop and operator decisions,
+ * so writes require authentication. Node-scoped keys may only touch their
+ * own node; toggling auto-heal additionally requires an operator key.
+ */
+async function requireNodeWriteAuth(req: NextRequest, nodeId: string) {
+  const auth = await authenticateRequest(req);
+  if (!auth.valid) {
+    return { error: unauthorizedResponse(auth.error) };
+  }
+  if (auth.nodeId && auth.nodeId !== nodeId) {
+    return { error: forbiddenResponse('API key is not authorized for this node') };
+  }
+  return { auth };
+}
 
 /**
  * GET /api/v1/nodes/[id]/restarts
@@ -73,6 +93,13 @@ export async function POST(
 ) {
   const nodeId = (await params).id;
 
+  if (!nodeId || !UUID_REGEX.test(nodeId)) {
+    return NextResponse.json({ error: 'invalid node id' }, { status: 400 });
+  }
+
+  const { error } = await requireNodeWriteAuth(req, nodeId);
+  if (error) return error;
+
   try {
     const body = await req.json();
     const {
@@ -82,13 +109,19 @@ export async function POST(
       client_type = null,
     } = body;
 
+    // Input validation (#446): bounded strings, allowlisted enums
+    const safeReason = String(reason).slice(0, 200);
+    const safeType = RESTART_TYPES.has(restart_type) ? restart_type : 'soft';
+    const safeBlocks = Number.isInteger(blocks_before) ? blocks_before : null;
+    const safeClient = client_type ? String(client_type).slice(0, 50) : null;
+
     // Insert restart record
     const inserted = await queryOne(
       `INSERT INTO skynet.restart_history
          (node_id, reason, restart_type, result, blocks_before, client_type)
        VALUES ($1, $2, $3, 'pending', $4, $5)
        RETURNING id, restarted_at`,
-      [nodeId, reason, restart_type, blocks_before, client_type]
+      [nodeId, safeReason, safeType, safeBlocks, safeClient]
     );
 
     // Bump restart counter and update last_restart_at on the node
@@ -123,23 +156,37 @@ export async function PATCH(
 ) {
   const nodeId = (await params).id;
 
+  if (!nodeId || !UUID_REGEX.test(nodeId)) {
+    return NextResponse.json({ error: 'invalid node id' }, { status: 400 });
+  }
+
+  const { auth, error } = await requireNodeWriteAuth(req, nodeId);
+  if (error) return error;
+
   try {
     const body = await req.json();
     const { id: restartId, result, blocks_after, autoHealEnabled } = body;
 
     if (restartId !== undefined && result) {
+      if (!RESTART_RESULTS.has(result)) {
+        return NextResponse.json({ error: 'invalid result value' }, { status: 400 });
+      }
       await queryWithResilience(
         `UPDATE skynet.restart_history
          SET result = $1, blocks_after = $2
          WHERE id = $3 AND node_id = $4`,
-        [result, blocks_after ?? null, restartId, nodeId]
+        [result, Number.isInteger(blocks_after) ? blocks_after : null, restartId, nodeId]
       );
     }
 
     if (autoHealEnabled !== undefined) {
+      // Toggling auto-heal changes fleet behavior — operator keys only (#446)
+      if (!hasPermission(auth!, '*') && !hasPermission(auth!, 'admin')) {
+        return forbiddenResponse('Toggling auto-heal requires an operator API key');
+      }
       await queryWithResilience(
         `UPDATE skynet.nodes SET auto_heal_enabled = $1 WHERE id = $2`,
-        [autoHealEnabled, nodeId]
+        [Boolean(autoHealEnabled), nodeId]
       );
     }
 
