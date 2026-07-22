@@ -345,15 +345,16 @@ async function calculateNetworkHealth(): Promise<void> {
       ORDER BY node_id, collected_at DESC
     ),
     node_health AS (
-      SELECT 
-        CASE 
+      SELECT
+        block_height, sync_percent, peer_count, rpc_latency_ms,
+        CASE
           WHEN sync_percent >= 99 AND peer_count >= 3 AND rpc_latency_ms < 1000 THEN 'healthy'
           WHEN peer_count = 0 OR rpc_latency_ms > 5000 THEN 'offline'
           ELSE 'degraded'
         END as health_status
       FROM latest_metrics
     )
-    SELECT 
+    SELECT
       COUNT(*) as total_nodes,
       COUNT(*) FILTER (WHERE health_status = 'healthy') as healthy_nodes,
       COUNT(*) FILTER (WHERE health_status = 'degraded') as degraded_nodes,
@@ -363,8 +364,7 @@ async function calculateNetworkHealth(): Promise<void> {
       COALESCE(MAX(block_height), 0)::bigint as max_block_height,
       COALESCE(AVG(sync_percent), 0) as avg_sync_percent,
       COALESCE(AVG(rpc_latency_ms), 0)::int as avg_rpc_latency_ms
-    FROM latest_metrics
-    CROSS JOIN node_health
+    FROM node_health
   `);
 
   const row = result.rows[0];
