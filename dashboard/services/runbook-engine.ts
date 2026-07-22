@@ -13,7 +13,7 @@
  *   - One active run per (node, trigger) — enforced by a partial unique index.
  *   - Approval timeouts abort safely; every decision lands in the audit log.
  */
-import { query, queryOne, queryAll } from '@/lib/db';
+import { query, queryOne, queryAll, withTransaction } from '@/lib/db';
 import { getDefaultTelegramBot } from '@/lib/telegram';
 
 // ─── Types ──────────────────────────────────────────────────────────────────
@@ -134,6 +134,7 @@ interface RunRow {
   next_wake_at: string | null;
   steps?: RunbookStep[];
   approval_timeout_minutes?: number;
+  runbook_name?: string;
 }
 
 function appendLog(log: RunLogEntry[], entry: RunLogEntry): RunLogEntry[] {
@@ -237,10 +238,48 @@ export async function handleAlertFired(alert: {
   }
 }
 
+/** Escape user/node-supplied strings before embedding in Telegram HTML. */
+function escapeHtml(s: string): string {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
 /** Execute a run forward until it waits, needs approval, or finishes. */
 async function executeRun(runId: string): Promise<void> {
+  // #451 — any step failure must mark the run 'failed'; otherwise the run
+  // stays 'running' forever (often with next_wake_at NULL), is never
+  // resumed by tickRunbooks, and the partial unique index blocks all
+  // future runs for that (node, trigger) until manual DB intervention.
+  try {
+    await executeRunInner(runId);
+  } catch (err) {
+    const message = (err as Error).message;
+    console.error(`[Runbook] run ${runId} failed:`, message);
+    try {
+      const run = await queryOne<RunRow>(`SELECT * FROM skynet.runbook_runs WHERE id = $1`, [runId]);
+      if (run && run.status === 'running') {
+        const log = appendLog(run.log, {
+          ts: new Date().toISOString(),
+          step: run.current_step,
+          action: 'error',
+          result: 'failed',
+          detail: `run failed with error: ${message.slice(0, 500)}`,
+        });
+        await updateRun(runId, {
+          status: 'failed',
+          next_wake_at: null,
+          completed_at: new Date().toISOString(),
+          log,
+        });
+      }
+    } catch (inner) {
+      console.error(`[Runbook] could not mark run ${runId} as failed:`, (inner as Error).message);
+    }
+  }
+}
+
+async function executeRunInner(runId: string): Promise<void> {
   const run = await queryOne<RunRow>(
-    `SELECT r.*, rb.steps, rb.approval_timeout_minutes
+    `SELECT r.*, rb.steps, rb.approval_timeout_minutes, rb.name AS runbook_name
      FROM skynet.runbook_runs r
      JOIN skynet.runbooks rb ON rb.id = r.runbook_id
      WHERE r.id = $1`,
@@ -386,9 +425,11 @@ async function notifyApprovalRequest(run: RunRow): Promise<void> {
   try {
     const bot = getDefaultTelegramBot();
     const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3005';
+    // #451 — show the actual runbook name (was node_name), HTML-escaped
     await bot.sendMessage(
       `🟡 <b>Runbook approval required</b>\n\n` +
-        `<b>Runbook:</b> ${run.node_name} (${run.trigger_type})\n` +
+        `<b>Runbook:</b> ${escapeHtml(run.runbook_name ?? run.trigger_type)}\n` +
+        `<b>Node:</b> ${escapeHtml(run.node_name)} (${escapeHtml(run.trigger_type)})\n` +
         `<b>Action:</b> RESTART node\n\n` +
         `Approve or reject: ${baseUrl}/runbooks`
     );
@@ -400,51 +441,85 @@ async function notifyApprovalRequest(run: RunRow): Promise<void> {
 // ─── Approvals ──────────────────────────────────────────────────────────────
 
 export async function approveRun(runId: string, approvedBy: string): Promise<{ ok: boolean; error?: string }> {
-  const run = await queryOne<RunRow>(`SELECT * FROM skynet.runbook_runs WHERE id = $1`, [runId]);
-  if (!run) return { ok: false, error: 'Run not found' };
-  if (run.status !== 'awaiting_approval') return { ok: false, error: `Run is ${run.status}, not awaiting approval` };
-
-  let log = appendLog(run.log, {
-    ts: new Date().toISOString(), step: run.current_step, action: 'restart',
-    result: 'ok', detail: `restart approved by ${approvedBy} — command queued`,
-  });
-
-  await query(
-    `INSERT INTO skynet.command_queue (node_id, command, params, status)
-     VALUES ($1, 'restart', '{}', 'pending')`,
-    [run.node_id]
+  // #451 — claim the run atomically (UPDATE ... WHERE status='awaiting_approval')
+  // inside a transaction with the command insert. The previous
+  // check-then-act flow let two concurrent approvals both queue restarts,
+  // and let an approve race the timeout-abort into restarting an aborted run.
+  const exists = await queryOne<{ status: string }>(
+    `SELECT status FROM skynet.runbook_runs WHERE id = $1`, [runId]
   );
+  if (!exists) return { ok: false, error: 'Run not found' };
+  if (exists.status !== 'awaiting_approval') {
+    return { ok: false, error: `Run is ${exists.status}, not awaiting approval` };
+  }
 
-  await updateRun(runId, {
-    status: 'running',
-    current_step: run.current_step + 1,
-    pending_action: null,
-    approval_requested_at: null,
-    approved_by: approvedBy,
-    log,
+  const claimed = await withTransaction(async (client) => {
+    const { rows } = await client.query(
+      `UPDATE skynet.runbook_runs
+       SET status = 'running',
+           current_step = current_step + 1,
+           pending_action = NULL,
+           approval_requested_at = NULL,
+           approved_by = $2
+       WHERE id = $1 AND status = 'awaiting_approval'
+       RETURNING *`,
+      [runId, approvedBy]
+    );
+    if (rows.length === 0) return null; // lost the race to another approve/abort
+
+    const run = rows[0] as RunRow;
+    const log = appendLog(run.log, {
+      ts: new Date().toISOString(), step: run.current_step - 1, action: 'restart',
+      result: 'ok', detail: `restart approved by ${approvedBy} — command queued`,
+    });
+    await client.query(
+      `UPDATE skynet.runbook_runs SET log = $2 WHERE id = $1`,
+      [runId, JSON.stringify(log)]
+    );
+    await client.query(
+      `INSERT INTO skynet.command_queue (node_id, command, params, status)
+       VALUES ($1, 'restart', '{}', 'pending')`,
+      [run.node_id]
+    );
+    return run;
   });
+
+  if (!claimed) {
+    return { ok: false, error: 'Run was already decided or aborted' };
+  }
 
   await executeRun(runId);
   return { ok: true };
 }
 
 export async function rejectRun(runId: string, rejectedBy: string): Promise<{ ok: boolean; error?: string }> {
-  const run = await queryOne<RunRow>(`SELECT * FROM skynet.runbook_runs WHERE id = $1`, [runId]);
-  if (!run) return { ok: false, error: 'Run not found' };
-  if (run.status !== 'awaiting_approval') return { ok: false, error: `Run is ${run.status}, not awaiting approval` };
+  const exists = await queryOne<{ status: string }>(
+    `SELECT status FROM skynet.runbook_runs WHERE id = $1`, [runId]
+  );
+  if (!exists) return { ok: false, error: 'Run not found' };
+  if (exists.status !== 'awaiting_approval') {
+    return { ok: false, error: `Run is ${exists.status}, not awaiting approval` };
+  }
 
+  // #451 — atomic claim: only one reject/approve/abort can win
+  const { rows } = await query<{ id: string; current_step: number; log: RunLogEntry[] }>(
+    `UPDATE skynet.runbook_runs
+     SET status = 'rejected', pending_action = NULL, approved_by = $2,
+         completed_at = NOW()
+     WHERE id = $1 AND status = 'awaiting_approval'
+     RETURNING id, current_step, log`,
+    [runId, rejectedBy]
+  );
+  if (rows.length === 0) {
+    return { ok: false, error: 'Run was already decided or aborted' };
+  }
+
+  const run = rows[0]!;
   const log = appendLog(run.log, {
     ts: new Date().toISOString(), step: run.current_step, action: 'restart',
     result: 'skipped', detail: `restart rejected by ${rejectedBy} — run aborted`,
   });
-
-  await updateRun(runId, {
-    status: 'rejected',
-    pending_action: null,
-    approved_by: rejectedBy,
-    completed_at: new Date().toISOString(),
-    log,
-  });
+  await updateRun(runId, { log });
   return { ok: true };
 }
 
@@ -452,14 +527,19 @@ export async function rejectRun(runId: string, rejectedBy: string): Promise<{ ok
 
 export async function tickRunbooks(): Promise<void> {
   await ensureSeeded();
-  // Resume runs whose wait window elapsed
+  // Resume runs whose wait window elapsed. #451 — claim atomically with a
+  // single UPDATE...RETURNING: concurrent ticks (slow previous tick or a
+  // second dashboard instance) serialize on row locks, and only the winner
+  // sees the row (the loser's WHERE no longer matches next_wake_at=NULL),
+  // so a run can never be executed twice concurrently.
   const dueRuns = await queryAll<{ id: string }>(
-    `SELECT id FROM skynet.runbook_runs
-     WHERE status = 'running' AND next_wake_at IS NOT NULL AND next_wake_at <= NOW()`
+    `UPDATE skynet.runbook_runs
+     SET next_wake_at = NULL
+     WHERE status = 'running' AND next_wake_at IS NOT NULL AND next_wake_at <= NOW()
+     RETURNING id`
   );
   for (const r of dueRuns) {
     try {
-      await query(`UPDATE skynet.runbook_runs SET next_wake_at = NULL WHERE id = $1`, [r.id]);
       await executeRun(r.id);
     } catch (err) {
       console.error('[Runbook] resume error:', (err as Error).message);
@@ -475,17 +555,24 @@ export async function tickRunbooks(): Promise<void> {
        AND r.approval_requested_at < NOW() - (rb.approval_timeout_minutes || ' minutes')::interval`
   );
   for (const run of timedOut) {
+    // #451 — status-guarded abort: if an approve won the race since the
+    // SELECT above, this UPDATE matches nothing and we must not touch the
+    // run (the old unguarded update could abort a just-approved run whose
+    // restart was already queued).
+    const { rowCount } = await query(
+      `UPDATE skynet.runbook_runs
+       SET status = 'aborted', pending_action = NULL, completed_at = NOW()
+       WHERE id = $1 AND status = 'awaiting_approval'`,
+      [run.id]
+    );
+    if ((rowCount ?? 0) === 0) continue;
+
     const log = appendLog(run.log, {
       ts: new Date().toISOString(), step: run.current_step, action: 'restart',
       result: 'skipped',
       detail: `approval timed out after ${run.approval_timeout_minutes}m — run aborted safely (no action taken)`,
     });
-    await updateRun(run.id, {
-      status: 'aborted',
-      pending_action: null,
-      completed_at: new Date().toISOString(),
-      log,
-    });
+    await updateRun(run.id, { log });
   }
 }
 

@@ -18,7 +18,8 @@ async function decide(
   }
 
   const body = await req.json().catch(() => ({}));
-  const by = typeof body.by === 'string' && body.by.trim() ? body.by.trim() : 'operator';
+  // #451 — approved_by is VARCHAR(100): validate instead of 500ing on overflow
+  const by = typeof body.by === 'string' && body.by.trim() ? body.by.trim().slice(0, 100) : 'operator';
 
   const result = action === 'approve' ? await approveRun(runId, by) : await rejectRun(runId, by);
   if (!result.ok) {

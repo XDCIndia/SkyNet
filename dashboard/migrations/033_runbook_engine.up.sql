@@ -21,7 +21,7 @@ CREATE TABLE IF NOT EXISTS skynet.runbook_runs (
   runbook_id UUID NOT NULL REFERENCES skynet.runbooks(id) ON DELETE CASCADE,
   node_id UUID REFERENCES skynet.nodes(id) ON DELETE CASCADE,
   node_name VARCHAR(100),
-  trigger_alert_id INT,
+  trigger_alert_id BIGINT,  -- matches skynet.alerts.id BIGSERIAL (#451)
   trigger_type VARCHAR(50) NOT NULL,
   mode VARCHAR(10) NOT NULL,                 -- mode snapshot at run start
   status VARCHAR(20) NOT NULL DEFAULT 'running'

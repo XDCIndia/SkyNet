@@ -1,4 +1,5 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
+import { authenticateRequest, hasPermission, unauthorizedResponse } from '@/lib/auth';
 import { listRunbooks, listRuns } from '@/services/runbook-engine';
 
 export const dynamic = 'force-dynamic';
@@ -6,8 +7,17 @@ export const dynamic = 'force-dynamic';
 /**
  * GET /api/v1/runbooks
  * Lists runbook templates and currently active runs (operator dashboard).
+ * #446 — requires an operator key: run state exposes node names, trigger
+ * types and audit detail.
  */
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const auth = await authenticateRequest(req);
+  if (!auth.valid) {
+    return unauthorizedResponse(auth.error);
+  }
+  if (!hasPermission(auth, '*')) {
+    return unauthorizedResponse('Operator API key required.');
+  }
   try {
     const [runbooks, runs] = await Promise.all([listRunbooks(), listRuns(20)]);
 

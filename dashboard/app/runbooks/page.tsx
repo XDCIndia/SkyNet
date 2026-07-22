@@ -73,9 +73,11 @@ export default function RunbooksPage() {
 
   const load = useCallback(async () => {
     try {
+      // #446 — these endpoints now require an operator key; the token comes
+      // from the shared sessionStorage admin-token flow
       const [rbRes, runsRes] = await Promise.all([
-        fetch('/api/v1/runbooks', { cache: 'no-store' }),
-        fetch('/api/v1/runbooks/runs?limit=30', { cache: 'no-store' }),
+        fetchWithAdminAuth('/api/v1/runbooks', { cache: 'no-store' }),
+        fetchWithAdminAuth('/api/v1/runbooks/runs?limit=30', { cache: 'no-store' }),
       ]);
       const rbJson = await rbRes.json();
       const runsJson = await runsRes.json();
@@ -84,8 +86,13 @@ export default function RunbooksPage() {
       setRunbooks(rbJson.data.runbooks);
       setRuns(runsJson.data.runs);
       setError(null);
+      setAuthError(null);
     } catch (e) {
-      setError((e as Error).message);
+      if (e instanceof MissingAdminTokenError) {
+        setAuthError('Set your operator admin token first (see Alerts page), then reload.');
+      } else {
+        setError((e as Error).message);
+      }
     } finally {
       setLoading(false);
     }
