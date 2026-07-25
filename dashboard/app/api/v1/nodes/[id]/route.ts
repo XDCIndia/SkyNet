@@ -1,8 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query, withTransaction } from '@/lib/db';
-import { authenticateRequest, unauthorizedResponse } from '@/lib/auth';
+import { authenticateRequest, hasPermission, unauthorizedResponse, forbiddenResponse } from '@/lib/auth';
 
 // DELETE /api/v1/nodes/[id] - Remove a node (deactivate/delete)
+// Admin only — #546: this soft-deletes the node AND revokes its API keys, so
+// any node-scoped key could previously take the whole fleet offline. Mirrors
+// the hasPermission('admin') gate on v1/nodes/bulk-delete.
 export async function DELETE(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -12,6 +15,9 @@ export async function DELETE(
     const auth = await authenticateRequest(request);
     if (!auth.valid) {
       return unauthorizedResponse(auth.error);
+    }
+    if (!hasPermission(auth, 'admin')) {
+      return forbiddenResponse('Admin access required');
     }
 
     const { id } = await params;

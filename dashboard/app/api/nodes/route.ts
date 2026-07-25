@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query, Node } from '@/lib/db';
-import { authenticateRequest, unauthorizedResponse } from '@/lib/auth';
+import { authenticateRequest, hasPermission, unauthorizedResponse, forbiddenResponse } from '@/lib/auth';
 import { z } from 'zod';
 
 const CreateNodeSchema = z.object({
@@ -64,13 +64,19 @@ export async function GET(request: NextRequest) {
   }
 }
 
-// POST /api/nodes - Register new node (protected)
+// POST /api/nodes - Register new node (admin only — #546: registration is
+// fleet-admin semantics; nodes self-register via /api/v1/nodes/register or
+// heartbeat upsert, so a node-scoped key must not mint fleet entries whose
+// unsanitised `host` is later rendered in the dashboard)
 export async function POST(request: NextRequest) {
   try {
     // Authenticate request
     const auth = await authenticateRequest(request);
     if (!auth.valid) {
       return unauthorizedResponse(auth.error);
+    }
+    if (!hasPermission(auth, 'admin')) {
+      return forbiddenResponse('Admin access required');
     }
 
     const body = await request.json();
@@ -122,13 +128,18 @@ export async function POST(request: NextRequest) {
   }
 }
 
-// DELETE /api/nodes - Remove nodes by filter (bulk delete) (protected)
+// DELETE /api/nodes - Remove nodes by filter (bulk delete) (admin only —
+// #546: any node-scoped key could previously hard-delete ANY node, and
+// post-035 a name delete wipes that node's rows on EVERY chain)
 export async function DELETE(request: NextRequest) {
   try {
     // Authenticate request
     const auth = await authenticateRequest(request);
     if (!auth.valid) {
       return unauthorizedResponse(auth.error);
+    }
+    if (!hasPermission(auth, 'admin')) {
+      return forbiddenResponse('Admin access required');
     }
 
     const { searchParams } = new URL(request.url);
