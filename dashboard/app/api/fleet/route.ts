@@ -1,9 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
+import { authenticateRequest } from '@/lib/auth';
 
 // GET /api/fleet - Get fleet overview
-export async function GET() {
+export async function GET(request: NextRequest) {
   try {
+    // #536: optional auth — anonymous callers must not receive `host`
+    // (operator-only field class stripped everywhere else in #486/#511).
+    const auth = await authenticateRequest(request);
+    const isAuthenticated = auth.valid;
     // Get fleet status with latest metrics
     const nodesResult = await query(`
       SELECT 
@@ -77,7 +82,9 @@ export async function GET() {
       : 0;
 
     return NextResponse.json({
-      nodes: nodesResult.rows,
+      nodes: isAuthenticated
+        ? nodesResult.rows
+        : nodesResult.rows.map(({ host, ...pub }) => pub),
       stats: {
         totalNodes: parseInt(stats.total_nodes),
         healthyNodes: parseInt(stats.healthy_nodes),
