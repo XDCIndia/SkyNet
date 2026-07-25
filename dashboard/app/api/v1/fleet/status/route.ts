@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { queryAll } from '@/lib/db';
 import { withErrorHandling } from '@/lib/errors';
 import { withCacheMem, CACHE_TTLS, generateCacheKey } from '@/lib/cache';
+import { authenticateRequest } from '@/lib/auth';
 import { z } from 'zod';
 
 // Parse OS info from client_version string
@@ -38,6 +39,11 @@ const FleetStatusQuerySchema = z.object({
  * Get overall fleet health and status summary
  */
 async function getHandler(request: NextRequest) {
+  // Optional auth (#511): anonymous callers get operator-only fields stripped
+  // AFTER the cache read, on a per-request copy (never mutate the cached object).
+  const auth = await authenticateRequest(request);
+  const isAuthenticated = auth.valid;
+
   const { searchParams } = new URL(request.url);
   
   const params = FleetStatusQuerySchema.parse({
@@ -329,9 +335,27 @@ async function getHandler(request: NextRequest) {
     };
   });
 
+  // SECURITY (#511): strip operator-only fields for anonymous callers on a
+  // per-request copy — the cached `data` object must stay complete.
+  const responseData = isAuthenticated
+    ? data
+    : {
+        ...data,
+        nodes: (data.nodes ?? []).map((n: any) => ({
+          ...n,
+          host: null,
+          ipv4: null,
+          ipv6: null,
+          dockerImage: null,
+          os_info: n.os_info
+            ? { type: n.os_info.type, release: '', arch: n.os_info.arch, kernel: '' }
+            : n.os_info,
+        })),
+      };
+
   return NextResponse.json({
     success: true,
-    data,
+    data: responseData,
   });
 }
 

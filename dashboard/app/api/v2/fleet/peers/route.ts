@@ -18,6 +18,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { logger } from '@/lib/logger';
+import { authenticateRequest, unauthorizedResponse } from '@/lib/auth';
 
 interface AdminPeer {
   id?: string;          // enode id (public key)
@@ -68,7 +69,13 @@ function enodeId(enode: string | null): string | null {
   return match ? match[1].toLowerCase() : null;
 }
 
-export async function GET(_req: NextRequest): Promise<NextResponse> {
+// Auth required (#511): returns per-node enodes + internal RPC URLs.
+export async function GET(req: NextRequest): Promise<NextResponse> {
+  const auth = await authenticateRequest(req);
+  if (!auth.valid) {
+    return unauthorizedResponse(auth.error);
+  }
+
   try {
     // Fetch all active fleet nodes
     const nodesResult = await query(`

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { queryAll } from '@/lib/db';
 import { withErrorHandling } from '@/lib/errors';
 import { withCache, CACHE_TTLS, generateCacheKey } from '@/lib/cache';
+import { authenticateRequest } from '@/lib/auth';
 import { z } from 'zod';
 
 // Normalize raw client_type from DB to canonical key
@@ -51,6 +52,11 @@ const FleetOverviewQuerySchema = z.object({
  * Get fleet overview with client diversity stats and network breakdown
  */
 async function getHandler(request: NextRequest) {
+  // Optional auth (#511): anonymous callers get operator-only fields stripped
+  // AFTER the cache read, on a per-request copy (never mutate the cached object).
+  const auth = await authenticateRequest(request);
+  const isAuthenticated = auth.valid;
+
   const { searchParams } = new URL(request.url);
   
   const params = FleetOverviewQuerySchema.parse({
@@ -270,9 +276,18 @@ async function getHandler(request: NextRequest) {
     };
   }, CACHE_TTLS.health);
 
+  // SECURITY (#511): strip operator-only fields for anonymous callers on a
+  // per-request copy — the cached `data` object must stay complete.
+  const responseData = isAuthenticated
+    ? data
+    : {
+        ...data,
+        nodes: (data.nodes ?? []).map((n: any) => ({ ...n, host: null })),
+      };
+
   return NextResponse.json({
     success: true,
-    data,
+    data: responseData,
   });
 }
 

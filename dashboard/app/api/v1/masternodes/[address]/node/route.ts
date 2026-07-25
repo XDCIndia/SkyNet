@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
+import { authenticateRequest } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
@@ -7,12 +8,16 @@ export const dynamic = 'force-dynamic';
  * GET /api/v1/masternodes/[address]/node
  * Check if this masternode address matches any registered node's coinbase
  * Returns node health data if matched
+ * Optional auth (#511): anonymous callers get operator-only fields stripped.
  */
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ address: string }> }
 ) {
   try {
+    const auth = await authenticateRequest(request);
+    const isAuthenticated = auth.valid;
+
     const { address } = await params;
     
     // Normalize address: xdc → 0x
@@ -85,14 +90,15 @@ export async function GET(
       node: {
         id: node.id,
         name: node.name,
-        host: node.host,
+        // SECURITY (#511): operator-only fields nulled for anonymous callers
+        host: isAuthenticated ? node.host : null,
         role: node.role,
         status,
         lastSeen: node.last_seen,
         // New fields
-        ipv4: node.ipv4,
-        ipv6: node.ipv6,
-        os_info: node.os_info,
+        ipv4: isAuthenticated ? node.ipv4 : null,
+        ipv6: isAuthenticated ? node.ipv6 : null,
+        os_info: isAuthenticated ? node.os_info : null,
         client_type: node.client_type,
         node_type: node.node_type,
         metrics: {
