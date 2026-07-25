@@ -86,6 +86,13 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
 // ─────────────────────────────────────────────────────────────────────────────
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
+  // #535: auth required (GET was gated in #511; POST was missed) — anonymous
+  // callers could upsert arbitrary watchdog jobs and mask overdue alerts.
+  const auth = await authenticateRequest(req);
+  if (!auth.valid) {
+    return unauthorizedResponse(auth.error);
+  }
+
   let body: { name: string; description?: string; expectedIntervalSeconds?: number };
   try {
     body = await req.json();
