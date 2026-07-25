@@ -11,6 +11,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { Pool } from 'pg';
+import crypto from 'crypto';
 
 const pool = new Pool({
   connectionString:
@@ -68,9 +69,14 @@ export async function POST(
 ) {
   const { id } = await params;
 
-  // Auth check
+  // Auth check — SECURITY (#509): fail CLOSED when DASHBOARD_API_KEY is
+  // unset (previously the check was skipped entirely), timing-safe compare.
   const apiKey = request.headers.get('X-API-Key');
-  if (process.env.DASHBOARD_API_KEY && apiKey !== process.env.DASHBOARD_API_KEY) {
+  const expectedKey = process.env.DASHBOARD_API_KEY;
+  const authorized = !!expectedKey && !!apiKey &&
+    apiKey.length === expectedKey.length &&
+    crypto.timingSafeEqual(Buffer.from(apiKey), Buffer.from(expectedKey));
+  if (!authorized) {
     return NextResponse.json(
       { success: false, error: 'Unauthorized' },
       { status: 401, headers: CORS_HEADERS }

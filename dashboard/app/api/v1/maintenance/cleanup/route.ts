@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import crypto from 'crypto';
 
 const { Pool } = require('pg');
 
@@ -26,7 +27,13 @@ async function query(text: string, params?: any[]) {
 export async function POST(request: NextRequest) {
   try {
     const secret = request.nextUrl.searchParams.get('secret');
-    if (secret !== process.env.CLEANUP_SECRET && secret !== 'skynet-cleanup-2026') {
+    // SECURITY (#509): no hardcoded fallback secret. Fail closed when
+    // CLEANUP_SECRET is unset, and compare timing-safe.
+    const expected = process.env.CLEANUP_SECRET;
+    const authorized = !!expected && !!secret &&
+      secret.length === expected.length &&
+      crypto.timingSafeEqual(Buffer.from(secret), Buffer.from(expected));
+    if (!authorized) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
