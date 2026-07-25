@@ -50,6 +50,12 @@ npx tsx ethstats-server.ts &
 ETHSTATS_PID=$!
 echo "Ethstats PID: $ETHSTATS_PID"
 
+# Start geo-enrichment worker in background
+echo "[2c/3] Starting geo-enrich worker..."
+npx tsx geo-enrich-worker.ts &
+GEO_ENRICH_PID=$!
+echo "Geo-enrich PID: $GEO_ENRICH_PID"
+
 # Give servers time to start
 sleep 2
 
@@ -64,6 +70,10 @@ cleanup() {
   if [ -n "$ETHSTATS_PID" ] && kill -0 $ETHSTATS_PID 2>/dev/null; then
     kill $ETHSTATS_PID
     echo "Stopped ethstats server"
+  fi
+  if [ -n "$GEO_ENRICH_PID" ] && kill -0 $GEO_ENRICH_PID 2>/dev/null; then
+    kill $GEO_ENRICH_PID
+    echo "Stopped geo-enrich worker"
   fi
   exit 0
 }

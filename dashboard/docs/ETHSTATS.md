@@ -139,3 +139,18 @@ npm run ethstats
 cd dashboard
 ./start.sh
 ```
+
+**Docker Compose:**
+```sh
+# Set the accepted node secrets first
+export ETHSTATS_WS_SECRET='secretA|secretB'
+docker-compose up -d ethstats
+# The ethstats service exposes port 3007 and shares the skynet postgres database.
+```
+
+**Smoke test (no database required):**
+```sh
+cd dashboard
+DATABASE_URL=postgresql://... ETHSTATS_WS_SECRET='s3cret-a' npm run ethstats &
+node scripts/ethstats-smoke.mjs   # simulates a geth --ethstats client
+```

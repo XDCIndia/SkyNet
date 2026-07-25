@@ -1,0 +1,187 @@
+'use client';
+
+import { useEffect, useMemo, useState } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { Activity } from 'lucide-react';
+import DashboardLayout from '@/components/DashboardLayout';
+import NetworkSelector from '@/components/stats/NetworkSelector';
+import StatsNodeTable from '@/components/stats/StatsNodeTable';
+import StatsSummaryTiles from '@/components/stats/StatsSummaryTiles';
+import StatsCharts from '@/components/stats/StatsCharts';
+import StatsNodeMap from '@/components/stats/StatsNodeMap';
+import { LoadingState } from '@/components/ui/LoadingState';
+import { useWebSocket } from '@/lib/hooks/useWebSocket';
+
+export const NETWORK_LABELS: Record<number, string> = {
+  50: 'XDC Mainnet',
+  51: 'XDC Apothem',
+  5151: 'XDC Devnet',
+};
+
+export function networkLabel(chainId: number): string {
+  return NETWORK_LABELS[chainId] ?? `Network ${chainId}`;
+}
+
+function parseNetParam(raw: string | null): number | 'all' {
+  if (raw == null || raw === 'all' || raw === '') return 'all';
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 ? n : 'all';
+}
+
+/**
+ * /stats page content (issue #479, T8 + T11).
+ *
+ * Live ethstats-style dashboard fed by the `nodes` and `blocks` WebSocket
+ * channels (~10s broadcast). The selected network is two-way bound to the
+ * `?net=` query param: deep links like `/stats?net=51` preselect a network
+ * and changing the selector rewrites the URL without a scroll/navigation.
+ */
+export default function StatsPageContent() {
+  const { nodes, blocks, connected } = useWebSocket();
+  const searchParams = useSearchParams();
+  const router = useRouter();
+  const pathname = usePathname();
+
+  // ?net= is the single source of truth for the selection.
+  const selected: number | 'all' = parseNetParam(searchParams.get('net'));
+
+  const handleNetworkChange = (value: number | 'all') => {
+    const params = new URLSearchParams(searchParams.toString());
+    if (value === 'all') params.delete('net');
+    else params.set('net', String(value));
+    const qs = params.toString();
+    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+  };
+
+  // Last-update timestamp — bumps whenever a fresh nodes payload arrives.
+  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+  useEffect(() => {
+    if (nodes) setLastUpdated(new Date());
+  }, [nodes]);
+
+  // Chain ids from LIVE data only (node summaries + node list), sorted, nulls excluded.
+  const chainIds = useMemo(() => {
+    if (!nodes) return [];
+    const ids = new Set<number>();
+    for (const s of nodes.network ?? []) ids.add(s.chainId);
+    for (const n of nodes.nodes ?? []) {
+      if (n.chainId != null) ids.add(n.chainId);
+    }
+    return Array.from(ids).sort((a, b) => a - b);
+  }, [nodes]);
+
+  const filteredNodes = useMemo(() => {
+    if (!nodes) return [];
+    if (selected === 'all') return nodes.nodes ?? [];
+    return (nodes.nodes ?? []).filter(n => n.chainId === selected);
+  }, [nodes, selected]);
+
+  // Best block for the table: the selected network's best, or the global max for 'all'.
+  const bestBlock = useMemo(() => {
+    if (!nodes) return null;
+    const summaries = nodes.network ?? [];
+    if (selected !== 'all') {
+      const summary = summaries.find(s => s.chainId === selected);
+      if (summary?.bestBlock != null) return summary.bestBlock;
+    }
+    let max: number | null = null;
+    for (const s of summaries) {
+      if (s.bestBlock != null && (max == null || s.bestBlock > max)) max = s.bestBlock;
+    }
+    for (const n of filteredNodes) {
+      if (n.blockNumber != null && (max == null || n.blockNumber > max)) max = n.blockNumber;
+    }
+    return max;
+  }, [nodes, selected, filteredNodes]);
+
+  // Chain used for the charts: the selection, or (for 'all') the chain with the highest best block.
+  const chartChainId = useMemo((): number | null => {
+    if (selected !== 'all') return selected;
+    if (blocks?.best) {
+      let bestId: number | null = null;
+      let bestNum = -1;
+      for (const [key, value] of Object.entries(blocks.best)) {
+        if (value && typeof value.number === 'number' && value.number > bestNum) {
+          bestNum = value.number;
+          bestId = Number(key);
+        }
+      }
+      if (bestId != null) return bestId;
+    }
+    return chainIds[0] ?? null;
+  }, [selected, blocks, chainIds]);
+
+  const chartSeries = chartChainId != null ? blocks?.charts?.[String(chartChainId)] ?? null : null;
+  const histogram = chartChainId != null ? blocks?.propagationHistogram?.[String(chartChainId)] ?? [] : [];
+  const topMiners = chartChainId != null ? blocks?.topMiners?.[String(chartChainId)] ?? [] : [];
+
+  return (
+    <DashboardLayout>
+      <div className="p-4 sm:p-6 space-y-5 max-w-[1600px] mx-auto tracking-[-0.15px]">
+
+        {/* ① Header */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <Activity className="w-5 h-5 text-[var(--accent-blue)]" aria-hidden="true" />
+            <h1 className="text-[24px] font-medium text-[var(--text-primary)]">Stats</h1>
+            <span
+              role="status"
+              aria-label={connected ? 'Live connection active' : 'Disconnected — reconnecting'}
+              title={connected ? 'Live' : 'Disconnected'}
+              className={`inline-block w-2 h-2 rounded-full ${
+                connected ? 'bg-[var(--success)] animate-pulse' : 'bg-[var(--critical)]'
+              }`}
+            />
+          </div>
+          <span aria-live="polite" className="text-[12px] text-[var(--text-secondary)]">
+            {lastUpdated
+              ? `Updated ${lastUpdated.toLocaleTimeString()}`
+              : connected
+                ? 'Waiting for first update…'
+                : 'Connecting…'}
+          </span>
+        </div>
+
+        {!nodes ? (
+          /* Empty / loading state — no data yet (disconnected or first broadcast pending) */
+          <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-2xl py-8">
+            <LoadingState variant="spinner" />
+            <p className="text-center text-[13px] text-[var(--text-tertiary)] -mt-4 pb-4">
+              {connected ? 'Waiting for live stats…' : 'Connecting to live stats feed…'}
+            </p>
+          </div>
+        ) : (
+          <>
+            {/* ② Summary tiles */}
+            <StatsSummaryTiles nodes={nodes} selected={selected} networkCount={chainIds.length} />
+
+            {/* ③ Network selector (chain ids from live data) */}
+            <div className="flex items-center justify-between gap-3 flex-wrap">
+              <h2 className="text-[14px] font-medium text-[var(--text-secondary)]">Nodes</h2>
+              <NetworkSelector chainIds={chainIds} selected={selected} onChange={handleNetworkChange} />
+            </div>
+
+            {/* ④ Node table */}
+            <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-2xl overflow-hidden">
+              <StatsNodeTable nodes={filteredNodes} bestBlock={bestBlock} />
+            </div>
+
+            {/* ⑤ Charts (T11) */}
+            <StatsCharts
+              series={chartSeries}
+              histogram={histogram}
+              topMiners={topMiners}
+              chainLabel={chartChainId != null ? networkLabel(chartChainId) : null}
+            />
+
+            {/* ⑥ World map (T11) */}
+            <section aria-label="Node world map" className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-2xl p-4">
+              <h2 className="text-[14px] font-medium text-[var(--text-primary)] mb-3">Node Map</h2>
+              <StatsNodeMap nodes={filteredNodes} />
+            </section>
+          </>
+        )}
+      </div>
+    </DashboardLayout>
+  );
+}

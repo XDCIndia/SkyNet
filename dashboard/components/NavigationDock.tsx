@@ -7,7 +7,8 @@ import {
   Building2, 
   Wrench, 
   Globe,
-  Link2, 
+  Gauge,
+  Link2,
   Crown, 
   RefreshCw, 
   FileText, 
@@ -27,6 +28,7 @@ const navItems: NavItem[] = [
   { id: 'dashboard', label: 'Dashboard', icon: <LayoutDashboard className="w-5 h-5" />, path: '/' },
   { id: 'executive', label: 'Executive', icon: <Building2 className="w-5 h-5" />, path: '/executive' },
   { id: 'fleet', label: 'Fleet', icon: <Wrench className="w-5 h-5" />, path: '/fleet' },
+  { id: 'stats', label: 'Stats', icon: <Gauge className="w-5 h-5" />, path: '/stats' },
   { id: 'peers', label: 'Peers', icon: <Globe className="w-5 h-5" />, path: '/peers' },
   { id: 'masternodes', label: 'Masternodes', icon: <Pickaxe className="w-5 h-5" />, path: '/masternodes' },
 ];

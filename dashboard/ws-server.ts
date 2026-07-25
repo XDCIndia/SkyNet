@@ -181,11 +181,249 @@ async function getLatestHealth(): Promise<unknown | null> {
 }
 
 // =============================================================================
+// XDCStats consolidation (issue #479): skynet.v_stats_* view queries
+// =============================================================================
+
+type StatsRow = Record<string, unknown>;
+
+// The v_stats_* views may not exist until their migration is applied. Log the
+// failure once per view, then keep returning empty data so the broadcast loop
+// never crashes.
+const statsQueryErrorLogged = new Set<string>();
+
+function logStatsQueryErrorOnce(view: string, error: unknown): void {
+  if (statsQueryErrorLogged.has(view)) return;
+  statsQueryErrorLogged.add(view);
+  jsonLog('warn', 'ws_stats_view_query_failed', {
+    view,
+    error: safeForLog(error instanceof Error ? error.message : String(error)),
+  });
+}
+
+function toNumOrNull(value: unknown): number | null {
+  if (value === null || value === undefined) return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
+}
+
+function toIsoOrNull(value: unknown): string | null {
+  if (value === null || value === undefined) return null;
+  const d = value instanceof Date ? value : new Date(String(value));
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+
+async function getStatsNodes(): Promise<StatsRow[]> {
+  try {
+    const result = await dbQuery('SELECT * FROM skynet.v_stats_nodes');
+    return result.rows as StatsRow[];
+  } catch (error) {
+    logStatsQueryErrorOnce('skynet.v_stats_nodes', error);
+    return [];
+  }
+}
+
+async function getStatsNetwork(): Promise<StatsRow[]> {
+  try {
+    const result = await dbQuery('SELECT * FROM skynet.v_stats_network');
+    return result.rows as StatsRow[];
+  } catch (error) {
+    logStatsQueryErrorOnce('skynet.v_stats_network', error);
+    return [];
+  }
+}
+
+async function getStatsCharts(): Promise<StatsRow[]> {
+  try {
+    const result = await dbQuery(`
+      SELECT * FROM skynet.v_stats_charts
+      ORDER BY chain_id, number ASC
+    `);
+    return result.rows as StatsRow[];
+  } catch (error) {
+    logStatsQueryErrorOnce('skynet.v_stats_charts', error);
+    return [];
+  }
+}
+
+function chainName(chainId: number): string {
+  switch (chainId) {
+    case 50:   return 'XDC Mainnet';
+    case 51:   return 'XDC Apothem';
+    case 5151: return 'XDC Devnet';
+    default:   return `Network ${chainId}`;
+  }
+}
+
+// Propagation histogram buckets (ms). bucketMs = bucket upper bound; the final
+// sentinel stands for the open-ended "2500+ ms" bucket (kept numeric for JSON).
+const PROPAGATION_BUCKET_EDGES_MS = [100, 250, 500, 1000, 2500];
+const PROPAGATION_OVERFLOW_BUCKET_MS = 10000;
+
+function buildNodesMessageData(nodeRows: StatsRow[], networkRows: StatsRow[]) {
+  return {
+    network: networkRows.map((row) => {
+      const chainId = Number(row.chain_id);
+      return {
+        chainId,
+        name: chainName(chainId),
+        nodeCount: toNumOrNull(row.node_count) ?? 0,
+        active: toNumOrNull(row.active_count) ?? 0,
+        syncing: toNumOrNull(row.syncing_count) ?? 0,
+        bestBlock: toNumOrNull(row.best_block),
+        avgBlockTime: toNumOrNull(row.avg_block_time_ms),
+        avgPropagationMs: toNumOrNull(row.avg_propagation_ms),
+      };
+    }),
+    nodes: nodeRows.map((row) => ({
+      name: String(row.name ?? ''),
+      chainId: toNumOrNull(row.chain_id),
+      network: (row.network as string | null) ?? null,
+      ip: (row.node_ip as string | null) ?? null,
+      coinbase: (row.coinbase as string | null) ?? null,
+      clientType: (row.client_type as string | null) ?? null,
+      clientVersion: (row.client_version as string | null) ?? null,
+      blockNumber: toNumOrNull(row.block_height),
+      blockHash: (row.block_hash as string | null) ?? null,
+      peers: toNumOrNull(row.peer_count),
+      pending: toNumOrNull(row.pending_tx),
+      gasPrice: toNumOrNull(row.gas_price),
+      latencyMs: toNumOrNull(row.rpc_latency_ms),
+      active: Boolean(row.is_active),
+      syncing: Boolean(row.is_syncing),
+      mining: Boolean(row.mining),
+      uptimePercent: toNumOrNull(row.uptime_percent),
+      propagationMs: toNumOrNull(row.propagation_ms),
+      lastCommitted:
+        row.last_committed_number === null || row.last_committed_number === undefined
+          ? null
+          : {
+              number: toNumOrNull(row.last_committed_number),
+              round: toNumOrNull(row.last_committed_round),
+              hash: (row.last_committed_hash as string | null) ?? null,
+            },
+      lat: toNumOrNull(row.location_lat),
+      lng: toNumOrNull(row.location_lng),
+      country: (row.location_country as string | null) ?? null,
+    })),
+  };
+}
+
+function buildBlocksMessageData(
+  chartRows: StatsRow[],
+  nodeRows: StatsRow[],
+  networkRows: StatsRow[],
+) {
+  // Group chart rows by chain (already ordered oldest -> newest by the query).
+  const chartsByChain = new Map<string, StatsRow[]>();
+  for (const row of chartRows) {
+    const key = String(row.chain_id);
+    const rows = chartsByChain.get(key);
+    if (rows) rows.push(row);
+    else chartsByChain.set(key, [row]);
+  }
+
+  const charts: Record<string, {
+    blockTime: Array<number | null>;
+    difficulty: Array<string | number | null>;
+    txCount: Array<number | null>;
+    gasUsed: Array<number | null>;
+    labels: Array<number>;
+  }> = {};
+  const best: Record<string, { number: number; hash: string | null; ts: string | null }> = {};
+
+  for (const [key, rows] of chartsByChain) {
+    charts[key] = {
+      blockTime: rows.map((r) => toNumOrNull(r.block_time_ms)),
+      difficulty: rows.map((r) =>
+        r.difficulty === null || r.difficulty === undefined
+          ? null
+          : (r.difficulty as string | number)
+      ),
+      txCount: rows.map((r) => toNumOrNull(r.tx_count)),
+      gasUsed: rows.map((r) => toNumOrNull(r.gas_used)),
+      labels: rows.map((r) => toNumOrNull(r.number) ?? 0),
+    };
+    const top = rows[rows.length - 1];
+    if (top && toNumOrNull(top.number) !== null) {
+      best[key] = {
+        number: toNumOrNull(top.number) as number,
+        hash: (top.hash as string | null) ?? null,
+        ts: toIsoOrNull(top.block_ts),
+      };
+    }
+  }
+
+  // topMiners: prefer the pre-aggregated jsonb from v_stats_network; fall back
+  // to counting miners across the chain's chart rows.
+  const topMiners: Record<string, Array<{ miner: string; blocks: number }>> = {};
+  for (const row of networkRows) {
+    const key = String(row.chain_id);
+    const raw = row.top_miners;
+    if (Array.isArray(raw) && raw.length > 0) {
+      topMiners[key] = raw.map((m) => {
+        const entry = m as StatsRow;
+        return {
+          miner: String(entry.miner ?? ''),
+          blocks: toNumOrNull(entry.blocks) ?? 0,
+        };
+      });
+    }
+  }
+  for (const [key, rows] of chartsByChain) {
+    if (topMiners[key]) continue;
+    const counts = new Map<string, number>();
+    for (const r of rows) {
+      if (r.miner === null || r.miner === undefined) continue;
+      const miner = String(r.miner);
+      counts.set(miner, (counts.get(miner) ?? 0) + 1);
+    }
+    topMiners[key] = Array.from(counts.entries())
+      .map(([miner, blocks]) => ({ miner, blocks }))
+      .sort((a, b) => b.blocks - a.blocks);
+  }
+
+  // propagationHistogram: v_stats_charts has no per-block propagation data, so
+  // bucket v_stats_nodes.propagation_ms per chain instead.
+  const propagationHistogram: Record<string, Array<{ bucketMs: number; count: number }>> = {};
+  for (const row of nodeRows) {
+    if (row.chain_id === null || row.chain_id === undefined) continue;
+    const key = String(row.chain_id);
+    if (!propagationHistogram[key]) {
+      propagationHistogram[key] = [
+        ...PROPAGATION_BUCKET_EDGES_MS.map((bucketMs) => ({ bucketMs, count: 0 })),
+        { bucketMs: PROPAGATION_OVERFLOW_BUCKET_MS, count: 0 },
+      ];
+    }
+    const ms = toNumOrNull(row.propagation_ms);
+    if (ms === null) continue;
+    const bucket =
+      PROPAGATION_BUCKET_EDGES_MS.find((edge) => ms < edge) ?? PROPAGATION_OVERFLOW_BUCKET_MS;
+    const entry = propagationHistogram[key].find((b) => b.bucketMs === bucket);
+    if (entry) entry.count += 1;
+  }
+
+  // best fallback: chains with no chart rows still report v_stats_network.best_block.
+  for (const row of networkRows) {
+    const key = String(row.chain_id);
+    if (best[key]) continue;
+    const bestBlock = toNumOrNull(row.best_block);
+    if (bestBlock === null) continue;
+    best[key] = {
+      number: bestBlock,
+      hash: (row.best_block_hash as string | null) ?? null,
+      ts: null,
+    };
+  }
+
+  return { charts, topMiners, propagationHistogram, best };
+}
+
+// =============================================================================
 // Backpressure-aware broadcast
 // =============================================================================
 
 interface BroadcastMessage {
-  type: 'metrics' | 'incidents' | 'peers' | 'health' | 'error' | 'ack' | 'auth_required' | 'auth_success';
+  type: 'metrics' | 'incidents' | 'peers' | 'health' | 'nodes' | 'blocks' | 'error' | 'ack' | 'auth_required' | 'auth_success';
   data: unknown;
   timestamp: string;
 }
@@ -231,16 +469,21 @@ function broadcastToChannel(wss: WebSocketServer, channel: string, data: unknown
 
 async function broadcastUpdates(wss: WebSocketServer): Promise<void> {
   try {
-    const [metrics, incidents, peers, health] = await Promise.all([
+    const [metrics, incidents, peers, health, statsNodes, statsNetwork, statsCharts] = await Promise.all([
       getLatestMetrics(),
       getActiveIncidents(),
       getPeersOverview(),
       getLatestHealth(),
+      getStatsNodes(),
+      getStatsNetwork(),
+      getStatsCharts(),
     ]);
     broadcastToChannel(wss, 'metrics',   { nodes: (metrics as unknown[]).length, data: metrics });
     broadcastToChannel(wss, 'incidents', { count: (incidents as unknown[]).length, data: incidents });
     broadcastToChannel(wss, 'peers',   peers);
     broadcastToChannel(wss, 'health',  health);
+    broadcastToChannel(wss, 'nodes',   buildNodesMessageData(statsNodes, statsNetwork));
+    broadcastToChannel(wss, 'blocks',  buildBlocksMessageData(statsCharts, statsNodes, statsNetwork));
   } catch (error) {
     jsonLog('error', 'ws_broadcast_error', {
       stack: safeForLog(error instanceof Error ? error.stack : String(error)),
@@ -455,7 +698,7 @@ function main(): void {
     ws.lastActivityAt  = Date.now();
 
     // Default subscriptions
-    clientSubscriptions.set(ws, new Set(['metrics', 'incidents', 'peers', 'health']));
+    clientSubscriptions.set(ws, new Set(['metrics', 'incidents', 'peers', 'health', 'nodes', 'blocks']));
 
     // Primitive 5: structured open log
     jsonLog('info', 'ws_connected', {
