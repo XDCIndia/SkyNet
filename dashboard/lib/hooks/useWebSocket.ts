@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, useCallback } from 'react';
+import { getAdminToken } from '@/lib/admin-token';
 
 interface WebSocketMessage {
   type:
@@ -152,11 +153,22 @@ export function useWebSocket(): UseWebSocketReturn {
         setError(null);
         reconnectAttempts.current = 0;
         
-        // Subscribe to default channels
-        socket.send(JSON.stringify({
-          type: 'subscribe',
-          channels: ['metrics', 'incidents', 'peers', 'health', 'nodes', 'blocks']
-        }));
+        // #486 — private ops channels (metrics/incidents/peers/health) now
+        // require server-side auth. Anonymous dashboards get the public stats
+        // channels; operators with an admin token get everything.
+        const token = getAdminToken();
+        if (token) {
+          socket.send(JSON.stringify({ type: 'auth', token }));
+          socket.send(JSON.stringify({
+            type: 'subscribe',
+            channels: ['metrics', 'incidents', 'peers', 'health', 'nodes', 'blocks']
+          }));
+        } else {
+          socket.send(JSON.stringify({
+            type: 'subscribe',
+            channels: ['nodes', 'blocks']
+          }));
+        }
       };
 
       socket.onmessage = (event) => {

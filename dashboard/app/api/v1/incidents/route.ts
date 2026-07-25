@@ -84,9 +84,29 @@ const pool = new Pool({
   connectionString: env.DATABASE_URL,
 });
 
+/**
+ * #486 — strip ops-sensitive fields for anonymous callers (same optional-auth
+ * pattern as /api/v1/nodes). Authed callers get the full row.
+ */
+function filterPublicIncidentFields(row: any): any {
+  const {
+    fingerprint,
+    context,
+    context_history,
+    heal_action,
+    heal_success,
+    heal_attempts,
+    ...publicFields
+  } = row;
+  return publicFields;
+}
+
 // GET /api/v1/incidents — list all incidents with filters
 export async function GET(request: NextRequest) {
   try {
+    const auth = await authenticateRequest(request);
+    const isAuthenticated = auth.valid;
+
     const { searchParams } = new URL(request.url);
 
     const queryParsed = IncidentsQuerySchema.safeParse({
@@ -143,10 +163,12 @@ export async function GET(request: NextRequest) {
 
     const result = await pool.query(sqlQuery, params);
 
+    const rows = isAuthenticated ? result.rows : result.rows.map(filterPublicIncidentFields);
+
     return NextResponse.json({
       success: true,
-      incidents: result.rows,
-      count: result.rows.length,
+      incidents: rows,
+      count: rows.length,
     });
   } catch (error: unknown) {
     const msg = error instanceof Error ? error.message : 'Unknown error';

@@ -15,6 +15,11 @@ const DATABASE_URL = process.env.DATABASE_URL;
 const JWT_SECRET = process.env.JWT_SECRET || process.env.API_KEYS?.split(',')[0] || 'dev-secret-change-in-production';
 const WS_AUTH_REQUIRED = process.env.WS_AUTH_REQUIRED !== 'false'; // Default to true
 
+// Channel visibility (#486). Public stats channels are open to anonymous
+// sockets (the /stats page needs them); ops channels require authentication.
+const PUBLIC_CHANNELS  = new Set(['nodes', 'blocks']);
+const PRIVATE_CHANNELS = new Set(['metrics', 'incidents', 'peers', 'health']);
+
 // Hardening knobs (all overridable via env)
 const WS_MAX_CONNECTIONS = parseInt(process.env.WS_MAX_CONNECTIONS || '500');
 const PING_INTERVAL_MS    = parseInt(process.env.WS_PING_INTERVAL_MS  || '30000'); // 30 s
@@ -464,6 +469,11 @@ function broadcastToChannel(wss: WebSocketServer, channel: string, data: unknown
     const subs = clientSubscriptions.get(ws);
     if (!subs?.has(channel) && !subs?.has('all')) return;
 
+    // #486 — ops channels are never sent to anonymous sockets, regardless of
+    // how the subscription was obtained (default subs, 'all' wildcard, or an
+    // explicit subscribe before the gate existed).
+    if (PRIVATE_CHANNELS.has(channel) && !ws.isAuthenticated) return;
+
     // --- Primitive 4: Backpressure ---
     const buffered = ws.bufferedAmount;
     if (buffered > BACKPRESSURE_KILL) {
@@ -570,6 +580,10 @@ function handleClientMessage(ws: HardenedWebSocket, message: string): void {
         ws.userId = auth.userId;
         ws.nodeId = auth.nodeId;
         authenticatedClients.add(ws);
+        // #486 — authed clients additionally receive the private ops channels.
+        const authSubs = clientSubscriptions.get(ws) || new Set<string>();
+        PRIVATE_CHANNELS.forEach((ch) => authSubs.add(ch));
+        clientSubscriptions.set(ws, authSubs);
         ws.send(JSON.stringify({
           type: 'auth_success',
           data: { userId: auth.userId },
@@ -579,17 +593,23 @@ function handleClientMessage(ws: HardenedWebSocket, message: string): void {
       }
 
       case 'subscribe': {
-        if (WS_AUTH_REQUIRED && !ws.isAuthenticated) {
+        // #486 — anonymous sockets may subscribe to public stats channels
+        // (nodes/blocks); private ops channels require auth first.
+        const requested = (data.channels as string[] | undefined) || [];
+        const denied = !ws.isAuthenticated &&
+          requested.some((ch) => ch === 'all' || PRIVATE_CHANNELS.has(ch));
+        const subs = clientSubscriptions.get(ws) || new Set<string>();
+        requested
+          .filter((ch) => ws.isAuthenticated || PUBLIC_CHANNELS.has(ch))
+          .forEach((ch) => subs.add(ch));
+        clientSubscriptions.set(ws, subs);
+        if (denied) {
           ws.send(JSON.stringify({
             type: 'auth_required',
-            data: { message: 'Authentication required' },
+            data: { message: 'Authentication required for private channels' },
             timestamp: new Date().toISOString(),
           }));
-          return;
         }
-        const subs = clientSubscriptions.get(ws) || new Set<string>();
-        (data.channels as string[] | undefined)?.forEach((ch) => subs.add(ch));
-        clientSubscriptions.set(ws, subs);
         ws.send(JSON.stringify({
           type: 'ack',
           data: { subscribed: Array.from(subs) },
@@ -718,8 +738,9 @@ function main(): void {
     ws.connectedAt     = Date.now();
     ws.lastActivityAt  = Date.now();
 
-    // Default subscriptions
-    clientSubscriptions.set(ws, new Set(['metrics', 'incidents', 'peers', 'health', 'nodes', 'blocks']));
+    // Default subscriptions: public stats channels only (#486). Private ops
+    // channels are granted on successful auth.
+    clientSubscriptions.set(ws, new Set(PUBLIC_CHANNELS));
 
     // Primitive 5: structured open log
     jsonLog('info', 'ws_connected', {
