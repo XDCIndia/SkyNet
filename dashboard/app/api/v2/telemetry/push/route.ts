@@ -39,14 +39,16 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   try {
     const payload = normaliseTelemetry(body, overrideNodeId);
 
-    // #535: node-ownership check — a node-specific key must only write its
-    // own node's state (same pattern as api/v1/nodes/heartbeat).
+    // #535/#552: node-ownership check — a node-specific key must only write
+    // its own node's state. Deterministic post-035: match the KEY's node id
+    // directly (a name may exist on multiple chains; rows[0] of an unordered
+    // OR-query proved ownership of *some* row, not the one being written).
     if (auth.nodeId && !auth.permissions?.includes('*')) {
       const owner = await query(
-        'SELECT id FROM skynet.nodes WHERE id::text = $1 OR name = $1',
-        [payload.nodeId]
+        'SELECT 1 FROM skynet.nodes WHERE id = $2 AND (id::text = $1 OR name = $1) LIMIT 1',
+        [payload.nodeId, auth.nodeId]
       );
-      if (owner.rows[0]?.id !== auth.nodeId) {
+      if ((owner.rowCount ?? 0) === 0) {
         logger.warn('[UnifiedTelemetry] Auth fail: key does not own target node', {
           keyNodeId: auth.nodeId,
           targetNode: payload.nodeId,
@@ -60,7 +62,16 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       clientType: payload.clientType,
       blockHeight: payload.blockHeight,
     });
-    await persistTelemetry(payload);
+    const matched = await persistTelemetry(payload);
+    if (matched === 0) {
+      // #552: unknown node, or a name that exists on multiple chains (the
+      // #544 ambiguity guard refuses to pick one). Previously this silently
+      // returned ok:true — surface it honestly.
+      return NextResponse.json(
+        { error: 'Node unknown or ambiguous — push with the node UUID', code: 'NODE_UNRESOLVED' },
+        { status: 409 }
+      );
+    }
     return NextResponse.json({
       ok: true,
       nodeId: payload.nodeId,

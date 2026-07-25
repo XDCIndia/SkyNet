@@ -326,6 +326,56 @@ export function makeNodePong(payload: NodePingPayload): NodePongResponse {
 }
 
 // =============================================================================
+// Chain allowlist (#549)
+// =============================================================================
+
+/**
+ * Chains permitted to ingest via the ethstats WS. Without this, any holder of
+ * the shared ETHSTATS_WS_SECRET can hello with a forged `net` (e.g. 999999)
+ * and have it render as a phantom network on the public /stats page
+ * (v_stats_network groups by any non-null chain_id).
+ *
+ * ETHSTATS_ALLOWED_CHAINS: comma-separated chain ids. Unset → DEFAULT set,
+ * which covers every fleet observed live as of 2026-07-25 (mainnet/apothem/
+ * devnet + external fleets on 20118/20250/34093 + local test chains). '*' →
+ * allow all (transition/emergency escape hatch).
+ */
+export const DEFAULT_ALLOWED_CHAINS = '50,51,5151,12345,5551,20118,20250,34093';
+
+let cachedAllowedChains: { raw: string; set: Set<number> | null } | undefined;
+
+/** Returns null for "allow all", otherwise the allowed chain-id set. */
+export function allowedChainIds(): Set<number> | null {
+  const raw = (process.env.ETHSTATS_ALLOWED_CHAINS ?? DEFAULT_ALLOWED_CHAINS).trim();
+  if (cachedAllowedChains && cachedAllowedChains.raw === raw) {
+    return cachedAllowedChains.set;
+  }
+  let set: Set<number> | null = null;
+  if (raw !== '*') {
+    set = new Set<number>();
+    for (const part of raw.split(',')) {
+      const n = parseInt(part.trim(), 10);
+      if (!isNaN(n)) set.add(n);
+    }
+  }
+  cachedAllowedChains = { raw, set };
+  return set;
+}
+
+/**
+ * True when a record's chain may ingest. An undefined chainId is allowed at
+ * this layer — chainless rows already cannot write stats_blocks (the guard
+ * requires a chainId) — but a DEFINED chain outside the allowlist is a forged
+ * network and is refused everywhere.
+ */
+export function isChainAllowed(chainId: number | undefined): boolean {
+  const allowed = allowedChainIds();
+  if (allowed === null) return true;
+  if (chainId === undefined) return true;
+  return allowed.has(chainId);
+}
+
+// =============================================================================
 // stats_blocks write guard
 // =============================================================================
 
@@ -355,6 +405,8 @@ export function isLoopbackIp(ip?: string): boolean {
  *    clock — nodes catching up re-report years-old blocks and flood the
  *    table + realtime channel with historical data
  *  - the node's persisted IP is loopback — local smoke-test nodes
+ *  - the record's chain is outside the ETHSTATS_ALLOWED_CHAINS allowlist
+ *    (#549 — forged chains must never render as phantom networks)
  *
  * Rejection only skips the stats_blocks insert; the skynet.nodes upsert and
  * node_metrics insert still run so the node's presence/height stay current.
@@ -364,6 +416,7 @@ export function shouldRecordStatsBlock(
   nowMs: number = Date.now()
 ): boolean {
   if (rec.chainId === undefined || !rec.blockHash) return false;
+  if (!isChainAllowed(rec.chainId)) return false; // #549 forged chain
   if (!rec.blockHeight) return false; // 0 or undefined
   if (!rec.blockTime) return false;   // 0, null or undefined
   if (isLoopbackIp(rec.nodeIp)) return false;

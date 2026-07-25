@@ -56,9 +56,12 @@ export default function V2NetworkPage() {
 
   const fetchData = useCallback(async () => {
     try {
-      const [netRes, mnRes] = await Promise.all([
+      const [netRes, mnActiveRes, mnStandbyRes] = await Promise.all([
         fetch('/api/v1/network/stats', { cache: 'no-store' }),
-        fetch('/api/v1/masternodes', { cache: 'no-store' }),
+        // #553: filtered count queries — pagination.total carries the real
+        // counts without downloading the full validator set.
+        fetch('/api/v1/masternodes?filter=active&limit=1', { cache: 'no-store' }),
+        fetch('/api/v1/masternodes?filter=standby&limit=1', { cache: 'no-store' }),
       ]);
 
       if (netRes.ok) {
@@ -78,12 +81,13 @@ export default function V2NetworkPage() {
         retryDelayRef.current = Math.min(retryDelayRef.current * 2, V2_BACKOFF_MAX_MS);
         retryTimerRef.current = setTimeout(fetchData, retryDelayRef.current);
       }
-      if (mnRes.ok) {
-        const d = await mnRes.json();
-        const mns = d.masternodes || [];
+      if (mnActiveRes.ok && mnStandbyRes.ok) {
+        // #553: payload is { success, data: { pagination: { total } } }.
+        const da = await mnActiveRes.json();
+        const ds = await mnStandbyRes.json();
         setMasternodeCount({
-          active: mns.filter((m: any) => m.isActive || m.status === 'active').length,
-          standby: mns.filter((m: any) => m.isStandby || m.status === 'standby').length,
+          active: (da.data ?? da).pagination?.total ?? 0,
+          standby: (ds.data ?? ds).pagination?.total ?? 0,
         });
       }
     } catch (e) {

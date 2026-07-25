@@ -1,18 +1,23 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
-import { authenticateRequest, unauthorizedResponse } from '@/lib/auth';
+import { authenticateRequest, hasPermission, unauthorizedResponse, forbiddenResponse } from '@/lib/auth';
 import { exec } from 'child_process';
 import { promisify } from 'util';
 
 const execAsync = promisify(exec);
 
-// POST /api/diagnostics - Run diagnostics on a node (protected)
+// POST /api/diagnostics - Run diagnostics on a node (admin only — #547:
+// probes node.host and returns per-method results/errors, a readable SSRF
+// oracle; auth.valid alone is defeated by anonymous self-issued node keys)
 export async function POST(request: NextRequest) {
   try {
     // Authenticate request
     const auth = await authenticateRequest(request);
     if (!auth.valid) {
       return unauthorizedResponse(auth.error);
+    }
+    if (!hasPermission(auth, 'admin')) {
+      return forbiddenResponse('Admin access required');
     }
 
     const body = await request.json();

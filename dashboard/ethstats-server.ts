@@ -29,7 +29,10 @@ import {
   type NodePingPayload,
   type EthstatsNodeRecord,
   metricsSignature,
+  isChainAllowed,
 } from './lib/ethstats-ingest';
+import { TokenBucket } from './lib/token-bucket';
+import { remoteIpFromRequest } from './lib/remote-ip';
 
 // =============================================================================
 // Configuration
@@ -45,8 +48,19 @@ const SECRETS_RAW     = process.env.ETHSTATS_WS_SECRET || '';
 // so no server-side application ping is needed. The env knob is still parsed
 // so existing deployments (docker-compose ETHSTATS_PING_MS) don't break.
 const PRIMUS_PING_MS  = parseInt(process.env.ETHSTATS_PING_MS || '20000');
-const MAX_MSG_BYTES   = 15 * 1024 * 1024; // 15 MB — ethstats spec
+// #550: 1 MB is generous for any single ethstats event (a full history push is
+// the biggest); the previous 15 MB let one connection burn the event loop on
+// JSON.parse. DoS resistance comes from the per-connection bucket below.
+const MAX_MSG_BYTES   = parseInt(process.env.ETHSTATS_MAX_MSG_BYTES || String(1024 * 1024));
 const MAX_CONNECTIONS = parseInt(process.env.ETHSTATS_MAX_CONN || '200');
+// Per-connection message token bucket (#550): one authed connection used to be
+// able to drive unbounded concurrent DB writes against a pool of max:5.
+// Legit nodes send a block every ~2s + stats/latency every few seconds, so
+// 10 msg/s sustained with a 30-message burst is generous headroom.
+const MSG_RATE_PER_SEC = parseInt(process.env.ETHSTATS_MSG_RATE || '10');
+const MSG_BURST        = parseInt(process.env.ETHSTATS_MSG_BURST || '30');
+// Consecutive dropped messages before the connection is closed as abusive.
+const MSG_VIOLATION_LIMIT = 100;
 // reth nodes emit events we don't handle (e.g. 'new-payload') thousands of
 // times an hour — log unknown events at most once per node per 5 minutes.
 const UNKNOWN_EVENT_LOG_INTERVAL_MS = 5 * 60 * 1000;
@@ -113,6 +127,10 @@ interface EthstatsSocket extends WebSocket {
   lastMetricsSig?: string;
   /** wall-clock ms of the last metrics row written for this connection */
   lastMetricsAt?: number;
+  /** per-connection message rate limiter (#550) */
+  msgBucket: TokenBucket;
+  /** consecutive messages dropped by the bucket — close at the limit */
+  msgViolations: number;
 }
 
 /** Last time an unknown-event log line was emitted, keyed by node name / IP. */
@@ -211,9 +229,20 @@ async function handleMessage(ws: EthstatsSocket, raw: string): Promise<void> {
       return;
     }
     const rec = mapHello(hp);
+    // #549: refuse forged chains at the door — without this a leaked shared
+    // secret renders any invented chain as a phantom network on /stats.
+    if (!isChainAllowed(rec.chainId)) {
+      jsonLog('warn', 'ethstats_chain_rejected', {
+        remoteIp: ws.remoteIp,
+        nodeId: String(hp.id ?? ''),
+        net: hp.info?.net,
+      });
+      ws.close(1008, 'chain not allowed');
+      return;
+    }
     ws.authenticated = true;
     ws.nodeName = rec.name;
-    // Persist the client IP (x-forwarded-for already wins in remoteIp);
+    // Persist the client IP (proxy-verified via remoteIpFromRequest, #551);
     // strip the ::ffff: IPv4-mapped prefix when present.
     rec.nodeIp = ws.remoteIp.startsWith('::ffff:')
       ? ws.remoteIp.slice('::ffff:'.length)
@@ -370,14 +399,15 @@ function main(): void {
     }
 
     const ws = socket as EthstatsSocket;
-    ws.remoteIp =
-      (req.headers['x-forwarded-for'] as string | undefined)?.split(',')[0]?.trim() ||
-      req.socket.remoteAddress ||
-      'unknown';
+    // #551: X-Real-IP / LAST XFF entry only — the first XFF entry is
+    // client-controlled and was persisted as the node's public IP.
+    ws.remoteIp = remoteIpFromRequest(req);
     ws.connectedAt    = Date.now();
     ws.authenticated  = false;
     ws.nodeName       = '';
     ws.nodeRecord     = { name: '' };
+    ws.msgBucket      = new TokenBucket(MSG_RATE_PER_SEC, MSG_BURST);
+    ws.msgViolations  = 0;
 
     jsonLog('info', 'ethstats_connected', {
       remoteIp: ws.remoteIp,
@@ -385,6 +415,22 @@ function main(): void {
     });
 
     ws.on('message', (data: Buffer | string) => {
+      // #550: bound per-connection message rate BEFORE any parsing/DB work.
+      if (!ws.msgBucket.tryConsume()) {
+        ws.msgViolations++;
+        if (ws.msgViolations === 1 || ws.msgViolations % 50 === 0) {
+          jsonLog('warn', 'ethstats_rate_limited', {
+            remoteIp: ws.remoteIp,
+            node: ws.nodeName || '(unauthenticated)',
+            violations: ws.msgViolations,
+          });
+        }
+        if (ws.msgViolations >= MSG_VIOLATION_LIMIT) {
+          ws.close(1008, 'message rate exceeded');
+        }
+        return;
+      }
+      ws.msgViolations = 0;
       let raw: string;
       try {
         raw = Buffer.isBuffer(data) ? data.toString('utf8') : String(data);

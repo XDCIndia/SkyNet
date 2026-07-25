@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getCollectorStatus, startCollector, stopCollector } from '@/lib/collector';
 import { query } from '@/lib/db';
-import { authenticateRequest, unauthorizedResponse } from '@/lib/auth';
+import { authenticateRequest, hasPermission, unauthorizedResponse, forbiddenResponse } from '@/lib/auth';
 
 // Zod schema for collector action validation
 const CollectorActionSchema = z.object({
@@ -40,13 +40,18 @@ export async function GET() {
   }
 }
 
-// POST /api/collector - Control collector (protected)
+// POST /api/collector - Control collector (admin only — #547: start/stop of
+// fleet metrics collection is ops-sabotage surface; any self-issued node key
+// previously passed the auth.valid check)
 export async function POST(request: NextRequest) {
   try {
     // Authenticate request
     const auth = await authenticateRequest(request);
     if (!auth.valid) {
       return unauthorizedResponse(auth.error);
+    }
+    if (!hasPermission(auth, 'admin')) {
+      return forbiddenResponse('Admin access required');
     }
 
     const body = await request.json();
