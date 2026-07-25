@@ -270,7 +270,13 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> }
 ) {
   const nodeId = (await params).id;
-  
+
+  // #521: raw error_message/details can contain internal paths, params and
+  // stack fragments — only authenticated callers see them; anonymous callers
+  // get the metadata (type, block, time, issue link) only.
+  const auth = await authenticateRequest(request);
+  const isAuthenticated = auth.valid;
+
   try {
     // Verify node exists
     const nodeResult = await query(
@@ -302,8 +308,16 @@ export async function GET(
       data: {
         nodeId,
         errors: errorsResult.rows.map(row => ({
-          ...row,
-          details: row.details ? JSON.parse(row.details) : null,
+          id: row.id,
+          error_type: row.error_type,
+          block_number: row.block_number,
+          github_issue_url: row.github_issue_url,
+          created_at: row.created_at,
+          // Sensitive detail only for authenticated callers (#521)
+          ...(isAuthenticated ? {
+            error_message: row.error_message,
+            details: row.details ? JSON.parse(row.details) : null,
+          } : {}),
         })),
       },
     });

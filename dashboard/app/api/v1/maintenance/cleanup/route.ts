@@ -125,9 +125,19 @@ export async function POST(request: NextRequest) {
   }
 }
 
-// GET for quick status check
+// GET for quick status check — operator-only (#521): the payload discloses DB
+// sizes and per-table counts (recon surface). Same secret gate as POST.
 export async function GET(request: NextRequest) {
   try {
+    const secret = request.nextUrl.searchParams.get('secret');
+    const expected = process.env.CLEANUP_SECRET;
+    const authorized = !!expected && !!secret &&
+      secret.length === expected.length &&
+      crypto.timingSafeEqual(Buffer.from(secret), Buffer.from(expected));
+    if (!authorized) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
     const result = await query(`
       SELECT
         (SELECT COUNT(*) FROM skynet.node_metrics) as total_metrics,
