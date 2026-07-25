@@ -293,14 +293,19 @@ export function normaliseTelemetry(
 // Persistence
 // ─────────────────────────────────────────────────────────────────────────────
 
-export async function persistTelemetry(payload: TelemetryPayload): Promise<void> {
+/**
+ * Persist a normalised payload.
+ * Returns the number of node rows updated (0 = unknown node or ambiguous
+ * name refused by the #544 guard — callers should surface that, #552).
+ */
+export async function persistTelemetry(payload: TelemetryPayload): Promise<number> {
   try {
     // Update nodes table (upsert by node name/id).
     // #544 (migration 035): names are unique per chain, not globally — the
     // TelemetryPayload carries no chainId, so a name fallback may only fire
     // when the name is unambiguous (exactly one row). Otherwise a telemetry
     // push for chain A could overwrite chain B's row.
-    await query(
+    const updateResult = await query(
       `UPDATE skynet.nodes
           SET block_height    = $2,
               block_hash      = $3,
@@ -322,6 +327,8 @@ export async function persistTelemetry(payload: TelemetryPayload): Promise<void>
         payload.timestamp,
       ]
     );
+    const matched = updateResult.rowCount ?? 0;
+    if (matched === 0) return 0;
 
     // Append to metrics_history for time-series data (same #544 ambiguity
     // guard as the UPDATE above — never pick an arbitrary chain's row)
@@ -344,6 +351,7 @@ export async function persistTelemetry(payload: TelemetryPayload): Promise<void>
         payload.timestamp,
       ]
     );
+    return matched;
   } catch (err) {
     logger.error('[UnifiedTelemetry] Failed to persist telemetry', { err, nodeId: payload.nodeId });
     throw err;
