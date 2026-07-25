@@ -91,18 +91,14 @@ async function postHandler(request: NextRequest) {
         [data.fingerprint]
       );
 
-      // If not found by fingerprint, try by exact name match (handles container rebuilds)
-      let existingNode = existingByFingerprint.rows[0] || null;
-      if (!existingNode && data.name) {
-        const existingByName = await client.query(
-          'SELECT id, name, agent_key, fingerprint FROM skynet.nodes WHERE name = $1',
-          [data.name]
-        );
-        existingNode = existingByName.rows[0] || null;
-      }
+      // SECURITY (#507): no name-based recovery. Node names are public via
+      // /api/v1/nodes, so matching by name let anyone steal a node's API key.
+      // Recovery is fingerprint-only (coinbase@IP:client:network); a rebuilt
+      // container with a new fingerprint registers as a new node instead.
+      const existingNode = existingByFingerprint.rows[0] || null;
 
       if (existingNode) {
-        // Node recovery - found by fingerprint or name
+        // Node recovery - found by fingerprint
         const node = existingNode;
         
         // Update fingerprint if it changed (container rebuild)
@@ -136,7 +132,7 @@ async function postHandler(request: NextRequest) {
         logger.info('Node identity recovery', { 
           nodeId: node.id, 
           fingerprint: data.fingerprint,
-          matchedBy: node.fingerprint === data.fingerprint ? 'fingerprint' : 'name'
+          matchedBy: 'fingerprint'
         });
 
         return {
@@ -264,13 +260,13 @@ async function postHandler(request: NextRequest) {
 export async function GET() {
   return NextResponse.json({
     description: 'Node identity and auto-registration endpoint',
-    fingerprintFormat: 'coinbase@ip (e.g., 0xabc123@95.217.56.168)',
+    fingerprintFormat: 'coinbase@ip (e.g., 0xabc123@203.0.113.10)',
     smartNameFormat: '{client}-{version}-{type}-{ip}-{network}',
     smartNameExamples: [
-      'geth-v2.6.8-fullnode-65.21.27.213-mainnet',
-      'gp5-v1.17.0-fullnode-95.217.56.168-mainnet',
-      'erigon-v3.4.0-fullnode-65.21.27.213-mainnet',
-      'nethermind-v1.30-fullnode-65.21.71.4-apothem',
+      'geth-v2.6.8-fullnode-203-0-113-10-mainnet',
+      'gp5-v1.17.0-fullnode-203-0-113-11-mainnet',
+      'erigon-v3.4.0-fullnode-203-0-113-12-mainnet',
+      'nethermind-v1.30-fullnode-203-0-113-13-apothem',
     ],
     schema: {
       fingerprint: 'string (required, unique identifier)',
