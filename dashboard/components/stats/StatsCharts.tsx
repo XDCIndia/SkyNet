@@ -14,6 +14,9 @@ export interface StatsChartsProps {
   topMiners: StatsTopMiner[];
   /** Label of the chain the series belongs to (null when no chain is available). */
   chainLabel: string | null;
+  /** #523: true when the chain has produced no guarded fresh block in 1h —
+   *  empty states say so instead of a misleading "No data yet". */
+  stale?: boolean;
 }
 
 /** Measure the card width so the fixed-width SVG LineChart stays responsive. */
@@ -85,12 +88,14 @@ function ChartCard({
   labels,
   color,
   unit,
+  emptyText = 'No data yet',
 }: {
   title: string;
   values: Array<number | string | null> | undefined;
   labels: Array<number> | undefined;
   color: string;
   unit?: string;
+  emptyText?: string;
 }) {
   const { ref, width } = useContainerWidth();
   const { data, labels: xLabels } = cleanSeries(values, labels);
@@ -110,8 +115,8 @@ function ChartCard({
             showArea
           />
         ) : (
-          <div className="h-[150px] flex items-center justify-center text-[12px] text-[var(--text-secondary)]">
-            No data yet
+          <div className="h-[150px] flex items-center justify-center text-center px-4 text-[12px] text-[var(--text-secondary)]">
+            {emptyText}
           </div>
         )}
       </div>
@@ -126,7 +131,11 @@ function ChartCard({
  * top-miners ranked list. All colors come from theme CSS vars so dark/light
  * mode invert automatically.
  */
-export default function StatsCharts({ series, histogram, topMiners, chainLabel }: StatsChartsProps) {
+export default function StatsCharts({ series, histogram, topMiners, chainLabel, stale }: StatsChartsProps) {
+  // #523: a chain with no fresh blocks is not "loading" — say what we know.
+  const emptyText = stale
+    ? `No fresh blocks reported on ${chainLabel ?? 'this network'} in the last hour — chain data may be stale`
+    : 'No data yet';
   const buckets = [...histogram].sort((a, b) => a.bucketMs - b.bucketMs);
   const maxBucketCount = Math.max(1, ...buckets.map(b => b.count));
   const miners = [...topMiners].sort((a, b) => b.blocks - a.blocks).slice(0, 10);
@@ -148,24 +157,28 @@ export default function StatsCharts({ series, histogram, topMiners, chainLabel }
           labels={series?.labels}
           color="var(--accent-blue)"
           unit="s"
+          emptyText={emptyText}
         />
         <ChartCard
           title="Difficulty"
           values={series?.difficulty}
           labels={series?.labels}
           color="var(--warning)"
+          emptyText={emptyText}
         />
         <ChartCard
           title="Transactions per Block"
           values={series?.txCount}
           labels={series?.labels}
           color="var(--success)"
+          emptyText={emptyText}
         />
         <ChartCard
           title="Gas Used"
           values={series?.gasUsed}
           labels={series?.labels}
           color="var(--purple)"
+          emptyText={emptyText}
         />
       </div>
 
@@ -176,8 +189,8 @@ export default function StatsCharts({ series, histogram, topMiners, chainLabel }
             Block Propagation
           </h3>
           {buckets.length === 0 ? (
-            <div className="h-[150px] flex items-center justify-center text-[12px] text-[var(--text-secondary)]">
-              No data yet
+            <div className="h-[150px] flex items-center justify-center text-center px-4 text-[12px] text-[var(--text-secondary)]">
+              {emptyText}
             </div>
           ) : (
             <div
@@ -212,8 +225,8 @@ export default function StatsCharts({ series, histogram, topMiners, chainLabel }
         <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-2xl p-4">
           <h3 className="text-[14px] font-medium text-[var(--text-primary)] mb-2">Top Miners</h3>
           {miners.length === 0 ? (
-            <div className="h-[150px] flex items-center justify-center text-[12px] text-[var(--text-secondary)]">
-              No data yet
+            <div className="h-[150px] flex items-center justify-center text-center px-4 text-[12px] text-[var(--text-secondary)]">
+              {emptyText}
             </div>
           ) : (
             <ol className="space-y-1.5">
