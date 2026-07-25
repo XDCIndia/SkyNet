@@ -9,16 +9,31 @@
  * Path chosen to avoid collision with the existing /api/metrics route
  * (which reads FROM an external Prometheus server via lib/prometheus.ts).
  *
- * Security: metrics contain no user PII. In production, restrict access
- * via nginx/ingress to the monitoring CIDR before exposing publicly.
+ * Security: metrics expose process internals (heap, GC, event-loop lag) and
+ * DB timing, so this endpoint requires the same Bearer API-key auth as the
+ * other /api/v1/* routes (see lib/auth.ts). Prometheus scrapers must send
+ * `Authorization: Bearer <key>` where <key> is one of the comma-separated
+ * API_KEYS env values, e.g.:
+ *
+ *   scrape_configs:
+ *     - job_name: skynet
+ *       bearer_token: <api-key>
+ *       static_configs:
+ *         - targets: ['skynet.xdcindia.com']
  */
 
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { metricsRegistry } from '@/lib/metrics';
+import { authenticateRequest, unauthorizedResponse } from '@/lib/auth';
 
 export const runtime = 'nodejs'; // prom-client requires Node.js runtime
 
-export async function GET(): Promise<NextResponse> {
+export async function GET(request: NextRequest): Promise<NextResponse> {
+  const auth = await authenticateRequest(request);
+  if (!auth.valid) {
+    return unauthorizedResponse(auth.error);
+  }
+
   try {
     const [text, contentType] = await Promise.all([
       metricsRegistry.metrics(),
