@@ -18,8 +18,9 @@ export async function GET(
 ) {
   try {
     // Authenticate request (optional for dashboard GET)
+    const isAnon = isDashboardReadRequest(request);
     let auth: { valid: boolean; nodeId?: string; permissions?: string[]; error?: string } = { valid: true };
-    if (!isDashboardReadRequest(request)) {
+    if (!isAnon) {
       auth = await authenticateRequest(request);
       if (!auth.valid) {
         return unauthorizedResponse(auth.error);
@@ -158,7 +159,8 @@ export async function GET(
       node: {
         id: node.id,
         name: node.name,
-        host: node.host,
+        // SECURITY (#511): operator-only fields nulled for anonymous callers
+        host: isAnon ? null : node.host,
         role: node.role,
         isActive: node.is_active,
         createdAt: node.created_at,
@@ -171,17 +173,17 @@ export async function GET(
         } : null,
         tags: node.tags,
         // New fields
-        ipv4: node.ipv4,
-        ipv6: node.ipv6,
-        os_info: node.os_info,
+        ipv4: isAnon ? null : node.ipv4,
+        ipv6: isAnon ? null : node.ipv6,
+        os_info: isAnon ? null : node.os_info,
         client_type: node.client_type,
         node_type: node.node_type,
         sync_mode: node.sync_mode,
         security_score: node.security_score,
         security_issues: node.security_issues,
-        docker_image: node.docker_image,
-        startup_params: node.startup_params,
-        state_scheme: node.state_scheme,
+        docker_image: isAnon ? null : node.docker_image,
+        startup_params: isAnon ? null : node.startup_params,
+        state_scheme: isAnon ? null : node.state_scheme,
       },
       status: {
         blockHeight: parseInt(latestMetrics?.block_height || '0', 10),
@@ -197,7 +199,7 @@ export async function GET(
         clientType: latestMetrics?.client_type,
         nodeType: latestMetrics?.node_type,
         syncMode: node.sync_mode,
-        coinbase: latestMetrics?.coinbase,
+        coinbase: isAnon ? null : latestMetrics?.coinbase,
         system: latestMetrics ? {
           cpuPercent: latestMetrics.cpu_percent,
           memoryPercent: latestMetrics.memory_percent,
@@ -220,8 +222,8 @@ export async function GET(
           arch: latestMetrics.os_arch,
           kernel: latestMetrics.kernel_version,
         } : null,
-        ipv4: latestMetrics?.ipv4,
-        ipv6: latestMetrics?.ipv6,
+        ipv4: isAnon ? null : latestMetrics?.ipv4,
+        ipv6: isAnon ? null : latestMetrics?.ipv6,
         security: {
           score: latestMetrics?.security_score,
           issues: latestMetrics?.security_issues,
@@ -229,9 +231,9 @@ export async function GET(
         rpcLatencyMs: latestMetrics?.rpc_latency_ms,
         lastSeen: latestMetrics?.collected_at,
         // Erigon dual sentry monitoring (Issue #14)
-        sentries: latestMetrics?.sentries,
+        sentries: isAnon ? null : latestMetrics?.sentries,
         // Docker image from nodes table
-        dockerImage: node.docker_image,
+        dockerImage: isAnon ? null : node.docker_image,
         // Database deep-dive metrics (from nodes table, updated every ~5 min)
         database: (node.db_total_size) ? {
           engine: node.db_engine,
