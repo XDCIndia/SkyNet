@@ -120,7 +120,15 @@ async function getLatestMetrics(): Promise<unknown[]> {
 async function getActiveIncidents(): Promise<unknown[]> {
   try {
     const result = await dbQuery(`
-      SELECT i.*, n.name as node_name
+      SELECT i.id, i.node_id, i.type, i.severity, i.title, i.description,
+             i.suggested_fix, i.status, i.detected_at, i.resolved_at,
+             i.auto_detected, i.last_seen, i.fingerprint, i.message, i.context,
+             -- context_history grows unbounded (observed 8.6MB/incident); cap it so
+             -- the serialized broadcast stays under the backpressure kill threshold.
+             CASE WHEN octet_length(i.context_history::text) > 10000
+                  THEN '[]'::jsonb ELSE i.context_history END AS context_history,
+             i.occurrence_count, i.first_seen, i.heal_action, i.heal_success,
+             i.heal_attempts, n.name as node_name
       FROM skynet.incidents i
       JOIN skynet.nodes n ON i.node_id = n.id
       WHERE i.status = 'active'
