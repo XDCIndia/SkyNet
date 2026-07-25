@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { RefreshCw, RotateCcw, ChevronDown, ChevronUp, CheckCircle2, XCircle, Clock, Zap, Shield } from 'lucide-react';
 import { EmptyState } from '@/components/ui';
+import { fetchWithAdminAuth, MissingAdminTokenError } from '@/lib/admin-token';
 
 interface RestartEvent {
   id: number;
@@ -104,13 +105,18 @@ export default function RestartHistory({ nodeId }: RestartHistoryProps) {
   const toggleAutoHeal = async () => {
     setToggling(true);
     try {
-      const res = await fetch(`/api/v1/nodes/${nodeId}/restarts`, {
+      // PATCH is operator-gated (#520): send the admin token.
+      const res = await fetchWithAdminAuth(`/api/v1/nodes/${nodeId}/restarts`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ autoHealEnabled: !autoHealEnabled }),
       });
       if (res.ok) setAutoHealEnabled(!autoHealEnabled);
     } catch (err) {
+      if (err instanceof MissingAdminTokenError) {
+        alert('Admin token required to toggle auto-heal. Set it on an admin page (e.g. Alerts) first.');
+        return;
+      }
       console.error('[RestartHistory] toggle error:', err);
     } finally {
       setToggling(false);

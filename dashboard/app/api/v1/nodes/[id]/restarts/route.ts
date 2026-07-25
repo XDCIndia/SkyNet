@@ -1,8 +1,25 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { queryWithResilience, queryAll, queryOne } from '@/lib/db';
+import { authenticateRequest, unauthorizedResponse, forbiddenResponse } from '@/lib/auth';
 
 // UUID regex validator per RFC 4122
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * #520: shared write gate. POST/PATCH mutate restart history and the
+ * auto-heal flag, so they require a valid Bearer key; node-scoped keys may
+ * only write their own node (master keys may write any).
+ */
+async function requireNodeWriteAuth(req: NextRequest, nodeId: string) {
+  const auth = await authenticateRequest(req);
+  if (!auth.valid) {
+    return unauthorizedResponse(auth.error);
+  }
+  if (auth.nodeId && !auth.permissions?.includes('*') && auth.nodeId !== nodeId) {
+    return forbiddenResponse('API key does not belong to this node');
+  }
+  return null;
+}
 
 /**
  * GET /api/v1/nodes/[id]/restarts
@@ -73,6 +90,9 @@ export async function POST(
 ) {
   const nodeId = (await params).id;
 
+  const authError = await requireNodeWriteAuth(req, nodeId);
+  if (authError) return authError;
+
   try {
     const body = await req.json();
     const {
@@ -122,6 +142,9 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string }> }
 ) {
   const nodeId = (await params).id;
+
+  const authError = await requireNodeWriteAuth(req, nodeId);
+  if (authError) return authError;
 
   try {
     const body = await req.json();

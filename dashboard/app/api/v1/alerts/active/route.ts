@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { Pool } from 'pg';
 import { z } from 'zod';
 import { env } from '@/lib/env';
+import { authenticateRequest, unauthorizedResponse, forbiddenResponse } from '@/lib/auth';
 
 const pool = new Pool({
   connectionString: env.DATABASE_URL,
@@ -105,6 +106,16 @@ export async function GET(request: NextRequest) {
  * Body: { id: number | string, action: 'acknowledge' | 'resolve' }
  */
 export async function PATCH(request: NextRequest) {
+  // #520: acknowledge/resolve mutates alert state — require a master API key.
+  // Previously unauthenticated: anyone could mass-resolve alerts and blind ops.
+  const auth = await authenticateRequest(request);
+  if (!auth.valid) {
+    return unauthorizedResponse(auth.error);
+  }
+  if (!auth.permissions?.includes('*')) {
+    return forbiddenResponse('Alert management requires an operator API key');
+  }
+
   let rawBody: unknown;
   try {
     rawBody = await request.json();
