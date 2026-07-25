@@ -12,6 +12,8 @@ export interface LineChartProps {
   labels?: string[];
   title?: string;
   unit?: string;
+  /** Accessible description; falls back to a data-derived summary (#525). */
+  ariaLabel?: string;
   strokeWidth?: number;
   className?: string;
 }
@@ -30,6 +32,7 @@ export function LineChart({
   labels = [],
   title = '',
   unit = '',
+  ariaLabel,
   strokeWidth = 2,
   className = '',
 }: LineChartProps) {
@@ -77,10 +80,16 @@ export function LineChart({
   const showLabels = labels.length > 0 && labels.length === data.length;
   const labelStep = Math.max(1, Math.floor(data.length / 5)); // Show ~5 labels
 
+  // #525: screen-reader summary, same pattern as the propagation histogram.
+  const fmt = (v: number) => `${Number.isInteger(v) ? v : v.toFixed(2)}${unit}`;
+  const computedLabel =
+    ariaLabel ??
+    `${title || 'Line chart'}: ${data.length} points, min ${fmt(min)}, max ${fmt(max)}, latest ${fmt(data[data.length - 1]!)}`;
+
   return (
     <div className={`${className}`}>
       {title && <div className="text-sm font-medium text-[var(--text-secondary)] mb-2">{title}</div>}
-      <svg width={width} height={height} className="overflow-visible">
+      <svg width={width} height={height} className="overflow-visible" role="img" aria-label={computedLabel}>
         <defs>
           {showArea && (
             <linearGradient id={gradientId} x1="0%" y1="0%" x2="0%" y2="100%">

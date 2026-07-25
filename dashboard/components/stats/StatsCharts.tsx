@@ -113,6 +113,7 @@ function ChartCard({
             color={color}
             unit={unit}
             showArea
+            ariaLabel={`${title}, last ${data.length} blocks: min ${Math.min(...data)}${unit ?? ''}, max ${Math.max(...data)}${unit ?? ''}, latest ${data[data.length - 1]}${unit ?? ''}`}
           />
         ) : (
           <div className="h-[150px] flex items-center justify-center text-center px-4 text-[12px] text-[var(--text-secondary)]">
