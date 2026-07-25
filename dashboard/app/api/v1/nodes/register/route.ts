@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { withTransaction } from '@/lib/db';
 import { generateApiKey, authenticateRequest } from '@/lib/auth';
 import { chainIdForNetwork } from '@/lib/chain-id';
+import { hostValidationError } from '@/lib/public-host';
 import { createErrorResponse, withErrorHandling } from '@/lib/errors';
 import { logger } from '@/lib/logger';
 import { z } from 'zod';
@@ -114,6 +115,20 @@ async function postHandler(request: NextRequest) {
   }
 
   const data = validation.data;
+
+  // #548: host/rpcUrl feed server-side JSON-RPC fan-out (lib/collector.ts) —
+  // reject loopback/private/reserved targets at registration (SSRF guard).
+  for (const target of [data.host, data.rpcUrl]) {
+    if (!target) continue;
+    const hostError = hostValidationError(target);
+    if (hostError) {
+      return NextResponse.json(
+        { success: false, error: `Invalid host: ${hostError}` },
+        { status: 400 }
+      );
+    }
+  }
+
   const apiKey = generateSecureApiKey();
   
   // Parse smart node name for metadata
