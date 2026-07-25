@@ -23,8 +23,10 @@ import type { Pool } from 'pg';
 
 const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
 
-// Fixed timestamps so propagation/block-time maths is exact.
-const T0 = '2026-06-01T00:00:00.000Z'; // chain 50 block 1000 block_ts/first_seen_at
+// Fixed timestamps so propagation/block-time maths is exact. Anchored 10 min
+// in the past (not a hardcoded date) because the 030+ views exclude blocks
+// older than 1 hour (first_seen_at) / 1 day (block_ts) as replay data.
+const T0 = new Date(Date.now() - 10 * 60 * 1000).toISOString(); // chain 50 block 1000 block_ts/first_seen_at
 
 async function seed(pool: Pool): Promise<void> {
   // ─── Nodes ────────────────────────────────────────────────────────────────
@@ -227,8 +229,10 @@ describe.skipIf(!TEST_DATABASE_URL)('skynet stats views (migration 025) — real
       expect(Number(row.active_count)).toBe(2);   // behind + nullprop; offline excluded
       expect(Number(row.syncing_count)).toBe(1);  // nullprop-node is_syncing
       expect(Number(row.offline_count)).toBe(1);  // offline-node (last_seen 10 min ago)
-      expect(Number(row.best_block)).toBe(1200);
-      expect(row.best_block_hash).toBe('0xhash1200');
+      // 030+ semantics: best_block counts only nodes seen in the last 5 min,
+      // so offline-node's 1200 is excluded — nullprop-node's 1199 wins.
+      expect(Number(row.best_block)).toBe(1199);
+      expect(row.best_block_hash).toBe('0xnomatch');
       expect(Number(row.avg_block_time_ms)).toBeCloseTo(2000, 6);
       // AVG ignores NULL propagation → (150 + 300) / 2
       expect(Number(row.avg_propagation_ms)).toBeCloseTo(225, 6);
@@ -303,6 +307,44 @@ describe.skipIf(!TEST_DATABASE_URL)('skynet stats views (migration 025) — real
       expect(Number(res.rows[0].tx_count)).toBe(3);
       expect(Number(res.rows[0].gas_used)).toBe(84000);
       expect(Number(res.rows[0].difficulty)).toBe(1000000);
+    });
+  });
+
+  // ─── migration 032: replay guards + height-0 handling (#515) ───────────────
+
+  describe('replay guards (migration 032)', () => {
+    it('top_miners excludes replayed historical blocks (old block_ts, fresh first_seen_at)', async () => {
+      // A backfilling node replaying 2022 blocks with first_seen_at = now()
+      // must not leak into "Top Miners" (live incident 2026-07-25, chain 50).
+      await pool.query(
+        `INSERT INTO skynet.stats_blocks
+           (chain_id, number, hash, miner, tx_count, gas_used, gas_limit, difficulty, block_ts, first_seen_at)
+         SELECT 50, 900000 + n, '0xreplay' || n, '0xreplayMiner', 1, 21000, 30000000, 500000,
+                NOW() - INTERVAL '4 years' + n * INTERVAL '4 seconds',
+                NOW()
+         FROM generate_series(1, 30) AS n`
+      );
+      const res = await pool.query('SELECT top_miners FROM skynet.v_stats_network WHERE chain_id = 50');
+      expect(res.rows[0].top_miners).toEqual([
+        { miner: '0xminerA', blocks: 24 },
+        { miner: '0xminerB', blocks: 22 },
+      ]);
+    });
+
+    it('v_stats_nodes treats block_height 0 as unknown (NULL)', async () => {
+      // Unsynced nodes report height 0; the view must show NULL ("—"), not a
+      // real height that inflates "Behind".
+      await pool.query(
+        `INSERT INTO skynet.node_metrics
+           (node_id, block_height, block_hash, peer_count, tx_pool_pending,
+            gas_price, rpc_latency_ms, is_syncing, collected_at)
+         SELECT id, 0, '0xzero', 3, 0, 250, 40, true, NOW() + INTERVAL '1 minute'
+         FROM skynet.nodes WHERE name = 'apothem-node'`
+      );
+      const res = await pool.query(
+        `SELECT block_height FROM skynet.v_stats_nodes WHERE name = 'apothem-node'`
+      );
+      expect(res.rows[0].block_height).toBeNull();
     });
   });
 });
