@@ -18,11 +18,40 @@ BATCH_SIZE="${BATCH_SIZE:-10000}"
 DRY_RUN="${DRY_RUN:-false}"
 
 # Database connection
-DB_HOST="${DB_HOST:-localhost}"
-DB_PORT="${DB_PORT:-5443}"
-DB_NAME="${DB_NAME:-xdc_gateway}"
-DB_USER="${DB_USER:-postgres}"
+# Preferred source: DATABASE_URL (what dashboard/.env actually sets). The DB_*
+# fallbacks below only apply when DATABASE_URL is absent — previously the
+# fallbacks (localhost:5443/xdc_gateway) pointed at a dead database and the
+# cron job silently "succeeded" deleting 0 rows (#524).
+DB_HOST="${DB_HOST:-}"
+DB_PORT="${DB_PORT:-}"
+DB_NAME="${DB_NAME:-}"
+DB_USER="${DB_USER:-}"
 DB_SCHEMA="${DB_SCHEMA:-skynet}"
+
+if [[ -z "$DB_HOST" && -n "${DATABASE_URL:-}" ]]; then
+    # Parse postgresql://user:pass@host:port/dbname?query (password must not
+    # contain a raw '@'; URL-encoded credentials are not decoded).
+    _url="${DATABASE_URL#*://}"
+    _creds=""; _rest="$_url"
+    if [[ "$_url" == *@* ]]; then
+        _creds="${_url%%@*}"
+        _rest="${_url##*@}"
+    fi
+    if [[ -n "$_creds" ]]; then
+        DB_USER="${_creds%%:*}"
+        [[ "$_creds" == *:* ]] && DB_PASSWORD="${_creds#*:}"
+    fi
+    _hostport="${_rest%%/*}"
+    DB_HOST="${_hostport%%:*}"
+    if [[ "$_hostport" == *:* ]]; then DB_PORT="${_hostport##*:}"; fi
+    DB_NAME="${_rest#*/}"
+    DB_NAME="${DB_NAME%%\?*}"
+fi
+
+DB_HOST="${DB_HOST:-localhost}"
+DB_PORT="${DB_PORT:-5432}"
+DB_NAME="${DB_NAME:-skynet_v2}"
+DB_USER="${DB_USER:-postgres}"
 
 # Colors for output
 RED='\033[0;31m'
@@ -329,10 +358,12 @@ Commands:
     help        Show this help message
 
 Environment Variables:
-    DB_HOST          Database host (default: localhost)
-    DB_PORT          Database port (default: 5443)
-    DB_NAME          Database name (default: xdc_gateway)
-    DB_USER          Database user (default: postgres)
+    DATABASE_URL     postgres connection URL (preferred; parsed for host/port/
+                     db/user/password when DB_HOST is not set explicitly)
+    DB_HOST          Database host (default: from DATABASE_URL, else localhost)
+    DB_PORT          Database port (default: from DATABASE_URL, else 5432)
+    DB_NAME          Database name (default: from DATABASE_URL, else skynet_v2)
+    DB_USER          Database user (default: from DATABASE_URL, else postgres)
     DB_PASSWORD      Database password
     DB_SCHEMA        Schema name (default: skynet)
     RETENTION_DAYS_RAW          Raw data retention in days (default: 7)
@@ -347,6 +378,18 @@ Examples:
     $0 setup                     # Set up TimescaleDB partitioning
 EOF
 }
+
+case "${1:-}" in
+    apply|dry-run|status)
+        # Connection preflight (#524): without this, a wrong DB target made
+        # query() swallow the error and the script logged "deleted: 0" with
+        # exit 0 — an invisible failure. Abort loudly instead.
+        if ! PGPASSWORD="${DB_PASSWORD:-}" psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" -t -A -c "SELECT 1" >/dev/null 2>&1; then
+            log_error "Cannot connect to Postgres at ${DB_HOST}:${DB_PORT}/${DB_NAME} as ${DB_USER} — aborting so the failure is visible (cron mail / non-zero exit)."
+            exit 1
+        fi
+        ;;
+esac
 
 case "${1:-}" in
     apply)
