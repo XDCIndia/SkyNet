@@ -377,6 +377,37 @@ export function shouldRecordStatsBlock(
 // =============================================================================
 
 /**
+ * Signature of the metrics fields that would be inserted into node_metrics
+ * (excluding rpc_latency_ms — see below). Used by ethstats-server to skip
+ * full-duplicate inserts: ~67% of node_metrics volume measured on 2026-07-25
+ * was byte-identical to the node's previous row.
+ *
+ * rpc_latency_ms is deliberately NOT part of the signature: latency-only
+ * events then collapse into the previous row instead of each writing their
+ * own (the original hyper-growth complaint). The next block/stats event
+ * carries the freshest latency along, so latest-row readers stay fresh.
+ */
+export function metricsSignature(
+  rec: Partial<EthstatsNodeRecord> & { name: string }
+): string {
+  return JSON.stringify([
+    rec.blockHeight ?? null,
+    rec.blockHash ?? null,
+    rec.peerCount ?? null,
+    rec.isSyncing ?? null,
+    rec.clientType ?? null,
+    rec.clientVersion ?? null,
+    rec.pendingTx ?? null,
+    rec.gasPrice ?? null,
+    rec.gasUsed ?? null,
+    rec.gasLimit ?? null,
+    rec.difficulty ?? null,
+    rec.txCount ?? null,
+    rec.blockTime ?? null,
+  ]);
+}
+
+/**
  * Upsert a node and insert a metrics row.
  *
  * Mirrors the heartbeat route's auto-create path exactly:
@@ -389,7 +420,9 @@ export async function upsertEthstatsNode(
   pool: Pool,
   rec: Partial<EthstatsNodeRecord> & { name: string },
   /** injectable clock (ms) — tests pass a fixed value for determinism */
-  nowMs: number = Date.now()
+  nowMs: number = Date.now(),
+  /** skipMetrics: upsert nodes (presence/last_seen) but write no metrics row */
+  opts: { skipMetrics?: boolean } = {}
 ): Promise<void> {
   // ─── 1. Upsert node ────────────────────────────────────────────────────────
   // Conflict target: (name) — matches heartbeat route's name-based upsert path.
@@ -477,7 +510,7 @@ export async function upsertEthstatsNode(
     rec.txCount !== undefined ||
     rec.blockTime !== undefined;
 
-  if (hasMetric) {
+  if (hasMetric && !opts.skipMetrics) {
     await pool.query(
       `INSERT INTO skynet.node_metrics
          (node_id, block_height, block_hash, peer_count, is_syncing,

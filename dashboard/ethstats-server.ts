@@ -28,6 +28,7 @@ import {
   type LatencyPayload,
   type NodePingPayload,
   type EthstatsNodeRecord,
+  metricsSignature,
 } from './lib/ethstats-ingest';
 
 // =============================================================================
@@ -108,10 +109,46 @@ interface EthstatsSocket extends WebSocket {
   nodeName: string;
   /** accumulated partial record for this session */
   nodeRecord: Partial<EthstatsNodeRecord> & { name: string };
+  /** signature of the last metrics row written for this connection (#517) */
+  lastMetricsSig?: string;
+  /** wall-clock ms of the last metrics row written for this connection */
+  lastMetricsAt?: number;
 }
 
 /** Last time an unknown-event log line was emitted, keyed by node name / IP. */
 const lastUnknownEventLogAt = new Map<string, number>();
+
+/**
+ * A changed-signature metrics row is always written; an unchanged one is
+ * rewritten at most this often so staleness checks (MAX(collected_at)) keep
+ * working for nodes whose reported values never change. Measured 2026-07-25:
+ * 67% of node_metrics inserts were full duplicates of the previous row.
+ */
+const METRICS_DEDUPE_MS = 5 * 60 * 1000;
+
+/**
+ * Upsert the accumulated node record, suppressing full-duplicate metrics
+ * rows. The nodes upsert (presence/last_seen) always runs.
+ */
+async function persistNodeRecord(ws: EthstatsSocket, event: string): Promise<void> {
+  const sig = metricsSignature(ws.nodeRecord);
+  const now = Date.now();
+  const skipMetrics =
+    sig === ws.lastMetricsSig && now - (ws.lastMetricsAt ?? 0) < METRICS_DEDUPE_MS;
+  try {
+    await upsertEthstatsNode(pool, ws.nodeRecord, now, { skipMetrics });
+    if (!skipMetrics) {
+      ws.lastMetricsSig = sig;
+      ws.lastMetricsAt = now;
+    }
+  } catch (err) {
+    jsonLog('error', 'ethstats_db_error', {
+      event,
+      node: ws.nodeName,
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+}
 
 // =============================================================================
 // Helpers
@@ -218,15 +255,7 @@ async function handleMessage(ws: EthstatsSocket, raw: string): Promise<void> {
       // Merge: newer block data overwrites existing fields
       Object.assign(ws.nodeRecord, blockRec);
       ws.nodeRecord.isActive = true;
-      try {
-        await upsertEthstatsNode(pool, ws.nodeRecord);
-      } catch (err) {
-        jsonLog('error', 'ethstats_db_error', {
-          event,
-          node: ws.nodeName,
-          error: err instanceof Error ? err.message : String(err),
-        });
-      }
+      await persistNodeRecord(ws, event);
       break;
     }
 
