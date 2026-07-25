@@ -28,6 +28,9 @@ export interface StatsNetworkSummary {
   bestBlock: number | null;
   avgBlockTime: number | null;
   avgPropagationMs: number | null;
+  /** #523: false when the chain has produced no guarded fresh block in 1h —
+   *  reported heights may be stale (e.g. a years-behind reporter). */
+  blocksFresh?: boolean;
 }
 
 export interface StatsNode {

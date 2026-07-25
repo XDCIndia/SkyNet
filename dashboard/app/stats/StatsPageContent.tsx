@@ -117,6 +117,13 @@ export default function StatsPageContent() {
   const histogram = chartChainId != null ? blocks?.propagationHistogram?.[String(chartChainId)] ?? [] : [];
   const topMiners = chartChainId != null ? blocks?.topMiners?.[String(chartChainId)] ?? [] : [];
 
+  // #523: staleness of the chain the charts are showing.
+  const chartChainStale = useMemo(() => {
+    if (chartChainId == null || !nodes) return false;
+    const summary = (nodes.network ?? []).find(s => s.chainId === chartChainId);
+    return summary?.blocksFresh === false;
+  }, [nodes, chartChainId]);
+
   return (
     <DashboardLayout>
       <div className="p-4 sm:p-6 space-y-5 max-w-[1600px] mx-auto tracking-[-0.15px]">
@@ -183,6 +190,7 @@ export default function StatsPageContent() {
               histogram={histogram}
               topMiners={topMiners}
               chainLabel={chartChainId != null ? networkLabel(chartChainId) : null}
+              stale={chartChainStale}
             />
 
             {/* ⑥ World map (T11) */}

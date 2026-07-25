@@ -298,6 +298,9 @@ function buildNodesMessageData(nodeRows: StatsRow[], networkRows: StatsRow[]) {
         bestBlock: toNumOrNull(row.best_block),
         avgBlockTime: toNumOrNull(row.avg_block_time_ms),
         avgPropagationMs: toNumOrNull(row.avg_propagation_ms),
+        // #523: false when no block has passed the replay guards in the last
+        // hour — the chain's reported heights may be years stale.
+        blocksFresh: row.blocks_fresh === true,
       };
     }),
     nodes: nodeRows.map((row) => ({
@@ -832,7 +835,10 @@ function main(): void {
           getStatsNetwork(),
           getStatsCharts(),
         ]);
-        broadcastToChannel(wss, 'nodes', buildNodesMessageData(statsNodes, statsNetwork));
+        // #522: only push `blocks` here. The full fleet `nodes` payload
+        // (~44 KB vs ~6 KB) already goes out on the 10s tick above; resending
+        // it per block cost ~25 KB/s per client (~72% of WS egress) for
+        // freshness the table does not need.
         broadcastToChannel(wss, 'blocks', buildBlocksMessageData(statsCharts, statsNodes, statsNetwork));
       })().catch((err) =>
         jsonLog('error', 'ws_stats_notify_error', {

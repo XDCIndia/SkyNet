@@ -55,7 +55,14 @@ export default function StatsSummaryTiles({ nodes, selected, networkCount }: Sta
       if (num != null && (lastCommitted == null || num > lastCommitted)) lastCommitted = num;
     }
 
-    return { active, total, bestBlock, avgBlockTime, avgPropagation, lastCommitted };
+    // #523: stale when every scoped chain reports blocksFresh === false (no
+    // guarded fresh block in the last hour). Undefined (field absent on older
+    // servers) is treated as fresh — don't cry stale on a mixed-version deploy.
+    const scopedFresh = scopedSummaries.map(s => s.blocksFresh);
+    const stale =
+      scopedFresh.length > 0 && scopedFresh.every(f => f === false);
+
+    return { active, total, bestBlock, avgBlockTime, avgPropagation, lastCommitted, stale };
   }, [nodes, selected]);
 
   const tiles = [
@@ -68,6 +75,10 @@ export default function StatsSummaryTiles({ nodes, selected, networkCount }: Sta
       label: 'Best Block',
       value: stats.bestBlock != null ? stats.bestBlock.toLocaleString() : '—',
       icon: <Blocks className="w-5 h-5" aria-hidden="true" />,
+      badge: stats.stale ? 'stale' : null,
+      title: stats.stale
+        ? 'No fresh blocks reported in the last hour — reported heights may be stale'
+        : undefined,
     },
     {
       label: 'Avg Block Time',
@@ -93,14 +104,20 @@ export default function StatsSummaryTiles({ nodes, selected, networkCount }: Sta
 
   return (
     <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-      {tiles.map(({ label, value, icon }) => (
+      {tiles.map(({ label, value, icon, badge, title }) => (
         <div
           key={label}
+          title={title}
           className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-2xl p-4"
         >
           <div className="flex items-center gap-2 mb-2 text-[var(--text-secondary)]">
             {icon}
             <span className="text-[12px]">{label}</span>
+            {badge && (
+              <span className="ml-auto text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded bg-[var(--warning)]/15 text-[var(--warning)]">
+                {badge}
+              </span>
+            )}
           </div>
           <div className="text-[24px] font-medium tabular-nums text-[var(--text-primary)]">
             {value}

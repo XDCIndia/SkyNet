@@ -251,7 +251,8 @@ ALTER TABLE skynet.nodes
 ALTER TABLE skynet.node_metrics
   ADD COLUMN IF NOT EXISTS block_hash    VARCHAR(66);
 
--- Views synced with migration 032 (031 dedup + 032 replay guards / height-0 NULL).
+-- Views synced with migration 033 (031 dedup + 032 replay guards / height-0
+-- NULL + 033 blocks_fresh chain-freshness signal).
 CREATE OR REPLACE VIEW skynet.v_stats_nodes AS
 SELECT DISTINCT ON (COALESCE(chain_id, -1), name) *
 FROM (
@@ -320,6 +321,10 @@ WITH recent_blocks AS (
     AND block_ts >= NOW() - INTERVAL '1 day'
     AND block_ts >= first_seen_at - INTERVAL '10 minutes'
 ),
+-- #523: chains with at least one block passing the replay guards = fresh.
+fresh_chains AS (
+  SELECT DISTINCT chain_id FROM recent_blocks
+),
 block_times AS (
   SELECT chain_id,
          AVG(EXTRACT(EPOCH FROM (block_ts - prev_ts)) * 1000) AS avg_block_time_ms
@@ -373,12 +378,14 @@ SELECT
   bt.avg_block_time_ms,
   AVG(v.propagation_ms) FILTER (WHERE v.propagation_ms BETWEEN 0 AND 60000)
                                                                     AS avg_propagation_ms,
-  mc.top_miners
+  mc.top_miners,
+  (fc.chain_id IS NOT NULL)                                         AS blocks_fresh
 FROM skynet.v_stats_nodes v
 LEFT JOIN block_times  bt ON bt.chain_id = v.chain_id
 LEFT JOIN miner_counts mc ON mc.chain_id = v.chain_id
+LEFT JOIN fresh_chains fc ON fc.chain_id = v.chain_id
 WHERE v.chain_id IS NOT NULL
-GROUP BY v.chain_id, bt.avg_block_time_ms, mc.top_miners;
+GROUP BY v.chain_id, bt.avg_block_time_ms, mc.top_miners, fc.chain_id;
 
 
 -- Last 40 blocks per chain_id for charts.

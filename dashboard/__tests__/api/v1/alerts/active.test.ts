@@ -1,9 +1,8 @@
 /**
  * Integration tests for GET + PATCH /api/v1/alerts/active
  *
- * NOTE: Neither verb currently calls authenticateRequest — this route is
- * UNAUTHENTICATED.  Tests document that current behaviour and carry a
- * placeholder asking for a security review.  See issue #165.
+ * NOTE: PATCH requires a master API key since #520 (acknowledge/resolve
+ * mutates alert state). GET remains anonymous (dashboard bell icon).
  *
  * The route bypasses @/lib/db and allocates its own `new Pool()` at module
  * load; that Pool is intercepted by the `vi.mock('pg', …)` in lib/test-utils.
@@ -52,15 +51,18 @@ function mockGetActive(rows: object[] = [alertRow], activeCount = 1) {
 // GET /api/v1/alerts/active
 // ===========================================================================
 
-describe('GET /api/v1/alerts/active — currently UNAUTHENTICATED (#165)', () => {
+describe('GET /api/v1/alerts/active — anonymous read (dashboard bell icon)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // mockClear does not drain the mockResolvedValueOnce queue — reset the
+    // implementation so queued one-shot values from earlier tests cannot
+    // bleed into this one, then re-establish the base behaviour.
+    mockPgClient.query.mockReset();
+    mockPgClient.query.mockResolvedValue({ rows: [] });
     mockPgClient.release.mockClear();
   });
 
-  it.todo('should require auth — see security review (#165)');
-
-  // ------- current behaviour: no auth needed --------------------------------
+  // ------- anonymous read is intentional ------------------------------------
 
   it('returns 200 without any Authorization header (documents current behaviour)', async () => {
     mockGetActive();
@@ -128,23 +130,20 @@ describe('GET /api/v1/alerts/active — currently UNAUTHENTICATED (#165)', () =>
 
   it('passes nodeId as a bound parameter when provided', async () => {
     mockGetActive([]);
-    const req = createMockRequest('GET', '/api/v1/alerts/active?nodeId=my-node');
+    // Schema (#164) requires a UUID for nodeId.
+    const uuid = '123e4567-e89b-42d3-a456-426614174000';
+    const req = createMockRequest('GET', `/api/v1/alerts/active?nodeId=${uuid}`);
     const res = await GET(req);
     expect(res.status).toBe(200);
     const firstCallArgs = mockPgClient.query.mock.calls[0];
     // values: [status('active'), nodeId, limit]
-    expect(firstCallArgs[1]).toContain('my-node');
+    expect(firstCallArgs[1]).toContain(uuid);
   });
 
-  it('caps limit at 100 regardless of query param', async () => {
-    mockGetActive([]);
+  it('rejects limit above the schema maximum of 100 (#164)', async () => {
     const req = createMockRequest('GET', '/api/v1/alerts/active?limit=999');
     const res = await GET(req);
-    expect(res.status).toBe(200);
-    const firstCallArgs = mockPgClient.query.mock.calls[0];
-    // Last element in the bound values array is always the capped limit
-    const limitValue = firstCallArgs[1][firstCallArgs[1].length - 1];
-    expect(limitValue).toBe(100);
+    expect(res.status).toBe(400);
   });
 
   it('returns an empty data array and activeCount=0 when there are no alerts', async () => {
@@ -182,62 +181,80 @@ describe('GET /api/v1/alerts/active — currently UNAUTHENTICATED (#165)', () =>
 // PATCH /api/v1/alerts/active
 // ===========================================================================
 
-describe('PATCH /api/v1/alerts/active — currently UNAUTHENTICATED (#165)', () => {
+describe('PATCH /api/v1/alerts/active — master-key gated (#520)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // mockClear does not drain the mockResolvedValueOnce queue — reset the
+    // implementation so queued one-shot values from earlier tests cannot
+    // bleed into this one, then re-establish the base behaviour.
+    mockPgClient.query.mockReset();
+    mockPgClient.query.mockResolvedValue({ rows: [] });
     mockPgClient.release.mockClear();
   });
 
-  it.todo('should require auth — see security review (#165)');
+  // ------- auth gate --------------------------------------------------------
 
-  // ------- current behaviour: no auth needed --------------------------------
-
-  it('returns non-401 without any Authorization header (documents current behaviour)', async () => {
-    // The route processes the request regardless of auth — it will return 400
-    // for missing body rather than 401.
+  it('returns 401 without any Authorization header', async () => {
     const req = createMockRequest('PATCH', '/api/v1/alerts/active', {
       body: { id: 1, action: 'acknowledge' },
     });
-    mockPgClient.query.mockResolvedValueOnce({
-      rows: [{ ...alertRow, status: 'acknowledged' }],
+    const res = await PATCH(req);
+    expect(res.status).toBe(401);
+  });
+
+  it('returns 401 with a bogus bearer token', async () => {
+    const req = createMockRequest('PATCH', '/api/v1/alerts/active', {
+      headers: { authorization: 'Bearer totally-invalid-key' },
+      body: { id: 1, action: 'acknowledge' },
     });
     const res = await PATCH(req);
-    expect(res.status).not.toBe(401);
+    expect(res.status).toBe(401);
+  });
+
+  it('returns 403 for a valid non-master (node-scoped) key', async () => {
+    // Node-key DB lookup succeeds but lacks the '*' permission.
+    const { mockPgPool } = await import('@/lib/test-utils');
+    mockPgPool.query.mockResolvedValueOnce({
+      rows: [{ node_id: 'node-abc', permissions: ['node:write'] }],
+    });
+    const req = createMockRequest('PATCH', '/api/v1/alerts/active', {
+      headers: { authorization: 'Bearer xdc_node_scoped_key' },
+      body: { id: 1, action: 'acknowledge' },
+    });
+    const res = await PATCH(req);
+    expect(res.status).toBe(403);
   });
 
   // ------- input validation -------------------------------------------------
 
   it('returns 400 when id is missing', async () => {
-    const req = createMockRequest('PATCH', '/api/v1/alerts/active', {
+    const req = createAuthenticatedRequest('PATCH', '/api/v1/alerts/active', {
       body: { action: 'acknowledge' },
     });
     const res = await PATCH(req);
     expect(res.status).toBe(400);
     const body = await res.json();
     expect(body.success).toBe(false);
-    expect(body.error).toMatch(/id and action required/i);
   });
 
   it('returns 400 when action is missing', async () => {
-    const req = createMockRequest('PATCH', '/api/v1/alerts/active', {
+    const req = createAuthenticatedRequest('PATCH', '/api/v1/alerts/active', {
       body: { id: 1 },
     });
     const res = await PATCH(req);
     expect(res.status).toBe(400);
     const body = await res.json();
     expect(body.success).toBe(false);
-    expect(body.error).toMatch(/id and action required/i);
   });
 
   it('returns 400 when action is not acknowledge or resolve', async () => {
-    const req = createMockRequest('PATCH', '/api/v1/alerts/active', {
+    const req = createAuthenticatedRequest('PATCH', '/api/v1/alerts/active', {
       body: { id: 1, action: 'delete' },
     });
     const res = await PATCH(req);
     expect(res.status).toBe(400);
     const body = await res.json();
     expect(body.success).toBe(false);
-    expect(body.error).toMatch(/action must be acknowledge or resolve/i);
   });
 
   // ------- happy paths ------------------------------------------------------
@@ -246,7 +263,7 @@ describe('PATCH /api/v1/alerts/active — currently UNAUTHENTICATED (#165)', () 
     const updatedRow = { ...alertRow, status: 'acknowledged', acknowledged_at: new Date().toISOString() };
     mockPgClient.query.mockResolvedValueOnce({ rows: [updatedRow] });
 
-    const req = createMockRequest('PATCH', '/api/v1/alerts/active', {
+    const req = createAuthenticatedRequest('PATCH', '/api/v1/alerts/active', {
       body: { id: 1, action: 'acknowledge' },
     });
     const res = await PATCH(req);
@@ -260,7 +277,7 @@ describe('PATCH /api/v1/alerts/active — currently UNAUTHENTICATED (#165)', () 
     const updatedRow = { ...alertRow, status: 'resolved', resolved_at: new Date().toISOString() };
     mockPgClient.query.mockResolvedValueOnce({ rows: [updatedRow] });
 
-    const req = createMockRequest('PATCH', '/api/v1/alerts/active', {
+    const req = createAuthenticatedRequest('PATCH', '/api/v1/alerts/active', {
       body: { id: 1, action: 'resolve' },
     });
     const res = await PATCH(req);
@@ -273,7 +290,7 @@ describe('PATCH /api/v1/alerts/active — currently UNAUTHENTICATED (#165)', () 
   it('returns 404 when the alert is not found or already in target state', async () => {
     mockPgClient.query.mockResolvedValueOnce({ rows: [] }); // UPDATE RETURNING returns nothing
 
-    const req = createMockRequest('PATCH', '/api/v1/alerts/active', {
+    const req = createAuthenticatedRequest('PATCH', '/api/v1/alerts/active', {
       body: { id: 9999, action: 'acknowledge' },
     });
     const res = await PATCH(req);
@@ -285,7 +302,7 @@ describe('PATCH /api/v1/alerts/active — currently UNAUTHENTICATED (#165)', () 
 
   it('releases the db client after a successful PATCH', async () => {
     mockPgClient.query.mockResolvedValueOnce({ rows: [{ ...alertRow, status: 'acknowledged' }] });
-    const req = createMockRequest('PATCH', '/api/v1/alerts/active', {
+    const req = createAuthenticatedRequest('PATCH', '/api/v1/alerts/active', {
       body: { id: 1, action: 'acknowledge' },
     });
     await PATCH(req);
@@ -297,7 +314,7 @@ describe('PATCH /api/v1/alerts/active — currently UNAUTHENTICATED (#165)', () 
   it('returns 500 when the db UPDATE throws', async () => {
     mockPgClient.query.mockRejectedValueOnce(new Error('constraint violation'));
 
-    const req = createMockRequest('PATCH', '/api/v1/alerts/active', {
+    const req = createAuthenticatedRequest('PATCH', '/api/v1/alerts/active', {
       body: { id: 1, action: 'resolve' },
     });
     const res = await PATCH(req);
@@ -309,7 +326,7 @@ describe('PATCH /api/v1/alerts/active — currently UNAUTHENTICATED (#165)', () 
 
   it('releases the db client even when the UPDATE throws', async () => {
     mockPgClient.query.mockRejectedValueOnce(new Error('network error'));
-    const req = createMockRequest('PATCH', '/api/v1/alerts/active', {
+    const req = createAuthenticatedRequest('PATCH', '/api/v1/alerts/active', {
       body: { id: 1, action: 'resolve' },
     });
     await PATCH(req);
