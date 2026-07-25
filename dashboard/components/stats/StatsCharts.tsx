@@ -77,9 +77,10 @@ function bucketLabel(bucketMs: number): string {
 }
 
 function bucketDescription(bucketMs: number, count: number): string {
+  // The histogram counts nodes per bucket (node-reported propagation), not blocks.
   return bucketMs >= OVERFLOW_BUCKET_MS
-    ? `${count} blocks over 2500ms`
-    : `${count} blocks under ${bucketMs}ms`;
+    ? `${count} nodes over 2500ms`
+    : `${count} nodes under ${bucketMs}ms`;
 }
 
 function ChartCard({

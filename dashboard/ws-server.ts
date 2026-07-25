@@ -3,7 +3,7 @@
 
 import WebSocket, { WebSocketServer } from 'ws';
 import { Pool, Client } from 'pg';
-import { verify } from 'jsonwebtoken';
+import crypto from 'crypto';
 import { safeForLog } from './lib/logger';
 
 // =============================================================================
@@ -12,7 +12,6 @@ import { safeForLog } from './lib/logger';
 
 const WS_PORT = parseInt(process.env.WS_PORT || '3006');
 const DATABASE_URL = process.env.DATABASE_URL;
-const JWT_SECRET = process.env.JWT_SECRET || process.env.API_KEYS?.split(',')[0] || 'dev-secret-change-in-production';
 const WS_AUTH_REQUIRED = process.env.WS_AUTH_REQUIRED !== 'false'; // Default to true
 
 // Channel visibility (#486). Public stats channels are open to anonymous
@@ -435,6 +434,9 @@ function buildBlocksMessageData(
   for (const row of networkRows) {
     const key = String(row.chain_id);
     if (best[key]) continue;
+    // #537: a stale chain's best_block is node-reported history, not a live
+    // tip — including it lets a years-old height win the 'all'-mode chart slot.
+    if (row.blocks_fresh === false) continue;
     const bestBlock = toNumOrNull(row.best_block);
     if (bestBlock === null) continue;
     best[key] = {
@@ -536,16 +538,16 @@ interface AuthenticatedWebSocket extends WebSocket {
 }
 
 function authenticateClient(token: string): { valid: boolean; userId?: string; nodeId?: string } {
-  try {
-    const apiKeys = process.env.API_KEYS?.split(',') || [];
-    if (apiKeys.includes(token)) {
-      return { valid: true, userId: 'api-key-user' };
-    }
-    const decoded = verify(token, JWT_SECRET) as { userId?: string; nodeId?: string };
-    return { valid: true, ...decoded };
-  } catch {
-    return { valid: false };
-  }
+  // #536: timing-safe compare against master API keys. The JWT path was
+  // removed — no JWT issuer exists in this codebase, and JWT_SECRET fell
+  // back to API_KEYS[0] / a public default, making it pure attack surface.
+  const apiKeys = (process.env.API_KEYS?.split(',') || []).map((k) => k.trim()).filter(Boolean);
+  const tokenBuf = Buffer.from(token);
+  const isValid = apiKeys.some((key) => {
+    const keyBuf = Buffer.from(key);
+    return keyBuf.length === tokenBuf.length && crypto.timingSafeEqual(tokenBuf, keyBuf);
+  });
+  return isValid ? { valid: true, userId: 'api-key-user' } : { valid: false };
 }
 
 // =============================================================================

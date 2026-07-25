@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { queryAll } from '@/lib/db';
+import crypto from 'crypto';
 
 /**
  * Cron endpoint for data retention cleanup
@@ -11,11 +12,24 @@ import { queryAll } from '@/lib/db';
  */
 export async function POST(request: NextRequest) {
   try {
-    // Verify cron secret
+    // Verify cron secret — fail closed when unset (#536): previously
+    // `Bearer ${undefined}` literally authenticated as "Bearer undefined".
+    const cronSecret = process.env.CRON_SECRET;
+    if (!cronSecret) {
+      console.error('[Cron Cleanup] CRON_SECRET not configured — refusing to run');
+      return NextResponse.json(
+        { error: 'Cron not configured' },
+        { status: 503 }
+      );
+    }
     const authHeader = request.headers.get('authorization');
-    const expectedAuth = `Bearer ${process.env.CRON_SECRET}`;
-    
-    if (!authHeader || authHeader !== expectedAuth) {
+    const expectedAuth = `Bearer ${cronSecret}`;
+    const authBuf = Buffer.from(authHeader ?? '');
+    const expectedBuf = Buffer.from(expectedAuth);
+    const authorized =
+      authBuf.length === expectedBuf.length && crypto.timingSafeEqual(authBuf, expectedBuf);
+
+    if (!authorized) {
       return NextResponse.json(
         { error: 'Unauthorized' },
         { status: 401 }
@@ -58,9 +72,29 @@ export async function POST(request: NextRequest) {
   }
 }
 
-// GET for status check
-export async function GET() {
+// GET for status check — gated (#536): maintenance_log is ops-internal.
+export async function GET(request: NextRequest) {
   try {
+    const cronSecret = process.env.CRON_SECRET;
+    if (!cronSecret) {
+      return NextResponse.json(
+        { error: 'Cron not configured' },
+        { status: 503 }
+      );
+    }
+    const authHeader = request.headers.get('authorization');
+    const expectedAuth = `Bearer ${cronSecret}`;
+    const authBuf = Buffer.from(authHeader ?? '');
+    const expectedBuf = Buffer.from(expectedAuth);
+    const authorized =
+      authBuf.length === expectedBuf.length && crypto.timingSafeEqual(authBuf, expectedBuf);
+    if (!authorized) {
+      return NextResponse.json(
+        { error: 'Unauthorized' },
+        { status: 401 }
+      );
+    }
+
     const recentRuns = await queryAll(
       'SELECT * FROM skynet.maintenance_log ORDER BY executed_at DESC LIMIT 5'
     );
