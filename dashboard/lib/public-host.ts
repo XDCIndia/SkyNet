@@ -59,7 +59,15 @@ function isPrivateIpv6(host: string): boolean {
   if (isNaN(first)) return false;
   if ((first & 0xffc0) === 0xfe80) return true; // fe80::/10 link-local
   if ((first & 0xfe00) === 0xfc00) return true; // fc00::/7 ULA
-  // IPv4-mapped ::ffff:a.b.c.d — re-check the embedded v4
+  // IPv4-mapped ::ffff:a.b.c.d — re-check the embedded v4. The WHATWG URL
+  // parser normalises the dotted form to hex groups (::ffff:127.0.0.1 →
+  // ::ffff:7f00:1), so both spellings must be caught.
+  const hexMapped = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(h);
+  if (hexMapped) {
+    const hi = parseInt(hexMapped[1] as string, 16);
+    const lo = parseInt(hexMapped[2] as string, 16);
+    return isPrivateIpv4(((hi << 16) | lo) >>> 0);
+  }
   const mapped =
     /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(h) ??
     /^(?:0{1,4}:){5}ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(h);
@@ -84,28 +92,46 @@ function isPrivateIpv4(n: number): boolean {
 export function hostValidationError(raw: string): string | null {
   if (process.env.REGISTRATION_ALLOW_PRIVATE_HOSTS === '1') return null;
 
-  let host = raw.trim();
-  if (!host) return 'host must not be empty';
+  const trimmed = raw.trim();
+  if (!trimmed) return 'host must not be empty';
 
-  if (host.includes('://')) {
-    let url: URL;
+  // Normalise through the WHATWG URL parser BEFORE any checks: consumers
+  // (lib/collector.ts) fetch these strings, and WHATWG parsing collapses
+  // non-canonical IP encodings — 2130706433, 0x7f.1, 127.1, 0177.0.0.1 all
+  // become 127.0.0.1. Checking the raw string misses them (r7 audit FAIL).
+  let url: URL;
+  if (trimmed.includes('://')) {
     try {
-      url = new URL(host);
+      url = new URL(trimmed);
     } catch {
       return 'host is not a valid URL';
     }
     if (url.protocol !== 'http:' && url.protocol !== 'https:') {
       return `unsupported protocol "${url.protocol}" — only http/https allowed`;
     }
-    host = url.hostname;
+  } else {
+    if (trimmed.includes('@')) return 'host must not contain credentials';
+    try {
+      url = new URL('http://' + trimmed);
+    } catch {
+      // Bare IPv6 literal — WHATWG requires brackets (2a01:4f9:…::2).
+      if (!trimmed.startsWith('[') && trimmed.includes(':')) {
+        try {
+          url = new URL('http://[' + trimmed + ']');
+        } catch {
+          return 'host is not valid';
+        }
+      } else {
+        return 'host is not valid';
+      }
+    }
   }
 
-  // Strip IPv6 brackets ([::1] → ::1) and any trailing port for v4/hostnames
-  if (host.startsWith('[')) {
-    host = host.slice(1, host.indexOf(']'));
-  } else if (/^[\d.]+:\d+$/.test(host)) {
-    host = host.slice(0, host.lastIndexOf(':'));
-  }
+  // url.hostname is the normalised form; strip v6 brackets and trailing dots
+  // ("127.0.0.1." and "localhost." still resolve to loopback).
+  let host = url.hostname;
+  if (host.startsWith('[') && host.endsWith(']')) host = host.slice(1, -1);
+  while (host.endsWith('.')) host = host.slice(0, -1);
 
   const lower = host.toLowerCase();
   if (lower === 'localhost' || lower.endsWith('.localhost')) {

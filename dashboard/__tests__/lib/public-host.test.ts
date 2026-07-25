@@ -35,6 +35,19 @@ describe('hostValidationError (#548)', () => {
     }
   });
 
+  it('rejects IPv4-mapped v6 after WHATWG hex normalisation', () => {
+    // WHATWG serialises ::ffff:127.0.0.1 as ::ffff:7f00:1 — the dotted
+    // mapped-form regex alone misses it (r8 audit).
+    for (const h of [
+      '::ffff:7f00:1', '[::ffff:7f00:1]', 'http://[::ffff:127.0.0.1]/',
+      '::ffff:a9fe:a9fe', '::ffff:0a00:0001',
+    ]) {
+      expect(hostValidationError(h), h).not.toBeNull();
+    }
+    // mapped PUBLIC v4 stays allowed
+    expect(hostValidationError('::ffff:808:808')).toBeNull();
+  });
+
   it('rejects localhost names and non-http(s) URLs', () => {
     expect(hostValidationError('localhost')).not.toBeNull();
     expect(hostValidationError('foo.localhost')).not.toBeNull();
@@ -45,6 +58,17 @@ describe('hostValidationError (#548)', () => {
   it('rejects private targets inside URLs', () => {
     expect(hostValidationError('http://169.254.169.254/latest/meta-data')).not.toBeNull();
     expect(hostValidationError('http://127.0.0.1:3005/api')).not.toBeNull();
+  });
+
+  it('rejects non-canonical IPv4 encodings (WHATWG-normalised bypass forms)', () => {
+    // All of these parse to 127.0.0.1 under WHATWG URL rules (r7 audit FAIL)
+    for (const h of [
+      '2130706433', '2130706433:3005', '0x7f.1', '0x7f000001', '127.1',
+      '0177.0.0.1', '127.0.0.1.', 'user@127.0.0.1', 'localhost.',
+      'http://2130706433/', 'http://0x7f.1:3005',
+    ]) {
+      expect(hostValidationError(h), h).not.toBeNull();
+    }
   });
 
   it('honours the REGISTRATION_ALLOW_PRIVATE_HOSTS escape hatch', () => {
