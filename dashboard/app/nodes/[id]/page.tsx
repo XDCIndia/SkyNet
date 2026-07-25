@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef, type ReactNode } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import DashboardLayout from '@/components/DashboardLayout';
+import { fetchWithAdminAuth } from '@/lib/admin-token';
 import { Term } from '@/components/ui/Glossary';
 import { 
   Server, 
@@ -558,7 +559,7 @@ export default function NodeDetailPage() {
 
       const [statusRes, incidentsRes, peersRes, metricsRes] = await Promise.all([
         fetch(`/api/v1/nodes/${nodeId}/status`, { cache: 'no-store' }),
-        fetch(`/api/incidents?nodeId=${nodeId}&limit=20`, { cache: 'no-store' }).catch(() => null),
+        fetch(`/api/v1/incidents?nodeId=${nodeId}&limit=20`, { cache: 'no-store' }).catch(() => null),
         fetch(`/api/v1/nodes/${nodeId}/peers`, { cache: 'no-store' }).catch(() => null),
         fetch(`/api/v1/nodes/${nodeId}/metrics/history?hours=${timeRange}`, { cache: 'no-store' }),
       ]);
@@ -665,7 +666,8 @@ export default function NodeDetailPage() {
 
   const handleResolveIncident = async (incidentId: number) => {
     try {
-      const res = await fetch('/api/incidents', {
+      // v1 PATCH requires auth (#513): send the operator admin token.
+      const res = await fetchWithAdminAuth('/api/v1/incidents', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id: incidentId, status: 'resolved' }),
