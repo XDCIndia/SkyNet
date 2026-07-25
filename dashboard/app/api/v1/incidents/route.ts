@@ -369,3 +369,69 @@ async function checkEscalation(incident: any): Promise<boolean> {
     return false;
   }
 }
+
+// PATCH /api/v1/incidents — update incident status (auth required)
+// Ported from legacy /api/incidents (#513) so callers can migrate off it.
+export async function PATCH(request: NextRequest) {
+  try {
+    const auth = await authenticateRequest(request);
+    if (!auth.valid) {
+      return unauthorizedResponse(auth.error);
+    }
+
+    const body = await request.json();
+    const { id, status, resolution } = body;
+
+    if (!id || !status) {
+      return NextResponse.json(
+        { error: 'Missing required fields: id, status' },
+        { status: 400 }
+      );
+    }
+
+    const validStatuses = ['active', 'acknowledged', 'resolved'];
+    if (!validStatuses.includes(status)) {
+      return NextResponse.json(
+        { error: `Invalid status. Must be one of: ${validStatuses.join(', ')}` },
+        { status: 400 }
+      );
+    }
+
+    let updateClause = 'status = $2';
+    const params: (string | null)[] = [id, status];
+
+    if (status === 'resolved') {
+      updateClause += ', resolved_at = NOW()';
+    }
+
+    if (resolution) {
+      params.push(resolution);
+      updateClause += `, description = COALESCE(description, '') || E'\n\nResolution: ' || $${params.length}`;
+    }
+
+    const result = await pool.query(
+      `UPDATE skynet.incidents SET ${updateClause} WHERE id = $1 RETURNING *`,
+      params
+    );
+
+    if (result.rowCount === 0) {
+      return NextResponse.json(
+        { error: 'Incident not found' },
+        { status: 404 }
+      );
+    }
+
+    return NextResponse.json({
+      success: true,
+      incident: result.rows[0],
+      message: 'Incident updated successfully',
+    });
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : 'Unknown error';
+    console.error('Error updating incident:', error);
+    return NextResponse.json(
+      { success: false, error: msg },
+      { status: 500 }
+    );
+  }
+}

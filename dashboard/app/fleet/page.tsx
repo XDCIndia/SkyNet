@@ -303,7 +303,7 @@ export default function FleetPage() {
     try {
       const [fleetRes, incidentsRes] = await Promise.all([
         fetch('/api/v1/fleet/status', { cache: 'no-store' }),
-        fetch('/api/incidents?status=active', { cache: 'no-store' }),
+        fetch('/api/v1/incidents?status=active', { cache: 'no-store' }),
       ]);
 
       if (fleetRes.ok) {
