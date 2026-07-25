@@ -1,7 +1,23 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { queryAll } from '@/lib/db';
 import { withErrorHandling } from '@/lib/errors';
+import { authenticateRequest } from '@/lib/auth';
 import { z } from 'zod';
+
+/**
+ * #486 — strip ops-sensitive fields for anonymous callers (same optional-auth
+ * pattern as /api/v1/nodes). Authed callers get the full row.
+ */
+function filterPublicIssueFields(row: any): any {
+  const {
+    diagnostics,
+    solution_code,
+    solution_description,
+    node_ip,
+    ...publicFields
+  } = row;
+  return publicFields;
+}
 
 const QuerySchema = z.object({
   status: z.enum(['open', 'resolved', 'all']).optional().default('all'),
@@ -11,6 +27,9 @@ const QuerySchema = z.object({
 });
 
 async function getHandler(request: NextRequest) {
+  const auth = await authenticateRequest(request);
+  const isAuthenticated = auth.valid;
+
   const { searchParams } = new URL(request.url);
   
   const validationResult = QuerySchema.safeParse({
@@ -108,10 +127,10 @@ async function getHandler(request: NextRequest) {
 
   return NextResponse.json({
     success: true,
-    data: issues.map(issue => ({
-      ...issue,
-      diagnostics: issue.diagnostics || {},
-    })),
+    data: issues.map(issue => {
+      const row = { ...issue, diagnostics: issue.diagnostics || {} };
+      return isAuthenticated ? row : filterPublicIssueFields(row);
+    }),
     summary: {
       open: parseInt(summary[0]?.open_count || '0'),
       critical: parseInt(summary[0]?.critical_count || '0'),
