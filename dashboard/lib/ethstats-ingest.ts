@@ -326,6 +326,53 @@ export function makeNodePong(payload: NodePingPayload): NodePongResponse {
 }
 
 // =============================================================================
+// stats_blocks write guard
+// =============================================================================
+
+/** Blocks older than this are treated as sync-flood replays, not live blocks. */
+export const MAX_BLOCK_AGE_SECONDS = 600; // 10 minutes
+
+/**
+ * True when the persisted connection IP is loopback (127.0.0.1 / ::1).
+ * Smoke-test nodes run on the same host and must never write stats_blocks —
+ * a test node once injected block 81234567/0xdeadbeef as chain-50 best_block.
+ */
+export function isLoopbackIp(ip?: string): boolean {
+  if (!ip) return false;
+  const normalized = ip.startsWith('::ffff:') ? ip.slice('::ffff:'.length) : ip;
+  return normalized === '127.0.0.1' || normalized === '::1' || normalized === 'localhost';
+}
+
+/**
+ * Decide whether a node record is allowed to write to skynet.stats_blocks
+ * (and fire the pg_notify realtime broadcast).
+ *
+ * A record is REJECTED when:
+ *  - chainId or block hash is unknown (can't key the row)
+ *  - blockHeight is 0/undefined — genesis/unsynced garbage report
+ *  - blockTime is null/0/undefined — 1970 rows from unsynced nodes
+ *  - blockTime is more than MAX_BLOCK_AGE_SECONDS older than the server
+ *    clock — nodes catching up re-report years-old blocks and flood the
+ *    table + realtime channel with historical data
+ *  - the node's persisted IP is loopback — local smoke-test nodes
+ *
+ * Rejection only skips the stats_blocks insert; the skynet.nodes upsert and
+ * node_metrics insert still run so the node's presence/height stay current.
+ */
+export function shouldRecordStatsBlock(
+  rec: Partial<EthstatsNodeRecord> & { name: string },
+  nowMs: number = Date.now()
+): boolean {
+  if (rec.chainId === undefined || !rec.blockHash) return false;
+  if (!rec.blockHeight) return false; // 0 or undefined
+  if (!rec.blockTime) return false;   // 0, null or undefined
+  if (isLoopbackIp(rec.nodeIp)) return false;
+  const ageSeconds = nowMs / 1000 - rec.blockTime;
+  if (ageSeconds > MAX_BLOCK_AGE_SECONDS) return false;
+  return true;
+}
+
+// =============================================================================
 // DB upsert
 // =============================================================================
 
@@ -340,7 +387,9 @@ export function makeNodePong(payload: NodePingPayload): NodePongResponse {
  */
 export async function upsertEthstatsNode(
   pool: Pool,
-  rec: Partial<EthstatsNodeRecord> & { name: string }
+  rec: Partial<EthstatsNodeRecord> & { name: string },
+  /** injectable clock (ms) — tests pass a fixed value for determinism */
+  nowMs: number = Date.now()
 ): Promise<void> {
   // ─── 1. Upsert node ────────────────────────────────────────────────────────
   // Conflict target: (name) — matches heartbeat route's name-based upsert path.
@@ -458,13 +507,15 @@ export async function upsertEthstatsNode(
   }
 
   // ─── 4. Record the block in stats_blocks ────────────────────────────────────
-  // Skipped when chain id (hello) or block hash is unknown.
+  // Gated by shouldRecordStatsBlock: sync-flood replays (old blockTime),
+  // genesis/1970 garbage (0/null height/time) and loopback test nodes are
+  // rejected here so they never reach the table or the realtime broadcast.
   // ON CONFLICT DO NOTHING so a replayed block never overwrites first_seen_at.
   // RETURNING + pg_notify: exactly one 'stats_block' notification per genuinely
   // new block (replays from other nodes conflict and notify nothing) — the
   // ws-server LISTENs on this channel to push realtime updates instead of
   // waiting for the 10s broadcast tick.
-  if (rec.chainId !== undefined && rec.blockHash) {
+  if (shouldRecordStatsBlock(rec, nowMs)) {
     const inserted = await pool.query(
       `INSERT INTO skynet.stats_blocks
          (chain_id, number, hash, miner, tx_count, gas_used, gas_limit,
