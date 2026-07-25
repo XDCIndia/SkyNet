@@ -78,6 +78,7 @@ describe('buildNodesMessageData (nodes channel)', () => {
     best_block: '1200',
     avg_block_time_ms: '2000',
     avg_propagation_ms: '225',
+    blocks_fresh: true,
   };
   const fullNodeRow: StatsRow = {
     name: 'node-1',
@@ -118,6 +119,7 @@ describe('buildNodesMessageData (nodes channel)', () => {
       'avgBlockTime',
       'avgPropagationMs',
       'bestBlock',
+      'blocksFresh',
       'chainId',
       'name',
       'nodeCount',
@@ -136,6 +138,7 @@ describe('buildNodesMessageData (nodes channel)', () => {
       bestBlock: 1200,
       avgBlockTime: 2000,
       avgPropagationMs: 225,
+      blocksFresh: true,
     });
   });
 

@@ -118,6 +118,13 @@ export default function StatsNodeMap({ nodes }: StatsNodeMapProps) {
 
         chart.setOption({
           backgroundColor: 'transparent',
+          // #525: echarts' built-in accessibility description + decal patterns
+          // so the canvas is not a black box to screen readers.
+          aria: {
+            enabled: true,
+            decal: { show: true },
+            description: 'World map of XDC node locations. The data table below the map lists the same nodes.',
+          },
           tooltip: {
             trigger: 'item',
             backgroundColor: cssVar('--bg-card', '#111827'),
@@ -182,7 +189,12 @@ export default function StatsNodeMap({ nodes }: StatsNodeMapProps) {
 
   return (
     <div>
-      <div ref={chartRef} className="w-full h-[300px] sm:h-[350px] lg:h-[450px]" />
+      <div
+        ref={chartRef}
+        className="w-full h-[300px] sm:h-[350px] lg:h-[450px]"
+        role="img"
+        aria-label={`Node world map: ${counts.active} active, ${counts.syncing} syncing, ${counts.offline} offline nodes`}
+      />
       {/* Legend — status conveyed by text + color (a11y) */}
       <div className="flex flex-wrap items-center gap-4 mt-2 text-[12px] text-[var(--text-secondary)]">
         <span className="flex items-center gap-1.5">

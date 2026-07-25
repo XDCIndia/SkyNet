@@ -69,7 +69,7 @@
   
   --text-primary: #0F172A;
   --text-secondary: #475569;
-  --text-tertiary: #94A3B8;
+  --text-tertiary: #64748B; /* 4.76:1 on #FFFFFF — WCAG AA (#525); was #94A3B8 (2.55:1) */
   --text-muted: #64748B;
   --placeholder: #64748B; /* 4.6:1 on #F8FAFC — fixes #119 (WCAG 1.4.3) */
   
