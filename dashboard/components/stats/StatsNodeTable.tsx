@@ -9,15 +9,9 @@ export interface StatsNodeTableProps {
   bestBlocks: Record<number, number>;
 }
 
-const NETWORK_LABELS: Record<number, string> = {
-  50: 'XDC Mainnet',
-  51: 'XDC Apothem',
-  5151: 'XDC Devnet',
-};
-
 function networkLabel(node: StatsNode): string {
-  if (node.chainId == null) return node.network ?? '—';
-  return NETWORK_LABELS[node.chainId] ?? `Network ${node.chainId}`;
+  // Per operator request: the Network column shows the bare chain id only.
+  return node.chainId != null ? String(node.chainId) : '—';
 }
 
 function truncateAddress(addr: string): string {
@@ -127,7 +121,7 @@ export default function StatsNodeTable({ nodes, bestBlocks }: StatsNodeTableProp
                   {node.latencyMs != null ? `${node.latencyMs}ms` : '—'}
                 </td>
                 <td className="px-3 py-1.5 tabular-nums text-[var(--text-tertiary)]">
-                  {node.propagationMs != null ? `${node.propagationMs}ms` : '—'}
+                  {node.propagationMs != null ? `${(Math.max(0, node.propagationMs) / 1000).toFixed(1)}s` : '—'}
                 </td>
                 <td className="px-3 py-1.5 tabular-nums text-[var(--text-tertiary)]">
                   {node.uptimePercent != null ? `${node.uptimePercent}%` : '—'}

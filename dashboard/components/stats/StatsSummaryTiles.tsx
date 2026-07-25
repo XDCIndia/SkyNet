@@ -74,7 +74,7 @@ export default function StatsSummaryTiles({ nodes, selected, networkCount }: Sta
     },
     {
       label: 'Avg Propagation',
-      value: stats.avgPropagation != null ? `${Math.round(stats.avgPropagation)}ms` : '—',
+      value: stats.avgPropagation != null ? `${(Math.max(0, stats.avgPropagation) / 1000).toFixed(1)}s` : '—',
       icon: <Zap className="w-5 h-5" aria-hidden="true" />,
     },
     {
