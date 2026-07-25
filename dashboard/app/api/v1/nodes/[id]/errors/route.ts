@@ -2,11 +2,14 @@ import { NextRequest, NextResponse } from 'next/server';
 import { withTransaction, query } from '@/lib/db';
 import { createErrorResponse, withErrorHandling } from '@/lib/errors';
 import { logger } from '@/lib/logger';
+import { authenticateRequest, unauthorizedResponse, forbiddenResponse } from '@/lib/auth';
 import { z } from 'zod';
-import { exec } from 'child_process';
+import { execFile } from 'child_process';
 import { promisify } from 'util';
 
-const execAsync = promisify(exec);
+// execFile (no shell) — arguments are passed verbatim, never re-parsed by a
+// shell, so attacker-controlled errorMessage/details cannot inject commands.
+const execFileAsync = promisify(execFile);
 
 // Error report schema
 const ErrorReportSchema = z.object({
@@ -98,15 +101,16 @@ ${details ? `**Additional Details:**\n\`\`\`json\n${JSON.stringify(details, null
 
   try {
     // Check if gh CLI is available
-    const { stdout: ghCheck } = await execAsync('which gh');
+    const { stdout: ghCheck } = await execFileAsync('which', ['gh']);
     if (!ghCheck.trim()) {
       logger.warn('GitHub CLI (gh) not found, skipping issue creation');
       return null;
     }
 
-    // Create the issue using gh CLI
-    const { stdout, stderr } = await execAsync(
-      `gh issue create --repo AnilChinchawale/${repo} --title "${title.replace(/"/g, '\\"')}" --body "${body.replace(/"/g, '\\"').replace(/\$/g, '\\$')}" --label "bug,skynet"`,
+    // Create the issue using gh CLI — arg array, no shell interpolation (#520)
+    const { stdout, stderr } = await execFileAsync(
+      'gh',
+      ['issue', 'create', '--repo', `AnilChinchawale/${repo}`, '--title', title, '--body', body, '--label', 'bug,skynet'],
       { timeout: 30000 }
     );
 
@@ -138,7 +142,19 @@ async function postHandler(
   { params }: { params: Promise<{ id: string }> }
 ) {
   const nodeId = (await params).id;
-  
+
+  // #520: require authentication; enforce node-key ownership (same pattern as
+  // the heartbeat route). Was previously unauthenticated and reachable with a
+  // shell-injection payload in errorMessage.
+  const auth = await authenticateRequest(request);
+  if (!auth.valid) {
+    return unauthorizedResponse(auth.error);
+  }
+  // Master keys (permissions=['*']) may report errors for any node.
+  if (auth.nodeId && !auth.permissions?.includes('*') && auth.nodeId !== nodeId) {
+    return forbiddenResponse('API key does not belong to this node');
+  }
+
   // Verify node exists and get its details
   const nodeResult = await query(
     'SELECT id, name, client_type FROM skynet.nodes WHERE id = $1',

@@ -239,26 +239,36 @@ export default function AlertsPage() {
 
   const handleAcknowledge = async (id: number) => {
     try {
-      const res = await fetch('/api/v1/alerts/active', {
+      // PATCH is operator-gated (#520): send the admin token.
+      const res = await fetchWithAdminAuth('/api/v1/alerts/active', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id, action: 'acknowledge' }),
       });
       if (res.ok) fetchData();
     } catch (err) {
+      if (err instanceof MissingAdminTokenError) {
+        alert('Set your admin token at the top of the page to acknowledge alerts.');
+        return;
+      }
       console.error('Error acknowledging alert:', err);
     }
   };
 
   const handleResolve = async (id: number) => {
     try {
-      const res = await fetch('/api/v1/alerts/active', {
+      // PATCH is operator-gated (#520): send the admin token.
+      const res = await fetchWithAdminAuth('/api/v1/alerts/active', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id, action: 'resolve' }),
       });
       if (res.ok) fetchData();
     } catch (err) {
+      if (err instanceof MissingAdminTokenError) {
+        alert('Set your admin token at the top of the page to resolve alerts.');
+        return;
+      }
       console.error('Error resolving alert:', err);
     }
   };
