@@ -82,7 +82,7 @@ export default function StatsNodeTable({ nodes, bestBlocks }: StatsNodeTableProp
                 ? Math.max(0, chainBest - node.blockNumber)
                 : null;
             return (
-              <tr key={`${node.name}-${idx}`} className="hover:bg-[var(--bg-hover)] transition-colors">
+              <tr key={`${node.name}-${node.ip ?? idx}`} className="hover:bg-[var(--bg-hover)] transition-colors">
                 <td className="px-3 py-1.5 text-[var(--text-tertiary)] tabular-nums">{idx + 1}</td>
                 <td
                   className="px-3 py-1.5 text-[14px] font-medium text-[var(--text-primary)] max-w-[220px] truncate"

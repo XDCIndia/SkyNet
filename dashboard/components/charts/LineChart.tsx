@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useId } from 'react';
 
 export interface LineChartProps {
   data: number[];
@@ -33,14 +33,18 @@ export function LineChart({
   strokeWidth = 2,
   className = '',
 }: LineChartProps) {
+  // Stable per-instance gradient ID (useId, not Math.random, so SSR/CSR
+  // markup matches and re-renders don't churn the DOM).
+  const gradientId = `gradient-${useId()}`;
+
   // Don't render if no data
   if (!data || data.length === 0) {
     return (
       <div
-        className={`flex items-center justify-center bg-gray-900/50 rounded-lg ${className}`}
+        className={`flex items-center justify-center bg-[var(--bg-card)] rounded-lg ${className}`}
         style={{ height, width }}
       >
-        <span className="text-gray-500 text-sm">No data available</span>
+        <span className="text-[var(--text-secondary)] text-sm">No data available</span>
       </div>
     );
   }
@@ -69,16 +73,13 @@ export function LineChart({
     ? `${linePath} L ${points[points.length - 1]!.x},${padding.top + chartHeight} L ${padding.left},${padding.top + chartHeight} Z`
     : '';
 
-  // Gradient ID (unique per component instance)
-  const gradientId = `gradient-${Math.random().toString(36).substr(2, 9)}`;
-
   // Format labels
   const showLabels = labels.length > 0 && labels.length === data.length;
   const labelStep = Math.max(1, Math.floor(data.length / 5)); // Show ~5 labels
 
   return (
     <div className={`${className}`}>
-      {title && <div className="text-sm font-medium text-gray-300 mb-2">{title}</div>}
+      {title && <div className="text-sm font-medium text-[var(--text-secondary)] mb-2">{title}</div>}
       <svg width={width} height={height} className="overflow-visible">
         <defs>
           {showArea && (
@@ -100,7 +101,7 @@ export function LineChart({
                 y1={y}
                 x2={padding.left + chartWidth}
                 y2={y}
-                stroke="#1F2937"
+                stroke="var(--border-subtle)"
                 strokeWidth={1}
                 strokeDasharray="2,2"
               />

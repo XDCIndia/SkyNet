@@ -3,7 +3,17 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 
 interface WebSocketMessage {
-  type: 'metrics' | 'incidents' | 'peers' | 'health' | 'nodes' | 'blocks' | 'error' | 'ack';
+  type:
+    | 'metrics'
+    | 'incidents'
+    | 'peers'
+    | 'health'
+    | 'nodes'
+    | 'blocks'
+    | 'error'
+    | 'ack'
+    | 'auth_required'
+    | 'auth_success';
   data: unknown;
   timestamp: string;
 }
@@ -110,6 +120,9 @@ export function useWebSocket(): UseWebSocketReturn {
   const ws = useRef<WebSocket | null>(null);
   const reconnectAttempts = useRef(0);
   const reconnectTimeout = useRef<NodeJS.Timeout | null>(null);
+  // Set by the effect cleanup on unmount so async socket handlers stop
+  // scheduling reconnects for a dead component.
+  const cancelled = useRef(false);
   
   const [connected, setConnected] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -121,7 +134,13 @@ export function useWebSocket(): UseWebSocketReturn {
   const [blocks, setBlocks] = useState<StatsBlocksPayload | null>(null);
 
   const connect = useCallback(() => {
-    if (ws.current?.readyState === WebSocket.OPEN) return;
+    if (cancelled.current) return;
+    if (
+      ws.current?.readyState === WebSocket.OPEN ||
+      ws.current?.readyState === WebSocket.CONNECTING
+    ) {
+      return;
+    }
 
     try {
       const socket = new WebSocket(resolveWsUrl());
@@ -183,11 +202,16 @@ export function useWebSocket(): UseWebSocketReturn {
         setConnected(false);
         ws.current = null;
 
-        // Attempt reconnection with exponential backoff
-        const delay = Math.min(
+        // Component unmounted (or effect re-ran) — do not reconnect.
+        if (cancelled.current) return;
+
+        // Attempt reconnection with exponential backoff + ±25% jitter so
+        // many clients don't reconnect in lockstep after a server restart.
+        const base = Math.min(
           RECONNECT_BASE_DELAY * Math.pow(2, reconnectAttempts.current),
           RECONNECT_MAX_DELAY
         );
+        const delay = Math.round(base * (0.75 + Math.random() * 0.5));
         
         reconnectAttempts.current++;
         console.log(`[WebSocket] Reconnecting in ${delay}ms (attempt ${reconnectAttempts.current})`);
@@ -215,14 +239,24 @@ export function useWebSocket(): UseWebSocketReturn {
   }, [send]);
 
   useEffect(() => {
+    cancelled.current = false;
     connect();
 
     return () => {
+      cancelled.current = true;
       if (reconnectTimeout.current) {
         clearTimeout(reconnectTimeout.current);
+        reconnectTimeout.current = null;
       }
       if (ws.current) {
+        // Detach handlers before close() so the async onclose can't schedule
+        // a ghost reconnect after unmount.
+        ws.current.onopen = null;
+        ws.current.onmessage = null;
+        ws.current.onerror = null;
+        ws.current.onclose = null;
         ws.current.close();
+        ws.current = null;
       }
     };
   }, [connect]);

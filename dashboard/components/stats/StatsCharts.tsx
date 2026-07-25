@@ -57,9 +57,20 @@ function truncateAddress(addr: string): string {
 /** The ws-server sends bucketMs 10000 as the overflow sentinel meaning "2500+ ms". */
 const OVERFLOW_BUCKET_MS = 10000;
 
+// Explicit label per bucket edge so e.g. the <2500ms bucket renders '2.5s',
+// not the misleading '3s' that Math.round-style formatting produced.
+const BUCKET_LABELS: Record<number, string> = {
+  100: '100ms',
+  250: '250ms',
+  500: '500ms',
+  1000: '1s',
+  2500: '2.5s',
+  [OVERFLOW_BUCKET_MS]: '≥2.5s',
+};
+
 function bucketLabel(bucketMs: number): string {
   if (bucketMs >= OVERFLOW_BUCKET_MS) return '≥2.5s';
-  return bucketMs >= 1000 ? `${(bucketMs / 1000).toFixed(0)}s` : `${bucketMs}ms`;
+  return BUCKET_LABELS[bucketMs] ?? `${bucketMs}ms`;
 }
 
 function bucketDescription(bucketMs: number, count: number): string {

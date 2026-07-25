@@ -25,7 +25,7 @@ export function networkLabel(chainId: number): string {
 function parseNetParam(raw: string | null): number | 'all' {
   if (raw == null || raw === 'all' || raw === '') return 'all';
   const n = Number(raw);
-  return Number.isFinite(n) && n > 0 ? n : 'all';
+  return Number.isInteger(n) && n > 0 ? n : 'all';
 }
 
 /**

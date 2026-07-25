@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useTheme } from 'next-themes';
 import * as echarts from 'echarts';
 import type { StatsNode } from '@/lib/hooks/useWebSocket';
@@ -12,6 +12,16 @@ export interface StatsNodeMapProps {
 type NodeStatus = 'active' | 'syncing' | 'offline';
 
 const STATUS_ORDER: readonly NodeStatus[] = ['active', 'syncing', 'offline'];
+
+/** Escape a value before interpolating it into an echarts HTML tooltip. */
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
 
 function statusOf(node: StatsNode): NodeStatus {
   if (!node.active) return 'offline';
@@ -69,7 +79,7 @@ export default function StatsNodeMap({ nodes }: StatsNodeMapProps) {
   const chartInstanceRef = useRef<echarts.ECharts | null>(null);
   const { resolvedTheme } = useTheme();
 
-  const geoNodes = nodes.filter(n => n.lat != null && n.lng != null);
+  const geoNodes = useMemo(() => nodes.filter(n => n.lat != null && n.lng != null), [nodes]);
   const counts = geoNodes.reduce<Record<NodeStatus, number>>(
     (acc, n) => {
       acc[statusOf(n)] += 1;
@@ -83,8 +93,11 @@ export default function StatsNodeMap({ nodes }: StatsNodeMapProps) {
   geoNodesRef.current = geoNodes;
 
   // Init the chart once per theme (echarts canvas can't follow CSS var flips).
+  // Skip until resolvedTheme is known — next-themes reports undefined during
+  // hydration, and initializing then would double-init (and double-fetch
+  // /world.json) once the real theme resolves.
   useEffect(() => {
-    if (!chartRef.current) return;
+    if (!chartRef.current || resolvedTheme == null) return;
 
     let cancelled = false;
     let handleResize: (() => void) | null = null;
@@ -111,15 +124,17 @@ export default function StatsNodeMap({ nodes }: StatsNodeMapProps) {
             borderColor: cssVar('--border-card', 'rgba(30, 58, 95, 0.5)'),
             textStyle: { color: cssVar('--text-primary', '#F1F5F9'), fontSize: 12 },
             formatter: (params: any) => {
-              if (params.seriesType !== 'scatter' || !params.data?.node) return params.name ?? '';
+              if (params.seriesType !== 'scatter' || !params.data?.node) {
+                return params.name != null ? escapeHtml(String(params.name)) : '';
+              }
               const node = params.data.node as StatsNode;
               const status = statusOf(node);
               return [
-                `<div style="font-weight:600;margin-bottom:4px;">${node.name}</div>`,
+                `<div style="font-weight:600;margin-bottom:4px;">${escapeHtml(node.name)}</div>`,
                 `<div>Status: <b style="color:${colors[status]}">${status}</b></div>`,
                 node.blockNumber != null ? `<div>Block: ${node.blockNumber.toLocaleString()}</div>` : '',
-                node.network ? `<div>Network: ${node.network}</div>` : '',
-                node.country ? `<div>Location: ${node.country}</div>` : '',
+                node.network ? `<div>Network: ${escapeHtml(node.network)}</div>` : '',
+                node.country ? `<div>Location: ${escapeHtml(node.country)}</div>` : '',
               ].join('');
             },
           },
