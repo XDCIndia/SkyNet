@@ -102,14 +102,25 @@ async function dbQuery(text: string, params?: unknown[]): Promise<{ rows: unknow
 
 async function getLatestMetrics(): Promise<unknown[]> {
   try {
+    // Per-node LATERAL lookup instead of a DISTINCT ON over the full
+    // (~1M-row) node_metrics table: rides idx_metrics_node_time
+    // (node_id, collected_at DESC) at ~1ms/node instead of a ~1s sort.
     const result = await dbQuery(`
-      SELECT DISTINCT ON (node_id)
-        node_id, block_height, sync_percent, peer_count, cpu_percent,
-        memory_percent, disk_percent, tx_pool_pending, tx_pool_queued,
-        gas_price, tps, rpc_latency_ms, is_syncing, client_version, coinbase,
-        collected_at
-      FROM skynet.node_metrics
-      ORDER BY node_id, collected_at DESC
+      SELECT m.node_id, m.block_height, m.sync_percent, m.peer_count, m.cpu_percent,
+        m.memory_percent, m.disk_percent, m.tx_pool_pending, m.tx_pool_queued,
+        m.gas_price, m.tps, m.rpc_latency_ms, m.is_syncing, m.client_version, m.coinbase,
+        m.collected_at
+      FROM skynet.nodes n
+      CROSS JOIN LATERAL (
+        SELECT node_id, block_height, sync_percent, peer_count, cpu_percent,
+          memory_percent, disk_percent, tx_pool_pending, tx_pool_queued,
+          gas_price, tps, rpc_latency_ms, is_syncing, client_version, coinbase,
+          collected_at
+        FROM skynet.node_metrics m
+        WHERE m.node_id = n.id
+        ORDER BY m.collected_at DESC
+        LIMIT 1
+      ) m
     `);
     return result.rows;
   } catch {
@@ -222,7 +233,9 @@ function toIsoOrNull(value: unknown): string | null {
 
 async function getStatsNodes(): Promise<StatsRow[]> {
   try {
-    const result = await dbQuery('SELECT * FROM skynet.v_stats_nodes');
+    const result = await dbQuery(
+      'SELECT * FROM skynet.v_stats_nodes ORDER BY block_height DESC NULLS LAST, name ASC'
+    );
     return result.rows as StatsRow[];
   } catch (error) {
     logStatsQueryErrorOnce('skynet.v_stats_nodes', error);
