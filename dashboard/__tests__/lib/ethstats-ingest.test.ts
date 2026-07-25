@@ -16,6 +16,7 @@ import {
   mapLatency,
   makeNodePong,
   upsertEthstatsNode,
+  metricsSignature,
   shouldRecordStatsBlock,
   isLoopbackIp,
   MAX_BLOCK_AGE_SECONDS,
@@ -848,6 +849,60 @@ describe('upsertEthstatsNode — gap-fill', () => {
 
     const [, params] = queryMock.mock.calls[2] as [string, unknown[]];
     expect(params[9]).toBe(250); // $10 gas_price
+  });
+});
+
+// =============================================================================
+// metrics dedupe — skipMetrics option + signature (#517)
+// =============================================================================
+
+describe('upsertEthstatsNode — skipMetrics', () => {
+  it('upserts the node but writes no metrics row when skipMetrics is set', async () => {
+    const queryMock = vi.fn()
+      .mockResolvedValueOnce({ rows: [] })              // upsert
+      .mockResolvedValueOnce({ rows: [{ id: 'u1' }] }); // id select
+    const pool = { query: queryMock } as unknown as Pool;
+
+    await upsertEthstatsNode(
+      pool,
+      { name: 'n', clientType: 'geth', peerCount: 3 },
+      1_800_000_000_000,
+      { skipMetrics: true }
+    );
+
+    // 2 calls (upsert + id select); the metrics INSERT must not happen
+    expect(queryMock).toHaveBeenCalledTimes(2);
+    expect(
+      queryMock.mock.calls.every(([sql]) => !(sql as string).includes('node_metrics'))
+    ).toBe(true);
+  });
+
+  it('still writes the metrics row when skipMetrics is false/absent', async () => {
+    const queryMock = vi.fn()
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [{ id: 'u1' }] })
+      .mockResolvedValueOnce({ rows: [] });
+    const pool = { query: queryMock } as unknown as Pool;
+
+    await upsertEthstatsNode(pool, { name: 'n', clientType: 'geth', peerCount: 3 });
+
+    expect(queryMock).toHaveBeenCalledTimes(3);
+    expect(queryMock.mock.calls[2]![0]).toContain('node_metrics');
+  });
+});
+
+describe('metricsSignature', () => {
+  it('is stable for identical records and changes with any metrics field', () => {
+    const a = { name: 'n', blockHeight: 100, peerCount: 3, isSyncing: false };
+    expect(metricsSignature(a)).toBe(metricsSignature({ ...a }));
+    expect(metricsSignature(a)).not.toBe(metricsSignature({ ...a, blockHeight: 101 }));
+    expect(metricsSignature(a)).not.toBe(metricsSignature({ ...a, peerCount: 4 }));
+    expect(metricsSignature(a)).not.toBe(metricsSignature({ ...a, isSyncing: true }));
+  });
+
+  it('ignores rpc latency (latency-only events collapse into the previous row)', () => {
+    const a = { name: 'n', blockHeight: 100, latencyMs: 40 };
+    expect(metricsSignature(a)).toBe(metricsSignature({ ...a, latencyMs: 250 }));
   });
 });
 
