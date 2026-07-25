@@ -11,6 +11,7 @@
     "type-check": "tsc --noEmit",
     "ws": "tsx ws-server.ts",
     "ethstats": "tsx ethstats-server.ts",
+    "geo-enrich": "tsx geo-enrich-worker.ts",
     "start:all": "bash start.sh",
     "start:dev": "bash start.sh dev",
     "db:init": "node -e \"console.error('\\nERROR: db:init is deprecated (PR #315) — it bypasses the migrations ledger and causes \\'trigger already exists\\' errors on the next db:migrate.\\n\\nUse instead:\\n  npm run db:migrate\\n\\nOn a fresh DB the runner replays all migrations from 001 onward.\\nFor emergency recovery of a db:init-poisoned DB run:\\n  npm run db:migrate:baseline <last-applied-id>\\n\\nIf you truly need the raw schema dump (emergency only):\\n  npm run db:init:legacy\\n'); process.exit(1)\"",
@@ -23,7 +24,8 @@
     "test:coverage": "vitest run --coverage",
     "sdk:generate": "npx openapi-typescript openapi.yaml -o lib/sdk/api-types.ts",
     "schema:dump": "pg_dump -U skynet -d skynet --schema-only --no-owner --no-privileges --schema=skynet > lib/db/schema.sql",
-    "schema:check": "node scripts/schema-check.mjs"
+    "schema:check": "node scripts/schema-check.mjs",
+    "stats:parity": "tsx scripts/stats-parity.ts"
   },
   "dependencies": {
     "@amcharts/amcharts5": "^5.15.6",

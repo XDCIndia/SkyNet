@@ -16,7 +16,15 @@ CREATE TABLE IF NOT EXISTS skynet.nodes (
   tags TEXT[] DEFAULT '{}',
   is_active BOOLEAN DEFAULT true,
   created_at TIMESTAMPTZ DEFAULT NOW(),
-  updated_at TIMESTAMPTZ DEFAULT NOW()
+  updated_at TIMESTAMPTZ DEFAULT NOW(),
+  -- ethstats node-level stats (migration 024)
+  uptime_percent REAL,
+  mining BOOLEAN,
+  pending_tx INT,
+  last_committed_number BIGINT,
+  last_committed_round INT,
+  last_committed_hash VARCHAR(66),
+  node_ip VARCHAR(45)
 );
 
 -- Time-series node metrics (collected every 30s)
@@ -40,9 +48,32 @@ CREATE TABLE IF NOT EXISTS skynet.node_metrics (
   client_version VARCHAR(200),
   protocol_version VARCHAR(20),
   coinbase VARCHAR(50),
-  collected_at TIMESTAMPTZ DEFAULT NOW()
+  collected_at TIMESTAMPTZ DEFAULT NOW(),
+  -- ethstats block-level stats (migration 024)
+  gas_used BIGINT,
+  gas_limit BIGINT,
+  difficulty NUMERIC,
+  tx_count INT,
+  block_time BIGINT,
+  block_received_at TIMESTAMPTZ DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_metrics_node_time ON skynet.node_metrics(node_id, collected_at DESC);
+
+-- ethstats recent-block feed per chain (migration 024)
+CREATE TABLE IF NOT EXISTS skynet.stats_blocks (
+  chain_id INT NOT NULL,
+  number BIGINT NOT NULL,
+  hash VARCHAR(66) NOT NULL,
+  miner VARCHAR(66),
+  tx_count INT,
+  gas_used BIGINT,
+  gas_limit BIGINT,
+  difficulty NUMERIC,
+  block_ts TIMESTAMPTZ,
+  first_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (chain_id, hash)
+);
+CREATE INDEX IF NOT EXISTS idx_stats_blocks_chain_number ON skynet.stats_blocks(chain_id, number DESC);
 
 -- Peer snapshots
 CREATE TABLE IF NOT EXISTS skynet.peer_snapshots (
@@ -195,3 +226,165 @@ CREATE TABLE IF NOT EXISTS skynet.migrations (
 -- Insert initial migration record
 INSERT INTO skynet.migrations (name) VALUES ('001_initial_schema')
 ON CONFLICT (name) DO NOTHING;
+
+-- ─── ethstats stats views (migration 025) ────────────────────────────────────
+-- Defensive column adds: the ethstats ingestion path writes these skynet.nodes
+-- columns and the live database has them, but the base CREATE TABLE above
+-- predates them. Added here idempotently so the views below load clean.
+-- block_hash mirrors migrations 003 (node_metrics) and 022 (nodes).
+ALTER TABLE skynet.nodes
+  ADD COLUMN IF NOT EXISTS network       VARCHAR(50),
+  ADD COLUMN IF NOT EXISTS chain_id      BIGINT,
+  ADD COLUMN IF NOT EXISTS client_type   VARCHAR(50),
+  ADD COLUMN IF NOT EXISTS coinbase      VARCHAR(50),
+  ADD COLUMN IF NOT EXISTS last_seen     TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS block_height  BIGINT,
+  ADD COLUMN IF NOT EXISTS block_hash    VARCHAR(66),
+  ADD COLUMN IF NOT EXISTS peer_count    INT,
+  ADD COLUMN IF NOT EXISTS status        VARCHAR(20),
+  ADD COLUMN IF NOT EXISTS client_version VARCHAR(100),
+  ADD COLUMN IF NOT EXISTS is_syncing    BOOLEAN;
+
+ALTER TABLE skynet.node_metrics
+  ADD COLUMN IF NOT EXISTS block_hash    VARCHAR(66);
+
+-- One row per node: nodes LEFT JOIN latest node_metrics, plus propagation_ms
+-- from stats_blocks.first_seen_at.
+CREATE OR REPLACE VIEW skynet.v_stats_nodes AS
+SELECT
+  n.name,
+  n.chain_id,
+  n.network,
+  n.node_ip,
+  n.coinbase,
+  n.client_type,
+  n.client_version,
+  COALESCE(lm.block_height, n.block_height)    AS block_height,
+  COALESCE(lm.block_hash,   n.block_hash)      AS block_hash,
+  COALESCE(lm.peer_count,   n.peer_count)      AS peer_count,
+  COALESCE(lm.tx_pool_pending, n.pending_tx)   AS pending_tx,
+  lm.gas_price,
+  lm.rpc_latency_ms,
+  COALESCE(lm.is_syncing,   n.is_syncing)      AS is_syncing,
+  n.is_active,
+  n.mining,
+  n.uptime_percent,
+  n.last_committed_number,
+  n.last_committed_round,
+  n.last_committed_hash,
+  CASE
+    WHEN sb.first_seen_at IS NOT NULL AND lm.block_received_at IS NOT NULL
+    THEN EXTRACT(EPOCH FROM (lm.block_received_at - sb.first_seen_at)) * 1000
+  END                                          AS propagation_ms,
+  n.location_lat,
+  n.location_lng,
+  n.location_country,
+  n.last_seen
+FROM skynet.nodes n
+LEFT JOIN (
+  SELECT DISTINCT ON (node_id)
+    node_id,
+    block_height,
+    block_hash,
+    peer_count,
+    tx_pool_pending,
+    gas_price,
+    rpc_latency_ms,
+    is_syncing,
+    block_received_at
+  FROM skynet.node_metrics
+  ORDER BY node_id, collected_at DESC
+) lm ON lm.node_id = n.id
+LEFT JOIN skynet.stats_blocks sb
+  ON sb.chain_id = n.chain_id
+ AND sb.hash     = lm.block_hash;
+
+-- One row per chain_id: fleet counts, best block, avg block time, top miners.
+CREATE OR REPLACE VIEW skynet.v_stats_network AS
+WITH block_times AS (
+  SELECT chain_id,
+         AVG(EXTRACT(EPOCH FROM (block_ts - prev_ts)) * 1000) AS avg_block_time_ms
+  FROM (
+    SELECT chain_id,
+           block_ts,
+           LAG(block_ts) OVER (PARTITION BY chain_id ORDER BY number) AS prev_ts
+    FROM skynet.stats_blocks
+  ) d
+  WHERE prev_ts IS NOT NULL
+  GROUP BY chain_id
+),
+miner_counts AS (
+  SELECT chain_id,
+         jsonb_agg(
+           jsonb_build_object('miner', miner, 'blocks', blocks)
+           ORDER BY blocks DESC, miner
+         ) AS top_miners
+  FROM (
+    SELECT chain_id,
+           miner,
+           COUNT(*) AS blocks,
+           ROW_NUMBER() OVER (PARTITION BY chain_id ORDER BY COUNT(*) DESC, miner) AS rn
+    FROM skynet.stats_blocks
+    WHERE miner IS NOT NULL
+    GROUP BY chain_id, miner
+  ) m
+  WHERE rn <= 5
+  GROUP BY chain_id
+)
+SELECT
+  v.chain_id,
+  COUNT(*)                                                          AS node_count,
+  COUNT(*) FILTER (
+    WHERE v.is_active AND v.last_seen >= NOW() - INTERVAL '5 minutes'
+  )                                                                 AS active_count,
+  COUNT(*) FILTER (
+    WHERE v.is_syncing AND v.last_seen >= NOW() - INTERVAL '5 minutes'
+  )                                                                 AS syncing_count,
+  COUNT(*) FILTER (
+    WHERE v.last_seen IS NULL OR v.last_seen < NOW() - INTERVAL '5 minutes'
+  )                                                                 AS offline_count,
+  MAX(v.block_height)                                               AS best_block,
+  (ARRAY_AGG(v.block_hash ORDER BY v.block_height DESC NULLS LAST))[1]
+                                                                    AS best_block_hash,
+  bt.avg_block_time_ms,
+  AVG(v.propagation_ms)                                             AS avg_propagation_ms,
+  mc.top_miners
+FROM skynet.v_stats_nodes v
+LEFT JOIN block_times  bt ON bt.chain_id = v.chain_id
+LEFT JOIN miner_counts mc ON mc.chain_id = v.chain_id
+WHERE v.chain_id IS NOT NULL
+GROUP BY v.chain_id, bt.avg_block_time_ms, mc.top_miners;
+
+-- Last 40 blocks per chain_id for charts.
+CREATE OR REPLACE VIEW skynet.v_stats_charts AS
+WITH ranked AS (
+  SELECT
+    chain_id,
+    number,
+    hash,
+    miner,
+    difficulty,
+    tx_count,
+    gas_used,
+    block_ts,
+    first_seen_at,
+    ROW_NUMBER() OVER (PARTITION BY chain_id ORDER BY number DESC) AS rn,
+    LAG(block_ts)  OVER (PARTITION BY chain_id ORDER BY number)    AS prev_ts
+  FROM skynet.stats_blocks
+)
+SELECT
+  chain_id,
+  number,
+  hash,
+  miner,
+  CASE
+    WHEN rn < 40 AND prev_ts IS NOT NULL
+    THEN EXTRACT(EPOCH FROM (block_ts - prev_ts)) * 1000
+  END AS block_time_ms,
+  difficulty,
+  tx_count,
+  gas_used,
+  block_ts,
+  first_seen_at
+FROM ranked
+WHERE rn <= 40;

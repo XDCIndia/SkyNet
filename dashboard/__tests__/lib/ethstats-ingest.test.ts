@@ -213,9 +213,42 @@ describe('mapBlock', () => {
       block: { number: 100, hash: '0xhash' },
       latestCommittedBlockInfo: { number: 99, hash: '0xparent', round: 5 },
     };
-    // We just verify mapBlock doesn't throw and still maps block fields
     const r = mapBlock(payload);
     expect(r.blockHeight).toBe(100);
+    expect(r.lastCommittedNumber).toBe(99);
+    expect(r.lastCommittedHash).toBe('0xparent');
+    expect(r.lastCommittedRound).toBe(5);
+  });
+
+  it('maps gas, difficulty, tx count and block timestamp', () => {
+    const payload: BlockPayload = {
+      id: 'node1',
+      block: {
+        number: 100,
+        hash: '0xhash',
+        miner: '0xminer',
+        gasUsed: 21000,
+        gasLimit: '30000000',
+        difficulty: '123456789012345678901234567890',
+        timestamp: 1750000000,
+        transactions: [{ hash: '0x1' }, { hash: '0x2' }, { hash: '0x3' }],
+      },
+    };
+    const r = mapBlock(payload);
+    expect(r.gasUsed).toBe(21000);
+    expect(r.gasLimit).toBe(30000000);
+    // difficulty stays a string to preserve NUMERIC precision
+    expect(r.difficulty).toBe('123456789012345678901234567890');
+    expect(r.txCount).toBe(3);
+    expect(r.blockTime).toBe(1750000000);
+  });
+
+  it('leaves new block fields undefined when absent', () => {
+    const r = mapBlock({ id: 'node1', block: { number: 1 } });
+    expect(r.gasUsed).toBeUndefined();
+    expect(r.txCount).toBeUndefined();
+    expect(r.blockTime).toBeUndefined();
+    expect(r.lastCommittedNumber).toBeUndefined();
   });
 });
 
@@ -234,7 +267,7 @@ describe('mapStats', () => {
     expect(r.isSyncing).toBe(false);
     expect(r.isActive).toBe(true);
     expect(r.mining).toBe(true);
-    expect(r.uptime).toBe(99);
+    expect(r.uptimePercent).toBe(99);
   });
 
   it('coerces string peers', () => {
@@ -387,6 +420,167 @@ describe('upsertEthstatsNode', () => {
     const firstCall = queryMock.mock.calls[0] as [string, unknown[]];
     expect(firstCall[0]).toContain('ON CONFLICT (name)');
   });
+
+  it('writes new skynet.nodes columns (uptime, mining, pending, committed, ip)', async () => {
+    const queryMock = vi.fn()
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [{ id: 'u1' }] })
+      .mockResolvedValue({ rows: [] });
+    const pool = { query: queryMock } as unknown as Pool;
+
+    await upsertEthstatsNode(pool, {
+      name: 'n',
+      clientType: 'geth',
+      uptimePercent: 98,
+      mining: true,
+      pendingTx: 7,
+      lastCommittedNumber: 99,
+      lastCommittedRound: 5,
+      lastCommittedHash: '0xcommitted',
+      nodeIp: '203.0.113.10',
+    });
+
+    const [sql, params] = queryMock.mock.calls[0] as [string, unknown[]];
+    expect(sql).toContain('uptime_percent');
+    expect(sql).toContain('mining');
+    expect(sql).toContain('pending_tx');
+    expect(sql).toContain('last_committed_number');
+    expect(sql).toContain('last_committed_round');
+    expect(sql).toContain('last_committed_hash');
+    expect(sql).toContain('node_ip');
+    // $12..$18 appended after the original 11 params
+    expect(params.slice(11)).toEqual([
+      98, true, 7, 99, 5, '0xcommitted', '203.0.113.10',
+    ]);
+  });
+
+  it('round-trips block gas/difficulty/txCount/committed into metrics + stats_blocks SQL', async () => {
+    const queryMock = vi.fn()
+      .mockResolvedValueOnce({ rows: [] })              // nodes upsert
+      .mockResolvedValueOnce({ rows: [{ id: 'u1' }] })  // id select
+      .mockResolvedValueOnce({ rows: [] })              // metrics insert
+      .mockResolvedValueOnce({ rows: [] });             // stats_blocks insert
+    const pool = { query: queryMock } as unknown as Pool;
+
+    // Simulate what a synthetic `block` envelope produces after mapBlock,
+    // merged onto a session record that got chainId from hello.
+    await upsertEthstatsNode(pool, {
+      name: 'xdc-node1',
+      chainId: 50,
+      clientType: 'geth',
+      blockHeight: 55000000,
+      blockHash: '0xblockhash',
+      coinbase: '0xminer',
+      gasUsed: 84000,
+      gasLimit: 30000000,
+      difficulty: '99999999999999999999',
+      txCount: 4,
+      blockTime: 1750000000,
+      lastCommittedNumber: 54999999,
+      lastCommittedRound: 12,
+      lastCommittedHash: '0xcommitted',
+      isActive: true,
+    });
+
+    expect(queryMock).toHaveBeenCalledTimes(4);
+
+    // ── metrics insert carries the new block columns ──
+    const [metricsSql, metricsParams] = queryMock.mock.calls[2] as [string, unknown[]];
+    expect(metricsSql).toContain('skynet.node_metrics');
+    expect(metricsSql).toContain('gas_used');
+    expect(metricsSql).toContain('gas_limit');
+    expect(metricsSql).toContain('difficulty');
+    expect(metricsSql).toContain('tx_count');
+    expect(metricsSql).toContain('block_time');
+    // $11..$15 = gas_used, gas_limit, difficulty, tx_count, block_time
+    expect(metricsParams.slice(10)).toEqual([
+      84000, 30000000, '99999999999999999999', 4, 1750000000,
+    ]);
+
+    // ── stats_blocks insert ──
+    const [blocksSql, blocksParams] = queryMock.mock.calls[3] as [string, unknown[]];
+    expect(blocksSql).toContain('skynet.stats_blocks');
+    expect(blocksSql).toContain('ON CONFLICT (chain_id, hash) DO NOTHING');
+    expect(blocksSql).toContain('to_timestamp');
+    expect(blocksParams).toEqual([
+      50,                 // chain_id
+      55000000,           // number
+      '0xblockhash',      // hash
+      '0xminer',          // miner
+      4,                  // tx_count
+      84000,              // gas_used
+      30000000,           // gas_limit
+      '99999999999999999999', // difficulty
+      1750000000,         // block_ts
+    ]);
+
+    // ── committed fields land in the nodes upsert params ──
+    const nodesParams = queryMock.mock.calls[0] as [string, unknown[]];
+    expect(nodesParams[1][14]).toBe(54999999); // last_committed_number ($15)
+    expect(nodesParams[1][15]).toBe(12);       // last_committed_round  ($16)
+    expect(nodesParams[1][16]).toBe('0xcommitted'); // last_committed_hash ($17)
+  });
+
+  it('replayed block still uses ON CONFLICT DO NOTHING for stats_blocks', async () => {
+    const queryMock = vi.fn().mockImplementation((sql: string) =>
+      Promise.resolve(
+        String(sql).includes('SELECT id FROM skynet.nodes')
+          ? { rows: [{ id: 'u1' }] }
+          : { rows: [] }
+      )
+    );
+    const pool = { query: queryMock } as unknown as Pool;
+
+    const rec = {
+      name: 'xdc-node1',
+      chainId: 50,
+      clientType: 'geth',
+      blockHeight: 100,
+      blockHash: '0xsamehash',
+      blockTime: 1750000000,
+    };
+
+    await upsertEthstatsNode(pool, rec);
+    await upsertEthstatsNode(pool, rec); // replay
+
+    const statsBlocksCalls = queryMock.mock.calls.filter((c) =>
+      String(c[0]).includes('skynet.stats_blocks')
+    ) as [string, unknown[]][];
+    expect(statsBlocksCalls).toHaveLength(2);
+    for (const [sql] of statsBlocksCalls) {
+      // never UPDATE — first_seen_at must survive replays
+      expect(sql).toContain('ON CONFLICT (chain_id, hash) DO NOTHING');
+      expect(sql).not.toContain('DO UPDATE');
+    }
+  });
+
+  it('skips stats_blocks insert when chainId or block hash is unknown', async () => {
+    const queryMock = vi.fn()
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [{ id: 'u1' }] })
+      .mockResolvedValue({ rows: [] });
+    const pool = { query: queryMock } as unknown as Pool;
+
+    // block hash but no chainId
+    await upsertEthstatsNode(pool, {
+      name: 'n',
+      clientType: 'geth',
+      blockHeight: 1,
+      blockHash: '0xabc',
+    });
+    // chainId but no block hash
+    await upsertEthstatsNode(pool, {
+      name: 'n',
+      chainId: 50,
+      clientType: 'geth',
+      blockHeight: 1,
+    });
+
+    const statsBlocksCalls = queryMock.mock.calls.filter((c) =>
+      String(c[0]).includes('skynet.stats_blocks')
+    );
+    expect(statsBlocksCalls).toHaveLength(0);
+  });
 });
 
 // =============================================================================
@@ -413,5 +607,239 @@ describe('malformed input safety', () => {
   it('parseEnvelope handles emit array with non-string first element', () => {
     const result = parseEnvelope(JSON.stringify({ emit: [42, {}] }));
     expect(result).toBeNull();
+  });
+});
+
+// =============================================================================
+// T16 gap-fill — validateSecret edge cases
+// (Constant-time behaviour is structural: safeEqual has no early return, so
+// both the equal-length and length-mismatch branches are exercised here
+// rather than by flaky wall-clock timing assertions.)
+// =============================================================================
+
+describe('validateSecret — gap-fill edge cases', () => {
+  it('tolerates empty segments from trailing/duplicate pipes', () => {
+    expect(validateSecret('secretA', 'secretA|')).toBe(true);
+    expect(validateSecret('secretB', 'secretA||secretB')).toBe(true);
+  });
+
+  it('rejects a prefix of a valid secret (no partial match)', () => {
+    expect(validateSecret('secr', 'secret')).toBe(false);
+  });
+
+  it('rejects a longer secret sharing the same prefix (length-mismatch branch)', () => {
+    expect(validateSecret('secretX', 'secret')).toBe(false);
+  });
+
+  it('does not trim whitespace on either side', () => {
+    expect(validateSecret('secret ', 'secret')).toBe(false);
+    expect(validateSecret(' secret', ' secret')).toBe(true);
+  });
+});
+
+// =============================================================================
+// T16 gap-fill — parseEnvelope edge cases
+// =============================================================================
+
+describe('parseEnvelope — gap-fill edge cases', () => {
+  it('ignores extra elements after the payload', () => {
+    const raw = JSON.stringify({ emit: ['block', { id: 'n' }, { junk: true }] });
+    const r = parseEnvelope(raw);
+    expect(r).not.toBeNull();
+    expect(r!.event).toBe('block');
+    expect(r!.payload).toEqual({ id: 'n' });
+  });
+
+  it('returns null for an empty emit array', () => {
+    expect(parseEnvelope(JSON.stringify({ emit: [] }))).toBeNull();
+  });
+
+  it('returns null for a top-level JSON array', () => {
+    expect(parseEnvelope('[1,2,3]')).toBeNull();
+  });
+
+  it('returns null for a bare JSON string that is not a primus frame', () => {
+    expect(parseEnvelope('"hello"')).toBeNull();
+  });
+});
+
+// =============================================================================
+// T16 gap-fill — mapHello edge cases
+// =============================================================================
+
+describe('mapHello — gap-fill edge cases', () => {
+  it('tolerates a missing info object', () => {
+    const r = mapHello({ id: 'bare-node', secret: 's' } as HelloPayload);
+    expect(r.name).toBe('bare-node');
+    expect(r.chainId).toBeUndefined();
+    expect(r.network).toBeUndefined();
+    expect(r.clientType).toBe('geth'); // default
+    expect(r.clientVersion).toBeUndefined();
+    expect(r.coinbase).toBeUndefined();
+  });
+
+  it('trims whitespace around net', () => {
+    const r = mapHello({ id: 'n', secret: 's', info: { net: ' 51 ' } });
+    expect(r.chainId).toBe(51);
+    expect(r.network).toBe('apothem');
+  });
+
+  it('non-numeric net yields no chainId or network', () => {
+    const r = mapHello({ id: 'n', secret: 's', info: { net: 'abc' } });
+    expect(r.chainId).toBeUndefined();
+    expect(r.network).toBeUndefined();
+  });
+
+  it.each([
+    ['Nethermind/v1.25.4', 'nethermind'],
+    ['erigon/2.60.0/linux-amd64', 'erigon'],
+    ['reth/v1.0.0', 'reth'],
+    ['XDC/v1.5.0/linux-amd64/go1.22', 'geth'],
+  ])('parses clientType=%s from node version string', (node, expected) => {
+    expect(mapHello({ id: 'n', secret: 's', info: { node } }).clientType).toBe(expected);
+  });
+
+  it('falls back to info.client for clientVersion when node is absent', () => {
+    const r = mapHello({ id: 'n', secret: 's', info: { client: '0.1.1' } });
+    expect(r.clientVersion).toBe('0.1.1');
+    expect(r.clientType).toBe('geth');
+  });
+});
+
+// =============================================================================
+// T16 gap-fill — mapBlock edge cases
+// =============================================================================
+
+describe('mapBlock — gap-fill edge cases', () => {
+  it('stringifies a numeric difficulty (precision guard)', () => {
+    const big = 2 ** 60;
+    const r = mapBlock({ id: 'n', block: { number: 1, difficulty: big } });
+    expect(r.difficulty).toBe(String(big));
+  });
+
+  it('ignores a non-array transactions field', () => {
+    const r = mapBlock({
+      id: 'n',
+      block: { number: 1, transactions: 7 as unknown as Array<{ hash: string }> },
+    });
+    expect(r.txCount).toBeUndefined();
+  });
+
+  it('treats an empty-string hash as absent', () => {
+    expect(mapBlock({ id: 'n', block: { number: 1, hash: '' } }).blockHash).toBeUndefined();
+  });
+
+  it('coerces a string timestamp', () => {
+    expect(mapBlock({ id: 'n', block: { number: 1, timestamp: '1750000000' } }).blockTime)
+      .toBe(1750000000);
+  });
+
+  it('floors a float block number and drops garbage numbers', () => {
+    expect(mapBlock({ id: 'n', block: { number: 100.9 } }).blockHeight).toBe(100);
+    expect(mapBlock({ id: 'n', block: { number: 'abc' } }).blockHeight).toBeUndefined();
+  });
+
+  it('handles partial latestCommittedBlockInfo (number only)', () => {
+    const r = mapBlock({ id: 'n', block: { number: 5 }, latestCommittedBlockInfo: { number: 4 } });
+    expect(r.lastCommittedNumber).toBe(4);
+    expect(r.lastCommittedRound).toBeUndefined();
+    expect(r.lastCommittedHash).toBeUndefined();
+  });
+
+  it('coerces string fields in latestCommittedBlockInfo', () => {
+    const r = mapBlock({
+      id: 'n',
+      block: { number: 5 },
+      latestCommittedBlockInfo: { number: '4', round: '2', hash: '0xh' },
+    });
+    expect(r.lastCommittedNumber).toBe(4);
+    expect(r.lastCommittedRound).toBe(2);
+    expect(r.lastCommittedHash).toBe('0xh');
+  });
+});
+
+// =============================================================================
+// T16 gap-fill — mapStats edge cases
+// =============================================================================
+
+describe('mapStats — gap-fill edge cases', () => {
+  it('maps gasPrice (string-coerced)', () => {
+    const r = mapStats({ id: 'n', stats: { gasPrice: '25000000000' } });
+    expect(r.gasPrice).toBe(25000000000);
+  });
+
+  it('coerces string uptime', () => {
+    const r = mapStats({ id: 'n', stats: { uptime: '97' as unknown as number } });
+    expect(r.uptimePercent).toBe(97);
+  });
+
+  it('ignores non-boolean syncing/active/mining values', () => {
+    const stats = { syncing: 1, active: 'yes', mining: 0 } as unknown as StatsPayload['stats'];
+    const r = mapStats({ id: 'n', stats });
+    expect(r.isSyncing).toBeUndefined();
+    expect(r.isActive).toBeUndefined();
+    expect(r.mining).toBeUndefined();
+  });
+});
+
+// =============================================================================
+// T16 gap-fill — mapPending / mapLatency edge cases
+// =============================================================================
+
+describe('mapPending — gap-fill edge cases', () => {
+  it('stats present without pending → undefined', () => {
+    expect(mapPending({ id: 'n', stats: {} }).pendingTx).toBeUndefined();
+  });
+
+  it('truncates float pending strings via parseInt', () => {
+    const payload: PendingPayload = { id: 'n', stats: { pending: '7.9' as unknown as number } };
+    expect(mapPending(payload).pendingTx).toBe(7);
+  });
+});
+
+describe('mapLatency — gap-fill edge cases', () => {
+  it('non-numeric latency string → undefined, never NaN', () => {
+    const r = mapLatency({ id: 'n', latency: 'fast' });
+    expect(r.latencyMs).toBeUndefined();
+  });
+
+  it('floors float latency', () => {
+    expect(mapLatency({ id: 'n', latency: 55.9 }).latencyMs).toBe(55);
+  });
+});
+
+// =============================================================================
+// T16 gap-fill — upsertEthstatsNode metrics param positions
+// =============================================================================
+
+describe('upsertEthstatsNode — gap-fill', () => {
+  it('latency-only record still inserts a metrics row (rpc_latency_ms $8)', async () => {
+    const queryMock = vi.fn()
+      .mockResolvedValueOnce({ rows: [] })              // upsert
+      .mockResolvedValueOnce({ rows: [{ id: 'u1' }] })  // id select
+      .mockResolvedValueOnce({ rows: [] });             // metrics insert
+    const pool = { query: queryMock } as unknown as Pool;
+
+    await upsertEthstatsNode(pool, { name: 'n', clientType: 'geth', latencyMs: 123 });
+
+    // latencyMs counts as a metric → 3 calls; no chainId/blockHash → no stats_blocks
+    expect(queryMock).toHaveBeenCalledTimes(3);
+    const [sql, params] = queryMock.mock.calls[2] as [string, unknown[]];
+    expect(sql).toContain('rpc_latency_ms');
+    expect(params[7]).toBe(123);   // $8 rpc_latency_ms
+    expect(params[9]).toBeNull();  // $10 gas_price absent
+  });
+
+  it('metrics insert carries gas_price at $10 when provided', async () => {
+    const queryMock = vi.fn()
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [{ id: 'u1' }] })
+      .mockResolvedValue({ rows: [] });
+    const pool = { query: queryMock } as unknown as Pool;
+
+    await upsertEthstatsNode(pool, { name: 'n', clientType: 'geth', peerCount: 3, gasPrice: 250 });
+
+    const [, params] = queryMock.mock.calls[2] as [string, unknown[]];
+    expect(params[9]).toBe(250); // $10 gas_price
   });
 });

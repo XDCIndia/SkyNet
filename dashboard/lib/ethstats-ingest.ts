@@ -109,10 +109,27 @@ export interface EthstatsNodeRecord {
   isActive?: boolean;
   pendingTx?: number;
   gasPrice?: number;
-  uptime?: number;
+  /** uptime percent (0-100) reported by the node → skynet.nodes.uptime_percent */
+  uptimePercent?: number;
   mining?: boolean;
   /** rpc latency in ms */
   latencyMs?: number;
+  /** gas used by the latest block */
+  gasUsed?: number;
+  /** gas limit of the latest block */
+  gasLimit?: number;
+  /** difficulty of the latest block (kept as string to preserve NUMERIC precision) */
+  difficulty?: string;
+  /** transaction count of the latest block */
+  txCount?: number;
+  /** latest block timestamp (unix seconds) — used for avg-block-time computations */
+  blockTime?: number;
+  /** XDC GP5 latest committed block info */
+  lastCommittedNumber?: number;
+  lastCommittedRound?: number;
+  lastCommittedHash?: string;
+  /** remote IP of the node's websocket connection */
+  nodeIp?: string;
 }
 
 // =============================================================================
@@ -243,11 +260,24 @@ export function mapHello(payload: HelloPayload): EthstatsNodeRecord {
 export function mapBlock(payload: BlockPayload): Partial<EthstatsNodeRecord> {
   const b = payload.block;
   if (!b) return { name: payload.id };
+  const committed = payload.latestCommittedBlockInfo;
   return {
     name: payload.id,
     blockHeight: toInt(b.number),
     blockHash: b.hash || undefined,
     coinbase: b.miner || undefined,
+    gasUsed: toInt(b.gasUsed),
+    gasLimit: toInt(b.gasLimit),
+    // keep difficulty as a string — values can exceed 2^53, DB column is NUMERIC
+    difficulty:
+      b.difficulty === undefined || b.difficulty === null
+        ? undefined
+        : String(b.difficulty),
+    txCount: Array.isArray(b.transactions) ? b.transactions.length : undefined,
+    blockTime: toInt(b.timestamp),
+    lastCommittedNumber: toInt(committed?.number),
+    lastCommittedRound: toInt(committed?.round),
+    lastCommittedHash: committed?.hash || undefined,
   };
 }
 
@@ -260,7 +290,7 @@ export function mapStats(payload: StatsPayload): Partial<EthstatsNodeRecord> {
     isSyncing: typeof s.syncing === 'boolean' ? s.syncing : undefined,
     isActive: typeof s.active === 'boolean' ? s.active : undefined,
     gasPrice: toInt(s.gasPrice),
-    uptime: toInt(s.uptime),
+    uptimePercent: toInt(s.uptime),
     mining: typeof s.mining === 'boolean' ? s.mining : undefined,
   };
 }
@@ -319,13 +349,19 @@ export async function upsertEthstatsNode(
     `INSERT INTO skynet.nodes
        (name, host, role, network, chain_id, client_type, client_version,
         coinbase, block_height, block_hash, peer_count, is_syncing,
-        status, is_active, last_seen, last_heartbeat)
+        status, is_active, last_seen, last_heartbeat,
+        uptime_percent, mining, pending_tx,
+        last_committed_number, last_committed_round, last_committed_hash,
+        node_ip)
      VALUES
        ($1,  '',  'fullnode',
         $2, $3, $4, $5,
         $6, $7, $8, $9, $10,
         CASE WHEN $11 THEN 'active' ELSE 'inactive' END,
-        $11, NOW(), NOW())
+        $11, NOW(), NOW(),
+        $12, $13, $14,
+        $15, $16, $17,
+        $18)
      ON CONFLICT (name) DO UPDATE SET
        network         = COALESCE($2,  skynet.nodes.network),
        chain_id        = COALESCE($3,  skynet.nodes.chain_id),
@@ -339,7 +375,14 @@ export async function upsertEthstatsNode(
        status          = CASE WHEN $11 THEN 'active' ELSE skynet.nodes.status END,
        is_active       = CASE WHEN $11 THEN true     ELSE skynet.nodes.is_active END,
        last_seen       = NOW(),
-       last_heartbeat  = CASE WHEN $11 THEN NOW() ELSE skynet.nodes.last_heartbeat END`,
+       last_heartbeat  = CASE WHEN $11 THEN NOW() ELSE skynet.nodes.last_heartbeat END,
+       uptime_percent        = COALESCE($12, skynet.nodes.uptime_percent),
+       mining                = COALESCE($13, skynet.nodes.mining),
+       pending_tx            = COALESCE($14, skynet.nodes.pending_tx),
+       last_committed_number = COALESCE($15, skynet.nodes.last_committed_number),
+       last_committed_round  = COALESCE($16, skynet.nodes.last_committed_round),
+       last_committed_hash   = COALESCE($17, skynet.nodes.last_committed_hash),
+       node_ip               = COALESCE($18, skynet.nodes.node_ip)`,
     [
       rec.name,
       rec.network ?? null,
@@ -352,6 +395,13 @@ export async function upsertEthstatsNode(
       rec.peerCount ?? null,
       rec.isSyncing ?? null,
       rec.isActive ?? false,
+      rec.uptimePercent ?? null,
+      rec.mining ?? null,
+      rec.pendingTx ?? null,
+      rec.lastCommittedNumber ?? null,
+      rec.lastCommittedRound ?? null,
+      rec.lastCommittedHash ?? null,
+      rec.nodeIp ?? null,
     ]
   );
 
@@ -371,27 +421,63 @@ export async function upsertEthstatsNode(
     rec.peerCount !== undefined ||
     rec.isSyncing !== undefined ||
     rec.latencyMs !== undefined ||
-    rec.pendingTx !== undefined;
+    rec.pendingTx !== undefined ||
+    rec.gasUsed !== undefined ||
+    rec.gasLimit !== undefined ||
+    rec.difficulty !== undefined ||
+    rec.txCount !== undefined ||
+    rec.blockTime !== undefined;
 
-  if (!hasMetric) return;
+  if (hasMetric) {
+    await pool.query(
+      `INSERT INTO skynet.node_metrics
+         (node_id, block_height, block_hash, peer_count, is_syncing,
+          client_type, client_version, rpc_latency_ms, tx_pool_pending,
+          gas_price, gas_used, gas_limit, difficulty, tx_count, block_time,
+          collected_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
+               NOW())`,
+      [
+        nodeId,
+        rec.blockHeight ?? null,
+        rec.blockHash ?? null,
+        rec.peerCount ?? null,
+        rec.isSyncing ?? null,
+        rec.clientType ?? null,
+        rec.clientVersion ?? null,
+        rec.latencyMs ?? null,
+        rec.pendingTx ?? null,
+        rec.gasPrice ?? null,
+        rec.gasUsed ?? null,
+        rec.gasLimit ?? null,
+        rec.difficulty ?? null,
+        rec.txCount ?? null,
+        rec.blockTime ?? null,
+      ]
+    );
+  }
 
-  await pool.query(
-    `INSERT INTO skynet.node_metrics
-       (node_id, block_height, block_hash, peer_count, is_syncing,
-        client_type, client_version, rpc_latency_ms, tx_pool_pending,
-        gas_price, collected_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW())`,
-    [
-      nodeId,
-      rec.blockHeight ?? null,
-      rec.blockHash ?? null,
-      rec.peerCount ?? null,
-      rec.isSyncing ?? null,
-      rec.clientType ?? null,
-      rec.clientVersion ?? null,
-      rec.latencyMs ?? null,
-      rec.pendingTx ?? null,
-      rec.gasPrice ?? null,
-    ]
-  );
+  // ─── 4. Record the block in stats_blocks ────────────────────────────────────
+  // Skipped when chain id (hello) or block hash is unknown.
+  // ON CONFLICT DO NOTHING so a replayed block never overwrites first_seen_at.
+  if (rec.chainId !== undefined && rec.blockHash) {
+    await pool.query(
+      `INSERT INTO skynet.stats_blocks
+         (chain_id, number, hash, miner, tx_count, gas_used, gas_limit,
+          difficulty, block_ts)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, to_timestamp($9))
+       ON CONFLICT (chain_id, hash) DO NOTHING`,
+      [
+        rec.chainId,
+        rec.blockHeight ?? null,
+        rec.blockHash,
+        rec.coinbase ?? null,
+        rec.txCount ?? null,
+        rec.gasUsed ?? null,
+        rec.gasLimit ?? null,
+        rec.difficulty ?? null,
+        rec.blockTime ?? null,
+      ]
+    );
+  }
 }

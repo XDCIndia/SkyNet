@@ -1,0 +1,338 @@
+/**
+ * Geo-enrichment for skynet.nodes — resolves node IPs to lat/lng/city/country
+ * so the dashboard map can plot ethstats-fed nodes.
+ *
+ * Geolocation source: ip-api.com batch endpoint (same pattern as
+ * app/api/security/nodes/route.ts `geolocateBatch`), extended with lat/lon.
+ * Free tier limits: ≤45 req/min single, batch up to 100 IPs per request —
+ * so we send sequential batches with a configurable delay between them.
+ *
+ * Never throws: every stage catches and logs, the cycle always completes.
+ */
+
+import type { Pool } from 'pg';
+
+// =============================================================================
+// Types
+// =============================================================================
+
+export interface GeoResult {
+  countryCode: string;
+  city: string;
+  lat: number;
+  lng: number;
+}
+
+export interface GeoEnrichOptions {
+  /** Max IPs per ip-api batch request (ip-api max: 100). */
+  batchSize?: number;
+  /** Delay between batch requests (rate limiting). Default 4500ms (~13 req/min). */
+  batchDelayMs?: number;
+  /** Per-request timeout. */
+  fetchTimeoutMs?: number;
+  /** Max candidate nodes processed per cycle. */
+  maxNodesPerCycle?: number;
+  /** Only enrich nodes seen within this window (minutes). Default 1440 (24h). */
+  seenWithinMinutes?: number;
+  /** Shared in-memory IP → geo cache (persists across cycles). */
+  cache?: Map<string, GeoResult | null>;
+  /** Injectable logger; defaults to JSON-lines on stdout. */
+  log?: (level: 'debug' | 'info' | 'warn' | 'error' | 'fatal', message: string, context?: Record<string, unknown>) => void;
+}
+
+export interface GeoEnrichSummary {
+  candidates: number;
+  skippedPrivate: number;
+  cacheHits: number;
+  queried: number;
+  resolved: number;
+  updated: number;
+  durationMs: number;
+}
+
+type LogLevel = 'debug' | 'info' | 'warn' | 'error' | 'fatal';
+
+type JsonLog = (level: LogLevel, message: string, context?: Record<string, unknown>) => void;
+
+const defaultLog: JsonLog = (level, message, context) => {
+  process.stdout.write(JSON.stringify({
+    timestamp: new Date().toISOString(),
+    level,
+    service: 'skynet-geo-enrich',
+    message,
+    ...context,
+  }) + '\n');
+};
+
+// =============================================================================
+// Private / reserved IP detection
+// =============================================================================
+
+function isPrivateIpv4(ip: string): boolean {
+  const parts = ip.split('.');
+  if (parts.length !== 4) return true; // malformed — treat as not geolocatable
+  const octets = parts.map((p) => Number(p));
+  if (octets.some((o) => !Number.isInteger(o) || o < 0 || o > 255)) return true;
+  const [a, b] = octets as [number, number, number, number];
+  if (a === 10) return true;                          // 10.0.0.0/8
+  if (a === 127) return true;                         // 127.0.0.0/8 loopback
+  if (a === 169 && b === 254) return true;            // 169.254.0.0/16 link-local
+  if (a === 172 && b >= 16 && b <= 31) return true;   // 172.16.0.0/12
+  if (a === 192 && b === 168) return true;            // 192.168.0.0/16
+  if (a === 0) return true;                           // 0.0.0.0/8
+  if (a >= 224) return true;                          // multicast + reserved
+  return false;
+}
+
+function isPrivateIpv6(ip: string): boolean {
+  const norm = ip.toLowerCase();
+  if (norm === '::1' || norm === '::') return true;   // loopback / unspecified
+  // First hextet after expanding the common short forms is enough for
+  // fc00::/7 (fcxx–fdxx) and fe80::/10 (fe80–febf).
+  const first = norm.split(':')[0] || '0';
+  const firstHextet = parseInt(first, 16);
+  if (Number.isNaN(firstHextet)) return true;
+  if ((firstHextet & 0xfe00) === 0xfc00) return true; // fc00::/7 unique-local
+  if ((firstHextet & 0xffc0) === 0xfe80) return true; // fe80::/10 link-local
+  return false;
+}
+
+/**
+ * Returns true for private, loopback, link-local, reserved or malformed IPs
+ * that ip-api cannot meaningfully geolocate. Exported for unit tests.
+ */
+export function isPrivateIp(ip: string): boolean {
+  if (!ip || typeof ip !== 'string') return true;
+  const trimmed = ip.trim();
+  if (!trimmed) return true;
+  // Strip IPv4-mapped IPv6 prefix, e.g. ::ffff:1.2.3.4
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(trimmed);
+  if (mapped) return isPrivateIpv4(mapped[1]!);
+  if (trimmed.includes(':')) return isPrivateIpv6(trimmed);
+  return isPrivateIpv4(trimmed);
+}
+
+// =============================================================================
+// ip-api.com batch geolocation
+// =============================================================================
+
+const IP_API_BATCH_URL =
+  'http://ip-api.com/batch?fields=status,message,query,countryCode,city,lat,lon';
+
+interface IpApiBatchItem {
+  status: string;
+  message?: string;
+  query: string;
+  countryCode?: string;
+  city?: string;
+  lat?: number;
+  lon?: number;
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * Geolocate a chunk of IPs via the ip-api.com batch endpoint.
+ * Mirrors the fetch pattern in app/api/security/nodes/route.ts.
+ * On 429, honors X-Ttl/Retry-After and retries the chunk once.
+ */
+async function geolocateBatch(
+  ips: string[],
+  timeoutMs: number,
+  log: JsonLog,
+): Promise<Map<string, GeoResult | null>> {
+  const result = new Map<string, GeoResult | null>();
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await fetch(IP_API_BATCH_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(ips.map((ip) => ({ query: ip }))),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+
+      if (res.status === 429) {
+        const retryAfterSec =
+          parseInt(res.headers.get('x-ttl') || '', 10) ||
+          parseInt(res.headers.get('retry-after') || '', 10) ||
+          60;
+        log('warn', 'geo_rate_limited', { retryAfterSec, attempt });
+        if (attempt === 0) {
+          await sleep(retryAfterSec * 1000);
+          continue;
+        }
+        break;
+      }
+
+      if (!res.ok) {
+        log('warn', 'geo_http_error', { status: res.status });
+        break;
+      }
+
+      const data = (await res.json()) as IpApiBatchItem[];
+      for (const item of data) {
+        if (
+          item.status === 'success' &&
+          typeof item.lat === 'number' &&
+          typeof item.lon === 'number'
+        ) {
+          result.set(item.query, {
+            countryCode: (item.countryCode || '').slice(0, 5),
+            city: (item.city || '').slice(0, 100),
+            lat: item.lat,
+            lng: item.lon,
+          });
+        } else {
+          result.set(item.query, null);
+        }
+      }
+      return result;
+    } catch (err) {
+      log('warn', 'geo_batch_error', {
+        error: err instanceof Error ? err.message : String(err),
+        batchSize: ips.length,
+      });
+      break;
+    }
+  }
+  return result;
+}
+
+// =============================================================================
+// Main cycle
+// =============================================================================
+
+/**
+ * Run one enrichment cycle: pick active, recently-seen nodes with an IP but
+ * no location, geolocate them, and update skynet.nodes.location_*.
+ *
+ * Resolves column presence at runtime (`node_ip` lands with migration 024),
+ * so the worker degrades gracefully before/without that migration.
+ */
+export async function runGeoEnrichCycle(
+  pool: Pool,
+  opts: GeoEnrichOptions = {},
+): Promise<GeoEnrichSummary> {
+  const startedAt = Date.now();
+  const log = opts.log ?? defaultLog;
+  const batchSize = Math.min(opts.batchSize ?? 100, 100);
+  const batchDelayMs = opts.batchDelayMs ?? 4_500;
+  const fetchTimeoutMs = opts.fetchTimeoutMs ?? 8_000;
+  const maxNodes = opts.maxNodesPerCycle ?? 1_000;
+  const seenWithinMinutes = opts.seenWithinMinutes ?? 1_440;
+  const cache = opts.cache ?? new Map<string, GeoResult | null>();
+
+  const summary: GeoEnrichSummary = {
+    candidates: 0,
+    skippedPrivate: 0,
+    cacheHits: 0,
+    queried: 0,
+    resolved: 0,
+    updated: 0,
+    durationMs: 0,
+  };
+
+  try {
+    // ── 0. Bail out cleanly if node_ip doesn't exist yet (pre-migration-024) ──
+    const colRes = await pool.query<{ exists: boolean }>(
+      `SELECT EXISTS (
+         SELECT 1 FROM information_schema.columns
+         WHERE table_schema = 'skynet' AND table_name = 'nodes' AND column_name = 'node_ip'
+       ) AS exists`,
+    );
+    if (!colRes.rows[0]?.exists) {
+      log('info', 'geo_enrich_skipped', { reason: 'node_ip column not present yet' });
+      summary.durationMs = Date.now() - startedAt;
+      return summary;
+    }
+
+    // ── 1. Candidates: has IP, no location, active and recently seen ─────────
+    const rows = await pool.query<{ id: string; node_ip: string }>(
+      `SELECT id, node_ip
+         FROM skynet.nodes
+        WHERE node_ip IS NOT NULL
+          AND node_ip <> ''
+          AND location_lat IS NULL
+          AND is_active = true
+          AND last_seen > NOW() - ($1 || ' minutes')::interval
+        ORDER BY last_seen DESC
+        LIMIT $2`,
+      [String(seenWithinMinutes), maxNodes],
+    );
+    summary.candidates = rows.rows.length;
+
+    // ── 2. Filter private IPs, dedupe, apply cache ────────────────────────────
+    const ipToNodeIds = new Map<string, string[]>();
+    const resolvedNow = new Map<string, GeoResult | null>();
+
+    for (const row of rows.rows) {
+      const ip = row.node_ip.trim();
+      if (isPrivateIp(ip)) {
+        summary.skippedPrivate++;
+        continue;
+      }
+      if (cache.has(ip)) {
+        summary.cacheHits++;
+        const cached = cache.get(ip);
+        if (cached) resolvedNow.set(ip, cached);
+        continue;
+      }
+      const ids = ipToNodeIds.get(ip);
+      if (ids) ids.push(row.id);
+      else ipToNodeIds.set(ip, [row.id]);
+    }
+
+    // ── 3. Geolocate unknown IPs in rate-limited batches ─────────────────────
+    const toQuery = [...ipToNodeIds.keys()];
+    for (let i = 0; i < toQuery.length; i += batchSize) {
+      const chunk = toQuery.slice(i, i + batchSize);
+      const geo = await geolocateBatch(chunk, fetchTimeoutMs, log);
+      summary.queried += chunk.length;
+      for (const ip of chunk) {
+        const r = geo.get(ip) ?? null;
+        cache.set(ip, r);
+        if (r) {
+          resolvedNow.set(ip, r);
+          summary.resolved++;
+        }
+      }
+      if (i + batchSize < toQuery.length) await sleep(batchDelayMs);
+    }
+
+    // ── 4. Persist ────────────────────────────────────────────────────────────
+    for (const [ip, geo] of resolvedNow) {
+      if (!geo) continue;
+      try {
+        const upd = await pool.query(
+          `UPDATE skynet.nodes
+              SET location_lat     = $1,
+                  location_lng     = $2,
+                  location_country = $3,
+                  location_city    = $4,
+                  updated_at       = NOW()
+            WHERE node_ip = $5
+              AND location_lat IS NULL`,
+          [geo.lat, geo.lng, geo.countryCode || null, geo.city || null, ip],
+        );
+        summary.updated += upd.rowCount ?? 0;
+      } catch (err) {
+        log('error', 'geo_update_error', {
+          ip,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
+  } catch (err) {
+    // Cycle must never throw — the caller's interval keeps running.
+    log('error', 'geo_enrich_cycle_error', {
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  summary.durationMs = Date.now() - startedAt;
+  log('info', 'geo_enrich_cycle_done', { ...summary });
+  return summary;
+}

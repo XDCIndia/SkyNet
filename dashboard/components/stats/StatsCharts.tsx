@@ -1,0 +1,219 @@
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+import LineChart from '@/components/charts/LineChart';
+import type {
+  StatsChartSeries,
+  StatsPropagationBucket,
+  StatsTopMiner,
+} from '@/lib/hooks/useWebSocket';
+
+export interface StatsChartsProps {
+  series: StatsChartSeries | null;
+  histogram: StatsPropagationBucket[];
+  topMiners: StatsTopMiner[];
+  /** Label of the chain the series belongs to (null when no chain is available). */
+  chainLabel: string | null;
+}
+
+/** Measure the card width so the fixed-width SVG LineChart stays responsive. */
+function useContainerWidth() {
+  const ref = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(0);
+  useEffect(() => {
+    if (!ref.current) return;
+    const observer = new ResizeObserver(entries => {
+      const w = entries[0]?.contentRect.width;
+      if (w) setWidth(Math.floor(w));
+    });
+    observer.observe(ref.current);
+    return () => observer.disconnect();
+  }, []);
+  return { ref, width };
+}
+
+/** Drop null samples, keeping block-number labels aligned with values. */
+function cleanSeries(
+  values: Array<number | string | null> | undefined,
+  labels: Array<number> | undefined
+): { data: number[]; labels: string[] } {
+  const data: number[] = [];
+  const outLabels: string[] = [];
+  (values ?? []).forEach((v, i) => {
+    if (v == null) return;
+    const n = Number(v);
+    if (!Number.isFinite(n)) return;
+    data.push(n);
+    outLabels.push(labels?.[i] != null ? `#${labels[i]}` : '');
+  });
+  return { data, labels: outLabels };
+}
+
+function truncateAddress(addr: string): string {
+  if (addr.length <= 14) return addr;
+  return `${addr.slice(0, 8)}…${addr.slice(-6)}`;
+}
+
+function ChartCard({
+  title,
+  values,
+  labels,
+  color,
+  unit,
+}: {
+  title: string;
+  values: Array<number | string | null> | undefined;
+  labels: Array<number> | undefined;
+  color: string;
+  unit?: string;
+}) {
+  const { ref, width } = useContainerWidth();
+  const { data, labels: xLabels } = cleanSeries(values, labels);
+
+  return (
+    <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-2xl p-4">
+      <h3 className="text-[14px] font-medium text-[var(--text-primary)] mb-2">{title}</h3>
+      <div ref={ref} className="w-full overflow-hidden">
+        {width > 0 && data.length >= 2 ? (
+          <LineChart
+            data={data}
+            labels={xLabels}
+            width={width}
+            height={150}
+            color={color}
+            unit={unit}
+            showArea
+          />
+        ) : (
+          <div className="h-[150px] flex items-center justify-center text-[12px] text-[var(--text-secondary)]">
+            No data yet
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Charts row for /stats (issue #479, T11).
+ * Live 40-block series (block time, difficulty, tx count, gas used) in a
+ * 2×2 grid that stacks under lg, plus the block propagation histogram and a
+ * top-miners ranked list. All colors come from theme CSS vars so dark/light
+ * mode invert automatically.
+ */
+export default function StatsCharts({ series, histogram, topMiners, chainLabel }: StatsChartsProps) {
+  const buckets = [...histogram].sort((a, b) => a.bucketMs - b.bucketMs);
+  const maxBucketCount = Math.max(1, ...buckets.map(b => b.count));
+  const miners = [...topMiners].sort((a, b) => b.blocks - a.blocks).slice(0, 10);
+  const maxMinerBlocks = Math.max(1, ...miners.map(m => m.blocks));
+
+  return (
+    <section aria-label="Block charts" className="space-y-4">
+      <div className="flex items-center gap-2">
+        <h2 className="text-[14px] font-medium text-[var(--text-secondary)]">
+          Block Charts{chainLabel ? ` — ${chainLabel}` : ''}
+        </h2>
+      </div>
+
+      {/* 2×2 grid, stacks under lg */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <ChartCard
+          title="Block Time"
+          values={series?.blockTime}
+          labels={series?.labels}
+          color="var(--accent-blue)"
+          unit="s"
+        />
+        <ChartCard
+          title="Difficulty"
+          values={series?.difficulty}
+          labels={series?.labels}
+          color="var(--warning)"
+        />
+        <ChartCard
+          title="Transactions per Block"
+          values={series?.txCount}
+          labels={series?.labels}
+          color="var(--success)"
+        />
+        <ChartCard
+          title="Gas Used"
+          values={series?.gasUsed}
+          labels={series?.labels}
+          color="var(--purple)"
+        />
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        {/* Propagation histogram */}
+        <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-2xl p-4">
+          <h3 className="text-[14px] font-medium text-[var(--text-primary)] mb-2">
+            Block Propagation
+          </h3>
+          {buckets.length === 0 ? (
+            <div className="h-[150px] flex items-center justify-center text-[12px] text-[var(--text-secondary)]">
+              No data yet
+            </div>
+          ) : (
+            <div
+              role="img"
+              aria-label={`Propagation histogram: ${buckets.map(b => `${b.count} blocks under ${b.bucketMs}ms`).join(', ')}`}
+              className="h-[150px] flex items-end gap-1"
+            >
+              {buckets.map(b => (
+                <div key={b.bucketMs} className="flex-1 flex flex-col items-center gap-1 min-w-0">
+                  <span className="text-[12px] tabular-nums text-[var(--text-secondary)]">
+                    {b.count}
+                  </span>
+                  <div
+                    title={`≤${b.bucketMs}ms: ${b.count} blocks`}
+                    className="w-full rounded-t bg-[var(--accent-blue)]"
+                    style={{ height: `${Math.max(2, (b.count / maxBucketCount) * 100)}%` }}
+                  />
+                  <span className="text-[12px] tabular-nums text-[var(--text-secondary)] whitespace-nowrap">
+                    {b.bucketMs >= 1000 ? `${(b.bucketMs / 1000).toFixed(0)}s` : `${b.bucketMs}ms`}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Top miners */}
+        <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-2xl p-4">
+          <h3 className="text-[14px] font-medium text-[var(--text-primary)] mb-2">Top Miners</h3>
+          {miners.length === 0 ? (
+            <div className="h-[150px] flex items-center justify-center text-[12px] text-[var(--text-secondary)]">
+              No data yet
+            </div>
+          ) : (
+            <ol className="space-y-1.5">
+              {miners.map((m, idx) => (
+                <li key={m.miner} className="flex items-center gap-2 text-[13px]">
+                  <span className="w-5 text-right tabular-nums text-[var(--text-tertiary)]">
+                    {idx + 1}
+                  </span>
+                  <span
+                    className="font-mono text-[var(--text-primary)] whitespace-nowrap"
+                    title={m.miner}
+                  >
+                    {truncateAddress(m.miner)}
+                  </span>
+                  <span className="flex-1 h-1.5 rounded-full bg-[var(--border-subtle)] overflow-hidden">
+                    <span
+                      className="block h-full rounded-full bg-[var(--success)]"
+                      style={{ width: `${(m.blocks / maxMinerBlocks) * 100}%` }}
+                    />
+                  </span>
+                  <span className="tabular-nums text-[var(--text-secondary)] w-10 text-right">
+                    {m.blocks}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}

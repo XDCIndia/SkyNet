@@ -186,6 +186,11 @@ async function handleMessage(ws: EthstatsSocket, raw: string): Promise<void> {
     const rec = mapHello(hp);
     ws.authenticated = true;
     ws.nodeName = rec.name;
+    // Persist the client IP (x-forwarded-for already wins in remoteIp);
+    // strip the ::ffff: IPv4-mapped prefix when present.
+    rec.nodeIp = ws.remoteIp.startsWith('::ffff:')
+      ? ws.remoteIp.slice('::ffff:'.length)
+      : ws.remoteIp;
     ws.nodeRecord = rec;
 
     jsonLog('info', 'ethstats_hello', {

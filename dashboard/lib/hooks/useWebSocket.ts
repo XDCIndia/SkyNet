@@ -3,9 +3,81 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 
 interface WebSocketMessage {
-  type: 'metrics' | 'incidents' | 'peers' | 'health' | 'error' | 'ack';
+  type: 'metrics' | 'incidents' | 'peers' | 'health' | 'nodes' | 'blocks' | 'error' | 'ack';
   data: unknown;
   timestamp: string;
+}
+
+export interface StatsNetworkSummary {
+  chainId: number;
+  name: string | null;
+  nodeCount: number;
+  active: number;
+  syncing: number;
+  bestBlock: number | null;
+  avgBlockTime: number | null;
+  avgPropagationMs: number | null;
+}
+
+export interface StatsNode {
+  name: string;
+  chainId: number | null;
+  network: string | null;
+  ip: string | null;
+  coinbase: string | null;
+  clientType: string | null;
+  clientVersion: string | null;
+  blockNumber: number | null;
+  blockHash: string | null;
+  peers: number | null;
+  pending: number | null;
+  gasPrice: number | null;
+  latencyMs: number | null;
+  active: boolean;
+  syncing: boolean;
+  mining: boolean;
+  uptimePercent: number | null;
+  propagationMs: number | null;
+  lastCommitted: { number: number | null; round: number | null; hash: string | null } | null;
+  lat: number | null;
+  lng: number | null;
+  country: string | null;
+}
+
+export interface StatsNodesPayload {
+  network: StatsNetworkSummary[];
+  nodes: StatsNode[];
+}
+
+export interface StatsChartSeries {
+  blockTime: Array<number | null>;
+  difficulty: Array<string | number | null>;
+  txCount: Array<number | null>;
+  gasUsed: Array<number | null>;
+  labels: Array<number>;
+}
+
+export interface StatsTopMiner {
+  miner: string;
+  blocks: number;
+}
+
+export interface StatsPropagationBucket {
+  bucketMs: number;
+  count: number;
+}
+
+export interface StatsBestBlock {
+  number: number;
+  hash: string | null;
+  ts: string | null;
+}
+
+export interface StatsBlocksPayload {
+  charts: Record<string, StatsChartSeries>;
+  topMiners: Record<string, StatsTopMiner[]>;
+  propagationHistogram: Record<string, StatsPropagationBucket[]>;
+  best: Record<string, StatsBestBlock>;
 }
 
 interface UseWebSocketReturn {
@@ -13,6 +85,8 @@ interface UseWebSocketReturn {
   incidents: unknown | null;
   peers: unknown | null;
   health: unknown | null;
+  nodes: StatsNodesPayload | null;
+  blocks: StatsBlocksPayload | null;
   connected: boolean;
   error: string | null;
   send: (message: Record<string, unknown>) => void;
@@ -34,6 +108,8 @@ export function useWebSocket(): UseWebSocketReturn {
   const [incidents, setIncidents] = useState<unknown | null>(null);
   const [peers, setPeers] = useState<unknown | null>(null);
   const [health, setHealth] = useState<unknown | null>(null);
+  const [nodes, setNodes] = useState<StatsNodesPayload | null>(null);
+  const [blocks, setBlocks] = useState<StatsBlocksPayload | null>(null);
 
   const connect = useCallback(() => {
     if (ws.current?.readyState === WebSocket.OPEN) return;
@@ -51,7 +127,7 @@ export function useWebSocket(): UseWebSocketReturn {
         // Subscribe to default channels
         socket.send(JSON.stringify({
           type: 'subscribe',
-          channels: ['metrics', 'incidents', 'peers', 'health']
+          channels: ['metrics', 'incidents', 'peers', 'health', 'nodes', 'blocks']
         }));
       };
 
@@ -71,6 +147,12 @@ export function useWebSocket(): UseWebSocketReturn {
               break;
             case 'health':
               setHealth(message.data);
+              break;
+            case 'nodes':
+              setNodes(message.data as StatsNodesPayload);
+              break;
+            case 'blocks':
+              setBlocks(message.data as StatsBlocksPayload);
               break;
             case 'error':
               console.error('[WebSocket] Server error:', message.data);
@@ -141,6 +223,8 @@ export function useWebSocket(): UseWebSocketReturn {
     incidents,
     peers,
     health,
+    nodes,
+    blocks,
     connected,
     error,
     send,

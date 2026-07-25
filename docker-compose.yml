@@ -36,14 +36,42 @@ services:
     build:
       context: ./dashboard
       dockerfile: Dockerfile
+      target: sidecars
     container_name: skynet-websocket
-    command: ["node", "-r", "tsx/register", "ws-server.ts"]
+    command: ["npx", "tsx", "ws-server.ts"]
     ports:
       - "3006:3006"
     environment:
       - NODE_ENV=production
       - DATABASE_URL=postgresql://skynet:${DB_PASSWORD:-skynet}@postgres:5432/skynet
       - WS_PORT=3006
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - skynet-network
+    restart: unless-stopped
+
+  # Ethstats-compatible WebSocket ingestion server.
+  # XDC/geth nodes connect with: --ethstats nodename:SECRET@host:3007
+  # (or wss://host:443/api via the nginx exact-match block, see dashboard/docs/ETHSTATS.md)
+  ethstats:
+    build:
+      context: ./dashboard
+      dockerfile: Dockerfile
+      target: sidecars
+    container_name: skynet-ethstats
+    command: ["npx", "tsx", "ethstats-server.ts"]
+    ports:
+      - "3007:3007"
+    environment:
+      - NODE_ENV=production
+      - DATABASE_URL=postgresql://skynet:${DB_PASSWORD:-skynet}@postgres:5432/skynet
+      - ETHSTATS_PORT=3007
+      # Pipe-delimited list of accepted node secrets (fail-closed when empty)
+      - ETHSTATS_WS_SECRET=${ETHSTATS_WS_SECRET:-}
+      - ETHSTATS_MAX_CONN=${ETHSTATS_MAX_CONN:-200}
+      - ETHSTATS_PING_MS=${ETHSTATS_PING_MS:-20000}
     depends_on:
       postgres:
         condition: service_healthy

@@ -21,6 +21,27 @@ ENV NODE_ENV=production
 
 RUN npm run build
 
+# Stage 2b: Sidecar servers (ws-server.ts / ethstats-server.ts)
+# These standalone WebSocket servers run from TypeScript sources via tsx and
+# do not need the Next.js build output. Used by the `websocket` and
+# `ethstats` services in docker-compose.yml (build.target: sidecars).
+FROM node:20-alpine AS sidecars
+RUN apk add --no-cache libc6-compat
+WORKDIR /app
+
+COPY package.json package-lock.json ./
+# Full install — tsx is a devDependency
+RUN npm ci --legacy-peer-deps
+
+COPY tsconfig.json ./
+COPY ws-server.ts ethstats-server.ts ./
+COPY lib ./lib
+
+EXPOSE 3006 3007
+
+# Default sidecar; docker-compose overrides `command` per service
+CMD ["npx", "tsx", "ws-server.ts"]
+
 # Stage 3: Runner
 FROM node:20-alpine AS runner
 WORKDIR /app

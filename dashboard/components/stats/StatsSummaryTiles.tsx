@@ -1,0 +1,110 @@
+'use client';
+
+import { useMemo } from 'react';
+import { Server, Blocks, Clock, Zap, CheckCircle2, Globe } from 'lucide-react';
+import type { StatsNodesPayload } from '@/lib/hooks/useWebSocket';
+
+export interface StatsSummaryTilesProps {
+  nodes: StatsNodesPayload;
+  selected: number | 'all';
+  networkCount: number;
+}
+
+function average(values: Array<number | null>): number | null {
+  const present = values.filter((v): v is number => v != null);
+  if (present.length === 0) return null;
+  return present.reduce((a, b) => a + b, 0) / present.length;
+}
+
+/**
+ * Summary stat tiles for /stats (issue #479, T8).
+ * Nodes (active/total) · Best Block · Avg Block Time · Avg Propagation ·
+ * Last Committed · Networks — derived from the live `nodes` payload and
+ * scoped to the selected network ('all' aggregates across networks).
+ */
+export default function StatsSummaryTiles({ nodes, selected, networkCount }: StatsSummaryTilesProps) {
+  const stats = useMemo(() => {
+    const allNodes = nodes.nodes ?? [];
+    const summaries = nodes.network ?? [];
+    const scopedNodes = selected === 'all' ? allNodes : allNodes.filter(n => n.chainId === selected);
+    const scopedSummaries = selected === 'all' ? summaries : summaries.filter(s => s.chainId === selected);
+
+    const active = scopedNodes.filter(n => n.active && !n.syncing).length;
+    const total = scopedNodes.length;
+
+    let bestBlock: number | null = null;
+    for (const s of scopedSummaries) {
+      if (s.bestBlock != null && (bestBlock == null || s.bestBlock > bestBlock)) bestBlock = s.bestBlock;
+    }
+    if (bestBlock == null) {
+      for (const n of scopedNodes) {
+        if (n.blockNumber != null && (bestBlock == null || n.blockNumber > bestBlock)) bestBlock = n.blockNumber;
+      }
+    }
+
+    const avgBlockTime = average(scopedSummaries.map(s => s.avgBlockTime));
+    const avgPropagation =
+      average(scopedSummaries.map(s => s.avgPropagationMs)) ??
+      average(scopedNodes.map(n => n.propagationMs));
+
+    let lastCommitted: number | null = null;
+    for (const n of scopedNodes) {
+      const num = n.lastCommitted?.number;
+      if (num != null && (lastCommitted == null || num > lastCommitted)) lastCommitted = num;
+    }
+
+    return { active, total, bestBlock, avgBlockTime, avgPropagation, lastCommitted };
+  }, [nodes, selected]);
+
+  const tiles = [
+    {
+      label: 'Nodes',
+      value: `${stats.active}/${stats.total}`,
+      icon: <Server className="w-5 h-5" aria-hidden="true" />,
+    },
+    {
+      label: 'Best Block',
+      value: stats.bestBlock != null ? stats.bestBlock.toLocaleString() : '—',
+      icon: <Blocks className="w-5 h-5" aria-hidden="true" />,
+    },
+    {
+      label: 'Avg Block Time',
+      value: stats.avgBlockTime != null ? `${stats.avgBlockTime.toFixed(1)}s` : '—',
+      icon: <Clock className="w-5 h-5" aria-hidden="true" />,
+    },
+    {
+      label: 'Avg Propagation',
+      value: stats.avgPropagation != null ? `${Math.round(stats.avgPropagation)}ms` : '—',
+      icon: <Zap className="w-5 h-5" aria-hidden="true" />,
+    },
+    {
+      label: 'Last Committed',
+      value: stats.lastCommitted != null ? `#${stats.lastCommitted.toLocaleString()}` : '—',
+      icon: <CheckCircle2 className="w-5 h-5" aria-hidden="true" />,
+    },
+    {
+      label: 'Networks',
+      value: String(networkCount),
+      icon: <Globe className="w-5 h-5" aria-hidden="true" />,
+    },
+  ];
+
+  return (
+    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+      {tiles.map(({ label, value, icon }) => (
+        <div
+          key={label}
+          className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-2xl p-4"
+        >
+          <div className="flex items-center gap-2 mb-2 text-[var(--text-secondary)]">
+            {icon}
+            <span className="text-[12px]">{label}</span>
+          </div>
+          <div className="text-[24px] font-medium tabular-nums text-[var(--text-primary)]">
+            {value}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
