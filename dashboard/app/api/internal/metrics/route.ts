@@ -5,8 +5,10 @@
  * can chart requests-per-minute per (tier, identifier_type) and inform
  * data-driven rate-limit tuning (#168).
  *
- * Authentication: requires a valid bearer token from API_KEYS. Prometheus
- * scrape config should set `authorization` with `bearer_token`.
+ * Authentication: requires a valid bearer token with the `admin` permission
+ * (master key). Prometheus scrape config should set `authorization` with
+ * `bearer_token`. #547: auth.valid alone is defeated by anonymous self-issued
+ * node keys (/api/v1/nodes/register).
  */
 
 import { NextRequest } from 'next/server';
@@ -16,7 +18,7 @@ import {
   getRateLimitStats,
   RATE_LIMIT_TIERS,
 } from '@/lib/rate-limiter';
-import { authenticateRequest, unauthorizedResponse } from '@/lib/auth';
+import { authenticateRequest, hasPermission, unauthorizedResponse, forbiddenResponse } from '@/lib/auth';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -26,6 +28,9 @@ export async function GET(request: NextRequest) {
   const auth = await authenticateRequest(request);
   if (!auth.valid) {
     return unauthorizedResponse(auth.error);
+  }
+  if (!hasPermission(auth, 'admin')) {
+    return forbiddenResponse('Admin access required');
   }
 
   const registry = new Registry();

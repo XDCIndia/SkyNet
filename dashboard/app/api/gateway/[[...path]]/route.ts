@@ -9,7 +9,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import { authenticateRequest, unauthorizedResponse } from '@/lib/auth';
+import { authenticateRequest, hasPermission, unauthorizedResponse, forbiddenResponse } from '@/lib/auth';
 import { rateLimitRequest, RateLimitError } from '@/lib/rate-limiter';
 import { logger } from '@/lib/logger';
 import { withErrorHandling, ValidationError } from '@/lib/errors';
@@ -276,10 +276,14 @@ async function gatewayHandler(request: NextRequest): Promise<Response> {
  * Gateway entry point for GET requests
  */
 async function getHandler(request: NextRequest) {
-  // Check authentication
+  // Check authentication — admin only (#547): this is a generic authenticated
+  // proxy, and auth.valid alone is defeated by anonymous self-issued node keys
   const auth = await authenticateRequest(request);
   if (!auth.valid) {
     return unauthorizedResponse(auth.error);
+  }
+  if (!hasPermission(auth, 'admin')) {
+    return forbiddenResponse('Admin access required');
   }
   
   // Check rate limit
@@ -305,6 +309,9 @@ async function postHandler(request: NextRequest) {
   const auth = await authenticateRequest(request);
   if (!auth.valid) {
     return unauthorizedResponse(auth.error);
+  }
+  if (!hasPermission(auth, 'admin')) {
+    return forbiddenResponse('Admin access required');
   }
   
   try {
