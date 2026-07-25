@@ -407,13 +407,24 @@ export function createRateLimitHeaders(result: RateLimitResult): Record<string, 
 // =============================================================================
 
 /**
- * Get the client IP address from request headers
+ * Get the client IP address from request headers.
+ *
+ * Trust only what OUR reverse proxy sets (#533): nginx sets
+ * `X-Real-IP: $remote_addr` (the true peer) and APPENDS the real peer to
+ * `X-Forwarded-For` ($proxy_add_x_forwarded_for). The FIRST XFF entry is
+ * client-controlled — trusting it let any caller mint a fresh rate-limit
+ * bucket per request by sending `X-Forwarded-For: <random>`.
+ *
+ * Order: X-Real-IP (proxy-set) → LAST XFF entry (the one our proxy appended)
+ * → 'unknown'. Without our proxy in front there is no trustworthy source in
+ * a framework Request, so direct deployments still get a single bucket.
  */
 export function getClientIP(req: Request): string {
+  const realIp = req.headers.get('x-real-ip')?.trim();
+  if (realIp) return realIp;
   const forwarded = req.headers.get('x-forwarded-for');
-  const realIp = req.headers.get('x-real-ip');
-  const ip = forwarded?.split(',')[0]?.trim() || realIp || 'unknown';
-  return ip;
+  const last = forwarded?.split(',').pop()?.trim();
+  return last || 'unknown';
 }
 
 /**
