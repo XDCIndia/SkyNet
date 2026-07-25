@@ -22,6 +22,7 @@ function truncateAddress(addr: string): string {
 const COLUMNS = [
   '#',
   'Node',
+  'Role',
   'Network',
   'IP',
   'Block',
@@ -89,13 +90,27 @@ export default function StatsNodeTable({ nodes, bestBlocks }: StatsNodeTableProp
                 >
                   {node.name}
                 </td>
+                <td className="px-3 py-1.5 whitespace-nowrap">
+                  {node.mining ? (
+                    <span className="inline-flex items-center rounded-full px-2 py-0.5 text-[12px] font-medium bg-[var(--success)]/15 text-[var(--success)]">
+                      Miner
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center rounded-full px-2 py-0.5 text-[12px] font-medium bg-[var(--bg-hover)] text-[var(--text-tertiary)]">
+                      Follower
+                    </span>
+                  )}
+                </td>
                 <td className="px-3 py-1.5 text-[var(--text-secondary)] whitespace-nowrap">
                   {networkLabel(node)}
                 </td>
                 <td className="px-3 py-1.5 font-mono text-[13px] text-[var(--text-secondary)] whitespace-nowrap">
                   {node.ip ?? '—'}
                 </td>
-                <td className="px-3 py-1.5 tabular-nums">
+                <td
+                  className="px-3 py-1.5 tabular-nums"
+                  title={node.blockHash ? `Self-reported tip: ${node.blockHash}` : undefined}
+                >
                   {node.blockNumber != null ? node.blockNumber.toLocaleString() : '—'}
                 </td>
                 <td className="px-3 py-1.5 tabular-nums">
