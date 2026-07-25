@@ -2,10 +2,14 @@
 
 import { useMemo } from 'react';
 import type { StatsNode } from '@/lib/hooks/useWebSocket';
+import { parseClient } from '@/lib/clients';
 
 export interface StatsNodeTableProps {
   nodes: StatsNode[];
   bestBlock: number | null;
+  /** Per-chain tip. When present, Behind is measured against the tip of each
+   *  node's OWN chain (falls back to `bestBlock` for chains without one). */
+  bestBlockByChain?: Record<number, number>;
 }
 
 const NETWORK_LABELS: Record<number, string> = {
@@ -27,6 +31,7 @@ function truncateAddress(addr: string): string {
 const COLUMNS = [
   '#',
   'Node',
+  'Client',
   'Network',
   'IP',
   'Block',
@@ -41,7 +46,7 @@ const COLUMNS = [
   'Last Committed',
 ] as const;
 
-export default function StatsNodeTable({ nodes, bestBlock }: StatsNodeTableProps) {
+export default function StatsNodeTable({ nodes, bestBlock, bestBlockByChain }: StatsNodeTableProps) {
   // Default sort: blockNumber descending, nulls last.
   const sorted = useMemo(
     () =>
@@ -80,9 +85,15 @@ export default function StatsNodeTable({ nodes, bestBlock }: StatsNodeTableProps
             </tr>
           )}
           {sorted.map((node, idx) => {
+            // Behind is per-network: the tip of the node's own chain, not a
+            // cross-chain global max (falls back to bestBlock when unknown).
+            const chainBest =
+              node.chainId != null && bestBlockByChain?.[node.chainId] != null
+                ? bestBlockByChain[node.chainId]
+                : bestBlock;
             const behind =
-              bestBlock != null && node.blockNumber != null
-                ? Math.max(0, bestBlock - node.blockNumber)
+              chainBest != null && node.blockNumber != null
+                ? Math.max(0, chainBest - node.blockNumber)
                 : null;
             return (
               <tr key={`${node.name}-${idx}`} className="hover:bg-[var(--bg-hover)] transition-colors">
@@ -92,6 +103,26 @@ export default function StatsNodeTable({ nodes, bestBlock }: StatsNodeTableProps
                   title={node.name}
                 >
                   {node.name}
+                </td>
+                <td
+                  className="px-3 py-1.5 whitespace-nowrap"
+                  title={node.clientVersion ?? node.clientType ?? undefined}
+                >
+                  {(() => {
+                    const c = parseClient(node.clientVersion, node.clientType);
+                    return (
+                      <>
+                        <span className="text-[13px] font-medium text-[var(--text-primary)]">
+                          {c.name}
+                        </span>
+                        {c.version && (
+                          <span className="block text-[11px] font-mono text-[var(--text-tertiary)] max-w-[160px] truncate">
+                            {c.version}
+                          </span>
+                        )}
+                      </>
+                    );
+                  })()}
                 </td>
                 <td className="px-3 py-1.5 text-[var(--text-secondary)] whitespace-nowrap">
                   {networkLabel(node)}

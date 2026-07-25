@@ -7,6 +7,7 @@ import DashboardLayout from '@/components/DashboardLayout';
 import NetworkSelector from '@/components/stats/NetworkSelector';
 import StatsNodeTable from '@/components/stats/StatsNodeTable';
 import StatsSummaryTiles from '@/components/stats/StatsSummaryTiles';
+import ClientDiversity from '@/components/stats/ClientDiversity';
 import StatsCharts from '@/components/stats/StatsCharts';
 import StatsNodeMap from '@/components/stats/StatsNodeMap';
 import { LoadingState } from '@/components/ui/LoadingState';
@@ -94,6 +95,24 @@ export default function StatsPageContent() {
     return max;
   }, [nodes, selected, filteredNodes]);
 
+  // Per-chain best (tip) — Behind is always measured against the tip of the
+  // node's OWN network, so 'all' never compares nodes across different chains.
+  const bestBlockByChain = useMemo(() => {
+    if (!nodes) return {};
+    const map: Record<number, number> = {};
+    for (const s of nodes.network ?? []) {
+      if (s.bestBlock != null) map[s.chainId] = s.bestBlock;
+    }
+    for (const n of nodes.nodes ?? []) {
+      if (n.chainId != null && n.blockNumber != null) {
+        if (map[n.chainId] == null || n.blockNumber > (map[n.chainId] as number)) {
+          map[n.chainId] = n.blockNumber;
+        }
+      }
+    }
+    return map;
+  }, [nodes]);
+
   // Chain used for the charts: the selection, or (for 'all') the chain with the highest best block.
   const chartChainId = useMemo((): number | null => {
     if (selected !== 'all') return selected;
@@ -155,6 +174,15 @@ export default function StatsPageContent() {
             {/* ② Summary tiles */}
             <StatsSummaryTiles nodes={nodes} selected={selected} networkCount={chainIds.length} />
 
+            {/* ②b Client diversity (ethernodes-style share of the listed fleet) */}
+            <ClientDiversity
+              entries={filteredNodes.map(n => ({
+                clientType: n.clientType,
+                clientVersion: n.clientVersion,
+              }))}
+              context={selected === 'all' ? 'All networks' : networkLabel(selected)}
+            />
+
             {/* ③ Network selector (chain ids from live data) */}
             <div className="flex items-center justify-between gap-3 flex-wrap">
               <h2 className="text-[14px] font-medium text-[var(--text-secondary)]">Nodes</h2>
@@ -163,7 +191,7 @@ export default function StatsPageContent() {
 
             {/* ④ Node table */}
             <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-2xl overflow-hidden">
-              <StatsNodeTable nodes={filteredNodes} bestBlock={bestBlock} />
+              <StatsNodeTable nodes={filteredNodes} bestBlock={bestBlock} bestBlockByChain={bestBlockByChain} />
             </div>
 
             {/* ⑤ Charts (T11) */}

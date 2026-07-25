@@ -14,7 +14,8 @@ import {
   FileText, 
   Monitor, 
   HardDrive,
-  Pickaxe
+  Pickaxe,
+  Network
 } from 'lucide-react';
 
 interface NavItem {
@@ -31,6 +32,7 @@ const navItems: NavItem[] = [
   { id: 'stats', label: 'Stats', icon: <Gauge className="w-5 h-5" />, path: '/stats' },
   { id: 'peers', label: 'Peers', icon: <Globe className="w-5 h-5" />, path: '/peers' },
   { id: 'masternodes', label: 'Masternodes', icon: <Pickaxe className="w-5 h-5" />, path: '/masternodes' },
+  { id: 'localnet', label: 'Local Net', icon: <Network className="w-5 h-5" />, path: '/localnet' },
 ];
 
 // Original dock items for home page scrolling
