@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { logger } from '@/lib/logger';
+import { authenticateRequest, unauthorizedResponse } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,9 +15,16 @@ export const dynamic = 'force-dynamic';
  *
  * Body: { nodeId: string, source?: string }
  * Returns: { injected: number, failed: number, enodes: string[] }
+ *
+ * Auth required (#509): this triggers admin_addPeer on fleet nodes.
  */
 export async function POST(request: NextRequest) {
   try {
+    const auth = await authenticateRequest(request);
+    if (!auth.valid) {
+      return unauthorizedResponse(auth.error);
+    }
+
     const body = await request.json();
     const { nodeId, source = 'manual' } = body;
 

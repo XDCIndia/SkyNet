@@ -8,6 +8,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { Users, RefreshCw, CheckCircle, AlertCircle } from 'lucide-react';
+import { fetchWithAdminAuth } from '@/lib/admin-token';
 
 interface InjectionEvent {
   injectedCount: number;
@@ -64,7 +65,7 @@ export default function PeerInjectionWidget({ nodeId }: PeerInjectionWidgetProps
     setResult(null);
     setError(null);
     try {
-      const res = await fetch('/api/v2/peers/inject', {
+      const res = await fetchWithAdminAuth('/api/v2/peers/inject', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ nodeId, source: 'manual' }),
