@@ -7,6 +7,7 @@ import DashboardLayout from '@/components/DashboardLayout';
 import NetworkSelector from '@/components/stats/NetworkSelector';
 import StatsNodeTable from '@/components/stats/StatsNodeTable';
 import StatsSummaryTiles from '@/components/stats/StatsSummaryTiles';
+import ClientDiversity from '@/components/stats/ClientDiversity';
 import StatsCharts from '@/components/stats/StatsCharts';
 import StatsNodeMap from '@/components/stats/StatsNodeMap';
 import { LoadingState } from '@/components/ui/LoadingState';
@@ -153,6 +154,15 @@ export default function StatsPageContent() {
           <>
             {/* ② Summary tiles */}
             <StatsSummaryTiles nodes={nodes} selected={selected} networkCount={chainIds.length} />
+
+            {/* ②b Client diversity (ethernodes-style share of the listed fleet) */}
+            <ClientDiversity
+              entries={filteredNodes.map(n => ({
+                clientType: n.clientType,
+                clientVersion: n.clientVersion,
+              }))}
+              context={selected === 'all' ? 'All networks' : networkLabel(selected)}
+            />
 
             {/* ③ Network selector (chain ids from live data) */}
             <div className="flex items-center justify-between gap-3 flex-wrap">
