@@ -278,9 +278,11 @@ SELECT
   n.last_committed_number,
   n.last_committed_round,
   n.last_committed_hash,
+  -- #537 (034): clamp at 0 — insert order can make block_received_at precede
+  -- first_seen_at by a few ms for the first reporter of a block.
   CASE
     WHEN sb.first_seen_at IS NOT NULL AND lm.block_received_at IS NOT NULL
-    THEN EXTRACT(EPOCH FROM (lm.block_received_at - sb.first_seen_at)) * 1000
+    THEN GREATEST(0, EXTRACT(EPOCH FROM (lm.block_received_at - sb.first_seen_at)) * 1000)
   END                                          AS propagation_ms,
   n.location_lat,
   n.location_lng,
@@ -388,7 +390,9 @@ WHERE v.chain_id IS NOT NULL
 GROUP BY v.chain_id, bt.avg_block_time_ms, mc.top_miners, fc.chain_id;
 
 
--- Last 40 blocks per chain_id for charts.
+-- Last 40 FRESH blocks per chain_id for charts (#537, 034): same guard set as
+-- v_stats_network.recent_blocks — without it a stale chain renders its old
+-- series as the live chart.
 CREATE OR REPLACE VIEW skynet.v_stats_charts AS
 WITH ranked AS (
   SELECT
@@ -404,6 +408,11 @@ WITH ranked AS (
     ROW_NUMBER() OVER (PARTITION BY chain_id ORDER BY number DESC) AS rn,
     LAG(block_ts)  OVER (PARTITION BY chain_id ORDER BY number)    AS prev_ts
   FROM skynet.stats_blocks
+  WHERE number > 0
+    AND block_ts > '2001-01-01'::timestamptz
+    AND first_seen_at >= NOW() - INTERVAL '1 hour'
+    AND block_ts >= NOW() - INTERVAL '1 day'
+    AND block_ts >= first_seen_at - INTERVAL '10 minutes'
 )
 SELECT
   chain_id,

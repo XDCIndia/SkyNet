@@ -434,6 +434,9 @@ function buildBlocksMessageData(
   for (const row of networkRows) {
     const key = String(row.chain_id);
     if (best[key]) continue;
+    // #537: a stale chain's best_block is node-reported history, not a live
+    // tip — including it lets a years-old height win the 'all'-mode chart slot.
+    if (row.blocks_fresh === false) continue;
     const bestBlock = toNumOrNull(row.best_block);
     if (bestBlock === null) continue;
     best[key] = {
