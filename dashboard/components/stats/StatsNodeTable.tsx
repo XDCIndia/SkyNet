@@ -2,6 +2,7 @@
 
 import { useMemo } from 'react';
 import type { StatsNode } from '@/lib/hooks/useWebSocket';
+import { parseClient } from '@/lib/clients';
 
 export interface StatsNodeTableProps {
   nodes: StatsNode[];
@@ -23,6 +24,7 @@ const COLUMNS = [
   '#',
   'Node',
   'Role',
+  'Client',
   'Network',
   'IP',
   'Block',
@@ -100,6 +102,26 @@ export default function StatsNodeTable({ nodes, bestBlocks }: StatsNodeTableProp
                       Follower
                     </span>
                   )}
+                </td>
+                <td
+                  className="px-3 py-1.5 whitespace-nowrap"
+                  title={node.clientVersion ?? node.clientType ?? undefined}
+                >
+                  {(() => {
+                    const c = parseClient(node.clientVersion, node.clientType);
+                    return (
+                      <>
+                        <span className="text-[13px] font-medium text-[var(--text-primary)]">
+                          {c.name}
+                        </span>
+                        {c.version && (
+                          <span className="block text-[11px] font-mono text-[var(--text-tertiary)] max-w-[160px] truncate">
+                            {c.version}
+                          </span>
+                        )}
+                      </>
+                    );
+                  })()}
                 </td>
                 <td className="px-3 py-1.5 text-[var(--text-secondary)] whitespace-nowrap">
                   {networkLabel(node)}

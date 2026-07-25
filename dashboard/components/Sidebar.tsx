@@ -29,6 +29,7 @@ import {
   ShieldAlert,
   Search,
   ScanLine,
+  Network,
 } from 'lucide-react';
 import { Button } from './ui';
 
@@ -80,6 +81,7 @@ const navGroups: NavGroup[] = [
       { id: 'stats',        label: 'Stats',            icon: <Gauge className="w-5 h-5" />,           path: '/stats' },
       { id: 'peers',        label: 'Peers',            icon: <Globe className="w-5 h-5" />,           path: '/peers' },
       { id: 'masternodes',  label: 'Masternodes',      icon: <Pickaxe className="w-5 h-5" />,         path: '/masternodes' },
+      { id: 'localnet',     label: 'Local Net',        icon: <Network className="w-5 h-5" />,         path: '/localnet' },
     ],
   },
   {
