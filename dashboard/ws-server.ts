@@ -5,6 +5,7 @@ import WebSocket, { WebSocketServer } from 'ws';
 import { Pool, Client } from 'pg';
 import crypto from 'crypto';
 import { safeForLog } from './lib/logger';
+import { remoteIpFromRequest } from './lib/remote-ip';
 
 // =============================================================================
 // Configuration
@@ -733,10 +734,9 @@ function main(): void {
       return;
     }
 
-    const remoteIp =
-      (req.headers['x-forwarded-for'] as string | undefined)?.split(',')[0]?.trim() ||
-      req.socket.remoteAddress ||
-      'unknown';
+    // #551: X-Real-IP / LAST XFF entry only — the first XFF entry is
+    // client-controlled (spoofed IPs poison logs and rate accounting).
+    const remoteIp = remoteIpFromRequest(req);
 
     ws.remoteIp        = remoteIp;
     ws.isAuthenticated = false;

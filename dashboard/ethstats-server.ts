@@ -32,6 +32,7 @@ import {
   isChainAllowed,
 } from './lib/ethstats-ingest';
 import { TokenBucket } from './lib/token-bucket';
+import { remoteIpFromRequest } from './lib/remote-ip';
 
 // =============================================================================
 // Configuration
@@ -241,7 +242,7 @@ async function handleMessage(ws: EthstatsSocket, raw: string): Promise<void> {
     }
     ws.authenticated = true;
     ws.nodeName = rec.name;
-    // Persist the client IP (x-forwarded-for already wins in remoteIp);
+    // Persist the client IP (proxy-verified via remoteIpFromRequest, #551);
     // strip the ::ffff: IPv4-mapped prefix when present.
     rec.nodeIp = ws.remoteIp.startsWith('::ffff:')
       ? ws.remoteIp.slice('::ffff:'.length)
@@ -398,10 +399,9 @@ function main(): void {
     }
 
     const ws = socket as EthstatsSocket;
-    ws.remoteIp =
-      (req.headers['x-forwarded-for'] as string | undefined)?.split(',')[0]?.trim() ||
-      req.socket.remoteAddress ||
-      'unknown';
+    // #551: X-Real-IP / LAST XFF entry only — the first XFF entry is
+    // client-controlled and was persisted as the node's public IP.
+    ws.remoteIp = remoteIpFromRequest(req);
     ws.connectedAt    = Date.now();
     ws.authenticated  = false;
     ws.nodeName       = '';
