@@ -1014,6 +1014,25 @@ describe('shouldRecordStatsBlock', () => {
     expect(shouldRecordStatsBlock({ ...base, blockHash: '' }, NOW_MS)).toBe(false);
   });
 
+  it('rejects forged chains outside the allowlist (#549)', () => {
+    expect(shouldRecordStatsBlock({ ...base, chainId: 999999 }, NOW_MS)).toBe(false);
+  });
+
+  it('accepts chains from the default allowlist', () => {
+    for (const chainId of [50, 51, 5151, 12345, 20118, 20250, 34093]) {
+      expect(shouldRecordStatsBlock({ ...base, chainId }, NOW_MS), String(chainId)).toBe(true);
+    }
+  });
+
+  it('honours ETHSTATS_ALLOWED_CHAINS overrides', () => {
+    process.env.ETHSTATS_ALLOWED_CHAINS = '50,51';
+    expect(shouldRecordStatsBlock({ ...base, chainId: 34093 }, NOW_MS)).toBe(false);
+    expect(shouldRecordStatsBlock({ ...base, chainId: 51 }, NOW_MS)).toBe(true);
+    process.env.ETHSTATS_ALLOWED_CHAINS = '*';
+    expect(shouldRecordStatsBlock({ ...base, chainId: 999999 }, NOW_MS)).toBe(true);
+    delete process.env.ETHSTATS_ALLOWED_CHAINS;
+  });
+
   it('defaults to the wall clock when nowMs is omitted', () => {
     expect(
       shouldRecordStatsBlock({ ...base, blockTime: Math.floor(Date.now() / 1000) - 5 })

@@ -29,6 +29,7 @@ import {
   type NodePingPayload,
   type EthstatsNodeRecord,
   metricsSignature,
+  isChainAllowed,
 } from './lib/ethstats-ingest';
 
 // =============================================================================
@@ -211,6 +212,17 @@ async function handleMessage(ws: EthstatsSocket, raw: string): Promise<void> {
       return;
     }
     const rec = mapHello(hp);
+    // #549: refuse forged chains at the door — without this a leaked shared
+    // secret renders any invented chain as a phantom network on /stats.
+    if (!isChainAllowed(rec.chainId)) {
+      jsonLog('warn', 'ethstats_chain_rejected', {
+        remoteIp: ws.remoteIp,
+        nodeId: String(hp.id ?? ''),
+        net: hp.info?.net,
+      });
+      ws.close(1008, 'chain not allowed');
+      return;
+    }
     ws.authenticated = true;
     ws.nodeName = rec.name;
     // Persist the client IP (x-forwarded-for already wins in remoteIp);
