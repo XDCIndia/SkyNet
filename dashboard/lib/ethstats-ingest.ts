@@ -411,7 +411,9 @@ export function metricsSignature(
  * Upsert a node and insert a metrics row.
  *
  * Mirrors the heartbeat route's auto-create path exactly:
- *  - skynet.nodes ON CONFLICT (name) DO UPDATE ...
+ *  - skynet.nodes ON CONFLICT (name, chain_id) DO UPDATE ... (migration 035;
+ *    NULL chain_id falls back to the partial-index target (name) WHERE
+ *    chain_id IS NULL, since Postgres never conflicts on NULL)
  *  - skynet.node_metrics INSERT
  *
  * Pool is injected so tests don't need a real DB.
@@ -425,8 +427,15 @@ export async function upsertEthstatsNode(
   opts: { skipMetrics?: boolean } = {}
 ): Promise<void> {
   // ─── 1. Upsert node ────────────────────────────────────────────────────────
-  // Conflict target: (name) — matches heartbeat route's name-based upsert path.
+  // Conflict target (#544, migration 035): (name, chain_id) — one row per
+  // name PER CHAIN, so cross-chain name reuse no longer flaps a single row.
+  // chain_id NULL never matches a UNIQUE conflict in Postgres, so chainless
+  // records use the partial-index target instead (same single-row semantics).
   // Only update fields present in rec (COALESCE keeps existing values).
+  const conflictTarget =
+    rec.chainId == null
+      ? 'ON CONFLICT (name) WHERE chain_id IS NULL DO UPDATE SET'
+      : 'ON CONFLICT (name, chain_id) DO UPDATE SET';
   await pool.query(
     `INSERT INTO skynet.nodes
        (name, host, role, network, chain_id, client_type, client_version,
@@ -444,7 +453,7 @@ export async function upsertEthstatsNode(
         $12, $13, $14,
         $15, $16, $17,
         $18)
-     ON CONFLICT (name) DO UPDATE SET
+     ${conflictTarget}
        network         = COALESCE($2,  skynet.nodes.network),
        chain_id        = COALESCE($3,  skynet.nodes.chain_id),
        client_type     = COALESCE($4,  skynet.nodes.client_type),
@@ -488,9 +497,11 @@ export async function upsertEthstatsNode(
   );
 
   // ─── 2. Resolve the node UUID ───────────────────────────────────────────────
+  // Scoped to (name, chain_id) post-035: the same name may exist on several
+  // chains. IS NOT DISTINCT FROM matches NULL chain_id correctly.
   const idRes = await pool.query<{ id: string }>(
-    'SELECT id FROM skynet.nodes WHERE name = $1',
-    [rec.name]
+    'SELECT id FROM skynet.nodes WHERE name = $1 AND chain_id IS NOT DISTINCT FROM $2',
+    [rec.name, rec.chainId ?? null]
   );
   if (idRes.rows.length === 0) return; // should not happen after upsert
   const nodeId = idRes.rows[0]?.id;

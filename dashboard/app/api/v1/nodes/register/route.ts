@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withTransaction } from '@/lib/db';
 import { generateApiKey, authenticateRequest } from '@/lib/auth';
+import { chainIdForNetwork } from '@/lib/chain-id';
 import { createErrorResponse, withErrorHandling } from '@/lib/errors';
 import { logger } from '@/lib/logger';
 import { z } from 'zod';
@@ -20,6 +21,7 @@ const PublicRegistrationSchema = z.object({
   client: z.enum(['geth', 'erigon', 'gp5', 'nethermind', 'reth', 'XDC', 'unknown']).optional(),
   clientVersion: z.string().max(100).optional(),
   network: z.enum(['mainnet', 'apothem', 'devnet']).optional().default('mainnet'),
+  chainId: z.number().int().positive().optional(),
 });
 
 // Generate a secure API key using crypto.randomBytes
@@ -116,14 +118,22 @@ async function postHandler(request: NextRequest) {
   
   // Parse smart node name for metadata
   const smartNameInfo = parseSmartNodeName(data.name);
-  
+
+  // #544 (migration 035): identity is (name, chain_id). Derive the chain the
+  // same way the row's network column is derived below; an explicit chainId
+  // wins. Unknown networks stay NULL (never guess a chain).
+  const effectiveNetwork = smartNameInfo?.network || data.network || 'mainnet';
+  const registerChainId =
+    data.chainId ?? chainIdForNetwork(effectiveNetwork) ?? null;
+
   try {
     const result = await withTransaction(async (client) => {
-      // Check if name already exists
+      // Check if name already exists ON THIS CHAIN — a name taken on another
+      // chain is a different node post-035, not a re-registration.
       // Match by name only (not host) — allows multiple clients on same IP
       const existingNode = await client.query(
-        'SELECT id FROM skynet.nodes WHERE name = $1',
-        [data.name]
+        'SELECT id FROM skynet.nodes WHERE name = $1 AND chain_id IS NOT DISTINCT FROM $2',
+        [data.name, registerChainId]
       );
 
       let node;
@@ -174,10 +184,10 @@ async function postHandler(request: NextRequest) {
       } else {
         // Insert new node with smart name metadata
         const nodeResult = await client.query(
-          `INSERT INTO skynet.nodes 
+          `INSERT INTO skynet.nodes
            (name, host, role, location_city, location_country, tags, is_active, email, telegram,
-            client_type, client_version, network)
-           VALUES ($1, $2, $3, $4, $5, $6, true, $7, $8, $9, $10, $11)
+            client_type, client_version, network, chain_id)
+           VALUES ($1, $2, $3, $4, $5, $6, true, $7, $8, $9, $10, $11, $12)
            RETURNING id, name, host, role, created_at`,
           [
             data.name,
@@ -190,7 +200,8 @@ async function postHandler(request: NextRequest) {
             data.telegram || null,
             smartNameInfo?.clientType || data.client || 'unknown',
             smartNameInfo?.version || data.clientVersion || null,
-            smartNameInfo?.network || data.network || 'mainnet',
+            effectiveNetwork,
+            registerChainId,
           ]
         );
         node = nodeResult.rows[0];
