@@ -36,11 +36,15 @@ export default function StatsSummaryTiles({ nodes, selected, networkCount }: Sta
 
     let bestBlock: number | null = null;
     for (const s of scopedSummaries) {
+      // #537: a stale chain's bestBlock is history, not a live tip.
+      if (s.blocksFresh === false) continue;
       if (s.bestBlock != null && (bestBlock == null || s.bestBlock > bestBlock)) bestBlock = s.bestBlock;
     }
     if (bestBlock == null) {
       for (const n of scopedNodes) {
-        if (n.blockNumber != null && (bestBlock == null || n.blockNumber > bestBlock)) bestBlock = n.blockNumber;
+        // #537: same liveness rule StatsPageContent applies for "Behind" —
+        // a dead node stuck at an old height must not become the best block.
+        if (n.active && n.blockNumber != null && (bestBlock == null || n.blockNumber > bestBlock)) bestBlock = n.blockNumber;
       }
     }
 

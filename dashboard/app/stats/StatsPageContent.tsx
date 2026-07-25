@@ -84,6 +84,9 @@ export default function StatsPageContent() {
     const map: Record<number, number> = {};
     if (!nodes) return map;
     for (const s of nodes.network ?? []) {
+      // #537: a stale chain's bestBlock is node-reported history, not a live
+      // tip — seeding it makes every stale node show green "Behind: 0".
+      if (s.blocksFresh === false) continue;
       if (s.bestBlock != null) map[s.chainId] = s.bestBlock;
     }
     for (const n of nodes.nodes ?? []) {
