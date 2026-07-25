@@ -4,26 +4,25 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 
 interface Masternode {
   address: string;
-  name?: string;
+  xdcAddress?: string;
+  status?: string; // 'active' | 'standby' | 'penalized'
+  owner?: string;
   stake?: string;
   stakeRaw?: string;
-  isActive?: boolean;
-  isStandby?: boolean;
-  status?: string;
-  lastActivity?: string;
   voterCount?: number;
   rank?: number;
+  // reserved — not currently returned by /api/v1/masternodes:
+  name?: string;
+  lastActivity?: string;
 }
 
 function statusColor(m: Masternode) {
-  if (m.isActive || m.status === 'active') return '#30D158';
-  if (m.isStandby || m.status === 'standby') return '#0AD4FF';
+  if (m.status === 'active') return '#30D158';
+  if (m.status === 'standby') return '#0AD4FF';
   return '#FF453A';
 }
 
 function statusLabel(m: Masternode) {
-  if (m.isActive || m.status === 'active') return 'ACTIVE';
-  if (m.isStandby || m.status === 'standby') return 'STANDBY';
   return m.status?.toUpperCase() || 'UNKNOWN';
 }
 
@@ -60,11 +59,25 @@ export default function V2MasternodesPage() {
 
   const fetchData = useCallback(async () => {
     try {
-      const res = await fetch('/api/v1/masternodes', { cache: 'no-store' });
-      if (res.ok) {
-        const d = await res.json();
-        setMasternodes(d.masternodes || []);
+      // #553: the API wraps the payload in { success, data: {...} } and
+      // paginates (cap 100/request) — read d.data and walk all pages.
+      const getPage = async (p: number) => {
+        const res = await fetch(`/api/v1/masternodes?filter=all&limit=100&page=${p}`, { cache: 'no-store' });
+        if (!res.ok) throw new Error(`masternodes fetch failed: ${res.status}`);
+        return res.json();
+      };
+      const first = await getPage(1);
+      const firstPayload = first.data ?? first;
+      const totalPages = Math.min(firstPayload.pagination?.totalPages ?? 1, 5);
+      const rest = await Promise.all(
+        Array.from({ length: totalPages - 1 }, (_, i) => getPage(i + 2))
+      );
+      const all: Masternode[] = [];
+      for (const d of [first, ...rest]) {
+        const p = d.data ?? d;
+        all.push(...(p.masternodes || []), ...(p.standbynodes || []), ...(p.penalized || []));
       }
+      setMasternodes(all);
     } catch (e) {
       console.error(e);
     } finally {
@@ -79,8 +92,8 @@ export default function V2MasternodesPage() {
   }, [fetchData]);
 
   const stats = useMemo(() => ({
-    active: masternodes.filter(m => m.isActive || m.status === 'active').length,
-    standby: masternodes.filter(m => m.isStandby || m.status === 'standby').length,
+    active: masternodes.filter(m => m.status === 'active').length,
+    standby: masternodes.filter(m => m.status === 'standby').length,
     total: masternodes.length,
     totalStake: masternodes.reduce((s, m) => s + (parseFloat(m.stake || m.stakeRaw || '0') || 0), 0),
   }), [masternodes]);
@@ -92,8 +105,7 @@ export default function V2MasternodesPage() {
       r = r.filter(m => m.address?.toLowerCase().includes(q) || m.name?.toLowerCase().includes(q));
     }
     if (filterStatus !== 'all') {
-      if (filterStatus === 'active') r = r.filter(m => m.isActive || m.status === 'active');
-      if (filterStatus === 'standby') r = r.filter(m => m.isStandby || m.status === 'standby');
+      r = r.filter(m => m.status === filterStatus);
     }
     return r;
   }, [masternodes, search, filterStatus]);
