@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { withTransaction, query } from '@/lib/db';
 import { createErrorResponse, withErrorHandling } from '@/lib/errors';
 import { logger } from '@/lib/logger';
+import { getClientIP } from '@/lib/rate-limiter';
 import { z } from 'zod';
 import crypto from 'crypto';
 
@@ -54,10 +55,25 @@ function parseSmartNodeName(name: string): {
 }
 
 /**
+ * Extract the IP component from a node fingerprint.
+ * Observed formats: `coinbase@IP:client:network` and bare `@IP`.
+ * Returns null when the fingerprint carries no usable IP.
+ */
+export function extractFingerprintIp(fingerprint: string): string | null {
+  const at = fingerprint.indexOf('@');
+  if (at === -1) return null;
+  const afterAt = fingerprint.slice(at + 1);
+  if (!afterAt) return null;
+  // Strip a trailing `:client:network` pair when present.
+  const ip = afterAt.replace(/:[^:]*:[^:]*$/, '');
+  return ip || null;
+}
+
+/**
  * POST /api/v1/nodes/identify
  * Node identity endpoint for auto-registration and recovery
  * Accepts fingerprint (coinbase@ip) and returns node credentials
- * 
+ *
  * If fingerprint exists: return existing node credentials (recovery)
  * If fingerprint is new: auto-register and return new credentials
  */
@@ -98,7 +114,25 @@ async function postHandler(request: NextRequest) {
       const existingNode = existingByFingerprint.rows[0] || null;
 
       if (existingNode) {
-        // Node recovery - found by fingerprint
+        // SECURITY (#534): every fingerprint component (coinbase, IP, client
+        // type, network) is broadcast publicly on the anon WS nodes channel,
+        // so presenting the fingerprint proves nothing by itself — it made
+        // this endpoint a key-recovery oracle for any fingerprinted node.
+        // Bind recovery to the peer: the connection's real IP (proxy-set,
+        // see #533) must match the fingerprint's IP component. A remote
+        // attacker cannot complete TCP from the victim's IP and receive the
+        // response; a legitimate restart from the same host/NAT still works.
+        const peerIp = getClientIP(request);
+        const fingerprintIp = extractFingerprintIp(data.fingerprint);
+        if (!fingerprintIp || peerIp === 'unknown' || peerIp !== fingerprintIp) {
+          logger.warn('Node identity recovery rejected: peer IP mismatch', {
+            nodeId: existingNode.id,
+            matchedBy: 'fingerprint',
+          });
+          return { rejected: true as const };
+        }
+
+        // Node recovery - found by fingerprint, peer IP verified
         const node = existingNode;
         
         // Update fingerprint if it changed (container rebuild)
@@ -225,6 +259,14 @@ async function postHandler(request: NextRequest) {
       };
     });
 
+    if ('rejected' in result) {
+      // Generic error — do not reveal which check failed.
+      return NextResponse.json(
+        { success: false, error: 'Identity verification failed' },
+        { status: 403 }
+      );
+    }
+
     const message = result.isNew 
       ? 'Node registered successfully. Please save your API key - it will not be shown again.'
       : 'Node identity recovered. Use the provided credentials.';
@@ -279,7 +321,7 @@ export async function GET() {
       role: 'enum: masternode, fullnode, archive, rpc',
     },
     behavior: {
-      existing: 'Returns existing nodeId and apiKey (node recovery)',
+      existing: 'Returns existing nodeId and apiKey (node recovery) — only when the request originates from the IP in the fingerprint',
       new: 'Auto-registers node and returns new credentials with smart naming',
     },
   });
