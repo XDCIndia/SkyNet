@@ -37,9 +37,18 @@ import {
 const ETHSTATS_PORT   = parseInt(process.env.ETHSTATS_PORT || '3007');
 const DATABASE_URL    = process.env.DATABASE_URL;
 const SECRETS_RAW     = process.env.ETHSTATS_WS_SECRET || '';
-const PRIMUS_PING_MS  = parseInt(process.env.ETHSTATS_PING_MS || '20000'); // 20 s
+// DEPRECATED: primus ping frames are no longer sent to authenticated clients.
+// reth ethstats clients don't understand the bare "primus::ping::<ts>" string
+// frame and disconnect at exactly the ping interval (observed: 73 reconnects
+// in 30 min). geth clients keep the session alive with node-ping/node-pong,
+// so no server-side application ping is needed. The env knob is still parsed
+// so existing deployments (docker-compose ETHSTATS_PING_MS) don't break.
+const PRIMUS_PING_MS  = parseInt(process.env.ETHSTATS_PING_MS || '20000');
 const MAX_MSG_BYTES   = 15 * 1024 * 1024; // 15 MB — ethstats spec
 const MAX_CONNECTIONS = parseInt(process.env.ETHSTATS_MAX_CONN || '200');
+// reth nodes emit events we don't handle (e.g. 'new-payload') thousands of
+// times an hour — log unknown events at most once per node per 5 minutes.
+const UNKNOWN_EVENT_LOG_INTERVAL_MS = 5 * 60 * 1000;
 
 if (!DATABASE_URL) {
   process.stderr.write(JSON.stringify({
@@ -99,9 +108,10 @@ interface EthstatsSocket extends WebSocket {
   nodeName: string;
   /** accumulated partial record for this session */
   nodeRecord: Partial<EthstatsNodeRecord> & { name: string };
-  /** primus ping timer */
-  primusPingTimer?: NodeJS.Timeout;
 }
+
+/** Last time an unknown-event log line was emitted, keyed by node name / IP. */
+const lastUnknownEventLogAt = new Map<string, number>();
 
 // =============================================================================
 // Helpers
@@ -124,29 +134,9 @@ function sendEmit(ws: WebSocket, event: string, payload?: unknown): void {
   }
 }
 
-function clearPrimusPing(ws: EthstatsSocket): void {
-  if (ws.primusPingTimer) {
-    clearInterval(ws.primusPingTimer);
-    ws.primusPingTimer = undefined;
-  }
-}
-
-function armPrimusPing(ws: EthstatsSocket): void {
-  clearPrimusPing(ws);
-  ws.primusPingTimer = setInterval(() => {
-    if (ws.readyState !== WebSocket.OPEN) {
-      clearPrimusPing(ws);
-      return;
-    }
-    // Primus ping: bare JSON string "primus::ping::<ts>"
-    const ts = Date.now();
-    try {
-      ws.send(JSON.stringify(`primus::ping::${ts}`));
-    } catch {
-      clearPrimusPing(ws);
-    }
-  }, PRIMUS_PING_MS);
-}
+// NOTE: no primus ping timer here on purpose — see the PRIMUS_PING_MS comment
+// above. Session liveness is the client's node-ping → our node-pong, plus
+// TCP/TLS keepalive from the ws transport.
 
 // =============================================================================
 // Message handler
@@ -201,7 +191,10 @@ async function handleMessage(ws: EthstatsSocket, raw: string): Promise<void> {
     });
 
     sendEmit(ws, 'ready');
-    armPrimusPing(ws);
+    // No primus ping is armed: once the client has completed a valid hello we
+    // only speak emit frames. reth clients used to drop the connection at
+    // exactly PRIMUS_PING_MS because they can't parse "primus::ping" frames;
+    // geth clients are unaffected (they rely on node-ping/node-pong).
     return;
   }
 
@@ -310,9 +303,18 @@ async function handleMessage(ws: EthstatsSocket, raw: string): Promise<void> {
       break;
     }
 
-    default:
-      // Ignore unknown events — do NOT crash
-      jsonLog('debug', 'ethstats_unknown_event', { event, node: ws.nodeName });
+    default: {
+      // Ignore unknown events — do NOT crash. Rate-limited to one log line
+      // per node per UNKNOWN_EVENT_LOG_INTERVAL_MS: reth nodes spam events
+      // like 'new-payload' (~2710 lines in one audit window).
+      const key = ws.nodeName || ws.remoteIp;
+      const now = Date.now();
+      const lastLogged = lastUnknownEventLogAt.get(key) ?? 0;
+      if (now - lastLogged >= UNKNOWN_EVENT_LOG_INTERVAL_MS) {
+        lastUnknownEventLogAt.set(key, now);
+        jsonLog('debug', 'ethstats_unknown_event', { event, node: ws.nodeName });
+      }
+    }
   }
 }
 
@@ -369,7 +371,10 @@ function main(): void {
     });
 
     ws.on('close', (code: number, reason: Buffer) => {
-      clearPrimusPing(ws);
+      // Drop the rate-limit bookkeeping for this node so the map can't grow
+      // unbounded across reconnects.
+      lastUnknownEventLogAt.delete(ws.nodeName);
+      lastUnknownEventLogAt.delete(ws.remoteIp);
       const durationSeconds = Math.round((Date.now() - ws.connectedAt) / 1000);
       jsonLog('info', 'ethstats_disconnected', {
         remoteIp: ws.remoteIp,
@@ -382,7 +387,6 @@ function main(): void {
     });
 
     ws.on('error', (err: Error) => {
-      clearPrimusPing(ws);
       jsonLog('error', 'ethstats_socket_error', {
         remoteIp: ws.remoteIp,
         node: ws.nodeName || '(unauthenticated)',
@@ -396,7 +400,8 @@ function main(): void {
     path: '/api',
     maxPayloadMb: MAX_MSG_BYTES / (1024 * 1024),
     maxConnections: MAX_CONNECTIONS,
-    primusPingMs: PRIMUS_PING_MS,
+    primusPingDisabled: true, // primus pings are no longer sent (reth flapping fix)
+    deprecatedPrimusPingMs: PRIMUS_PING_MS,
     secretsConfigured: SECRETS_RAW.split('|').filter(Boolean).length,
     db: (DATABASE_URL as string).replace(/:[^:@]+@/, ':***@'),
   });
@@ -405,7 +410,6 @@ function main(): void {
   const shutdown = (signal: string): void => {
     jsonLog('info', 'ethstats_shutdown', { signal });
     wss.clients.forEach((s) => {
-      clearPrimusPing(s as EthstatsSocket);
       s.close(1001, 'server shutting down');
     });
     wss.close(() => {

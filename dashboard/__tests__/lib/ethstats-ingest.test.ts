@@ -16,6 +16,9 @@ import {
   mapLatency,
   makeNodePong,
   upsertEthstatsNode,
+  shouldRecordStatsBlock,
+  isLoopbackIp,
+  MAX_BLOCK_AGE_SECONDS,
   type HelloPayload,
   type BlockPayload,
   type StatsPayload,
@@ -462,6 +465,9 @@ describe('upsertEthstatsNode', () => {
       .mockResolvedValueOnce({ rows: [] });             // stats_blocks insert
     const pool = { query: queryMock } as unknown as Pool;
 
+    // Fresh block timestamp — older blocks are rejected by the sync-flood guard.
+    const blockTime = Math.floor(Date.now() / 1000);
+
     // Simulate what a synthetic `block` envelope produces after mapBlock,
     // merged onto a session record that got chainId from hello.
     await upsertEthstatsNode(pool, {
@@ -475,7 +481,7 @@ describe('upsertEthstatsNode', () => {
       gasLimit: 30000000,
       difficulty: '99999999999999999999',
       txCount: 4,
-      blockTime: 1750000000,
+      blockTime,
       lastCommittedNumber: 54999999,
       lastCommittedRound: 12,
       lastCommittedHash: '0xcommitted',
@@ -494,7 +500,7 @@ describe('upsertEthstatsNode', () => {
     expect(metricsSql).toContain('block_time');
     // $11..$15 = gas_used, gas_limit, difficulty, tx_count, block_time
     expect(metricsParams.slice(10)).toEqual([
-      84000, 30000000, '99999999999999999999', 4, 1750000000,
+      84000, 30000000, '99999999999999999999', 4, blockTime,
     ]);
 
     // ── stats_blocks insert ──
@@ -511,7 +517,7 @@ describe('upsertEthstatsNode', () => {
       84000,              // gas_used
       30000000,           // gas_limit
       '99999999999999999999', // difficulty
-      1750000000,         // block_ts
+      blockTime,          // block_ts
     ]);
 
     // ── committed fields land in the nodes upsert params ──
@@ -537,7 +543,8 @@ describe('upsertEthstatsNode', () => {
       clientType: 'geth',
       blockHeight: 100,
       blockHash: '0xsamehash',
-      blockTime: 1750000000,
+      // fresh timestamp — the sync-flood guard rejects old blocks outright
+      blockTime: Math.floor(Date.now() / 1000),
     };
 
     await upsertEthstatsNode(pool, rec);
@@ -841,5 +848,242 @@ describe('upsertEthstatsNode — gap-fill', () => {
 
     const [, params] = queryMock.mock.calls[2] as [string, unknown[]];
     expect(params[9]).toBe(250); // $10 gas_price
+  });
+});
+
+// =============================================================================
+// stats_blocks write guard — sync-flood / garbage / loopback protection
+// =============================================================================
+
+describe('isLoopbackIp', () => {
+  it('flags IPv4 and IPv6 loopback', () => {
+    expect(isLoopbackIp('127.0.0.1')).toBe(true);
+    expect(isLoopbackIp('::1')).toBe(true);
+    expect(isLoopbackIp('localhost')).toBe(true);
+  });
+
+  it('flags IPv4-mapped loopback', () => {
+    expect(isLoopbackIp('::ffff:127.0.0.1')).toBe(true);
+  });
+
+  it('does not flag real or absent IPs', () => {
+    expect(isLoopbackIp('44.1.2.3')).toBe(false);
+    expect(isLoopbackIp(undefined)).toBe(false);
+    expect(isLoopbackIp('')).toBe(false);
+  });
+});
+
+describe('shouldRecordStatsBlock', () => {
+  const NOW_MS = 1_800_000_000_000; // fixed clock for determinism
+  const nowSec = NOW_MS / 1000;
+  const base = {
+    name: 'n',
+    chainId: 50,
+    blockHeight: 105_000_000,
+    blockHash: '0xabc',
+    blockTime: nowSec - 5, // 5 s old — fresh
+  };
+
+  it('accepts a fresh block', () => {
+    expect(shouldRecordStatsBlock(base, NOW_MS)).toBe(true);
+  });
+
+  it('accepts a block exactly MAX_BLOCK_AGE_SECONDS old (boundary)', () => {
+    expect(
+      shouldRecordStatsBlock({ ...base, blockTime: nowSec - MAX_BLOCK_AGE_SECONDS }, NOW_MS)
+    ).toBe(true);
+  });
+
+  it('rejects a block older than 10 minutes (sync-flood replay)', () => {
+    expect(
+      shouldRecordStatsBlock({ ...base, blockTime: nowSec - MAX_BLOCK_AGE_SECONDS - 1 }, NOW_MS)
+    ).toBe(false);
+  });
+
+  it('rejects years-old blocks from catching-up nodes', () => {
+    expect(shouldRecordStatsBlock({ ...base, blockTime: 1_700_000_000 }, NOW_MS)).toBe(false);
+  });
+
+  it('rejects null/0/undefined blockTime (1970 genesis garbage)', () => {
+    expect(shouldRecordStatsBlock({ ...base, blockTime: 0 }, NOW_MS)).toBe(false);
+    expect(
+      shouldRecordStatsBlock({ ...base, blockTime: null as unknown as number }, NOW_MS)
+    ).toBe(false);
+    const { blockTime: _omit, ...noTime } = base;
+    expect(shouldRecordStatsBlock(noTime, NOW_MS)).toBe(false);
+  });
+
+  it('rejects 0/undefined blockHeight (genesis/unsynced report)', () => {
+    expect(shouldRecordStatsBlock({ ...base, blockHeight: 0 }, NOW_MS)).toBe(false);
+    const { blockHeight: _omit, ...noHeight } = base;
+    expect(shouldRecordStatsBlock(noHeight, NOW_MS)).toBe(false);
+  });
+
+  it('rejects loopback test nodes (IPv4, IPv6, IPv4-mapped)', () => {
+    expect(shouldRecordStatsBlock({ ...base, nodeIp: '127.0.0.1' }, NOW_MS)).toBe(false);
+    expect(shouldRecordStatsBlock({ ...base, nodeIp: '::1' }, NOW_MS)).toBe(false);
+    expect(shouldRecordStatsBlock({ ...base, nodeIp: '::ffff:127.0.0.1' }, NOW_MS)).toBe(false);
+  });
+
+  it('rejects when chainId or block hash is unknown', () => {
+    const { chainId: _c, ...noChain } = base;
+    expect(shouldRecordStatsBlock(noChain, NOW_MS)).toBe(false);
+    expect(shouldRecordStatsBlock({ ...base, blockHash: undefined }, NOW_MS)).toBe(false);
+    expect(shouldRecordStatsBlock({ ...base, blockHash: '' }, NOW_MS)).toBe(false);
+  });
+
+  it('defaults to the wall clock when nowMs is omitted', () => {
+    expect(
+      shouldRecordStatsBlock({ ...base, blockTime: Math.floor(Date.now() / 1000) - 5 })
+    ).toBe(true);
+  });
+});
+
+describe('upsertEthstatsNode — stats_blocks guard', () => {
+  const NOW_MS = 1_800_000_000_000;
+  const nowSec = NOW_MS / 1000;
+
+  function makeGuardPool() {
+    const queryMock = vi.fn().mockImplementation((sql: string) => {
+      const s = String(sql);
+      if (s.includes('SELECT id FROM skynet.nodes')) {
+        return Promise.resolve({ rows: [{ id: 'u1' }] });
+      }
+      if (s.includes('skynet.stats_blocks')) {
+        // simulate a genuinely-new insert (rowCount 1) so pg_notify fires
+        return Promise.resolve({ rows: [{ chain_id: 50 }], rowCount: 1 });
+      }
+      return Promise.resolve({ rows: [] });
+    });
+    return { pool: { query: queryMock } as unknown as Pool, queryMock };
+  }
+
+  function sqlCallsMatching(queryMock: ReturnType<typeof vi.fn>, needle: string) {
+    return queryMock.mock.calls.filter((c) => String(c[0]).includes(needle));
+  }
+
+  it('skips stats_blocks + pg_notify for blocks older than 10 minutes but still upserts node + metrics', async () => {
+    const { pool, queryMock } = makeGuardPool();
+
+    await upsertEthstatsNode(pool, {
+      name: 'geth-mainnet-167.235.13.113',
+      chainId: 50,
+      clientType: 'geth',
+      blockHeight: 44_100_000,        // node catching up, real tip is ~105M
+      blockHash: '0xhistorical',
+      blockTime: nowSec - 3600,       // 1 h old → sync-flood replay
+      isActive: true,
+    }, NOW_MS);
+
+    // node upsert + id select + metrics insert still happened
+    expect(sqlCallsMatching(queryMock, 'INSERT INTO skynet.nodes')).toHaveLength(1);
+    expect(sqlCallsMatching(queryMock, 'INSERT INTO skynet.node_metrics')).toHaveLength(1);
+    // ...but nothing reached stats_blocks and no realtime broadcast fired
+    expect(sqlCallsMatching(queryMock, 'skynet.stats_blocks')).toHaveLength(0);
+    expect(sqlCallsMatching(queryMock, 'pg_notify')).toHaveLength(0);
+  });
+
+  it('skips stats_blocks when blockTime is 0 (1970 garbage)', async () => {
+    const { pool, queryMock } = makeGuardPool();
+
+    await upsertEthstatsNode(pool, {
+      name: 'n',
+      chainId: 50,
+      clientType: 'geth',
+      blockHeight: 100,
+      blockHash: '0xabc',
+      blockTime: 0,
+    }, NOW_MS);
+
+    expect(sqlCallsMatching(queryMock, 'skynet.stats_blocks')).toHaveLength(0);
+  });
+
+  it('skips stats_blocks when blockTime is undefined', async () => {
+    const { pool, queryMock } = makeGuardPool();
+
+    await upsertEthstatsNode(pool, {
+      name: 'n',
+      chainId: 50,
+      clientType: 'geth',
+      blockHeight: 100,
+      blockHash: '0xabc',
+    }, NOW_MS);
+
+    expect(sqlCallsMatching(queryMock, 'skynet.stats_blocks')).toHaveLength(0);
+  });
+
+  it('skips stats_blocks when blockHeight is 0 (genesis report)', async () => {
+    const { pool, queryMock } = makeGuardPool();
+
+    await upsertEthstatsNode(pool, {
+      name: 'n',
+      chainId: 50,
+      clientType: 'geth',
+      blockHeight: 0,
+      blockHash: '0xgenesishash',
+      blockTime: nowSec - 5,
+    }, NOW_MS);
+
+    expect(sqlCallsMatching(queryMock, 'skynet.stats_blocks')).toHaveLength(0);
+  });
+
+  it('skips stats_blocks for loopback smoke-test nodes', async () => {
+    const { pool, queryMock } = makeGuardPool();
+
+    await upsertEthstatsNode(pool, {
+      name: 'smoke-test-node',
+      chainId: 50,
+      clientType: 'geth',
+      blockHeight: 81234567,
+      blockHash: '0xdeadbeef',
+      blockTime: nowSec - 5,
+      nodeIp: '127.0.0.1',
+    }, NOW_MS);
+
+    expect(sqlCallsMatching(queryMock, 'skynet.stats_blocks')).toHaveLength(0);
+    expect(sqlCallsMatching(queryMock, 'pg_notify')).toHaveLength(0);
+  });
+
+  it('still upserts the node row for a syncing node reporting an old block', async () => {
+    const { pool, queryMock } = makeGuardPool();
+
+    await upsertEthstatsNode(pool, {
+      name: 'syncing-node',
+      chainId: 50,
+      clientType: 'geth',
+      blockHeight: 44_100_000,
+      blockHash: '0xoldblock',
+      blockTime: nowSec - 86_400, // a day old — mid-sync replay
+      isSyncing: true,
+      isActive: true,
+      peerCount: 3,
+    }, NOW_MS);
+
+    // node presence/height/sync state must still be persisted
+    const nodeUpserts = sqlCallsMatching(queryMock, 'INSERT INTO skynet.nodes');
+    expect(nodeUpserts).toHaveLength(1);
+    const params = nodeUpserts[0]![1] as unknown[];
+    expect(params[6]).toBe(44_100_000); // block_height
+    expect(params[9]).toBe(true);        // is_syncing
+    // but the historical block never touches stats_blocks
+    expect(sqlCallsMatching(queryMock, 'skynet.stats_blocks')).toHaveLength(0);
+  });
+
+  it('inserts stats_blocks + fires pg_notify for a fresh live block', async () => {
+    const { pool, queryMock } = makeGuardPool();
+
+    await upsertEthstatsNode(pool, {
+      name: 'healthy-node',
+      chainId: 50,
+      clientType: 'geth',
+      blockHeight: 105_000_001,
+      blockHash: '0xfreshblock',
+      blockTime: nowSec - 2,
+      nodeIp: '44.1.2.3',
+    }, NOW_MS);
+
+    expect(sqlCallsMatching(queryMock, 'skynet.stats_blocks')).toHaveLength(1);
+    // mock reports rowCount 1 (genuinely new block) → realtime broadcast fires
+    expect(sqlCallsMatching(queryMock, 'pg_notify')).toHaveLength(1);
   });
 });
