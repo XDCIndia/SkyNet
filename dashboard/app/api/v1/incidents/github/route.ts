@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { Pool } from 'pg';
-import { execSync } from 'child_process';
+import { execFileSync } from 'child_process';
+import { authenticateRequest, unauthorizedResponse } from '@/lib/auth';
 
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL || 'postgresql://gateway:***@localhost:5433/xdc_gateway',
@@ -102,9 +103,14 @@ function formatIncidentForGitHub(incident: any, node: any, playbook: any): { tit
   return { title, body, labels: [...new Set(labels)] };
 }
 
-// POST /api/v1/incidents/github — escalate incident to GitHub
+// POST /api/v1/incidents/github — escalate incident to GitHub (auth required, #509)
 export async function POST(request: NextRequest) {
   try {
+    const auth = await authenticateRequest(request);
+    if (!auth.valid) {
+      return unauthorizedResponse(auth.error);
+    }
+
     const payload: GitHubEscalationPayload = await request.json();
 
     if (!payload.incidentId) {
@@ -167,18 +173,23 @@ export async function POST(request: NextRequest) {
     const { title, body, labels } = formatIncidentForGitHub(incident, node, playbook);
 
     // Search for existing issue with fingerprint
+    // SECURITY (#509): execFileSync with arg arrays — no shell, so an
+    // operator-controlled fingerprint can never be interpreted by one.
     let existingIssueNumber: number | null = null;
     try {
       const searchQuery = incident.fingerprint;
-      const searchCmd = `gh issue list --repo ${repo} --state open --search "${searchQuery}" --json number,title --limit 5`;
-      const searchResult = execSync(searchCmd, { encoding: 'utf8', timeout: 10000 });
+      const searchResult = execFileSync('gh', [
+        'issue', 'list', '--repo', repo, '--state', 'open',
+        '--search', searchQuery, '--json', 'number,title', '--limit', '5',
+      ], { encoding: 'utf8', timeout: 10000 });
       const issues = JSON.parse(searchResult);
       
       // Check if any issue matches our fingerprint in the body
       for (const issue of issues) {
         try {
-          const viewCmd = `gh issue view ${issue.number} --repo ${repo} --json body`;
-          const viewResult = execSync(viewCmd, { encoding: 'utf8', timeout: 10000 });
+          const viewResult = execFileSync('gh', [
+            'issue', 'view', String(issue.number), '--repo', repo, '--json', 'body',
+          ], { encoding: 'utf8', timeout: 10000 });
           const issueData = JSON.parse(viewResult);
           
           if (issueData.body && issueData.body.includes(incident.fingerprint)) {
@@ -212,17 +223,21 @@ export async function POST(request: NextRequest) {
       const tmpCommentFile = path.join(os.tmpdir(), `skynet-comment-${Date.now()}.md`);
       fs.writeFileSync(tmpCommentFile, comment + commentBody);
       try {
-        const commentCmd = `gh issue comment ${existingIssueNumber} --repo ${repo} --body-file ${tmpCommentFile}`;
-        execSync(commentCmd, { encoding: 'utf8', timeout: 10000 });
+        execFileSync('gh', [
+          'issue', 'comment', String(existingIssueNumber), '--repo', repo,
+          '--body-file', tmpCommentFile,
+        ], { encoding: 'utf8', timeout: 10000 });
       } finally {
         try { fs.unlinkSync(tmpCommentFile); } catch (e) {}
       }
 
       // Update labels if severity changed
       const labelsStr = labels.join(',');
-      const labelCmd = `gh issue edit ${existingIssueNumber} --repo ${repo} --add-label "${labelsStr}"`;
       try {
-        execSync(labelCmd, { encoding: 'utf8', timeout: 10000 });
+        execFileSync('gh', [
+          'issue', 'edit', String(existingIssueNumber), '--repo', repo,
+          '--add-label', labelsStr,
+        ], { encoding: 'utf8', timeout: 10000 });
       } catch (e) {
         console.warn('Could not update labels:', e);
       }
@@ -241,8 +256,10 @@ export async function POST(request: NextRequest) {
       fs.writeFileSync(tmpFile, body);
       let createResult: string;
       try {
-        const createCmd = `gh issue create --repo ${repo} --title ${JSON.stringify(title)} --body-file ${tmpFile} --label "${labelsStr}"`;
-        createResult = execSync(createCmd, { encoding: 'utf8', timeout: 15000 });
+        createResult = execFileSync('gh', [
+          'issue', 'create', '--repo', repo, '--title', title,
+          '--body-file', tmpFile, '--label', labelsStr,
+        ], { encoding: 'utf8', timeout: 15000 });
       } finally {
         try { fs.unlinkSync(tmpFile); } catch (e) {}
       }

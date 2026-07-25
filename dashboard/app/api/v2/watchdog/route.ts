@@ -12,12 +12,20 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { logger } from '@/lib/logger';
+import { authenticateRequest, unauthorizedResponse } from '@/lib/auth';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // GET — list watchdog status
+// Auth required (#511): internal job status, and this handler fires alert
+// writes as a side effect — anonymous callers must not trigger that.
 // ─────────────────────────────────────────────────────────────────────────────
 
-export async function GET(): Promise<NextResponse> {
+export async function GET(req: NextRequest): Promise<NextResponse> {
+  const auth = await authenticateRequest(req);
+  if (!auth.valid) {
+    return unauthorizedResponse(auth.error);
+  }
+
   try {
     const result = await query(`
       SELECT

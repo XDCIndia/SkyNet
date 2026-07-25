@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import DashboardLayout from '@/components/DashboardLayout';
+import { fetchWithAdminAuth, MissingAdminTokenError } from '@/lib/admin-token';
 import {
   Server, Shield, RefreshCw, Clock, XCircle, CheckCircle,
   AlertTriangle, Globe, ExternalLink, Copy, Check, Download,
@@ -106,10 +107,15 @@ export default function NodeScannerPage() {
     try {
       const params = new URLSearchParams({ network });
       if (force) params.set('refresh', '1');
-      const res = await fetch(`/api/security/nodes?${params}`);
+      // Endpoint is operator-only (#511): requires the admin token.
+      const res = await fetchWithAdminAuth(`/api/security/nodes?${params}`);
       setData(await res.json());
     } catch (e) {
-      setData({ error: (e as Error).message } as ScanResult);
+      setData({
+        error: e instanceof MissingAdminTokenError
+          ? 'Admin token required. Set it via the admin token input to run a scan.'
+          : (e as Error).message,
+      } as ScanResult);
     } finally {
       setLoading(false);
     }

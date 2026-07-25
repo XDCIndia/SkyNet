@@ -27,6 +27,9 @@ CREATE TABLE IF NOT EXISTS skynet.nodes (
   node_ip VARCHAR(45)
 );
 
+-- Added after the original snapshot; required by the 031+ view definitions.
+ALTER TABLE skynet.nodes ADD COLUMN IF NOT EXISTS ipv4 INET;
+
 -- Time-series node metrics (collected every 30s)
 CREATE TABLE IF NOT EXISTS skynet.node_metrics (
   id BIGSERIAL PRIMARY KEY,
@@ -248,25 +251,27 @@ ALTER TABLE skynet.nodes
 ALTER TABLE skynet.node_metrics
   ADD COLUMN IF NOT EXISTS block_hash    VARCHAR(66);
 
--- One row per node: nodes LEFT JOIN latest node_metrics, plus propagation_ms
--- from stats_blocks.first_seen_at.
+-- Views synced with migration 032 (031 dedup + 032 replay guards / height-0 NULL).
 CREATE OR REPLACE VIEW skynet.v_stats_nodes AS
+SELECT DISTINCT ON (COALESCE(chain_id, -1), name) *
+FROM (
 SELECT
   n.name,
   n.chain_id,
   n.network,
-  n.node_ip,
+  COALESCE(NULLIF(n.node_ip, ''), host(n.ipv4)) AS node_ip,
   n.coinbase,
   n.client_type,
   n.client_version,
-  COALESCE(lm.block_height, n.block_height)    AS block_height,
+  -- #515: height 0 = unknown (unsynced reporters), not a real height
+  NULLIF(COALESCE(lm.block_height, n.block_height), 0) AS block_height,
   COALESCE(lm.block_hash,   n.block_hash)      AS block_hash,
   COALESCE(lm.peer_count,   n.peer_count)      AS peer_count,
   COALESCE(lm.tx_pool_pending, n.pending_tx)   AS pending_tx,
   lm.gas_price,
   lm.rpc_latency_ms,
   COALESCE(lm.is_syncing,   n.is_syncing)      AS is_syncing,
-  n.is_active,
+  (n.is_active AND n.last_seen >= NOW() - INTERVAL '5 minutes') AS is_active,
   n.mining,
   n.uptime_percent,
   n.last_committed_number,
@@ -281,36 +286,47 @@ SELECT
   n.location_country,
   n.last_seen
 FROM skynet.nodes n
-LEFT JOIN (
-  SELECT DISTINCT ON (node_id)
-    node_id,
-    block_height,
-    block_hash,
-    peer_count,
-    tx_pool_pending,
-    gas_price,
-    rpc_latency_ms,
-    is_syncing,
-    block_received_at
-  FROM skynet.node_metrics
-  ORDER BY node_id, collected_at DESC
-) lm ON lm.node_id = n.id
+LEFT JOIN LATERAL (
+  SELECT
+    m.block_height,
+    m.block_hash,
+    m.peer_count,
+    m.tx_pool_pending,
+    m.gas_price,
+    m.rpc_latency_ms,
+    m.is_syncing,
+    m.block_received_at
+  FROM skynet.node_metrics m
+  WHERE m.node_id = n.id
+  ORDER BY m.collected_at DESC
+  LIMIT 1
+) lm ON true
 LEFT JOIN skynet.stats_blocks sb
   ON sb.chain_id = n.chain_id
- AND sb.hash     = lm.block_hash;
+ AND sb.hash     = lm.block_hash
+) dedup_base
+ORDER BY COALESCE(chain_id, -1), name,
+         (block_height IS NULL), block_height DESC NULLS LAST, last_seen DESC NULLS LAST;
 
--- One row per chain_id: fleet counts, best block, avg block time, top miners.
 CREATE OR REPLACE VIEW skynet.v_stats_network AS
-WITH block_times AS (
+WITH recent_blocks AS (
+  SELECT chain_id, number, hash, miner, block_ts,
+         LAG(block_ts) OVER (PARTITION BY chain_id ORDER BY number, hash) AS prev_ts,
+         ROW_NUMBER() OVER (PARTITION BY chain_id ORDER BY number DESC, hash) AS rn
+  FROM skynet.stats_blocks
+  WHERE number > 0
+    AND block_ts > '2001-01-01'::timestamptz
+    AND first_seen_at >= NOW() - INTERVAL '1 hour'
+    AND block_ts >= NOW() - INTERVAL '1 day'
+    AND block_ts >= first_seen_at - INTERVAL '10 minutes'
+),
+block_times AS (
   SELECT chain_id,
          AVG(EXTRACT(EPOCH FROM (block_ts - prev_ts)) * 1000) AS avg_block_time_ms
-  FROM (
-    SELECT chain_id,
-           block_ts,
-           LAG(block_ts) OVER (PARTITION BY chain_id ORDER BY number) AS prev_ts
-    FROM skynet.stats_blocks
-  ) d
+  FROM recent_blocks
   WHERE prev_ts IS NOT NULL
+    AND block_ts > prev_ts
+    AND block_ts - prev_ts <= INTERVAL '120 seconds'
   GROUP BY chain_id
 ),
 miner_counts AS (
@@ -326,6 +342,12 @@ miner_counts AS (
            ROW_NUMBER() OVER (PARTITION BY chain_id ORDER BY COUNT(*) DESC, miner) AS rn
     FROM skynet.stats_blocks
     WHERE miner IS NOT NULL
+      AND number > 0
+      AND first_seen_at >= NOW() - INTERVAL '1 hour'
+      -- #515: same replay guards as recent_blocks — a backfilling node's
+      -- historical blocks must not count toward "Top Miners"
+      AND block_ts >= NOW() - INTERVAL '1 day'
+      AND block_ts >= first_seen_at - INTERVAL '10 minutes'
     GROUP BY chain_id, miner
   ) m
   WHERE rn <= 5
@@ -343,17 +365,21 @@ SELECT
   COUNT(*) FILTER (
     WHERE v.last_seen IS NULL OR v.last_seen < NOW() - INTERVAL '5 minutes'
   )                                                                 AS offline_count,
-  MAX(v.block_height)                                               AS best_block,
-  (ARRAY_AGG(v.block_hash ORDER BY v.block_height DESC NULLS LAST))[1]
-                                                                    AS best_block_hash,
+  MAX(v.block_height) FILTER (
+    WHERE v.last_seen >= NOW() - INTERVAL '5 minutes'
+  )                                                                 AS best_block,
+  (ARRAY_AGG(v.block_hash ORDER BY v.block_height DESC NULLS LAST)
+    FILTER (WHERE v.last_seen >= NOW() - INTERVAL '5 minutes'))[1]  AS best_block_hash,
   bt.avg_block_time_ms,
-  AVG(v.propagation_ms)                                             AS avg_propagation_ms,
+  AVG(v.propagation_ms) FILTER (WHERE v.propagation_ms BETWEEN 0 AND 60000)
+                                                                    AS avg_propagation_ms,
   mc.top_miners
 FROM skynet.v_stats_nodes v
 LEFT JOIN block_times  bt ON bt.chain_id = v.chain_id
 LEFT JOIN miner_counts mc ON mc.chain_id = v.chain_id
 WHERE v.chain_id IS NOT NULL
 GROUP BY v.chain_id, bt.avg_block_time_ms, mc.top_miners;
+
 
 -- Last 40 blocks per chain_id for charts.
 CREATE OR REPLACE VIEW skynet.v_stats_charts AS
@@ -388,3 +414,4 @@ SELECT
   first_seen_at
 FROM ranked
 WHERE rn <= 40;
+
