@@ -5,7 +5,8 @@ import type { StatsNode } from '@/lib/hooks/useWebSocket';
 
 export interface StatsNodeTableProps {
   nodes: StatsNode[];
-  bestBlock: number | null;
+  /** Per-chainId best block; 'behind' is measured against the node's own chain. */
+  bestBlocks: Record<number, number>;
 }
 
 const NETWORK_LABELS: Record<number, string> = {
@@ -41,7 +42,7 @@ const COLUMNS = [
   'Last Committed',
 ] as const;
 
-export default function StatsNodeTable({ nodes, bestBlock }: StatsNodeTableProps) {
+export default function StatsNodeTable({ nodes, bestBlocks }: StatsNodeTableProps) {
   // Default sort: blockNumber descending, nulls last.
   const sorted = useMemo(
     () =>
@@ -80,9 +81,10 @@ export default function StatsNodeTable({ nodes, bestBlock }: StatsNodeTableProps
             </tr>
           )}
           {sorted.map((node, idx) => {
+            const chainBest = node.chainId != null ? bestBlocks[node.chainId] : undefined;
             const behind =
-              bestBlock != null && node.blockNumber != null
-                ? Math.max(0, bestBlock - node.blockNumber)
+              chainBest != null && node.blockNumber != null
+                ? Math.max(0, chainBest - node.blockNumber)
                 : null;
             return (
               <tr key={`${node.name}-${idx}`} className="hover:bg-[var(--bg-hover)] transition-colors">
@@ -109,7 +111,7 @@ export default function StatsNodeTable({ nodes, bestBlock }: StatsNodeTableProps
                     <span className="text-[var(--success)]">0</span>
                   ) : (
                     <span className={behind > 100 ? 'text-[var(--critical)]' : 'text-[var(--warning)]'}>
-                      -{behind.toLocaleString()}
+                      {behind.toLocaleString()}
                     </span>
                   )}
                 </td>

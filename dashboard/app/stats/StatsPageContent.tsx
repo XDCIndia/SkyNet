@@ -76,23 +76,22 @@ export default function StatsPageContent() {
     return (nodes.nodes ?? []).filter(n => n.chainId === selected);
   }, [nodes, selected]);
 
-  // Best block for the table: the selected network's best, or the global max for 'all'.
-  const bestBlock = useMemo(() => {
-    if (!nodes) return null;
-    const summaries = nodes.network ?? [];
-    if (selected !== 'all') {
-      const summary = summaries.find(s => s.chainId === selected);
-      if (summary?.bestBlock != null) return summary.bestBlock;
+  // Per-chain best block for the table: 'behind' is measured against the
+  // node's own chain, never a global max (chains have different heights, so
+  // a global max makes 'all' mode show garbage like -6,995,000).
+  const bestBlocks = useMemo(() => {
+    const map: Record<number, number> = {};
+    if (!nodes) return map;
+    for (const s of nodes.network ?? []) {
+      if (s.bestBlock != null) map[s.chainId] = s.bestBlock;
     }
-    let max: number | null = null;
-    for (const s of summaries) {
-      if (s.bestBlock != null && (max == null || s.bestBlock > max)) max = s.bestBlock;
+    for (const n of nodes.nodes ?? []) {
+      if (n.chainId != null && n.blockNumber != null && n.blockNumber > (map[n.chainId] ?? -1)) {
+        map[n.chainId] = n.blockNumber;
+      }
     }
-    for (const n of filteredNodes) {
-      if (n.blockNumber != null && (max == null || n.blockNumber > max)) max = n.blockNumber;
-    }
-    return max;
-  }, [nodes, selected, filteredNodes]);
+    return map;
+  }, [nodes]);
 
   // Chain used for the charts: the selection, or (for 'all') the chain with the highest best block.
   const chartChainId = useMemo((): number | null => {
@@ -163,7 +162,7 @@ export default function StatsPageContent() {
 
             {/* ④ Node table */}
             <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-2xl overflow-hidden">
-              <StatsNodeTable nodes={filteredNodes} bestBlock={bestBlock} />
+              <StatsNodeTable nodes={filteredNodes} bestBlocks={bestBlocks} />
             </div>
 
             {/* ⑤ Charts (T11) */}

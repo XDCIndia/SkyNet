@@ -2,8 +2,9 @@
  * DB-backed tests for the migration-025 stats views:
  *   skynet.v_stats_nodes / skynet.v_stats_network / skynet.v_stats_charts
  *
- * These run against a REAL Postgres pointed to by TEST_DATABASE_URL and are
- * skipped entirely when the variable is unset, so CI without a DB stays green.
+ * These run against a REAL Postgres pointed to by TEST_DATABASE_URL (falling
+ * back to DATABASE_URL when that is unset, as in CI) and are skipped entirely
+ * when neither variable is set, so CI without a DB stays green.
  *
  * WARNING: the setup drops and recreates the `skynet` schema in the target
  * database (DROP SCHEMA skynet CASCADE). Point TEST_DATABASE_URL only at a
@@ -20,7 +21,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import type { Pool } from 'pg';
 
-const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL;
+const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
 
 // Fixed timestamps so propagation/block-time maths is exact.
 const T0 = '2026-06-01T00:00:00.000Z'; // chain 50 block 1000 block_ts/first_seen_at

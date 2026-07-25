@@ -54,6 +54,20 @@ function truncateAddress(addr: string): string {
   return `${addr.slice(0, 8)}…${addr.slice(-6)}`;
 }
 
+/** The ws-server sends bucketMs 10000 as the overflow sentinel meaning "2500+ ms". */
+const OVERFLOW_BUCKET_MS = 10000;
+
+function bucketLabel(bucketMs: number): string {
+  if (bucketMs >= OVERFLOW_BUCKET_MS) return '≥2.5s';
+  return bucketMs >= 1000 ? `${(bucketMs / 1000).toFixed(0)}s` : `${bucketMs}ms`;
+}
+
+function bucketDescription(bucketMs: number, count: number): string {
+  return bucketMs >= OVERFLOW_BUCKET_MS
+    ? `${count} blocks over 2500ms`
+    : `${count} blocks under ${bucketMs}ms`;
+}
+
 function ChartCard({
   title,
   values,
@@ -119,7 +133,7 @@ export default function StatsCharts({ series, histogram, topMiners, chainLabel }
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <ChartCard
           title="Block Time"
-          values={series?.blockTime}
+          values={series?.blockTime?.map(v => (v == null ? null : Number(v) / 1000))}
           labels={series?.labels}
           color="var(--accent-blue)"
           unit="s"
@@ -157,21 +171,25 @@ export default function StatsCharts({ series, histogram, topMiners, chainLabel }
           ) : (
             <div
               role="img"
-              aria-label={`Propagation histogram: ${buckets.map(b => `${b.count} blocks under ${b.bucketMs}ms`).join(', ')}`}
-              className="h-[150px] flex items-end gap-1"
+              aria-label={`Propagation histogram: ${buckets.map(b => bucketDescription(b.bucketMs, b.count)).join(', ')}`}
+              className="h-[150px] flex gap-1"
             >
               {buckets.map(b => (
                 <div key={b.bucketMs} className="flex-1 flex flex-col items-center gap-1 min-w-0">
                   <span className="text-[12px] tabular-nums text-[var(--text-secondary)]">
                     {b.count}
                   </span>
-                  <div
-                    title={`≤${b.bucketMs}ms: ${b.count} blocks`}
-                    className="w-full rounded-t bg-[var(--accent-blue)]"
-                    style={{ height: `${Math.max(2, (b.count / maxBucketCount) * 100)}%` }}
-                  />
+                  {/* Fixed-height track: percentage bar heights need a definite
+                      parent height or they resolve to 0 in Firefox/Safari. */}
+                  <div className="w-full h-[100px] flex flex-col justify-end">
+                    <div
+                      title={bucketDescription(b.bucketMs, b.count)}
+                      className="w-full rounded-t bg-[var(--accent-blue)]"
+                      style={{ height: `${Math.max(2, (b.count / maxBucketCount) * 100)}%` }}
+                    />
+                  </div>
                   <span className="text-[12px] tabular-nums text-[var(--text-secondary)] whitespace-nowrap">
-                    {b.bucketMs >= 1000 ? `${(b.bucketMs / 1000).toFixed(0)}s` : `${b.bucketMs}ms`}
+                    {bucketLabel(b.bucketMs)}
                   </span>
                 </div>
               ))}

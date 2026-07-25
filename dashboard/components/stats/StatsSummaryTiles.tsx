@@ -69,7 +69,7 @@ export default function StatsSummaryTiles({ nodes, selected, networkCount }: Sta
     },
     {
       label: 'Avg Block Time',
-      value: stats.avgBlockTime != null ? `${stats.avgBlockTime.toFixed(1)}s` : '—',
+      value: stats.avgBlockTime != null ? `${(stats.avgBlockTime / 1000).toFixed(1)}s` : '—',
       icon: <Clock className="w-5 h-5" aria-hidden="true" />,
     },
     {
