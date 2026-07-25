@@ -108,7 +108,9 @@ export async function POST(request: NextRequest) {
     
     if (error.code === '23505') { // Unique violation
       return NextResponse.json(
-        { error: 'Node with this name already exists' },
+        // #544 (migration 035): uniqueness is (name, chain_id) — or (name)
+        // alone for chainless rows via the partial index
+        { error: 'Node with this name already exists on this chain' },
         { status: 409 }
       );
     }
@@ -147,6 +149,8 @@ export async function DELETE(request: NextRequest) {
         [id]
       );
     } else {
+      // #544 (migration 035): names are unique per chain, so a name delete
+      // may remove that node's row on EVERY chain (admin cleanup semantics).
       result = await query(
         'DELETE FROM skynet.nodes WHERE name = $1 RETURNING *',
         [name]

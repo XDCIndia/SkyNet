@@ -3,6 +3,7 @@ import { withTransaction, query } from '@/lib/db';
 import { createErrorResponse, withErrorHandling } from '@/lib/errors';
 import { logger } from '@/lib/logger';
 import { getClientIP } from '@/lib/rate-limiter';
+import { chainIdForNetwork } from '@/lib/chain-id';
 import { z } from 'zod';
 import crypto from 'crypto';
 
@@ -177,12 +178,15 @@ async function postHandler(request: NextRequest) {
         };
       }
 
-      // Check if name already exists (for new registrations)
+      // Check if name already exists on THIS chain (for new registrations).
+      // #544 (migration 035): identity is (name, chain_id) — a name taken on
+      // another chain is fine; only a same-chain collision gets a suffix.
+      const identifyChainId = chainIdForNetwork(data.network) ?? null;
       let nodeName = data.name;
       if (nodeName) {
         const existingName = await client.query(
-          'SELECT id FROM skynet.nodes WHERE name = $1',
-          [nodeName]
+          'SELECT id FROM skynet.nodes WHERE name = $1 AND chain_id IS NOT DISTINCT FROM $2',
+          [nodeName, identifyChainId]
         );
         if (existingName.rows.length > 0) {
           // Append random suffix to make name unique
@@ -196,15 +200,15 @@ async function postHandler(request: NextRequest) {
 
       // Parse smart node name for metadata extraction
       const smartNameInfo = parseSmartNodeName(nodeName);
-      
+
       // Extract IP from fingerprint or use provided IP
       const hostIp = data.ip || data.fingerprint.split('@')[1] || 'unknown';
 
       // Insert new node with fingerprint and smart name metadata
       const nodeResult = await client.query(
-        `INSERT INTO skynet.nodes 
-         (name, host, role, is_active, fingerprint, coinbase, client_type, client_version, tags, network)
-         VALUES ($1, $2, $3, true, $4, $5, $6, $7, $8, $9)
+        `INSERT INTO skynet.nodes
+         (name, host, role, is_active, fingerprint, coinbase, client_type, client_version, tags, network, chain_id)
+         VALUES ($1, $2, $3, true, $4, $5, $6, $7, $8, $9, $10)
          RETURNING id, name, created_at`,
         [
           nodeName,
@@ -216,6 +220,7 @@ async function postHandler(request: NextRequest) {
           smartNameInfo?.version || data.clientVersion || null,
           ['auto-registered', `fingerprint:${data.fingerprint}`, `smart-name:${nodeName}`],
           data.network || 'mainnet',
+          identifyChainId,
         ]
       );
       const node = nodeResult.rows[0];

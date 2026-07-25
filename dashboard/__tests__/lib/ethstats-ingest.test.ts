@@ -412,7 +412,20 @@ describe('upsertEthstatsNode', () => {
     ).resolves.not.toThrow();
   });
 
-  it('uses ON CONFLICT (name) in the upsert SQL', async () => {
+  it('uses ON CONFLICT (name, chain_id) when chainId is known (#544)', async () => {
+    const queryMock = vi.fn()
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [{ id: 'u1' }] })
+      .mockResolvedValueOnce({ rows: [] });
+    const pool = { query: queryMock } as unknown as Pool;
+
+    await upsertEthstatsNode(pool, { name: 'n', chainId: 50, blockHeight: 1, clientType: 'geth' });
+
+    const firstCall = queryMock.mock.calls[0] as [string, unknown[]];
+    expect(firstCall[0]).toContain('ON CONFLICT (name, chain_id)');
+  });
+
+  it('falls back to the NULL-chain partial-index target when chainId is unknown (#544)', async () => {
     const queryMock = vi.fn()
       .mockResolvedValueOnce({ rows: [] })
       .mockResolvedValueOnce({ rows: [{ id: 'u1' }] })
@@ -422,7 +435,21 @@ describe('upsertEthstatsNode', () => {
     await upsertEthstatsNode(pool, { name: 'n', blockHeight: 1, clientType: 'geth' });
 
     const firstCall = queryMock.mock.calls[0] as [string, unknown[]];
-    expect(firstCall[0]).toContain('ON CONFLICT (name)');
+    expect(firstCall[0]).toContain('ON CONFLICT (name) WHERE chain_id IS NULL');
+  });
+
+  it('resolves the node id scoped to (name, chain_id) (#544)', async () => {
+    const queryMock = vi.fn()
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [{ id: 'u1' }] })
+      .mockResolvedValueOnce({ rows: [] });
+    const pool = { query: queryMock } as unknown as Pool;
+
+    await upsertEthstatsNode(pool, { name: 'n', chainId: 51, blockHeight: 1, clientType: 'geth' });
+
+    const idSelect = queryMock.mock.calls[1] as [string, unknown[]];
+    expect(idSelect[0]).toContain('chain_id IS NOT DISTINCT FROM');
+    expect(idSelect[1]).toEqual(['n', 51]);
   });
 
   it('writes new skynet.nodes columns (uptime, mining, pending, committed, ip)', async () => {

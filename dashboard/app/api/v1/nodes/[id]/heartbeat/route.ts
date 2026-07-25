@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { queryWithResilience } from '@/lib/db/resilient-client';
 import { authenticateRequest, unauthorizedResponse, forbiddenResponse } from '@/lib/auth';
+import { chainIdForNetwork } from '@/lib/chain-id';
 import { safeForLog } from '@/lib/logger';
 
 // Severity levels for incident classification (Issue #511)
@@ -155,7 +156,12 @@ export async function POST(
     // Check if node exists — support both UUID and name lookups
     const isUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(nodeId);
     let resolvedNodeId = nodeId;
-    
+
+    // #544 (migration 035): node identity is (name, chain_id) — a name lookup
+    // must be scoped to the heartbeat's chain or it can resolve to the wrong
+    // chain's row. IS NOT DISTINCT FROM matches NULL chain_id correctly.
+    const effectiveChainId = chainId ?? chainIdForNetwork(network) ?? null;
+
     let nodeResult;
     if (isUUID) {
       nodeResult = await queryWithResilience(
@@ -164,10 +170,10 @@ export async function POST(
         { maxRetries: 3, baseDelay: 100 }
       );
     } else {
-      // nodeId is a name string, look up by name
+      // nodeId is a name string, look up by (name, chain_id)
       nodeResult = await queryWithResilience(
-        'SELECT id FROM skynet.nodes WHERE name = $1',
-        [nodeId],
+        'SELECT id FROM skynet.nodes WHERE name = $1 AND chain_id IS NOT DISTINCT FROM $2',
+        [nodeId, effectiveChainId],
         { maxRetries: 3, baseDelay: 100 }
       );
       if (nodeResult.rows.length > 0) {
@@ -176,12 +182,13 @@ export async function POST(
     }
 
     if (nodeResult.rows.length === 0) {
-      // Auto-create node if it doesn't exist
+      // Auto-create node if it doesn't exist (chain_id included — #544:
+      // chainless auto-creates were a source of NULL chain_id rows)
       const newNode = await queryWithResilience(
-        `INSERT INTO skynet.nodes (name, network, status, is_active, last_seen, client_type)
-         VALUES ($1, $2, 'active', true, NOW(), $3)
+        `INSERT INTO skynet.nodes (name, network, chain_id, status, is_active, last_seen, client_type)
+         VALUES ($1, $2, $3, 'active', true, NOW(), $4)
          RETURNING id`,
-        [nodeId, network || 'mainnet', clientType || 'unknown'],
+        [nodeId, network || 'mainnet', effectiveChainId, clientType || 'unknown'],
         { maxRetries: 2, baseDelay: 100 }
       );
       resolvedNodeId = newNode.rows[0].id;
