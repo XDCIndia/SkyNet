@@ -347,4 +347,46 @@ describe.skipIf(!TEST_DATABASE_URL)('skynet stats views (migration 025) — real
       expect(res.rows[0].block_height).toBeNull();
     });
   });
+
+  // ─── migration 033: blocks_fresh chain-freshness signal (#523) ─────────────
+
+  describe('chain freshness (migration 033)', () => {
+    it('blocks_fresh is true for chains with guarded fresh blocks (50, 51)', async () => {
+      const res = await pool.query(
+        `SELECT chain_id, blocks_fresh FROM skynet.v_stats_network WHERE chain_id IN (50, 51) ORDER BY chain_id`
+      );
+      expect(res.rows).toEqual([
+        { chain_id: '50', blocks_fresh: true },
+        { chain_id: '51', blocks_fresh: true },
+      ]);
+    });
+
+    it('blocks_fresh is false for a chain whose only blocks fail the replay guards', async () => {
+      // A node reporting on chain 5151 whose only stats_blocks are replayed
+      // history (old block_ts, fresh first_seen_at) — the live mainnet case
+      // from 2026-07-25 (years-stale reporter shown as the live tip).
+      await pool.query(
+        `INSERT INTO skynet.nodes
+           (name, host, role, network, chain_id, client_type, client_version,
+            block_height, block_hash, peer_count, is_syncing, is_active, last_seen,
+            status, uptime_percent, mining, pending_tx)
+         VALUES ('stale-node', 'http://10.0.0.2:8545', 'fullnode', 'devnet', 5151,
+                 'geth', 'test/1.0', 45909475, '0xstale', 5, false, true, NOW(),
+                 'active', 100, true, 0)`
+      );
+      await pool.query(
+        `INSERT INTO skynet.stats_blocks
+           (chain_id, number, hash, miner, tx_count, gas_used, gas_limit, difficulty, block_ts, first_seen_at)
+         SELECT 5151, 45909475 + n, '0xstalereplay' || n, '0xstaleMiner', 1, 21000, 30000000, 500000,
+                NOW() - INTERVAL '4 years' + n * INTERVAL '2 seconds',
+                NOW()
+         FROM generate_series(1, 5) AS n`
+      );
+      const res = await pool.query(
+        `SELECT blocks_fresh FROM skynet.v_stats_network WHERE chain_id = 5151`
+      );
+      expect(res.rows).toHaveLength(1);
+      expect(res.rows[0].blocks_fresh).toBe(false);
+    });
+  });
 });
