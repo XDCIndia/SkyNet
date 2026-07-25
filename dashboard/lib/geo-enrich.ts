@@ -164,11 +164,16 @@ async function geolocateBatch(
           await sleep(retryAfterSec * 1000);
           continue;
         }
+        // Giving up on this chunk — back off so subsequent chunks (and the
+        // next cycle) don't keep hammering a rate-limited API.
+        await sleep(60_000);
         break;
       }
 
       if (!res.ok) {
         log('warn', 'geo_http_error', { status: res.status });
+        // Back off before the caller moves on to the next chunk.
+        await sleep(60_000);
         break;
       }
 
@@ -250,11 +255,12 @@ export async function runGeoEnrichCycle(
     }
 
     // ── 1. Candidates: has IP, no location, active and recently seen ─────────
+    // node_ip is the ethstats-path IP; heartbeat-path nodes only have the
+    // postgres `ipv4` inet column, so fall back to it when node_ip is empty.
     const rows = await pool.query<{ id: string; node_ip: string }>(
-      `SELECT id, node_ip
+      `SELECT id, COALESCE(NULLIF(node_ip, ''), host(ipv4)) AS node_ip
          FROM skynet.nodes
-        WHERE node_ip IS NOT NULL
-          AND node_ip <> ''
+        WHERE COALESCE(NULLIF(node_ip, ''), host(ipv4)) IS NOT NULL
           AND location_lat IS NULL
           AND is_active = true
           AND last_seen > NOW() - ($1 || ' minutes')::interval
@@ -292,6 +298,10 @@ export async function runGeoEnrichCycle(
       const geo = await geolocateBatch(chunk, fetchTimeoutMs, log);
       summary.queried += chunk.length;
       for (const ip of chunk) {
+        // Only cache IPs that got a definitive response from ip-api.
+        // On 429/non-OK/fetch errors the response array is absent, so those
+        // IPs stay uncached and are retried on the next cycle.
+        if (!geo.has(ip)) continue;
         const r = geo.get(ip) ?? null;
         cache.set(ip, r);
         if (r) {
@@ -313,7 +323,7 @@ export async function runGeoEnrichCycle(
                   location_country = $3,
                   location_city    = $4,
                   updated_at       = NOW()
-            WHERE node_ip = $5
+            WHERE COALESCE(NULLIF(node_ip, ''), host(ipv4)) = $5
               AND location_lat IS NULL`,
           [geo.lat, geo.lng, geo.countryCode || null, geo.city || null, ip],
         );

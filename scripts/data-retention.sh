@@ -191,6 +191,32 @@ retain_audit_logs() {
     " "Delete audit logs older than $RETENTION_DAYS_INCIDENTS days"
 }
 
+# Clean old stats_blocks (grows ~271k rows/day, nothing else prunes it)
+retain_stats_blocks() {
+    log_info "Processing stats_blocks retention..."
+
+    local table_exists
+    table_exists=$(query "SELECT EXISTS (SELECT FROM information_schema.tables WHERE table_schema = '${DB_SCHEMA}' AND table_name = 'stats_blocks')" | xargs)
+
+    if [[ "$table_exists" != "t" ]]; then
+        log_warn "stats_blocks table does not exist, skipping"
+        return 0
+    fi
+
+    local count_before
+    count_before=$(get_table_count "stats_blocks")
+    log_info "Current stats_blocks rows: $count_before"
+
+    execute_sql "
+        DELETE FROM ${DB_SCHEMA}.stats_blocks
+        WHERE first_seen_at < NOW() - INTERVAL '${RETENTION_DAYS_RAW} days'
+    " "Delete stats_blocks older than $RETENTION_DAYS_RAW days"
+
+    if [[ "$DRY_RUN" == "false" ]]; then
+        log_info "Remaining stats_blocks rows: $(get_table_count "stats_blocks")"
+    fi
+}
+
 # Vacuum and analyze tables after cleanup
 optimize_tables() {
     if [[ "$DRY_RUN" == "true" ]]; then
@@ -204,6 +230,7 @@ optimize_tables() {
         VACUUM ANALYZE ${DB_SCHEMA}.node_metrics;
         VACUUM ANALYZE ${DB_SCHEMA}.peer_snapshots;
         VACUUM ANALYZE ${DB_SCHEMA}.incidents;
+        VACUUM ANALYZE ${DB_SCHEMA}.stats_blocks;
     " 2>/dev/null || log_warn "VACUUM may require higher privileges"
 }
 
@@ -221,7 +248,7 @@ show_status() {
     
     log_info "Table Status:"
     
-    local tables=("node_metrics" "peer_snapshots" "incidents")
+    local tables=("node_metrics" "peer_snapshots" "incidents" "stats_blocks")
     for table in "${tables[@]}"; do
         local count
         local size
@@ -329,6 +356,7 @@ case "${1:-}" in
         retain_peer_snapshots
         retain_incidents
         retain_audit_logs
+        retain_stats_blocks
         optimize_tables
         log_info "Retention policy applied successfully"
         ;;
@@ -339,6 +367,7 @@ case "${1:-}" in
         retain_peer_snapshots
         retain_incidents
         retain_audit_logs
+        retain_stats_blocks
         ;;
     status)
         show_status
