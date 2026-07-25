@@ -29,7 +29,9 @@ export default function StatsSummaryTiles({ nodes, selected, networkCount }: Sta
     const scopedNodes = selected === 'all' ? allNodes : allNodes.filter(n => n.chainId === selected);
     const scopedSummaries = selected === 'all' ? summaries : summaries.filter(s => s.chainId === selected);
 
-    const active = scopedNodes.filter(n => n.active && !n.syncing).length;
+    // #515: count all recently-active nodes, matching v_stats_network's
+    // active_count (syncing-but-live nodes are still live).
+    const active = scopedNodes.filter(n => n.active).length;
     const total = scopedNodes.length;
 
     let bestBlock: number | null = null;

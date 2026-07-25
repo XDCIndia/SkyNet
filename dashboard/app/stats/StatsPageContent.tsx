@@ -87,7 +87,9 @@ export default function StatsPageContent() {
       if (s.bestBlock != null) map[s.chainId] = s.bestBlock;
     }
     for (const n of nodes.nodes ?? []) {
-      if (n.chainId != null && n.blockNumber != null && n.blockNumber > (map[n.chainId] ?? -1)) {
+      // #515: only recently-active nodes raise the best block — a dead node
+      // stuck at an old height must not inflate every live node's "Behind".
+      if (n.active && n.chainId != null && n.blockNumber != null && n.blockNumber > (map[n.chainId] ?? -1)) {
         map[n.chainId] = n.blockNumber;
       }
     }
