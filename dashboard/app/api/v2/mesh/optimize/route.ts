@@ -1,11 +1,24 @@
 /**
  * POST /api/v2/mesh/optimize — Issue #71
  * Suggest optimal peer sets for each fleet node.
+ *
+ * #535: master-key only — this runs fleet-wide DB compute per request and
+ * was previously anonymous (compute amplification). Ops tooling uses a
+ * master key.
  */
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { optimisePeerMesh } from '@/services/peer-mesh';
+import { authenticateRequest, hasPermission, unauthorizedResponse, forbiddenResponse } from '@/lib/auth';
 
-export async function POST(): Promise<NextResponse> {
+export async function POST(req: NextRequest): Promise<NextResponse> {
+  const auth = await authenticateRequest(req);
+  if (!auth.valid) {
+    return unauthorizedResponse(auth.error);
+  }
+  if (!hasPermission(auth, '*')) {
+    return forbiddenResponse('master key required');
+  }
+
   try {
     const suggestions = await optimisePeerMesh();
     return NextResponse.json({ suggestions });
