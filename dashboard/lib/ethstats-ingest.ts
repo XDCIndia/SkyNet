@@ -460,13 +460,18 @@ export async function upsertEthstatsNode(
   // ─── 4. Record the block in stats_blocks ────────────────────────────────────
   // Skipped when chain id (hello) or block hash is unknown.
   // ON CONFLICT DO NOTHING so a replayed block never overwrites first_seen_at.
+  // RETURNING + pg_notify: exactly one 'stats_block' notification per genuinely
+  // new block (replays from other nodes conflict and notify nothing) — the
+  // ws-server LISTENs on this channel to push realtime updates instead of
+  // waiting for the 10s broadcast tick.
   if (rec.chainId !== undefined && rec.blockHash) {
-    await pool.query(
+    const inserted = await pool.query(
       `INSERT INTO skynet.stats_blocks
          (chain_id, number, hash, miner, tx_count, gas_used, gas_limit,
           difficulty, block_ts)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, to_timestamp($9))
-       ON CONFLICT (chain_id, hash) DO NOTHING`,
+       ON CONFLICT (chain_id, hash) DO NOTHING
+       RETURNING chain_id`,
       [
         rec.chainId,
         rec.blockHeight ?? null,
@@ -479,5 +484,8 @@ export async function upsertEthstatsNode(
         rec.blockTime ?? null,
       ]
     );
+    if (inserted.rowCount && inserted.rowCount > 0) {
+      await pool.query(`SELECT pg_notify('stats_block', $1)`, [String(rec.chainId)]);
+    }
   }
 }

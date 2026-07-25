@@ -2,7 +2,7 @@
 // Run with: npx tsx ws-server.ts
 
 import WebSocket, { WebSocketServer } from 'ws';
-import { Pool } from 'pg';
+import { Pool, Client } from 'pg';
 import { verify } from 'jsonwebtoken';
 import { safeForLog } from './lib/logger';
 
@@ -782,6 +782,56 @@ function main(): void {
       })
     );
   }, 10000);
+
+  // Realtime stats push: the ethstats ingest fires pg_notify('stats_block', chainId)
+  // for every genuinely new block. Rebroadcast the stats channels immediately
+  // (trailing debounce — blocks from several chains can land in the same second)
+  // instead of waiting for the 10s tick, like classic ethstats.
+  let statsNotifyTimer: NodeJS.Timeout | null = null;
+  const scheduleStatsRebroadcast = () => {
+    if (statsNotifyTimer) return;
+    statsNotifyTimer = setTimeout(() => {
+      statsNotifyTimer = null;
+      (async () => {
+        const [statsNodes, statsNetwork, statsCharts] = await Promise.all([
+          getStatsNodes(),
+          getStatsNetwork(),
+          getStatsCharts(),
+        ]);
+        broadcastToChannel(wss, 'nodes', buildNodesMessageData(statsNodes, statsNetwork));
+        broadcastToChannel(wss, 'blocks', buildBlocksMessageData(statsCharts, statsNodes, statsNetwork));
+      })().catch((err) =>
+        jsonLog('error', 'ws_stats_notify_error', {
+          stack: safeForLog(err instanceof Error ? err.stack : String(err)),
+        })
+      );
+    }, 500);
+  };
+
+  const startStatsBlockListener = () => {
+    const listenClient = new Client({ connectionString: DB_URL });
+    let restarting = false;
+    const restart = (why: string) => {
+      if (restarting) return;
+      restarting = true;
+      jsonLog('warn', 'ws_stats_listener_restart', { reason: why });
+      try { listenClient.end().catch(() => undefined); } catch { /* already closed */ }
+      setTimeout(startStatsBlockListener, 5000);
+    };
+    listenClient.on('notification', () => scheduleStatsRebroadcast());
+    listenClient.on('error', (err) =>
+      restart(safeForLog(err instanceof Error ? err.message : String(err)))
+    );
+    listenClient.on('end', () => restart('connection ended'));
+    listenClient
+      .connect()
+      .then(() => listenClient.query('LISTEN stats_block'))
+      .then(() => jsonLog('info', 'ws_stats_listener_started', {}))
+      .catch((err) =>
+        restart(safeForLog(err instanceof Error ? err.message : String(err)))
+      );
+  };
+  startStatsBlockListener();
 
   jsonLog('info', 'ws_server_started', {
     port: WS_PORT,
