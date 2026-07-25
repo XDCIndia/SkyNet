@@ -93,7 +93,16 @@ interface UseWebSocketReturn {
   subscribe: (channels: string[]) => void;
 }
 
-const WS_URL = process.env.NEXT_PUBLIC_WS_URL || 'ws://localhost:3006';
+// NEXT_PUBLIC_WS_URL wins when set; otherwise derive from the page origin at
+// runtime so one build works on any domain (nginx proxies /ws → ws-server).
+function resolveWsUrl(): string {
+  if (process.env.NEXT_PUBLIC_WS_URL) return process.env.NEXT_PUBLIC_WS_URL;
+  if (typeof window !== 'undefined') {
+    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    return `${proto}//${window.location.host}/ws`;
+  }
+  return 'ws://localhost:3006';
+}
 const RECONNECT_BASE_DELAY = 1000;
 const RECONNECT_MAX_DELAY = 30000;
 
@@ -115,7 +124,7 @@ export function useWebSocket(): UseWebSocketReturn {
     if (ws.current?.readyState === WebSocket.OPEN) return;
 
     try {
-      const socket = new WebSocket(WS_URL);
+      const socket = new WebSocket(resolveWsUrl());
       ws.current = socket;
 
       socket.onopen = () => {
