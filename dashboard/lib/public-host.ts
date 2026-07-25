@@ -1,0 +1,128 @@
+/**
+ * SSRF guard for operator-supplied hosts (#548).
+ *
+ * Public node registration accepts a `host`/`rpcUrl` that server-side jobs
+ * (lib/collector.ts) later POST JSON-RPC to. Without validation this is a
+ * blind SSRF primitive: http://169.254.169.254/, http://127.0.0.1:<port>,
+ * http://10.x/… all work.
+ *
+ * We cannot require public DNS names — real dev fleets register docker
+ * hostnames ("local-geth-mc", container IDs). So this validator rejects what
+ * is verifiably dangerous:
+ *   - non-http(s) URLs (when a scheme is present)
+ *   - localhost / *.localhost
+ *   - IP literals in loopback / RFC1918 / link-local / CGNAT / reserved ranges
+ *     (v4 and v6)
+ * Hostname-based SSRF (a public name that resolves to an internal IP) is NOT
+ * covered — the readable SSRF oracle it fed (POST /api/diagnostics) is
+ * admin-gated as of #547.
+ *
+ * Escape hatch for private dev fleets: REGISTRATION_ALLOW_PRIVATE_HOSTS=1.
+ */
+
+const PRIVATE_V4_RANGES: Array<[number, number]> = [
+  // [network, prefixLength]
+  [0x00000000, 8],   // 0.0.0.0/8 "this host"
+  [0x0a000000, 8],   // 10.0.0.0/8
+  [0x64400000, 10],  // 100.64.0.0/10 CGNAT
+  [0x7f000000, 8],   // 127.0.0.0/8 loopback
+  [0xa9fe0000, 16],  // 169.254.0.0/16 link-local
+  [0xac100000, 12],  // 172.16.0.0/12
+  [0xc0000000, 24],  // 192.0.0.0/24 IETF protocol assignments
+  [0xc0000200, 24],  // 192.0.2.0/24 TEST-NET-1
+  [0xc0a80000, 16],  // 192.168.0.0/16
+  [0xc6120000, 15],  // 198.18.0.0/15 benchmarking
+  [0xc6336400, 24],  // 198.51.100.0/24 TEST-NET-2
+  [0xcb007100, 24],  // 203.0.113.0/24 TEST-NET-3
+  [0xe0000000, 4],   // 224.0.0.0/4 multicast
+  [0xf0000000, 4],   // 240.0.0.0/4 reserved (incl. 255.255.255.255)
+];
+
+function parseIpv4(host: string): number | null {
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (!m) return null;
+  let n = 0;
+  for (let i = 1; i <= 4; i++) {
+    const octet = parseInt(m[i] as string, 10);
+    if (octet > 255) return null;
+    n = n * 256 + octet;
+  }
+  return n >>> 0;
+}
+
+function isPrivateIpv6(host: string): boolean {
+  const h = host.toLowerCase();
+  if (h === '::1' || h === '::') return true; // loopback / unspecified
+  // Expand only the leading groups we need for prefix checks.
+  const head = h.split(':')[0] ?? '';
+  const first = parseInt(head || '0', 16);
+  if (isNaN(first)) return false;
+  if ((first & 0xffc0) === 0xfe80) return true; // fe80::/10 link-local
+  if ((first & 0xfe00) === 0xfc00) return true; // fc00::/7 ULA
+  // IPv4-mapped ::ffff:a.b.c.d — re-check the embedded v4
+  const mapped =
+    /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(h) ??
+    /^(?:0{1,4}:){5}ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(h);
+  if (mapped) {
+    const v4 = parseIpv4(mapped[1] as string);
+    if (v4 !== null) return isPrivateIpv4(v4);
+  }
+  return false;
+}
+
+function isPrivateIpv4(n: number): boolean {
+  return PRIVATE_V4_RANGES.some(([network, prefix]) => {
+    const mask = prefix === 0 ? 0 : (0xffffffff << (32 - prefix)) >>> 0;
+    return (n & mask) === (network & mask);
+  });
+}
+
+/**
+ * Returns a human-readable rejection reason when `raw` is not safe to hand to
+ * server-side fetchers, or null when it is acceptable.
+ */
+export function hostValidationError(raw: string): string | null {
+  if (process.env.REGISTRATION_ALLOW_PRIVATE_HOSTS === '1') return null;
+
+  let host = raw.trim();
+  if (!host) return 'host must not be empty';
+
+  if (host.includes('://')) {
+    let url: URL;
+    try {
+      url = new URL(host);
+    } catch {
+      return 'host is not a valid URL';
+    }
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+      return `unsupported protocol "${url.protocol}" — only http/https allowed`;
+    }
+    host = url.hostname;
+  }
+
+  // Strip IPv6 brackets ([::1] → ::1) and any trailing port for v4/hostnames
+  if (host.startsWith('[')) {
+    host = host.slice(1, host.indexOf(']'));
+  } else if (/^[\d.]+:\d+$/.test(host)) {
+    host = host.slice(0, host.lastIndexOf(':'));
+  }
+
+  const lower = host.toLowerCase();
+  if (lower === 'localhost' || lower.endsWith('.localhost')) {
+    return 'localhost hosts are not allowed';
+  }
+
+  const v4 = parseIpv4(host);
+  if (v4 !== null) {
+    if (isPrivateIpv4(v4)) return 'private/reserved IP addresses are not allowed';
+    return null;
+  }
+
+  if (host.includes(':')) {
+    if (isPrivateIpv6(host)) return 'private/reserved IPv6 addresses are not allowed';
+    return null;
+  }
+
+  // Arbitrary hostname (incl. docker names) — allowed; see header comment.
+  return null;
+}
