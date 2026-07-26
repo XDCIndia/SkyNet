@@ -21,7 +21,8 @@ import {
   ChevronLeft,
   ChevronLast,
   ChevronFirst,
-  RefreshCw
+  RefreshCw,
+  ShieldAlert
 } from 'lucide-react';
 import { EmptyState } from '@/components/ui';
 import { Term } from '@/components/ui/Glossary';
@@ -60,6 +61,40 @@ interface PaginationInfo {
   limit: number;
   total: number;
   totalPages: number;
+}
+
+// Penalty radar (Issue #471) — epoch-granularity transitions from chain data
+interface PenaltyEvent {
+  address: string;
+  epoch: number;
+  blockNumber: number | null;
+  eventType: 'penalized' | 'released';
+  detectedAt?: string;
+}
+
+interface PenaltyRadarData {
+  events: PenaltyEvent[];
+  summary: {
+    penalizedNow: number;
+    penalizedLast24h: number;
+    releasedLast24h: number;
+    distinctPenalizedLast24h: number;
+  };
+  chainAvailable: boolean;
+  persisted: boolean;
+}
+
+function PenaltyEventBadge({ eventType }: { eventType: PenaltyEvent['eventType'] }) {
+  const styles = {
+    penalized: 'bg-[var(--critical)]/10 text-[var(--critical)] border-[var(--critical)]/20',
+    released: 'bg-[var(--success)]/10 text-[var(--success)] border-[var(--success)]/20',
+  };
+
+  return (
+    <span className={`px-2 py-0.5 text-xs font-medium rounded border ${styles[eventType]}`}>
+      {eventType === 'penalized' ? 'Penalized' : 'Released'}
+    </span>
+  );
 }
 
 function StatusBadge({ status }: { status: 'active' | 'standby' | 'penalized' }) {
@@ -273,6 +308,8 @@ export default function MasternodesPage() {
   const [sortField, setSortField] = useState<'stake' | 'rank' | 'address'>('rank');
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc');
   const [expandedRow, setExpandedRow] = useState<string | null>(null);
+  const [penalties, setPenalties] = useState<PenaltyRadarData | null>(null);
+  const [penaltiesLoading, setPenaltiesLoading] = useState(true);
   
   // Pagination state
   const [pagination, setPagination] = useState<PaginationInfo>({
@@ -332,6 +369,26 @@ export default function MasternodesPage() {
     const interval = setInterval(() => fetchData(pagination.page, searchTerm, filter), 60000);
     return () => clearInterval(interval);
   }, [fetchData, pagination.page, searchTerm, filter]);
+
+  // Penalty radar feed (Issue #471) — advisory; failures never break the page
+  useEffect(() => {
+    let cancelled = false;
+    const loadPenalties = async () => {
+      try {
+        const res = await fetch('/api/v1/masternodes/penalties?limit=10');
+        if (!res.ok) return;
+        const json = await res.json();
+        if (!cancelled && json.success) setPenalties(json.data);
+      } catch {
+        // ignore — radar is best-effort
+      } finally {
+        if (!cancelled) setPenaltiesLoading(false);
+      }
+    };
+    loadPenalties();
+    const interval = setInterval(loadPenalties, 60000);
+    return () => { cancelled = true; clearInterval(interval); };
+  }, []);
   
   const currentNodes = useMemo(() => {
     let nodes: MasternodeInfo[] = [];
@@ -809,6 +866,94 @@ export default function MasternodesPage() {
               {stats?.topValidators && <StakeDistributionChart validators={stats.topValidators} />}
             </div>
           </div>
+        </div>
+
+        {/* Penalty Radar (Issue #471) — chain-observed penalty transitions */}
+        <div className="card-xdc">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-[var(--critical)]/10 flex items-center justify-center text-[var(--critical)]">
+                <ShieldAlert className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="text-lg font-semibold text-[var(--text-primary)]">
+                  <Term name="slashing">Penalty</Term> Radar
+                </h2>
+                <p className="text-xs text-[var(--text-tertiary)]">XDPoS penalty transitions observed from chain data (epoch granularity)</p>
+              </div>
+            </div>
+            {penalties && (
+              <div className="flex items-center gap-2 text-xs">
+                <span className="px-2 py-1 rounded border bg-[var(--critical)]/10 text-[var(--critical)] border-[var(--critical)]/20">
+                  {penalties.summary.penalizedNow} penalized now
+                </span>
+                <span className="px-2 py-1 rounded border bg-[var(--warning)]/10 text-[var(--warning)] border-[var(--warning)]/20">
+                  +{penalties.summary.penalizedLast24h} / 24h
+                </span>
+                <span className="px-2 py-1 rounded border bg-[var(--success)]/10 text-[var(--success)] border-[var(--success)]/20">
+                  {penalties.summary.releasedLast24h} released / 24h
+                </span>
+              </div>
+            )}
+          </div>
+
+          {penaltiesLoading ? (
+            <table className="w-full">
+              <tbody>
+                <SkeletonTableRows colSpan={5} rows={3} />
+              </tbody>
+            </table>
+          ) : !penalties || penalties.events.length === 0 ? (
+            <EmptyState
+              icon={<ShieldAlert className="w-10 h-10" />}
+              title="No penalty events recorded"
+              description={
+                penalties && !penalties.chainAvailable
+                  ? 'Chain RPC is currently unavailable — no new transitions can be detected.'
+                  : 'No masternode penalty transitions have been observed yet.'
+              }
+            />
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[640px]">
+                <thead>
+                  <tr className="border-b border-white/10">
+                    <th className="text-left py-2 px-3 text-xs font-medium text-[var(--text-tertiary)]">Address</th>
+                    <th className="text-left py-2 px-3 text-xs font-medium text-[var(--text-tertiary)]">Event</th>
+                    <th className="text-left py-2 px-3 text-xs font-medium text-[var(--text-tertiary)]">Epoch</th>
+                    <th className="text-left py-2 px-3 text-xs font-medium text-[var(--text-tertiary)]">Block</th>
+                    <th className="text-left py-2 px-3 text-xs font-medium text-[var(--text-tertiary)]">Detected</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/5">
+                  {penalties.events.map((event) => (
+                    <tr key={`${event.address}-${event.epoch}-${event.eventType}`} className="hover:bg-white/[0.02]">
+                      <td className="py-2.5 px-3">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono text-sm">{truncateAddress(toXdcAddress(event.address))}</span>
+                          <CopyButton text={toXdcAddress(event.address)} />
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <PenaltyEventBadge eventType={event.eventType} />
+                      </td>
+                      <td className="py-2.5 px-3 font-mono-nums">{event.epoch}</td>
+                      <td className="py-2.5 px-3 font-mono-nums">{event.blockNumber?.toLocaleString() ?? '—'}</td>
+                      <td className="py-2.5 px-3 text-sm text-[var(--text-tertiary)]">
+                        {event.detectedAt ? new Date(event.detectedAt).toLocaleString() : '—'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {penalties && !penalties.persisted && (
+            <p className="mt-3 text-xs text-[var(--warning)]">
+              Penalty history storage is not initialized — showing live chain data only.
+            </p>
+          )}
         </div>
       </div>
     </DashboardLayout>
