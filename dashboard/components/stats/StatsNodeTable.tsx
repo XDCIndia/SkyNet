@@ -1,8 +1,9 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import type { StatsNode } from '@/lib/hooks/useWebSocket';
 import { parseClient } from '@/lib/clients';
+import { diffChangedNodeKeys, nodeRowKey } from '@/lib/stats-freshness';
 
 export interface StatsNodeTableProps {
   nodes: StatsNode[];
@@ -52,6 +53,21 @@ export default function StatsNodeTable({ nodes, bestBlocks }: StatsNodeTableProp
     [nodes]
   );
 
+  // RT-UI-2: diff this payload against the previous one to find rows whose
+  // telemetry moved. `flashGen` bumps per row per change so the flash
+  // elements remount and their one-shot CSS animations re-run even when the
+  // same node changes in consecutive pushes. Mutating the refs during render
+  // is deliberate and deterministic (React's "previous props" pattern).
+  const prevRef = useRef<StatsNode[] | null>(null);
+  const flashGenRef = useRef(new Map<string, number>());
+  const changedKeys = diffChangedNodeKeys(prevRef.current, nodes);
+  for (const key of changedKeys) {
+    flashGenRef.current.set(key, (flashGenRef.current.get(key) ?? 0) + 1);
+  }
+  useEffect(() => {
+    prevRef.current = nodes;
+  }, [nodes]);
+
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-[13px] tracking-[-0.15px]">
@@ -83,9 +99,28 @@ export default function StatsNodeTable({ nodes, bestBlocks }: StatsNodeTableProp
               chainBest != null && node.blockNumber != null
                 ? Math.max(0, chainBest - node.blockNumber)
                 : null;
+            const rowKey = nodeRowKey(node);
+            const flashGen = flashGenRef.current.get(rowKey) ?? 0;
+            const flashing = changedKeys.has(rowKey);
             return (
-              <tr key={`${node.name}-${node.ip ?? idx}`} className="hover:bg-[var(--bg-hover)] transition-colors">
-                <td className="px-3 py-1.5 text-[var(--text-tertiary)] tabular-nums">{idx + 1}</td>
+              // flashGen in the key remounts a changed row so the one-shot
+              // flash animation re-runs on every change, not just the first.
+              <tr
+                key={`${node.name}-${node.ip ?? idx}-${flashGen}`}
+                className={`hover:bg-[var(--bg-hover)] transition-colors${flashing ? ' animate-node-row-flash' : ''}`}
+              >
+                <td className="px-3 py-1.5 text-[var(--text-tertiary)] tabular-nums">
+                  <span className="inline-flex items-center gap-1.5">
+                    {flashing && (
+                      <span
+                        data-testid="node-fresh-dot"
+                        aria-hidden="true"
+                        className="inline-block w-1.5 h-1.5 rounded-full bg-[var(--success)] animate-node-dot-flash"
+                      />
+                    )}
+                    {idx + 1}
+                  </span>
+                </td>
                 <td
                   className="px-3 py-1.5 text-[14px] font-medium text-[var(--text-primary)] max-w-[220px] truncate"
                   title={node.name}

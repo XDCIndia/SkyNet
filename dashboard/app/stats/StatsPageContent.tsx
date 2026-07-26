@@ -13,6 +13,7 @@ import StatsCharts from '@/components/stats/StatsCharts';
 import { LoadingState } from '@/components/ui/LoadingState';
 import { useWebSocket } from '@/lib/hooks/useWebSocket';
 import type { StatsNodesPayload } from '@/lib/hooks/useWebSocket';
+import { formatAgo } from '@/lib/stats-freshness';
 
 // Defer echarts (~1.13 MB min / 372 KB gzip) out of the initial /stats
 // bundle — the map renders below the fold and the page is WS-driven anyway.
@@ -61,7 +62,7 @@ export default function StatsPageContent({
 }: {
   initialData?: StatsNodesPayload | null;
 }) {
-  const { nodes, blocks, connected, error, subscribe } = useWebSocket(initialData);
+  const { nodes, blocks, lastNodesAt, connected, error, subscribe } = useWebSocket(initialData);
 
   // SSR and the first client render both start at 'all' (hydration-safe);
   // the mount effect then applies any ?net= deep link.
@@ -88,11 +89,14 @@ export default function StatsPageContent({
     window.history.replaceState(null, '', qs ? `${window.location.pathname}?${qs}` : window.location.pathname);
   };
 
-  // Last-update timestamp — bumps whenever a fresh nodes payload arrives.
-  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+  // RT-UI-2: the LIVE chip shows the real last-push latency, so it needs a
+  // ticking clock (500ms) to keep the 'Ns ago' text honest between pushes.
+  const [now, setNow] = useState<number | null>(null);
   useEffect(() => {
-    if (nodes) setLastUpdated(new Date());
-  }, [nodes]);
+    setNow(Date.now());
+    const id = setInterval(() => setNow(Date.now()), 500);
+    return () => clearInterval(id);
+  }, []);
 
   // Chain ids from the SSR snapshot AND live data, sorted, nulls excluded.
   // The initialData union matters once the server-side chain filter is active
@@ -187,16 +191,27 @@ export default function StatsPageContent({
               }`}
             />
           </div>
-          {/* aria-live="off": the timestamp bumps with every ~10s broadcast —
+          {/* aria-live="off": the latency text bumps with every nodes push —
               a polite live region would re-announce the time forever. The
               connection dot above (role="status") carries the meaningful
               connectivity changes. */}
-          <span aria-live="off" className="text-[12px] text-[var(--text-secondary)]">
-            {lastUpdated
-              ? `Updated ${lastUpdated.toLocaleTimeString()}`
-              : connected
-                ? 'Waiting for first update…'
-                : 'Connecting…'}
+          <span aria-live="off" className="inline-flex items-center gap-1.5 text-[12px] text-[var(--text-secondary)]">
+            {connected && lastNodesAt != null && now != null ? (
+              <>
+                {/* key={lastNodesAt} remounts the dot on each arrival so the
+                    pop animation re-runs — a visual heartbeat for the feed. */}
+                <span
+                  key={lastNodesAt}
+                  aria-hidden="true"
+                  className="inline-block w-1.5 h-1.5 rounded-full bg-[var(--success)] animate-live-pop"
+                />
+                LIVE · {formatAgo(now - lastNodesAt)}
+              </>
+            ) : connected ? (
+              'Waiting for first update…'
+            ) : (
+              'Connecting…'
+            )}
           </span>
         </div>
 
