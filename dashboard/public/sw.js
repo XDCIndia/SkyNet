@@ -1,7 +1,7 @@
 // XDC SkyNet Service Worker
 // Provides offline support and background sync for PWA
 
-const CACHE_NAME = 'xdc-skynet-v1';
+const CACHE_NAME = 'xdc-skynet-v2';
 const STATIC_ASSETS = [
   '/',
   '/explorer',
@@ -45,6 +45,28 @@ self.addEventListener('fetch', (event) => {
   // Skip API requests (don't cache dynamic data)
   if (url.pathname.startsWith('/api/')) {
     // Network only for API requests
+    return;
+  }
+
+  // Network-first strategy for navigation requests so CSP/headers stay fresh
+  if (request.mode === 'navigate') {
+    event.respondWith(
+      fetch(request)
+        .then((response) => {
+          if (response.ok) {
+            const responseToCache = response.clone();
+            caches.open(CACHE_NAME).then((cache) => {
+              cache.put(request, responseToCache);
+            });
+          }
+          return response;
+        })
+        .catch(() => {
+          return caches.match(request).then((cached) => {
+            return cached || caches.match('/');
+          });
+        })
+    );
     return;
   }
 
