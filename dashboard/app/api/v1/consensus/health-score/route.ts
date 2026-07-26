@@ -173,7 +173,7 @@ export async function GET(request: NextRequest) {
     `);
 
     // Calculate trend
-    let trend = { direction: 'stable' as const, change: 0 };
+    let trend: { direction: 'improving' | 'stable' | 'declining'; change: number } = { direction: 'stable', change: 0 };
     if (historyResult.rows.length >= 2) {
       const first = historyResult.rows[0].score;
       const last = historyResult.rows[historyResult.rows.length - 1].score;

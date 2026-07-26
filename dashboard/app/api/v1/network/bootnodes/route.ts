@@ -99,8 +99,8 @@ export async function POST(request: NextRequest) {
     const parseEnode = (enode: string) => {
       const match = enode.match(/@([^:]+):(\d+)/);
       return {
-        ip: match ? match[1] : null,
-        port: match ? parseInt(match[2]) : null,
+        ip: match ? match[1]! : null,
+        port: match ? parseInt(match[2]!) : null,
       };
     };
 

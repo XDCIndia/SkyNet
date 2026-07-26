@@ -105,9 +105,9 @@ function generateMockLogs(count: number, filter?: string): string[] {
 
   for (let i = 0; i < count; i++) {
     const timestamp = new Date(baseTime + i * 5000).toISOString();
-    const level = levels[Math.floor(Math.random() * levels.length)];
-    const component = components[Math.floor(Math.random() * components.length)];
-    const message = messages[Math.floor(Math.random() * messages.length)];
+    const level = levels[Math.floor(Math.random() * levels.length)]!;
+    const component = components[Math.floor(Math.random() * components.length)]!;
+    const message = messages[Math.floor(Math.random() * messages.length)]!;
     const blockNum = 85000000 + Math.floor(Math.random() * 1000);
     
     const log = `${timestamp} [${level}] ${component}: ${message} number=${blockNum} hash=0x${generateHex(64)}`;

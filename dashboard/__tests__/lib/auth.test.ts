@@ -51,7 +51,7 @@ describe('authenticateRequest — auth bypass removed (#161)', () => {
   });
 
   it('fails closed in production when API_KEYS is missing', async () => {
-    process.env.NODE_ENV = 'production';
+    (process.env as Record<string, string>).NODE_ENV = 'production';
     process.env.API_KEYS = '';
     const result = await authenticateRequest(
       req('POST', { authorization: 'Bearer anything' })
@@ -61,7 +61,7 @@ describe('authenticateRequest — auth bypass removed (#161)', () => {
   });
 
   it('rejects requests missing the Authorization header in production', async () => {
-    process.env.NODE_ENV = 'production';
+    (process.env as Record<string, string>).NODE_ENV = 'production';
     process.env.API_KEYS = 'real_key';
     const result = await authenticateRequest(req('POST'));
     expect(result.valid).toBe(false);

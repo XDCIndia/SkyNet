@@ -62,12 +62,12 @@ function parseRemoteAddress(remoteAddress: string | null): { ip: string; port: n
   if (remoteAddress.includes('[')) {
     const match = remoteAddress.match(/\[(.*?)\]:(\d+)/);
     if (match) {
-      return { ip: match[1], port: parseInt(match[2], 10) };
+      return { ip: match[1]!, port: parseInt(match[2]!, 10) };
     }
   }
   
   // IPv4
-  const port = parseInt(parts[parts.length - 1], 10);
+  const port = parseInt(parts[parts.length - 1]!, 10);
   const ip = parts.slice(0, parts.length - 1).join(':');
   
   return { ip, port };

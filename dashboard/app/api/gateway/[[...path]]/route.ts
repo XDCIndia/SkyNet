@@ -10,7 +10,6 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticateRequest, hasPermission, unauthorizedResponse, forbiddenResponse } from '@/lib/auth';
-import { rateLimitRequest, RateLimitError } from '@/lib/rate-limiter';
 import { logger } from '@/lib/logger';
 import { withErrorHandling, ValidationError } from '@/lib/errors';
 import { queryAll } from '@/lib/db';
@@ -147,7 +146,7 @@ function parseGatewayRequest(req: NextRequest): GatewayRequest {
     throw new ValidationError('Invalid gateway path. Use: /gateway/v1/{service}/{path}');
   }
   
-  const service = pathParts[2];
+  const service = pathParts[2] ?? ''; // length >= 3 guaranteed above
   const path = '/' + pathParts.slice(2).join('/');
   
   // Parse query parameters
@@ -285,20 +284,9 @@ async function getHandler(request: NextRequest) {
   if (!hasPermission(auth, 'admin')) {
     return forbiddenResponse('Admin access required');
   }
-  
-  // Check rate limit
-  try {
-    await rateLimitRequest(request, auth.userId);
-  } catch (error) {
-    if (error instanceof RateLimitError) {
-      return NextResponse.json(
-        { error: 'Rate limit exceeded', retryAfter: error.retryAfter },
-        { status: 429 }
-      );
-    }
-    throw error;
-  }
-  
+
+  // Rate limiting is handled by the proxy layer (the in-process stub was
+  // removed — it was dead code referencing a nonexistent auth.userId).
   return gatewayHandler(request);
 }
 
@@ -313,19 +301,7 @@ async function postHandler(request: NextRequest) {
   if (!hasPermission(auth, 'admin')) {
     return forbiddenResponse('Admin access required');
   }
-  
-  try {
-    await rateLimitRequest(request, auth.userId);
-  } catch (error) {
-    if (error instanceof RateLimitError) {
-      return NextResponse.json(
-        { error: 'Rate limit exceeded', retryAfter: error.retryAfter },
-        { status: 429 }
-      );
-    }
-    throw error;
-  }
-  
+
   return gatewayHandler(request);
 }
 

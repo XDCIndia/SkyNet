@@ -66,7 +66,7 @@ function enodeId(enode: string | null): string | null {
   if (!enode) return null;
   // enode://PUBKEY@ip:port
   const match = enode.match(/^enode:\/\/([0-9a-fA-F]+)@/);
-  return match ? match[1].toLowerCase() : null;
+  return match ? match[1]!.toLowerCase() : null;
 }
 
 // Auth required (#511): returns per-node enodes + internal RPC URLs.
@@ -130,7 +130,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
         if (pid && enodeToNodeId.has(pid)) {
           const connectedNodeId = enodeToNodeId.get(pid)!;
           if (connectedNodeId !== node.id) {
-            matrix[node.id].push(connectedNodeId);
+            matrix[node.id]!.push(connectedNodeId);
           }
         }
       }

@@ -31,7 +31,7 @@ async function getHandler(request: NextRequest) {
     '90d': { interval: '90 days', bucket: '3 days' },
   };
 
-  const { interval, bucket } = rangeConfig[params.range];
+  const { interval, bucket } = rangeConfig[params.range]!;
 
   // Build query based on metric type
   let query: string;

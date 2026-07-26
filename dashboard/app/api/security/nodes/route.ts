@@ -87,6 +87,10 @@ export interface ScanResult {
   penalized: string[];
   activeCount: number;
   standbyCount: number;
+  penalizedCount: number;
+  activeMNOpen: number;
+  standbyOpen: number;
+  fullnodeOpen: number;
   ethstats: {
     totalNodes: number;
     activeNodes: number;
@@ -254,7 +258,9 @@ async function scanWithConcurrency<T, R>(
 
 // ─── Main scan ────────────────────────────────────────────────────────────────
 async function runScan(networkKey: string = 'mainnet'): Promise<ScanResult> {
-  const network = NETWORKS[networkKey] || NETWORKS.mainnet;
+  // NETWORKS.mainnet is defined in the literal above; the Record<string, …>
+  // type + noUncheckedIndexedAccess can't see that.
+  const network = (NETWORKS[networkKey] ?? NETWORKS.mainnet)!;
   const RPC = network.rpc;
 
   // 1. Get masternode list
@@ -387,7 +393,7 @@ async function runScan(networkKey: string = 'mainnet'): Promise<ScanResult> {
           const acctData = await acctRes.json();
           const accounts: string[] = acctData.result || [];
           if (accounts.length > 0) {
-            validatorAddress = accounts[0].toLowerCase();
+            validatorAddress = accounts[0]!.toLowerCase();
             findings.push('Unlocked account: ' + validatorAddress.slice(0, 10) + '...');
 
             // Check role against masternode/standby sets

@@ -29,7 +29,7 @@ export async function queryPrometheus(query: string): Promise<number | null> {
     
     if (data.status !== 'success' || !data.data?.result?.length) return null;
     
-    const value = parseFloat(data.data.result[0].value[1]);
+    const value = parseFloat(data.data.result[0]!.value[1]);
     return isNaN(value) ? null : value;
   } catch (error) {
     console.error(`Prometheus query error for "${query}":`, error);

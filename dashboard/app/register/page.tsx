@@ -43,6 +43,8 @@ interface RegistrationResult {
   };
   setupCommand?: string;
   error?: string;
+  code?: string;
+  message?: string;
   details?: Array<{ path?: string[]; message: string } | string>;
 }
 
@@ -196,7 +198,7 @@ export default function RegisterPage() {
   );
 
   const isFieldValid = (field: FieldName) =>
-    touched[field] && !errors[field] && !!form[field];
+    !!touched[field] && !errors[field] && !!form[field];
 
   // ── Step navigation ───────────────────────────────────────
 

@@ -66,7 +66,7 @@ export async function sendAlert(alert: AlertPayload): Promise<void> {
   // Log results
   results.forEach((result, index) => {
     if (result.status === 'rejected') {
-      console.error(`Failed to send alert to channel ${channels[index].name}:`, result.reason);
+      console.error(`Failed to send alert to channel ${channels[index]!.name}:`, result.reason);
     }
   });
 }

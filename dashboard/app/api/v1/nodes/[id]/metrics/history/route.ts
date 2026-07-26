@@ -83,7 +83,7 @@ function parseInterval(interval: string): number {
   const match = interval.match(/^(\d+)([mhd])$/);
   if (!match) return 5;
   
-  const value = parseInt(match[1]);
+  const value = parseInt(match[1]!);
   const unit = match[2];
   
   switch (unit) {
