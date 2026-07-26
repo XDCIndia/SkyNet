@@ -694,8 +694,9 @@ export default function V2RegisterPage() {
 
               <div className="v2-grid-2" style={{ gap: 12 }}>
                 <div>
-                  <label style={{ fontSize: 11, color: 'rgba(255,255,255,0.4)', marginBottom: 6, display: 'block' }}>Client Type</label>
+                  <label htmlFor="v2-reg-client-type" style={{ fontSize: 11, color: 'rgba(255,255,255,0.4)', marginBottom: 6, display: 'block' }}>Client Type</label>
                   <select
+                    id="v2-reg-client-type"
                     value={form.clientType}
                     onChange={(e) => setForm((prev) => ({ ...prev, clientType: e.target.value }))}
                     style={{ ...inputStyle(false, false), background: 'rgba(255,255,255,0.04)' }}
@@ -706,8 +707,9 @@ export default function V2RegisterPage() {
                   </select>
                 </div>
                 <div>
-                  <label style={{ fontSize: 11, color: 'rgba(255,255,255,0.4)', marginBottom: 6, display: 'block' }}>Network</label>
+                  <label htmlFor="v2-reg-network" style={{ fontSize: 11, color: 'rgba(255,255,255,0.4)', marginBottom: 6, display: 'block' }}>Network</label>
                   <select
+                    id="v2-reg-network"
                     value={form.network}
                     onChange={(e) => setForm((prev) => ({ ...prev, network: e.target.value }))}
                     style={{ ...inputStyle(false, false), background: 'rgba(255,255,255,0.04)' }}

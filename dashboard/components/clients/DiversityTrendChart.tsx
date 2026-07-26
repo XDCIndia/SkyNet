@@ -180,7 +180,6 @@ export default function DiversityTrendChart({ series, height = 320 }: DiversityT
       chartInstanceRef.current?.dispose();
       chartInstanceRef.current = null;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resolvedTheme]);
 
   // Push new snapshots without re-initializing.
