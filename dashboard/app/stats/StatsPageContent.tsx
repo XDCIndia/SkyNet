@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import dynamic from 'next/dynamic';
 import { Activity } from 'lucide-react';
 import DashboardLayout from '@/components/DashboardLayout';
 import NetworkSelector from '@/components/stats/NetworkSelector';
@@ -9,9 +10,20 @@ import StatsNodeTable from '@/components/stats/StatsNodeTable';
 import StatsSummaryTiles from '@/components/stats/StatsSummaryTiles';
 import ClientDiversity from '@/components/stats/ClientDiversity';
 import StatsCharts from '@/components/stats/StatsCharts';
-import StatsNodeMap from '@/components/stats/StatsNodeMap';
 import { LoadingState } from '@/components/ui/LoadingState';
 import { useWebSocket } from '@/lib/hooks/useWebSocket';
+
+// Defer echarts (~1.13 MB min / 372 KB gzip) out of the initial /stats
+// bundle — the map renders below the fold and the page is WS-driven anyway.
+// Mirrors the PeerMap/PeerMapChart split on the home page.
+const StatsNodeMap = dynamic(() => import('@/components/stats/StatsNodeMap'), {
+  ssr: false,
+  loading: () => (
+    <div className="flex items-center justify-center h-[300px] sm:h-[350px] lg:h-[450px]">
+      <div className="w-12 h-12 border-4 border-[var(--accent-blue)] border-t-transparent rounded-full animate-spin"></div>
+    </div>
+  ),
+});
 
 export const NETWORK_LABELS: Record<number, string> = {
   50: 'XDC Mainnet',
