@@ -220,6 +220,19 @@ async function postHandler(request: NextRequest) {
         }
       }
 
+      // R9: hostIp is stored verbatim on the new node row, and server-side
+      // jobs (lib/collector.ts) POST JSON-RPC to every active node's host —
+      // the same blind-SSRF primitive #548 closed on /register. Apply the
+      // identical guard here. 'unknown' means no fetchable host was supplied.
+      // (The recovery path above never stores a host, so it is not gated —
+      // gating it would also break private-fleet recovery behind NAT.)
+      if (hostIp !== 'unknown') {
+        const hostError = hostValidationError(hostIp);
+        if (hostError) {
+          return { hostRejected: true as const, reason: hostError };
+        }
+      }
+
       // Insert new node with fingerprint and smart name metadata
       const nodeResult = await client.query(
         `INSERT INTO skynet.nodes
