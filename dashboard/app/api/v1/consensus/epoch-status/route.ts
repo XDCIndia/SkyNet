@@ -181,33 +181,3 @@ export async function GET(request: NextRequest) {
     client.release();
   }
 }
-
-/**
- * Monitor script for epoch boundaries
- * This would be run as a background job (from #690)
- */
-export async function monitorEpochBoundaries() {
-  try {
-    const response = await fetch('http://localhost:3000/api/v1/consensus/epoch-status');
-    const data = await response.json();
-
-    // Alert if approaching epoch boundary
-    if (data.data?.next?.blocks_remaining <= 10) {
-      console.log(`⚠️ Approaching epoch ${data.data.next.epoch} in ${data.data.next.blocks_remaining} blocks`);
-      
-      // Check masternode readiness
-      if (data.data.masternodes?.readiness_percent < 90) {
-        console.error(`🚨 Low masternode readiness: ${data.data.masternodes.readiness_percent}%`);
-        // TODO: Send alert notification
-      }
-    }
-
-    // Alert during gap period
-    if (data.data?.gap?.is_gap_period) {
-      console.log(`📍 In gap period. Next block production in ${data.data.gap.gap_end_block - data.data.current.block} blocks`);
-    }
-
-  } catch (error) {
-    console.error('Epoch monitoring error:', error);
-  }
-}
