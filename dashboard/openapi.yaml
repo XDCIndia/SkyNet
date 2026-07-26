@@ -1711,6 +1711,76 @@ paths:
       responses:
         '201':
           description: Notification created
+  /api/v1/onboarding/plan:
+    post:
+      summary: Generate masternode onboarding plan
+      operationId: generateOnboardingPlan
+      description: >-
+        Returns setup artifacts (docker-compose.yml, join script, heartbeat-agent
+        install snippet) for a new node with the ethstats shared secret prefilled (#475).
+        SECURITY: the response embeds ETHSTATS_WS_SECRET, so this route requires a
+        MASTER API key — node-scoped keys and anonymous callers are refused (401/403).
+        Responses are marked Cache-Control: no-store.
+      tags: [v1, onboarding]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+                  pattern: '^[a-zA-Z0-9_-]{3,50}$'
+                  description: Node name as reported via ethstats
+                network:
+                  type: string
+                  enum: [mainnet, apothem]
+                  default: mainnet
+      responses:
+        '200':
+          description: Onboarding plan generated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  plan:
+                    type: object
+                    properties:
+                      name:
+                        type: string
+                      network:
+                        type: string
+                      ethstatsTarget:
+                        type: string
+                        description: name:secret@host value of the --ethstats flag (contains the shared secret)
+                      joinScript:
+                        type: string
+                      dockerCompose:
+                        type: string
+                      agentInstall:
+                        type: string
+                      verify:
+                        type: object
+                        properties:
+                          url:
+                            type: string
+                          intervalMs:
+                            type: integer
+                          timeoutMs:
+                            type: integer
+        '400':
+          description: Validation error (invalid name / body)
+        '401':
+          description: Missing or invalid API key
+        '403':
+          description: Operator (master) API key required
+        '503':
+          description: ETHSTATS_WS_SECRET not configured on the server
   /api/v1/peers/healthy:
     get:
       summary: List healthy peers
