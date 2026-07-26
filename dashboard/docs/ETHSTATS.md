@@ -68,6 +68,26 @@ location /api/ {
 | `ETHSTATS_PORT` | No | Port for the ethstats server (default `3007`). |
 | `ETHSTATS_MAX_CONN` | No | Max simultaneous node connections (default `200`). |
 | `ETHSTATS_PING_MS` | No | Primus ping interval in ms (default `20000`). |
+| `ETHSTATS_ENFORCE_KEYED_NAMES` | No | Name-squat guard (#586): when not `'0'` (the default as shipped), a shared-secret hello for a node name that holds an active per-node API key is refused (`1008 name registered — node key required`). Set to `'0'` only during the fleet migration window. |
+| `ETHSTATS_DISABLE_SHARED_SECRET` | No | Full cutover switch (#586): when `'1'`, the shared secret is refused for ALL names — every reporter must hello with its per-node API key. Default off (community fleet has no keys yet, #479). |
+
+## Per-node keyed hello (recommended)
+
+Since #585 a node can authenticate with **its own API key** (the
+`skynet.api_keys.key` minted by `/api/v1/nodes/identify` or
+`/api/v1/nodes/register`) instead of the shared fleet secret:
+
+```
+--ethstats nodename:NODE_API_KEY@skynet.xdcindia.com:443
+```
+
+The key is bound to the `nodename` AND the reported chain — node A's key
+cannot report as node B or on another chain. Every hello is logged with
+`auth_mode: shared|keyed`; a shared-secret hello for a name that already
+holds a key emits an `ethstats_shared_on_keyed_name` warn log — **that log
+is the migration checklist**: once it goes quiet, remove
+`ETHSTATS_ENFORCE_KEYED_NAMES=0` (if set) from `dashboard/.env.local` and
+`pm2 restart skynet-ethstats --update-env` to enforce the squat guard.
 
 Set `ETHSTATS_WS_SECRET` in `dashboard/.env.local` (gitignored) alongside the
 other secrets.  PM2 inherits the shell environment, so `set -a; source .env.local; set +a`
