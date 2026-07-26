@@ -24,15 +24,8 @@ function grade(score: number): string {
   return 'F';
 }
 
-export async function scoreNode(nodeId: string): Promise<NodeScore> {
-  const node = await query(`SELECT * FROM skynet.nodes WHERE id = $1`, [nodeId]);
-  if (!node.rows?.[0]) throw new Error('Node not found');
-  const n = node.rows[0];
-
+function computeScore(nodeId: string, n: any, maxBlock: number): NodeScore {
   // Sync: 1.0 if at head, decreasing by gap
-  // Postgres returns bigint columns (and MAX of them) as strings; coerce to
-  // Number explicitly so the gap is always numeric arithmetic, not string-y.
-  const maxBlock = Number((await query(`SELECT MAX(block_height) as max FROM skynet.nodes WHERE network = $1`, [n.network])).rows[0]?.max ?? 0);
   const gap = Math.max(0, maxBlock - Number(n.block_height ?? 0));
   const syncScore = Math.max(0, 1 - gap / 1000);
 
@@ -49,6 +42,53 @@ export async function scoreNode(nodeId: string): Promise<NodeScore> {
   const composite = WEIGHTS.sync * syncScore + WEIGHTS.peers * peerScore + WEIGHTS.uptime * uptimeScore + WEIGHTS.resources * resourceScore;
 
   return { nodeId, syncScore, peerScore, uptimeScore, resourceScore, composite, grade: grade(composite) };
+}
+
+export async function scoreNode(nodeId: string): Promise<NodeScore> {
+  const node = await query(`SELECT * FROM skynet.nodes WHERE id = $1`, [nodeId]);
+  if (!node.rows?.[0]) throw new Error('Node not found');
+  const n = node.rows[0];
+
+  // Postgres returns bigint columns (and MAX of them) as strings; coerce to
+  // Number explicitly so the gap is always numeric arithmetic, not string-y.
+  const maxBlock = Number((await query(`SELECT MAX(block_height) as max FROM skynet.nodes WHERE network = $1`, [n.network])).rows[0]?.max ?? 0);
+
+  return computeScore(nodeId, n, maxBlock);
+}
+
+export interface ValidatorScore extends NodeScore {
+  address: string;
+}
+
+/**
+ * Score on-chain validator (masternode) addresses by matching them to
+ * registered nodes via skynet.nodes.coinbase. This aligns the scoring
+ * engine's dataset with the explorer's on-chain masternode dataset.
+ * Validators with no registered node are simply absent from the returned
+ * map so callers can render an "untracked" state. When several nodes share
+ * a coinbase, the one at the highest block height wins.
+ */
+export async function scoreValidators(addresses: string[], network = 'mainnet'): Promise<Map<string, ValidatorScore>> {
+  const scores = new Map<string, ValidatorScore>();
+  const normalized = [...new Set(addresses.map(a => a.toLowerCase()))];
+  if (!normalized.length) return scores;
+
+  const nodes = await query(
+    `SELECT * FROM skynet.nodes WHERE network = $1 AND LOWER(coinbase) = ANY($2) ORDER BY block_height DESC NULLS LAST`,
+    [network, normalized],
+  );
+  const maxBlock = Number((await query(
+    `SELECT MAX(block_height) as max FROM skynet.nodes WHERE network = $1`,
+    [network],
+  )).rows[0]?.max ?? 0);
+
+  for (const n of nodes.rows) {
+    const address = String(n.coinbase ?? '').toLowerCase();
+    if (!address || scores.has(address)) continue;
+    scores.set(address, { address, ...computeScore(n.id, n, maxBlock) });
+  }
+
+  return scores;
 }
 
 export async function leaderboard(network = 'mainnet', limit = 20) {

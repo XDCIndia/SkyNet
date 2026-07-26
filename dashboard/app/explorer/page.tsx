@@ -20,6 +20,16 @@ import {
 } from 'lucide-react';
 import { ICON_CARD, ICON_EMPTY } from '@/lib/design-tokens';
 
+interface PerformanceSummary {
+  nodeId: string;
+  score: number; // composite performance score, 0..1
+  grade: string; // A-F
+  syncScore: number;
+  peerScore: number;
+  uptimeScore: number;
+  resourceScore: number;
+}
+
 interface Masternode {
   address: string;
   xdcAddress: string;
@@ -28,6 +38,7 @@ interface Masternode {
   owner?: string;
   voterCount?: number;
   ethstatsName?: string;
+  performance?: PerformanceSummary | null;
 }
 
 interface MasternodeData {
@@ -54,8 +65,10 @@ interface NetworkStats {
   };
 }
 
-type SortField = 'rank' | 'address' | 'stake' | 'uptime' | 'rewards' | 'status';
+type SortField = 'rank' | 'address' | 'stake' | 'uptime' | 'rewards' | 'status' | 'grade' | 'performance';
 type SortDirection = 'asc' | 'desc';
+
+const GRADE_ORDER: Record<string, number> = { A: 5, B: 4, C: 3, D: 2, F: 1 };
 
 function truncateAddress(address: string, start = 8, end = 6): string {
   if (!address) return '';
@@ -86,6 +99,33 @@ function StatusBadge({ status }: { status: string }) {
   return (
     <span className={`px-2 py-0.5 text-xs font-medium rounded-xl border ${styles[status as keyof typeof styles] || styles.active}`}>
       {labels[status as keyof typeof labels] || status}
+    </span>
+  );
+}
+
+function GradeBadge({ performance }: { performance?: PerformanceSummary | null }) {
+  if (!performance) {
+    return (
+      <span className="px-2 py-0.5 text-xs font-medium rounded-xl border bg-[var(--bg-hover)] text-[var(--text-muted)] border-[var(--border-subtle)]" title="No registered node found for this validator">
+        —
+      </span>
+    );
+  }
+
+  const styles: Record<string, string> = {
+    A: 'bg-[var(--success)]/10 text-[var(--success)] border-[var(--success)]/20',
+    B: 'bg-[var(--accent-blue)]/10 text-[var(--accent-blue)] border-[var(--accent-blue)]/20',
+    C: 'bg-[var(--warning)]/10 text-[var(--warning)] border-[var(--warning)]/20',
+    D: 'bg-[var(--purple)]/10 text-[var(--purple)] border-[var(--purple)]/20',
+    F: 'bg-[var(--critical)]/10 text-[var(--critical)] border-[var(--critical)]/20',
+  };
+
+  return (
+    <span
+      className={`px-2 py-0.5 text-xs font-medium rounded-xl border ${styles[performance.grade] || styles.F}`}
+      title={`Performance score ${(performance.score * 100).toFixed(1)}%`}
+    >
+      {performance.grade}
     </span>
   );
 }
@@ -178,7 +218,7 @@ export default function ExplorerPage() {
       setError(null);
       
       const [masternodeRes, networkRes] = await Promise.all([
-        fetch('/api/v1/masternodes', { cache: 'no-store' }),
+        fetch('/api/v1/validators/leaderboard', { cache: 'no-store' }),
         fetch('/api/v1/network/stats', { cache: 'no-store' }),
       ]);
 
@@ -265,6 +305,13 @@ export default function ExplorerPage() {
         // Mock rewards based on stake
         aVal = parseFloat(a.stake?.replace(/,/g, '') || '0') * 0.1;
         bVal = parseFloat(b.stake?.replace(/,/g, '') || '0') * 0.1;
+      } else if (sortField === 'grade') {
+        // Untracked validators (no performance data) sort last
+        aVal = a.performance ? (GRADE_ORDER[a.performance.grade] ?? 0) : -1;
+        bVal = b.performance ? (GRADE_ORDER[b.performance.grade] ?? 0) : -1;
+      } else if (sortField === 'performance') {
+        aVal = a.performance?.score ?? -1;
+        bVal = b.performance?.score ?? -1;
       }
       
       if (typeof aVal === 'string') {
@@ -478,6 +525,8 @@ export default function ExplorerPage() {
                 <TableHeader label="Address" field="address" sortField={sortField} sortDirection={sortDirection} onSort={handleSort} />
                 <TableHeader label="Stake (XDC)" field="stake" sortField={sortField} sortDirection={sortDirection} onSort={handleSort} />
                 <TableHeader label="Status" field="status" sortField={sortField} sortDirection={sortDirection} onSort={handleSort} />
+                <TableHeader label="Grade" field="grade" sortField={sortField} sortDirection={sortDirection} onSort={handleSort} />
+                <TableHeader label="Score" field="performance" sortField={sortField} sortDirection={sortDirection} onSort={handleSort} />
                 <TableHeader label="Uptime" field="uptime" sortField={sortField} sortDirection={sortDirection} onSort={handleSort} />
                 <TableHeader label="Est. Rewards" field="rewards" sortField={sortField} sortDirection={sortDirection} onSort={handleSort} />
                 <th className="text-left py-3 px-4 text-xs font-medium text-[var(--text-tertiary)]">Actions</th>
@@ -534,6 +583,28 @@ export default function ExplorerPage() {
                   
                   <td className="py-3 px-4">
                     <StatusBadge status={validator.status} />
+                  </td>
+
+                  <td className="py-3 px-4">
+                    <GradeBadge performance={validator.performance} />
+                  </td>
+
+                  <td className="py-3 px-4">
+                    {validator.performance ? (
+                      <div className="flex items-center gap-2">
+                        <div className="w-16 h-1.5 bg-[var(--bg-hover)] rounded-full overflow-hidden">
+                          <div
+                            className="h-full rounded-full bg-[var(--accent-blue)]"
+                            style={{ width: `${Math.round(validator.performance.score * 100)}%` }}
+                          />
+                        </div>
+                        <span className="text-sm text-[var(--text-secondary)] font-mono-nums">
+                          {(validator.performance.score * 100).toFixed(1)}%
+                        </span>
+                      </div>
+                    ) : (
+                      <span className="text-sm text-[var(--text-muted)]">—</span>
+                    )}
                   </td>
                   
                   <td className="py-3 px-4">

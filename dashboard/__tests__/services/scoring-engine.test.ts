@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { scoreNode, leaderboard } from '@/services/scoring-engine';
+import { scoreNode, leaderboard, scoreValidators } from '@/services/scoring-engine';
 import { mockQuery } from '@/lib/test-utils';
 
 const NODE_ID = '11111111-1111-1111-1111-111111111111';
@@ -107,5 +107,53 @@ describe('scoring-engine: leaderboard', () => {
     expect(result[0]!.nodeId).toBe('a');
     expect(result[1]!.nodeId).toBe('b');
     expect(result[0]!.composite).toBeGreaterThan(result[1]!.composite);
+  });
+});
+
+describe('scoring-engine: scoreValidators', () => {
+  const ADDR_A = '0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+  const ADDR_B = '0xBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB';
+
+  it('returns an empty map without querying when no addresses are given', async () => {
+    const result = await scoreValidators([]);
+    expect(result.size).toBe(0);
+    expect(mockQuery).not.toHaveBeenCalled();
+  });
+
+  it('matches validators to skynet.nodes by coinbase, case-insensitively', async () => {
+    mockQuery
+      .mockResolvedValueOnce({
+        rows: [{ ...baseNode, id: 'node-a', coinbase: ADDR_A }],
+      })
+      .mockResolvedValueOnce({ rows: [{ max: '1000000' }] });
+
+    const result = await scoreValidators([ADDR_A, ADDR_B]);
+
+    const [sql, params] = mockQuery.mock.calls[0] as [string, any[]];
+    expect(sql).toContain('FROM skynet.nodes');
+    expect(sql).toContain('LOWER(coinbase) = ANY($2)');
+    expect(params[0]).toBe('mainnet');
+    expect(params[1]).toEqual([ADDR_A, ADDR_B.toLowerCase()]);
+
+    expect(result.get(ADDR_A)?.nodeId).toBe('node-a');
+    expect(result.get(ADDR_A)?.grade).toBe('A');
+    // ADDR_B has no matching node -> absent from the map
+    expect(result.has(ADDR_B.toLowerCase())).toBe(false);
+  });
+
+  it('prefers the node at the highest block height when several share a coinbase', async () => {
+    mockQuery
+      .mockResolvedValueOnce({
+        rows: [
+          { ...baseNode, id: 'ahead', coinbase: ADDR_A, block_height: '1000000' },
+          { ...baseNode, id: 'behind', coinbase: ADDR_A, block_height: '999000' },
+        ],
+      })
+      .mockResolvedValueOnce({ rows: [{ max: '1000000' }] });
+
+    const result = await scoreValidators([ADDR_A]);
+
+    expect(result.size).toBe(1);
+    expect(result.get(ADDR_A)?.nodeId).toBe('ahead');
   });
 });
