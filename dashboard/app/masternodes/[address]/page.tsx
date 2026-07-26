@@ -18,7 +18,9 @@ import {
   Layers,
   Globe,
   CheckCircle2,
-  AlertTriangle
+  AlertTriangle,
+  Download,
+  Landmark
 } from 'lucide-react';
 
 interface NodeHealth {
@@ -71,6 +73,166 @@ interface MasternodeDetail {
   voterCount?: number;
   ethstatsName?: string;
   voters: Voter[];
+}
+
+// Operator Reward Ledger (Epic #477)
+interface RewardRow {
+  epoch: number;
+  checkpointBlock: number;
+  rewardWei: string;
+  rewardXdc: string;
+  rewardUsd: string | null;
+  source: 'chain' | 'estimated';
+  recordedAt?: string;
+}
+
+interface RewardsData {
+  rewards: RewardRow[];
+  totals: {
+    totalRewardXdc: string;
+    totalRewardUsd: string | null;
+    epochCount: number;
+    firstEpoch: number | null;
+    lastEpoch: number | null;
+  };
+  chainAvailable: boolean;
+  persisted: boolean;
+  usdAvailable: boolean;
+  exportCsv: string;
+}
+
+function RewardsSection({ address }: { address: string }) {
+  const [data, setData] = useState<RewardsData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    fetch(`/api/v1/masternodes/${address}/rewards?limit=10`)
+      .then((res) => res.json())
+      .then((json) => {
+        if (cancelled) return;
+        if (json.success) setData(json.data);
+        else setFailed(true);
+      })
+      .catch(() => {
+        if (!cancelled) setFailed(true);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [address]);
+
+  return (
+    <div className="card-xdc">
+      <div className="flex items-center justify-between mb-6">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-[var(--success)]/10 flex items-center justify-center text-[var(--success)]">
+            <Landmark className="w-5 h-5" />
+          </div>
+          <div>
+            <h2 className="text-lg font-semibold text-[var(--text-primary)]">Reward Ledger</h2>
+            <p className="text-xs text-[var(--text-secondary)]">Per-epoch rewards from chain data (tax export ready)</p>
+          </div>
+        </div>
+        {data && (
+          <a
+            href={data.exportCsv}
+            className="flex items-center gap-2 px-3 py-1.5 text-sm bg-[var(--success)]/10 text-[var(--success)] rounded-lg hover:bg-[var(--success)]/20 transition-colors"
+          >
+            <Download className="w-4 h-4" />
+            Export CSV
+          </a>
+        )}
+      </div>
+
+      {loading ? (
+        <div className="text-center py-8 text-[var(--text-secondary)]">Loading reward ledger...</div>
+      ) : failed || !data ? (
+        <div className="text-center py-8 text-[var(--text-secondary)]">Reward ledger unavailable</div>
+      ) : (
+        <>
+          {/* Degradation banners */}
+          {(!data.chainAvailable || !data.persisted) && (
+            <div className="mb-4 px-3 py-2 rounded-lg bg-[var(--warning)]/10 border border-[var(--warning)]/20 text-xs text-[var(--warning)]">
+              {!data.chainAvailable && 'Chain RPC unavailable — showing last recorded ledger data. '}
+              {!data.persisted && 'Reward ledger storage not migrated yet — showing live chain data only.'}
+            </div>
+          )}
+
+          {/* Totals */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
+            <div className="bg-white/5 rounded-lg p-3">
+              <div className="text-[12px] uppercase text-[var(--text-secondary)] mb-1">Total Earned</div>
+              <div className="text-lg font-bold font-mono-nums text-[var(--success)]">{data.totals.totalRewardXdc} XDC</div>
+            </div>
+            <div className="bg-white/5 rounded-lg p-3">
+              <div className="text-[12px] uppercase text-[var(--text-secondary)] mb-1">USD Value</div>
+              <div className="text-lg font-bold font-mono-nums text-[var(--text-primary)]">
+                {data.usdAvailable && data.totals.totalRewardUsd != null ? `$${data.totals.totalRewardUsd}` : '—'}
+              </div>
+            </div>
+            <div className="bg-white/5 rounded-lg p-3">
+              <div className="text-[12px] uppercase text-[var(--text-secondary)] mb-1">Epochs Recorded</div>
+              <div className="text-lg font-bold font-mono-nums text-[var(--text-primary)]">{data.totals.epochCount}</div>
+            </div>
+            <div className="bg-white/5 rounded-lg p-3">
+              <div className="text-[12px] uppercase text-[var(--text-secondary)] mb-1">Epoch Range</div>
+              <div className="text-lg font-bold font-mono-nums text-[var(--text-primary)]">
+                {data.totals.firstEpoch != null ? `${data.totals.firstEpoch} – ${data.totals.lastEpoch}` : '—'}
+              </div>
+            </div>
+          </div>
+
+          {/* Recent epochs table */}
+          <div className="overflow-x-auto">
+            <table className="w-full">
+              <thead>
+                <tr className="border-b border-white/10">
+                  <th className="text-left py-2 px-4 text-xs font-medium text-[var(--text-secondary)]">Epoch</th>
+                  <th className="text-left py-2 px-4 text-xs font-medium text-[var(--text-secondary)]">Checkpoint Block</th>
+                  <th className="text-right py-2 px-4 text-xs font-medium text-[var(--text-secondary)]">Reward (XDC)</th>
+                  {data.usdAvailable && (
+                    <th className="text-right py-2 px-4 text-xs font-medium text-[var(--text-secondary)]">USD</th>
+                  )}
+                  <th className="text-right py-2 px-4 text-xs font-medium text-[var(--text-secondary)]">Source</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/5">
+                {data.rewards.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="py-8 text-center text-[var(--text-secondary)]">
+                      No rewards recorded yet
+                    </td>
+                  </tr>
+                ) : (
+                  data.rewards.map((row) => (
+                    <tr key={row.epoch} className="hover:bg-white/[0.02]">
+                      <td className="py-2 px-4 font-mono-nums">{row.epoch}</td>
+                      <td className="py-2 px-4 font-mono-nums text-[var(--text-secondary)]">
+                        {row.checkpointBlock.toLocaleString()}
+                      </td>
+                      <td className="py-2 px-4 text-right font-mono-nums text-[var(--success)]">{row.rewardXdc}</td>
+                      {data.usdAvailable && (
+                        <td className="py-2 px-4 text-right font-mono-nums text-[var(--text-secondary)]">
+                          {row.rewardUsd != null ? `$${row.rewardUsd}` : '—'}
+                        </td>
+                      )}
+                      <td className="py-2 px-4 text-right text-xs text-[var(--text-secondary)]">{row.source}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </div>
+  );
 }
 
 function StatusBadge({ status }: { status: 'active' | 'standby' | 'penalized' }) {
@@ -729,6 +891,9 @@ export default function MasternodeDetailPage() {
             )}
           </div>
         </div>
+
+        {/* Operator Reward Ledger (Epic #477) */}
+        <RewardsSection address={detail.address} />
       </div>
     </DashboardLayout>
   );

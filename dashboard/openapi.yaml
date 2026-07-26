@@ -1023,6 +1023,72 @@ paths:
       responses:
         '200':
           description: Success
+  /api/v1/masternodes/{address}/rewards:
+    get:
+      summary: Masternode reward ledger + CSV/tax export
+      description: >-
+        Per-epoch reward rows for a masternode coinbase address (Epic #477).
+        A best-effort chain sync (XDPoS_getRewardByHash at recent epoch
+        checkpoints) refreshes skynet.reward_ledger (migration 117); the
+        response is served from the persisted ledger. Degrades gracefully:
+        chainAvailable=false when the RPC is unreachable, persisted=false
+        when migration 117 is not applied, rewardUsd=null when the optional
+        price feed is unavailable. Use format=csv for a streamed RFC 4180
+        CSV export of all recorded rows (trailing TOTAL row for tax
+        reconciliation).
+      operationId: getMasternodeRewards
+      tags: [v1, masternodes]
+      security: []
+      parameters:
+        - name: address
+          in: path
+          required: true
+          description: 0x- or xdc-prefixed masternode coinbase address
+          schema:
+            type: string
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 30
+            maximum: 500
+        - name: sinceEpoch
+          in: query
+          schema:
+            type: integer
+        - name: untilEpoch
+          in: query
+          schema:
+            type: integer
+        - name: live
+          in: query
+          description: Set to 0 to skip the chain sync and serve the ledger only
+          schema:
+            type: string
+            enum: ['0']
+        - name: epochs
+          in: query
+          description: How many recent epochs to sync from chain (default 10, max 30)
+          schema:
+            type: integer
+            default: 10
+            maximum: 30
+        - name: format
+          in: query
+          description: csv streams a full-ledger CSV export (no pagination)
+          schema:
+            type: string
+            enum: [csv]
+      responses:
+        '200':
+          description: Reward ledger rows, totals and degradation flags (JSON) or CSV export
+        '400':
+          description: Invalid address or epoch filter
   /api/v1/masternodes/penalties:
     get:
       summary: List masternodes penalties
