@@ -1,0 +1,18 @@
+# Build context for deploy/all-in-one/Dockerfile is the repository root.
+# Keep host build artifacts and dependencies out of the context so the
+# dashboard stage always builds from clean sources.
+
+.git
+**/node_modules
+**/.next
+**/dist
+**/coverage
+**/*.tsbuildinfo
+dashboard/logs
+dashboard/reports
+grafana
+monitoring
+plans
+docs
+*.md
+!README.md

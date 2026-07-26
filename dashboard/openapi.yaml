@@ -828,6 +828,40 @@ paths:
       responses:
         '200':
           description: Analytics data
+  /api/v1/annotations:
+    get:
+      summary: List event annotations (#693)
+      description: >-
+        Returns event annotations (change markers) — releases, upgrades,
+        config changes, auto-remediation runs, incidents — for overlaying on
+        time-series charts. Filterable via network, type, from, to (ISO
+        timestamps) and limit (default 200, max 1000) query params.
+        Read-only for the dashboard; mutations require the admin permission.
+      operationId: listAnnotations
+      tags: [v1, annotations]
+      responses:
+        '200':
+          description: Annotations in ascending occurred_at order
+        '400':
+          description: Invalid filter parameter
+    post:
+      summary: Add an event annotation (#693)
+      description: >-
+        Creates an event annotation. Body: title, type (release | upgrade |
+        config_change | auto_remediation | incident), occurredAt, plus
+        optional network, description, source, metadata, createdBy. Admin
+        permission required.
+      operationId: createAnnotation
+      tags: [v1, annotations]
+      responses:
+        '201':
+          description: Annotation created
+        '400':
+          description: Invalid body
+        '401':
+          description: Unauthorized
+        '403':
+          description: Admin permission required
   /api/v1/bridges:
     get:
       summary: List bridge invariant watches (#747)
@@ -1492,6 +1526,114 @@ paths:
           description: Masternode details
         '404':
           description: Not found
+  /api/v1/masternodes/{address}/delegations:
+    get:
+      summary: Masternode voter/delegation breakdown + stake-change history
+      description: >-
+        Splits the masternode's total stake into self stake (the owner
+        address's own vote, or the residual when the owner is not in the
+        voter set) vs delegated stake, returns the full voter list, and
+        serves per-epoch stake-change history from
+        skynet.masternode_stake_history (migration 150). Each request
+        records a best-effort snapshot for the current epoch. Degrades
+        gracefully: persisted=false when migration 150 is not applied.
+      operationId: getMasternodeDelegations
+      tags: [v1, masternodes]
+      security: []
+      parameters:
+        - name: address
+          in: path
+          required: true
+          description: 0x- or xdc-prefixed masternode coinbase address
+          schema:
+            type: string
+        - name: historyLimit
+          in: query
+          description: Number of stake-history epochs to return (default 30, max 200)
+          schema:
+            type: integer
+            default: 30
+            maximum: 200
+      responses:
+        '200':
+          description: Self/delegated breakdown, voter list, and stake-change history
+        '400':
+          description: Invalid address
+        '404':
+          description: Not a current masternode candidate
+  /api/v1/masternodes/{address}/identity:
+    get:
+      summary: Get the operator-registered identity for a masternode
+      description: >-
+        Operator identity registry (issue #698): moniker, avatar, website,
+        and contact for a masternode. persisted=false when migration 150 is
+        not applied.
+      operationId: getMasternodeIdentity
+      tags: [v1, masternodes]
+      security: []
+      parameters:
+        - name: address
+          in: path
+          required: true
+          description: 0x- or xdc-prefixed masternode coinbase address
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Registered identity (or null) with a persisted flag
+        '400':
+          description: Invalid address
+    post:
+      summary: Register or update a masternode operator identity
+      description: >-
+        Requires a Bearer token. Body: moniker (required, <=64 chars),
+        avatarUrl / website (optional http(s) URLs, <=255 chars), contact
+        (optional, <=255 chars). The verified flag is only honored for
+        master API keys; re-registering with a changed contact clears a
+        previous verification.
+      operationId: upsertMasternodeIdentity
+      tags: [v1, masternodes]
+      parameters:
+        - name: address
+          in: path
+          required: true
+          description: 0x- or xdc-prefixed masternode coinbase address
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [moniker]
+              properties:
+                moniker:
+                  type: string
+                  maxLength: 64
+                avatarUrl:
+                  type: string
+                  format: uri
+                  maxLength: 255
+                website:
+                  type: string
+                  format: uri
+                  maxLength: 255
+                contact:
+                  type: string
+                  maxLength: 255
+                verified:
+                  type: boolean
+                  description: Only honored for master API keys
+      responses:
+        '200':
+          description: Stored identity
+        '400':
+          description: Invalid address or identity input
+        '401':
+          description: Missing or invalid Bearer token
+        '503':
+          description: Identity registry unavailable (migration 150 not applied)
   /api/v1/masternodes/{address}/node:
     get:
       summary: Get the dashboard node linked to a masternode
@@ -2510,6 +2652,15 @@ paths:
           description: Snapshot freshness per endpoint
         '401':
           description: Unauthorized
+  /api/v1/status:
+    get:
+      summary: List status
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
+      responses:
+        '200':
+          description: Success
   /api/v1/upgrades:
     get:
       summary: List upgrades

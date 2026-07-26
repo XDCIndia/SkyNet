@@ -16,6 +16,13 @@ import {
 } from 'lucide-react';
 import DashboardLayout from '@/components/DashboardLayout';
 import { ICON_CARD, ICON_EMPTY } from '@/lib/design-tokens';
+import {
+  ANNOTATION_COLORS,
+  ANNOTATION_LABELS,
+  positionAnnotations,
+  type ChartAnnotation,
+  type EventAnnotation,
+} from '@/lib/annotations';
 
 interface AnalyticsData {
   metric: string;
@@ -53,13 +60,23 @@ const TIME_RANGES: { value: TimeRange; label: string }[] = [
   { value: '90d', label: 'Last 90 Days' },
 ];
 
+// #693: window used to fetch event annotations for the selected range.
+const RANGE_MS: Record<TimeRange, number> = {
+  '24h': 24 * 60 * 60 * 1000,
+  '7d': 7 * 24 * 60 * 60 * 1000,
+  '30d': 30 * 24 * 60 * 60 * 1000,
+  '90d': 90 * 24 * 60 * 60 * 1000,
+};
+
 // SVG Line Chart Component
-function LineChart({ data, xKey, yKey, color, height = 200 }: { 
-  data: any[]; 
-  xKey: string; 
+function LineChart({ data, xKey, yKey, color, height = 200, annotations = [] }: {
+  data: any[];
+  xKey: string;
   yKey: string;
   color: string;
   height?: number;
+  /** #693: change markers with fractional x positions in [0, 1]. */
+  annotations?: ChartAnnotation[];
 }) {
   if (data.length === 0) return null;
 
@@ -150,6 +167,32 @@ function LineChart({ data, xKey, yKey, color, height = 200 }: {
           strokeWidth="2"
         />
       ))}
+
+      {/* Event annotation markers (#693) */}
+      {annotations.map((marker, i) => {
+        const x = padding.left + Math.min(1, Math.max(0, marker.position)) * width;
+        const markerColor = ANNOTATION_COLORS[marker.type];
+        return (
+          <g key={`annotation-${i}`}>
+            <title>{`${marker.type}: ${marker.title}`}</title>
+            <line
+              x1={x}
+              y1={padding.top}
+              x2={x}
+              y2={padding.top + drawHeight}
+              stroke={markerColor}
+              strokeWidth="1"
+              strokeDasharray="3,3"
+            />
+            <path
+              d={`M ${x} ${padding.top - 4} l 4 4 l -4 4 l -4 -4 Z`}
+              fill={markerColor}
+              stroke="var(--bg-card)"
+              strokeWidth="1"
+            />
+          </g>
+        );
+      })}
 
       {/* Y-axis labels */}
       {tickValues.map((tick, i) => (
@@ -312,6 +355,9 @@ export default function AnalyticsPage() {
   const [timeRange, setTimeRange] = useState<TimeRange>('24h');
   const [data, setData] = useState<AnalyticsData | null>(null);
   const [loading, setLoading] = useState(true);
+  // #693: change markers overlaid on the metric chart. Failures degrade to
+  // "no markers" — annotations must never break the chart itself.
+  const [annotations, setAnnotations] = useState<EventAnnotation[]>([]);
 
   const metricConfig = METRICS.find(m => m.id === selectedMetric)!;
 
@@ -335,6 +381,37 @@ export default function AnalyticsPage() {
   useEffect(() => {
     fetchData();
   }, [fetchData]);
+
+  useEffect(() => {
+    const to = new Date();
+    const from = new Date(to.getTime() - RANGE_MS[timeRange]);
+    const url = `/api/v1/annotations?from=${from.toISOString()}&to=${to.toISOString()}&limit=200`;
+    fetch(url)
+      .then(res => (res.ok ? res.json() : null))
+      .then(result => {
+        setAnnotations(result?.success && Array.isArray(result.data) ? result.data : []);
+      })
+      .catch(() => setAnnotations([]));
+  }, [timeRange]);
+
+  // #693: position annotations within the chart's actual time extent.
+  const chartAnnotations: ChartAnnotation[] = useMemo(() => {
+    const series = data?.timeseries ?? [];
+    if (series.length < 2) return [];
+    const times = series
+      .map(d => new Date(d.time).getTime())
+      .filter(t => Number.isFinite(t));
+    if (times.length < 2) return [];
+    return positionAnnotations(
+      annotations.map(a => ({
+        occurredAt: a.occurred_at,
+        type: a.annotation_type,
+        title: a.title,
+      })),
+      Math.min(...times),
+      Math.max(...times)
+    );
+  }, [data, annotations]);
 
   // Calculate stats from timeseries data
   const stats = useMemo(() => {
@@ -507,6 +584,7 @@ export default function AnalyticsPage() {
                 xKey="time"
                 yKey={getChartDataKey()}
                 color={metricConfig.color}
+                annotations={chartAnnotations}
               />
             </div>
           ) : (
@@ -514,6 +592,28 @@ export default function AnalyticsPage() {
               <Activity className={`${ICON_EMPTY} mb-4 opacity-50`} />
               <p>No data available for this time range</p>
             </div>
+          )}
+
+          {/* #693: legend for the change markers visible in this window */}
+          {chartAnnotations.length > 0 && (
+            <ul className="mt-4 flex flex-wrap gap-x-4 gap-y-1 border-t border-[var(--border-subtle)] pt-3">
+              {chartAnnotations.map((marker, i) => (
+                <li
+                  key={i}
+                  className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)]"
+                  title={marker.title}
+                >
+                  <span
+                    className="inline-block w-2 h-2 rotate-45"
+                    style={{ backgroundColor: ANNOTATION_COLORS[marker.type] }}
+                  />
+                  <span className="font-medium">{ANNOTATION_LABELS[marker.type]}</span>
+                  <span className="text-[var(--text-tertiary)] truncate max-w-[16rem]">
+                    {marker.title}
+                  </span>
+                </li>
+              ))}
+            </ul>
           )}
         </div>
 

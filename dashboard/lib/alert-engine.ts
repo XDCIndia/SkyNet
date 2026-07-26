@@ -19,6 +19,12 @@
  *   4. Silences + inhibition (#496, lib/alert-silences) are enforced before
  *      any insert or notification; on-call channels (#497) are served by
  *      lib/alert-escalation.ts sweeping the alerts this engine inserts.
+ *   5. Hysteresis + flap detection (#668): rules may set a separate
+ *      restore_threshold_value (a firing alert only resolves once the value
+ *      crosses it) and min_breach_minutes (a breach must hold this long
+ *      before firing). Per-fingerprint state in skynet.alert_condition_states
+ *      tracks pending/firing/ok transitions; too many transitions inside the
+ *      flap window suppresses the alert until the condition is stable.
  */
 
 import { query } from '@/lib/db';
@@ -58,6 +64,17 @@ export interface AlertRule {
   durationMinutes: number;
   severity: AlertSeverity;
   cooldownMinutes: number;
+  /**
+   * #668 hysteresis: once firing, the alert only resolves when the value
+   * crosses this separate restore threshold. NULL = same as thresholdValue
+   * (no dead band).
+   */
+  restoreThresholdValue: number | null;
+  /**
+   * #668 minimum time-in-state: a fresh breach must hold continuously for
+   * this many minutes before the alert may fire. 0 = fire immediately.
+   */
+  minBreachMinutes: number;
 }
 
 /** Latest-metric sample for one node, plus fleet context. */
@@ -188,6 +205,103 @@ export function evaluateCondition(
 }
 
 // ─────────────────────────────────────────────────────────────
+// Issue #668: hysteresis + flap detection (pure, unit-tested)
+// ─────────────────────────────────────────────────────────────
+
+/**
+ * #668 hysteresis — true when the value has recovered past the RESTORE
+ * threshold (the healthy side of the dead band). A firing alert whose value
+ * sits between threshold_value and restore_threshold_value stays firing.
+ * Only meaningful for sample-based conditions; anything else reports
+ * recovered immediately (legacy behavior).
+ */
+export function evaluateRestore(
+  conditionType: AlertConditionType,
+  restoreThresholdValue: number,
+  sample: MetricSample,
+  now: Date = new Date()
+): boolean {
+  switch (conditionType) {
+    case 'node_offline': {
+      if (!sample.lastHeartbeat) return false; // no heartbeat = still offline
+      const offlineMinutes =
+        (now.getTime() - new Date(sample.lastHeartbeat).getTime()) / 60_000;
+      return offlineMinutes <= restoreThresholdValue;
+    }
+    case 'peer_count':
+      return (sample.peerCount ?? 0) >= restoreThresholdValue;
+    case 'disk_usage':
+      return (sample.diskPercent ?? 0) <= restoreThresholdValue;
+    case 'cpu_usage':
+      return (sample.cpuPercent ?? 0) <= restoreThresholdValue;
+    case 'memory_usage':
+      return (sample.memoryPercent ?? 0) <= restoreThresholdValue;
+    case 'sync_behind': {
+      // Missing data cannot prove the node is still behind — treat as recovered.
+      if (sample.blockHeight == null || sample.fleetMaxHeight == null) return true;
+      return sample.fleetMaxHeight - sample.blockHeight <= restoreThresholdValue;
+    }
+    default:
+      return true;
+  }
+}
+
+export interface FlapConfig {
+  /** Sliding window in which firing<->ok transitions are counted. */
+  windowMinutes: number;
+  /** Transitions inside the window that trigger suppression. */
+  maxTransitions: number;
+  /** How long a flapping alert stays suppressed ("until stable"). */
+  suppressMinutes: number;
+}
+
+export interface FlapState {
+  flapCount: number;
+  flapWindowStartedAt: Date | null;
+}
+
+export interface FlapTransitionResult extends FlapState {
+  /** Set when this transition tripped the flap detector. */
+  suppressedUntil: Date | null;
+}
+
+/**
+ * #668 flap detection — record one firing<->ok state transition. When the
+ * number of transitions inside the sliding window reaches maxTransitions the
+ * condition is flapping: suppress it for suppressMinutes and restart the
+ * counter so post-suppression flaps are measured fresh.
+ */
+export function recordFlapTransition(
+  prev: FlapState,
+  cfg: FlapConfig,
+  now: Date = new Date()
+): FlapTransitionResult {
+  const started = prev.flapWindowStartedAt;
+  const inWindow =
+    started != null && now.getTime() - started.getTime() < cfg.windowMinutes * 60_000;
+  const flapCount = inWindow ? prev.flapCount + 1 : 1;
+  const flapWindowStartedAt = inWindow ? started : now;
+
+  if (flapCount >= cfg.maxTransitions) {
+    return {
+      flapCount: 0,
+      flapWindowStartedAt: null,
+      suppressedUntil: new Date(now.getTime() + cfg.suppressMinutes * 60_000),
+    };
+  }
+  return { flapCount, flapWindowStartedAt, suppressedUntil: null };
+}
+
+/** Flap detector tuning — deployment-wide env vars with sane defaults. */
+export function getFlapConfig(): FlapConfig {
+  return {
+    windowMinutes: envInt('ALERT_FLAP_WINDOW_MINUTES', 30),
+    maxTransitions: Math.max(2, envInt('ALERT_FLAP_MAX_TRANSITIONS', 4)),
+    suppressMinutes: envInt('ALERT_FLAP_SUPPRESS_MINUTES', 60),
+  };
+}
+
+// ─────────────────────────────────────────────────────────────
 // Bootstrap-only default rules (env vars). Used ONLY when
 // skynet.alert_rules is empty — once rules exist in the DB they
 // are the single source of truth.
@@ -210,6 +324,8 @@ export function buildBootstrapRules(): AlertRule[] {
       durationMinutes: 5,
       severity: 'critical',
       cooldownMinutes: cooldown,
+      restoreThresholdValue: null,
+      minBreachMinutes: 0,
     },
     {
       id: 'bootstrap:sync_stall',
@@ -220,6 +336,8 @@ export function buildBootstrapRules(): AlertRule[] {
       durationMinutes: 5,
       severity: 'warning',
       cooldownMinutes: cooldown,
+      restoreThresholdValue: null,
+      minBreachMinutes: 0,
     },
     {
       id: 'bootstrap:peer_count',
@@ -230,6 +348,8 @@ export function buildBootstrapRules(): AlertRule[] {
       durationMinutes: 5,
       severity: 'warning',
       cooldownMinutes: cooldown,
+      restoreThresholdValue: null,
+      minBreachMinutes: 0,
     },
     {
       id: 'bootstrap:block_divergence',
@@ -240,6 +360,8 @@ export function buildBootstrapRules(): AlertRule[] {
       durationMinutes: 5,
       severity: 'critical',
       cooldownMinutes: cooldown,
+      restoreThresholdValue: null,
+      minBreachMinutes: 0,
     },
   ];
 }
@@ -251,12 +373,16 @@ export function buildBootstrapRules(): AlertRule[] {
 async function loadRules(): Promise<AlertRule[]> {
   const result = await query(`
     SELECT id, name, node_id, condition_type, threshold_value,
-           duration_minutes, severity, cooldown_minutes
+           duration_minutes, severity, cooldown_minutes,
+           restore_threshold_value, min_breach_minutes
     FROM skynet.alert_rules
     WHERE is_active = true
   `).catch((err: any) => {
-    // cooldown_minutes predates migration 038 — retry without it
-    if (err?.message?.includes('cooldown_minutes')) {
+    // cooldown_minutes predates migration 038; restore_threshold_value /
+    // min_breach_minutes predate migration 149 — retry without them
+    if (err?.message?.includes('cooldown_minutes') ||
+        err?.message?.includes('restore_threshold_value') ||
+        err?.message?.includes('min_breach_minutes')) {
       return query(`
         SELECT id, name, node_id, condition_type, threshold_value,
                duration_minutes, severity, 30 AS cooldown_minutes
@@ -276,6 +402,9 @@ async function loadRules(): Promise<AlertRule[]> {
     durationMinutes: Number(r.duration_minutes ?? 5),
     severity: (r.severity || 'warning') as AlertSeverity,
     cooldownMinutes: Number(r.cooldown_minutes ?? 30),
+    restoreThresholdValue:
+      r.restore_threshold_value != null ? Number(r.restore_threshold_value) : null,
+    minBreachMinutes: Number(r.min_breach_minutes ?? 0),
   }));
 }
 
@@ -729,6 +858,8 @@ export async function fireContractEventAlert(
     // 7-day cooldown: even after resolution, a re-scan of the same log within
     // a week does not re-page anyone.
     cooldownMinutes: 7 * 24 * 60,
+    restoreThresholdValue: null, // one-shot event — no hysteresis (#668)
+    minBreachMinutes: 0,
   };
 
   const event = input.eventSignature || 'event';
@@ -806,6 +937,8 @@ export async function fireBridgeInvariantAlert(
     durationMinutes: 0,
     severity: input.severity,
     cooldownMinutes: 60,
+    restoreThresholdValue: null, // recovery handled by the poller (#668)
+    minBreachMinutes: 0,
   };
 
   const ratio = Number.isFinite(input.ratio) ? input.ratio.toFixed(6) : 'unbounded';
@@ -904,6 +1037,8 @@ export async function firePrivilegedOpAlert(
     // 7-day cooldown: even after resolution, a re-scan of the same log within
     // a week does not re-page anyone.
     cooldownMinutes: 7 * 24 * 60,
+    restoreThresholdValue: null, // one-shot event — no hysteresis (#668)
+    minBreachMinutes: 0,
   };
 
   const event = input.eventSignature || 'privileged event';
@@ -931,6 +1066,116 @@ export async function firePrivilegedOpAlert(
   });
   await deliverFiring(alertId, rule, node);
   return alertId;
+}
+
+// ─────────────────────────────────────────────────────────────
+// Issue #668: per-fingerprint condition state (migration 149)
+//
+// skynet.alert_condition_states tracks, per dedup fingerprint, whether the
+// condition is pending (breaching but not yet long enough), firing, or ok —
+// plus the flap counters. All helpers degrade gracefully when the table is
+// absent (migration not applied): the engine then behaves exactly as before
+// #668 (fire immediately, resolve immediately, no flap suppression).
+// ─────────────────────────────────────────────────────────────
+
+export interface ConditionState {
+  fingerprint: string;
+  ruleId: string;
+  conditionType: string;
+  nodeKey: string | null;
+  state: 'pending' | 'firing' | 'ok';
+  firstBreachedAt: Date;
+  stateChangedAt: Date;
+  lastValue: number | null;
+  flapCount: number;
+  flapWindowStartedAt: Date | null;
+  suppressedUntil: Date | null;
+}
+
+function isStateTableMissing(err: any): boolean {
+  return !!err?.message?.includes('alert_condition_states');
+}
+
+async function loadConditionStates(ruleId: string): Promise<Map<string, ConditionState>> {
+  const states = new Map<string, ConditionState>();
+  try {
+    const res = await query(`
+      SELECT fingerprint, rule_id, condition_type, node_key, state,
+             first_breached_at, state_changed_at, last_value,
+             flap_count, flap_window_started_at, suppressed_until
+      FROM skynet.alert_condition_states
+      WHERE rule_id = $1
+    `, [ruleId]);
+    for (const r of res.rows as any[]) {
+      states.set(r.fingerprint, {
+        fingerprint: r.fingerprint,
+        ruleId: r.rule_id,
+        conditionType: r.condition_type,
+        nodeKey: r.node_key ?? null,
+        state: r.state,
+        firstBreachedAt: new Date(r.first_breached_at),
+        stateChangedAt: new Date(r.state_changed_at),
+        lastValue: r.last_value != null ? Number(r.last_value) : null,
+        flapCount: Number(r.flap_count ?? 0),
+        flapWindowStartedAt: r.flap_window_started_at ? new Date(r.flap_window_started_at) : null,
+        suppressedUntil: r.suppressed_until ? new Date(r.suppressed_until) : null,
+      });
+    }
+  } catch (err: any) {
+    if (!isStateTableMissing(err)) {
+      logger.error('[AlertEngine] condition state load error',
+        err instanceof Error ? err : new Error(String(err)));
+    }
+  }
+  return states;
+}
+
+async function saveConditionState(st: ConditionState): Promise<void> {
+  try {
+    await query(`
+      INSERT INTO skynet.alert_condition_states
+        (fingerprint, rule_id, condition_type, node_key, state,
+         first_breached_at, state_changed_at, last_value,
+         flap_count, flap_window_started_at, suppressed_until, updated_at)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NOW())
+      ON CONFLICT (fingerprint) DO UPDATE SET
+        state = EXCLUDED.state,
+        first_breached_at = EXCLUDED.first_breached_at,
+        state_changed_at = EXCLUDED.state_changed_at,
+        last_value = EXCLUDED.last_value,
+        flap_count = EXCLUDED.flap_count,
+        flap_window_started_at = EXCLUDED.flap_window_started_at,
+        suppressed_until = EXCLUDED.suppressed_until,
+        updated_at = NOW()
+    `, [
+      st.fingerprint,
+      st.ruleId,
+      st.conditionType,
+      st.nodeKey,
+      st.state,
+      st.firstBreachedAt,
+      st.stateChangedAt,
+      st.lastValue,
+      st.flapCount,
+      st.flapWindowStartedAt,
+      st.suppressedUntil,
+    ]);
+  } catch (err: any) {
+    if (!isStateTableMissing(err)) {
+      logger.error('[AlertEngine] condition state save error',
+        err instanceof Error ? err : new Error(String(err)),
+        { fingerprint: st.fingerprint });
+    }
+  }
+}
+
+/** Resolve any active alert for a fingerprint (flap suppression takes it quiet). */
+async function suppressActiveAlert(fingerprint: string): Promise<void> {
+  await query(`
+    UPDATE skynet.alerts
+    SET status = 'resolved', resolved_at = NOW()
+    WHERE fingerprint = $1 AND status = 'active'
+  `, [fingerprint]).catch(() => {});
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -971,13 +1216,36 @@ export async function runAlertEngine(): Promise<EngineRunSummary> {
     let skipped = 0;
 
     try {
-      const breaching = await findBreachingNodes(
-        rule,
-        SAMPLE_BASED_CONDITIONS.includes(rule.conditionType) && !rule.nodeId
-          ? await getSamples()
-          : undefined
-      );
+      const ruleSamples = SAMPLE_BASED_CONDITIONS.includes(rule.conditionType) && !rule.nodeId
+        ? await getSamples()
+        : undefined;
+      const breaching = await findBreachingNodes(rule, ruleSamples);
       const fingerprints = new Set<string>();
+
+      // #668 — per-fingerprint condition state for hysteresis,
+      // minimum time-in-state and flap suppression.
+      const now = new Date();
+      const minBreachMs = safeInt(rule.minBreachMinutes, 0) * 60_000;
+      const flapCfg = getFlapConfig();
+      const states = await loadConditionStates(rule.id);
+
+      // Lazily-fetched samples for hysteresis-band recovery checks (used
+      // when this rule's samples weren't shared above, e.g. node-scoped rules).
+      let bandSamples: NodeSample[] | undefined = ruleSamples;
+      const getBandSample = async (nodeKey: string | null): Promise<NodeSample | undefined> => {
+        if (!nodeKey) return undefined;
+        if (!bandSamples) bandSamples = await getLatestSamples(rule.nodeId);
+        const sample = bandSamples.find(s => s.nodeId === nodeKey);
+        if (!sample) return undefined;
+        // Stale metrics cannot prove an ongoing breach — treat as recovered
+        // (node_offline reasons about last_heartbeat instead of metrics).
+        if (rule.conditionType !== 'node_offline' &&
+            (!sample.lastMetricAt ||
+             now.getTime() - sample.lastMetricAt.getTime() > METRIC_FRESHNESS_MS)) {
+          return undefined;
+        }
+        return sample;
+      };
 
       for (const node of breaching) {
         const fingerprint = computeFingerprint(rule.id, rule.conditionType, node.fingerprintKey);
@@ -991,12 +1259,121 @@ export async function runAlertEngine(): Promise<EngineRunSummary> {
           continue;
         }
 
-        const alertId = await fireAlert(rule, node, fingerprint);
-        if (alertId == null) {
+        const st = states.get(fingerprint);
+
+        // #668 — flap suppression: the condition flapped recently; stay
+        // quiet until it has been stable for the suppression window.
+        if (st?.suppressedUntil && st.suppressedUntil.getTime() > now.getTime()) {
           skipped++;
           continue;
         }
 
+        if (st && st.state === 'firing') {
+          // Already firing — dedup inside fireAlert suppresses repeat pages.
+          const alertId = await fireAlert(rule, node, fingerprint);
+          if (alertId == null) {
+            skipped++;
+            continue;
+          }
+          await saveConditionState({ ...st, lastValue: node.value });
+          newAlerts++;
+          recordAlertFired(rule.severity); // #501
+          logger.info(`[AlertEngine] fired ${rule.conditionType} on ${node.nodeName}`, {
+            rule: rule.name,
+            alertId,
+          });
+          await deliverFiring(alertId, rule, node);
+          continue;
+        }
+
+        // #668 — minimum time-in-state: a fresh breach must hold for
+        // min_breach_minutes before it may fire (pending state).
+        const firstBreachedAt = st?.state === 'pending' ? st.firstBreachedAt : now;
+        if (now.getTime() - firstBreachedAt.getTime() < minBreachMs) {
+          await saveConditionState({
+            fingerprint,
+            ruleId: rule.id,
+            conditionType: rule.conditionType,
+            nodeKey: node.fingerprintKey,
+            state: 'pending',
+            firstBreachedAt,
+            stateChangedAt: st?.stateChangedAt ?? now,
+            lastValue: node.value,
+            flapCount: st?.flapCount ?? 0,
+            flapWindowStartedAt: st?.flapWindowStartedAt ?? null,
+            suppressedUntil: null,
+          });
+          skipped++;
+          continue;
+        }
+
+        // Transition into firing — count it for flap detection (#668).
+        const flap = recordFlapTransition(
+          {
+            flapCount: st?.flapCount ?? 0,
+            flapWindowStartedAt: st?.flapWindowStartedAt ?? null,
+          },
+          flapCfg,
+          now
+        );
+        if (flap.suppressedUntil) {
+          logger.warn(
+            `[AlertEngine] flapping detected for ${rule.conditionType} on ${node.nodeName}; ` +
+            `suppressed until ${flap.suppressedUntil.toISOString()}`,
+            { rule: rule.name, transitions: flapCfg.maxTransitions }
+          );
+          await saveConditionState({
+            fingerprint,
+            ruleId: rule.id,
+            conditionType: rule.conditionType,
+            nodeKey: node.fingerprintKey,
+            state: 'ok',
+            firstBreachedAt: now,
+            stateChangedAt: now,
+            lastValue: node.value,
+            flapCount: flap.flapCount,
+            flapWindowStartedAt: flap.flapWindowStartedAt,
+            suppressedUntil: flap.suppressedUntil,
+          });
+          await suppressActiveAlert(fingerprint);
+          skipped++;
+          continue;
+        }
+
+        const alertId = await fireAlert(rule, node, fingerprint);
+        if (alertId == null) {
+          // Deduped (active alert or cooldown) — the condition is still
+          // logically firing, so keep the state machine in sync.
+          await saveConditionState({
+            fingerprint,
+            ruleId: rule.id,
+            conditionType: rule.conditionType,
+            nodeKey: node.fingerprintKey,
+            state: 'firing',
+            firstBreachedAt,
+            stateChangedAt: st?.stateChangedAt ?? now,
+            lastValue: node.value,
+            flapCount: flap.flapCount,
+            flapWindowStartedAt: flap.flapWindowStartedAt,
+            suppressedUntil: null,
+          });
+          skipped++;
+          continue;
+        }
+
+        await saveConditionState({
+          fingerprint,
+          ruleId: rule.id,
+          conditionType: rule.conditionType,
+          nodeKey: node.fingerprintKey,
+          state: 'firing',
+          firstBreachedAt,
+          stateChangedAt: now,
+          lastValue: node.value,
+          flapCount: flap.flapCount,
+          flapWindowStartedAt: flap.flapWindowStartedAt,
+          suppressedUntil: null,
+        });
         newAlerts++;
         recordAlertFired(rule.severity); // #501
         logger.info(`[AlertEngine] fired ${rule.conditionType} on ${node.nodeName}`, {
@@ -1004,6 +1381,55 @@ export async function runAlertEngine(): Promise<EngineRunSummary> {
           alertId,
         });
         await deliverFiring(alertId, rule, node);
+      }
+
+      // #668 — recovery pass: states that stopped breaching since the last
+      // run. Hysteresis keeps a firing alert active while the value sits in
+      // the dead band between threshold_value and restore_threshold_value.
+      for (const [fingerprint, st] of states) {
+        if (fingerprints.has(fingerprint)) continue; // still breaching
+
+        // Suppressed conditions settle quietly without further flap counting.
+        if (st.suppressedUntil && st.suppressedUntil.getTime() > now.getTime()) {
+          if (st.state !== 'ok') {
+            await saveConditionState({ ...st, state: 'ok', stateChangedAt: now });
+          }
+          continue;
+        }
+
+        if (st.state === 'firing' &&
+            rule.restoreThresholdValue != null &&
+            SAMPLE_BASED_CONDITIONS.includes(rule.conditionType)) {
+          const sample = await getBandSample(st.nodeKey);
+          if (sample && !evaluateRestore(rule.conditionType, rule.restoreThresholdValue, sample, now)) {
+            // In the hysteresis dead band — stays firing, do not resolve.
+            fingerprints.add(fingerprint);
+            continue;
+          }
+        }
+
+        if (st.state === 'firing') {
+          // Recovered — count the firing->ok transition for flap detection.
+          const flap = recordFlapTransition(st, flapCfg, now);
+          if (flap.suppressedUntil) {
+            logger.warn(
+              `[AlertEngine] flapping detected for ${rule.conditionType} (fingerprint ${fingerprint}); ` +
+              `suppressed until ${flap.suppressedUntil.toISOString()}`,
+              { rule: rule.name, transitions: flapCfg.maxTransitions }
+            );
+          }
+          await saveConditionState({
+            ...st,
+            state: 'ok',
+            stateChangedAt: now,
+            flapCount: flap.flapCount,
+            flapWindowStartedAt: flap.flapWindowStartedAt,
+            suppressedUntil: flap.suppressedUntil,
+          });
+        } else if (st.state === 'pending') {
+          // Breach cleared before it could fire — no notification, no flap.
+          await saveConditionState({ ...st, state: 'ok', stateChangedAt: now });
+        }
       }
 
       summary.resolved += await resolveRecovered(rule, fingerprints);
@@ -1018,6 +1444,13 @@ export async function runAlertEngine(): Promise<EngineRunSummary> {
     summary.totalNewAlerts += newAlerts;
     summary.results.push({ rule: rule.name, newAlerts, skipped });
   }
+
+  // Retention: settled states only matter for flap counting; prune them
+  // once they are far older than any plausible flap window. Best-effort.
+  await query(`
+    DELETE FROM skynet.alert_condition_states
+    WHERE state = 'ok' AND state_changed_at < NOW() - INTERVAL '1 day'
+  `).catch(() => {});
 
   recordAlertEngineRun(true); // #501
   return summary;

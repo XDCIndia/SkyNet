@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useId } from 'react';
+import { ANNOTATION_COLORS, type ChartAnnotation } from '@/lib/annotations';
 
 export interface LineChartProps {
   data: number[];
@@ -16,6 +17,9 @@ export interface LineChartProps {
   ariaLabel?: string;
   strokeWidth?: number;
   className?: string;
+  /** #693: change markers (releases, upgrades, incidents, …). Each entry has
+   *  a fractional x position in [0, 1]; see lib/annotations.ts. */
+  annotations?: ChartAnnotation[];
 }
 
 /**
@@ -35,6 +39,7 @@ export function LineChart({
   ariaLabel,
   strokeWidth = 2,
   className = '',
+  annotations = [],
 }: LineChartProps) {
   // Stable per-instance gradient ID (useId, not Math.random, so SSR/CSR
   // markup matches and re-renders don't churn the DOM).
@@ -80,11 +85,20 @@ export function LineChart({
   const showLabels = labels.length > 0 && labels.length === data.length;
   const labelStep = Math.max(1, Math.floor(data.length / 5)); // Show ~5 labels
 
+  // #693: clamp marker positions into the drawable range.
+  const markers = annotations
+    .filter((a) => Number.isFinite(a.position))
+    .map((a) => ({
+      ...a,
+      x: padding.left + Math.min(1, Math.max(0, a.position)) * chartWidth,
+    }));
+
   // #525: screen-reader summary, same pattern as the propagation histogram.
   const fmt = (v: number) => `${Number.isInteger(v) ? v : v.toFixed(2)}${unit}`;
   const computedLabel =
     ariaLabel ??
-    `${title || 'Line chart'}: ${data.length} points, min ${fmt(min)}, max ${fmt(max)}, latest ${fmt(data[data.length - 1]!)}`;
+    `${title || 'Line chart'}: ${data.length} points, min ${fmt(min)}, max ${fmt(max)}, latest ${fmt(data[data.length - 1]!)}` +
+      (markers.length > 0 ? `, ${markers.length} change markers` : '');
 
   return (
     <div className={`${className}`}>
@@ -168,6 +182,31 @@ export function LineChart({
               strokeWidth={1.5}
             />
           ))}
+
+        {/* Event annotation markers (#693) */}
+        {markers.map((marker, index) => {
+          const markerColor = ANNOTATION_COLORS[marker.type];
+          return (
+            <g key={`annotation-${index}`}>
+              <title>{`${marker.type}: ${marker.title}`}</title>
+              <line
+                x1={marker.x}
+                y1={padding.top}
+                x2={marker.x}
+                y2={padding.top + chartHeight}
+                stroke={markerColor}
+                strokeWidth={1}
+                strokeDasharray="3,3"
+              />
+              <path
+                d={`M ${marker.x} ${padding.top - 4} l 4 4 l -4 4 l -4 -4 Z`}
+                fill={markerColor}
+                stroke="var(--bg-body)"
+                strokeWidth={1}
+              />
+            </g>
+          );
+        })}
 
         {/* X-axis labels */}
         {showLabels && (

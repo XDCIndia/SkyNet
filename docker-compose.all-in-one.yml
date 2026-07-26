@@ -1,0 +1,47 @@
+# XDC SkyNet — all-in-one single-container install (issue #696)
+#
+# For solo masternode operators: one container bundling the dashboard,
+# WebSocket server, ethstats ingestor, embedded PostgreSQL, and the node
+# agent. Zero required configuration — sensible embedded defaults are
+# generated on first boot and persisted in the `skynet-data` volume.
+#
+# Quick start:
+#   docker compose -f docker-compose.all-in-one.yml up -d
+#   open http://localhost:3005
+#
+# See docs/INSTALL-ALL-IN-ONE.md for the full install guide.
+
+services:
+  skynet:
+    build:
+      context: .
+      dockerfile: deploy/all-in-one/Dockerfile
+    image: skynet/all-in-one:latest
+    container_name: skynet-all-in-one
+    ports:
+      - "${SKYNET_PORT:-3005}:3005"   # dashboard (HTTP)
+      - "${SKYNET_WS_PORT:-3006}:3006" # WebSocket (live stream)
+      - "${SKYNET_ETHSTATS_PORT:-3007}:3007" # ethstats ingest (node --ethstats)
+    environment:
+      # DSN-style configuration. Leave empty to use the embedded PostgreSQL.
+      # Example: SKYNET_DSN=postgres://skynet:secret@db.example.com:5432/skynet
+      - SKYNET_DSN=${SKYNET_DSN:-}
+      # Leave empty to auto-generate (printed in the logs on first boot and
+      # persisted in the data volume).
+      - API_KEYS=${API_KEYS:-}
+      - ETHSTATS_WS_SECRET=${ETHSTATS_WS_SECRET:-}
+      # Set to also run the node agent inside the container.
+      - XDCNET_NODE_ID=${XDCNET_NODE_ID:-}
+    volumes:
+      - skynet-data:/var/lib/skynet
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '2.0'
+          memory: 2G
+        reservations:
+          memory: 512M
+
+volumes:
+  skynet-data:

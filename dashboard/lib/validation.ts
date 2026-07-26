@@ -219,6 +219,29 @@ export const ProtocolUpgradeSchema = ProtocolUpgradeBaseSchema.refine(
 export const ProtocolUpgradeUpdateSchema = ProtocolUpgradeBaseSchema.partial();
 
 // =============================================================================
+// Event Annotation Schemas (#693)
+// =============================================================================
+
+export const EventAnnotationTypeSchema = z.enum([
+  'release',
+  'upgrade',
+  'config_change',
+  'auto_remediation',
+  'incident',
+]);
+
+export const EventAnnotationSchema = z.object({
+  title: z.string().min(1).max(200),
+  type: EventAnnotationTypeSchema,
+  network: z.string().max(20).default('mainnet'),
+  occurredAt: z.coerce.date(),
+  description: z.string().max(2000).optional(),
+  source: z.string().max(50).default('manual'),
+  metadata: z.record(z.string(), z.unknown()).default({}),
+  createdBy: z.string().max(100).optional(),
+});
+
+// =============================================================================
 // Query Parameter Schemas
 // =============================================================================
 
@@ -279,6 +302,7 @@ export type ApiKeyCreate = z.infer<typeof ApiKeyCreateSchema>;
 export type UpgradePlan = z.infer<typeof UpgradePlanSchema>;
 export type ProtocolUpgrade = z.infer<typeof ProtocolUpgradeSchema>;
 export type ProtocolUpgradeUpdate = z.infer<typeof ProtocolUpgradeUpdateSchema>;
+export type EventAnnotationInput = z.infer<typeof EventAnnotationSchema>;
 export type NodeQuery = z.infer<typeof NodeQuerySchema>;
 export type MetricsQuery = z.infer<typeof MetricsQuerySchema>;
 export type IncidentQuery = z.infer<typeof IncidentQuerySchema>;

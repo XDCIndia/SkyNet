@@ -22,6 +22,11 @@ const AlertRuleSchema = z.object({
   severity: z.enum(['critical', 'warning', 'info']).default('warning'),
   isActive: z.boolean().default(true),
   channelIds: z.array(z.string().uuid()).optional(),
+  // #668 hysteresis: firing alert resolves only once the value crosses this
+  // separate restore threshold (null/omitted = same as thresholdValue).
+  restoreThresholdValue: z.number().min(0).nullable().optional(),
+  // #668 minimum time-in-state: breach must hold this long before firing.
+  minBreachMinutes: z.number().int().min(0).max(1440).optional(),
 });
 
 /**
@@ -113,22 +118,37 @@ async function postHandler(request: NextRequest) {
   const validated = AlertRuleSchema.parse(body);
 
   const result = await withTransaction(async (client) => {
-    // Insert rule
+    // Insert rule. #668 columns are included only when supplied so the
+    // route keeps working if migration 149 has not been applied yet.
+    const columns = [
+      'name', 'description', 'node_id', 'condition_type',
+      'threshold_value', 'duration_minutes', 'severity', 'is_active',
+    ];
+    const values: unknown[] = [
+      validated.name,
+      validated.description || null,
+      validated.nodeId || null,
+      validated.conditionType,
+      validated.thresholdValue,
+      validated.durationMinutes,
+      validated.severity,
+      validated.isActive,
+    ];
+    if (validated.restoreThresholdValue !== undefined) {
+      columns.push('restore_threshold_value');
+      values.push(validated.restoreThresholdValue);
+    }
+    if (validated.minBreachMinutes !== undefined) {
+      columns.push('min_breach_minutes');
+      values.push(validated.minBreachMinutes);
+    }
+    const placeholders = columns.map((_, i) => `$${i + 1}`).join(', ');
     const ruleResult = await client.query(
-      `INSERT INTO skynet.alert_rules 
-       (name, description, node_id, condition_type, threshold_value, duration_minutes, severity, is_active)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+      `INSERT INTO skynet.alert_rules
+       (${columns.join(', ')})
+       VALUES (${placeholders})
        RETURNING *`,
-      [
-        validated.name,
-        validated.description || null,
-        validated.nodeId || null,
-        validated.conditionType,
-        validated.thresholdValue,
-        validated.durationMinutes,
-        validated.severity,
-        validated.isActive,
-      ]
+      values
     );
 
     const rule = ruleResult.rows[0];
@@ -213,6 +233,14 @@ async function putHandler(request: NextRequest) {
     if (validated.isActive !== undefined) {
       fields.push(`is_active = $${paramIndex++}`);
       values.push(validated.isActive);
+    }
+    if (validated.restoreThresholdValue !== undefined) {
+      fields.push(`restore_threshold_value = $${paramIndex++}`);
+      values.push(validated.restoreThresholdValue);
+    }
+    if (validated.minBreachMinutes !== undefined) {
+      fields.push(`min_breach_minutes = $${paramIndex++}`);
+      values.push(validated.minBreachMinutes);
     }
 
     fields.push(`updated_at = NOW()`);

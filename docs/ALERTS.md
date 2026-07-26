@@ -383,6 +383,56 @@ deduplication:
     - value
 ```
 
+## Flapping Detection & Hysteresis (Issue #668)
+
+A metric hovering around its threshold used to produce a fire/resolve storm.
+The canonical engine now implements three guards (migration 149):
+
+### Hysteresis — separate alert/restore thresholds
+
+Rules may set `restore_threshold_value` (via `POST/PUT /api/v1/alerts/rules`,
+field `restoreThresholdValue`). Once an alert is firing it only resolves when
+the value crosses the **restore** threshold, not the alert threshold:
+
+```yaml
+# Example: alert at disk > 90%, resolve only at disk <= 85%
+thresholdValue: 90
+restoreThresholdValue: 85   # null/omitted = same as thresholdValue (no dead band)
+```
+
+While the value sits in the dead band (85–90%) the firing alert stays active.
+Hysteresis applies to the sample-based conditions (`node_offline`,
+`peer_count`, `disk_usage`, `cpu_usage`, `memory_usage`, `sync_behind`);
+set-based conditions resolve as before.
+
+### Minimum time-in-state
+
+`min_breach_minutes` (API field `minBreachMinutes`, default `0`) requires a
+fresh breach to hold **continuously** for that long before the alert fires.
+Until then the condition is tracked as `pending` in
+`skynet.alert_condition_states`; a breach that clears while pending never
+pages anyone.
+
+### Flap detection with suppression
+
+The engine counts `firing <-> ok` transitions per fingerprint inside a
+sliding window. When the count reaches the configured maximum the condition
+is deemed flapping: any active alert is resolved and the condition is
+**suppressed until stable** — no new alerts fire until the suppression
+window has elapsed (and `min_breach_minutes` has held again).
+
+Deployment-wide tuning via env vars:
+
+| Variable | Default | Meaning |
+|----------|---------|---------|
+| `ALERT_FLAP_WINDOW_MINUTES` | `30` | Sliding window for counting state transitions |
+| `ALERT_FLAP_MAX_TRANSITIONS` | `4` | Transitions inside the window that trigger suppression |
+| `ALERT_FLAP_SUPPRESS_MINUTES` | `60` | How long a flapping condition stays quiet |
+
+All three guards degrade gracefully when migration 149 has not been applied:
+the engine then behaves exactly as before (fire immediately, resolve
+immediately, no flap suppression).
+
 ## Self-Monitoring: Dead Man's Switch (Issue #690)
 
 SkyNet's in-process alert engine cannot fire when SkyNet itself is down — a

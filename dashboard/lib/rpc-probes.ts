@@ -16,10 +16,20 @@
  * eth_syncing/net_version) so per-method volume/latency/error analytics can
  * be built on the same rpc_probe_results table.
  *
+ * Issue #686: beyond JSON-RPC methods the runner also executes TCP port
+ * reachability checks (RPC_PROBE_TCP_CHECKS, comma-separated host:port) and
+ * HTTP keyword/substring assertions (RPC_PROBE_KEYWORD_CHECKS, comma-separated
+ * url|keyword; prefix the keyword with '!' to assert absence). Both check
+ * types persist to the same rpc_probe_results table (method column carries
+ * 'tcp_connect' / 'http_keyword') and raise deduped rows in skynet.alerts
+ * while failing, resolved on recovery.
+ *
  * Endpoint strings returned by the nodes are treated as hostile: block
  * numbers are parsed defensively and error strings are truncated before
  * being stored.
  */
+
+import net from 'net';
 
 import { env } from './env';
 import { recordRpcProbe } from './metrics';
@@ -161,6 +171,83 @@ export function getProbeMethods(): ProbeMethodSpec[] {
 }
 
 // ─────────────────────────────────────────────────────────────
+// TCP + keyword checks (#686)
+// ─────────────────────────────────────────────────────────────
+
+/** Method label persisted for TCP reachability check rows. */
+export const TCP_CHECK_METHOD = 'tcp_connect';
+/** Method label persisted for HTTP keyword assertion check rows. */
+export const KEYWORD_CHECK_METHOD = 'http_keyword';
+
+/** A TCP port reachability check against host:port. */
+export interface TcpCheckSpec {
+  host: string;
+  port: number;
+}
+
+/** An HTTP keyword/substring assertion against a response body. */
+export interface KeywordCheckSpec {
+  url: string;
+  keyword: string;
+  /** true = body must contain keyword; false = body must NOT contain it. */
+  mustContain: boolean;
+}
+
+const HOST_RE = /^[a-zA-Z0-9]([a-zA-Z0-9.-]{0,251}[a-zA-Z0-9])?$/;
+const MAX_KEYWORD_LENGTH = 256;
+/** Bodies are truncated before assertion to bound memory on hostile endpoints. */
+export const MAX_KEYWORD_BODY_BYTES = 1024 * 1024;
+
+/**
+ * Resolve TCP port checks (#686): RPC_PROBE_TCP_CHECKS is a comma-separated
+ * list of host:port entries. Malformed entries are dropped.
+ */
+export function getTcpChecks(): TcpCheckSpec[] {
+  const specs: TcpCheckSpec[] = [];
+  for (const entry of (process.env.RPC_PROBE_TCP_CHECKS ?? '').split(',')) {
+    const trimmed = entry.trim();
+    if (!trimmed) continue;
+    const idx = trimmed.lastIndexOf(':');
+    if (idx <= 0) continue;
+    const host = trimmed.slice(0, idx);
+    const port = Number.parseInt(trimmed.slice(idx + 1), 10);
+    if (!HOST_RE.test(host)) continue;
+    if (!Number.isInteger(port) || port < 1 || port > 65535) continue;
+    if (!specs.some((s) => s.host === host && s.port === port)) specs.push({ host, port });
+  }
+  return specs;
+}
+
+/**
+ * Resolve HTTP keyword assertions (#686): RPC_PROBE_KEYWORD_CHECKS is a
+ * comma-separated list of url|keyword entries. A '!' prefix on the keyword
+ * inverts the assertion (body must NOT contain the substring). Only http(s)
+ * URLs are accepted; malformed entries are dropped.
+ */
+export function getKeywordChecks(): KeywordCheckSpec[] {
+  const specs: KeywordCheckSpec[] = [];
+  for (const entry of (process.env.RPC_PROBE_KEYWORD_CHECKS ?? '').split(',')) {
+    const trimmed = entry.trim();
+    if (!trimmed) continue;
+    const idx = trimmed.indexOf('|');
+    if (idx <= 0 || idx === trimmed.length - 1) continue;
+    const url = trimmed.slice(0, idx).trim();
+    let keyword = trimmed.slice(idx + 1);
+    let mustContain = true;
+    if (keyword.startsWith('!')) {
+      mustContain = false;
+      keyword = keyword.slice(1);
+    }
+    if (!isValidHttpUrl(url)) continue;
+    if (keyword.length === 0 || keyword.length > MAX_KEYWORD_LENGTH) continue;
+    if (!specs.some((s) => s.url === url && s.keyword === keyword && s.mustContain === mustContain)) {
+      specs.push({ url, keyword, mustContain });
+    }
+  }
+  return specs;
+}
+
+// ─────────────────────────────────────────────────────────────
 // Probing
 // ─────────────────────────────────────────────────────────────
 
@@ -246,6 +333,131 @@ export async function probeEndpoint(
       base.blockNumber = blockNumber;
     } else if (data.result === undefined || data.result === null) {
       base.error = 'missing_result';
+      return base;
+    }
+
+    base.ok = true;
+    return base;
+  } catch (err: any) {
+    base.latencyMs = Date.now() - started;
+    base.error = sanitizeError(
+      err?.name === 'TimeoutError' || err?.name === 'AbortError' ? 'timeout' : err
+    );
+    return base;
+  }
+}
+
+// ─────────────────────────────────────────────────────────────
+// TCP + keyword probers (#686)
+// ─────────────────────────────────────────────────────────────
+
+/**
+ * Injectable TCP dialer: resolves once a connection to host:port is
+ * established, rejects on error or timeout. The default uses net.connect.
+ */
+export type TcpConnectFn = (target: {
+  host: string;
+  port: number;
+  timeoutMs: number;
+}) => Promise<void>;
+
+export const defaultTcpConnect: TcpConnectFn = ({ host, port, timeoutMs }) =>
+  new Promise<void>((resolve, reject) => {
+    const socket = net.connect({ host, port });
+    const timer = setTimeout(() => {
+      socket.destroy();
+      reject(new Error('timeout'));
+    }, timeoutMs);
+    socket.once('connect', () => {
+      clearTimeout(timer);
+      socket.end();
+      resolve();
+    });
+    socket.once('error', (err) => {
+      clearTimeout(timer);
+      socket.destroy();
+      reject(err);
+    });
+  });
+
+/**
+ * TCP port reachability check (#686): ok when a connection to host:port is
+ * established within the timeout. Never throws.
+ */
+export async function probeTcpPort(
+  spec: TcpCheckSpec,
+  region: string,
+  connectImpl: TcpConnectFn = defaultTcpConnect,
+  timeoutMs: number = DEFAULT_PROBE_TIMEOUT_MS
+): Promise<ProbeResult> {
+  const started = Date.now();
+  const base: ProbeResult = {
+    endpointUrl: `${spec.host}:${spec.port}`,
+    region,
+    method: TCP_CHECK_METHOD,
+    ok: false,
+    latencyMs: null,
+    blockNumber: null,
+    error: null,
+  };
+
+  try {
+    await connectImpl({ host: spec.host, port: spec.port, timeoutMs });
+    base.latencyMs = Date.now() - started;
+    base.ok = true;
+    return base;
+  } catch (err: any) {
+    base.latencyMs = Date.now() - started;
+    base.error = sanitizeError(err?.code ?? err);
+    return base;
+  }
+}
+
+/**
+ * HTTP keyword/substring assertion (#686): GETs the URL and asserts the
+ * response body contains (or, when mustContain is false, does not contain)
+ * the configured keyword. The body is truncated at MAX_KEYWORD_BODY_BYTES
+ * before the assertion. Never throws.
+ */
+export async function probeHttpKeyword(
+  spec: KeywordCheckSpec,
+  region: string,
+  fetchImpl: typeof fetch = fetch,
+  timeoutMs: number = DEFAULT_PROBE_TIMEOUT_MS
+): Promise<ProbeResult> {
+  const started = Date.now();
+  const base: ProbeResult = {
+    endpointUrl: spec.url,
+    region,
+    method: KEYWORD_CHECK_METHOD,
+    ok: false,
+    latencyMs: null,
+    blockNumber: null,
+    error: null,
+  };
+
+  try {
+    const res = await fetchImpl(spec.url, {
+      method: 'GET',
+      headers: { Accept: '*/*' },
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+
+    base.latencyMs = Date.now() - started;
+
+    if (!res.ok) {
+      base.error = `HTTP ${res.status}`;
+      return base;
+    }
+
+    const body = (await res.text().catch(() => '')).slice(0, MAX_KEYWORD_BODY_BYTES);
+    const found = body.includes(spec.keyword);
+    if (spec.mustContain && !found) {
+      base.error = 'keyword_missing';
+      return base;
+    }
+    if (!spec.mustContain && found) {
+      base.error = 'keyword_present';
       return base;
     }
 
@@ -385,16 +597,71 @@ const INSERT_SQL = `
   VALUES ($1, $2, $3, $4, $5, $6, $7)
 `;
 
+// #686 — deduped alerts for failing TCP / keyword checks (same
+// fingerprint-upsert convention as explorer-watchdog / heartbeat-monitors).
+const ALERT_UPSERT_SQL = `
+  INSERT INTO skynet.alerts
+    (severity, title, message, status, fingerprint, triggered_at)
+  VALUES ($1, $2, $3, 'active', $4, NOW())
+  ON CONFLICT (fingerprint) DO UPDATE SET
+    message = EXCLUDED.message, triggered_at = NOW(), status = 'active'
+`;
+
+const ALERT_RESOLVE_SQL = `
+  UPDATE skynet.alerts
+     SET status = 'resolved', resolved_at = NOW()
+   WHERE fingerprint = $1 AND status = 'active'
+`;
+
+function checkFingerprint(r: ProbeResult): string {
+  return `synthetic-check-${r.method}-${r.endpointUrl}`.slice(0, 255);
+}
+
 /**
- * Run one probe cycle across all configured endpoints and methods (#702)
- * and persist results. DB and fetch are injectable for tests. Never throws.
+ * Raise (or keep fresh) a deduped alert for a failing TCP/keyword check, and
+ * resolve it once the check passes again. Never throws — the alerts table
+ * may not exist yet on older databases.
+ */
+async function syncCheckAlert(
+  r: ProbeResult,
+  queryFn: QueryFn,
+  log?: { warn(message: string, meta?: Record<string, unknown>): void }
+): Promise<void> {
+  const fingerprint = checkFingerprint(r);
+  try {
+    if (r.ok) {
+      await queryFn(ALERT_RESOLVE_SQL, [fingerprint]);
+      return;
+    }
+    const isTcp = r.method === TCP_CHECK_METHOD;
+    const severity = isTcp ? 'critical' : 'warning';
+    const title = isTcp
+      ? `TCP port unreachable: ${r.endpointUrl}`
+      : `Keyword assertion failed: ${r.endpointUrl}`;
+    const message = isTcp
+      ? `Synthetic TCP check could not connect to ${r.endpointUrl} (region ${r.region}): ${r.error ?? 'unknown error'}.`
+      : `Synthetic keyword check against ${r.endpointUrl} (region ${r.region}) failed: ${r.error ?? 'unknown error'}.`;
+    await queryFn(ALERT_UPSERT_SQL, [severity, title, message, fingerprint]);
+  } catch (err: any) {
+    log?.warn('[RpcProbes] Failed to sync synthetic-check alert', {
+      message: err?.message ?? String(err),
+      code: err?.code,
+    });
+  }
+}
+
+/**
+ * Run one probe cycle across all configured endpoints and methods (#702),
+ * plus TCP port and keyword checks (#686), and persist results. DB, fetch
+ * and the TCP dialer are injectable for tests. Never throws.
  */
 export async function runProbeCycle(deps: {
   queryFn: QueryFn;
   fetchImpl?: typeof fetch;
+  tcpConnectImpl?: TcpConnectFn;
   log?: { warn(message: string, meta?: Record<string, unknown>): void };
 }): Promise<ProbeResult[]> {
-  const { queryFn, fetchImpl = fetch, log } = deps;
+  const { queryFn, fetchImpl = fetch, tcpConnectImpl = defaultTcpConnect, log } = deps;
   const endpoints = getProbeEndpoints();
   const region = getProbeRegion();
   const methods = getProbeMethods();
@@ -406,6 +673,13 @@ export async function runProbeCycle(deps: {
     for (const methodSpec of methods) {
       tasks.push(probeEndpoint(endpointUrl, region, fetchImpl, DEFAULT_PROBE_TIMEOUT_MS, methodSpec));
     }
+  }
+  // #686 — TCP reachability + keyword assertions run on the same schedule.
+  for (const spec of getTcpChecks()) {
+    tasks.push(probeTcpPort(spec, region, tcpConnectImpl, DEFAULT_PROBE_TIMEOUT_MS));
+  }
+  for (const spec of getKeywordChecks()) {
+    tasks.push(probeHttpKeyword(spec, region, fetchImpl, DEFAULT_PROBE_TIMEOUT_MS));
   }
   const results = await Promise.all(tasks);
 
@@ -433,6 +707,13 @@ export async function runProbeCycle(deps: {
         message: err?.message ?? String(err),
         code: err?.code,
       });
+    }
+
+    // #686 — only TCP/keyword checks raise alerts; plain RPC probe failures
+    // stay on the existing log/metrics path to avoid alert storms when a
+    // public endpoint flaps.
+    if (r.method === TCP_CHECK_METHOD || r.method === KEYWORD_CHECK_METHOD) {
+      await syncCheckAlert(r, queryFn, log);
     }
   }
 

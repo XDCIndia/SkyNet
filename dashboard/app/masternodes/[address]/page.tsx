@@ -21,10 +21,14 @@ import {
   AlertTriangle,
   Download,
   Landmark,
-  ShieldAlert
+  ShieldAlert,
+  BadgeCheck,
+  History,
+  UserRound
 } from 'lucide-react';
 import { ICON_CARD, ICON_EMPTY } from '@/lib/design-tokens';
 import SigningGridPanel from '@/components/SigningGrid';
+import { fetchWithAdminAuth, setAdminToken, MissingAdminTokenError } from '@/lib/admin-token';
 
 interface NodeHealth {
   id: string;
@@ -320,6 +324,368 @@ function EquivocationSection({ address }: { address: string }) {
   );
 }
 
+// Operator identity registry (Issue #698) — moniker/avatar/website/contact
+interface Identity {
+  moniker: string;
+  avatarUrl: string | null;
+  website: string | null;
+  contact: string | null;
+  verified: boolean;
+}
+
+function IdentitySection({ address }: { address: string }) {
+  const [identity, setIdentity] = useState<Identity | null>(null);
+  const [persisted, setPersisted] = useState(true);
+  const [showForm, setShowForm] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const [moniker, setMoniker] = useState('');
+  const [avatarUrl, setAvatarUrl] = useState('');
+  const [website, setWebsite] = useState('');
+  const [contact, setContact] = useState('');
+  const [token, setToken] = useState('');
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch(`/api/v1/masternodes/${address}/identity`)
+      .then((res) => res.json())
+      .then((json) => {
+        if (cancelled || !json.success) return;
+        setIdentity(json.data.identity);
+        setPersisted(json.data.persisted);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [address]);
+
+  const openForm = () => {
+    setMoniker(identity?.moniker ?? '');
+    setAvatarUrl(identity?.avatarUrl ?? '');
+    setWebsite(identity?.website ?? '');
+    setContact(identity?.contact ?? '');
+    setFormError(null);
+    setShowForm(true);
+  };
+
+  const submit = async () => {
+    setSaving(true);
+    setFormError(null);
+    try {
+      if (token) setAdminToken(token);
+      const res = await fetchWithAdminAuth(`/api/v1/masternodes/${address}/identity`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          moniker,
+          avatarUrl: avatarUrl || null,
+          website: website || null,
+          contact: contact || null,
+        }),
+      });
+      const json = await res.json();
+      if (!json.success) throw new Error(json.error || 'Registration failed');
+      setIdentity(json.data.identity);
+      setShowForm(false);
+    } catch (err: any) {
+      setFormError(
+        err instanceof MissingAdminTokenError
+          ? 'Enter your admin token below to register.'
+          : err.message,
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="card-xdc">
+      <div className="flex items-center justify-between mb-6">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-[var(--purple)]/10 flex items-center justify-center text-[var(--purple)]">
+            <UserRound className={ICON_CARD} />
+          </div>
+          <div>
+            <h2 className="text-base font-medium text-[var(--text-primary)]">Operator Identity</h2>
+            <p className="text-xs text-[var(--text-secondary)]">Self-registered operator metadata (Issue #698)</p>
+          </div>
+        </div>
+        {!showForm && persisted && (
+          <button
+            onClick={openForm}
+            className="px-3 py-1.5 text-sm bg-[var(--accent-blue)]/10 text-[var(--accent-blue)] rounded-xl hover:bg-[var(--accent-blue)]/20 transition-colors"
+          >
+            {identity ? 'Edit Identity' : 'Register Identity'}
+          </button>
+        )}
+      </div>
+
+      {!persisted && (
+        <div className="mb-4 px-3 py-2 rounded-xl bg-[var(--warning)]/10 border border-[var(--warning)]/20 text-xs text-[var(--warning)]">
+          Identity registry storage not migrated yet (migration 150) — registration unavailable.
+        </div>
+      )}
+
+      {identity && !showForm ? (
+        <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+          {identity.avatarUrl ? (
+            <img
+              src={identity.avatarUrl}
+              alt={identity.moniker}
+              width={56}
+              height={56}
+              className="w-14 h-14 rounded-xl object-cover"
+            />
+          ) : (
+            <div className="w-14 h-14 rounded-xl bg-[var(--accent-blue-glow)] flex items-center justify-center text-[var(--accent-blue)] text-2xl font-medium">
+              {identity.moniker.charAt(0).toUpperCase()}
+            </div>
+          )}
+          <div className="flex-1">
+            <div className="flex items-center gap-2">
+              <span className="text-base font-medium text-[var(--text-primary)]">{identity.moniker}</span>
+              {identity.verified && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium rounded-xl bg-[var(--success)]/10 text-[var(--success)] border border-[var(--success)]/20">
+                  <BadgeCheck className="w-3 h-3" />
+                  Verified
+                </span>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-4 mt-1 text-sm text-[var(--text-secondary)]">
+              {identity.website && (
+                <a
+                  href={identity.website}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-[var(--accent-blue)] hover:underline"
+                >
+                  <Globe className="w-3.5 h-3.5" />
+                  {identity.website.replace(/^https?:\/\//, '')}
+                </a>
+              )}
+              {identity.contact && (
+                <span className="inline-flex items-center gap-1">
+                  Contact: {identity.contact}
+                  {identity.verified && <BadgeCheck className="w-3.5 h-3.5 text-[var(--success)]" />}
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+      ) : !showForm ? (
+        <div className="text-sm text-[var(--text-secondary)]">
+          No identity registered for this masternode. Operators can register a moniker, avatar,
+          website and contact to build voter trust.
+        </div>
+      ) : (
+        <div className="space-y-3">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <input
+              value={moniker}
+              onChange={(e) => setMoniker(e.target.value)}
+              placeholder="Moniker (required)"
+              maxLength={64}
+              className="bg-[var(--bg-hover)] rounded-xl p-3 text-sm text-[var(--text-primary)] outline-none border border-[var(--border-input)] focus:border-[var(--accent-blue)]"
+            />
+            <input
+              value={contact}
+              onChange={(e) => setContact(e.target.value)}
+              placeholder="Contact (email, Telegram, …)"
+              maxLength={255}
+              className="bg-[var(--bg-hover)] rounded-xl p-3 text-sm text-[var(--text-primary)] outline-none border border-[var(--border-input)] focus:border-[var(--accent-blue)]"
+            />
+            <input
+              value={website}
+              onChange={(e) => setWebsite(e.target.value)}
+              placeholder="Website (https://…)"
+              maxLength={255}
+              className="bg-[var(--bg-hover)] rounded-xl p-3 text-sm text-[var(--text-primary)] outline-none border border-[var(--border-input)] focus:border-[var(--accent-blue)]"
+            />
+            <input
+              value={avatarUrl}
+              onChange={(e) => setAvatarUrl(e.target.value)}
+              placeholder="Avatar URL (https://…)"
+              maxLength={255}
+              className="bg-[var(--bg-hover)] rounded-xl p-3 text-sm text-[var(--text-primary)] outline-none border border-[var(--border-input)] focus:border-[var(--accent-blue)]"
+            />
+          </div>
+          <input
+            value={token}
+            onChange={(e) => setToken(e.target.value)}
+            placeholder="Admin token (required to save)"
+            type="password"
+            className="w-full bg-[var(--bg-hover)] rounded-xl p-3 text-sm text-[var(--text-primary)] outline-none border border-[var(--border-input)] focus:border-[var(--accent-blue)]"
+          />
+          {formError && <div className="text-xs text-[var(--critical)]">{formError}</div>}
+          <div className="flex gap-2">
+            <button
+              onClick={submit}
+              disabled={saving || !moniker.trim()}
+              className="px-4 py-2 text-sm bg-[var(--accent-blue)]/10 text-[var(--accent-blue)] rounded-xl hover:bg-[var(--accent-blue)]/20 transition-colors disabled:opacity-50"
+            >
+              {saving ? 'Saving…' : 'Save Identity'}
+            </button>
+            <button
+              onClick={() => setShowForm(false)}
+              className="px-4 py-2 text-sm bg-[var(--bg-hover)] text-[var(--text-secondary)] rounded-xl hover:text-[var(--text-primary)] transition-colors"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Voter/delegation breakdown + stake-change history (Issue #698)
+interface DelegationBreakdown {
+  totalStake: number;
+  selfStake: number;
+  delegatedStake: number;
+  selfStakePercent: number;
+  delegatedStakePercent: number;
+  voterCount: number;
+  delegatedVoterCount: number;
+  selfIsVoter: boolean;
+}
+
+interface StakeHistoryPoint {
+  epoch: number;
+  totalStakeXdc: string;
+  selfStakeXdc: string;
+  delegatedStakeXdc: string;
+  voterCount: number;
+  changeXdc: number | null;
+}
+
+interface DelegationsData {
+  breakdown: DelegationBreakdown;
+  history: StakeHistoryPoint[];
+  persisted: boolean;
+}
+
+function DelegationSection({ address }: { address: string }) {
+  const [data, setData] = useState<DelegationsData | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch(`/api/v1/masternodes/${address}/delegations`)
+      .then((res) => res.json())
+      .then((json) => {
+        if (cancelled) return;
+        if (json.success) setData(json.data);
+        else setFailed(true);
+      })
+      .catch(() => {
+        if (!cancelled) setFailed(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [address]);
+
+  if (failed) return null;
+  if (!data) {
+    return (
+      <div className="card-xdc">
+        <div className="text-center py-8 text-[var(--text-secondary)]">Loading delegation breakdown...</div>
+      </div>
+    );
+  }
+
+  const { breakdown, history } = data;
+  const fmt = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 0 });
+
+  return (
+    <div className="card-xdc">
+      <div className="flex items-center gap-3 mb-6">
+        <div className="w-10 h-10 rounded-xl bg-[var(--accent-blue-glow)] flex items-center justify-center text-[var(--accent-blue)]">
+          <History className={ICON_CARD} />
+        </div>
+        <div>
+          <h2 className="text-base font-medium text-[var(--text-primary)]">Delegation Breakdown</h2>
+          <p className="text-xs text-[var(--text-secondary)]">Self vs delegated stake and per-epoch stake-change history</p>
+        </div>
+      </div>
+
+      {/* Self vs delegated bar */}
+      <div className="mb-4">
+        <div className="flex h-3 rounded-full overflow-hidden bg-[var(--bg-hover)]">
+          <div
+            className="bg-[var(--accent-blue)]"
+            style={{ width: `${Math.min(breakdown.selfStakePercent, 100)}%` }}
+            title={`Self stake ${breakdown.selfStakePercent.toFixed(1)}%`}
+          />
+          <div
+            className="bg-[var(--success)]"
+            style={{ width: `${Math.min(breakdown.delegatedStakePercent, 100)}%` }}
+            title={`Delegated stake ${breakdown.delegatedStakePercent.toFixed(1)}%`}
+          />
+        </div>
+        <div className="flex flex-wrap gap-4 mt-2 text-xs text-[var(--text-secondary)]">
+          <span className="inline-flex items-center gap-1.5">
+            <span className="w-2.5 h-2.5 rounded-full bg-[var(--accent-blue)]" />
+            Self {fmt(breakdown.selfStake)} XDC ({breakdown.selfStakePercent.toFixed(1)}%)
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="w-2.5 h-2.5 rounded-full bg-[var(--success)]" />
+            Delegated {fmt(breakdown.delegatedStake)} XDC ({breakdown.delegatedStakePercent.toFixed(1)}%)
+          </span>
+          <span>{breakdown.delegatedVoterCount} delegators</span>
+        </div>
+      </div>
+
+      {/* Stake-change history */}
+      {!data.persisted ? (
+        <div className="px-3 py-2 rounded-xl bg-[var(--warning)]/10 border border-[var(--warning)]/20 text-xs text-[var(--warning)]">
+          Stake history storage not migrated yet (migration 150) — history accrues once applied.
+        </div>
+      ) : history.length === 0 ? (
+        <div className="text-sm text-[var(--text-secondary)]">No stake history recorded yet.</div>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full">
+            <thead>
+              <tr className="border-b border-[var(--border-input)]">
+                <th className="text-left py-2 px-4 text-xs font-medium text-[var(--text-secondary)]">Epoch</th>
+                <th className="text-right py-2 px-4 text-xs font-medium text-[var(--text-secondary)]">Total (XDC)</th>
+                <th className="text-right py-2 px-4 text-xs font-medium text-[var(--text-secondary)]">Self (XDC)</th>
+                <th className="text-right py-2 px-4 text-xs font-medium text-[var(--text-secondary)]">Delegated (XDC)</th>
+                <th className="text-right py-2 px-4 text-xs font-medium text-[var(--text-secondary)]">Voters</th>
+                <th className="text-right py-2 px-4 text-xs font-medium text-[var(--text-secondary)]">Change</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[var(--border-subtle)]">
+              {history.map((point) => (
+                <tr key={point.epoch} className="hover:bg-[var(--bg-hover)]">
+                  <td className="py-2 px-4 font-mono-nums">{point.epoch}</td>
+                  <td className="py-2 px-4 text-right font-mono-nums">{parseXdc(point.totalStakeXdc)}</td>
+                  <td className="py-2 px-4 text-right font-mono-nums text-[var(--accent-blue)]">{parseXdc(point.selfStakeXdc)}</td>
+                  <td className="py-2 px-4 text-right font-mono-nums text-[var(--success)]">{parseXdc(point.delegatedStakeXdc)}</td>
+                  <td className="py-2 px-4 text-right font-mono-nums text-[var(--text-secondary)]">{point.voterCount}</td>
+                  <td className={`py-2 px-4 text-right font-mono-nums ${
+                    point.changeXdc == null ? 'text-[var(--text-secondary)]' :
+                    point.changeXdc > 0 ? 'text-[var(--success)]' :
+                    point.changeXdc < 0 ? 'text-[var(--critical)]' : 'text-[var(--text-secondary)]'
+                  }`}>
+                    {point.changeXdc == null
+                      ? '—'
+                      : `${point.changeXdc > 0 ? '+' : ''}${fmt(point.changeXdc)}`}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function StatusBadge({ status }: { status: 'active' | 'standby' | 'penalized' }) {
   const styles = {
     active: 'bg-[var(--success)]/10 text-[var(--success)] border-[var(--success)]/20',
@@ -367,6 +733,12 @@ function truncateAddress(addr: string, start = 8, end = 6): string {
   if (!addr) return '';
   if (addr.length <= start + end + 3) return addr;
   return `${addr.slice(0, start)}...${addr.slice(-end)}`;
+}
+
+// Format a NUMERIC string from the API ("10000000.00") for display
+function parseXdc(value: string): string {
+  const n = parseFloat(value);
+  return Number.isFinite(n) ? n.toLocaleString('en-US', { maximumFractionDigits: 2 }) : value;
 }
 
 // Node Type Badge
@@ -679,6 +1051,9 @@ export default function MasternodeDetailPage() {
           </div>
         </div>
         
+        {/* Operator Identity (Issue #698) — moniker/avatar/website/verified contact */}
+        <IdentitySection address={detail.address} />
+
         {/* Node Health Section — shows when coinbase matches a registered node */}
         {nodeHealth && (
           <div className="card-xdc border border-[var(--accent-blue)]/20 bg-gradient-to-r from-[var(--accent-blue)]/5 to-transparent">
@@ -892,6 +1267,9 @@ export default function MasternodeDetailPage() {
             </div>
           </div>
         </div>
+
+        {/* Delegation Breakdown (Issue #698) — self vs delegated stake + stake-change history */}
+        <DelegationSection address={detail.address} />
         
         {/* Voters Section */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
