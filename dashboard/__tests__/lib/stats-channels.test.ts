@@ -275,7 +275,7 @@ describe('buildNodesMessageData (nodes channel)', () => {
 
 // =============================================================================
 // buildBlocksMessageData — `blocks` channel data:
-// { charts, topMiners, propagationHistogram, best } keyed by chainId-string
+// { charts, topMiners, propagationHistogram, best, recent } keyed by chainId-string
 // =============================================================================
 
 describe('buildBlocksMessageData (blocks channel)', () => {
@@ -314,9 +314,9 @@ describe('buildBlocksMessageData (blocks channel)', () => {
     { chain_id: 77, best_block: '42', best_block_hash: '0xh42' },
   ];
 
-  it('top-level data has exactly { charts, topMiners, propagationHistogram, best }', () => {
+  it('top-level data has exactly { charts, topMiners, propagationHistogram, best, recent }', () => {
     const data = helpers.buildBlocksMessageData(chartRows, nodeRows, networkRows);
-    expect(sortedKeys(data)).toEqual(['best', 'charts', 'propagationHistogram', 'topMiners']);
+    expect(sortedKeys(data)).toEqual(['best', 'charts', 'propagationHistogram', 'recent', 'topMiners']);
   });
 
   it('charts are keyed by chainId-string with the exact series keys', () => {
@@ -386,7 +386,53 @@ describe('buildBlocksMessageData (blocks channel)', () => {
 
   it('empty inputs produce empty keyed objects (broadcast never crashes)', () => {
     const data = helpers.buildBlocksMessageData([], [], []);
-    expect(data).toEqual({ charts: {}, topMiners: {}, propagationHistogram: {}, best: {} });
+    expect(data).toEqual({ charts: {}, topMiners: {}, propagationHistogram: {}, best: {}, recent: {} });
+  });
+
+  it('recent is newest-first with exact entry keys and coerced values (RT-UI-1)', () => {
+    const rows: StatsRow[] = [
+      {
+        chain_id: 50, number: 100, hash: '0xh100', miner: '0xmA',
+        tx_count: '3', gas_used: '84000',
+        block_ts: '2026-06-01T00:00:00.000Z', first_seen_at: '2026-06-01T00:00:01.000Z',
+      },
+      {
+        chain_id: 50, number: 101, hash: null, miner: null,
+        tx_count: null, gas_used: null, block_ts: null, first_seen_at: null,
+      },
+    ];
+    const data = helpers.buildBlocksMessageData(rows, [], []);
+    expect(data.recent['50']).toHaveLength(2);
+    // newest (highest number) first
+    expect(data.recent['50'].map((b: StatsRow) => b.number)).toEqual([101, 100]);
+    expect(sortedKeys(data.recent['50'][0])).toEqual([
+      'blockTs', 'firstSeenAt', 'gasUsed', 'hash', 'miner', 'number', 'txCount',
+    ]);
+    expect(data.recent['50'][1]).toEqual({
+      number: 100,
+      hash: '0xh100',
+      miner: '0xmA',
+      txCount: 3,
+      gasUsed: 84000,
+      blockTs: '2026-06-01T00:00:00.000Z',
+      firstSeenAt: '2026-06-01T00:00:01.000Z',
+    });
+    // nulls pass through as null (never undefined/NaN)
+    expect(data.recent['50'][0]).toEqual({
+      number: 101, hash: null, miner: null, txCount: null, gasUsed: null,
+      blockTs: null, firstSeenAt: null,
+    });
+  });
+
+  it('recent is capped at the last 15 blocks per chain', () => {
+    const rows: StatsRow[] = Array.from({ length: 40 }, (_, i) => ({
+      chain_id: 50, number: i + 1, hash: `0xh${i + 1}`, miner: '0xmA',
+      tx_count: '0', gas_used: '0', block_ts: '2026-06-01T00:00:00.000Z',
+    }));
+    const data = helpers.buildBlocksMessageData(rows, [], []);
+    expect(data.recent['50']).toHaveLength(15);
+    expect(data.recent['50'][0].number).toBe(40);
+    expect(data.recent['50'][14].number).toBe(26);
   });
 
   it('RT-SERVER-2(b): a provided cached topMiners is reused verbatim, skipping the recompute', () => {

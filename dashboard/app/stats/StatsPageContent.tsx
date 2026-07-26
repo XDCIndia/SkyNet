@@ -7,6 +7,7 @@ import DashboardLayout from '@/components/DashboardLayout';
 import NetworkSelector from '@/components/stats/NetworkSelector';
 import StatsNodeTable from '@/components/stats/StatsNodeTable';
 import StatsSummaryTiles from '@/components/stats/StatsSummaryTiles';
+import RecentBlocks from '@/components/stats/RecentBlocks';
 import ClientDiversity from '@/components/stats/ClientDiversity';
 import StatsCharts from '@/components/stats/StatsCharts';
 import { LoadingState } from '@/components/ui/LoadingState';
@@ -158,6 +159,8 @@ export default function StatsPageContent({
   const chartSeries = chartChainId != null ? blocks?.charts?.[String(chartChainId)] ?? null : null;
   const histogram = chartChainId != null ? blocks?.propagationHistogram?.[String(chartChainId)] ?? [] : [];
   const topMiners = chartChainId != null ? blocks?.topMiners?.[String(chartChainId)] ?? [] : [];
+  // RT-UI-1: recent-blocks ticker follows the same chain selection as the charts.
+  const recentBlocks = chartChainId != null ? blocks?.recent?.[String(chartChainId)] ?? null : null;
 
   // #523: staleness of the chain the charts are showing.
   const chartChainStale = useMemo(() => {
@@ -236,6 +239,13 @@ export default function StatsPageContent({
           <>
             {/* ② Summary tiles */}
             <StatsSummaryTiles nodes={nodes} selected={selected} networkCount={chainIds.length} />
+
+            {/* ②a Recent blocks live ticker (RT-UI-1) */}
+            <RecentBlocks
+              blocks={recentBlocks}
+              chainLabel={chartChainId != null ? networkLabel(chartChainId) : null}
+              stale={chartChainStale}
+            />
 
             {/* ②b Client diversity (ethernodes-style share of the listed fleet) */}
             <ClientDiversity

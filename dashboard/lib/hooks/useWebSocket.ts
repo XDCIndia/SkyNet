@@ -87,11 +87,23 @@ export interface StatsBestBlock {
   ts: string | null;
 }
 
+/** RT-UI-1: one entry of the per-chain recent-blocks ticker (newest first). */
+export interface StatsRecentBlock {
+  number: number;
+  hash: string | null;
+  miner: string | null;
+  txCount: number | null;
+  gasUsed: number | null;
+  blockTs: string | null;
+  firstSeenAt: string | null;
+}
+
 export interface StatsBlocksPayload {
   charts: Record<string, StatsChartSeries>;
   topMiners: Record<string, StatsTopMiner[]>;
   propagationHistogram: Record<string, StatsPropagationBucket[]>;
   best: Record<string, StatsBestBlock>;
+  recent: Record<string, StatsRecentBlock[]>;
 }
 
 interface UseWebSocketReturn {

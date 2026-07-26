@@ -334,6 +334,18 @@ function buildBlocksMessageData(
     labels: Array<number>;
   }> = {};
   const best: Record<string, { number: number; hash: string | null; ts: string | null }> = {};
+  // RT-UI-1: last N blocks per chain for the live recent-blocks ticker.
+  // Chart rows arrive oldest -> newest, so take the tail and reverse.
+  const RECENT_BLOCKS_WINDOW = 15;
+  const recent: Record<string, Array<{
+    number: number;
+    hash: string | null;
+    miner: string | null;
+    txCount: number | null;
+    gasUsed: number | null;
+    blockTs: string | null;
+    firstSeenAt: string | null;
+  }>> = {};
 
   for (const [key, rows] of chartsByChain) {
     charts[key] = {
@@ -355,6 +367,18 @@ function buildBlocksMessageData(
         ts: toIsoOrNull(top.block_ts),
       };
     }
+    recent[key] = rows
+      .slice(-RECENT_BLOCKS_WINDOW)
+      .reverse()
+      .map((r) => ({
+        number: toNumOrNull(r.number) ?? 0,
+        hash: (r.hash as string | null) ?? null,
+        miner: r.miner === null || r.miner === undefined ? null : String(r.miner),
+        txCount: toNumOrNull(r.tx_count),
+        gasUsed: toNumOrNull(r.gas_used),
+        blockTs: toIsoOrNull(r.block_ts),
+        firstSeenAt: toIsoOrNull(r.first_seen_at),
+      }));
   }
 
   // topMiners: prefer the pre-aggregated jsonb from v_stats_network; fall back
@@ -425,7 +449,7 @@ function buildBlocksMessageData(
     };
   }
 
-  return { charts, topMiners, propagationHistogram, best };
+  return { charts, topMiners, propagationHistogram, best, recent };
 }
 
 // =============================================================================
