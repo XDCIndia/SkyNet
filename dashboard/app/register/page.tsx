@@ -533,9 +533,9 @@ export default function RegisterPage() {
 
                   {/* Role */}
                   <div>
-                    <label className="block text-sm font-medium text-[var(--text-secondary)] mb-3">
+                    <span className="block text-sm font-medium text-[var(--text-secondary)] mb-3">
                       Node Role <span aria-hidden="true" className="text-[var(--critical)]">*</span>
-                    </label>
+                    </span>
                     <div
                       role="radiogroup"
                       aria-label="Node role"

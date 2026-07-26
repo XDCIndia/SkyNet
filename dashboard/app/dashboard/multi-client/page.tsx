@@ -95,7 +95,6 @@ export default function MultiClientPage() {
       else if (clientType.includes('reth')) normalizedType = 'reth';
 
       if (CLIENT_TYPES.includes(normalizedType)) {
-        // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
         grouped[serverName]![normalizedType] = node;
       }
     });
