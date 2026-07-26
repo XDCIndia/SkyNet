@@ -9,7 +9,7 @@ import { remoteIpFromRequest } from './lib/remote-ip';
 // R9: mask node IPs for ANONYMOUS consumers of the public `nodes` channel
 // (lib/mask-ip is separate so tests can import it — this file self-executes
 // main() and can never be imported by a test).
-import { maskPublicIp } from './lib/mask-ip';
+import { maskEmbeddedIps, maskPublicIp } from './lib/mask-ip';
 
 // =============================================================================
 // Configuration
@@ -308,13 +308,18 @@ function buildNodesMessageData(nodeRows: StatsRow[], networkRows: StatsRow[], ma
       };
     }),
     nodes: nodeRows.map((row) => ({
-      name: String(row.name ?? ''),
+      // R10: names/client strings are operator-controlled and sometimes embed
+      // the node's own IPv4 ("geth-apothem-203.0.113.10") — mask those too in
+      // the anon variant, or the ip-field redaction is reassemblable.
+      name: maskIps ? maskEmbeddedIps(String(row.name ?? '')) : String(row.name ?? ''),
       chainId: toNumOrNull(row.chain_id),
       network: (row.network as string | null) ?? null,
       ip: maskIps ? maskPublicIp((row.node_ip as string | null) ?? null) : ((row.node_ip as string | null) ?? null),
       coinbase: (row.coinbase as string | null) ?? null,
       clientType: (row.client_type as string | null) ?? null,
-      clientVersion: (row.client_version as string | null) ?? null,
+      clientVersion: maskIps
+        ? maskEmbeddedIps((row.client_version as string | null) ?? '') || null
+        : ((row.client_version as string | null) ?? null),
       blockNumber: toNumOrNull(row.block_height),
       blockHash: (row.block_hash as string | null) ?? null,
       peers: toNumOrNull(row.peer_count),
