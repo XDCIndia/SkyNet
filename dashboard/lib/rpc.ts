@@ -1,4 +1,5 @@
 import { env } from './env';
+import { chainIdForNetworkName, getChainConfig, DEFAULT_CHAIN_ID } from './chains';
 
 export type XdcNetwork = 'mainnet' | 'apothem';
 
@@ -10,9 +11,26 @@ export function resolveNetwork(input?: string | null): XdcNetwork {
   return 'mainnet';
 }
 
-export function getRpcUrl(network?: string | null): string {
-  if (resolveNetwork(network) === 'apothem') {
-    return env.XDC_APOTHEM_RPC_URL;
-  }
+/**
+ * Primary RPC URL for a chain id, resolved through the chain registry (#495).
+ * Falls back to the default chain's endpoint when the chain has no
+ * env-configured RPC (registry rpcEnvKey is '' or the var is unset).
+ */
+export function rpcUrlForChain(chainId: number): string {
+  const cfg = getChainConfig(chainId);
+  const url = cfg.rpcEnvKey
+    ? (env as unknown as Record<string, string | undefined>)[cfg.rpcEnvKey]
+    : undefined;
+  if (url) return url;
   return env.XDC_RPC_URL;
+}
+
+export function getRpcUrl(network?: string | null): string {
+  // 'testnet'/'0x33' aliases resolve via resolveNetwork; everything else goes
+  // through the registry name map, defaulting to the mainnet chain id.
+  const chainId =
+    resolveNetwork(network) === 'apothem'
+      ? 51
+      : chainIdForNetworkName(network) ?? DEFAULT_CHAIN_ID;
+  return rpcUrlForChain(chainId);
 }

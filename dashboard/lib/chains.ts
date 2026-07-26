@@ -1,0 +1,141 @@
+/**
+ * Chain configuration registry (#495).
+ *
+ * Single source of truth for per-chain parameters that used to be hardcoded
+ * in lib/consensus.ts (epoch length, quorum), lib/rpc.ts (RPC env keys) and
+ * the stats NetworkSelector (display labels).
+ *
+ * This module is intentionally dependency-free (no env/db imports) so it can
+ * be imported from both server code and client components.
+ *
+ * There is NO allowlist: unknown chain ids fall back to sane XDPoS defaults
+ * via getChainConfig() — the same precedent as NetworkSelector, which renders
+ * `Network <id>` for chains it does not know.
+ */
+
+export interface ChainFeatures {
+  /** XDPoS 2.0 consensus RPCs (XDPoS_getQC, XDPoS_getMasternodesByNumber, …). */
+  xdpos: boolean;
+  /** Masternode / standby / penalty set tracking. */
+  masternodes: boolean;
+  /** A public block explorer is available for address/tx links. */
+  explorer: boolean;
+}
+
+export interface ChainConfig {
+  chainId: number;
+  /** Short network key used in ?network= params and node-reported strings. */
+  network: string;
+  /** Human display label (UI). */
+  name: string;
+  /**
+   * Name of the env var holding the primary RPC URL for this chain
+   * ('' when no env-configured endpoint is known — callers fall back).
+   */
+  rpcEnvKey: string;
+  /** Blocks per XDPoS epoch (gap-block / checkpoint cadence). */
+  epochLength: number;
+  /** Minimum QC signatures for a valid quorum (2/3 of masternodeCount + 1). */
+  quorum: number;
+  /** Full masternode set size. */
+  masternodeCount: number;
+  /** Block explorer base URL, or null when none is known. */
+  explorerBaseUrl: string | null;
+  features: ChainFeatures;
+}
+
+/** Chain used whenever the caller does not (or cannot) specify one. */
+export const DEFAULT_CHAIN_ID = 50;
+
+const REGISTRY: Readonly<Record<number, ChainConfig>> = {
+  50: {
+    chainId: 50,
+    network: 'mainnet',
+    name: 'XDC Mainnet',
+    rpcEnvKey: 'XDC_RPC_URL',
+    epochLength: 900,
+    quorum: 73, // 2/3 of 108 masternodes
+    masternodeCount: 108,
+    explorerBaseUrl: 'https://xdcscan.com',
+    features: { xdpos: true, masternodes: true, explorer: true },
+  },
+  51: {
+    chainId: 51,
+    network: 'apothem',
+    name: 'XDC Apothem',
+    rpcEnvKey: 'XDC_APOTHEM_RPC_URL',
+    epochLength: 900,
+    quorum: 73,
+    masternodeCount: 108,
+    explorerBaseUrl: 'https://explorer.apothem.network',
+    features: { xdpos: true, masternodes: true, explorer: true },
+  },
+  5151: {
+    chainId: 5151,
+    network: 'devnet',
+    name: 'XDC Devnet',
+    rpcEnvKey: '',
+    epochLength: 900,
+    quorum: 73,
+    masternodeCount: 108,
+    explorerBaseUrl: null,
+    features: { xdpos: true, masternodes: true, explorer: false },
+  },
+};
+
+/**
+ * Fallback parameters for chains not in the registry. XDPoS defaults are the
+ * safest guess for XDC-family chains; nothing here gates or rejects the
+ * chain — it only supplies values so monitors keep working.
+ */
+function fallbackConfig(chainId: number): ChainConfig {
+  return {
+    chainId,
+    network: `chain-${chainId}`,
+    name: `Network ${chainId}`,
+    rpcEnvKey: '',
+    epochLength: 900,
+    quorum: 73,
+    masternodeCount: 108,
+    explorerBaseUrl: null,
+    features: { xdpos: true, masternodes: true, explorer: false },
+  };
+}
+
+/**
+ * Config for a chain id. Never throws and never returns undefined — unknown
+ * chains get fallback defaults (no allowlist).
+ */
+export function getChainConfig(chainId: number): ChainConfig {
+  return REGISTRY[chainId] ?? fallbackConfig(chainId);
+}
+
+/** All chains with explicit registry entries. */
+export function listChains(): ChainConfig[] {
+  return Object.values(REGISTRY);
+}
+
+/**
+ * Map a human network name to a chain id.
+ *
+ * Returns undefined for unknown/unmappable networks — callers must treat
+ * undefined as "chain unknown", never guess a default: stamping the wrong
+ * chain is a correctness lie worse than NULL. Numeric strings parse through
+ * so arbitrary chain ids keep working without registry entries.
+ */
+export function chainIdForNetworkName(
+  network: string | null | undefined
+): number | undefined {
+  if (!network) return undefined;
+  const n = network.trim().toLowerCase();
+  for (const cfg of Object.values(REGISTRY)) {
+    if (cfg.network === n) return cfg.chainId;
+  }
+  const id = parseInt(n, 10);
+  return Number.isNaN(id) ? undefined : id;
+}
+
+/** Display label for a chain id — `Network <id>` for unknown chains. */
+export function chainLabel(chainId: number): string {
+  return getChainConfig(chainId).name;
+}

@@ -2,11 +2,20 @@
 // Provides QC validation, vote tracking, and epoch monitoring
 
 import { getRpcUrl } from './rpc';
+import { chainIdForNetworkName, getChainConfig, DEFAULT_CHAIN_ID } from './chains';
 
-// XDPoS 2.0 Constants
-const EPOCH_LENGTH = 900;
-const MIN_QUORUM = 73; // 2/3 of 108 masternodes
+// XDPoS 2.0 parameters come from the chain registry (#495). The module-level
+// constants keep the pre-existing mainnet defaults for helpers that take no
+// network argument.
+const DEFAULT_CHAIN = getChainConfig(DEFAULT_CHAIN_ID);
+const MIN_QUORUM = DEFAULT_CHAIN.quorum;
 const QC_TIMEOUT_MS = 5000;
+
+/** Per-network consensus parameters; unknown networks get registry defaults. */
+function chainParams(network?: string): { epochLength: number; quorum: number } {
+  const cfg = getChainConfig(chainIdForNetworkName(network) ?? DEFAULT_CHAIN_ID);
+  return { epochLength: cfg.epochLength, quorum: cfg.quorum };
+}
 const MAX_VOTE_LATENCY_MS = 2000;
 
 // Interfaces
@@ -88,19 +97,19 @@ export async function getBlockByNumber(
 }
 
 // Check if block is at epoch boundary
-export function isEpochBoundary(blockNum: number): boolean {
-  return blockNum % EPOCH_LENGTH === 0;
+export function isEpochBoundary(blockNum: number, network?: string): boolean {
+  return blockNum % chainParams(network).epochLength === 0;
 }
 
 // Get current epoch
 export async function getCurrentEpoch(network?: string): Promise<number> {
   const blockNum = await getBlockNumber(network);
-  return Math.floor(blockNum / EPOCH_LENGTH);
+  return Math.floor(blockNum / chainParams(network).epochLength);
 }
 
 // Get epoch start block
-export function getEpochStartBlock(epoch: number): number {
-  return epoch * EPOCH_LENGTH;
+export function getEpochStartBlock(epoch: number, network?: string): number {
+  return epoch * chainParams(network).epochLength;
 }
 
 // Get QC data for a block
@@ -129,7 +138,7 @@ export async function validateQC(blockNum: number, network?: string): Promise<{
   error?: string;
 }> {
   // Only validate at epoch boundaries
-  if (!isEpochBoundary(blockNum)) {
+  if (!isEpochBoundary(blockNum, network)) {
     return { valid: true, signatureCount: 0 };
   }
 
@@ -144,12 +153,13 @@ export async function validateQC(blockNum: number, network?: string): Promise<{
   }
 
   const sigCount = qcData.signatures.length;
+  const { quorum } = chainParams(network);
 
-  if (sigCount < MIN_QUORUM) {
+  if (sigCount < quorum) {
     return {
       valid: false,
       signatureCount: sigCount,
-      error: `QC validation failed: ${sigCount} signatures (min: ${MIN_QUORUM})`,
+      error: `QC validation failed: ${sigCount} signatures (min: ${quorum})`,
     };
   }
 
@@ -210,7 +220,7 @@ export async function getMasternodes(network?: string): Promise<MasternodeSet> {
   const rpcUrl = getRpcUrl(network);
   const result = await rpcCall(rpcUrl, 'XDPoS_getMasternodesByNumber', ['latest']);
   const blockNum = parseInt(result.Number);
-  const epoch = Math.floor(blockNum / EPOCH_LENGTH);
+  const epoch = Math.floor(blockNum / chainParams(network).epochLength);
 
   return {
     epoch,
@@ -237,7 +247,7 @@ export async function isMasternode(address: string, network?: string): Promise<b
 // Check if block is a gap block
 export async function isGapBlock(blockNum: number, network?: string): Promise<boolean> {
   // Gap blocks only occur at epoch boundaries
-  if (!isEpochBoundary(blockNum + 1)) {
+  if (!isEpochBoundary(blockNum + 1, network)) {
     return false;
   }
 
@@ -259,7 +269,7 @@ export async function detectGapBlocks(
   const gapBlocks: number[] = [];
 
   for (let b = startBlock; b <= endBlock; b++) {
-    if (isEpochBoundary(b + 1) && (await isGapBlock(b, network))) {
+    if (isEpochBoundary(b + 1, network) && (await isGapBlock(b, network))) {
       gapBlocks.push(b);
     }
   }
@@ -293,11 +303,11 @@ export function calculateHealthScore(health: Partial<ConsensusHealth>): number {
 // Get comprehensive consensus health
 export async function getConsensusHealth(network?: string): Promise<ConsensusHealth> {
   const blockNum = await getBlockNumber(network);
-  const epoch = Math.floor(blockNum / EPOCH_LENGTH);
+  const epoch = Math.floor(blockNum / chainParams(network).epochLength);
   const mnCount = await getMasternodeCount(network);
   const qcData = await getQCData(blockNum, network);
   const voteCount = await countVotes(blockNum, network);
-  const isEpochB = isEpochBoundary(blockNum);
+  const isEpochB = isEpochBoundary(blockNum, network);
 
   const health: ConsensusHealth = {
     timestamp: Date.now(),
@@ -323,11 +333,12 @@ export async function checkConsensusHealth(network?: string): Promise<{
 }> {
   const health = await getConsensusHealth(network);
   const issues: string[] = [];
+  const { quorum } = chainParams(network);
 
   // Check masternode count
-  if (health.masternodeCount < MIN_QUORUM) {
+  if (health.masternodeCount < quorum) {
     issues.push(
-      `Insufficient masternodes: ${health.masternodeCount} (min: ${MIN_QUORUM})`
+      `Insufficient masternodes: ${health.masternodeCount} (min: ${quorum})`
     );
   }
 
@@ -357,8 +368,8 @@ export async function getEpochTransition(
   masternodeSet: MasternodeSet;
   qcValid: boolean;
 }> {
-  const startBlock = getEpochStartBlock(epoch);
-  const endBlock = startBlock + EPOCH_LENGTH - 1;
+  const startBlock = getEpochStartBlock(epoch, network);
+  const endBlock = startBlock + chainParams(network).epochLength - 1;
   const mnSet = await getMasternodes(network);
   const qcValidation = await validateQC(startBlock, network);
 
@@ -385,10 +396,11 @@ export async function monitorQCFormation(
   let qcData: QCData | null = null;
   let attempts = 0;
   const maxAttempts = 10;
+  const { quorum } = chainParams(network);
 
   while (attempts < maxAttempts) {
     qcData = await getQCData(blockNum, network);
-    if (qcData && qcData.signatures.length >= MIN_QUORUM) {
+    if (qcData && qcData.signatures.length >= quorum) {
       break;
     }
     await new Promise((resolve) => setTimeout(resolve, 500));
@@ -398,7 +410,7 @@ export async function monitorQCFormation(
   const formationTime = Date.now() - startTime;
 
   return {
-    formed: !!qcData && qcData.signatures.length >= MIN_QUORUM,
+    formed: !!qcData && qcData.signatures.length >= quorum,
     formationTime,
     alert: formationTime > thresholdMs,
   };
