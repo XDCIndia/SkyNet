@@ -14,6 +14,7 @@
 
 import { Pool } from 'pg';
 import { broadcastAlert } from './websocket';
+import { findMatchingActiveSilence, isInhibitedByNodeDown } from './alert-silences';
 
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL || 'postgresql://gateway:gateway@localhost:5433/xdc_gateway',
@@ -35,10 +36,12 @@ const ALERT_COOLDOWN_MINUTES = parseInt(process.env.ALERT_COOLDOWN_MINUTES    ||
 export async function runAlertEngine(): Promise<void> {
   const client = await pool.connect();
   try {
+    // #496: run the offline check first so a node_down alert fired this run
+    // immediately inhibits the same node's peer_drop / sync_stall checks below.
+    await checkNodeOffline(client);
     await Promise.all([
       checkSyncStalls(client),
       checkPeerDrop(client),
-      checkNodeOffline(client),
       checkBlockDivergence(client),
     ]);
   } catch (err) {
@@ -214,6 +217,45 @@ async function fireAlert(client: any, payload: AlertPayload): Promise<void> {
   `, [payload.ruleType, payload.nodeId, dedupKey]);
 
   if (existing.rows.length > 0) return; // still within cooldown
+
+  // #496 — silence check: an active silence whose matchers cover this
+  // alert's labels drops the candidate entirely (no row, no broadcast).
+  // Fails open when the table is absent (migration not applied yet).
+  try {
+    const silence = await findMatchingActiveSilence(client, {
+      node_id: payload.nodeId,
+      type: payload.ruleType,
+      severity: payload.severity,
+      fingerprint: dedupKey,
+    });
+    if (silence) {
+      console.log(
+        `[AlertEngine] suppressed ${payload.ruleType} on ${payload.nodeName} by silence #${silence.id}: ${silence.reason || 'no reason given'}`
+      );
+      return;
+    }
+  } catch (silenceErr: any) {
+    if (!silenceErr.message?.includes('alert_silences')) {
+      console.error('[AlertEngine] silence check error:', silenceErr.message);
+    }
+  }
+
+  // #496 — inhibition: node_down / node_offline already firing for this
+  // node suppresses its downstream peer_drop / sync_stall alerts.
+  try {
+    if (await isInhibitedByNodeDown(client, payload.ruleType, payload.nodeId)) {
+      console.log(
+        `[AlertEngine] inhibited ${payload.ruleType} on ${payload.nodeName}: node_down active for this node`
+      );
+      return;
+    }
+  } catch (inhibitErr: any) {
+    // rule_type column may not exist on older schemas — skip silently (same
+    // posture as the insert fallback below)
+    if (!inhibitErr.message?.includes('column')) {
+      console.error('[AlertEngine] inhibition check error:', inhibitErr.message);
+    }
+  }
 
   // Insert into skynet.alerts
   let alertId: number;
