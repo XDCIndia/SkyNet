@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { EmptyState } from '@/components/ui';
 import { Term } from '@/components/ui/Glossary';
+import PromotionRacePanel from '@/components/PromotionRacePanel';
 
 interface MasternodeInfo {
   address: string;
@@ -808,6 +809,9 @@ export default function MasternodesPage() {
               
               {stats?.topValidators && <StakeDistributionChart validators={stats.topValidators} />}
             </div>
+
+            {/* Promotion Race (Issue #472) */}
+            <PromotionRacePanel />
           </div>
         </div>
       </div>
