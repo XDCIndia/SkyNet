@@ -91,17 +91,33 @@ export async function GET(request: NextRequest) {
     const isGapPeriod = blocksInEpoch >= GAP_START && blocksInEpoch <= GAP_END;
     const isApproachingEpoch = blocksToNextEpoch <= 50;
 
-    // Get masternode data (from #690)
-    const masternodeResult = await query(`
-      SELECT 
-        COUNT(*) as total_masternodes,
-        COUNT(CASE WHEN status = 'active' THEN 1 END) as active_masternodes
-      FROM skynet.masternodes
-      WHERE epoch = $1
-    `, [currentEpoch]);
-
-    const totalMasternodes = parseInt(masternodeResult.rows[0]?.total_masternodes) || 108;
-    const activeMasternodes = parseInt(masternodeResult.rows[0]?.active_masternodes) || 108;
+    // Get masternode data (from #690). The original skynet.masternodes table
+    // never existed; the real source is masternode_snapshots (empty while the
+    // upstream RPC collector is down — tracker #2). Degrade to null rather
+    // than 500ing or fabricating counts.
+    let masternodes: { total: number; active: number; readiness_percent: number } | null = null;
+    try {
+      const masternodeResult = await query(`
+        SELECT
+          COUNT(*) as total_masternodes,
+          COUNT(CASE WHEN status = 'active' THEN 1 END) as active_masternodes
+        FROM skynet.masternode_snapshots
+        WHERE epoch = (SELECT MAX(epoch) FROM skynet.masternode_snapshots)
+      `);
+      if (masternodeResult.rows.length > 0 && masternodeResult.rows[0].total_masternodes !== null) {
+        const total = parseInt(masternodeResult.rows[0].total_masternodes);
+        const active = parseInt(masternodeResult.rows[0].active_masternodes);
+        if (total > 0) {
+          masternodes = {
+            total,
+            active,
+            readiness_percent: Math.round((active / total) * 100),
+          };
+        }
+      }
+    } catch (mnError: any) {
+      console.error('Epoch status masternode query failed:', mnError.message);
+    }
 
     // Calculate alert status (from #690)
     const alerts = [];
@@ -115,11 +131,11 @@ export async function GET(request: NextRequest) {
       });
     }
 
-    if (isApproachingEpoch && activeMasternodes < totalMasternodes * 0.9) {
+    if (isApproachingEpoch && masternodes && masternodes.active < masternodes.total * 0.9) {
       alerts.push({
         type: 'low_masternode_readiness',
         severity: 'warning',
-        message: `Only ${activeMasternodes}/${totalMasternodes} masternodes ready for next epoch`,
+        message: `Only ${masternodes.active}/${masternodes.total} masternodes ready for next epoch`,
       });
     }
 
@@ -158,11 +174,7 @@ export async function GET(request: NextRequest) {
           gap_start_block: currentEpoch * EPOCH_LENGTH + GAP_START,
           gap_end_block: currentEpoch * EPOCH_LENGTH + GAP_END,
         },
-        masternodes: {
-          total: totalMasternodes,
-          active: activeMasternodes,
-          readiness_percent: Math.round((activeMasternodes / totalMasternodes) * 100),
-        },
+        masternodes,
         alerts,
       },
       timestamp: new Date().toISOString()
@@ -175,7 +187,7 @@ export async function GET(request: NextRequest) {
     console.error('Epoch status error:', error.message);
     return NextResponse.json({
       success: false,
-      error: error.message
+      error: 'Failed to compute epoch status'
     }, { status: 500 });
   } finally {
     client.release();
