@@ -113,13 +113,15 @@ function sanitizeError(err: unknown, maxLen = 300): string {
   return message.slice(0, maxLen);
 }
 
-interface RpcOutcome {
+export interface RpcOutcome {
   ok: boolean;
   result?: unknown;
   error?: string;
 }
 
-async function jsonRpcCall(
+// Exported for reuse by the bridge-invariant poller (#747) — same timeout,
+// same never-throws contract.
+export async function jsonRpcCall(
   rpcUrl: string,
   method: string,
   params: unknown[],

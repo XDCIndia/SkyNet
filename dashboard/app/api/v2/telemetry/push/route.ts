@@ -6,6 +6,12 @@
  * sync status, liveness) and was previously anonymous: anyone could mask
  * outages or fabricate liveness for any node by its public name. Node keys
  * (metrics permission) may only write their own node; master keys bypass.
+ *
+ * #732: idempotent + bounded — deliveries carry a client `Idempotency-Key`
+ * header or a derived dedup key, so retries/dual-writes collapse to one
+ * stored row (200, `duplicate: true`); per-API-key quotas on samples/sec
+ * and active series reject with 429 `QUOTA_EXCEEDED` without affecting
+ * other keys. Usage is visible at GET /api/v2/telemetry/usage.
  */
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -13,6 +19,20 @@ import { normaliseTelemetry, persistTelemetry } from '@/services/unified-telemet
 import { authenticateRequest, hasPermission, unauthorizedResponse, forbiddenResponse } from '@/lib/auth';
 import { query } from '@/lib/db';
 import { logger } from '@/lib/logger';
+import {
+  fingerprintApiKey,
+  resolveIdempotencyKey,
+  recordIdempotencyKey,
+  checkIngestionQuota,
+  recordIngestDuplicate,
+  getIngestionLimits,
+  getIngestionUsage,
+} from '@/lib/ingestion-guard';
+import {
+  recordIngestDuplicateDelivery,
+  recordIngestQuotaRejection,
+  setIngestActiveSeries,
+} from '@/lib/metrics';
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
   const auth = await authenticateRequest(req);
@@ -57,6 +77,57 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       }
     }
 
+    // #732: per-API-key quotas (samples/sec + active series), bucketed by a
+    // non-reversible fingerprint of the bearer token. A rejection here never
+    // touches other keys' state.
+    const token = req.headers.get('authorization')!.split(' ')[1] ?? '';
+    const keyFingerprint = fingerprintApiKey(token);
+    const quota = checkIngestionQuota(keyFingerprint, payload.nodeId);
+    if (!quota.ok) {
+      recordIngestQuotaRejection(quota.reason!);
+      logger.warn('[UnifiedTelemetry] Quota exceeded', {
+        keyFingerprint,
+        reason: quota.reason,
+        limit: quota.limit,
+      });
+      return NextResponse.json(
+        {
+          error: `Ingestion quota exceeded: ${quota.reason} (limit ${quota.limit})`,
+          code: 'QUOTA_EXCEEDED',
+          reason: quota.reason,
+          limit: quota.limit,
+          current: quota.current,
+        },
+        { status: 429 }
+      );
+    }
+
+    // #732: idempotency — client-supplied Idempotency-Key wins, otherwise a
+    // key is derived from node + block + time window. A repeat delivery is
+    // acknowledged without storing the sample again (exactly-once storage).
+    const limits = getIngestionLimits();
+    const { key: idempotencyKey, source: idempotencySource } = resolveIdempotencyKey(
+      req.headers.get('idempotency-key') ?? req.headers.get('x-idempotency-key'),
+      payload,
+      limits.dedupWindowSeconds
+    );
+    const isFirstDelivery = await recordIdempotencyKey(idempotencyKey, keyFingerprint, payload.nodeId);
+    if (!isFirstDelivery) {
+      recordIngestDuplicate(keyFingerprint);
+      recordIngestDuplicateDelivery();
+      logger.debug('[UnifiedTelemetry] Duplicate delivery collapsed', {
+        keyFingerprint,
+        idempotencySource,
+        nodeId: payload.nodeId,
+      });
+      return NextResponse.json({
+        ok: true,
+        duplicate: true,
+        code: 'DUPLICATE_DELIVERY',
+        nodeId: payload.nodeId,
+      });
+    }
+
     logger.debug('[UnifiedTelemetry] Processing push', {
       nodeId: payload.nodeId,
       clientType: payload.clientType,
@@ -72,6 +143,11 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         { status: 409 }
       );
     }
+
+    // #732: per-key usage visibility (also exposed at GET .../telemetry/usage)
+    const usage = getIngestionUsage(keyFingerprint)[0];
+    if (usage) setIngestActiveSeries(keyFingerprint, usage.activeSeries);
+
     return NextResponse.json({
       ok: true,
       nodeId: payload.nodeId,

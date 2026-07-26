@@ -2,10 +2,12 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { fileURLToPath } from 'url';
 
+import { getEntityLabel } from '@/lib/entity-labels';
+
 export type ResolvedName = {
   address: string;
   name: string | null;
-  source: 'static' | 'onchain' | null;
+  source: 'registry' | 'static' | 'onchain' | null;
 };
 
 const CACHE_TTL_MS = Number.parseInt(process.env.NAME_RESOLVER_TTL_MS || '3600000', 10);
@@ -96,6 +98,15 @@ export async function resolveName(addressInput: string, _network?: string | null
 
   const cached = cache.get(address);
   if (cached && cached.expiresAt > Date.now()) return cached.value;
+
+  // Curated entity label registry (#726) takes precedence over the legacy
+  // static map — its labels are per-address and carry category metadata.
+  const entityHit = getEntityLabel(address);
+  if (entityHit) {
+    const value: ResolvedName = { address, name: entityHit.label, source: 'registry' };
+    cache.set(address, { value, expiresAt: Date.now() + CACHE_TTL_MS });
+    return value;
+  }
 
   const map = loadStaticMap();
   const staticHit = map[address];

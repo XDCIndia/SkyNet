@@ -993,3 +993,28 @@ model Peer {
   @@map("peers")
   @@schema("skynet")
 }
+
+
+// Issue #745: privileged-operation watches (migration 146). Managed by the
+// SQL migrations — the op_type CHECK, param-topic CHECK and the expression
+// unique index cannot be expressed in Prisma.
+model PrivilegedOpWatch {
+  id                  BigInt    @id @default(autoincrement())
+  address             String    @db.VarChar(42)
+  opType              String    @map("op_type") @db.VarChar(30)
+  topic0              String?   @db.VarChar(66)
+  eventSignature      String?   @map("event_signature") @db.VarChar(200)
+  label               String    @db.VarChar(120)
+  chainId             Int       @default(50) @map("chain_id")
+  severity            String    @default("critical") @db.VarChar(20)
+  isActive            Boolean   @default(true) @map("is_active")
+  lastCheckedBlock    BigInt?   @map("last_checked_block")
+  lastMatchAt         DateTime? @map("last_match_at") @db.Timestamptz(6)
+  lastError           String?   @map("last_error")
+  consecutiveFailures Int       @default(0) @map("consecutive_failures")
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  @@map("privileged_op_watches")
+  @@schema("skynet")
+}

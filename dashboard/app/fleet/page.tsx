@@ -34,6 +34,7 @@ import {
   CheckSquare
 } from 'lucide-react';
 import { ICON_CARD, ICON_EMPTY } from '@/lib/design-tokens';
+import ClientCveAlert from '@/components/ClientCveAlert';
 
 type NodeStatus = 'online' | 'degraded' | 'offline';
 type NodeRole = 'masternode' | 'fullnode' | 'archive' | 'rpc';
@@ -533,6 +534,9 @@ export default function FleetPage() {
             )}
           </div>
         </div>
+
+        {/* Fleet-wide CVE banner — flags nodes running vulnerable client builds (#705) */}
+        <ClientCveAlert />
 
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="card-xdc">

@@ -22,6 +22,11 @@
  *   skynet_ws_queue_depth_bytes      — gauge,     Σ bufferedAmount across sockets (#690)
  *   skynet_collector_cycles_total    — counter,   collection cycles completed (#690)
  *   skynet_collector_errors_total    — counter,   per-node collection failures (#690)
+ *   skynet_ingest_duplicates_total   — counter,   deduped re-deliveries (#732)
+ *   skynet_ingest_quota_rejections_total — counter, labels: reason (#732)
+ *   skynet_ingest_active_series      — gauge,     labels: key_fingerprint (#732)
+ *   skynet_bridge_parity_ratio       — gauge,     labels: bridge; minted/locked (#747)
+ *   skynet_bridge_invariant_breaches_total — counter, labels: bridge (#747)
  *
  * Process topology: the Next.js dashboard serves this registry at
  * GET /api/v1/metrics. The standalone ws-server.ts / ethstats-server.ts
@@ -297,10 +302,77 @@ export function setWsQueueDepth(bytes: number): void {
   wsQueueDepth.set(bytes);
 }
 
+// ── Bridge invariant monitoring (#747) ───────────────────────────────────────
+export const bridgeParityRatio = new Gauge({
+  name: 'skynet_bridge_parity_ratio',
+  help: 'Minted representation / locked collateral per watched bridge (1.0 = parity)',
+  labelNames: ['bridge'] as const,
+  registers: [metricsRegistry],
+});
+
+export const bridgeInvariantBreaches = new Counter({
+  name: 'skynet_bridge_invariant_breaches_total',
+  help: 'Total bridge invariant breaches detected (parity ratio outside the tolerance band)',
+  labelNames: ['bridge'] as const,
+  registers: [metricsRegistry],
+});
+
+/**
+ * Bridge label comes from operator-configured watch rows (bounded set), not
+ * from node-reported data, so it is safe as a label. Infinity (zero locked
+ * collateral with nonzero minted supply) is exported as +Inf, which
+ * Prometheus represents fine and which any ratio alert threshold catches.
+ */
+export function recordBridgeParity(bridge: string, ratio: number): void {
+  bridgeParityRatio.labels(bridge).set(ratio);
+}
+
+export function recordBridgeInvariantBreach(bridge: string): void {
+  bridgeInvariantBreaches.labels(bridge).inc();
+}
+
 export function recordCollectorCycle(): void {
   collectorCycles.inc();
 }
 
 export function recordCollectorErrors(count: number): void {
   if (count > 0) collectorErrors.inc(count);
+}
+
+// ── Ingestion dedup + per-tenant quotas (#732) ───────────────────────────────
+export const ingestDuplicates = new Counter({
+  name: 'skynet_ingest_duplicates_total',
+  help: 'Telemetry deliveries acknowledged as duplicates via idempotency key (not stored again)',
+  registers: [metricsRegistry],
+});
+
+export const ingestQuotaRejections = new Counter({
+  name: 'skynet_ingest_quota_rejections_total',
+  help: 'Ingestion requests rejected for exceeding a per-API-key quota',
+  labelNames: ['reason'] as const,
+  registers: [metricsRegistry],
+});
+
+export const ingestActiveSeries = new Gauge({
+  name: 'skynet_ingest_active_series',
+  help: 'Active series per API key within the sliding usage window',
+  labelNames: ['key_fingerprint'] as const,
+  registers: [metricsRegistry],
+});
+
+/** Reason is the fixed union 'samples_per_sec' | 'active_series'. */
+export function recordIngestQuotaRejection(reason: string): void {
+  ingestQuotaRejections.labels(reason).inc();
+}
+
+export function recordIngestDuplicateDelivery(): void {
+  ingestDuplicates.inc();
+}
+
+/**
+ * Key fingerprints are SHA-256 truncations of operator-provisioned API keys
+ * (bounded set), never node-controlled input, so they are safe as labels.
+ */
+export function setIngestActiveSeries(keyFingerprint: string, count: number): void {
+  ingestActiveSeries.labels(keyFingerprint).set(count);
 }

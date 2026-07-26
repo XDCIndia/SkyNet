@@ -20,7 +20,8 @@ import {
   CheckCircle2,
   AlertTriangle,
   Download,
-  Landmark
+  Landmark,
+  ShieldAlert
 } from 'lucide-react';
 import { ICON_CARD, ICON_EMPTY } from '@/lib/design-tokens';
 import SigningGridPanel from '@/components/SigningGrid';
@@ -233,6 +234,88 @@ function RewardsSection({ address }: { address: string }) {
           </div>
         </>
       )}
+    </div>
+  );
+}
+
+// Equivocation evidence (Issue #736) — duplicate-signing records for this masternode
+interface EquivocationEvent {
+  masternode: string;
+  xdcAddress: string;
+  blockNumber: number;
+  roundNumber: number | null;
+  blockHashA: string;
+  blockHashB: string;
+  detectedAt?: string;
+}
+
+function EquivocationSection({ address }: { address: string }) {
+  const [events, setEvents] = useState<EquivocationEvent[] | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    // scan=0: detection runs via the equivocations endpoint itself; the
+    // detail page only reads recorded evidence.
+    fetch(`/api/v1/masternodes/equivocations?address=${address}&limit=10&scan=0`)
+      .then((res) => res.json())
+      .then((json) => {
+        if (!cancelled && json.success) setEvents(json.data.events);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [address]);
+
+  // Render only when there is evidence — duplicate-signing is exceptional.
+  if (!events || events.length === 0) return null;
+
+  return (
+    <div className="card-xdc border border-[var(--critical)]/30 bg-gradient-to-r from-[var(--critical)]/5 to-transparent">
+      <div className="flex items-center gap-3 mb-6">
+        <div className="w-10 h-10 rounded-xl bg-[var(--critical)]/10 flex items-center justify-center text-[var(--critical)]">
+          <ShieldAlert className={ICON_CARD} />
+        </div>
+        <div>
+          <h2 className="text-base font-medium text-[var(--critical)]">Equivocation Detected</h2>
+          <p className="text-xs text-[var(--text-secondary)]">
+            This masternode signed two different blocks at the same height — an XDPoS safety violation
+          </p>
+        </div>
+      </div>
+
+      <div className="overflow-x-auto">
+        <table className="w-full">
+          <thead>
+            <tr className="border-b border-[var(--border-input)]">
+              <th className="text-left py-2 px-4 text-xs font-medium text-[var(--text-secondary)]">Block</th>
+              <th className="text-left py-2 px-4 text-xs font-medium text-[var(--text-secondary)]">Round</th>
+              <th className="text-left py-2 px-4 text-xs font-medium text-[var(--text-secondary)]">Hash A</th>
+              <th className="text-left py-2 px-4 text-xs font-medium text-[var(--text-secondary)]">Hash B</th>
+              <th className="text-right py-2 px-4 text-xs font-medium text-[var(--text-secondary)]">Detected</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[var(--border-subtle)]">
+            {events.map((ev) => (
+              <tr key={`${ev.blockNumber}-${ev.blockHashA}`} className="hover:bg-[var(--bg-hover)]">
+                <td className="py-2 px-4 font-mono-nums">{ev.blockNumber.toLocaleString()}</td>
+                <td className="py-2 px-4 font-mono-nums text-[var(--text-secondary)]">
+                  {ev.roundNumber ?? '—'}
+                </td>
+                <td className="py-2 px-4 font-mono text-xs text-[var(--critical)]">
+                  {truncateAddress(ev.blockHashA, 10, 8)}
+                </td>
+                <td className="py-2 px-4 font-mono text-xs text-[var(--critical)]">
+                  {truncateAddress(ev.blockHashB, 10, 8)}
+                </td>
+                <td className="py-2 px-4 text-right text-xs text-[var(--text-secondary)]">
+                  {ev.detectedAt ? new Date(ev.detectedAt).toLocaleString() : '—'}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
@@ -893,6 +976,9 @@ export default function MasternodeDetailPage() {
             )}
           </div>
         </div>
+
+        {/* Equivocation Evidence (Issue #736) — rendered only when duplicate-signing was recorded */}
+        <EquivocationSection address={detail.address} />
 
         {/* Signing Grid (Issue #672) — last-N blocks signed/missed for this masternode */}
         <SigningGridPanel

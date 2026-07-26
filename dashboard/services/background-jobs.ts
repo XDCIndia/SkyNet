@@ -9,6 +9,7 @@
  * Issue: #34  - 'Invalid Ancestor' Sync Error Detection
  * Issue: #491 - Synthetic RPC Probe Runner (60-second job)
  * Issue: #505 - Contract/Event Watch Poller (60-second job)
+ * Issue: #745 - Privileged-Operation Watch Poller (60-second job)
  * Issue: #375 - Background job failure monitoring (lib/job-monitor.ts)
  * Issue: #728 - Snapshot freshness watchdog (30-minute job)
  * Issue: #725 - SSL certificate & domain expiry monitors (lib/expiry-monitor.ts)
@@ -33,8 +34,11 @@ import {
 import { backfillRecentEpochs } from '@/lib/sealing-accountability';
 import { startRpcProbeRunner, stopRpcProbeRunner } from './rpc-probe-runner';
 import { startContractWatchPoller, stopContractWatchPoller } from '@/lib/contract-watches';
+import { startBridgeInvariantPoller, stopBridgeInvariantPoller } from '@/lib/bridge-invariants';
+import { startPrivilegedOpsPoller, stopPrivilegedOpsPoller } from '@/lib/privileged-ops';
 import { startSnapshotWatchdog, stopSnapshotWatchdog } from '@/lib/snapshot-watchdog';
 import { startExplorerWatchdog, stopExplorerWatchdog } from '@/lib/explorer-watchdog';
+import { startClientCveMonitor, stopClientCveMonitor } from '@/lib/client-cve-monitor';
 import { checkExpiryMonitors } from '@/lib/expiry-monitor';
 import { startWebhookDeliveryWorker, stopWebhookDeliveryWorker } from '@/lib/webhook-queue';
 import { recordStallPrediction as recordStallPredictionMetric } from '@/lib/metrics';
@@ -736,6 +740,35 @@ const jobs: JobConfig[] = [
       startContractWatchPoller(parseInt(process.env.CONTRACT_WATCH_INTERVAL_MS || '60000', 10)),
     stopFunction: stopContractWatchPoller,
   },
+  // Issue #747: Bridge invariant monitoring — compares locked collateral vs
+  // minted representation for configured bridges (skynet.bridge_watches,
+  // migration 144) every 2 min, exports the per-bridge parity ratio gauge,
+  // fires 'bridge_invariant' alerts outside the tolerance band and
+  // auto-resolves them when parity returns. Degrades gracefully when the
+  // upstream RPC is down: the watch is marked errored and retried next
+  // cycle, the job never crashes.
+  {
+    name: 'BridgeInvariantPoller',
+    enabled: process.env.ENABLE_BRIDGE_INVARIANTS !== 'false',
+    intervalMs: parseInt(process.env.BRIDGE_INVARIANT_INTERVAL_MS || '120000', 10),
+    startFunction: () =>
+      startBridgeInvariantPoller(parseInt(process.env.BRIDGE_INVARIANT_INTERVAL_MS || '120000', 10)),
+    stopFunction: stopBridgeInvariantPoller,
+  },
+  // Issue #745: Privileged-operation monitoring — polls eth_getLogs for proxy
+  // upgrades, owner/admin changes, multisig signer changes and critical
+  // parameter updates on watched ecosystem contracts
+  // (skynet.privileged_op_watches, migration 146) every 60 s. Degrades
+  // gracefully when the upstream RPC is down: the watch is marked errored
+  // and retried next cycle, the job never crashes.
+  {
+    name: 'PrivilegedOpsPoller',
+    enabled: process.env.ENABLE_PRIVILEGED_OP_WATCHES !== 'false',
+    intervalMs: parseInt(process.env.PRIVILEGED_OPS_INTERVAL_MS || '60000', 10),
+    startFunction: () =>
+      startPrivilegedOpsPoller(parseInt(process.env.PRIVILEGED_OPS_INTERVAL_MS || '60000', 10)),
+    stopFunction: stopPrivilegedOpsPoller,
+  },
   // Issue #728: Snapshot freshness watchdog — HEADs the official mainnet and
   // Apothem snapshot URLs every 30 min, alerts when a snapshot goes stale or
   // shrinks, and feeds the dashboard SnapshotFreshnessPanel via
@@ -771,6 +804,19 @@ const jobs: JobConfig[] = [
     startFunction: () =>
       startExplorerWatchdog(parseInt(process.env.EXPLORER_WATCHDOG_INTERVAL_MS || '300000', 10)),
     stopFunction: stopExplorerWatchdog,
+  },
+  // Issue #705: Client-version CVE matching — every 10 min cross-references
+  // the fleet's reported client builds against the curated CVE registry,
+  // maintains per-node flags in skynet.node_cve_status (migration 147), and
+  // raises deduped alerts on vulnerable/exploitable builds. Feeds the
+  // fleet-wide banner and per-node flag via /api/v1/clients/cves.
+  {
+    name: 'ClientCveMonitor',
+    enabled: process.env.ENABLE_CLIENT_CVE_MONITOR !== 'false',
+    intervalMs: parseInt(process.env.CLIENT_CVE_SCAN_INTERVAL_MS || '600000', 10),
+    startFunction: () =>
+      startClientCveMonitor(parseInt(process.env.CLIENT_CVE_SCAN_INTERVAL_MS || '600000', 10)),
+    stopFunction: stopClientCveMonitor,
   },
   // Issue #727: Durable webhook delivery — sweeps due rows in
   // skynet.webhook_deliveries (migration 141) every 30 s and retries failed

@@ -126,7 +126,10 @@ export default function BlockFeed() {
                 <span className="text-[var(--accent-blue-light)]">{shortHash(block.hash)}</span>
                 <span className="text-[var(--text-secondary)]">{block.txCount} txs</span>
                 <span className="text-[var(--text-tertiary)]">gas {formatGas(block.gasUsed)}</span>
-                <span className="text-[var(--text-tertiary)] truncate">
+                <span
+                  className={`truncate ${block.minerName ? 'text-[var(--accent-blue-light)]' : 'text-[var(--text-tertiary)]'}`}
+                  title={block.minerName ? `${block.minerName} — ${block.miner}` : block.miner}
+                >
                   {block.minerName || block.miner}
                 </span>
                 <span className="ml-auto text-[var(--text-dimmed)]">{block.time}</span>

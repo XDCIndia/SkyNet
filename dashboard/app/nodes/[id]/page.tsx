@@ -66,6 +66,7 @@ import {
   type SentryInfo,
 } from './components';
 import { ICON_CARD, ICON_EMPTY } from '@/lib/design-tokens';
+import ClientCveAlert from '@/components/ClientCveAlert';
 
 function StatusIndicator({ status }: { status: 'healthy' | 'degraded' | 'offline' }) {
   const colors = {
@@ -829,6 +830,9 @@ export default function NodeDetailPage() {
       </div>
 
       <div className="space-y-6">
+        {/* Per-node CVE flag — shown when this node's client build matches the CVE registry (#705) */}
+        <ClientCveAlert nodeId={nodeId} />
+
         {/* Header */}
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
           <div className="flex items-center gap-4">

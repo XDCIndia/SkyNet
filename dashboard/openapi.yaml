@@ -303,15 +303,6 @@ paths:
       responses:
         '200':
           description: Success
-  /api/cron/mempool:
-    post:
-      summary: Submit cron mempool
-      description: Deprecated unversioned route. No public successor.
-      deprecated: true
-      tags: [legacy]
-      responses:
-        '200':
-          description: Success
   /api/cron/heartbeat-check:
     post:
       summary: Evaluate heartbeat dead-man's-switch monitors
@@ -324,6 +315,15 @@ paths:
           description: Unauthorized
         '503':
           description: Cron not configured
+  /api/cron/mempool:
+    post:
+      summary: Submit cron mempool
+      description: Deprecated unversioned route. No public successor.
+      deprecated: true
+      tags: [legacy]
+      responses:
+        '200':
+          description: Success
   /api/diagnostics:
     get:
       summary: Get diagnostics snapshot
@@ -828,6 +828,125 @@ paths:
       responses:
         '200':
           description: Analytics data
+  /api/v1/bridges:
+    get:
+      summary: List bridge invariant watches (#747)
+      description: >-
+        Lists configured bridge watches (lock/mint contract pairs) polled by
+        the BridgeInvariantPoller background job, including the latest locked
+        / minted / parity-ratio samples. Requires authentication.
+      operationId: listBridgeWatches
+      tags: [v1, alerts]
+      responses:
+        '200':
+          description: Bridge watch list
+        '401':
+          description: Unauthorized
+    post:
+      summary: Create a bridge invariant watch (#747)
+      description: >-
+        Creates a bridge watch comparing locked collateral (lock-side view
+        call returning uint256) against minted representation (mint-side view
+        call, default ERC-20 totalSupply()). A 'bridge_invariant' alert fires
+        when |minted/locked - 1| exceeds tolerance_pct / 100, and
+        auto-resolves when parity returns. Duplicate
+        (lock chain+address, mint chain+address) returns the existing watch
+        with 200.
+      operationId: createBridgeWatch
+      tags: [v1, alerts]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [label, asset, lock_address, lock_calldata, mint_address]
+              properties:
+                label:
+                  type: string
+                asset:
+                  type: string
+                  description: Display asset symbol, e.g. USDT
+                lock_chain_id:
+                  type: integer
+                  enum: [50, 51]
+                  default: 50
+                lock_address:
+                  type: string
+                  description: Vault contract holding locked collateral (0x or xdc prefixed)
+                lock_calldata:
+                  type: string
+                  description: 4-byte selector of the view returning total locked (uint256)
+                mint_chain_id:
+                  type: integer
+                  enum: [50, 51]
+                  default: 50
+                mint_address:
+                  type: string
+                  description: Wrapped-token contract on the destination chain
+                mint_calldata:
+                  type: string
+                  default: '0x18160ddd'
+                  description: 4-byte selector of the view returning minted supply (default totalSupply())
+                tolerance_pct:
+                  type: number
+                  minimum: 0
+                  maximum: 100
+                  default: 0
+                  description: Tolerated deviation band around parity, in percent
+                severity:
+                  type: string
+                  enum: [critical, warning, info]
+                  default: critical
+      responses:
+        '200':
+          description: Watch already existed (deduplicated)
+        '201':
+          description: Watch created
+        '400':
+          description: Validation failed
+        '401':
+          description: Unauthorized
+    patch:
+      summary: Update a bridge watch (#747)
+      description: >-
+        Updates label / tolerance_pct / severity / is_active (?id=<id>).
+        Re-activating a watch clears its errored state.
+      operationId: updateBridgeWatch
+      tags: [v1, alerts]
+      parameters:
+        - name: id
+          in: query
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Watch updated
+        '400':
+          description: Validation failed
+        '401':
+          description: Unauthorized
+        '404':
+          description: Watch not found
+    delete:
+      summary: Delete a bridge watch (#747)
+      description: Deletes a watch (?id=<id>). Fired alerts are kept as history.
+      operationId: deleteBridgeWatch
+      tags: [v1, alerts]
+      parameters:
+        - name: id
+          in: query
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Watch deleted
+        '401':
+          description: Unauthorized
+        '404':
+          description: Watch not found
   /api/v1/broadcasts:
     delete:
       summary: Delete a network-wide broadcast
@@ -919,6 +1038,31 @@ paths:
       responses:
         '200':
           description: Success
+  /api/v1/clients/cves:
+    get:
+      summary: Client-version CVE flags and fleet summary (#705)
+      description: >-
+        Per-node flags for client builds matching the curated CVE registry,
+        plus the fleet-wide summary behind the dashboard banner. Flags are
+        maintained in skynet.node_cve_status (migration 147) by the
+        ClientCveMonitor background job; storageReady=false means the
+        migration has not been applied yet. Dashboard read requests are
+        served without an API key, like /api/v1/explorers.
+      operationId: getClientCveFlags
+      tags: [v1, network]
+      parameters:
+        - name: nodeId
+          in: query
+          required: false
+          description: Restrict flags to one node (per-node flag rendering)
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Per-node CVE flags, fleet summary, and the CVE registry
+        '401':
+          description: Unauthorized
   /api/v1/clients/diversity:
     get:
       summary: List clients diversity
@@ -984,6 +1128,29 @@ paths:
       responses:
         '200':
           description: Success
+  /api/v1/explorers:
+    get:
+      summary: Explorer/indexer freshness watchdog state (#703)
+      description: >-
+        Availability, latency, and indexed-height lag of the public XDC
+        explorers (xdcscan, blocksscan) versus SkyNet's chain tip, as
+        recorded by the ExplorerWatchdog job in skynet.explorer_watchdog and
+        skynet.explorer_watchdog_history (migration 140). Includes the lag
+        history behind the dashboard lag-over-time chart.
+      operationId: getExplorerFreshness
+      tags: [v1, network]
+      parameters:
+        - name: historyHours
+          in: query
+          required: false
+          description: Lag history window in hours (default 24, max 168)
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Explorer freshness and lag history
+        '401':
+          description: Unauthorized
   /api/v1/fleet/overview:
     get:
       summary: Get fleet overview
@@ -1254,6 +1421,36 @@ paths:
       responses:
         '200':
           description: Issue trends
+  /api/v1/labels:
+    get:
+      summary: List curated entity labels for XDC addresses
+      description: >-
+        Entity label registry (#726). Returns curated, versioned labels for
+        known addresses (masternode operators, foundation, exchanges, bridges,
+        system addresses, contracts). Supports `category`, `q` (substring
+        search over label/address/entity), `limit`, and `offset` query params.
+        Public — no auth.
+      operationId: listEntityLabels
+      tags: [v1, labels]
+      security: []
+      responses:
+        '200':
+          description: Registry version, category taxonomy, and page of labels
+  /api/v1/labels/{address}:
+    get:
+      summary: Look up the curated label for one address
+      description: >-
+        Single-address label lookup (#726). Accepts 0x- or xdc-prefixed
+        addresses (case-insensitive). Returns `label: null` with 200 when the
+        address is valid but not curated. Public — no auth.
+      operationId: getEntityLabel
+      tags: [v1, labels]
+      security: []
+      responses:
+        '200':
+          description: Label (or null) for the address
+        '400':
+          description: Invalid address format
   /api/v1/maintenance/cleanup:
     get:
       summary: Get data cleanup status
@@ -1374,6 +1571,14 @@ paths:
           description: Reward ledger rows, totals and degradation flags (JSON) or CSV export
         '400':
           description: Invalid address or epoch filter
+  /api/v1/masternodes/equivocations:
+    get:
+      summary: List masternodes equivocations
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
   /api/v1/masternodes/penalties:
     get:
       summary: List masternodes penalties
@@ -1588,14 +1793,6 @@ paths:
       responses:
         '200':
           description: Success
-  /api/v1/network/rpc-health:
-    get:
-      summary: List network rpc health
-      description: Auto-generated scaffold — hand-fill request/response details.
-      tags: [v1]
-      responses:
-        '200':
-          description: Success
   /api/v1/network/rpc-analytics:
     get:
       summary: Per-method RPC request analytics with error taxonomy
@@ -1605,6 +1802,14 @@ paths:
         taxonomy (timeout, rate_limit, revert, malformed_request,
         node_internal, network, unknown). Query params: window (1h|6h|24h|7d),
         method, endpoint.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+  /api/v1/network/rpc-health:
+    get:
+      summary: List network rpc health
+      description: Auto-generated scaffold — hand-fill request/response details.
       tags: [v1]
       responses:
         '200':
@@ -2135,6 +2340,113 @@ paths:
       responses:
         '200':
           description: Success
+  /api/v1/privileged-watches:
+    get:
+      summary: List privileged-operation watches (#745)
+      description: >-
+        Lists configured privileged-operation watches (contract + op class +
+        chain) polled by the PrivilegedOpsPoller background job. Requires
+        authentication.
+      operationId: listPrivilegedOpWatches
+      tags: [v1, alerts]
+      responses:
+        '200':
+          description: Watch list
+        '401':
+          description: Unauthorized
+    post:
+      summary: Create a privileged-operation watch (#745)
+      description: >-
+        Creates a watch for one privileged-operation class on one contract:
+        proxy_upgrade (EIP-1967 Upgraded/AdminChanged/BeaconUpgraded),
+        owner_change (Ownable/Ownable2Step), admin_change (AccessControl role
+        events), signer_change (Safe-style AddedOwner/RemovedOwner/
+        ChangedThreshold) or param_update. The first four scan the class's
+        standard event topics; param_update events are contract-specific and
+        require topic0 or event_signature (hashed server-side into topic0).
+        Duplicate (chain_id, address, op_type, topic) returns the existing
+        watch with 200.
+      operationId: createPrivilegedOpWatch
+      tags: [v1, alerts]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [address, op_type, label]
+              properties:
+                address:
+                  type: string
+                  description: Contract address (0x or xdc prefixed, 40 hex chars)
+                op_type:
+                  type: string
+                  enum: [proxy_upgrade, owner_change, admin_change, signer_change, param_update]
+                topic0:
+                  type: string
+                  description: Custom 0x-prefixed 32-byte event topic (required for param_update)
+                event_signature:
+                  type: string
+                  description: Custom ABI event signature, e.g. MinStakeUpdated(uint256)
+                label:
+                  type: string
+                chain_id:
+                  type: integer
+                  enum: [50, 51]
+                  default: 50
+                severity:
+                  type: string
+                  enum: [critical, warning, info]
+                  default: critical
+      responses:
+        '200':
+          description: Watch already existed (deduplicated)
+        '201':
+          description: Watch created
+        '400':
+          description: Validation failed
+        '401':
+          description: Unauthorized
+    patch:
+      summary: Update a privileged-operation watch (#745)
+      description: >-
+        Updates label / severity / is_active (?id=<id>). Re-activating a
+        watch clears its errored state.
+      operationId: updatePrivilegedOpWatch
+      tags: [v1, alerts]
+      parameters:
+        - name: id
+          in: query
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Watch updated
+        '400':
+          description: Validation failed
+        '401':
+          description: Unauthorized
+        '404':
+          description: Watch not found
+    delete:
+      summary: Delete a privileged-operation watch (#745)
+      description: Deletes a watch (?id=<id>). Fired alerts are kept as history.
+      operationId: deletePrivilegedOpWatch
+      tags: [v1, alerts]
+      parameters:
+        - name: id
+          in: query
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Watch deleted
+        '401':
+          description: Unauthorized
+        '404':
+          description: Watch not found
   /api/v1/rum:
     post:
       summary: Submit a real-user-monitoring beacon
@@ -2143,44 +2455,6 @@ paths:
       responses:
         '200':
           description: Success
-  /api/v1/explorers:
-    get:
-      summary: Explorer/indexer freshness watchdog state (#703)
-      description: >-
-        Availability, latency, and indexed-height lag of the public XDC
-        explorers (xdcscan, blocksscan) versus SkyNet's chain tip, as
-        recorded by the ExplorerWatchdog job in skynet.explorer_watchdog and
-        skynet.explorer_watchdog_history (migration 140). Includes the lag
-        history behind the dashboard lag-over-time chart.
-      operationId: getExplorerFreshness
-      tags: [v1, network]
-      parameters:
-        - name: historyHours
-          in: query
-          required: false
-          description: Lag history window in hours (default 24, max 168)
-          schema:
-            type: integer
-      responses:
-        '200':
-          description: Explorer freshness and lag history
-        '401':
-          description: Unauthorized
-  /api/v1/snapshots:
-    get:
-      summary: Snapshot freshness for official XDC snapshot endpoints (#728)
-      description: >-
-        Freshness state of the official mainnet and Apothem snapshot downloads
-        as recorded by the SnapshotWatchdog job in skynet.snapshot_watchdog
-        (migration 138): reachability, Last-Modified age, size, and status
-        (ok | stale | very_stale | unreachable | unknown).
-      operationId: getSnapshotFreshness
-      tags: [v1, network]
-      responses:
-        '200':
-          description: Snapshot freshness per endpoint
-        '401':
-          description: Unauthorized
   /api/v1/self-monitoring:
     get:
       summary: SkyNet self-monitoring snapshot (#690)
@@ -2221,6 +2495,21 @@ paths:
       responses:
         '200':
           description: Success
+  /api/v1/snapshots:
+    get:
+      summary: Snapshot freshness for official XDC snapshot endpoints (#728)
+      description: >-
+        Freshness state of the official mainnet and Apothem snapshot downloads
+        as recorded by the SnapshotWatchdog job in skynet.snapshot_watchdog
+        (migration 138): reachability, Last-Modified age, size, and status
+        (ok | stale | very_stale | unreachable | unknown).
+      operationId: getSnapshotFreshness
+      tags: [v1, network]
+      responses:
+        '200':
+          description: Snapshot freshness per endpoint
+        '401':
+          description: Unauthorized
   /api/v1/upgrades:
     get:
       summary: List upgrades
@@ -2666,15 +2955,34 @@ paths:
     post:
       summary: Push unified telemetry
       operationId: pushTelemetry
-      description: Unified telemetry push endpoint for agents.
+      description: >-
+        Unified telemetry push endpoint for agents. Idempotent (#732): send an
+        Idempotency-Key header (or rely on the derived dedup key) so retried or
+        dual-written samples collapse to one stored row; repeat deliveries
+        return 200 with `duplicate: true`. Per-API-key quotas on samples/sec
+        and active series reject with 429 QUOTA_EXCEEDED.
       tags: [v2, telemetry]
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: false
+          schema:
+            type: string
+            maxLength: 128
+          description: Client-supplied dedup key for safe retries / dual-writes.
       responses:
         '200':
-          description: Telemetry accepted
+          description: Telemetry accepted (or acknowledged as duplicate)
         '400':
           description: Validation error
         '401':
           description: Unauthorized
+        '403':
+          description: API key does not own the target node
+        '409':
+          description: Node unknown or ambiguous (NODE_UNRESOLVED)
+        '429':
+          description: Per-API-key ingestion quota exceeded (QUOTA_EXCEEDED)
   /api/v2/telemetry/report:
     post:
       summary: Submit a community node report
@@ -2687,6 +2995,21 @@ paths:
           description: Report accepted
         '429':
           description: Rate limit exceeded
+  /api/v2/telemetry/usage:
+    get:
+      summary: Per-API-key ingestion usage
+      operationId: getTelemetryUsage
+      description: >-
+        Per-tenant ingestion usage (#732): active series, trailing samples/sec,
+        and accepted/rejected/duplicate counters per API-key fingerprint, plus
+        the configured limits. Node-scoped keys see only their own row; master
+        keys see all keys.
+      tags: [v2, telemetry]
+      responses:
+        '200':
+          description: Usage snapshot and configured limits
+        '401':
+          description: Unauthorized
   /api/v2/watchdog:
     get:
       summary: List watchdog entries and health status

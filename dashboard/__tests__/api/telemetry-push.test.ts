@@ -29,6 +29,7 @@ describe('POST /api/v2/telemetry/push ownership (#552)', () => {
     asNodeKey();
     mockQuery
       .mockResolvedValueOnce({ rows: [{ '?column?': 1 }], rowCount: 1 }) // ownership EXISTS
+      .mockResolvedValueOnce({ rows: [{ idempotency_key: 'd_x' }], rowCount: 1 }) // #732 idempotency INSERT (first delivery)
       .mockResolvedValueOnce({ rows: [], rowCount: 1 }) // nodes UPDATE
       .mockResolvedValueOnce({ rows: [], rowCount: 1 }); // metrics_history INSERT
     const res = await POST(pushReq(NODE_KEY));
@@ -49,6 +50,7 @@ describe('POST /api/v2/telemetry/push ownership (#552)', () => {
 
   it('master key bypasses the ownership check', async () => {
     mockQuery
+      .mockResolvedValueOnce({ rows: [{ idempotency_key: 'd_x' }], rowCount: 1 }) // #732 idempotency INSERT
       .mockResolvedValueOnce({ rows: [], rowCount: 1 }) // nodes UPDATE
       .mockResolvedValueOnce({ rows: [], rowCount: 1 }); // metrics_history INSERT
     const res = await POST(pushReq(MASTER_KEY));
@@ -59,6 +61,7 @@ describe('POST /api/v2/telemetry/push ownership (#552)', () => {
     asNodeKey();
     mockQuery
       .mockResolvedValueOnce({ rows: [{ '?column?': 1 }], rowCount: 1 }) // ownership ok
+      .mockResolvedValueOnce({ rows: [{ idempotency_key: 'd_x' }], rowCount: 1 }) // #732 idempotency INSERT
       .mockResolvedValueOnce({ rows: [], rowCount: 0 }); // UPDATE refused by #544 ambiguity guard
     const res = await POST(pushReq(NODE_KEY));
     expect(res.status).toBe(409);

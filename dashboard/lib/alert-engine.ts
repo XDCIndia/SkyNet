@@ -43,7 +43,9 @@ export type AlertConditionType =
   | 'memory_usage'
   | 'block_divergence'
   | 'stall_risk'
-  | 'contract_event';
+  | 'contract_event'
+  | 'bridge_invariant'
+  | 'privileged_op';
 
 export type AlertSeverity = 'critical' | 'warning' | 'info';
 
@@ -749,6 +751,182 @@ export async function fireContractEventAlert(
 
   logger.info(`[AlertEngine] fired contract_event for watch ${input.watchId}`, {
     label: input.label,
+    alertId,
+  });
+  await deliverFiring(alertId, rule, node);
+  return alertId;
+}
+
+// ─────────────────────────────────────────────────────────────
+// Issue #747: bridge invariant alerts (rule_type 'bridge_invariant')
+//
+// The BridgeInvariantPoller (lib/bridge-invariants.ts) compares locked
+// collateral against minted representation for each configured bridge and
+// fires through this engine when the ratio leaves the tolerance band —
+// same dedup (fingerprint), silence (#496) and delivery path as every
+// other rule. Unlike contract_event, a bridge invariant is a *condition*:
+// it can recover, so the poller calls resolveBridgeInvariantAlert when the
+// ratio is back inside the band. Alerts are not node-scoped: node_id stays
+// NULL.
+// ─────────────────────────────────────────────────────────────
+
+export interface BridgeInvariantAlertInput {
+  bridgeId: number | string;
+  label: string;
+  asset: string;
+  /** Raw uint256 values as decimal strings — formatted here, never parsed. */
+  locked: string;
+  minted: string;
+  /** minted / locked; Infinity when locked is zero with nonzero minted. */
+  ratio: number;
+  tolerancePct: number;
+  severity: AlertSeverity;
+}
+
+/** Fingerprint prefix every alert of one bridge shares. */
+function bridgeFingerprintPrefix(bridgeId: number | string): string {
+  return `bridge_watch:${bridgeId}:bridge_invariant:`;
+}
+
+/**
+ * Fire one alert for a bridge whose lock/mint parity left the tolerance
+ * band. Returns the new alert id, or null when deduped/silenced. While the
+ * breach persists the active-alert dedup in fireAlert suppresses repeats;
+ * after a resolution the cooldown (60 min) still applies.
+ */
+export async function fireBridgeInvariantAlert(
+  input: BridgeInvariantAlertInput
+): Promise<number | null> {
+  const rule: AlertRule = {
+    id: `bridge_watch:${input.bridgeId}`,
+    name: 'Bridge invariant breach',
+    nodeId: null,
+    conditionType: 'bridge_invariant',
+    thresholdValue: input.tolerancePct,
+    durationMinutes: 0,
+    severity: input.severity,
+    cooldownMinutes: 60,
+  };
+
+  const ratio = Number.isFinite(input.ratio) ? input.ratio.toFixed(6) : 'unbounded';
+  const node: BreachingNode = {
+    nodeId: null,
+    nodeName: `${input.label} (${input.asset})`,
+    fingerprintKey: String(input.bridgeId),
+    message:
+      `Bridge invariant broken for ${input.label}: minted ${input.minted} ${input.asset} ` +
+      `vs locked collateral ${input.locked} (ratio ${ratio}, ` +
+      `tolerance ±${input.tolerancePct}%)`,
+    value: Number.isFinite(input.ratio) ? input.ratio : Number.MAX_SAFE_INTEGER,
+  };
+
+  const fingerprint = computeFingerprint(rule.id, rule.conditionType, node.fingerprintKey);
+
+  if (await isSilenced(rule, node, fingerprint)) return null;
+
+  const alertId = await fireAlert(rule, node, fingerprint);
+  if (alertId == null) return null;
+
+  logger.info(`[AlertEngine] fired bridge_invariant for bridge ${input.bridgeId}`, {
+    label: input.label,
+    alertId,
+  });
+  await deliverFiring(alertId, rule, node);
+  return alertId;
+}
+
+/**
+ * Resolve active bridge_invariant alerts for one bridge — called by the
+ * poller when the parity ratio is back inside the tolerance band.
+ * Returns the number of alerts resolved.
+ */
+export async function resolveBridgeInvariantAlert(
+  bridgeId: number | string
+): Promise<number> {
+  const res = await query(
+    `UPDATE skynet.alerts
+        SET status = 'resolved', resolved_at = NOW()
+      WHERE status = 'active'
+        AND fingerprint LIKE $1
+      RETURNING id`,
+    [`${bridgeFingerprintPrefix(bridgeId)}%`]
+  ).catch((err) => {
+    logger.error('[AlertEngine] bridge invariant resolve error',
+      err instanceof Error ? err : new Error(String(err)));
+    return { rows: [] as any[] };
+  });
+  return res.rows.length;
+}
+
+// ─────────────────────────────────────────────────────────────
+// Issue #745: privileged-operation alerts (rule_type 'privileged_op')
+//
+// The PrivilegedOpsPoller (lib/privileged-ops.ts) scans eth_getLogs for
+// proxy upgrades, owner/admin changes, multisig signer changes and critical
+// parameter updates on watched ecosystem contracts and fires one alert per
+// matching log through this engine — same dedup (fingerprint), silence
+// (#496) and delivery path as metric-based rules. Privileged-op alerts are
+// not node-scoped: node_id stays NULL and there is no auto-resolution
+// (events are one-shot, not conditions that "recover").
+// ─────────────────────────────────────────────────────────────
+
+export interface PrivilegedOpAlertInput {
+  watchId: number | string;
+  label: string;
+  address: string;
+  /** e.g. 'proxy_upgrade' | 'owner_change' | 'admin_change' | 'signer_change' | 'param_update' */
+  opType: string;
+  eventSignature: string | null;
+  severity: AlertSeverity;
+  /** Sanitised by the caller — treated as hostile RPC output here. */
+  txHash: string;
+  logIndex: number;
+  blockNumber: number;
+}
+
+/**
+ * Fire one alert for a detected privileged operation.
+ * Returns the new alert id, or null when deduped/silenced.
+ * Dedup fingerprint: watch + txHash + logIndex — re-scanning the same range
+ * (e.g. after a cursor reset) cannot duplicate the alert.
+ */
+export async function firePrivilegedOpAlert(
+  input: PrivilegedOpAlertInput
+): Promise<number | null> {
+  const rule: AlertRule = {
+    id: `privileged_op_watch:${input.watchId}`,
+    name: 'Privileged operation',
+    nodeId: null,
+    conditionType: 'privileged_op',
+    thresholdValue: 0,
+    durationMinutes: 0,
+    severity: input.severity,
+    // 7-day cooldown: even after resolution, a re-scan of the same log within
+    // a week does not re-page anyone.
+    cooldownMinutes: 7 * 24 * 60,
+  };
+
+  const event = input.eventSignature || 'privileged event';
+  const node: BreachingNode = {
+    nodeId: null,
+    nodeName: input.label,
+    fingerprintKey: `${input.txHash}:${input.logIndex}`,
+    message:
+      `${event} (${input.opType}) emitted by watched contract ${input.address} ` +
+      `at block ${input.blockNumber} (tx ${input.txHash}, log #${input.logIndex})`,
+    value: input.blockNumber,
+  };
+
+  const fingerprint = computeFingerprint(rule.id, rule.conditionType, node.fingerprintKey);
+
+  if (await isSilenced(rule, node, fingerprint)) return null;
+
+  const alertId = await fireAlert(rule, node, fingerprint);
+  if (alertId == null) return null;
+
+  logger.info(`[AlertEngine] fired privileged_op for watch ${input.watchId}`, {
+    label: input.label,
+    opType: input.opType,
     alertId,
   });
   await deliverFiring(alertId, rule, node);
