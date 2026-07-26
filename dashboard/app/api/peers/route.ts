@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
+import { authenticateRequest } from '@/lib/auth';
 
 // Geo cache for IPs
 const GEO_CACHE_TTL = 300000; // 5 minutes
@@ -54,8 +55,13 @@ async function getGeoLocation(ip: string): Promise<{ country: string; city: stri
 }
 
 // GET /api/peers - Get combined real-time + historical peer data
-export async function GET() {
+export async function GET(request: NextRequest) {
   try {
+    // Issue #162 / SEC-006: optional auth. Anonymous dashboard visitors see
+    // aggregate country/protocol stats but not peer identities (enode/IP/ASN).
+    const auth = await authenticateRequest(request);
+    const isAuthenticated = auth.valid;
+
     const RPC_URL = process.env.RPC_URL || 'http://127.0.0.1:8989';
     
     // Fetch real-time peers from RPC
@@ -139,7 +145,18 @@ export async function GET() {
 
     return NextResponse.json({
       live: {
-        peers: enrichedPeers,
+        peers: isAuthenticated
+          ? enrichedPeers
+          : enrichedPeers.map((peer) => ({
+              ...peer,
+              id: '',
+              enode: '',
+              ip: '',
+              lat: 0,
+              lon: 0,
+              asn: '',
+              clientVersion: '',
+            })),
         totalPeers: enrichedPeers.length,
         countries,
         protocols,
@@ -150,7 +167,7 @@ export async function GET() {
         inbound24h: parseInt(statsResult.rows[0]?.inbound_24h || '0'),
         outbound24h: parseInt(statsResult.rows[0]?.outbound_24h || '0'),
       },
-      banned: bannedResult.rows,
+      banned: isAuthenticated ? bannedResult.rows : [],
       timestamp: new Date().toISOString(),
     });
   } catch (error) {

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { authenticateRequest, hasPermission, unauthorizedResponse, forbiddenResponse } from '@/lib/auth';
+import { hostValidationError } from '@/lib/public-host';
 import { exec } from 'child_process';
 import { promisify } from 'util';
 
@@ -45,6 +46,17 @@ export async function POST(request: NextRequest) {
 
     const node = nodeResult.rows[0];
     const diagnosticsDir = '/root/.openclaw/workspace/XDC-Node-Setup/scripts';
+
+    // Issue #162 / PROD-READINESS H1: node.host is stored in the database and
+    // may be attacker-controlled. Reject private/internal/non-HTTP targets so
+    // the diagnostics endpoint cannot be abused as an SSRF oracle.
+    const hostError = hostValidationError(node.host);
+    if (hostError) {
+      return NextResponse.json(
+        { error: 'Invalid node host URL' },
+        { status: 400 }
+      );
+    }
 
     let result: { stdout: string; stderr: string } = { stdout: '', stderr: '' };
     let diagnosticData: Record<string, unknown> = {};

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
+import { authenticateRequest } from '@/lib/auth';
 import net from 'net';
 
 export const dynamic = 'force-dynamic';
@@ -95,14 +96,19 @@ async function checkPortsBatch(
 
 /**
  * GET /api/v1/peers/healthy
- * Returns healthy peers with TCP port verification
- * Public endpoint - no auth required
- * 
+ * Returns healthy peers with TCP port verification.
+ *
+ * Issue #162 / SEC-006: optional auth. Anonymous callers receive only
+ * aggregate counts; peer identities (enode/IP) require authentication.
+ *
  * Query params:
  * - format: json (default) | static-nodes | text
  */
 export async function GET(request: NextRequest) {
   try {
+    const auth = await authenticateRequest(request);
+    const isAuthenticated = auth.valid;
+
     const { searchParams } = new URL(request.url);
     const format = searchParams.get('format') || 'json';
 
@@ -248,11 +254,12 @@ export async function GET(request: NextRequest) {
       };
     }
 
-    // Return based on format
+    // Return based on format. Peer identities require auth; anonymous callers
+    // only see aggregate counts (keeps the public dashboard home page working).
     switch (format) {
       case 'static-nodes':
         return new NextResponse(
-          JSON.stringify(healthyEnodes, null, 2),
+          JSON.stringify(isAuthenticated ? healthyEnodes : [], null, 2),
           {
             status: 200,
             headers: {
@@ -261,10 +268,10 @@ export async function GET(request: NextRequest) {
             },
           }
         );
-      
+
       case 'text':
         return new NextResponse(
-          healthyEnodes.join('\n'),
+          isAuthenticated ? healthyEnodes.join('\n') : '',
           {
             status: 200,
             headers: {
@@ -273,41 +280,45 @@ export async function GET(request: NextRequest) {
             },
           }
         );
-      
+
       case 'json':
       default:
-        const healthyPeersFormatted = (cache?.data?.peers || []).map((peer: PeerData) => ({
-          enode: peer.enode,
-          ip: peer.ip,
-          port: peer.port,
-          portOpen: true,
-          name: peer.name,
-          protocols: peer.protocols,
-          direction: peer.direction,
-          country: peer.country,
-          city: peer.city,
-          connectedNodes: peer.connectedNodes,
-          lastSeen: peer.lastSeen.toISOString(),
-        }));
+        const healthyPeersFormatted = isAuthenticated
+          ? (cache?.data?.peers || []).map((peer: PeerData) => ({
+              enode: peer.enode,
+              ip: peer.ip,
+              port: peer.port,
+              portOpen: true,
+              name: peer.name,
+              protocols: peer.protocols,
+              direction: peer.direction,
+              country: peer.country,
+              city: peer.city,
+              connectedNodes: peer.connectedNodes,
+              lastSeen: peer.lastSeen.toISOString(),
+            }))
+          : [];
 
-        const unhealthyPeersFormatted = unhealthyPeers.map(peer => ({
-          enode: peer.enode,
-          ip: peer.ip,
-          port: peer.port,
-          portOpen: false,
-          name: peer.name,
-          protocols: peer.protocols,
-          direction: peer.direction,
-          country: peer.country,
-          city: peer.city,
-          connectedNodes: peer.connectedNodes,
-          lastSeen: peer.lastSeen.toISOString(),
-        }));
+        const unhealthyPeersFormatted = isAuthenticated
+          ? unhealthyPeers.map(peer => ({
+              enode: peer.enode,
+              ip: peer.ip,
+              port: peer.port,
+              portOpen: false,
+              name: peer.name,
+              protocols: peer.protocols,
+              direction: peer.direction,
+              country: peer.country,
+              city: peer.city,
+              connectedNodes: peer.connectedNodes,
+              lastSeen: peer.lastSeen.toISOString(),
+            }))
+          : [];
 
         return NextResponse.json({
           success: true,
-          count: healthyEnodes.length,
-          enodes: healthyEnodes,
+          count: isAuthenticated ? healthyEnodes.length : 0,
+          enodes: isAuthenticated ? healthyEnodes : [],
           peers: healthyPeersFormatted,
           unhealthyPeers: unhealthyPeersFormatted,
           totalPeers: allPeers.length,
