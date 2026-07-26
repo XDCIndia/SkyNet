@@ -172,7 +172,7 @@ npm start
 | `WEBSOCKET_URL` | - | WebSocket server URL |
 | `REDIS_URL` | - | Redis URL for rate limiting |
 | `LOG_LEVEL` | info | Logging level |
-| `CORS_ALLOWED_ORIGINS` | * | Allowed CORS origins |
+| `CORS_ALLOWED_ORIGINS` | same-origin only | CORS allowlist (comma-separated). Unset: no `Access-Control-Allow-Origin` for absent/mismatched `Origin` |
 | `TELEGRAM_BOT_TOKEN` | - | Telegram bot token |
 | `GITHUB_TOKEN` | - | GitHub token for issue creation |
 
