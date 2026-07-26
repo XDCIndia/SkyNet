@@ -11,6 +11,10 @@
 set -euo pipefail
 
 # Configuration
+# node_metrics retention matches skynet.cleanup_old_metrics() (migration 018):
+# a single 90-day policy (#456 — the script previously deleted after 7 days
+# while migrations 018/021 said 90).
+RETENTION_DAYS_METRICS="${RETENTION_DAYS_METRICS:-90}"
 RETENTION_DAYS_RAW="${RETENTION_DAYS_RAW:-7}"
 RETENTION_DAYS_AGGREGATED="${RETENTION_DAYS_AGGREGATED:-90}"
 RETENTION_DAYS_INCIDENTS="${RETENTION_DAYS_INCIDENTS:-365}"
@@ -50,8 +54,8 @@ fi
 
 DB_HOST="${DB_HOST:-localhost}"
 DB_PORT="${DB_PORT:-5432}"
-DB_NAME="${DB_NAME:-skynet_v2}"
-DB_USER="${DB_USER:-postgres}"
+DB_NAME="${DB_NAME:-skynet}"
+DB_USER="${DB_USER:-skynet}"
 
 # Colors for output
 RED='\033[0;31m'
@@ -140,7 +144,7 @@ retain_node_metrics() {
                     DELETE FROM ${DB_SCHEMA}.node_metrics
                     WHERE id IN (
                         SELECT id FROM ${DB_SCHEMA}.node_metrics
-                        WHERE collected_at < NOW() - INTERVAL '${RETENTION_DAYS_RAW} days'
+                        WHERE collected_at < NOW() - INTERVAL '${RETENTION_DAYS_METRICS} days'
                         ORDER BY collected_at
                         LIMIT ${BATCH_SIZE}
                     )
@@ -157,8 +161,8 @@ retain_node_metrics() {
     
     if [[ "$DRY_RUN" == "true" ]]; then
         local would_delete
-        would_delete=$(get_table_count "node_metrics" "collected_at < NOW() - INTERVAL '${RETENTION_DAYS_RAW} days'")
-        log_warn "[DRY-RUN] Would delete $would_delete rows older than $RETENTION_DAYS_RAW days"
+        would_delete=$(get_table_count "node_metrics" "collected_at < NOW() - INTERVAL '${RETENTION_DAYS_METRICS} days'")
+        log_warn "[DRY-RUN] Would delete $would_delete rows older than $RETENTION_DAYS_METRICS days"
     else
         log_info "Total deleted: $deleted rows"
         log_info "Remaining node_metrics rows: $(get_table_count "node_metrics")"
@@ -270,7 +274,8 @@ optimize_tables() {
 show_status() {
     log_info "=== Data Retention Status ==="
     log_info "Retention Configuration:"
-    log_info "  Raw metrics: $RETENTION_DAYS_RAW days"
+    log_info "  Node metrics: $RETENTION_DAYS_METRICS days"
+    log_info "  Raw data (peers/stats_blocks): $RETENTION_DAYS_RAW days"
     log_info "  Aggregated metrics: $RETENTION_DAYS_AGGREGATED days"
     log_info "  Incidents: $RETENTION_DAYS_INCIDENTS days"
     echo
@@ -290,8 +295,8 @@ show_status() {
     log_info "Old Data Estimates:"
     
     local old_metrics
-    old_metrics=$(get_table_count "node_metrics" "collected_at < NOW() - INTERVAL '${RETENTION_DAYS_RAW} days'")
-    log_info "  node_metrics > ${RETENTION_DAYS_RAW} days: ~$old_metrics rows"
+    old_metrics=$(get_table_count "node_metrics" "collected_at < NOW() - INTERVAL '${RETENTION_DAYS_METRICS} days'")
+    log_info "  node_metrics > ${RETENTION_DAYS_METRICS} days: ~$old_metrics rows"
     
     local old_peers
     old_peers=$(get_table_count "peer_snapshots" "collected_at < NOW() - INTERVAL '${RETENTION_DAYS_RAW} days'")
@@ -316,9 +321,10 @@ setup_partitioning() {
     
     log_info "TimescaleDB detected, setting up hypertables..."
     
-    # Convert node_metrics to hypertable if not already
+    # Convert node_metrics to hypertable if not already (schema-qualified —
+    # a same-named table in another schema must not satisfy this check, #456)
     local is_hypertable
-    is_hypertable=$(query "SELECT EXISTS (SELECT FROM timescaledb_information.hypertables WHERE hypertable_name = 'node_metrics')" | xargs)
+    is_hypertable=$(query "SELECT EXISTS (SELECT FROM timescaledb_information.hypertables WHERE hypertable_schema = '${DB_SCHEMA}' AND hypertable_name = 'node_metrics')" | xargs)
     
     if [[ "$is_hypertable" != "t" ]]; then
         execute_sql "
@@ -331,13 +337,9 @@ setup_partitioning() {
         log_info "node_metrics is already a hypertable"
     fi
     
-    # Set up retention policy
-    execute_sql "
-        SELECT add_retention_policy('${DB_SCHEMA}.node_metrics', 
-            INTERVAL '${RETENTION_DAYS_RAW} days',
-            if_not_exists => TRUE
-        );
-    " "Add retention policy for node_metrics"
+    # No TimescaleDB retention policy here — retention is owned by
+    # skynet.cleanup_old_metrics() (migration 018, 90 days) so there is a
+    # single policy and no 7d/90d conflict (#456).
 }
 
 #===============================================================================
@@ -362,10 +364,12 @@ Environment Variables:
                      db/user/password when DB_HOST is not set explicitly)
     DB_HOST          Database host (default: from DATABASE_URL, else localhost)
     DB_PORT          Database port (default: from DATABASE_URL, else 5432)
-    DB_NAME          Database name (default: from DATABASE_URL, else skynet_v2)
-    DB_USER          Database user (default: from DATABASE_URL, else postgres)
+    DB_NAME          Database name (default: from DATABASE_URL, else skynet)
+    DB_USER          Database user (default: from DATABASE_URL, else skynet)
     DB_PASSWORD      Database password
     DB_SCHEMA        Schema name (default: skynet)
+    RETENTION_DAYS_METRICS      node_metrics retention in days (default: 90,
+                                matches skynet.cleanup_old_metrics() from migration 018)
     RETENTION_DAYS_RAW          Raw data retention in days (default: 7)
     RETENTION_DAYS_AGGREGATED   Aggregated data retention in days (default: 90)
     RETENTION_DAYS_INCIDENTS    Incident retention in days (default: 365)
