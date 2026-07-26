@@ -8,6 +8,7 @@ import { env } from '@/lib/env';
 import { parseClient } from '@/lib/clients';
 import { isVersionMinorsBehind, latestVersionsByKey } from '@/lib/client-adoption';
 import { chainIdForNetwork } from '@/lib/chain-id';
+import { getChainConfig } from '@/lib/chains';
 
 // Zod schema for heartbeat request body — validates at the API boundary (#164)
 const HeartbeatSchema = z.object({
@@ -113,7 +114,7 @@ export async function POST(request: NextRequest) {
     const nodeId      = body.nodeId;
     const blockHeight = body.blockHeight ?? 0;
     const peerCount   = body.peerCount ?? 0;
-    const network     = body.network ?? 'mainnet';
+    let network       = body.network ?? 'mainnet';
     const isSyncing   = body.syncing ?? body.isSyncing ?? false;
 
     // Issue #32 — Client type auto-detection from RPC fingerprint
@@ -159,7 +160,18 @@ export async function POST(request: NextRequest) {
     const epochProgress  = consensus.epochProgress ?? null;
     // #544: explicit chainId wins; fall back to consensus.chainId, then try to
     // map the reported network name (including numeric strings like "9821720740").
-    const chainId        = body.chainId ?? consensus.chainId ?? chainIdForNetwork(network) ?? null;
+    const chainId = body.chainId ?? consensus.chainId ?? chainIdForNetwork(network) ?? null;
+
+    // For known/random chains, prefer a canonical network label derived from the
+    // chain id. This prevents old agents that send network='unknown' or leave it
+    // blank from stamping the wrong network on a node that already has a real
+    // chain_id in the DB.
+    if (chainId != null) {
+      const cfg = getChainConfig(Number(chainId));
+      if (network === 'mainnet' || network === 'unknown' || network === '' || network == null) {
+        network = cfg.network;
+      }
+    }
 
     // Genesis/ChainID verification (Issue #30) — only warn for known mainnet/apothem
     // hashes. Private chains are intentionally not policed here.
@@ -202,7 +214,7 @@ export async function POST(request: NextRequest) {
          (id, name, host, role, network, status, last_heartbeat, last_seen, client_type, ipv4, coinbase, is_active, docker_image, health_score, chain_id)
        VALUES ($1, $2, '', 'fullnode', $3, 'active', NOW(), NOW(), $4, $5, $6, true, $10, $11, $12)
        ON CONFLICT (id) DO UPDATE SET
-         network        = $3,
+         network        = COALESCE(NULLIF($3, 'unknown'), NULLIF($3, ''), skynet.nodes.network),
          status         = 'active',
          last_heartbeat = NOW(),
          last_seen      = NOW(),
@@ -214,7 +226,7 @@ export async function POST(request: NextRequest) {
          coinbase       = COALESCE(EXCLUDED.coinbase, skynet.nodes.coinbase),
          docker_image   = COALESCE(EXCLUDED.docker_image, skynet.nodes.docker_image),
          health_score   = COALESCE(EXCLUDED.health_score, skynet.nodes.health_score),
-         chain_id       = EXCLUDED.chain_id`,
+         chain_id       = COALESCE(EXCLUDED.chain_id, skynet.nodes.chain_id)`,
       [nodeId, nodeId, network, clientType, ipv4, coinbase, blockHeight, peerCount, isSyncing, dockerImg, healthScore, chainId]
     );
 
