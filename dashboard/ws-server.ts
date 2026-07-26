@@ -6,6 +6,10 @@ import { Pool, Client } from 'pg';
 import crypto from 'crypto';
 import { safeForLog } from './lib/logger';
 import { remoteIpFromRequest } from './lib/remote-ip';
+// R9: mask node IPs for ANONYMOUS consumers of the public `nodes` channel
+// (lib/mask-ip is separate so tests can import it — this file self-executes
+// main() and can never be imported by a test).
+import { maskPublicIp } from './lib/mask-ip';
 
 // =============================================================================
 // Configuration
@@ -285,7 +289,7 @@ function chainName(chainId: number): string {
 const PROPAGATION_BUCKET_EDGES_MS = [100, 250, 500, 1000, 2500];
 const PROPAGATION_OVERFLOW_BUCKET_MS = 10000;
 
-function buildNodesMessageData(nodeRows: StatsRow[], networkRows: StatsRow[]) {
+function buildNodesMessageData(nodeRows: StatsRow[], networkRows: StatsRow[], maskIps = false) {
   return {
     network: networkRows.map((row) => {
       const chainId = Number(row.chain_id);
@@ -307,7 +311,7 @@ function buildNodesMessageData(nodeRows: StatsRow[], networkRows: StatsRow[]) {
       name: String(row.name ?? ''),
       chainId: toNumOrNull(row.chain_id),
       network: (row.network as string | null) ?? null,
-      ip: (row.node_ip as string | null) ?? null,
+      ip: maskIps ? maskPublicIp((row.node_ip as string | null) ?? null) : ((row.node_ip as string | null) ?? null),
       coinbase: (row.coinbase as string | null) ?? null,
       clientType: (row.client_type as string | null) ?? null,
       clientVersion: (row.client_version as string | null) ?? null,
@@ -466,16 +470,22 @@ interface BroadcastMessage {
 // first-90-seconds gap). Frames older than SNAPSHOT_FRESH_MS are treated as
 // absent and a refresh is triggered instead of serving stale-as-live data.
 const SNAPSHOT_FRESH_MS = 30_000;
-const lastChannelFrames = new Map<string, { frame: string; at: number }>();
+const lastChannelFrames = new Map<string, { frame: string; anonFrame: string | null; at: number }>();
 
-function broadcastToChannel(wss: WebSocketServer, channel: string, data: unknown): void {
+function broadcastToChannel(wss: WebSocketServer, channel: string, data: unknown, anonData?: unknown): void {
   const message: BroadcastMessage = {
     type: channel as BroadcastMessage['type'],
     data,
     timestamp: new Date().toISOString(),
   };
   const messageStr = JSON.stringify(message);
-  lastChannelFrames.set(channel, { frame: messageStr, at: Date.now() });
+  // R9: channels may carry a redacted variant for anonymous sockets (nodes:
+  // masked IPs). Anonymous sockets receive anonData; authenticated sockets
+  // receive the full frame. Both are cached for the snapshot path.
+  const anonStr = anonData !== undefined
+    ? JSON.stringify({ ...message, data: anonData })
+    : null;
+  lastChannelFrames.set(channel, { frame: messageStr, anonFrame: anonStr, at: Date.now() });
 
   wss.clients.forEach((socket) => {
     const ws = socket as HardenedWebSocket;
@@ -509,7 +519,7 @@ function broadcastToChannel(wss: WebSocketServer, channel: string, data: unknown
       return; // skip this client, don't block the loop
     }
 
-    ws.send(messageStr);
+    ws.send(anonStr !== null && !ws.isAuthenticated ? anonStr : messageStr);
   });
 }
 
@@ -532,7 +542,12 @@ async function broadcastUpdates(wss: WebSocketServer): Promise<void> {
     broadcastToChannel(wss, 'incidents', { count: (incidents as unknown[]).length, data: incidents });
     broadcastToChannel(wss, 'peers',   peers);
     broadcastToChannel(wss, 'health',  health);
-    broadcastToChannel(wss, 'nodes',   buildNodesMessageData(statsNodes, statsNetwork));
+    broadcastToChannel(
+      wss,
+      'nodes',
+      buildNodesMessageData(statsNodes, statsNetwork),
+      buildNodesMessageData(statsNodes, statsNetwork, true) // R9 anon variant: masked IPs
+    );
     broadcastToChannel(wss, 'blocks',  buildBlocksMessageData(statsCharts, statsNodes, statsNetwork));
   } catch (error) {
     jsonLog('error', 'ws_broadcast_error', {
@@ -560,7 +575,7 @@ function sendSnapshotToSocket(ws: HardenedWebSocket): boolean {
     if (!PUBLIC_CHANNELS.has(channel) && !PRIVATE_CHANNELS.has(channel)) continue;
     const entry = lastChannelFrames.get(channel);
     if (entry && Date.now() - entry.at <= SNAPSHOT_FRESH_MS) {
-      ws.send(entry.frame);
+      ws.send(entry.anonFrame !== null && !ws.isAuthenticated ? entry.anonFrame : entry.frame);
     } else {
       allFresh = false;
     }
