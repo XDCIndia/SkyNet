@@ -199,14 +199,16 @@ export default function ConsensusDashboard() {
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [activeTab, setActiveTab] = useState<'overview' | 'validators' | 'gaps' | 'sealing'>('overview');
 
-  const fetchSealing = async (epoch?: number | null) => {
+  const fetchSealing = async (epoch?: number | null, signal?: AbortSignal) => {
     try {
       const url = epoch != null
         ? `/api/v1/consensus/sealing-accountability?epoch=${epoch}`
         : '/api/v1/consensus/sealing-accountability';
-      const res = await fetch(url);
+      const res = await fetch(url, { signal });
       if (!res.ok) return;
       const json = await res.json();
+      // A newer fetch (or unmount) superseded this one — drop the result (#462).
+      if (signal?.aborted) return;
       if (!json.success) return;
       const data: SealingResponse = json.data;
       if (data.recentEpochs) {
@@ -231,15 +233,17 @@ export default function ConsensusDashboard() {
     }
   };
 
-  const fetchData = async () => {
+  // Fetch all consensus data. Accepts an AbortSignal so overlapping polls
+  // can't race — stale responses are discarded (#462).
+  const fetchData = async (signal?: AbortSignal) => {
     try {
       setLoading(true);
       const [epochRes, validatorsRes, qcRes, gapsRes, healthRes] = await Promise.all([
-        fetch('/api/v1/consensus/epoch-status'),
-        fetch('/api/v1/consensus/validators'),
-        fetch('/api/v1/consensus/qc-stats'),
-        fetch('/api/v1/consensus/gap-blocks'),
-        fetch('/api/v1/consensus/health-score')
+        fetch('/api/v1/consensus/epoch-status', { signal }),
+        fetch('/api/v1/consensus/validators', { signal }),
+        fetch('/api/v1/consensus/qc-stats', { signal }),
+        fetch('/api/v1/consensus/gap-blocks', { signal }),
+        fetch('/api/v1/consensus/health-score', { signal })
       ]);
 
       if (!epochRes.ok || !validatorsRes.ok || !qcRes.ok || !gapsRes.ok || !healthRes.ok) {
@@ -254,6 +258,9 @@ export default function ConsensusDashboard() {
         healthRes.json()
       ]);
 
+      // A newer fetch (or unmount) superseded this one — drop the result.
+      if (signal?.aborted) return;
+
       if (epochData.success) setEpochStatus(epochData.data);
       if (validatorsData.success) {
         setValidators(validatorsData.data.validators);
@@ -266,17 +273,23 @@ export default function ConsensusDashboard() {
       setLastUpdated(new Date());
       setError(null);
     } catch (err: any) {
+      if (signal?.aborted) return;
       setError(err.message);
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchData();
-    fetchSealing();
-    const interval = setInterval(fetchData, 30000);
-    return () => clearInterval(interval);
+    const controller = new AbortController();
+    const load = () => fetchData(controller.signal);
+    load();
+    fetchSealing(undefined, controller.signal);
+    const interval = setInterval(load, 30000);
+    return () => {
+      clearInterval(interval);
+      controller.abort();
+    };
   }, []);
 
   const formatTime = (seconds: number) => {
@@ -327,7 +340,7 @@ export default function ConsensusDashboard() {
             Last updated: {lastUpdated ? lastUpdated.toLocaleTimeString() : '—'}
           </span>
           <button
-            onClick={fetchData}
+            onClick={() => fetchData()}
             disabled={loading}
             className="flex items-center gap-2 px-4 py-2 bg-[var(--accent-blue)] text-white rounded-lg hover:bg-[var(--accent-blue)]/90 disabled:opacity-50 transition-colors"
           >

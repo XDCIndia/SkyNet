@@ -39,30 +39,41 @@ export default function IncidentsPanel({ refreshInterval = 30000, defaultCollaps
   const [isCollapsed, setIsCollapsed] = useState(defaultCollapsed);
   const [resolvingId, setResolvingId] = useState<number | null>(null);
 
-  const fetchIncidents = async () => {
+  // Accepts an AbortSignal so overlapping polls (and filter changes) can't
+  // race — stale responses are discarded (#462).
+  const fetchIncidents = async (signal?: AbortSignal) => {
     try {
       const params = new URLSearchParams({ status: 'open', limit: '50' });
       if (filter !== 'all') {
         params.set('severity', filter);
       }
-      
-      const response = await fetch(`/api/v1/incidents?${params}`);
+
+      const response = await fetch(`/api/v1/incidents?${params}`, { signal });
       const data = await response.json();
-      
+
+      // A newer fetch (or unmount) superseded this one — drop the result.
+      if (signal?.aborted) return;
+
       if (data.success) {
         setIncidents(data.incidents);
       }
     } catch (error) {
+      if (signal?.aborted) return;
       console.error('Failed to fetch incidents:', error);
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchIncidents();
-    const interval = setInterval(fetchIncidents, refreshInterval);
-    return () => clearInterval(interval);
+    const controller = new AbortController();
+    const load = () => fetchIncidents(controller.signal);
+    load();
+    const interval = setInterval(load, refreshInterval);
+    return () => {
+      clearInterval(interval);
+      controller.abort();
+    };
   }, [filter, refreshInterval]);
 
   const handleResolve = async (incidentId: number) => {

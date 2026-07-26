@@ -49,12 +49,16 @@ export default function MultiClientPage() {
   // populated by fetchNodes() on mount.
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
 
-  const fetchNodes = async () => {
+  // Accepts an AbortSignal so overlapping polls can't race — stale responses
+  // are discarded (#462).
+  const fetchNodes = async (signal?: AbortSignal) => {
     try {
       setLoading(true);
-      const res = await fetch('/api/v1/nodes?limit=100');
+      const res = await fetch('/api/v1/nodes?limit=100', { signal });
       if (!res.ok) throw new Error('Failed to fetch nodes');
       const data = await res.json();
+      // A newer fetch (or unmount) superseded this one — drop the result.
+      if (signal?.aborted) return;
       if (data.success) {
         setNodes(data.nodes || []);
         setLastUpdated(new Date());
@@ -63,16 +67,22 @@ export default function MultiClientPage() {
         throw new Error(data.error || 'Failed to fetch nodes');
       }
     } catch (err: any) {
+      if (signal?.aborted) return;
       setError(err.message);
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchNodes();
-    const interval = setInterval(fetchNodes, 30000);
-    return () => clearInterval(interval);
+    const controller = new AbortController();
+    const load = () => fetchNodes(controller.signal);
+    load();
+    const interval = setInterval(load, 30000);
+    return () => {
+      clearInterval(interval);
+      controller.abort();
+    };
   }, []);
 
   // Group nodes by server (extract server prefix from name like "xdc01-gp5" -> "xdc01")
@@ -162,7 +172,7 @@ export default function MultiClientPage() {
             Last updated: {lastUpdated ? lastUpdated.toLocaleTimeString() : '—'}
           </span>
           <button
-            onClick={fetchNodes}
+            onClick={() => fetchNodes()}
             disabled={loading}
             className="flex items-center gap-2 px-4 py-2 bg-[var(--accent-blue)] text-white rounded-lg hover:bg-[var(--accent-blue)]/90 disabled:opacity-50 transition-colors"
           >

@@ -101,12 +101,26 @@ function ChainBlocks() {
   );
 }
 
+// Deterministic 0..0.2 jitter derived from the node id — Math.random() in
+// render produced different SSR/client markup and reshuffled the sparkline on
+// every poll (#462).
+function sparkJitter(seed: string, i: number): number {
+  let h = 0;
+  for (let k = 0; k < seed.length; k++) h = (h * 31 + seed.charCodeAt(k)) | 0;
+  const x = Math.sin(h + i * 997) * 10000;
+  return (x - Math.floor(x)) * 0.2;
+}
+
 function NodeCard({ node, index }: { node: NodeData; index: number }) {
   const sc = node.status === "healthy" ? "#30D158" : node.status === "syncing" ? "#0AD4FF" : node.status === "degraded" ? "#FF9F0A" : "#FF453A";
   const clientLabel = (node.clientType || "?").charAt(0)?.toUpperCase() + (node.clientType || "").slice(1);
   const osLabel = node.os_info?.release ? node.os_info.release.replace(/\s+LTS/, "").split(" ").slice(0, 2).join(" ") : "Linux";
   const ago = useMemo(() => timeAgo(node.lastSeen), [node.lastSeen]);
-  const spark = [0, 0, node.syncPercent * 0.4, node.syncPercent * 0.7, node.syncPercent, node.syncPercent, node.syncPercent].map(v => v + Math.random() * 0.2);
+  const spark = useMemo(
+    () => [0, 0, node.syncPercent * 0.4, node.syncPercent * 0.7, node.syncPercent, node.syncPercent, node.syncPercent]
+      .map((v, i) => v + sparkJitter(node.id || node.name, i)),
+    [node.id, node.name, node.syncPercent]
+  );
   const cpu = Math.round(node.cpuPercent || 0), mem = Math.round(node.memoryPercent || 0), disk = Math.round(node.diskPercent || 0);
   const peak = node.peakBlock || node.fleetMaxBlock || 0;
   return (
@@ -167,24 +181,37 @@ export default function SkyNetV2Dashboard() {
   const [activeFilter, setActiveFilter] = useState("all");
   const [fleet, setFleet] = useState<FleetData | null>(null);
   const [loading, setLoading] = useState(true);
-  const [lastRefresh, setLastRefresh] = useState(Date.now());
+  // null until the first client-side fetch completes — Date.now() in the
+  // initial state would differ between SSR and hydration (#462).
+  const [lastRefresh, setLastRefresh] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const fetchFleet = useCallback(async () => {
+  // Accepts an AbortSignal so overlapping polls can't race — stale responses
+  // are discarded (#462).
+  const fetchFleet = useCallback(async (signal?: AbortSignal) => {
     try {
       setError(null);
-      const res = await fetch('/api/v1/fleet/status', { cache: 'no-store' });
+      const res = await fetch('/api/v1/fleet/status', { cache: 'no-store', signal });
       if (!res.ok) throw new Error(`Fleet status request failed (${res.status})`);
       const json = await res.json();
+      // A newer fetch (or unmount) superseded this one — drop the result.
+      if (signal?.aborted) return;
       if (json.success) { setFleet(json.data); setLastRefresh(Date.now()); }
       else throw new Error(json.error || 'Fleet status request failed');
     } catch (e) {
+      if (signal?.aborted) return;
       console.error(e);
       setError(fetchErrorMessage(e, 'Failed to load fleet status'));
-    } finally { setLoading(false); }
+    } finally { if (!signal?.aborted) setLoading(false); }
   }, []);
 
-  useEffect(() => { fetchFleet(); const t = setInterval(fetchFleet, 15000); return () => clearInterval(t); }, [fetchFleet]);
+  useEffect(() => {
+    const controller = new AbortController();
+    const load = () => fetchFleet(controller.signal);
+    load();
+    const t = setInterval(load, 15000);
+    return () => { clearInterval(t); controller.abort(); };
+  }, [fetchFleet]);
 
   const nodes: NodeData[] = fleet?.nodes || [];
   const total = nodes.length, healthy = nodes.filter(n => n.status === 'healthy').length;
@@ -206,7 +233,7 @@ export default function SkyNetV2Dashboard() {
   const apothemTip = nodes.filter(n => n.network === 'apothem').reduce((m, n) => Math.max(m, n.blockHeight || 0), 0);
   const mainnetSyncAvg = mainnetNodes.length > 0 ? mainnetNodes.reduce((s, n) => s + (n.syncPercent || 0), 0) / mainnetNodes.length : 0;
   const filteredNodes = nodes.filter(n => activeFilter === 'all' || n.status === activeFilter);
-  const secondsAgo = Math.floor((Date.now() - lastRefresh) / 1000);
+  const secondsAgo = lastRefresh == null ? null : Math.floor((Date.now() - lastRefresh) / 1000);
 
   if (loading) return (
     <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "60vh", flexDirection: "column", gap: 16 }}>
@@ -223,7 +250,7 @@ export default function SkyNetV2Dashboard() {
         <ErrorState
           title="Unable to load fleet status"
           message={error}
-          onRetry={fetchFleet}
+          onRetry={() => fetchFleet()}
         />
       </div>
     );
@@ -241,7 +268,7 @@ export default function SkyNetV2Dashboard() {
       {error && (
         <div role="alert" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, padding: "10px 14px", marginBottom: 14, borderRadius: 10, background: "rgba(255,69,58,0.08)", border: "1px solid rgba(255,69,58,0.25)", flexWrap: "wrap" }}>
           <span style={{ fontSize: 12, color: "#FF453A" }}>Unable to refresh fleet status: {error}. Showing last known data.</span>
-          <button onClick={fetchFleet}
+          <button onClick={() => fetchFleet()}
             style={{ padding: "5px 12px", borderRadius: 8, background: "rgba(255,69,58,0.1)", border: "1px solid rgba(255,69,58,0.3)", color: "#FF453A", fontSize: 11, fontWeight: 600, cursor: "pointer" }}>
             ↺ Retry
           </button>
@@ -258,7 +285,7 @@ export default function SkyNetV2Dashboard() {
               <span style={{ fontSize: 9, fontWeight: 600, color: "rgba(0,212,255,0.7)", letterSpacing: ".06em" }}>LIVE</span>
             </div>
           </div>
-          <span style={{ fontSize: 12, color: "rgba(255,255,255,0.3)" }}>All Networks · {secondsAgo < 5 ? "just now" : `${secondsAgo}s ago`}</span>
+          <span style={{ fontSize: 12, color: "rgba(255,255,255,0.3)" }}>All Networks · {secondsAgo == null ? '—' : secondsAgo < 5 ? "just now" : `${secondsAgo}s ago`}</span>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
           <ChainBlocks />

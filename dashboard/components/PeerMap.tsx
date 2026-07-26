@@ -51,18 +51,35 @@ interface ExtendedPeerInfo extends PeerInfo {
   lastSeen: string;
 }
 
-// Mock extended peer data for scoring
+// Deterministic 0..1 hash of a peer id + salt. The extended fields below are
+// mock data, but they must be stable: Math.random() in render produced
+// different SSR/client markup (hydration mismatch) and reshuffled the table on
+// every peers refresh (#462).
+const peerHash = (seed: string, salt: number): number => {
+  let h = salt;
+  for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) | 0;
+  const x = Math.sin(h) * 10000;
+  return x - Math.floor(x);
+};
+
+const PROTOCOL_VERSIONS = ['eth/100', 'eth/63', 'eth/62'] as const;
+const TRUST_LEVELS = ['untrusted', 'basic', 'trusted', 'whitelisted'] as const;
+
+// Mock extended peer data for scoring (deterministic per peer id)
 const generateExtendedPeerData = (peers: PeerInfo[]): ExtendedPeerInfo[] => {
-  return peers.map((peer, index) => ({
-    ...peer,
-    latency: Math.floor(Math.random() * 150) + 10, // 10-160ms
-    uptime: Math.floor(Math.random() * 30) + 70, // 70-100%
-    score: Math.floor(Math.random() * 40) + 60, // 60-100
-    protocolVersion: (['eth/100', 'eth/63', 'eth/62'][Math.floor(Math.random() * 3)] ?? 'eth/63') as string,
-    bandwidth: Math.floor(Math.random() * 5000) + 500, // 0.5-5.5 MB/s
-    trustLevel: ['untrusted', 'basic', 'trusted', 'whitelisted'][Math.floor(Math.random() * 4)] as any,
-    lastSeen: new Date(Date.now() - Math.floor(Math.random() * 3600000)).toISOString(),
-  }));
+  return peers.map((peer) => {
+    const seed = peer.id || `${peer.ip}:${peer.port}`;
+    return {
+      ...peer,
+      latency: Math.floor(peerHash(seed, 1) * 150) + 10, // 10-160ms
+      uptime: Math.floor(peerHash(seed, 2) * 30) + 70, // 70-100%
+      score: Math.floor(peerHash(seed, 3) * 40) + 60, // 60-100
+      protocolVersion: PROTOCOL_VERSIONS[Math.floor(peerHash(seed, 4) * 3)] ?? 'eth/63',
+      bandwidth: Math.floor(peerHash(seed, 5) * 5000) + 500, // 0.5-5.5 MB/s
+      trustLevel: (TRUST_LEVELS[Math.floor(peerHash(seed, 6) * 4)] ?? 'untrusted') as ExtendedPeerInfo['trustLevel'],
+      lastSeen: new Date(Date.now() - Math.floor(peerHash(seed, 7) * 3600000)).toISOString(),
+    };
+  });
 };
 
 // Mock banned peers
