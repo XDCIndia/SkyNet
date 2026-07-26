@@ -89,10 +89,12 @@ on every new block (~2s, debounced), all channels on a 10s tick.
   Each `network[]` entry: `chainId, name, nodeCount, active, syncing,
   bestBlock, avgBlockTime, avgPropagationMs, blocksFresh`.
 - **`blocks`** — per-chain chart series, keyed by chain ID string.
-  `data: { charts, topMiners, propagationHistogram, best }`. `charts[id]`:
+  `data: { charts, topMiners, propagationHistogram, best, recent }`. `charts[id]`:
   `blockTime, difficulty, txCount, gasUsed, labels` (arrays, oldest first).
   `topMiners[id]`: `[{ miner, blocks }]`. `propagationHistogram[id]`:
   `[{ bucketMs, count }]`. `best[id]`: `{ number, hash, ts }`.
+  `recent[id]`: the last 15 blocks, newest first —
+  `[{ number, hash, miner, txCount, gasUsed, blockTs, firstSeenAt }]`.
 
 ### Private (master keys only)
 
