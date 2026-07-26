@@ -630,6 +630,11 @@ function RpcHealthTable({ endpoints, storageReady }: { endpoints: RpcEndpointHea
             ))}
           </tbody>
         </table>
+      </div>
+    </div>
+  );
+}
+
 // ─── Protocol-upgrade events (#502) ─────────────────────────────────────────
 
 interface UpgradeEventData {
