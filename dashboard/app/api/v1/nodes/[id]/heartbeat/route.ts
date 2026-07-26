@@ -582,9 +582,18 @@ export async function GET(
 
 async function checkRethFCUStatus(nodeId: string): Promise<void> {
   try {
-    // Get the node's rpc_url
+    // Get the node's rpc_url. #361: block_hash lives on skynet.node_metrics,
+    // not skynet.nodes — take the latest reported head hash from metrics.
     const nodeResult = await query(
-      'SELECT rpc_url, block_hash, block_height FROM skynet.nodes WHERE id = $1',
+      `SELECT n.rpc_url, n.block_height,
+              (SELECT m.block_hash
+                 FROM skynet.node_metrics m
+                WHERE m.node_id = n.id
+                  AND m.block_hash IS NOT NULL
+                ORDER BY m.collected_at DESC
+                LIMIT 1) AS block_hash
+         FROM skynet.nodes n
+        WHERE n.id = $1`,
       [nodeId]
     );
     const node = nodeResult.rows[0];
@@ -648,13 +657,23 @@ async function checkForForkAndCreateIncident(
   clientType: string = 'unknown'
 ): Promise<void> {
   try {
-    // Check if any other node has same block height but different block_hash
+    // Check if any other node has same block height but different block_hash.
+    // #361: block_hash is only persisted in skynet.node_metrics — read the
+    // latest metric at this height per node instead of skynet.nodes.
     const result = await query(
-      `SELECT n2.id, n2.name, n2.block_hash, n2.client_type 
+      `SELECT n2.id, n2.name, m.block_hash, n2.client_type
        FROM skynet.nodes n2
-       WHERE n2.block_height = $1 
-         AND n2.id != $2 
-         AND n2.block_hash != $3
+       JOIN LATERAL (
+         SELECT block_hash
+           FROM skynet.node_metrics
+          WHERE node_id = n2.id
+            AND block_height = $1
+            AND block_hash IS NOT NULL
+          ORDER BY collected_at DESC
+          LIMIT 1
+       ) m ON true
+       WHERE n2.id != $2
+         AND m.block_hash != $3
          AND n2.is_active = true
        LIMIT 1`,
       [blockHeight, nodeId, blockHash]

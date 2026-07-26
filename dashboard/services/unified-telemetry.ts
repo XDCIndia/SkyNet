@@ -308,18 +308,16 @@ export async function persistTelemetry(payload: TelemetryPayload): Promise<numbe
     const updateResult = await query(
       `UPDATE skynet.nodes
           SET block_height    = $2,
-              block_hash      = $3,
-              peer_count      = $4,
-              is_syncing      = $5,
-              sync_percent    = $6,
-              client_version  = COALESCE($7, client_version),
-              last_heartbeat  = $8
+              peer_count      = $3,
+              is_syncing      = $4,
+              sync_percent    = $5,
+              client_version  = COALESCE($6, client_version),
+              last_heartbeat  = $7
         WHERE id::text = $1
            OR (name = $1 AND (SELECT count(*) FROM skynet.nodes WHERE name = $1) = 1)`,
       [
         payload.nodeId,
         payload.blockHeight,
-        payload.blockHash,
         payload.peerCount,
         payload.isSyncing,
         payload.syncPercent,
