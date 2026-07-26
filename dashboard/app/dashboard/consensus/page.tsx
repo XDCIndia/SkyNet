@@ -137,6 +137,49 @@ interface GapBlockStats {
   }[];
 }
 
+interface MasternodeSealing {
+  address: string;
+  xdcAddress: string;
+  assignedSlots: number;
+  sealedSlots: number;
+  missedSlots: number;
+  sealRate: number | null;
+}
+
+interface EpochSealing {
+  epoch: number;
+  startBlock: number;
+  endBlock: number;
+  status: 'ok' | 'no_data' | 'unavailable';
+  source: 'cache' | 'computed' | null;
+  error?: string;
+  masternodes: MasternodeSealing[];
+  summary: {
+    masternodeCount: number;
+    assignedSlots: number;
+    sealedSlots: number;
+    missedSlots: number;
+    observedBlocks: number;
+    sealRate: number | null;
+  };
+  computedAt: string;
+}
+
+interface SealingResponse {
+  status: 'ok' | 'no_data' | 'unavailable';
+  error?: string;
+  recentEpochs?: {
+    epoch: number;
+    masternodeCount: number;
+    assignedSlots: number;
+    sealedSlots: number;
+    missedSlots: number;
+    sealRate: number | null;
+    computedAt: string | null;
+  }[];
+  latest?: EpochSealing | null;
+}
+
 export default function ConsensusDashboard() {
   const [epochStatus, setEpochStatus] = useState<EpochStatus | null>(null);
   const [validators, setValidators] = useState<Validator[]>([]);
@@ -144,10 +187,47 @@ export default function ConsensusDashboard() {
   const [qcStats, setQcStats] = useState<QCStats | null>(null);
   const [gapStats, setGapStats] = useState<GapBlockStats | null>(null);
   const [healthScore, setHealthScore] = useState<HealthScore | null>(null);
+  const [sealing, setSealing] = useState<EpochSealing | null>(null);
+  const [sealingEpochs, setSealingEpochs] = useState<SealingResponse['recentEpochs']>([]);
+  const [sealingStatus, setSealingStatus] = useState<SealingResponse['status'] | null>(null);
+  const [sealingError, setSealingError] = useState<string | null>(null);
+  const [sealingEpoch, setSealingEpoch] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [lastUpdated, setLastUpdated] = useState<Date>(new Date());
-  const [activeTab, setActiveTab] = useState<'overview' | 'validators' | 'gaps'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'validators' | 'gaps' | 'sealing'>('overview');
+
+  const fetchSealing = async (epoch?: number | null) => {
+    try {
+      const url = epoch != null
+        ? `/api/v1/consensus/sealing-accountability?epoch=${epoch}`
+        : '/api/v1/consensus/sealing-accountability';
+      const res = await fetch(url);
+      if (!res.ok) return;
+      const json = await res.json();
+      if (!json.success) return;
+      const data: SealingResponse = json.data;
+      if (data.recentEpochs) {
+        // Default view: recent epochs list + latest epoch detail
+        setSealingEpochs(data.recentEpochs);
+        setSealingStatus(data.status);
+        setSealingError(data.error || null);
+        if (data.latest) {
+          setSealing(data.latest);
+          setSealingEpoch(data.latest.epoch);
+        }
+      } else {
+        // Single-epoch view
+        const single = data as unknown as EpochSealing;
+        setSealingStatus(single.status);
+        setSealingError(single.error || null);
+        setSealing(single);
+        setSealingEpoch(single.epoch);
+      }
+    } catch {
+      // Sealing panel degrades silently — other tabs still work
+    }
+  };
 
   const fetchData = async () => {
     try {
@@ -192,6 +272,7 @@ export default function ConsensusDashboard() {
 
   useEffect(() => {
     fetchData();
+    fetchSealing();
     const interval = setInterval(fetchData, 30000);
     return () => clearInterval(interval);
   }, []);
@@ -263,7 +344,7 @@ export default function ConsensusDashboard() {
 
       {/* Tab Navigation */}
       <div className="flex items-center gap-2 mb-6 border-b border-[var(--border-subtle)]">
-        {(['overview', 'validators', 'gaps'] as const).map(tab => (
+        {(['overview', 'validators', 'gaps', 'sealing'] as const).map(tab => (
           <button
             key={tab}
             onClick={() => setActiveTab(tab)}
@@ -276,6 +357,7 @@ export default function ConsensusDashboard() {
             {tab === 'overview' && 'Overview'}
             {tab === 'validators' && `Validators (${validatorSummary?.total || 0})`}
             {tab === 'gaps' && `Gap Blocks (${gapStats?.totalGapBlocks || 0})`}
+            {tab === 'sealing' && 'Sealing'}
           </button>
         ))}
       </div>
@@ -745,6 +827,150 @@ export default function ConsensusDashboard() {
                     <tr>
                       <td colSpan={6} className="px-4 py-8 text-center text-[var(--text-muted)]">
                         No gap blocks detected in the last 24 hours. Great job validators! 🎉
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Sealing Accountability Tab */}
+      {activeTab === 'sealing' && (
+        <div className="space-y-6">
+          {/* Epoch summary cards */}
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+            <div className="card-xdc text-center">
+              <p className="text-3xl font-bold text-[var(--text-primary)]">
+                {sealing ? `#${sealing.epoch.toLocaleString()}` : '-'}
+              </p>
+              <p className="text-sm text-[var(--text-secondary)]">Epoch</p>
+            </div>
+            <div className="card-xdc text-center">
+              <p className={`text-3xl font-bold ${getScoreColor(sealing?.summary.sealRate ?? 0)}`}>
+                {sealing?.summary.sealRate != null ? `${sealing.summary.sealRate.toFixed(1)}%` : '-'}
+              </p>
+              <p className="text-sm text-[var(--text-secondary)]">Network Seal Rate</p>
+            </div>
+            <div className="card-xdc text-center">
+              <p className="text-3xl font-bold text-green-500">
+                {sealing ? `${sealing.summary.sealedSlots}/${sealing.summary.assignedSlots}` : '-'}
+              </p>
+              <p className="text-sm text-[var(--text-secondary)]">Slots Sealed</p>
+            </div>
+            <div className="card-xdc text-center">
+              <p className="text-3xl font-bold text-red-500">{sealing?.summary.missedSlots ?? '-'}</p>
+              <p className="text-sm text-[var(--text-secondary)]">Slots Missed</p>
+            </div>
+          </div>
+
+          {/* Degraded states */}
+          {sealingStatus && sealingStatus !== 'ok' && (
+            <div className="p-4 bg-yellow-500/10 border border-yellow-500/30 rounded-lg text-yellow-500">
+              {sealingStatus === 'unavailable'
+                ? `Sealing data unavailable — ${sealingError || 'RPC unreachable'}. Showing cached data when present.`
+                : sealingError || 'No sealing data for this epoch yet.'}
+            </div>
+          )}
+
+          {/* Epoch selector */}
+          {sealingEpochs && sealingEpochs.length > 0 && (
+            <div className="card-xdc">
+              <h3 className="text-lg font-semibold text-[var(--text-primary)] flex items-center gap-2 mb-4">
+                <Clock className="w-5 h-5 text-[var(--accent-blue)]" />
+                Recent Epochs
+              </h3>
+              <div className="flex flex-wrap gap-2">
+                {sealingEpochs.slice(0, 10).map((e) => (
+                  <button
+                    key={e.epoch}
+                    onClick={() => fetchSealing(e.epoch)}
+                    title={`Epoch ${e.epoch}: ${e.sealedSlots}/${e.assignedSlots} slots sealed`}
+                    className={`px-3 py-2 rounded-lg text-sm border transition-colors ${
+                      sealingEpoch === e.epoch
+                        ? 'border-[var(--accent-blue)] bg-[var(--accent-blue)]/10 text-[var(--accent-blue)]'
+                        : 'border-[var(--border-subtle)] bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    <span className="font-medium">#{e.epoch}</span>
+                    <span className={`ml-2 ${getScoreColor(e.sealRate ?? 0)}`}>
+                      {e.sealRate != null ? `${e.sealRate.toFixed(0)}%` : '-'}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Per-masternode table */}
+          <div className="card-xdc overflow-hidden">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-lg font-semibold text-[var(--text-primary)] flex items-center gap-2">
+                <Award className="w-5 h-5 text-[var(--accent-blue)]" />
+                Masternode Sealing{sealing ? ` — Epoch #${sealing.epoch.toLocaleString()}` : ''}
+              </h3>
+              {sealing?.source && (
+                <span className="text-xs text-[var(--text-muted)]">
+                  source: {sealing.source} • computed {new Date(sealing.computedAt).toLocaleTimeString()}
+                </span>
+              )}
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full">
+                <thead>
+                  <tr className="bg-[var(--bg-hover)]">
+                    <th className="px-4 py-3 text-left text-xs font-medium text-[var(--text-muted)] uppercase">Masternode</th>
+                    <th className="px-4 py-3 text-center text-xs font-medium text-[var(--text-muted)] uppercase">Assigned</th>
+                    <th className="px-4 py-3 text-center text-xs font-medium text-[var(--text-muted)] uppercase">Sealed</th>
+                    <th className="px-4 py-3 text-center text-xs font-medium text-[var(--text-muted)] uppercase">Missed</th>
+                    <th className="px-4 py-3 text-center text-xs font-medium text-[var(--text-muted)] uppercase">Seal Rate</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border-subtle)]">
+                  {sealing?.masternodes?.slice(0, 50).map((m) => (
+                    <tr key={m.address} className="hover:bg-[var(--bg-hover)]">
+                      <td className="px-4 py-3 text-sm font-mono text-[var(--text-primary)]">
+                        {m.xdcAddress.slice(0, 12)}...{m.xdcAddress.slice(-8)}
+                      </td>
+                      <td className="px-4 py-3 text-center text-sm text-[var(--text-secondary)]">
+                        {m.assignedSlots}
+                      </td>
+                      <td className="px-4 py-3 text-center text-sm text-green-500">
+                        {m.sealedSlots}
+                      </td>
+                      <td className="px-4 py-3 text-center">
+                        {m.missedSlots > 0 ? (
+                          <span className="text-sm text-red-500">{m.missedSlots}</span>
+                        ) : (
+                          <span className="text-sm text-green-500">-</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-center">
+                        {m.sealRate != null ? (
+                          <div className="flex items-center justify-center gap-2">
+                            <div className="w-16 h-2 bg-[var(--bg-hover)] rounded-full overflow-hidden">
+                              <div
+                                className={`h-full rounded-full ${
+                                  m.sealRate >= 80 ? 'bg-green-500' : m.sealRate >= 50 ? 'bg-yellow-500' : 'bg-red-500'
+                                }`}
+                                style={{ width: `${m.sealRate}%` }}
+                              />
+                            </div>
+                            <span className={`text-sm font-medium ${getScoreColor(m.sealRate)}`}>
+                              {m.sealRate.toFixed(0)}%
+                            </span>
+                          </div>
+                        ) : (
+                          <span className="text-sm text-[var(--text-muted)]">-</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                  {(!sealing || sealing.masternodes.length === 0) && (
+                    <tr>
+                      <td colSpan={5} className="px-4 py-8 text-center text-[var(--text-muted)]">
+                        No sealing accountability data yet. Stats are computed at epoch rollover by the backfill job.
                       </td>
                     </tr>
                   )}
