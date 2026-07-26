@@ -306,19 +306,18 @@ export class DivergenceDetector {
   private async sendAlert(report: DivergenceReport): Promise<void> {
     console.error(`🚨 DIVERGENCE ALERT [${report.severity.toUpperCase()}]:`, report.details);
 
-    // Integrate with notification system
+    // Integrate with the single delivery stage (#498)
     try {
-      const { sendAlert: sendAlertNotification } = await import('./alerting');
-      await sendAlertNotification({
+      const { deliverAlert } = await import('./alert-delivery');
+      await deliverAlert({
+        id: report.blockNumber,
+        node_id: '',
+        type: 'block_divergence',
         severity: report.severity,
         title: `Block Divergence Detected at #${report.blockNumber}`,
-        message: report.details,
-        metadata: {
-          blockNumber: report.blockNumber,
-          affectedClients: report.affectedClients,
-          expectedHash: report.expectedHash,
-          timestamp: new Date(report.timestamp).toISOString(),
-        },
+        description: report.details,
+        detected_at: new Date(report.timestamp).toISOString(),
+        status: 'active',
       });
     } catch (error) {
       console.error('Failed to send divergence alert notification:', error);

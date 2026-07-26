@@ -3,8 +3,8 @@
  *
  * Matcher evaluation + active-window logic for skynet.alert_silences, plus
  * the inhibition rule ("node down" suppresses downstream peer_drop /
- * sync_stall for the same node). Consumed by lib/alert-trigger-engine.ts
- * before any alert row is inserted or broadcast.
+ * sync_stall for the same node). Consumed by the canonical engine
+ * (lib/alert-engine.ts) before any alert row is inserted or broadcast.
  *
  * Pure functions (matchesSilence / isSilenceActive / matchesAnySilence) are
  * DB-free so they can be unit-tested without a database.

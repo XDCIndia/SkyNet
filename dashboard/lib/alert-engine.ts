@@ -1,137 +1,748 @@
 /**
- * Alert Engine for XDC NetOwn
- * Evaluates alert rules against incidents and fires notifications.
- * Also performs fleet-wide node_down detection.
+ * XDC SkyNet — Canonical Alert Engine
+ * Issue #498: Consolidate the parallel alert pipelines into one engine.
+ * Supersedes:
+ *   - lib/alert-trigger-engine.ts  (env-var thresholds, own pg.Pool) — deleted
+ *   - services/alert-trigger.ts    (second trigger loop, broken schema) — deleted
+ *   - lib/alerting.ts              (third delivery path, no importers) — deleted
+ *
+ * Design (Prometheus-style):
+ *   1. Rules live in ONE place: skynet.alert_rules (thresholds per rule,
+ *      editable via /api/v1/alerts/rules). When the table is empty the engine
+ *      falls back to env-var defaults as BOOTSTRAP-ONLY rules so behavior is
+ *      preserved until the seed migration lands.
+ *   2. Evaluation computes a single fingerprint per (rule, condition, node) —
+ *      fixing the #452 dedup-key bug — and inserts into skynet.alerts exactly
+ *      once per firing (dedup on active alert + per-rule cooldown).
+ *   3. Delivery is a separate stage: WS broadcast + lib/alert-delivery
+ *      (Telegram/webhook). No delivery logic inside the evaluator.
+ *   4. Silences + inhibition (#496, lib/alert-silences) are enforced before
+ *      any insert or notification; on-call channels (#497) are served by
+ *      lib/alert-escalation.ts sweeping the alerts this engine inserts.
  */
 
 import { query } from '@/lib/db';
-import { sendAlert, shouldTriggerAlert, AlertChannel } from '@/lib/notifications';
+import { logger } from '@/lib/logger';
+import { broadcastAlert } from './websocket';
+import { deliverAlert } from './alert-delivery';
+import { findMatchingActiveSilence, isInhibitedByNodeDown } from './alert-silences';
 
-/**
- * Evaluate alert rules for a newly detected incident and send notifications.
- * Called from the heartbeat endpoint after an incident is created.
- */
-export async function evaluateAndNotify(
-  incidentId: number,
-  nodeId: string,
-  incidentType: string,
-  severity: string,
-  title: string,
-  description: string
-): Promise<void> {
-  try {
-    // Find matching active alert rules
-    const rulesResult = await query(
-      `SELECT id, channels, cooldown_minutes, last_triggered_at
-       FROM skynet.alert_rules
-       WHERE type = $1 AND is_active = true
-       AND (node_id IS NULL OR node_id = $2)`,
-      [incidentType, nodeId]
-    );
+// ─────────────────────────────────────────────────────────────
+// Types
+// ─────────────────────────────────────────────────────────────
 
-    for (const rule of rulesResult.rows) {
-      const channels: AlertChannel[] = rule.channels || [];
-      if (channels.length === 0) continue;
+export type AlertConditionType =
+  | 'node_offline'
+  | 'sync_stall'
+  | 'sync_behind'
+  | 'peer_count'
+  | 'disk_usage'
+  | 'cpu_usage'
+  | 'memory_usage'
+  | 'block_divergence';
 
-      // Check cooldown
-      if (!shouldTriggerAlert(rule.last_triggered_at, rule.cooldown_minutes)) {
-        continue;
-      }
+export type AlertSeverity = 'critical' | 'warning' | 'info';
 
-      // Build a pseudo-incident object for sendAlert
-      const incident = {
-        id: incidentId,
-        node_id: nodeId,
-        type: incidentType,
-        severity: severity as 'critical' | 'warning' | 'info',
-        title,
-        description,
-        detected_at: new Date().toISOString(),
-        status: 'active',
-      };
+export interface AlertRule {
+  id: string;
+  name: string;
+  nodeId: string | null;
+  conditionType: AlertConditionType;
+  thresholdValue: number;
+  durationMinutes: number;
+  severity: AlertSeverity;
+  cooldownMinutes: number;
+}
 
-      const results = await sendAlert(incident as any, channels);
+/** Latest-metric sample for one node, plus fleet context. */
+export interface MetricSample {
+  nodeId: string;
+  nodeName: string;
+  blockHeight: number | null;
+  peerCount: number | null;
+  cpuPercent: number | null;
+  memoryPercent: number | null;
+  diskPercent: number | null;
+  lastHeartbeat: Date | null;
+  fleetMaxHeight: number | null;
+}
 
-      const successChannels = results.filter(r => r.success).map(r => r.channel);
-      const errors = results.filter(r => !r.success);
+export interface ConditionResult {
+  triggered: boolean;
+  message: string;
+  value: number;
+}
 
-      if (errors.length > 0) {
-        console.error(`Alert notification errors for rule ${rule.id}:`, errors);
-      }
+export interface EngineRunSummary {
+  rulesEvaluated: number;
+  totalNewAlerts: number;
+  resolved: number;
+  results: Array<{ rule: string; newAlerts: number; skipped: number }>;
+}
 
-      if (successChannels.length > 0) {
-        // Update last_triggered_at
-        await query(
-          `UPDATE skynet.alert_rules SET last_triggered_at = NOW() WHERE id = $1`,
-          [rule.id]
-        );
+// ─────────────────────────────────────────────────────────────
+// Pure evaluation helpers (unit-tested)
+// ─────────────────────────────────────────────────────────────
 
-        // Log to alert_history
-        await query(
-          `INSERT INTO skynet.alert_history (rule_id, node_id, incident_id, channels_notified, message, sent_at)
-           VALUES ($1, $2, $3, $4, $5, NOW())`,
-          [rule.id, nodeId, incidentId, successChannels, title]
-        );
-      }
-    }
-  } catch (err) {
-    console.error('Alert engine error:', err);
-  }
+/** Single dedup fingerprint per (rule, condition, node) firing — fixes #452. */
+export function computeFingerprint(
+  ruleId: string,
+  conditionType: string,
+  nodeKey: string
+): string {
+  return `${ruleId}:${conditionType}:${nodeKey}`;
+}
+
+/** Cooldown check: true when the rule fired within the cooldown window. */
+export function isInCooldown(
+  lastTriggeredAt: Date | string | null | undefined,
+  cooldownMinutes: number,
+  now: Date = new Date()
+): boolean {
+  if (!lastTriggeredAt) return false;
+  const last = new Date(lastTriggeredAt).getTime();
+  if (Number.isNaN(last)) return false;
+  return now.getTime() - last < cooldownMinutes * 60_000;
 }
 
 /**
- * Fleet-wide check for nodes that haven't sent a heartbeat in 5+ minutes.
- * Called opportunistically from the heartbeat endpoint.
+ * Evaluate a latest-metric condition for one node.
+ * `sync_stall` and `block_divergence` are set-based and evaluated in SQL;
+ * they are not handled here.
  */
-export async function checkFleetNodeDown(): Promise<void> {
-  try {
-    // Find nodes that haven't reported and aren't already marked offline
-    // Status is computed from metrics, not stored in nodes table
-    const staleNodes = await query(
-      `SELECT n.id, n.name
-       FROM skynet.nodes n
-       LEFT JOIN skynet.node_metrics m ON m.node_id = n.id
-       WHERE n.is_active = true
-       GROUP BY n.id, n.name
-       HAVING MAX(m.collected_at) < NOW() - INTERVAL '5 minutes'
-          OR MAX(m.collected_at) IS NULL`
-    );
+export function evaluateCondition(
+  conditionType: AlertConditionType,
+  thresholdValue: number,
+  sample: MetricSample,
+  now: Date = new Date()
+): ConditionResult {
+  const none: ConditionResult = { triggered: false, message: '', value: 0 };
 
-    for (const node of staleNodes.rows) {
-      // Check if there's already an active node_down incident
-      const existing = await query(
-        `SELECT id FROM skynet.incidents
-         WHERE node_id = $1 AND type = 'node_down' AND status = 'active'`,
-        [node.id]
-      );
+  switch (conditionType) {
+    case 'node_offline': {
+      const offlineMinutes = sample.lastHeartbeat
+        ? (now.getTime() - new Date(sample.lastHeartbeat).getTime()) / 60_000
+        : Infinity;
+      return {
+        triggered: offlineMinutes > thresholdValue,
+        message: `No heartbeat received for ${Math.floor(offlineMinutes)}+ minutes (threshold: ${thresholdValue})`,
+        value: offlineMinutes,
+      };
+    }
 
-      if (existing.rowCount === 0) {
-        // Create incident
-        const incidentResult = await query(
-          `INSERT INTO skynet.incidents (node_id, type, severity, title, description, auto_detected)
-           VALUES ($1, 'node_down', 'critical', $2, $3, true)
-           RETURNING id`,
-          [
-            node.id,
-            `Node ${node.name || node.id} is down`,
-            `No heartbeat received for 5+ minutes`,
-          ]
-        );
+    case 'peer_count': {
+      const peers = sample.peerCount ?? 0;
+      return {
+        triggered: peers < thresholdValue,
+        message: `Peer count dropped to ${peers} (threshold: ${thresholdValue})`,
+        value: peers,
+      };
+    }
 
-        const incidentId = incidentResult.rows[0].id;
+    case 'disk_usage': {
+      const disk = sample.diskPercent ?? 0;
+      return {
+        triggered: disk > thresholdValue,
+        message: `Disk usage at ${disk.toFixed(1)}% (threshold: ${thresholdValue}%)`,
+        value: disk,
+      };
+    }
 
-        // Fire notifications
-        await evaluateAndNotify(
-          incidentId,
-          node.id,
-          'node_down',
-          'critical',
-          `Node ${node.name || node.id} is down`,
-          `No heartbeat received for 5+ minutes`
-        );
+    case 'cpu_usage': {
+      const cpu = sample.cpuPercent ?? 0;
+      return {
+        triggered: cpu > thresholdValue,
+        message: `CPU usage at ${cpu.toFixed(1)}% (threshold: ${thresholdValue}%)`,
+        value: cpu,
+      };
+    }
+
+    case 'memory_usage': {
+      const mem = sample.memoryPercent ?? 0;
+      return {
+        triggered: mem > thresholdValue,
+        message: `Memory usage at ${mem.toFixed(1)}% (threshold: ${thresholdValue}%)`,
+        value: mem,
+      };
+    }
+
+    case 'sync_behind': {
+      if (sample.blockHeight == null || sample.fleetMaxHeight == null) return none;
+      const behind = sample.fleetMaxHeight - sample.blockHeight;
+      return {
+        triggered: behind > thresholdValue,
+        message: `Node is ${behind} blocks behind the fleet (threshold: ${thresholdValue})`,
+        value: behind,
+      };
+    }
+
+    default:
+      return none;
+  }
+}
+
+// ─────────────────────────────────────────────────────────────
+// Bootstrap-only default rules (env vars). Used ONLY when
+// skynet.alert_rules is empty — once rules exist in the DB they
+// are the single source of truth.
+// ─────────────────────────────────────────────────────────────
+
+function envInt(name: string, fallback: number): number {
+  const v = Number.parseInt(process.env[name] || '', 10);
+  return Number.isFinite(v) && v >= 0 ? v : fallback;
+}
+
+export function buildBootstrapRules(): AlertRule[] {
+  const cooldown = envInt('ALERT_COOLDOWN_MINUTES', 30);
+  return [
+    {
+      id: 'bootstrap:node_offline',
+      name: 'Node offline (env bootstrap)',
+      nodeId: null,
+      conditionType: 'node_offline',
+      thresholdValue: envInt('ALERT_OFFLINE_MINUTES', 5),
+      durationMinutes: 5,
+      severity: 'critical',
+      cooldownMinutes: cooldown,
+    },
+    {
+      id: 'bootstrap:sync_stall',
+      name: 'Sync stall (env bootstrap)',
+      nodeId: null,
+      conditionType: 'sync_stall',
+      thresholdValue: envInt('ALERT_SYNC_STALL_MINUTES', 10),
+      durationMinutes: 5,
+      severity: 'warning',
+      cooldownMinutes: cooldown,
+    },
+    {
+      id: 'bootstrap:peer_count',
+      name: 'Peer drop (env bootstrap)',
+      nodeId: null,
+      conditionType: 'peer_count',
+      thresholdValue: envInt('ALERT_PEER_DROP_THRESHOLD', 2),
+      durationMinutes: 5,
+      severity: 'warning',
+      cooldownMinutes: cooldown,
+    },
+    {
+      id: 'bootstrap:block_divergence',
+      name: 'Block divergence (env bootstrap)',
+      nodeId: null,
+      conditionType: 'block_divergence',
+      thresholdValue: 1,
+      durationMinutes: 5,
+      severity: 'critical',
+      cooldownMinutes: cooldown,
+    },
+  ];
+}
+
+// ─────────────────────────────────────────────────────────────
+// Rule loading
+// ─────────────────────────────────────────────────────────────
+
+async function loadRules(): Promise<AlertRule[]> {
+  const result = await query(`
+    SELECT id, name, node_id, condition_type, threshold_value,
+           duration_minutes, severity, cooldown_minutes
+    FROM skynet.alert_rules
+    WHERE is_active = true
+  `).catch((err: any) => {
+    // cooldown_minutes predates migration 038 — retry without it
+    if (err?.message?.includes('cooldown_minutes')) {
+      return query(`
+        SELECT id, name, node_id, condition_type, threshold_value,
+               duration_minutes, severity, 30 AS cooldown_minutes
+        FROM skynet.alert_rules
+        WHERE is_active = true
+      `);
+    }
+    throw err;
+  });
+
+  return result.rows.map((r: any) => ({
+    id: String(r.id),
+    name: r.name || r.condition_type,
+    nodeId: r.node_id ? String(r.node_id) : null,
+    conditionType: r.condition_type as AlertConditionType,
+    thresholdValue: Number(r.threshold_value),
+    durationMinutes: Number(r.duration_minutes ?? 5),
+    severity: (r.severity || 'warning') as AlertSeverity,
+    cooldownMinutes: Number(r.cooldown_minutes ?? 30),
+  }));
+}
+
+// ─────────────────────────────────────────────────────────────
+// Candidate queries — set-based breaching-node detection.
+// All thresholds are coerced to safe integers (#226 pattern).
+// ─────────────────────────────────────────────────────────────
+
+interface BreachingNode {
+  nodeId: string;
+  nodeName: string;
+  /** Stable dedup key — usually nodeId, a group key for fleet-wide rules. */
+  fingerprintKey: string;
+  message: string;
+  value: number;
+}
+
+function safeInt(v: unknown, fallback: number): number {
+  const n = Number.parseInt(String(v ?? ''), 10);
+  return Number.isFinite(n) && n >= 0 ? n : fallback;
+}
+
+/** How fresh a node's latest metric must be for metric-based conditions. */
+const METRIC_FRESHNESS_MS = 5 * 60_000;
+
+interface NodeSample extends MetricSample {
+  lastMetricAt: Date | null;
+}
+
+/**
+ * Latest metrics for every active node (or one node), plus fleet max height.
+ * One query per engine run; rule conditions are then evaluated in JS by the
+ * pure, unit-tested evaluateCondition().
+ */
+async function getLatestSamples(nodeId?: string | null): Promise<NodeSample[]> {
+  const res = await query(`
+    WITH latest AS (
+      SELECT DISTINCT ON (node_id)
+             node_id, block_height, peer_count, cpu_percent, memory_percent,
+             disk_percent, collected_at
+      FROM skynet.node_metrics
+      ORDER BY node_id, collected_at DESC
+    )
+    SELECT n.id AS node_id, n.name AS node_name, n.last_heartbeat,
+           l.block_height, l.peer_count, l.cpu_percent, l.memory_percent,
+           l.disk_percent, l.collected_at AS last_metric_at,
+           (SELECT MAX(block_height) FROM latest) AS fleet_max_height
+    FROM skynet.nodes n
+    LEFT JOIN latest l ON l.node_id = n.id
+    WHERE n.is_active = true
+      ${nodeId ? 'AND n.id = $1' : ''}
+  `, nodeId ? [nodeId] : []);
+
+  return res.rows.map((r: any) => ({
+    nodeId: r.node_id,
+    nodeName: r.node_name || r.node_id,
+    blockHeight: r.block_height != null ? Number(r.block_height) : null,
+    peerCount: r.peer_count != null ? Number(r.peer_count) : null,
+    cpuPercent: r.cpu_percent != null ? Number(r.cpu_percent) : null,
+    memoryPercent: r.memory_percent != null ? Number(r.memory_percent) : null,
+    diskPercent: r.disk_percent != null ? Number(r.disk_percent) : null,
+    lastHeartbeat: r.last_heartbeat ? new Date(r.last_heartbeat) : null,
+    lastMetricAt: r.last_metric_at ? new Date(r.last_metric_at) : null,
+    fleetMaxHeight: r.fleet_max_height != null ? Number(r.fleet_max_height) : null,
+  }));
+}
+
+// Condition types evaluated in JS against the latest metric sample.
+const SAMPLE_BASED_CONDITIONS: AlertConditionType[] = [
+  'node_offline', 'peer_count', 'disk_usage', 'cpu_usage', 'memory_usage', 'sync_behind',
+];
+
+async function findBreachingNodes(
+  rule: AlertRule,
+  samples?: NodeSample[]
+): Promise<BreachingNode[]> {
+  const threshold = safeInt(rule.thresholdValue, 0);
+  const nodeFilter = rule.nodeId ? 'AND n.id = $2' : '';
+  const params: unknown[] = rule.nodeId ? [threshold, rule.nodeId] : [threshold];
+
+  // JS-evaluated conditions: pure evaluateCondition over the latest samples
+  if (SAMPLE_BASED_CONDITIONS.includes(rule.conditionType)) {
+    const now = new Date();
+    const list = samples ?? (await getLatestSamples(rule.nodeId));
+    const breaching: BreachingNode[] = [];
+
+    for (const sample of list) {
+      // Metric-based conditions require a fresh metric row; node_offline
+      // reasons about last_heartbeat instead.
+      if (rule.conditionType !== 'node_offline') {
+        if (!sample.lastMetricAt ||
+            now.getTime() - sample.lastMetricAt.getTime() > METRIC_FRESHNESS_MS) {
+          continue;
+        }
+      }
+
+      const result = evaluateCondition(rule.conditionType, threshold, sample, now);
+      if (result.triggered) {
+        breaching.push({
+          nodeId: sample.nodeId,
+          nodeName: sample.nodeName,
+          fingerprintKey: sample.nodeId,
+          message: result.message,
+          value: result.value,
+        });
       }
     }
-  } catch (err) {
-    console.error('Fleet node_down check error:', err);
+    return breaching;
+  }
+
+  switch (rule.conditionType) {
+    case 'sync_stall': {
+      // Block height unchanged across the threshold window, node still online
+      const res = await query(`
+        WITH metric_window AS (
+          SELECT node_id,
+                 MIN(block_height) AS min_bh,
+                 MAX(block_height) AS max_bh,
+                 MAX(collected_at) AS last_seen
+          FROM skynet.node_metrics
+          WHERE collected_at > NOW() - ($1 || ' minutes')::interval
+          GROUP BY node_id
+        )
+        SELECT w.node_id, n.name AS node_name, w.max_bh AS block_height
+        FROM metric_window w
+        JOIN skynet.nodes n ON n.id = w.node_id AND n.is_active = true
+        WHERE w.min_bh = w.max_bh
+          AND w.last_seen > NOW() - INTERVAL '5 minutes'
+          ${nodeFilter}
+      `, params);
+      return res.rows.map((r: any) => ({
+        nodeId: r.node_id,
+        nodeName: r.node_name || r.node_id,
+        fingerprintKey: r.node_id,
+        message: `Block height stuck at ${r.block_height} for ${threshold}+ minutes`,
+        value: Number(r.block_height) || 0,
+      }));
+    }
+
+    case 'block_divergence': {
+      try {
+        const res = await query(`
+          SELECT block_height,
+                 array_agg(DISTINCT block_hash) AS hashes,
+                 array_agg(DISTINCT node_id)    AS node_ids
+          FROM (
+            SELECT DISTINCT ON (node_id) node_id, block_height, block_hash
+            FROM skynet.node_metrics
+            WHERE collected_at > NOW() - INTERVAL '5 minutes'
+              AND block_hash IS NOT NULL
+            ORDER BY node_id, collected_at DESC
+          ) latest
+          GROUP BY block_height
+          HAVING COUNT(DISTINCT block_hash) > 1
+        `);
+        return res.rows.map((r: any) => ({
+          nodeId: r.node_ids[0], // attribute to first disagreeing node (FK-safe)
+          nodeName: `Fleet (height ${r.block_height})`,
+          fingerprintKey: `divergence:${r.block_height}`,
+          message: `Nodes disagree at height ${r.block_height}: ${r.hashes.join(' vs ')}`,
+          value: Number(r.block_height) || 0,
+        }));
+      } catch (err: any) {
+        // block_hash column may not exist yet — log but don't crash
+        if (!err?.message?.includes('block_hash')) {
+          logger.error('[AlertEngine] block divergence check error',
+            err instanceof Error ? err : new Error(String(err)));
+        }
+        return [];
+      }
+    }
+
+    default:
+      return [];
+  }
+}
+
+// ─────────────────────────────────────────────────────────────
+// Silence + inhibition (Issue #496, ported from the deleted
+// lib/alert-trigger-engine.ts) — enforced BEFORE any alert row
+// is inserted or notification is sent. Both checks fail open when
+// their tables are absent (migration not applied yet): alerting
+// must fail loud, not silent.
+// ─────────────────────────────────────────────────────────────
+
+/** lib/db `query` matches the { query } client shape alert-silences expects. */
+const silenceClient = { query };
+
+/**
+ * #496 — an active silence whose matchers cover this alert's labels drops
+ * the candidate entirely (no row, no broadcast).
+ */
+async function isSilenced(
+  rule: AlertRule,
+  node: BreachingNode,
+  fingerprint: string
+): Promise<boolean> {
+  try {
+    const silence = await findMatchingActiveSilence(silenceClient, {
+      node_id: node.nodeId,
+      type: rule.conditionType,
+      severity: rule.severity,
+      fingerprint,
+    });
+    if (silence) {
+      logger.info(
+        `[AlertEngine] suppressed ${rule.conditionType} on ${node.nodeName} by silence #${silence.id}`,
+        { reason: silence.reason || 'no reason given' }
+      );
+      return true;
+    }
+  } catch (err: any) {
+    if (!err?.message?.includes('alert_silences')) {
+      logger.error('[AlertEngine] silence check error',
+        err instanceof Error ? err : new Error(String(err)));
+    }
+  }
+  return false;
+}
+
+/**
+ * #496 — inhibition: a firing node_down / node_offline alert for a node
+ * suppresses its downstream peer-drop / sync-stall alerts. The canonical
+ * condition type for the legacy `peer_drop` rule is `peer_count`.
+ */
+async function isInhibited(rule: AlertRule, node: BreachingNode): Promise<boolean> {
+  const ruleType = rule.conditionType === 'peer_count' ? 'peer_drop' : rule.conditionType;
+  try {
+    if (await isInhibitedByNodeDown(silenceClient, ruleType, node.nodeId)) {
+      logger.info(
+        `[AlertEngine] inhibited ${rule.conditionType} on ${node.nodeName}: node_down active for this node`
+      );
+      return true;
+    }
+  } catch (err: any) {
+    if (!err?.message?.includes('column')) {
+      logger.error('[AlertEngine] inhibition check error',
+        err instanceof Error ? err : new Error(String(err)));
+    }
+  }
+  return false;
+}
+
+// ─────────────────────────────────────────────────────────────
+// Dedup + cooldown + insert (one alert row per firing)
+// ─────────────────────────────────────────────────────────────
+
+async function fireAlert(
+  rule: AlertRule,
+  node: BreachingNode,
+  fingerprint: string
+): Promise<number | null> {
+  const cooldown = safeInt(rule.cooldownMinutes, 30);
+
+  // Dedup: skip when an active alert exists for this fingerprint, or one
+  // fired within the cooldown window (#452 — one alert per firing).
+  const existing = await query(`
+    SELECT id FROM skynet.alerts
+    WHERE fingerprint = $1
+      AND (status = 'active'
+           OR triggered_at > NOW() - ($2 || ' minutes')::interval)
+    LIMIT 1
+  `, [fingerprint, cooldown]);
+
+  if (existing.rows.length > 0) return null; // suppressed
+
+  const title = `${rule.name}: ${node.nodeName}`;
+  const ins = await query(`
+    INSERT INTO skynet.alerts
+      (rule_id, node_id, node_name, rule_type, severity, title, message, status, fingerprint, triggered_at)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, 'active', $8, NOW())
+    ON CONFLICT DO NOTHING
+    RETURNING id
+  `, [
+    rule.id.startsWith('bootstrap:') ? null : rule.id,
+    node.nodeId,
+    node.nodeName,
+    rule.conditionType,
+    rule.severity,
+    title,
+    node.message,
+    fingerprint,
+  ]);
+
+  if (ins.rows.length === 0) return null; // lost an insert race — another worker fired it
+
+  const alertId = Number(ins.rows[0].id);
+
+  // Track per-rule trigger time (best-effort; column added by migration 038)
+  if (!rule.id.startsWith('bootstrap:')) {
+    await query(
+      `UPDATE skynet.alert_rules SET last_triggered_at = NOW() WHERE id = $1`,
+      [rule.id]
+    ).catch(() => {});
+  }
+
+  return alertId;
+}
+
+/**
+ * Resolve active alerts for this rule whose condition no longer holds.
+ * Only touches fingerprints owned by this rule — legacy rows are untouched.
+ */
+async function resolveRecovered(
+  rule: AlertRule,
+  stillBreaching: Set<string>
+): Promise<number> {
+  const res = await query(`
+    UPDATE skynet.alerts
+    SET status = 'resolved', resolved_at = NOW()
+    WHERE status = 'active'
+      AND fingerprint LIKE $1
+      AND NOT (fingerprint = ANY($2))
+    RETURNING id
+  `, [`${rule.id}:${rule.conditionType}:%`, Array.from(stillBreaching)]).catch(() => ({ rows: [] as any[] }));
+  return res.rows.length;
+}
+
+// ─────────────────────────────────────────────────────────────
+// Delivery stage — the ONLY place notifications leave the engine
+// ─────────────────────────────────────────────────────────────
+
+async function deliverFiring(
+  alertId: number,
+  rule: AlertRule,
+  node: BreachingNode
+): Promise<void> {
+  const title = `${rule.name}: ${node.nodeName}`;
+
+  // WebSocket broadcast (fire-and-forget; WS server may not be running)
+  try {
+    broadcastAlert({
+      alertId,
+      nodeId: node.nodeId,
+      nodeName: node.nodeName,
+      severity: rule.severity,
+      title,
+      message: node.message,
+    });
+  } catch {
+    // WS not running — that's OK
+  }
+
+  // Channel delivery (Telegram / webhook via alert_channels or env fallback)
+  try {
+    await deliverAlert({
+      id: alertId,
+      node_id: node.nodeId,
+      type: rule.conditionType,
+      severity: rule.severity,
+      title,
+      description: node.message,
+      detected_at: new Date().toISOString(),
+      status: 'active',
+    });
+  } catch (err: any) {
+    logger.error('[AlertEngine] delivery failed',
+      err instanceof Error ? err : new Error(String(err)),
+      { alertId });
+  }
+}
+
+// ─────────────────────────────────────────────────────────────
+// Main evaluation loop
+// ─────────────────────────────────────────────────────────────
+
+export async function runAlertEngine(): Promise<EngineRunSummary> {
+  let rules = await loadRules();
+  if (rules.length === 0) {
+    // Bootstrap-only path: no DB rules yet — preserve env-var behavior
+    // until the seed migration lands.
+    rules = buildBootstrapRules();
+  }
+
+  // #496: evaluate node_offline rules first so a node_offline alert fired
+  // this run immediately inhibits the same node's peer/sync checks below.
+  rules = [...rules].sort((a, b) =>
+    (a.conditionType === 'node_offline' ? 0 : 1) -
+    (b.conditionType === 'node_offline' ? 0 : 1)
+  );
+
+  const summary: EngineRunSummary = {
+    rulesEvaluated: 0,
+    totalNewAlerts: 0,
+    resolved: 0,
+    results: [],
+  };
+
+  // Fetch latest samples once per run; shared by all sample-based rules.
+  let samples: NodeSample[] | undefined;
+  const getSamples = async (): Promise<NodeSample[]> => {
+    if (!samples) samples = await getLatestSamples();
+    return samples;
+  };
+
+  for (const rule of rules) {
+    let newAlerts = 0;
+    let skipped = 0;
+
+    try {
+      const breaching = await findBreachingNodes(
+        rule,
+        SAMPLE_BASED_CONDITIONS.includes(rule.conditionType) && !rule.nodeId
+          ? await getSamples()
+          : undefined
+      );
+      const fingerprints = new Set<string>();
+
+      for (const node of breaching) {
+        const fingerprint = computeFingerprint(rule.id, rule.conditionType, node.fingerprintKey);
+        fingerprints.add(fingerprint);
+
+        // #496 — silences + inhibition drop the candidate BEFORE any
+        // insert or notification. The fingerprint stays in the recovery
+        // set so an already-active alert is not resolved while silenced.
+        if (await isSilenced(rule, node, fingerprint) || await isInhibited(rule, node)) {
+          skipped++;
+          continue;
+        }
+
+        const alertId = await fireAlert(rule, node, fingerprint);
+        if (alertId == null) {
+          skipped++;
+          continue;
+        }
+
+        newAlerts++;
+        logger.info(`[AlertEngine] fired ${rule.conditionType} on ${node.nodeName}`, {
+          rule: rule.name,
+          alertId,
+        });
+        await deliverFiring(alertId, rule, node);
+      }
+
+      summary.resolved += await resolveRecovered(rule, fingerprints);
+    } catch (err: any) {
+      logger.error(`[AlertEngine] rule evaluation failed`,
+        err instanceof Error ? err : new Error(String(err)),
+        { rule: rule.name, condition: rule.conditionType });
+      continue;
+    }
+
+    summary.rulesEvaluated++;
+    summary.totalNewAlerts += newAlerts;
+    summary.results.push({ rule: rule.name, newAlerts, skipped });
+  }
+
+  return summary;
+}
+
+// ─────────────────────────────────────────────────────────────
+// Scheduler — run engine on an interval
+// ─────────────────────────────────────────────────────────────
+
+let _engineInterval: NodeJS.Timeout | null = null;
+
+export function startAlertEngine(intervalMs = 60_000): void {
+  if (_engineInterval) return; // already running
+  _engineInterval = setInterval(() => {
+    runAlertEngine().catch(err =>
+      logger.error('[AlertEngine] error', err instanceof Error ? err : new Error(String(err)))
+    );
+  }, intervalMs);
+  // Run immediately on start
+  runAlertEngine().catch(err =>
+    logger.error('[AlertEngine] initial run error', err instanceof Error ? err : new Error(String(err)))
+  );
+  logger.info(`[AlertEngine] canonical engine started, interval=${intervalMs}ms`);
+}
+
+export function stopAlertEngine(): void {
+  if (_engineInterval) {
+    clearInterval(_engineInterval);
+    _engineInterval = null;
   }
 }
