@@ -1781,6 +1781,28 @@ paths:
           description: Operator (master) API key required
         '503':
           description: ETHSTATS_WS_SECRET not configured on the server
+  /api/v1/peers/census:
+    get:
+      summary: P2P network census from the discv4 crawler
+      description: >-
+        Liveness census of XDC mainnet endpoints (issue #489) recorded by the
+        skynet-p2p-crawler worker into skynet.p2p_peers (migration 115).
+        Returns summary counts, per-source breakdown, and the peer list.
+      operationId: getPeersCensus
+      tags: [v1, peers]
+      parameters:
+        - name: alive
+          in: query
+          schema: { type: string, enum: ['true'] }
+          description: Restrict to currently-live peers.
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 500, default: 200 }
+      responses:
+        '200':
+          description: Census summary and peers
+        '503':
+          description: p2p_peers table missing (migration 115 not applied)
   /api/v1/peers/healthy:
     get:
       summary: List healthy peers
