@@ -13,9 +13,9 @@
  * markers move, which is the intended drift guard.
  *
  * Contract covered:
- *  - stats_block notify      → rebroadcasts ONLY 'blocks' after 500ms
+ *  - stats_block notify      → rebroadcasts ONLY 'blocks' immediately
  *  - stats_node_update notify → rebroadcasts ONLY 'nodes' (with the R9 anon
- *    masked-IP variant) after a 2s trailing debounce
+ *    masked-IP variant) after a 500ms trailing debounce
  *  - the trailing debounce re-arms per notify but is max-wait capped so a
  *    continuous notify stream cannot starve the push
  *  - no connected clients → no view queries
@@ -80,11 +80,15 @@ beforeEach(() => {
     'getStatsCharts',
     'buildNodesMessageData',
     'buildBlocksMessageData',
+    'buildBlocksDataReusingTopMiners',
     'broadcastToChannel',
     'jsonLog',
     'safeForLog',
     `${js}\nreturn { scheduleStatsRebroadcast, scheduleNodesRebroadcast };`
   );
+  const jsonLog = vi.fn();
+  const safeForLog = (s: string) => s;
+  const buildBlocksDataReusingTopMiners = vi.fn(() => ({ charts: {} }));
   schedulers = factory(
     wssStub,
     getStatsNodesMock,
@@ -92,7 +96,10 @@ beforeEach(() => {
     getStatsChartsMock,
     buildNodesMessageDataMock,
     buildBlocksMessageDataMock,
-    broadcastToChannelMock
+    buildBlocksDataReusingTopMiners,
+    broadcastToChannelMock,
+    jsonLog,
+    safeForLog
   ) as Schedulers;
 
   vi.useFakeTimers();
@@ -107,12 +114,10 @@ afterEach(() => {
 // =============================================================================
 
 describe('scheduleStatsRebroadcast (stats_block)', () => {
-  it('rebroadcasts ONLY the blocks channel after 500ms', async () => {
+  it('rebroadcasts ONLY the blocks channel immediately', async () => {
     schedulers.scheduleStatsRebroadcast();
-    await vi.advanceTimersByTimeAsync(499);
-    expect(broadcastToChannelMock).not.toHaveBeenCalled();
-
-    await vi.advanceTimersByTimeAsync(1);
+    await vi.advanceTimersByTimeAsync(2);
+    await Promise.resolve();
     expect(broadcastToChannelMock).toHaveBeenCalledTimes(1);
     expect(broadcastToChannelMock.mock.calls[0]![1]).toBe('blocks');
   });
@@ -121,7 +126,8 @@ describe('scheduleStatsRebroadcast (stats_block)', () => {
     schedulers.scheduleStatsRebroadcast();
     schedulers.scheduleStatsRebroadcast();
     schedulers.scheduleStatsRebroadcast();
-    await vi.advanceTimersByTimeAsync(1000);
+    await vi.advanceTimersByTimeAsync(2);
+    await Promise.resolve();
     expect(broadcastToChannelMock).toHaveBeenCalledTimes(1);
   });
 });
@@ -131,9 +137,9 @@ describe('scheduleStatsRebroadcast (stats_block)', () => {
 // =============================================================================
 
 describe('scheduleNodesRebroadcast (stats_node_update)', () => {
-  it('rebroadcasts ONLY the nodes channel after the 2s trailing debounce', async () => {
+  it('rebroadcasts ONLY the nodes channel after the 500ms trailing debounce', async () => {
     schedulers.scheduleNodesRebroadcast();
-    await vi.advanceTimersByTimeAsync(1999);
+    await vi.advanceTimersByTimeAsync(499);
     expect(broadcastToChannelMock).not.toHaveBeenCalled();
 
     await vi.advanceTimersByTimeAsync(1);
@@ -147,7 +153,7 @@ describe('scheduleNodesRebroadcast (stats_node_update)', () => {
 
   it('sends the R9 anon variant (masked IPs) alongside the full frame', async () => {
     schedulers.scheduleNodesRebroadcast();
-    await vi.advanceTimersByTimeAsync(2000);
+    await vi.advanceTimersByTimeAsync(500);
     const call = broadcastToChannelMock.mock.calls[0]!;
     // buildNodesMessageData invoked twice: full + maskIps=true
     expect(buildNodesMessageDataMock).toHaveBeenCalledTimes(2);
@@ -155,36 +161,36 @@ describe('scheduleNodesRebroadcast (stats_node_update)', () => {
     expect(call[3]).toEqual(expect.objectContaining({ masked: true }));
   });
 
-  it('is a true trailing debounce — each notify re-arms the 2s timer', async () => {
+  it('is a true trailing debounce — each notify re-arms the 500ms timer', async () => {
     schedulers.scheduleNodesRebroadcast(); // t=0
-    await vi.advanceTimersByTimeAsync(1000);
-    schedulers.scheduleNodesRebroadcast(); // t=1000 re-arms → fire at 3000
-    await vi.advanceTimersByTimeAsync(900);
-    schedulers.scheduleNodesRebroadcast(); // t=1900 re-arms → fire at 3900
-    await vi.advanceTimersByTimeAsync(1999); // t=3899
+    await vi.advanceTimersByTimeAsync(200);
+    schedulers.scheduleNodesRebroadcast(); // t=200 re-arms → fire at 700
+    await vi.advanceTimersByTimeAsync(200);
+    schedulers.scheduleNodesRebroadcast(); // t=400 re-arms → fire at 900
+    await vi.advanceTimersByTimeAsync(499); // t=899
     expect(broadcastToChannelMock).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(1); // t=3900
+    await vi.advanceTimersByTimeAsync(1); // t=900
     expect(broadcastToChannelMock).toHaveBeenCalledTimes(1);
   });
 
   it('max-wait cap: a continuous notify stream still gets pushed', async () => {
-    // Notifies every 1500ms forever would starve a pure trailing debounce;
-    // the 5s max-wait cap forces a push.
+    // Notifies every 300ms (faster than the 500ms debounce) keep re-arming;
+    // the 2s max-wait cap forces a push.
     schedulers.scheduleNodesRebroadcast(); // armed at t=0
-    for (let t = 1500; t <= 6000; t += 1500) {
-      await vi.advanceTimersByTimeAsync(1500);
+    for (let t = 300; t <= 2400; t += 300) {
+      await vi.advanceTimersByTimeAsync(300);
       schedulers.scheduleNodesRebroadcast();
     }
-    // At t=6000 the cap stopped re-arming; the pending fire lands by
-    // armedAt + MAX_WAIT(5000) + DEBOUNCE(2000) = t=6500 worst case.
-    await vi.advanceTimersByTimeAsync(1000); // t=7000
+    // At t=2400 the cap stopped re-arming; the pending fire lands by
+    // armedAt + MAX_WAIT(2000) + DEBOUNCE(500) = t=2500 worst case.
+    await vi.advanceTimersByTimeAsync(200); // t=2600
     expect(broadcastToChannelMock).toHaveBeenCalledTimes(1);
     expect(broadcastToChannelMock.mock.calls[0]![1]).toBe('nodes');
   });
 
   it('queries only the nodes views (v_stats_nodes + v_stats_network)', async () => {
     schedulers.scheduleNodesRebroadcast();
-    await vi.advanceTimersByTimeAsync(2000);
+    await vi.advanceTimersByTimeAsync(500);
     expect(getStatsNodesMock).toHaveBeenCalledTimes(1);
     expect(getStatsNetworkMock).toHaveBeenCalledTimes(1);
     expect(getStatsChartsMock).not.toHaveBeenCalled();
@@ -193,7 +199,7 @@ describe('scheduleNodesRebroadcast (stats_node_update)', () => {
   it('skips the view queries entirely when no clients are connected', async () => {
     wssStub.clients.size = 0;
     schedulers.scheduleNodesRebroadcast();
-    await vi.advanceTimersByTimeAsync(5000);
+    await vi.advanceTimersByTimeAsync(2000);
     expect(getStatsNodesMock).not.toHaveBeenCalled();
     expect(getStatsNetworkMock).not.toHaveBeenCalled();
     expect(broadcastToChannelMock).not.toHaveBeenCalled();
@@ -202,10 +208,12 @@ describe('scheduleNodesRebroadcast (stats_node_update)', () => {
   it('is independent from the block scheduler — both can be pending', async () => {
     schedulers.scheduleStatsRebroadcast();
     schedulers.scheduleNodesRebroadcast();
-    await vi.advanceTimersByTimeAsync(500);
+    await vi.advanceTimersByTimeAsync(2);
+    await Promise.resolve();
     expect(broadcastToChannelMock).toHaveBeenCalledTimes(1);
     expect(broadcastToChannelMock.mock.calls[0]![1]).toBe('blocks');
-    await vi.advanceTimersByTimeAsync(1500);
+    await vi.advanceTimersByTimeAsync(500);
+    await Promise.resolve();
     expect(broadcastToChannelMock).toHaveBeenCalledTimes(2);
     expect(broadcastToChannelMock.mock.calls[1]![1]).toBe('nodes');
   });

@@ -1154,7 +1154,7 @@ function main(): void {
     if (!sendSnapshotToSocket(ws)) triggerSnapshotRefresh(wss);
   });
 
-  // Periodic broadcasts every 10 seconds
+  // Periodic broadcasts every 2 seconds for real-time /stats feel.
   // #449: skip a tick while the previous broadcast is still running — the
   // fan-out issues 7 DB queries and a hung DB must not pile them up.
   let broadcastTickInFlight = false;
@@ -1168,7 +1168,7 @@ function main(): void {
         })
       )
       .finally(() => { broadcastTickInFlight = false; });
-  }, 10000);
+  }, 2000);
 
   // Realtime stats push (RT-SERVER-1): the ethstats ingest fires
   //   - pg_notify('stats_block', chainId)    for every genuinely new block
@@ -1193,7 +1193,7 @@ function main(): void {
           getStatsCharts(),
         ]);
         // #522: only push `blocks` here. The full fleet `nodes` payload
-        // (~44 KB vs ~6 KB) already goes out on the 10s tick above; resending
+        // (~44 KB vs ~6 KB) already goes out on the 2s tick above; resending
         // it per block cost ~25 KB/s per client (~72% of WS egress) for
         // freshness the table does not need.
         // RT-SERVER-2(b): topMiners reuses the <30s cached value instead of
@@ -1204,7 +1204,7 @@ function main(): void {
           stack: safeForLog(err instanceof Error ? err.stack : String(err)),
         })
       );
-    }, 500);
+    }, 1);
   };
 
   // RT-SERVER-1: node updates arrive far more often than blocks, so this uses
@@ -1213,8 +1213,8 @@ function main(): void {
   // inside its 5s-per-node ingest throttle) would starve the push forever.
   // Only the `nodes` channel is rebroadcast: stats/pending/latency writes do
   // not change blocks/charts data.
-  const NODES_NOTIFY_DEBOUNCE_MS = 2000;
-  const NODES_NOTIFY_MAX_WAIT_MS = 5000;
+  const NODES_NOTIFY_DEBOUNCE_MS = 500;
+  const NODES_NOTIFY_MAX_WAIT_MS = 2000;
   let nodesNotifyTimer: NodeJS.Timeout | null = null;
   let nodesNotifyArmedAt = 0;
   const fireNodesRebroadcast = () => {
