@@ -57,8 +57,8 @@ export default async function StatsPage() {
     <>
       <noscript>
         <div className="p-8 text-center text-[14px] text-[var(--text-secondary)]">
-          Live network stats require JavaScript — this dashboard streams node
-          and block data over a WebSocket and cannot render without it.
+          Showing a static snapshot of the network — the tiles and table below
+          are rendered server-side, but live updates require JavaScript.
         </div>
       </noscript>
       <StatsPageContent initialData={initialData} />
