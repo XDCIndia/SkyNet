@@ -46,7 +46,7 @@ function NavItem({ icon, label, active, badge, href, onClick }: { icon: string; 
 }
 
 // ── Sidebar Shell ────────────────────────────────────────────
-function SidebarNav({ pathname, time, onClose }: { pathname: string; time: Date; onClose?: () => void }) {
+function SidebarNav({ pathname, time, onClose }: { pathname: string; time: Date | null; onClose?: () => void }) {
   const items = [
     { section: 'OVERVIEW', items: [
       { icon: '◉', label: 'Dashboard', href: '/v2' },
@@ -92,7 +92,7 @@ function SidebarNav({ pathname, time, onClose }: { pathname: string; time: Date;
 
       <div style={{ flex: 1 }} />
       <div style={{ padding: '12px 14px 0', borderTop: '1px solid rgba(255,255,255,0.05)', marginTop: 8 }}>
-        <div style={{ fontSize: 9, color: 'rgba(0,212,255,0.4)', fontFamily: "'JetBrains Mono',monospace", marginBottom: 6 }}>{time.toLocaleTimeString()} IST</div>
+        <div style={{ fontSize: 9, color: 'rgba(0,212,255,0.4)', fontFamily: "'JetBrains Mono',monospace", marginBottom: 6 }}>{time ? time.toLocaleTimeString() : '--:--:--'} IST</div>
         <NavItem icon="⊕" label="Explorer" href="/v2/explorer" onClick={onClose} />
         <NavItem icon="◱" label="Register Node" href="/v2/register" onClick={onClose} />
       </div>
@@ -103,13 +103,18 @@ function SidebarNav({ pathname, time, onClose }: { pathname: string; time: Date;
 // ── V2 Shell Layout ──────────────────────────────────────────
 export default function V2Layout({ children }: { children: React.ReactNode }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [time, setTime] = useState(new Date());
+  // null until mounted to avoid SSR/client hydration mismatch (#462)
+  const [time, setTime] = useState<Date | null>(null);
   const [pathname, setPathname] = useState('/v2');
 
   useEffect(() => {
     setPathname(window.location.pathname);
   }, []);
-  useEffect(() => { const t = setInterval(() => setTime(new Date()), 1000); return () => clearInterval(t); }, []);
+  useEffect(() => {
+    setTime(new Date());
+    const t = setInterval(() => setTime(new Date()), 1000);
+    return () => clearInterval(t);
+  }, []);
   useEffect(() => {
     if (!sidebarOpen) return;
     const h = (e: MouseEvent) => { const t = e.target as HTMLElement; if (!t.closest('.v2-sidebar-panel') && !t.closest('.v2-hamburger')) setSidebarOpen(false); };

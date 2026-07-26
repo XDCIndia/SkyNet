@@ -551,19 +551,23 @@ export default function NodeDetailPage() {
     prevNodeStatusRef.current = nodeStatus;
   }, [nodeStatus, node?.name]);
 
-  // Fetch all node data
-  const fetchData = useCallback(async () => {
+  // Fetch all node data. Accepts an AbortSignal so overlapping polls and
+  // timeRange changes can't race — stale responses are discarded (#462).
+  const fetchData = useCallback(async (signal?: AbortSignal) => {
     if (!nodeId || nodeId === 'undefined') return;
 
     try {
       setError(null);
 
       const [statusRes, incidentsRes, peersRes, metricsRes] = await Promise.all([
-        fetch(`/api/v1/nodes/${nodeId}/status`, { cache: 'no-store' }),
-        fetch(`/api/v1/incidents?nodeId=${nodeId}&limit=20`, { cache: 'no-store' }).catch(() => null),
-        fetch(`/api/v1/nodes/${nodeId}/peers`, { cache: 'no-store' }).catch(() => null),
-        fetch(`/api/v1/nodes/${nodeId}/metrics/history?hours=${timeRange}`, { cache: 'no-store' }),
+        fetch(`/api/v1/nodes/${nodeId}/status`, { cache: 'no-store', signal }),
+        fetch(`/api/v1/incidents?nodeId=${nodeId}&limit=20`, { cache: 'no-store', signal }).catch(() => null),
+        fetch(`/api/v1/nodes/${nodeId}/peers`, { cache: 'no-store', signal }).catch(() => null),
+        fetch(`/api/v1/nodes/${nodeId}/metrics/history?hours=${timeRange}`, { cache: 'no-store', signal }),
       ]);
+
+      // A newer fetch (or unmount) superseded this one — drop the result.
+      if (signal?.aborted) return;
 
       if (statusRes.ok) {
         const statusData = await statusRes.json();
@@ -589,18 +593,25 @@ export default function NodeDetailPage() {
         setMetrics(metricsData.history);
       }
     } catch (err) {
+      if (signal?.aborted || (err instanceof DOMException && err.name === 'AbortError')) return;
       console.error('Error fetching node data:', err);
       setError('Failed to fetch node data');
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
   }, [nodeId, timeRange]);
 
-  // Auto-refresh every 10 seconds
+  // Auto-refresh every 10 seconds. Abort in-flight requests on cleanup so a
+  // timeRange change or unmount can't be overwritten by a stale response.
   useEffect(() => {
-    fetchData();
-    const interval = setInterval(fetchData, 10000);
-    return () => clearInterval(interval);
+    const controller = new AbortController();
+    const load = () => fetchData(controller.signal);
+    load();
+    const interval = setInterval(load, 10000);
+    return () => {
+      clearInterval(interval);
+      controller.abort();
+    };
   }, [fetchData]);
 
   // Fetch logs

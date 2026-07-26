@@ -343,13 +343,13 @@ export default function NodeScannerPage() {
                           </td>
                           <td className="px-3 py-1.5">
                             <div className="flex items-center gap-1">
-                              <a href={`https://xdcscan.com/address/${mn.address}`} target="_blank" className="font-mono text-[var(--accent-blue)] hover:underline">{mn.address.slice(0,10)}...{mn.address.slice(-8)}</a>
+                              <a href={`https://xdcscan.com/address/${mn.address}`} target="_blank" rel="noopener noreferrer" className="font-mono text-[var(--accent-blue)] hover:underline">{mn.address.slice(0,10)}...{mn.address.slice(-8)}</a>
                               <CopyBtn text={mn.address} />
                             </div>
                           </td>
                           <td className="px-3 py-1.5">
                             <div className="flex items-center gap-1">
-                              <a href={`https://xdcscan.com/address/${mn.owner}`} target="_blank" className="font-mono text-[var(--text-secondary)] hover:underline">{mn.owner.slice(0,10)}...{mn.owner.slice(-8)}</a>
+                              <a href={`https://xdcscan.com/address/${mn.owner}`} target="_blank" rel="noopener noreferrer" className="font-mono text-[var(--text-secondary)] hover:underline">{mn.owner.slice(0,10)}...{mn.owner.slice(-8)}</a>
                               <CopyBtn text={mn.owner} />
                             </div>
                           </td>
@@ -416,7 +416,7 @@ export default function NodeScannerPage() {
                         <td className="px-3 py-2.5 font-mono text-[var(--text-primary)]">{node.ip}</td>
                         <td className="px-3 py-2.5">
                           {node.validatorAddress ? (
-                            <a href={`https://xdcscan.com/address/${node.validatorAddress}`} target="_blank" className="font-mono text-xs text-[var(--accent-blue)] hover:underline">{node.validatorAddress.slice(0,8)}…{node.validatorAddress.slice(-6)}</a>
+                            <a href={`https://xdcscan.com/address/${node.validatorAddress}`} target="_blank" rel="noopener noreferrer" className="font-mono text-xs text-[var(--accent-blue)] hover:underline">{node.validatorAddress.slice(0,8)}…{node.validatorAddress.slice(-6)}</a>
                           ) : <span className="text-[var(--text-tertiary)]">—</span>}
                         </td>
                         <td className="px-3 py-2.5">

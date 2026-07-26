@@ -194,7 +194,9 @@ export default function ConsensusDashboard() {
   const [sealingEpoch, setSealingEpoch] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [lastUpdated, setLastUpdated] = useState<Date>(new Date());
+  // Initialized to null to avoid SSR/client hydration mismatch (#462);
+  // populated by fetchData() on mount.
+  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [activeTab, setActiveTab] = useState<'overview' | 'validators' | 'gaps' | 'sealing'>('overview');
 
   const fetchSealing = async (epoch?: number | null) => {
@@ -322,7 +324,7 @@ export default function ConsensusDashboard() {
         </div>
         <div className="flex items-center gap-3">
           <span className="text-sm text-[var(--text-muted)]">
-            Last updated: {lastUpdated.toLocaleTimeString()}
+            Last updated: {lastUpdated ? lastUpdated.toLocaleTimeString() : '—'}
           </span>
           <button
             onClick={fetchData}

@@ -287,6 +287,16 @@ export default function V2RegisterPage() {
   // Debounce refs per field
   const debounceTimers = useRef<Partial<Record<FieldName, ReturnType<typeof setTimeout>>>>({});
 
+  // Clear any pending debounce timers on unmount (#462)
+  useEffect(() => {
+    const timers = debounceTimers.current;
+    return () => {
+      Object.values(timers).forEach((t) => {
+        if (t) clearTimeout(t);
+      });
+    };
+  }, []);
+
   // ── Session persistence ──────────────────────────────────
 
   useEffect(() => {
