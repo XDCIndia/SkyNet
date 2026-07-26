@@ -31,6 +31,10 @@ DB_PORT="${DB_PORT:-}"
 DB_NAME="${DB_NAME:-}"
 DB_USER="${DB_USER:-}"
 DB_SCHEMA="${DB_SCHEMA:-skynet}"
+# Issue #694: dead-man's-switch heartbeat. Point this at the monitor's push
+# URL (POST /api/v1/heartbeat/:token) so a silently broken retention cron
+# raises an alert. Leave empty to disable.
+SKYNET_HEARTBEAT_URL="${SKYNET_HEARTBEAT_URL:-}"
 
 if [[ -z "$DB_HOST" && -n "${DATABASE_URL:-}" ]]; then
     # Parse postgresql://user:pass@host:port/dbname?query (password must not
@@ -81,6 +85,15 @@ log_warn() {
 
 log_error() {
     log "${RED}ERROR${NC}: $*" >&2
+}
+
+# Issue #694: ping the SkyNet heartbeat monitor after a successful apply.
+# Best-effort — a heartbeat failure must never fail the retention run itself.
+ping_heartbeat() {
+    if [[ -n "$SKYNET_HEARTBEAT_URL" ]]; then
+        curl -fsS -m 10 -X POST "$SKYNET_HEARTBEAT_URL" > /dev/null 2>&1 \
+            || log_warn "Heartbeat ping failed ($SKYNET_HEARTBEAT_URL)"
+    fi
 }
 
 # Execute SQL query
@@ -374,6 +387,8 @@ Environment Variables:
     RETENTION_DAYS_AGGREGATED   Aggregated data retention in days (default: 90)
     RETENTION_DAYS_INCIDENTS    Incident retention in days (default: 365)
     BATCH_SIZE       Delete batch size (default: 10000)
+    SKYNET_HEARTBEAT_URL  Heartbeat monitor push URL (#694); pinged after a
+                     successful 'apply'. Empty disables the ping.
 
 Examples:
     $0 status                    # Show current status
@@ -406,6 +421,7 @@ case "${1:-}" in
         retain_stats_blocks
         optimize_tables
         log_info "Retention policy applied successfully"
+        ping_heartbeat
         ;;
     dry-run)
         DRY_RUN=true

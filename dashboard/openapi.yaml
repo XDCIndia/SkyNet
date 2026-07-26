@@ -312,6 +312,18 @@ paths:
       responses:
         '200':
           description: Success
+  /api/cron/heartbeat-check:
+    post:
+      summary: Evaluate heartbeat dead-man's-switch monitors
+      description: Raises missed-ping alerts for overdue heartbeat monitors (#694). Call every few minutes with the CRON_SECRET bearer token.
+      tags: [legacy, cron]
+      responses:
+        '200':
+          description: Evaluation completed
+        '401':
+          description: Unauthorized
+        '503':
+          description: Cron not configured
   /api/diagnostics:
     get:
       summary: Get diagnostics snapshot
@@ -464,6 +476,57 @@ paths:
       responses:
         '200':
           description: Success
+  /api/security/expiry:
+    get:
+      summary: List SSL certificate & domain expiry monitors
+      description: >-
+        Issue #725. Returns every monitored endpoint with its expiry timestamp
+        and computed days-left countdown. Rows are refreshed by the
+        ExpiryMonitor background job (TLS handshake probes and RDAP lookups,
+        30/14/7-day alert thresholds); this endpoint never probes live.
+      operationId: listExpiryMonitors
+      tags: [security]
+      security: []
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Add an expiry monitor
+      description: >-
+        Issue #725. Add a TLS (`kind=tls`, hostname + port) or domain
+        (`kind=domain`) monitor. Duplicate (kind, target, port) returns the
+        existing monitor. Requires a master API key.
+      operationId: createExpiryMonitor
+      tags: [security]
+      responses:
+        '201':
+          description: Monitor created
+        '200':
+          description: Monitor already existed (deduplicated)
+        '401':
+          description: Unauthorized
+    delete:
+      summary: Remove an expiry monitor
+      description: >-
+        Issue #725. Delete a monitor by numeric `id` query parameter. Alerts
+        already fired by it are kept. Requires a master API key.
+      operationId: deleteExpiryMonitor
+      tags: [security]
+      parameters:
+        - name: id
+          in: query
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Monitor deleted
+        '400':
+          description: Missing or invalid id
+        '401':
+          description: Unauthorized
+        '404':
+          description: Monitor not found
   /api/security/nodes:
     get:
       summary: Get per-node security posture
@@ -971,6 +1034,62 @@ paths:
       responses:
         '200':
           description: Success
+  /api/v1/heartbeat:
+    get:
+      summary: List heartbeat monitors and health status
+      description: Dead-man's-switch monitors for external cron jobs (#694). Also evaluates overdue monitors and raises missed-ping alerts.
+      tags: [v1, heartbeat]
+      responses:
+        '200':
+          description: Heartbeat monitors with computed status
+        '401':
+          description: Unauthorized
+    post:
+      summary: Create a heartbeat monitor
+      description: Creates a dead-man's-switch monitor and returns its push token exactly once (#694). Only the token hash is stored.
+      tags: [v1, heartbeat]
+      responses:
+        '201':
+          description: Monitor created; plaintext token returned once
+        '400':
+          description: Validation error
+        '401':
+          description: Unauthorized
+        '409':
+          description: Monitor name already exists
+  /api/v1/heartbeat/{token}:
+    get:
+      summary: Ping a heartbeat monitor
+      description: Public push endpoint — the token in the path is the credential (#694). Wire this URL into cron jobs (e.g. SKYNET_HEARTBEAT_URL in scripts/backup-restore.sh and scripts/data-retention.sh).
+      tags: [v1, heartbeat]
+      security: []
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Ping recorded
+        '404':
+          description: Unknown heartbeat token
+    post:
+      summary: Ping a heartbeat monitor
+      description: Public push endpoint — the token in the path is the credential (#694). Wire this URL into cron jobs (e.g. SKYNET_HEARTBEAT_URL in scripts/backup-restore.sh and scripts/data-retention.sh).
+      tags: [v1, heartbeat]
+      security: []
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Ping recorded
+        '404':
+          description: Unknown heartbeat token
   /api/v1/incidents:
     get:
       summary: List incidents
@@ -1945,6 +2064,21 @@ paths:
       responses:
         '200':
           description: Success
+  /api/v1/snapshots:
+    get:
+      summary: Snapshot freshness for official XDC snapshot endpoints (#728)
+      description: >-
+        Freshness state of the official mainnet and Apothem snapshot downloads
+        as recorded by the SnapshotWatchdog job in skynet.snapshot_watchdog
+        (migration 138): reachability, Last-Modified age, size, and status
+        (ok | stale | very_stale | unreachable | unknown).
+      operationId: getSnapshotFreshness
+      tags: [v1, network]
+      responses:
+        '200':
+          description: Snapshot freshness per endpoint
+        '401':
+          description: Unauthorized
   /api/v1/shares:
     post:
       summary: Submit shares

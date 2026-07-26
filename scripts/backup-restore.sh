@@ -10,6 +10,10 @@ RETENTION_DAYS="${RETENTION_DAYS:-7}"
 ENCRYPTION_KEY="${ENCRYPTION_KEY:-}"
 S3_BUCKET="${S3_BUCKET:-}"
 NODE_DATA_DIR="${NODE_DATA_DIR:-/xdcdata}"
+# Issue #694: dead-man's-switch heartbeat. Point this at the monitor's push
+# URL (POST /api/v1/heartbeat/:token) so a silently broken backup cron raises
+# an alert. Leave empty to disable.
+SKYNET_HEARTBEAT_URL="${SKYNET_HEARTBEAT_URL:-}"
 
 # Timestamp
 TIMESTAMP=$(date +%Y%m%d_%H%M%S)
@@ -17,6 +21,15 @@ BACKUP_NAME="xdc_backup_${TIMESTAMP}"
 
 log() {
     echo "[$(date '+%Y-%m-%d %H:%M:%S')] $1"
+}
+
+# Issue #694: ping the SkyNet heartbeat monitor after a successful run.
+# Best-effort — a heartbeat failure must never fail the backup itself.
+ping_heartbeat() {
+    if [ -n "${SKYNET_HEARTBEAT_URL}" ]; then
+        curl -fsS -m 10 -X POST "${SKYNET_HEARTBEAT_URL}" > /dev/null 2>&1 \
+            || log "WARNING: heartbeat ping failed (${SKYNET_HEARTBEAT_URL})"
+    fi
 }
 
 # Create backup directory
@@ -77,6 +90,7 @@ EOF
     verify_backup "${BACKUP_NAME}"
 
     log "Backup completed: ${backup_path}"
+    ping_heartbeat
     echo "${backup_path}"
 }
 
@@ -268,6 +282,8 @@ case "${1:-}" in
         echo "  ENCRYPTION_KEY     AES encryption key"
         echo "  S3_BUCKET          S3 bucket for remote storage"
         echo "  NODE_DATA_DIR      Node data directory (default: /xdcdata)"
+        echo "  SKYNET_HEARTBEAT_URL  Heartbeat monitor push URL (#694); pinged after a"
+        echo "                     successful backup. Empty disables the ping."
         exit 1
         ;;
 esac

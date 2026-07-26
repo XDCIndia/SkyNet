@@ -453,6 +453,53 @@ ALTER SEQUENCE skynet.db_size_history_id_seq OWNED BY skynet.db_size_history.id;
 
 
 --
+-- Name: expiry_monitors; Type: TABLE; Schema: skynet; Owner: skynet
+--
+
+CREATE TABLE IF NOT EXISTS skynet.expiry_monitors (
+    id bigint NOT NULL,
+    kind text NOT NULL,
+    target text NOT NULL,
+    port integer DEFAULT 443 NOT NULL,
+    label text NOT NULL,
+    chain_id integer,
+    is_active boolean DEFAULT true NOT NULL,
+    expires_at timestamp with time zone,
+    issuer text,
+    subject text,
+    last_checked_at timestamp with time zone,
+    last_error text,
+    consecutive_failures integer DEFAULT 0 NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT expiry_monitors_kind_check CHECK ((kind = ANY (ARRAY['tls'::text, 'domain'::text])))
+);
+
+
+ALTER TABLE skynet.expiry_monitors OWNER TO skynet;
+
+--
+-- Name: expiry_monitors_id_seq; Type: SEQUENCE; Schema: skynet; Owner: skynet
+--
+
+CREATE SEQUENCE skynet.expiry_monitors_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+ALTER SEQUENCE skynet.expiry_monitors_id_seq OWNER TO skynet;
+
+--
+-- Name: expiry_monitors_id_seq; Type: SEQUENCE OWNED BY; Schema: skynet; Owner: skynet
+--
+
+ALTER SEQUENCE skynet.expiry_monitors_id_seq OWNED BY skynet.expiry_monitors.id;
+
+
+--
 -- Name: gap_blocks; Type: TABLE; Schema: skynet; Owner: skynet
 --
 
@@ -1231,6 +1278,13 @@ ALTER TABLE ONLY skynet.db_size_history ALTER COLUMN id SET DEFAULT nextval('sky
 
 
 --
+-- Name: expiry_monitors id; Type: DEFAULT; Schema: skynet; Owner: skynet
+--
+
+ALTER TABLE ONLY skynet.expiry_monitors ALTER COLUMN id SET DEFAULT nextval('skynet.expiry_monitors_id_seq'::regclass);
+
+
+--
 -- Name: gap_blocks id; Type: DEFAULT; Schema: skynet; Owner: skynet
 --
 
@@ -1416,6 +1470,14 @@ ALTER TABLE ONLY skynet.consensus_health
 
 ALTER TABLE ONLY skynet.db_size_history
     ADD CONSTRAINT db_size_history_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: expiry_monitors expiry_monitors_pkey; Type: CONSTRAINT; Schema: skynet; Owner: skynet
+--
+
+ALTER TABLE ONLY skynet.expiry_monitors
+    ADD CONSTRAINT expiry_monitors_pkey PRIMARY KEY (id);
 
 
 --
@@ -1670,6 +1732,20 @@ CREATE INDEX IF NOT EXISTS idx_consensus_health_time ON skynet.consensus_health 
 --
 
 CREATE INDEX IF NOT EXISTS idx_db_size_history_node_time ON skynet.db_size_history USING btree (node_id, recorded_at DESC);
+
+
+--
+-- Name: idx_expiry_monitors_active; Type: INDEX; Schema: skynet; Owner: skynet
+--
+
+CREATE INDEX IF NOT EXISTS idx_expiry_monitors_active ON skynet.expiry_monitors USING btree (kind, id) WHERE (is_active = true);
+
+
+--
+-- Name: idx_expiry_monitors_target; Type: INDEX; Schema: skynet; Owner: skynet
+--
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_expiry_monitors_target ON skynet.expiry_monitors USING btree (kind, lower(target), port);
 
 
 --

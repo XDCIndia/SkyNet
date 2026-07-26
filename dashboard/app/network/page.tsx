@@ -6,6 +6,7 @@ import GasOraclePanel from '@/components/GasOraclePanel';
 import MempoolPanel from '@/components/MempoolPanel';
 import DivergenceWatchdog from '@/components/DivergenceWatchdog';
 import PropagationHeatmap from '@/components/PropagationHeatmap';
+import SnapshotFreshnessPanel from '@/components/SnapshotFreshnessPanel';
 import { Term } from '@/components/ui/Glossary';
 import {
   Activity,
@@ -1359,6 +1360,10 @@ export default function NetworkPage() {
           </div>
 
           <RpcHealthTable endpoints={rpcEndpoints} storageReady={rpcStorageReady} />
+
+          {/* #728 — age/size of the official mainnet + Apothem snapshots */}
+          <SectionLabel>snapshot freshness</SectionLabel>
+          <SnapshotFreshnessPanel />
     </DashboardLayout>
   );
 }

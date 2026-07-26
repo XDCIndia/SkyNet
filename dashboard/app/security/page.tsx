@@ -944,6 +944,162 @@ function NodeScannerTab() {
   );
 }
 
+// ─── SSL & Domain Expiry Monitors (Issue #725) ─────────────────────────────
+interface ExpiryMonitor {
+  id: number;
+  kind: 'tls' | 'domain';
+  target: string;
+  port: number;
+  label: string;
+  chain_id: number | null;
+  is_active: boolean;
+  expires_at: string | null;
+  issuer: string | null;
+  subject: string | null;
+  last_checked_at: string | null;
+  last_error: string | null;
+  consecutive_failures: number;
+  days_left: number | null;
+  status: 'expired' | 'critical' | 'warning' | 'info' | 'ok' | 'unknown';
+}
+
+const EXPIRY_COUNTDOWN_STYLE: Record<ExpiryMonitor['status'], string> = {
+  expired:  'bg-[var(--critical)]/15 text-[var(--critical)] border-[var(--critical)]/30',
+  critical: 'bg-[var(--critical)]/15 text-[var(--critical)] border-[var(--critical)]/30',
+  warning:  'bg-[var(--warning)]/15 text-[var(--warning)] border-[var(--warning)]/30',
+  info:     'bg-[var(--accent-blue)]/15 text-[var(--accent-blue)] border-[var(--accent-blue)]/30',
+  ok:       'bg-[var(--success)]/15 text-[var(--success)] border-[var(--success)]/30',
+  unknown:  'bg-[var(--bg-hover)] text-[var(--text-tertiary)] border-[var(--border-subtle)]',
+};
+
+function ExpiryCountdown({ monitor }: { monitor: ExpiryMonitor }) {
+  const { days_left: d, status } = monitor;
+  const text =
+    d === null ? 'pending'
+    : d < 0 ? `expired ${-d}d ago`
+    : d === 0 ? 'expires today'
+    : `${d}d left`;
+  return (
+    <span className={`text-xs font-medium px-2 py-0.5 rounded-xl border tabular-nums ${EXPIRY_COUNTDOWN_STYLE[status]}`}>
+      {text}
+    </span>
+  );
+}
+
+function ExpiryMonitorsSection() {
+  const [monitors, setMonitors] = useState<ExpiryMonitor[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const load = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      const res = await fetch('/api/security/expiry');
+      const json = await res.json();
+      if (!res.ok || !json.success) throw new Error(json.error || `HTTP ${res.status}`);
+      setMonitors(json.data);
+      setError(null);
+    } catch (e: any) {
+      setError(e?.message ?? 'Failed to load expiry monitors');
+    } finally {
+      setRefreshing(false);
+    }
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+
+  return (
+    <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl overflow-hidden">
+      {/* Header */}
+      <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-[var(--border-subtle)] bg-[var(--bg-header)]">
+        <div className="flex items-center gap-2">
+          <ShieldCheck className="w-4 h-4 text-[var(--accent-blue)]" />
+          <h2 className="text-sm font-medium">SSL Certificate &amp; Domain Expiry</h2>
+          <span className="text-xs text-[var(--text-tertiary)]">alerts at 30 / 14 / 7 days</span>
+        </div>
+        <button
+          onClick={load}
+          className="flex items-center gap-1.5 px-2.5 py-1 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] rounded-xl transition-colors"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} /> Refresh
+        </button>
+      </div>
+
+      {/* Body */}
+      {error ? (
+        <div className="flex items-center gap-2 px-4 py-6 text-sm text-[var(--critical)]">
+          <AlertTriangle className="w-4 h-4 flex-shrink-0" /> {error}
+        </div>
+      ) : !monitors ? (
+        <div className="flex items-center justify-center py-10 text-[var(--text-tertiary)]">
+          <RefreshCw className="w-4 h-4 animate-spin mr-2" /> Loading expiry monitors…
+        </div>
+      ) : monitors.length === 0 ? (
+        <div className="px-4 py-10 text-center text-sm text-[var(--text-tertiary)]">
+          No expiry monitors configured. Monitors are seeded by migration 139 and refreshed every 6 hours.
+        </div>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-[var(--border-subtle)] text-xs text-[var(--text-tertiary)] uppercase tracking-wide">
+                <th className="px-3 py-2.5 text-left font-medium">Type</th>
+                <th className="px-3 py-2.5 text-left font-medium">Endpoint</th>
+                <th className="px-3 py-2.5 text-left font-medium">Expires</th>
+                <th className="px-3 py-2.5 text-left font-medium">Countdown</th>
+                <th className="px-3 py-2.5 text-left font-medium">Last Checked</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[var(--border-subtle)]">
+              {monitors.map(m => (
+                <tr key={m.id} className={`hover:bg-[var(--bg-hover)] transition-colors ${m.is_active ? '' : 'opacity-50'}`}>
+                  <td className="px-3 py-2.5">
+                    <span className="inline-flex items-center gap-1 text-xs text-[var(--text-secondary)]">
+                      {m.kind === 'tls'
+                        ? <><ShieldCheck className="w-3.5 h-3.5 text-[var(--accent-blue)]" /> TLS</>
+                        : <><Globe className="w-3.5 h-3.5 text-[var(--accent-blue)]" /> Domain</>}
+                    </span>
+                  </td>
+                  <td className="px-3 py-2.5">
+                    <div className="text-xs font-medium text-[var(--text-primary)]">{m.label}</div>
+                    <code className="font-mono text-xs text-[var(--text-tertiary)]">
+                      {m.kind === 'tls' ? `${m.target}:${m.port}` : m.target}
+                    </code>
+                    {m.last_error && (
+                      <div className="flex items-center gap-1 mt-0.5 text-xs text-[var(--warning)]" title={m.last_error}>
+                        <AlertTriangle className="w-3 h-3 flex-shrink-0" />
+                        <span className="truncate max-w-[260px]">{m.last_error}</span>
+                      </div>
+                    )}
+                  </td>
+                  <td className="px-3 py-2.5">
+                    {m.expires_at ? (
+                      <span className="text-xs text-[var(--text-secondary)] tabular-nums">
+                        {new Date(m.expires_at).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })}
+                      </span>
+                    ) : (
+                      <span className="text-xs text-[var(--text-tertiary)] italic">unknown</span>
+                    )}
+                  </td>
+                  <td className="px-3 py-2.5">
+                    <ExpiryCountdown monitor={m} />
+                  </td>
+                  <td className="px-3 py-2.5">
+                    <span className="inline-flex items-center gap-1 text-xs text-[var(--text-tertiary)]">
+                      <Clock className="w-3 h-3" />
+                      {m.last_checked_at ? new Date(m.last_checked_at).toLocaleString() : 'never'}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ─── Page ─────────────────────────────────────────────────────────────────────
 // ─── Main page ────────────────────────────────────────────────────────────────
 export default function SecurityPage() {
@@ -1001,6 +1157,9 @@ export default function SecurityPage() {
               <NetworkPanel networkKey="mainnet" label="XDC Mainnet" />
               <NetworkPanel networkKey="apothem" label="Apothem Testnet" />
             </div>
+
+            {/* SSL & domain expiry monitors (#725) */}
+            <ExpiryMonitorsSection />
 
             {/* KYC Governance Flow */}
             <div>

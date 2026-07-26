@@ -10,6 +10,8 @@
  * Issue: #491 - Synthetic RPC Probe Runner (60-second job)
  * Issue: #505 - Contract/Event Watch Poller (60-second job)
  * Issue: #375 - Background job failure monitoring (lib/job-monitor.ts)
+ * Issue: #728 - Snapshot freshness watchdog (30-minute job)
+ * Issue: #725 - SSL certificate & domain expiry monitors (lib/expiry-monitor.ts)
  */
 
 import { startAlertEngine, stopAlertEngine } from '@/lib/alert-engine';
@@ -29,6 +31,8 @@ import {
 import { backfillRecentEpochs } from '@/lib/sealing-accountability';
 import { startRpcProbeRunner, stopRpcProbeRunner } from './rpc-probe-runner';
 import { startContractWatchPoller, stopContractWatchPoller } from '@/lib/contract-watches';
+import { startSnapshotWatchdog, stopSnapshotWatchdog } from '@/lib/snapshot-watchdog';
+import { checkExpiryMonitors } from '@/lib/expiry-monitor';
 import { recordStallPrediction as recordStallPredictionMetric } from '@/lib/metrics';
 import {
   getJobState,
@@ -622,6 +626,23 @@ function startSealingBackfill(): void {
   });
 }
 
+// ─────────────────────────────────────────────────────────────
+// Issue #725: SSL certificate & domain expiry monitors
+// Runs every 6 h. Probes TLS certificate notAfter (handshake) and domain
+// registration expiry (RDAP) for every active row in skynet.expiry_monitors
+// (migration 139), fires 30/14/7-day threshold alerts, and auto-resolves
+// when an endpoint is renewed past all thresholds.
+// ─────────────────────────────────────────────────────────────
+
+function startExpiryMonitor(): void {
+  const intervalMs = parseInt(process.env.EXPIRY_CHECK_INTERVAL_MS || String(6 * 60 * 60_000), 10);
+  logger.info('[ExpiryMonitor] Starting SSL/domain expiry monitor (6-hour interval)');
+  scheduleJob('ExpiryMonitor', async () => { await checkExpiryMonitors(); }, {
+    intervalMs,
+    initialDelayMs: 3 * 60_000, // let the DB and network settle after boot
+  });
+}
+
 // Configure all background jobs
 const jobs: JobConfig[] = [
   {
@@ -710,6 +731,28 @@ const jobs: JobConfig[] = [
     startFunction: () =>
       startContractWatchPoller(parseInt(process.env.CONTRACT_WATCH_INTERVAL_MS || '60000', 10)),
     stopFunction: stopContractWatchPoller,
+  },
+  // Issue #728: Snapshot freshness watchdog — HEADs the official mainnet and
+  // Apothem snapshot URLs every 30 min, alerts when a snapshot goes stale or
+  // shrinks, and feeds the dashboard SnapshotFreshnessPanel via
+  // skynet.snapshot_watchdog (migration 138).
+  {
+    name: 'SnapshotWatchdog',
+    enabled: process.env.ENABLE_SNAPSHOT_WATCHDOG !== 'false',
+    intervalMs: parseInt(process.env.SNAPSHOT_WATCHDOG_INTERVAL_MS || '1800000', 10),
+    startFunction: () =>
+      startSnapshotWatchdog(parseInt(process.env.SNAPSHOT_WATCHDOG_INTERVAL_MS || '1800000', 10)),
+    stopFunction: stopSnapshotWatchdog,
+  },
+  // Issue #725: SSL certificate & domain expiry monitors — refreshes
+  // skynet.expiry_monitors (migration 139) every 6 h and fires 30/14/7-day
+  // threshold alerts. Per-monitor failures degrade gracefully (row marked
+  // errored, retried next cycle); the job never crashes.
+  {
+    name: 'ExpiryMonitor',
+    enabled: process.env.ENABLE_EXPIRY_MONITOR !== 'false',
+    intervalMs: parseInt(process.env.EXPIRY_CHECK_INTERVAL_MS || String(6 * 60 * 60_000), 10),
+    startFunction: startExpiryMonitor,
   },
 ];
 
