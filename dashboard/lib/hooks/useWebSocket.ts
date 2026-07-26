@@ -230,6 +230,13 @@ export function useWebSocket(): UseWebSocketReturn {
         
         reconnectAttempts.current++;
         console.log(`[WebSocket] Reconnecting in ${delay}ms (attempt ${reconnectAttempts.current})`);
+
+        // Surface a visible error once reconnection has failed repeatedly —
+        // without this the UI shows "Connecting…" forever with no failure
+        // signal. The first transient close (e.g. server restart) stays silent.
+        if (reconnectAttempts.current >= 2) {
+          setError('Connection to the live feed was lost');
+        }
         
         reconnectTimeout.current = setTimeout(() => {
           connect();

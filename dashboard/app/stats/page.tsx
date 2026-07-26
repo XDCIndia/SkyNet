@@ -15,16 +15,24 @@ export const metadata: Metadata = {
  */
 export default function StatsPage() {
   return (
-    <Suspense
-      fallback={
-        <DashboardLayout>
-          <div className="p-4 sm:p-6 max-w-[1600px] mx-auto">
-            <LoadingState variant="spinner" />
-          </div>
-        </DashboardLayout>
-      }
-    >
-      <StatsPageContent />
-    </Suspense>
+    <>
+      <noscript>
+        <div className="p-8 text-center text-[14px] text-[var(--text-secondary)]">
+          Live network stats require JavaScript — this dashboard streams node
+          and block data over a WebSocket and cannot render without it.
+        </div>
+      </noscript>
+      <Suspense
+        fallback={
+          <DashboardLayout>
+            <div className="p-4 sm:p-6 max-w-[1600px] mx-auto">
+              <LoadingState variant="spinner" />
+            </div>
+          </DashboardLayout>
+        }
+      >
+        <StatsPageContent />
+      </Suspense>
+    </>
   );
 }
