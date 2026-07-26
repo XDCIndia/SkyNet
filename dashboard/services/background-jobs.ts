@@ -115,7 +115,7 @@ async function checkBlockHashDivergence(): Promise<void> {
               `INSERT INTO skynet.alerts
                  (node_id, severity, title, message, status, fingerprint, triggered_at)
                VALUES ($1, 'critical', $2, $3, 'active', $4, NOW())
-               ON CONFLICT (fingerprint) DO NOTHING`,
+               ON CONFLICT DO NOTHING`,
               [
                 a.node_id,
                 `Block Hash Divergence at #${height}`,
