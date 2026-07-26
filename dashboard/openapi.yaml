@@ -701,6 +701,89 @@ paths:
       responses:
         '200':
           description: Analytics data
+  /api/v1/broadcasts:
+    delete:
+      summary: Delete a network-wide broadcast
+      description: >-
+        Removes a broadcast by `?id=<id>` query param (#499). Requires an API
+        key with the `admin` permission.
+      tags: [v1]
+      parameters:
+        - in: query
+          name: id
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: Broadcast deleted
+        '400':
+          description: Missing or invalid id
+        '401':
+          description: Missing or invalid API key
+        '403':
+          description: Admin permission required
+        '404':
+          description: Broadcast not found
+    post:
+      summary: Create a network-wide broadcast
+      description: >-
+        Publishes a foundation announcement shown as a dismissible banner on
+        every dashboard page during its visibility window (#499). Requires an
+        API key with the `admin` permission. `severity: critical` broadcasts
+        are additionally pushed to the configured Telegram/email channels.
+      tags: [v1]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title, body]
+              properties:
+                title:
+                  type: string
+                  maxLength: 200
+                body:
+                  type: string
+                  maxLength: 4000
+                severity:
+                  type: string
+                  enum: [info, warning, critical]
+                  default: info
+                link:
+                  type: string
+                  format: uri
+                  maxLength: 500
+                startsAt:
+                  type: string
+                  format: date-time
+                endsAt:
+                  type: string
+                  format: date-time
+                  nullable: true
+      responses:
+        '201':
+          description: Broadcast created
+        '400':
+          description: Validation failed
+        '401':
+          description: Missing or invalid API key
+        '403':
+          description: Admin permission required
+  /api/v1/broadcasts/active:
+    get:
+      summary: List currently visible broadcasts
+      description: >-
+        Public endpoint (#499) returning broadcasts inside their visibility
+        window (starts_at <= now < ends_at; null ends_at never expires),
+        highest severity first. Polled every 60s by the dashboard banner.
+      tags: [v1]
+      security: []
+      responses:
+        '200':
+          description: Active broadcasts (may be an empty list)
   /api/v1/clients/adoption:
     get:
       summary: List clients adoption

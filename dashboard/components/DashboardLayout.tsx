@@ -1,4 +1,5 @@
 import Sidebar from './Sidebar';
+import BroadcastBanner from './BroadcastBanner';
 
 interface DashboardLayoutProps {
   children: React.ReactNode;
@@ -28,6 +29,8 @@ export default function DashboardLayout({
         className="lg:ml-[220px] min-h-screen pb-6 pt-16 lg:pt-0 focus:outline-none"
       >
         <div className="max-w-[1440px] mx-auto px-4 lg:px-6 py-4">
+          {/* Foundation network-wide announcements (#499) */}
+          <BroadcastBanner />
           {children}
         </div>
       </main>
