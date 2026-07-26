@@ -336,10 +336,10 @@ export default function NodeTable({
   const endRow = Math.min((page + 1) * PAGE_SIZE, nodes.length);
 
   return (
-    <div className="card-xdc overflow-hidden">
+    <div className="card-raised overflow-hidden">
       <div ref={containerRef} className="overflow-auto" style={{ maxHeight: 'calc(100vh - 400px)' }}>
         <table className="w-full">
-          <thead className="sticky top-0 bg-[var(--bg-card)] z-10">
+          <thead className="sticky top-0 bg-[var(--raised)] z-10">
             <tr className="border-b border-[var(--border-subtle)]">
               <th className="py-3 px-3 w-8">
                 <div

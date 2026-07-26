@@ -34,25 +34,31 @@ import {
 import { ICON_CARD, ICON_EMPTY } from '@/lib/design-tokens';
 
 // ---- dynamic imports (below-the-fold heavy components, #139) ----
+// Loading fallbacks use the .skeleton shimmer sweep (#96).
 
 const NodeCard = dynamic(() => import('@/components/home/NodeCard'), {
   ssr: false,
-  loading: () => <div className="card-xdc h-64 animate-pulse bg-[var(--bg-hover)]" />,
+  loading: () => <div className="skeleton h-64 rounded-xl" />,
 });
 
 const NodeTable = dynamic(() => import('@/components/home/NodeTable'), {
   ssr: false,
-  loading: () => <div className="card-xdc h-96 animate-pulse bg-[var(--bg-hover)]" />,
+  loading: () => <div className="skeleton h-96 rounded-xl" />,
 });
 
 const ClientDistributionChart = dynamic(() => import('@/components/ClientDistributionChart'), {
   ssr: false,
-  loading: () => <div className="h-48 animate-pulse bg-[var(--bg-hover)] rounded-xl" />,
+  loading: () => <div className="h-48 skeleton rounded-xl" />,
 });
 
 const IncidentsPanel = dynamic(() => import('@/components/IncidentsPanel'), {
   ssr: false,
-  loading: () => <div className="card-xdc h-32 animate-pulse bg-[var(--bg-hover)]" />,
+  loading: () => <div className="skeleton h-32 rounded-xl" />,
+});
+
+const BlockFeed = dynamic(() => import('@/components/home/BlockFeed'), {
+  ssr: false,
+  loading: () => <div className="h-64 skeleton rounded-xl" />,
 });
 
 // Reduced from 10s → 60s: /api/v1/fleet/status is now backed by a 5s in-memory
@@ -179,6 +185,39 @@ function formatOSInfo(os_info?: Node['os_info'], clientVersion?: string): string
 
 // ---- above-the-fold components (eager) ----
 
+// #96: last-updated indicator — pulse dot + relative seconds, shown per section
+function LastUpdated({ seconds }: { seconds: number }) {
+  return (
+    <span className="flex items-center gap-1.5 text-xs text-[var(--text-tertiary)]">
+      <span className="relative flex h-2 w-2">
+        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[var(--success)] opacity-75"></span>
+        <span className="relative inline-flex rounded-full h-2 w-2 bg-[var(--success)]"></span>
+      </span>
+      <span className="font-mono-nums">{seconds}s ago</span>
+    </span>
+  );
+}
+
+// #96: section header — `// label` (via .section-label) + last-updated indicator
+function SectionHeader({ label, lastUpdated }: { label: string; lastUpdated: number }) {
+  return (
+    <div className="flex items-center justify-between mb-4">
+      <span className="section-label">{label}</span>
+      <LastUpdated seconds={lastUpdated} />
+    </div>
+  );
+}
+
+// #96: full-bleed section band alternating --void / --surface backgrounds
+function SectionBand({ index, children }: { index: number; children: React.ReactNode }) {
+  const tone = index % 2 === 0 ? 'section-void' : 'section-surface';
+  return (
+    <section className={`${tone} -mx-4 lg:-mx-6 px-4 lg:px-6 py-6`}>
+      {children}
+    </section>
+  );
+}
+
 // Network Health Banner Component
 function NetworkHealthBanner({
   fleet,
@@ -192,7 +231,7 @@ function NetworkHealthBanner({
   const healthColor = fleet.healthScore >= 90 ? 'var(--success)' : fleet.healthScore >= 70 ? 'var(--warning)' : 'var(--critical)';
   
   return (
-    <div className="card-xdc mb-6">
+    <div className="card-raised">
       <div className="flex flex-col lg:flex-row lg:items-center gap-6">
         {/* Health Score */}
         <div className="flex items-center gap-4">
@@ -223,9 +262,8 @@ function NetworkHealthBanner({
           <div>
             <h1 className="text-base font-medium text-[var(--text-primary)]">Network Health</h1>
             <p className="text-sm text-[var(--text-tertiary)]">
-              Last updated {lastUpdated}s ago
               {lastUpdated < 3 && (
-                <span className="inline-flex items-center gap-1 ml-2">
+                <span className="inline-flex items-center gap-1">
                   <span className="relative flex h-2 w-2">
                     <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[var(--success)] opacity-75"></span>
                     <span className="relative inline-flex rounded-full h-2 w-2 bg-[var(--success)]"></span>
@@ -279,14 +317,14 @@ function NetworkStatsBar({
   if (!stats) return null;
 
   return (
-    <div className="mb-6">
+    <div>
       {stale && (
         <div className="flex items-center gap-2 px-4 py-2.5 mb-2 rounded-xl bg-[var(--warning)]/10 border border-[var(--warning)]/30 text-[var(--warning)] text-xs">
           <span>&#9888;</span>
           <span>Network stats are temporarily unavailable. Showing last known values — retrying automatically.</span>
         </div>
       )}
-    <div className={`bg-gradient-to-r from-[var(--bg-card)] to-[var(--bg-body)] rounded-xl p-4 border border-[var(--border-subtle)]${stale ? ' opacity-60' : ''}`}>
+    <div className={`bg-[var(--raised)] rounded-xl p-4 border border-[var(--border-card-new)]${stale ? ' opacity-60' : ''}`}>
       {/* Top Row */}
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4 mb-4">
         {/* Best Block */}
@@ -458,7 +496,7 @@ function IncidentsStrip({ incidents, isCollapsed, onToggle }: { incidents: Incid
   if (incidents.length === 0) return null;
   
   return (
-    <div className="card-xdc mb-6">
+    <div className="card-raised mb-6">
       <div className="flex items-center justify-between mb-4">
         <div className="flex items-center gap-2">
           <ShieldAlert className={`${ICON_CARD} text-[var(--critical)]`} />
@@ -662,24 +700,24 @@ function BulkActionsBar({
   );
 }
 
-// Loading State
+// Loading State — #96: shimmer skeletons while data loads
 function LoadingState() {
   return (
     <DashboardLayout>
-      <div className="card-xdc mb-6 h-32 animate-pulse">
+      <div className="card-raised mb-6 h-32" aria-busy="true" aria-label="Loading dashboard…">
         <div className="flex items-center gap-4">
-          <div className="w-20 h-20 rounded-full bg-[var(--bg-hover)]"></div>
-          <div className="space-y-2">
-            <div className="w-32 h-6 bg-[var(--bg-hover)] rounded-xl"></div>
-            <div className="w-48 h-4 bg-[var(--bg-hover)] rounded-xl"></div>
+          <div className="w-20 h-20 rounded-full skeleton"></div>
+          <div className="space-y-2 flex-1">
+            <div className="w-32 h-6 skeleton rounded-xl"></div>
+            <div className="w-48 h-4 skeleton rounded-xl"></div>
           </div>
         </div>
       </div>
-      
+
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         {[1, 2, 3, 4].map(i => (
-          <div key={i} className="card-xdc h-48 animate-pulse">
-            <div className="w-full h-full bg-[var(--bg-hover)] rounded-xl"></div>
+          <div key={i} className="card-raised h-48">
+            <div className="w-full h-full skeleton rounded-xl"></div>
           </div>
         ))}
       </div>
@@ -977,6 +1015,19 @@ function HomeContent() {
       .map(([version, count]) => ({ version, count }));
   }, [globalFilteredNodes]);
 
+  // #96 (// storage): fleet-wide disk usage summary from per-node telemetry
+  const storageStats = useMemo(() => {
+    const withDisk = globalFilteredNodes.filter(n => typeof n.diskPercent === 'number');
+    const avg = withDisk.length > 0
+      ? withDisk.reduce((s, n) => s + (n.diskPercent || 0), 0) / withDisk.length
+      : 0;
+    const max = withDisk.length > 0
+      ? Math.max(...withDisk.map(n => n.diskPercent || 0))
+      : 0;
+    const hot = withDisk.filter(n => (n.diskPercent || 0) >= 85).length;
+    return { avg, max, hot, count: withDisk.length };
+  }, [globalFilteredNodes]);
+
   // Filter and sort nodes
   const filteredNodes = useMemo(() => {
     let result = globalFilteredNodes.filter(node => {
@@ -1169,46 +1220,57 @@ function HomeContent() {
             </div>
           )}
 
-          {networkStats && (
-            <NetworkStatsBar
-              stats={networkStats}
-              lastUpdated={lastUpdated}
-              stale={networkStatsStale}
-            />
-          )}
-          {!networkStats && networkStatsStale && (
-            <div className="flex items-center gap-2 px-4 py-2.5 mb-6 rounded-xl bg-[var(--warning)]/10 border border-[var(--warning)]/30 text-[var(--warning)] text-xs">
-              <span>&#9888;</span>
-              <span>Network stats temporarily unavailable — retrying automatically.</span>
-            </div>
-          )}
+          {/* // blockchain — best block, block time, gas, TPS, epoch */}
+          <SectionBand index={0}>
+            <SectionHeader label="blockchain" lastUpdated={lastUpdated} />
+            {networkStats && (
+              <NetworkStatsBar
+                stats={networkStats}
+                lastUpdated={lastUpdated}
+                stale={networkStatsStale}
+              />
+            )}
+            {!networkStats && networkStatsStale && (
+              <div className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--warning)]/10 border border-[var(--warning)]/30 text-[var(--warning)] text-xs">
+                <span>&#9888;</span>
+                <span>Network stats temporarily unavailable — retrying automatically.</span>
+              </div>
+            )}
+          </SectionBand>
 
-          {fleet && (
-            <div className="flex items-center justify-between mb-2">
-              <div />
-              <NetworkFilter value={networkFilter} onChange={setNetworkFilter} />
-            </div>
-          )}
+          {/* // consensus — fleet health score, status counts, chain tips */}
+          <SectionBand index={1}>
+            <SectionHeader label="consensus" lastUpdated={lastUpdated} />
+            {fleet && (
+              <div className="flex items-center justify-between mb-2">
+                <div />
+                <NetworkFilter value={networkFilter} onChange={setNetworkFilter} />
+              </div>
+            )}
 
-          {fleet && (
-            <NetworkHealthBanner 
-              fleet={{
-                ...fleet,
-                totalNodes: globalFilteredNodes.length,
-                healthyNodes: globalFilteredNodes.filter(n => n.status === 'healthy').length,
-                syncingNodes: globalFilteredNodes.filter(n => n.status === 'syncing').length,
-                offlineNodes: globalFilteredNodes.filter(n => n.status === 'offline').length,
-                degradedNodes: globalFilteredNodes.filter(n => n.status === 'degraded').length,
-              }}
-              lastUpdated={lastUpdated}
-            />
-          )}
+            {fleet && (
+              <NetworkHealthBanner
+                fleet={{
+                  ...fleet,
+                  totalNodes: globalFilteredNodes.length,
+                  healthyNodes: globalFilteredNodes.filter(n => n.status === 'healthy').length,
+                  syncingNodes: globalFilteredNodes.filter(n => n.status === 'syncing').length,
+                  offlineNodes: globalFilteredNodes.filter(n => n.status === 'offline').length,
+                  degradedNodes: globalFilteredNodes.filter(n => n.status === 'degraded').length,
+                }}
+                lastUpdated={lastUpdated}
+              />
+            )}
+          </SectionBand>
 
-          {/* Client Distribution + OS Distribution + Fleet by Network */}
+          {/* // sync status — client/OS distribution, fleet storage, per-network sync */}
+          <SectionBand index={2}>
+            <SectionHeader label="sync status" lastUpdated={lastUpdated} />
+          {/* Client Distribution + OS Distribution + Fleet Storage + Fleet by Network */}
           {globalFilteredNodes.length > 0 && (
-            <div className="grid grid-cols-1 lg:grid-cols-4 gap-4 mb-6">
+            <div className="grid grid-cols-1 lg:grid-cols-5 gap-4">
               {/* Client Distribution with 3D styling */}
-              <div className="card-xdc [perspective:1000px] hover:[transform:translateY(-2px)_rotateX(2deg)] transition-all duration-300">
+              <div className="card-raised [perspective:1000px] hover:[transform:translateY(-2px)_rotateX(2deg)] transition-all duration-300">
                 <h3 className="text-base font-medium text-[var(--text-primary)] mb-4 flex items-center gap-2">
                   <span className="w-2 h-2 rounded-full bg-[var(--accent-blue)]" />
                   Client Distribution
@@ -1221,7 +1283,7 @@ function HomeContent() {
               </div>
 
               {/* OS Distribution with 3D styling */}
-              <div className="card-xdc [perspective:1000px] hover:[transform:translateY(-2px)_rotateX(2deg)] transition-all duration-300">
+              <div className="card-raised [perspective:1000px] hover:[transform:translateY(-2px)_rotateX(2deg)] transition-all duration-300">
                 <h3 className="text-base font-medium text-[var(--text-primary)] mb-4 flex items-center gap-2">
                   <span className="w-2 h-2 rounded-full bg-[var(--warning)]" />
                   OS Distribution
@@ -1233,8 +1295,47 @@ function HomeContent() {
                 />
               </div>
 
+              {/* Fleet Storage — // storage (#96): avg disk usage across the fleet */}
+              <div className="card-raised">
+                <h3 className="text-base font-medium text-[var(--text-primary)] mb-4 flex items-center gap-2">
+                  <span className="w-2 h-2 rounded-full bg-[var(--purple)]" />
+                  Fleet Storage
+                </h3>
+                <div className="text-2xl font-medium font-mono-nums text-[var(--text-primary)]">
+                  {storageStats.avg.toFixed(1)}%
+                </div>
+                <p className="text-xs text-[var(--text-tertiary)] uppercase tracking-wider mb-3">
+                  Avg disk used
+                </p>
+                <div className="w-full h-1.5 bg-[rgba(255,255,255,0.06)] rounded-full overflow-hidden mb-3">
+                  <div
+                    className="h-full rounded-full transition-all"
+                    style={{
+                      width: `${Math.min(100, storageStats.avg)}%`,
+                      backgroundColor: storageStats.avg >= 85 ? 'var(--critical)' : storageStats.avg >= 70 ? 'var(--warning)' : 'var(--success)',
+                    }}
+                  />
+                </div>
+                <div className="space-y-1 text-xs text-[var(--text-tertiary)]">
+                  <div className="flex justify-between">
+                    <span>Nodes ≥ 85%</span>
+                    <span className={`font-mono-nums ${storageStats.hot > 0 ? 'text-[var(--critical)]' : 'text-[var(--text-primary)]'}`}>
+                      {storageStats.hot}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>Max disk</span>
+                    <span className="font-mono-nums text-[var(--text-primary)]">{storageStats.max.toFixed(1)}%</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>Reporting</span>
+                    <span className="font-mono-nums text-[var(--text-primary)]">{storageStats.count} nodes</span>
+                  </div>
+                </div>
+              </div>
+
               {/* Fleet by Network with 3D bar chart style */}
-              <div className="card-xdc lg:col-span-2">
+              <div className="card-raised lg:col-span-2">
                 <h3 className="text-base font-medium text-[var(--text-primary)] mb-4 flex items-center gap-2">
                   <span className="w-2 h-2 rounded-full bg-[var(--success)]" />
                   Fleet by Network
@@ -1319,6 +1420,17 @@ function HomeContent() {
               </div>
             </div>
           )}
+          </SectionBand>
+
+          {/* // live blocks — real-time block feed, terminal-style log (#96) */}
+          <SectionBand index={3}>
+            <SectionHeader label="live blocks" lastUpdated={lastUpdated} />
+            <BlockFeed />
+          </SectionBand>
+
+          {/* // server — incidents and fleet nodes */}
+          <SectionBand index={4}>
+            <SectionHeader label="server" lastUpdated={lastUpdated} />
 
           {incidents.length > 0 && (
             <IncidentsStrip 
@@ -1333,7 +1445,7 @@ function HomeContent() {
             <IncidentsPanel refreshInterval={30000} />
           </div>
 
-          <div className="mb-6">
+          <div>
             {/* Header Row */}
             <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 mb-4">
               <div className="flex items-center gap-3">
@@ -1443,11 +1555,12 @@ function HomeContent() {
               />
             )}
           </div>
+          </SectionBand>
 
       {/* Bulk Delete Confirmation Modal */}
       {showDeleteConfirm && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
-          <div className="bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-xl p-6 max-w-md w-full mx-4 shadow-xl">
+          <div className="bg-[var(--raised)] border border-[var(--border-card-new)] rounded-xl p-6 max-w-md w-full mx-4 shadow-xl">
             <div className="flex items-start gap-3 mb-4">
               <div className="w-10 h-10 rounded-xl bg-red-500/10 flex items-center justify-center text-red-500">
                 <AlertTriangle className={ICON_CARD} />

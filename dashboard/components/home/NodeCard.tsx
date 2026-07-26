@@ -222,7 +222,7 @@ export default function NodeCard({ node, onClick }: { node: NodeShape; onClick: 
   return (
     <div
       onClick={onClick}
-      className="card-xdc cursor-pointer transition-all duration-300 [perspective:1000px] hover:[transform:translateY(-6px)_translateZ(20px)_rotateX(2deg)] hover:shadow-[0_20px_40px_-10px_rgba(0,0,0,0.5),0_10px_20px_-10px_rgba(0,0,0,0.3)] hover:border-[var(--accent-blue)]/30 group"
+      className="card-raised cursor-pointer transition-all duration-300 [perspective:1000px] hover:[transform:translateY(-6px)_translateZ(20px)_rotateX(2deg)] hover:shadow-[0_20px_40px_-10px_rgba(0,0,0,0.5),0_10px_20px_-10px_rgba(0,0,0,0.3)] hover:border-[var(--accent-blue)]/30 group"
       style={{ transformStyle: 'preserve-3d' }}
     >
       <div className="flex items-start justify-between mb-3">

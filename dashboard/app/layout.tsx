@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { headers } from "next/headers";
 import { ThemeProvider } from "next-themes";
+import localFont from "next/font/local";
 import "./globals.css";
 import { ServiceWorkerRegistration } from "@/components/ServiceWorkerRegistration";
 import { WebVitalsReporter } from "@/components/WebVitalsReporter";
@@ -10,6 +11,16 @@ import "@/lib/server-init";
 
 // #635: system-font stack — no Google webfonts, faster FCP, native feel.
 // CSS variables --font-sans / --font-mono are defined in globals.css.
+
+// #96: JetBrains Mono for stats (block heights, peer counts, TPS, percentages)
+// and // section labels. Self-hosted woff2 (CSP is font-src 'self'), exposed
+// as --font-jetbrains-mono; globals.css falls back to the system mono stack.
+const jetbrainsMono = localFont({
+  src: "./fonts/JetBrainsMonoVF.woff2",
+  variable: "--font-jetbrains-mono",
+  weight: "100 900",
+  display: "swap",
+});
 
 export const metadata: Metadata = {
   title: "XDC SkyNet | Network Ownership Dashboard",
@@ -54,7 +65,7 @@ export default async function RootLayout({
         <meta name="format-detection" content="telephone=no" />
         <link rel="apple-touch-icon" href="/xdc-logo.png" />
       </head>
-      <body className="antialiased">
+      <body className={`${jetbrainsMono.variable} antialiased`}>
         <ThemeProvider
           attribute="data-theme"
           defaultTheme="dark"

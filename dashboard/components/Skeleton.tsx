@@ -11,9 +11,10 @@ interface ShimmerProps {
 }
 
 export function Shimmer({ className = '' }: ShimmerProps) {
+  // .skeleton (globals.css) provides the shimmer sweep animation (#96).
   return (
     <div
-      className={`animate-pulse bg-[var(--bg-hover)] rounded-xl ${className}`}
+      className={`skeleton ${className}`}
       aria-hidden="true"
     />
   );
