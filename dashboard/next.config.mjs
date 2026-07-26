@@ -3,9 +3,12 @@ import { withSentryConfig } from '@sentry/nextjs';
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  experimental: {
-    serverComponentsExternalPackages: ["ioredis", "prom-client"],
-  },
+  // ioredis + prom-client use Node.js built-ins (node:diagnostics_channel,
+  // etc.) and must never be bundled. Next 15 moved this out of `experimental`;
+  // the deprecated experimental key is ignored, which re-breaks the build
+  // with UnhandledSchemeError (#347). Regression-guarded by
+  // __tests__/next-config.test.ts (#392).
+  serverExternalPackages: ["ioredis", "prom-client"],
   webpack: (config, { isServer }) => {
     // ioredis + prom-client use Node.js built-ins (node:diagnostics_channel, etc.).
     // These are only loaded on the Node.js runtime, not Edge. Mark as external so
@@ -94,7 +97,6 @@ export default process.env.SENTRY_DSN
       silent: true,
       // Upload source maps in CI/prod only
       widenClientFileUpload: true,
-      hideSourceMaps: true,
       disableLogger: true,
       automaticVercelMonitors: false,
     })

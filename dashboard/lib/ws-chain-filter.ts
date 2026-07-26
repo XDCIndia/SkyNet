@@ -65,5 +65,6 @@ export function filterBlocksPayloadForChain(
     topMiners: pickChain(payload.topMiners, key),
     propagationHistogram: pickChain(payload.propagationHistogram, key),
     best: pickChain(payload.best, key),
+    recent: pickChain(payload.recent, key),
   };
 }

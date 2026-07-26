@@ -1,6 +1,8 @@
 'use client';
 
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo, useId } from "react";
+import { timeAgo, fetchErrorMessage, sparklineGradientId } from "@/lib/v2-helpers";
+import { ErrorState } from "@/components/ui";
 
 interface NodeData {
   id: string; name: string; host: string; clientType: string; nodeType: string;
@@ -46,7 +48,7 @@ function DonutChart({ data, size = 130 }: { data: { name: string; value: number;
 function Sparkline({ data, color, w = 90, h = 26 }: { data: number[]; color: string; w?: number; h?: number }) {
   const max = Math.max(...data), min = Math.min(...data), range = max - min || 1;
   const pts = data.map((v, i) => `${(i / (data.length - 1)) * w},${h - ((v - min) / range) * (h - 4) - 2}`).join(" ");
-  const id = `sp${color.replace(/[^a-z0-9]/gi, "")}${Math.random().toString(36).slice(2,5)}`;
+  const id = sparklineGradientId(color, useId());
   const ly = parseFloat(pts.split(" ").pop()!.split(",")[1] ?? '0');
   return (
     <svg width={w} height={h} style={{ overflow: "visible" }}>
@@ -103,7 +105,7 @@ function NodeCard({ node, index }: { node: NodeData; index: number }) {
   const sc = node.status === "healthy" ? "#30D158" : node.status === "syncing" ? "#0AD4FF" : node.status === "degraded" ? "#FF9F0A" : "#FF453A";
   const clientLabel = (node.clientType || "?").charAt(0)?.toUpperCase() + (node.clientType || "").slice(1);
   const osLabel = node.os_info?.release ? node.os_info.release.replace(/\s+LTS/, "").split(" ").slice(0, 2).join(" ") : "Linux";
-  const ago = (() => { const d = Date.now() - new Date(node.lastSeen).getTime(); return d < 60000 ? `${Math.floor(d / 1000)}s ago` : d < 3600000 ? `${Math.floor(d / 60000)}m ago` : `${Math.floor(d / 3600000)}h ago`; })();
+  const ago = useMemo(() => timeAgo(node.lastSeen), [node.lastSeen]);
   const spark = [0, 0, node.syncPercent * 0.4, node.syncPercent * 0.7, node.syncPercent, node.syncPercent, node.syncPercent].map(v => v + Math.random() * 0.2);
   const cpu = Math.round(node.cpuPercent || 0), mem = Math.round(node.memoryPercent || 0), disk = Math.round(node.diskPercent || 0);
   const peak = node.peakBlock || node.fleetMaxBlock || 0;
@@ -166,13 +168,20 @@ export default function SkyNetV2Dashboard() {
   const [fleet, setFleet] = useState<FleetData | null>(null);
   const [loading, setLoading] = useState(true);
   const [lastRefresh, setLastRefresh] = useState(Date.now());
+  const [error, setError] = useState<string | null>(null);
 
   const fetchFleet = useCallback(async () => {
     try {
+      setError(null);
       const res = await fetch('/api/v1/fleet/status', { cache: 'no-store' });
+      if (!res.ok) throw new Error(`Fleet status request failed (${res.status})`);
       const json = await res.json();
       if (json.success) { setFleet(json.data); setLastRefresh(Date.now()); }
-    } catch (e) { console.error(e); } finally { setLoading(false); }
+      else throw new Error(json.error || 'Fleet status request failed');
+    } catch (e) {
+      console.error(e);
+      setError(fetchErrorMessage(e, 'Failed to load fleet status'));
+    } finally { setLoading(false); }
   }, []);
 
   useEffect(() => { fetchFleet(); const t = setInterval(fetchFleet, 15000); return () => clearInterval(t); }, [fetchFleet]);
@@ -206,6 +215,20 @@ export default function SkyNetV2Dashboard() {
     </div>
   );
 
+  // Full-page error only when there is no data to show; with stale data a
+  // banner (below) keeps the last good snapshot visible while retrying.
+  if (error && !fleet) {
+    return (
+      <div className="glass-card" style={{ marginTop: 24 }}>
+        <ErrorState
+          title="Unable to load fleet status"
+          message={error}
+          onRetry={fetchFleet}
+        />
+      </div>
+    );
+  }
+
   return (
     <>
       <style>{`
@@ -213,6 +236,17 @@ export default function SkyNetV2Dashboard() {
         .hex-row{display:flex;gap:8px;margin-bottom:22px;opacity:0;animation:fadeUp .7s ease .2s forwards;flex-wrap:wrap}
         @media(max-width:640px){.hex-item{min-width:calc(33.33% - 6px);flex:none}.hex-row{gap:5px}}
       `}</style>
+
+      {/* Stale-data error banner: last good snapshot stays visible, retry offered */}
+      {error && (
+        <div role="alert" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, padding: "10px 14px", marginBottom: 14, borderRadius: 10, background: "rgba(255,69,58,0.08)", border: "1px solid rgba(255,69,58,0.25)", flexWrap: "wrap" }}>
+          <span style={{ fontSize: 12, color: "#FF453A" }}>Unable to refresh fleet status: {error}. Showing last known data.</span>
+          <button onClick={fetchFleet}
+            style={{ padding: "5px 12px", borderRadius: 8, background: "rgba(255,69,58,0.1)", border: "1px solid rgba(255,69,58,0.3)", color: "#FF453A", fontSize: 11, fontWeight: 600, cursor: "pointer" }}>
+            ↺ Retry
+          </button>
+        </div>
+      )}
 
       {/* Header */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 26, opacity: 0, animation: "fadeUp 0.8s ease 0.1s forwards", flexWrap: "wrap", gap: 14 }}>
