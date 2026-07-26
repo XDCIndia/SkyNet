@@ -383,6 +383,18 @@ export function isChainAllowed(chainId: number | undefined): boolean {
 export const MAX_BLOCK_AGE_SECONDS = 600; // 10 minutes
 
 /**
+ * Blocks timestamped further than this AHEAD of the server clock are forged
+ * or hopelessly clock-skewed. R9: the age check below only looks backwards,
+ * so a rogue fleet node (shared ETHSTATS_WS_SECRET) could insert blocks
+ * dated next year — skewing avg-block-time windows and pinning a fake tip.
+ * 30s tolerates ordinary NTP drift; XDC block time is ~2s.
+ */
+export const MAX_BLOCK_FUTURE_SKEW_SECONDS = 30;
+
+/** Canonical 32-byte 0x-prefixed hash — anything else is a forged/garbage key. */
+const BLOCK_HASH_RE = /^0x[0-9a-fA-F]{64}$/;
+
+/**
  * True when the persisted connection IP is loopback (127.0.0.1 / ::1).
  * Smoke-test nodes run on the same host and must never write stats_blocks —
  * a test node once injected block 81234567/0xdeadbeef as chain-50 best_block.
@@ -404,6 +416,13 @@ export function isLoopbackIp(ip?: string): boolean {
  *  - blockTime is more than MAX_BLOCK_AGE_SECONDS older than the server
  *    clock — nodes catching up re-report years-old blocks and flood the
  *    table + realtime channel with historical data
+ *  - blockTime is more than MAX_BLOCK_FUTURE_SKEW_SECONDS AHEAD of the
+ *    server clock (R9) — the backwards age check alone let a rogue fleet
+ *    node insert future-dated blocks that skew avg-block-time and pin a
+ *    fake tip (which also suppresses the stale badge via blocks_fresh)
+ *  - blockHash is not a canonical 0x-prefixed 32-byte hash (R9) — the row
+ *    is keyed (chain_id, hash) with ON CONFLICT DO NOTHING, so a
+ *    free-form hash is a guaranteed-insert forgery key
  *  - the node's persisted IP is loopback — local smoke-test nodes
  *  - the record's chain is outside the ETHSTATS_ALLOWED_CHAINS allowlist
  *    (#549 — forged chains must never render as phantom networks)
@@ -417,11 +436,13 @@ export function shouldRecordStatsBlock(
 ): boolean {
   if (rec.chainId === undefined || !rec.blockHash) return false;
   if (!isChainAllowed(rec.chainId)) return false; // #549 forged chain
+  if (!BLOCK_HASH_RE.test(rec.blockHash)) return false; // R9 forgery key
   if (!rec.blockHeight) return false; // 0 or undefined
   if (!rec.blockTime) return false;   // 0, null or undefined
   if (isLoopbackIp(rec.nodeIp)) return false;
   const ageSeconds = nowMs / 1000 - rec.blockTime;
   if (ageSeconds > MAX_BLOCK_AGE_SECONDS) return false;
+  if (ageSeconds < -MAX_BLOCK_FUTURE_SKEW_SECONDS) return false; // R9 future-dated
   return true;
 }
 

@@ -4,6 +4,7 @@ import { createErrorResponse, withErrorHandling } from '@/lib/errors';
 import { logger } from '@/lib/logger';
 import { getClientIP } from '@/lib/rate-limiter';
 import { chainIdForNetwork } from '@/lib/chain-id';
+import { hostValidationError } from '@/lib/public-host';
 import { z } from 'zod';
 import crypto from 'crypto';
 
@@ -201,8 +202,36 @@ async function postHandler(request: NextRequest) {
       // Parse smart node name for metadata extraction
       const smartNameInfo = parseSmartNodeName(nodeName);
 
-      // Extract IP from fingerprint or use provided IP
-      const hostIp = data.ip || data.fingerprint.split('@')[1] || 'unknown';
+      // Extract IP from fingerprint or use provided IP. Use the same parser
+      // as the recovery path: a naive split('@')[1] keeps the
+      // `:client:network` suffix, which then fails host validation below.
+      const hostIp = data.ip || extractFingerprintIp(data.fingerprint) || 'unknown';
+
+      // R9: hostIp is stored verbatim on the new node row, and server-side
+      // jobs (lib/collector.ts) POST JSON-RPC to every active node's host —
+      // the same blind-SSRF primitive #548 closed on /register. Apply the
+      // identical guard here. 'unknown' means no fetchable host was supplied.
+      // (The recovery path above never stores a host, so it is not gated —
+      // gating it would also break private-fleet recovery behind NAT.)
+      if (hostIp !== 'unknown') {
+        const hostError = hostValidationError(hostIp);
+        if (hostError) {
+          return { hostRejected: true as const, reason: hostError };
+        }
+      }
+
+      // R9: hostIp is stored verbatim on the new node row, and server-side
+      // jobs (lib/collector.ts) POST JSON-RPC to every active node's host —
+      // the same blind-SSRF primitive #548 closed on /register. Apply the
+      // identical guard here. 'unknown' means no fetchable host was supplied.
+      // (The recovery path above never stores a host, so it is not gated —
+      // gating it would also break private-fleet recovery behind NAT.)
+      if (hostIp !== 'unknown') {
+        const hostError = hostValidationError(hostIp);
+        if (hostError) {
+          return { hostRejected: true as const, reason: hostError };
+        }
+      }
 
       // Insert new node with fingerprint and smart name metadata
       const nodeResult = await client.query(
@@ -269,6 +298,13 @@ async function postHandler(request: NextRequest) {
       return NextResponse.json(
         { success: false, error: 'Identity verification failed' },
         { status: 403 }
+      );
+    }
+
+    if ('hostRejected' in result) {
+      return NextResponse.json(
+        { success: false, error: `Invalid host: ${result.reason}` },
+        { status: 400 }
       );
     }
 

@@ -54,6 +54,13 @@ export const RATE_LIMIT_TIERS = {
     windowMs: 60_000,
     maxRequests: parseInt(process.env.RATE_LIMIT_HEARTBEAT || '600', 10),
   },
+  // Node identify (auto-registration / key recovery) — per IP. Each call
+  // creates two DB rows and returns live credentials; under the generic
+  // public tier one address could mint ~36k phantom active nodes per hour.
+  identify: {
+    windowMs: 60_000,
+    maxRequests: parseInt(process.env.RATE_LIMIT_IDENTIFY || '10', 10),
+  },
 } as const;
 
 export type RateLimitTier = keyof typeof RATE_LIMIT_TIERS;
@@ -471,6 +478,13 @@ export function determineRateLimitTier(
   if (path.includes('/nodes/heartbeat')) {
     return 'heartbeat';
   }
+
+  // Node identify mints credentials + DB rows per call — tightest tier,
+  // applied before the authenticated check (its callers are keyless by
+  // design, and a leaked key shouldn't widen it either).
+  if (path.includes('/nodes/identify')) {
+    return 'identify';
+  }
   
   // Authenticated requests - 600 req/min per key
   if (apiKey) {
@@ -494,6 +508,28 @@ export function getHeartbeatIdentifier(req: Request): string | null {
   
   // Fall back to IP if no node ID available
   return getClientIP(req);
+}
+
+/**
+ * Resolve the bucket identifier for a tier (R10 audit fix).
+ * Identify callers are keyless by design — any Bearer value presented there
+ * is unvalidated attacker input. Keying the identify bucket on it lets a
+ * client mint a virgin bucket per request by rotating the header, defeating
+ * the tier entirely; the identify tier is therefore always keyed on the
+ * (proxy-verified) client IP.
+ */
+export function getIdentifierForTier(
+  req: Request,
+  tier: RateLimitTier,
+  apiKey?: string | null
+): string {
+  if (tier === 'heartbeat') {
+    return getHeartbeatIdentifier(req) || getClientIP(req);
+  }
+  if (tier === 'identify') {
+    return `ip:${getClientIP(req)}`;
+  }
+  return getRateLimitIdentifier(req, apiKey);
 }
 
 // =============================================================================

@@ -6,6 +6,10 @@ import { Pool, Client } from 'pg';
 import crypto from 'crypto';
 import { safeForLog } from './lib/logger';
 import { remoteIpFromRequest } from './lib/remote-ip';
+// R9: mask node IPs for ANONYMOUS consumers of the public `nodes` channel
+// (lib/mask-ip is separate so tests can import it — this file self-executes
+// main() and can never be imported by a test).
+import { maskPublicIp } from './lib/mask-ip';
 
 // =============================================================================
 // Configuration
@@ -285,7 +289,7 @@ function chainName(chainId: number): string {
 const PROPAGATION_BUCKET_EDGES_MS = [100, 250, 500, 1000, 2500];
 const PROPAGATION_OVERFLOW_BUCKET_MS = 10000;
 
-function buildNodesMessageData(nodeRows: StatsRow[], networkRows: StatsRow[]) {
+function buildNodesMessageData(nodeRows: StatsRow[], networkRows: StatsRow[], maskIps = false) {
   return {
     network: networkRows.map((row) => {
       const chainId = Number(row.chain_id);
@@ -307,7 +311,7 @@ function buildNodesMessageData(nodeRows: StatsRow[], networkRows: StatsRow[]) {
       name: String(row.name ?? ''),
       chainId: toNumOrNull(row.chain_id),
       network: (row.network as string | null) ?? null,
-      ip: (row.node_ip as string | null) ?? null,
+      ip: maskIps ? maskPublicIp((row.node_ip as string | null) ?? null) : ((row.node_ip as string | null) ?? null),
       coinbase: (row.coinbase as string | null) ?? null,
       clientType: (row.client_type as string | null) ?? null,
       clientVersion: (row.client_version as string | null) ?? null,
@@ -460,13 +464,28 @@ interface BroadcastMessage {
   timestamp: string;
 }
 
-function broadcastToChannel(wss: WebSocketServer, channel: string, data: unknown): void {
+// R9: last serialized frame per broadcast channel, with its build time.
+// New subscribers get this snapshot immediately on connect/subscribe instead
+// of staring at a spinner until the next 10s tick (the "lone spinner"
+// first-90-seconds gap). Frames older than SNAPSHOT_FRESH_MS are treated as
+// absent and a refresh is triggered instead of serving stale-as-live data.
+const SNAPSHOT_FRESH_MS = 30_000;
+const lastChannelFrames = new Map<string, { frame: string; anonFrame: string | null; at: number }>();
+
+function broadcastToChannel(wss: WebSocketServer, channel: string, data: unknown, anonData?: unknown): void {
   const message: BroadcastMessage = {
     type: channel as BroadcastMessage['type'],
     data,
     timestamp: new Date().toISOString(),
   };
   const messageStr = JSON.stringify(message);
+  // R9: channels may carry a redacted variant for anonymous sockets (nodes:
+  // masked IPs). Anonymous sockets receive anonData; authenticated sockets
+  // receive the full frame. Both are cached for the snapshot path.
+  const anonStr = anonData !== undefined
+    ? JSON.stringify({ ...message, data: anonData })
+    : null;
+  lastChannelFrames.set(channel, { frame: messageStr, anonFrame: anonStr, at: Date.now() });
 
   wss.clients.forEach((socket) => {
     const ws = socket as HardenedWebSocket;
@@ -500,11 +519,15 @@ function broadcastToChannel(wss: WebSocketServer, channel: string, data: unknown
       return; // skip this client, don't block the loop
     }
 
-    ws.send(messageStr);
+    ws.send(anonStr !== null && !ws.isAuthenticated ? anonStr : messageStr);
   });
 }
 
 async function broadcastUpdates(wss: WebSocketServer): Promise<void> {
+  // R9: with no connected clients the 10s tick ran 7 DB queries forever for
+  // zero consumers. Skip; the snapshot-refresh path re-primes the cache the
+  // moment a subscriber appears.
+  if (wss.clients.size === 0) return;
   try {
     const [metrics, incidents, peers, health, statsNodes, statsNetwork, statsCharts] = await Promise.all([
       getLatestMetrics(),
@@ -519,13 +542,61 @@ async function broadcastUpdates(wss: WebSocketServer): Promise<void> {
     broadcastToChannel(wss, 'incidents', { count: (incidents as unknown[]).length, data: incidents });
     broadcastToChannel(wss, 'peers',   peers);
     broadcastToChannel(wss, 'health',  health);
-    broadcastToChannel(wss, 'nodes',   buildNodesMessageData(statsNodes, statsNetwork));
+    broadcastToChannel(
+      wss,
+      'nodes',
+      buildNodesMessageData(statsNodes, statsNetwork),
+      buildNodesMessageData(statsNodes, statsNetwork, true) // R9 anon variant: masked IPs
+    );
     broadcastToChannel(wss, 'blocks',  buildBlocksMessageData(statsCharts, statsNodes, statsNetwork));
   } catch (error) {
     jsonLog('error', 'ws_broadcast_error', {
       stack: safeForLog(error instanceof Error ? error.stack : String(error)),
     });
   }
+}
+
+/**
+ * R9: send the cached fresh frames for every channel this socket is
+ * subscribed to (private channels only when authenticated — the same gate
+ * broadcastToChannel applies). Returns true when every wanted channel had a
+ * fresh frame to serve; false means the caller should trigger a refresh.
+ */
+function sendSnapshotToSocket(ws: HardenedWebSocket): boolean {
+  if (ws.readyState !== WebSocket.OPEN) return true;
+  const subs = clientSubscriptions.get(ws);
+  if (!subs || subs.size === 0) return true;
+  const wanted = subs.has('all')
+    ? [...PUBLIC_CHANNELS, ...PRIVATE_CHANNELS]
+    : Array.from(subs);
+  let allFresh = true;
+  for (const channel of wanted) {
+    if (PRIVATE_CHANNELS.has(channel) && !ws.isAuthenticated) continue;
+    if (!PUBLIC_CHANNELS.has(channel) && !PRIVATE_CHANNELS.has(channel)) continue;
+    const entry = lastChannelFrames.get(channel);
+    if (entry && Date.now() - entry.at <= SNAPSHOT_FRESH_MS) {
+      ws.send(entry.anonFrame !== null && !ws.isAuthenticated ? entry.anonFrame : entry.frame);
+    } else {
+      allFresh = false;
+    }
+  }
+  return allFresh;
+}
+
+/** Coalesced one-shot refresh for snapshot misses (subscribe/connect storms
+ * collapse onto a single broadcastUpdates run). */
+let snapshotRefresh: Promise<void> | null = null;
+function triggerSnapshotRefresh(wss: WebSocketServer): void {
+  if (snapshotRefresh) return;
+  snapshotRefresh = broadcastUpdates(wss)
+    .catch((err) =>
+      jsonLog('error', 'ws_snapshot_refresh_error', {
+        stack: safeForLog(err instanceof Error ? err.stack : String(err)),
+      })
+    )
+    .finally(() => {
+      snapshotRefresh = null;
+    });
 }
 
 // =============================================================================
@@ -555,7 +626,7 @@ function authenticateClient(token: string): { valid: boolean; userId?: string; n
 // Message handler
 // =============================================================================
 
-function handleClientMessage(ws: HardenedWebSocket, message: string): void {
+function handleClientMessage(wss: WebSocketServer, ws: HardenedWebSocket, message: string): void {
   // Primitive 3: update idle timestamp on every incoming message
   ws.lastActivityAt = Date.now();
 
@@ -595,6 +666,9 @@ function handleClientMessage(ws: HardenedWebSocket, message: string): void {
           data: { userId: auth.userId },
           timestamp: new Date().toISOString(),
         }));
+        // R9: private channels were just granted — serve their cached frames
+        // immediately instead of waiting for the next tick.
+        if (!sendSnapshotToSocket(ws)) triggerSnapshotRefresh(wss);
         break;
       }
 
@@ -621,6 +695,10 @@ function handleClientMessage(ws: HardenedWebSocket, message: string): void {
           data: { subscribed: Array.from(subs) },
           timestamp: new Date().toISOString(),
         }));
+        // R9: immediate snapshot for the newly-subscribed channels — kills
+        // the 0-10s "lone spinner" first paint; a cache miss triggers one
+        // coalesced refresh rather than a per-subscribe query storm.
+        if (!sendSnapshotToSocket(ws)) triggerSnapshotRefresh(wss);
         break;
       }
 
@@ -775,7 +853,7 @@ function main(): void {
     });
 
     ws.on('message', (message) => {
-      handleClientMessage(ws, message.toString());
+      handleClientMessage(wss, ws, message.toString());
     });
 
     ws.on('close', (code, reason) => {
@@ -804,13 +882,12 @@ function main(): void {
       });
     });
 
-    if (!WS_AUTH_REQUIRED) {
-      broadcastUpdates(wss).catch((err) =>
-        jsonLog('error', 'ws_initial_broadcast_error', {
-          stack: safeForLog(err instanceof Error ? err.stack : String(err)),
-        })
-      );
-    }
+    // R9: default subs (nodes/blocks) are already set — serve the cached
+    // snapshot immediately. This REPLACES the old `!WS_AUTH_REQUIRED →
+    // broadcastUpdates(wss)` per-connection block, which ran 7 DB queries and
+    // re-broadcast to EVERY client on each new connection (a connect-storm
+    // query/egress amplifier).
+    if (!sendSnapshotToSocket(ws)) triggerSnapshotRefresh(wss);
   });
 
   // Periodic broadcasts every 10 seconds
@@ -831,6 +908,9 @@ function main(): void {
     if (statsNotifyTimer) return;
     statsNotifyTimer = setTimeout(() => {
       statsNotifyTimer = null;
+      // R9: no consumers — skip the 3 view queries (block notifies keep
+      // arriving ~every 2s regardless of whether anyone is watching).
+      if (wss.clients.size === 0) return;
       (async () => {
         const [statsNodes, statsNetwork, statsCharts] = await Promise.all([
           getStatsNodes(),
