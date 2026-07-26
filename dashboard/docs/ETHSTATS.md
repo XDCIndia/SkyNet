@@ -89,6 +89,19 @@ is the migration checklist**: once it goes quiet, remove
 `ETHSTATS_ENFORCE_KEYED_NAMES=0` (if set) from `dashboard/.env.local` and
 `pm2 restart skynet-ethstats --update-env` to enforce the squat guard.
 
+Two operational notes:
+
+- **Key rotation**: the squat guard counts only `is_active` keys.
+  Deactivating a key flips its name back to shared-secret-accepted — mint
+  the replacement key and switch the node over BEFORE deactivating the old
+  one.
+- **Trust root**: a keyed hello is only as trustworthy as the registration
+  that minted the key. `/api/v1/nodes/identify` registration for NEW
+  (name, chain) pairs is unauthenticated by design (fleet onboarding), so
+  register your node's name on every chain it reports on BEFORE an
+  impersonator can squat the pair — existing pairs are protected by the
+  fingerprint + peer-IP binding (#534).
+
 Set `ETHSTATS_WS_SECRET` in `dashboard/.env.local` (gitignored) alongside the
 other secrets.  PM2 inherits the shell environment, so `set -a; source .env.local; set +a`
 before starting.

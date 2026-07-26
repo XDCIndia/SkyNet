@@ -159,4 +159,14 @@ describe('resolveHelloAuth enforcement knobs (#586)', () => {
     );
     expect(d).toMatchObject({ ok: true, mode: 'shared', keyStateError: true });
   });
+
+  it('invalid secret on a keyed name under enforcement stays invalid-secret (guard only gates shared)', async () => {
+    const { db } = stubDb(true, false);
+    const d = await resolveHelloAuth(
+      db,
+      { secret: 'nope', name: 'xdc168-fast-mainnet', chainId: 50, sharedSecretsRaw: SHARED },
+      { enforceKeyedNames: true },
+    );
+    expect(d).toMatchObject({ ok: false, reason: 'invalid-secret' });
+  });
 });

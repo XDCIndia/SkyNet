@@ -63,7 +63,7 @@ export interface HelloAuthInput {
   name: string;
   /** Chain from hello.info.net; undefined (→ NULL) is matched with IS NOT DISTINCT FROM. */
   chainId?: number;
-  /** Raw ETHSTATS_WS_SECRET value (''-separated list); '' disables shared auth. */
+  /** Raw ETHSTATS_WS_SECRET value ('|'-separated list); '' disables shared auth. */
   sharedSecretsRaw: string;
 }
 
