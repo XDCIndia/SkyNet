@@ -4,6 +4,7 @@ import { POST as diagnosticsPOST } from '@/app/api/diagnostics/route';
 import { POST as collectorPOST } from '@/app/api/collector/route';
 import { GET as internalMetricsGET } from '@/app/api/internal/metrics/route';
 import { GET as gatewayGET } from '@/app/api/gateway/[[...path]]/route';
+import { POST as peersBanPOST, DELETE as peersBanDELETE } from '@/app/api/peers/ban/route';
 import { createMockRequest, mockPgPool } from '@/lib/test-utils';
 
 // #547: these routes checked only auth.valid, but anonymous public
@@ -70,6 +71,25 @@ describe('admin gate on auth.valid-only sensitive routes (#547)', () => {
     asNodeKey();
     const res = await gatewayGET(
       createMockRequest('GET', 'http://localhost/api/gateway/health', { headers: authHeader })
+    );
+    expect(res.status).toBe(403);
+  });
+
+  it('POST /api/peers/ban → 403 for a node-scoped key', async () => {
+    asNodeKey();
+    const res = await peersBanPOST(
+      createMockRequest('POST', 'http://localhost/api/peers/ban', {
+        headers: authHeader,
+        body: { enode: 'enode://abc@1.2.3.4:30303' },
+      })
+    );
+    expect(res.status).toBe(403);
+  });
+
+  it('DELETE /api/peers/ban → 403 for a node-scoped key', async () => {
+    asNodeKey();
+    const res = await peersBanDELETE(
+      createMockRequest('DELETE', 'http://localhost/api/peers/ban?enode=enode://abc@1.2.3.4:30303', { headers: authHeader })
     );
     expect(res.status).toBe(403);
   });
