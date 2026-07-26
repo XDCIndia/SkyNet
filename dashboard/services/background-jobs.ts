@@ -8,6 +8,7 @@
  * Issue: #33  - Cross-Client Block Hash Divergence (60-second job)
  * Issue: #34  - 'Invalid Ancestor' Sync Error Detection
  * Issue: #491 - Synthetic RPC Probe Runner (60-second job)
+ * Issue: #505 - Contract/Event Watch Poller (60-second job)
  */
 
 import { startAlertEngine } from '@/lib/alert-engine';
@@ -26,6 +27,7 @@ import {
 } from '@/lib/stall-predictor';
 import { backfillRecentEpochs } from '@/lib/sealing-accountability';
 import { startRpcProbeRunner } from './rpc-probe-runner';
+import { startContractWatchPoller } from '@/lib/contract-watches';
 
 interface JobConfig {
   name: string;
@@ -668,6 +670,17 @@ const jobs: JobConfig[] = [
     enabled: process.env.ENABLE_RPC_PROBES !== 'false',
     intervalMs: parseInt(process.env.RPC_PROBE_INTERVAL_MS || '60000', 10),
     startFunction: startRpcProbeRunner,
+  },
+  // Issue #505: Contract/event-level alerting — polls eth_getLogs for
+  // configured watches (skynet.contract_watches, migration 119) every 60 s.
+  // Degrades gracefully when the upstream RPC is down: the watch is marked
+  // errored and retried next cycle, the job never crashes.
+  {
+    name: 'ContractWatchPoller',
+    enabled: process.env.ENABLE_CONTRACT_WATCHES !== 'false',
+    intervalMs: parseInt(process.env.CONTRACT_WATCH_INTERVAL_MS || '60000', 10),
+    startFunction: () =>
+      startContractWatchPoller(parseInt(process.env.CONTRACT_WATCH_INTERVAL_MS || '60000', 10)),
   },
 ];
 

@@ -94,6 +94,24 @@ interface ActiveAlert {
   resolved_at?: string;
 }
 
+// #505 — contract event watch (snake_case mirrors the /api/v1/watches rows)
+interface ContractWatch {
+  id: number;
+  address: string;
+  topic0: string;
+  event_signature: string | null;
+  label: string;
+  chain_id: number;
+  severity: 'critical' | 'warning' | 'info';
+  is_active: boolean;
+  last_checked_block: number | null;
+  last_match_at: string | null;
+  last_error: string | null;
+  consecutive_failures: number;
+  created_at: string;
+  updated_at: string;
+}
+
 const CONDITION_TYPES = [
   { value: 'node_offline', label: 'Node Offline', icon: <Server className="w-4 h-4" />, unit: 'min', unitLabel: 'minutes', description: 'Alert fires when the node has not sent a heartbeat for this many minutes.' },
   { value: 'sync_behind', label: 'Sync Behind', icon: <Clock className="w-4 h-4" />, unit: 'blocks', unitLabel: 'blocks', description: 'Alert fires when the node is more than this many blocks behind the network head.' },
@@ -125,7 +143,7 @@ function StatusBadge({ status }: { status: string }) {
 }
 
 export default function AlertsPage() {
-  const [activeTab, setActiveTab] = useState<'active' | 'rules' | 'channels' | 'history'>('active');
+  const [activeTab, setActiveTab] = useState<'active' | 'rules' | 'channels' | 'history' | 'watches'>('active');
   const [rules, setRules] = useState<AlertRule[]>([]);
   const [channels, setChannels] = useState<AlertChannel[]>([]);
   const [history, setHistory] = useState<AlertHistory[]>([]);
@@ -151,6 +169,9 @@ export default function AlertsPage() {
   // #131 — per-channel test-fire results keyed by channel id
   type TestResult = { delivered: boolean; latencyMs: number; error?: string; testedAt: number } | 'pending';
   const [testResults, setTestResults] = useState<Record<string, TestResult>>({});
+  // #505 — contract event watches
+  const [watches, setWatches] = useState<ContractWatch[]>([]);
+  const [showWatchModal, setShowWatchModal] = useState(false);
 
   const handleTestChannel = useCallback(async (channelId: string) => {
     setTestResults((prev: Record<string, TestResult>) => ({ ...prev, [channelId]: 'pending' }));
@@ -200,11 +221,15 @@ export default function AlertsPage() {
 
   const fetchData = useCallback(async (offset = 0) => {
     try {
-      const [rulesRes, channelsRes, historyRes, activeRes] = await Promise.all([
+      // #505 — /api/v1/watches is auth-gated; attach the admin token when set,
+      // otherwise the tab shows an empty list (same posture as other tabs on 401).
+      const token = getAdminToken();
+      const [rulesRes, channelsRes, historyRes, activeRes, watchesRes] = await Promise.all([
         fetch('/api/v1/alerts/rules'),
         fetch('/api/v1/alerts/channels'),
         fetch(`/api/v1/alerts/history?limit=${HISTORY_PAGE_SIZE}&offset=${offset}`),
         fetch('/api/v1/alerts/active?status=all&limit=50'),
+        fetch('/api/v1/watches', token ? { headers: { Authorization: `Bearer ${token}` } } : undefined),
       ]);
 
       if (rulesRes.ok) {
@@ -231,6 +256,11 @@ export default function AlertsPage() {
           setActiveAlerts(data.data);
           setActiveAlertCount(data.meta?.activeCount || 0);
         }
+      }
+
+      if (watchesRes.ok) {
+        const data = await watchesRes.json();
+        if (data.success) setWatches(data.data);
       }
     } catch (err) {
       console.error('Error fetching alert data:', err);
@@ -309,6 +339,47 @@ export default function AlertsPage() {
         alert(err.message);
       } else {
         console.error('Error deleting channel:', err);
+      }
+    }
+  };
+
+  // #505 — contract watch toggle/delete (operator-gated, admin token required)
+  const handleToggleWatch = async (watch: ContractWatch) => {
+    try {
+      const res = await fetchWithAdminAuth(`/api/v1/watches?id=${watch.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ is_active: !watch.is_active }),
+      });
+      if (res.ok) {
+        fetchData(historyOffset);
+      } else if (res.status === 401) {
+        alert('Authentication failed — please re-enter your admin token at the top of the page.');
+      }
+    } catch (err) {
+      if (err instanceof MissingAdminTokenError) {
+        alert(err.message);
+      } else {
+        console.error('Error toggling watch:', err);
+      }
+    }
+  };
+
+  const handleDeleteWatch = async (id: number) => {
+    if (!confirm('Are you sure you want to delete this contract watch?')) return;
+
+    try {
+      const res = await fetchWithAdminAuth(`/api/v1/watches?id=${id}`, { method: 'DELETE' });
+      if (res.ok) {
+        setWatches(prev => prev.filter(w => w.id !== id));
+      } else if (res.status === 401) {
+        alert('Authentication failed — please re-enter your admin token at the top of the page.');
+      }
+    } catch (err) {
+      if (err instanceof MissingAdminTokenError) {
+        alert(err.message);
+      } else {
+        console.error('Error deleting watch:', err);
       }
     }
   };
@@ -419,6 +490,7 @@ export default function AlertsPage() {
             { id: 'rules', label: 'Alert Rules', count: rules.length },
             { id: 'channels', label: 'Channels', count: channels.length },
             { id: 'history', label: 'History', count: historyTotal },
+            { id: 'watches', label: 'Contract Watches', count: watches.length },
           ].map(tab => (
             <button
               key={tab.id}
@@ -928,6 +1000,112 @@ export default function AlertsPage() {
             )}
           </div>
         )}
+
+        {/* Contract Watches Tab (#505) */}
+        {activeTab === 'watches' && (
+          <div role="tabpanel" id="panel-watches" aria-labelledby="tab-watches">
+            <div className="flex items-center justify-between mb-3">
+              <div>
+                <h2 className="text-lg font-semibold text-[var(--text-primary)]">Contract Watches</h2>
+                <p className="text-xs text-[var(--text-tertiary)] mt-0.5">
+                  Fire an alert whenever a watched contract emits a matching event (eth_getLogs, polled every 60 s).
+                </p>
+              </div>
+              <Button onClick={() => setShowWatchModal(true)}>
+                <Plus className="w-4 h-4 mr-1.5" aria-hidden="true" />
+                New Watch
+              </Button>
+            </div>
+
+            <div className="space-y-2">
+              {watches.map(watch => {
+                const errored = watch.is_active && watch.last_error != null;
+                return (
+                  <div
+                    key={watch.id}
+                    className="bg-[var(--bg-card)] rounded-xl border border-[var(--border-subtle)] p-4"
+                  >
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className={`p-1.5 rounded ${SEVERITY_COLORS[watch.severity]}`}>
+                          {watch.severity === 'critical' && <AlertTriangle className="w-4 h-4" aria-hidden="true" />}
+                          {watch.severity === 'warning' && <AlertCircle className="w-4 h-4" aria-hidden="true" />}
+                          {watch.severity === 'info' && <Bell className="w-4 h-4" aria-hidden="true" />}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="font-medium text-[var(--text-primary)] truncate">{watch.label}</p>
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[var(--text-tertiary)]">
+                            <span className="font-mono" title={watch.address}>
+                              {watch.address.slice(0, 10)}…{watch.address.slice(-6)}
+                            </span>
+                            <span>•</span>
+                            <span className="font-mono truncate" title={watch.topic0}>
+                              {watch.event_signature || `${watch.topic0.slice(0, 12)}…`}
+                            </span>
+                            <span>•</span>
+                            <span>{watch.chain_id === 50 ? 'mainnet' : `chain ${watch.chain_id}`}</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 flex-shrink-0">
+                        {errored ? (
+                          <span
+                            className="px-2 py-0.5 text-xs font-medium rounded bg-[var(--critical)]/10 text-[var(--critical)]"
+                            title={watch.last_error ?? ''}
+                          >
+                            RPC error ×{watch.consecutive_failures}
+                          </span>
+                        ) : watch.is_active ? (
+                          <span className="px-2 py-0.5 text-xs font-medium rounded bg-[var(--success)]/10 text-[var(--success)]">
+                            watching
+                          </span>
+                        ) : (
+                          <span className="px-2 py-0.5 text-xs font-medium rounded bg-[var(--bg-hover)] text-[var(--text-tertiary)]">
+                            paused
+                          </span>
+                        )}
+                        <button
+                          onClick={() => handleToggleWatch(watch)}
+                          className="px-3 py-1.5 text-xs rounded-lg border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] transition-colors"
+                          aria-label={`${watch.is_active ? 'Pause' : 'Resume'} watch ${watch.label}`}
+                        >
+                          {watch.is_active ? 'Pause' : 'Resume'}
+                        </button>
+                        <button
+                          onClick={() => handleDeleteWatch(watch.id)}
+                          className="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-[var(--critical)]/10 rounded-lg transition-colors"
+                          aria-label={`Delete watch ${watch.label}`}
+                        >
+                          <Trash2 className="w-4 h-4 text-[var(--critical)]" aria-hidden="true" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap gap-x-4 gap-y-0.5 mt-2 text-xs text-[var(--text-tertiary)]">
+                      <span>
+                        Cursor: block {watch.last_checked_block != null ? watch.last_checked_block.toLocaleString() : 'not started'}
+                      </span>
+                      {watch.last_match_at && (
+                        <span>Last match: {new Date(watch.last_match_at).toLocaleString()}</span>
+                      )}
+                      {errored && <span className="text-[var(--critical)]">{watch.last_error}</span>}
+                    </div>
+                  </div>
+                );
+              })}
+
+              {watches.length === 0 && (
+                <EmptyState
+                  icon={<Globe className="w-12 h-12 text-[var(--accent-blue)]" />}
+                  title="No contract watches yet"
+                  description="Watch a contract event (e.g. Transfer on a token contract) and get alerted through your normal channels the moment it fires on-chain. Requires the admin token to list and create watches."
+                  action={{ label: 'Create a watch', onClick: () => setShowWatchModal(true) }}
+                />
+              )}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Rule Modal */}
@@ -960,7 +1138,205 @@ export default function AlertsPage() {
           onSave={() => { setShowChannelModal(false); fetchData(); }}
         />
       )}
+
+      {/* Contract Watch Modal (#505) */}
+      {showWatchModal && (
+        <WatchModal
+          onClose={() => setShowWatchModal(false)}
+          onSave={() => { setShowWatchModal(false); fetchData(historyOffset); }}
+        />
+      )}
     </DashboardLayout>
+  );
+}
+
+// Contract Watch Modal Component (#505)
+function WatchModal({ onClose, onSave }: {
+  onClose: () => void;
+  onSave: () => void;
+}) {
+  const [form, setForm] = useState({
+    label: '',
+    address: '',
+    eventSignature: '',
+    topic0: '',
+    chainId: 50,
+    severity: 'warning' as 'critical' | 'warning' | 'info',
+  });
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    setSaveError(null);
+
+    try {
+      const body: Record<string, unknown> = {
+        label: form.label.trim(),
+        address: form.address.trim(),
+        chain_id: form.chainId,
+        severity: form.severity,
+      };
+      // Prefer the signature when both are given; the server hashes it.
+      if (form.eventSignature.trim()) body.event_signature = form.eventSignature.trim();
+      else if (form.topic0.trim()) body.topic0 = form.topic0.trim();
+
+      const res = await fetchWithAdminAuth('/api/v1/watches', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+
+      if (res.ok) {
+        onSave();
+        return;
+      }
+
+      let errorMessage = `Save failed (${res.status})`;
+      try {
+        const errData = await res.json();
+        const explained = explainError({ code: errData?.code, error: errData?.error, message: errData?.message });
+        errorMessage = explained.nextStep
+          ? `${explained.headline} ${explained.nextStep}`
+          : explained.headline;
+      } catch {
+        if (res.status === 400) errorMessage = 'Validation error — check your inputs below.';
+        else if (res.status === 401) errorMessage = 'Authentication failed — re-enter your admin token at the top of the page.';
+        else if (res.status >= 500) errorMessage = 'Server error — please try again in a moment.';
+      }
+      setSaveError(errorMessage);
+    } catch (err) {
+      if (err instanceof MissingAdminTokenError) {
+        setSaveError(err.message);
+      } else {
+        console.error('Error saving watch:', err);
+        setSaveError('Network error — check your connection and try again.');
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const inputClass =
+    'w-full px-3 py-2 bg-[var(--bg-hover)] border border-[var(--border-subtle)] rounded-lg text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)]';
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+      <div className="bg-[var(--bg-card)] rounded-xl border border-[var(--border-subtle)] w-full max-w-lg max-h-[90vh] overflow-auto">
+        <div className="flex items-center justify-between p-4 border-b border-[var(--border-subtle)]">
+          <h3 className="text-lg font-semibold text-[var(--text-primary)]">New Contract Watch</h3>
+          <button onClick={onClose} className="p-1 min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-[var(--bg-hover)] rounded" aria-label="Close dialog">
+            <X className="w-5 h-5 text-[var(--text-tertiary)]" aria-hidden="true" />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="p-4 space-y-4">
+          {saveError && (
+            <div
+              role="alert"
+              className="flex items-start gap-2 px-3 py-2 rounded-lg border border-[var(--critical)]/30 bg-[var(--critical)]/10 text-[var(--critical)] text-sm"
+            >
+              <AlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0" aria-hidden="true" />
+              <span>{saveError}</span>
+            </div>
+          )}
+
+          <div>
+            <label className="block text-sm font-medium text-[var(--text-secondary)] mb-1">Label *</label>
+            <input
+              type="text"
+              value={form.label}
+              onChange={e => setForm({ ...form, label: e.target.value })}
+              required
+              maxLength={120}
+              placeholder="e.g. USDT large transfers"
+              className={inputClass}
+            />
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-[var(--text-secondary)] mb-1">Contract Address *</label>
+            <input
+              type="text"
+              value={form.address}
+              onChange={e => setForm({ ...form, address: e.target.value })}
+              required
+              placeholder="0x… or xdc…"
+              className={`${inputClass} font-mono`}
+            />
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-[var(--text-secondary)] mb-1">
+              Event Signature <span className="text-[var(--text-tertiary)] font-normal">(or paste topic0 below)</span>
+            </label>
+            <input
+              type="text"
+              value={form.eventSignature}
+              onChange={e => setForm({ ...form, eventSignature: e.target.value })}
+              placeholder="Transfer(address,address,uint256)"
+              className={`${inputClass} font-mono`}
+            />
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-[var(--text-secondary)] mb-1">topic0 (raw)</label>
+            <input
+              type="text"
+              value={form.topic0}
+              onChange={e => setForm({ ...form, topic0: e.target.value })}
+              placeholder="0xddf252ad…"
+              disabled={form.eventSignature.trim().length > 0}
+              className={`${inputClass} font-mono disabled:opacity-40`}
+            />
+            <p className="text-xs text-[var(--text-tertiary)] mt-1">
+              Exactly one of signature / topic0 is required. The signature is hashed (keccak256) server-side.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-sm font-medium text-[var(--text-secondary)] mb-1">Chain</label>
+              <select
+                value={form.chainId}
+                onChange={e => setForm({ ...form, chainId: Number(e.target.value) })}
+                className={inputClass}
+              >
+                <option value={50}>XDC Mainnet (50)</option>
+                <option value={51}>Apothem (51)</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-[var(--text-secondary)] mb-1">Severity</label>
+              <select
+                value={form.severity}
+                onChange={e => setForm({ ...form, severity: e.target.value as 'critical' | 'warning' | 'info' })}
+                className={inputClass}
+              >
+                <option value="critical">Critical</option>
+                <option value="warning">Warning</option>
+                <option value="info">Info</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 rounded-lg border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] transition-colors"
+            >
+              Cancel
+            </button>
+            <Button type="submit" disabled={saving}>
+              {saving && <Loader2 className="w-4 h-4 mr-1.5 animate-spin" aria-hidden="true" />}
+              Create Watch
+            </Button>
+          </div>
+        </form>
+      </div>
+    </div>
   );
 }
 

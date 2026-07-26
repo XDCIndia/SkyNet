@@ -1642,6 +1642,103 @@ paths:
       responses:
         '200':
           description: Upgrade information
+  /api/v1/watches:
+    get:
+      summary: List contract event watches (#505)
+      description: >-
+        Lists configured contract watches (address + topic0 + chain) polled by
+        the ContractWatchPoller background job. Requires authentication.
+      operationId: listContractWatches
+      tags: [v1, alerts]
+      responses:
+        '200':
+          description: Watch list
+        '401':
+          description: Unauthorized
+    post:
+      summary: Create a contract event watch (#505)
+      description: >-
+        Creates a watch. Accepts either a raw topic0 or an ABI event
+        signature (hashed server-side into topic0). Duplicate
+        (chain_id, address, topic0) returns the existing watch with 200.
+      operationId: createContractWatch
+      tags: [v1, alerts]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [address, label]
+              properties:
+                address:
+                  type: string
+                  description: Contract address (0x or xdc prefixed, 40 hex chars)
+                topic0:
+                  type: string
+                  description: 0x-prefixed 32-byte event topic hash
+                event_signature:
+                  type: string
+                  description: ABI event signature, e.g. Transfer(address,address,uint256)
+                label:
+                  type: string
+                chain_id:
+                  type: integer
+                  enum: [50, 51]
+                  default: 50
+                severity:
+                  type: string
+                  enum: [critical, warning, info]
+                  default: warning
+      responses:
+        '200':
+          description: Watch already existed (deduplicated)
+        '201':
+          description: Watch created
+        '400':
+          description: Validation failed
+        '401':
+          description: Unauthorized
+    patch:
+      summary: Update a contract watch (#505)
+      description: >-
+        Updates label / severity / is_active (?id=<id>). Re-activating a
+        watch clears its errored state.
+      operationId: updateContractWatch
+      tags: [v1, alerts]
+      parameters:
+        - name: id
+          in: query
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Watch updated
+        '400':
+          description: Validation failed
+        '401':
+          description: Unauthorized
+        '404':
+          description: Watch not found
+    delete:
+      summary: Delete a contract watch (#505)
+      description: Deletes a watch (?id=<id>). Fired alerts are kept as history.
+      operationId: deleteContractWatch
+      tags: [v1, alerts]
+      parameters:
+        - name: id
+          in: query
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Watch deleted
+        '401':
+          description: Unauthorized
+        '404':
+          description: Watch not found
   /api/v1/ws:
     get:
       summary: WebSocket upgrade endpoint for realtime updates

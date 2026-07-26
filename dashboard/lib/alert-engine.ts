@@ -40,7 +40,8 @@ export type AlertConditionType =
   | 'cpu_usage'
   | 'memory_usage'
   | 'block_divergence'
-  | 'stall_risk';
+  | 'stall_risk'
+  | 'contract_event';
 
 export type AlertSeverity = 'critical' | 'warning' | 'info';
 
@@ -280,7 +281,8 @@ async function loadRules(): Promise<AlertRule[]> {
 // ─────────────────────────────────────────────────────────────
 
 interface BreachingNode {
-  nodeId: string;
+  /** NULL for non-node alerts (contract_event) — alerts.node_id is nullable. */
+  nodeId: string | null;
   nodeName: string;
   /** Stable dedup key — usually nodeId, a group key for fleet-wide rules. */
   fingerprintKey: string;
@@ -291,6 +293,17 @@ interface BreachingNode {
 function safeInt(v: unknown, fallback: number): number {
   const n = Number.parseInt(String(v ?? ''), 10);
   return Number.isFinite(n) && n >= 0 ? n : fallback;
+}
+
+/**
+ * alerts.rule_id is a uuid FK to alert_rules. Synthetic rules (env bootstrap,
+ * contract watches) carry non-uuid ids — those map to NULL instead of
+ * failing the insert with an invalid-uuid error.
+ */
+function asDbRuleId(ruleId: string): string | null {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(ruleId)
+    ? ruleId
+    : null;
 }
 
 /** How fresh a node's latest metric must be for metric-based conditions. */
@@ -503,7 +516,7 @@ async function isSilenced(
 ): Promise<boolean> {
   try {
     const silence = await findMatchingActiveSilence(silenceClient, {
-      node_id: node.nodeId,
+      node_id: node.nodeId ?? undefined,
       type: rule.conditionType,
       severity: rule.severity,
       fingerprint,
@@ -530,6 +543,8 @@ async function isSilenced(
  * condition type for the legacy `peer_drop` rule is `peer_count`.
  */
 async function isInhibited(rule: AlertRule, node: BreachingNode): Promise<boolean> {
+  // Non-node alerts (contract_event) have no node_down alert to be inhibited by.
+  if (node.nodeId == null) return false;
   const ruleType = rule.conditionType === 'peer_count' ? 'peer_drop' : rule.conditionType;
   try {
     if (await isInhibitedByNodeDown(silenceClient, ruleType, node.nodeId)) {
@@ -571,6 +586,7 @@ async function fireAlert(
   if (existing.rows.length > 0) return null; // suppressed
 
   const title = `${rule.name}: ${node.nodeName}`;
+  const dbRuleId = asDbRuleId(rule.id);
   const ins = await query(`
     INSERT INTO skynet.alerts
       (rule_id, node_id, node_name, rule_type, severity, title, message, status, fingerprint, triggered_at)
@@ -578,7 +594,7 @@ async function fireAlert(
     ON CONFLICT DO NOTHING
     RETURNING id
   `, [
-    rule.id.startsWith('bootstrap:') ? null : rule.id,
+    dbRuleId,
     node.nodeId,
     node.nodeName,
     rule.conditionType,
@@ -593,10 +609,10 @@ async function fireAlert(
   const alertId = Number(ins.rows[0].id);
 
   // Track per-rule trigger time (best-effort; column added by migration 038)
-  if (!rule.id.startsWith('bootstrap:')) {
+  if (dbRuleId) {
     await query(
       `UPDATE skynet.alert_rules SET last_triggered_at = NOW() WHERE id = $1`,
-      [rule.id]
+      [dbRuleId]
     ).catch(() => {});
   }
 
@@ -637,7 +653,7 @@ async function deliverFiring(
   try {
     broadcastAlert({
       alertId,
-      nodeId: node.nodeId,
+      nodeId: node.nodeId ?? '',
       nodeName: node.nodeName,
       severity: rule.severity,
       title,
@@ -651,7 +667,7 @@ async function deliverFiring(
   try {
     await deliverAlert({
       id: alertId,
-      node_id: node.nodeId,
+      node_id: node.nodeId ?? '',
       type: rule.conditionType,
       severity: rule.severity,
       title,
@@ -664,6 +680,77 @@ async function deliverFiring(
       err instanceof Error ? err : new Error(String(err)),
       { alertId });
   }
+}
+
+// ─────────────────────────────────────────────────────────────
+// Issue #505: contract event alerts (rule_type 'contract_event')
+//
+// The ContractWatchPoller (lib/contract-watches.ts) scans eth_getLogs for
+// configured (address, topic0) watches and fires one alert per matching log
+// through this engine — same dedup (fingerprint), silence (#496) and
+// delivery path as metric-based rules. Contract alerts are not node-scoped:
+// node_id stays NULL and there is no auto-resolution (events are one-shot,
+// not conditions that "recover").
+// ─────────────────────────────────────────────────────────────
+
+export interface ContractEventAlertInput {
+  watchId: number | string;
+  label: string;
+  address: string;
+  eventSignature: string | null;
+  severity: AlertSeverity;
+  /** Sanitised by the caller — treated as hostile RPC output here. */
+  txHash: string;
+  logIndex: number;
+  blockNumber: number;
+}
+
+/**
+ * Fire one alert for a matched contract log.
+ * Returns the new alert id, or null when deduped/silenced.
+ * Dedup fingerprint: watch + txHash + logIndex — re-scanning the same range
+ * (e.g. after a cursor reset) cannot duplicate the alert.
+ */
+export async function fireContractEventAlert(
+  input: ContractEventAlertInput
+): Promise<number | null> {
+  const rule: AlertRule = {
+    id: `contract_watch:${input.watchId}`,
+    name: 'Contract event',
+    nodeId: null,
+    conditionType: 'contract_event',
+    thresholdValue: 0,
+    durationMinutes: 0,
+    severity: input.severity,
+    // 7-day cooldown: even after resolution, a re-scan of the same log within
+    // a week does not re-page anyone.
+    cooldownMinutes: 7 * 24 * 60,
+  };
+
+  const event = input.eventSignature || 'event';
+  const node: BreachingNode = {
+    nodeId: null,
+    nodeName: input.label,
+    fingerprintKey: `${input.txHash}:${input.logIndex}`,
+    message:
+      `${event} emitted by watched contract ${input.address} ` +
+      `at block ${input.blockNumber} (tx ${input.txHash}, log #${input.logIndex})`,
+    value: input.blockNumber,
+  };
+
+  const fingerprint = computeFingerprint(rule.id, rule.conditionType, node.fingerprintKey);
+
+  if (await isSilenced(rule, node, fingerprint)) return null;
+
+  const alertId = await fireAlert(rule, node, fingerprint);
+  if (alertId == null) return null;
+
+  logger.info(`[AlertEngine] fired contract_event for watch ${input.watchId}`, {
+    label: input.label,
+    alertId,
+  });
+  await deliverFiring(alertId, rule, node);
+  return alertId;
 }
 
 // ─────────────────────────────────────────────────────────────
