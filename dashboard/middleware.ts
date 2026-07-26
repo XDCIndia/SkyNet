@@ -19,6 +19,7 @@ import {
 import { csrfMiddleware } from './lib/csrf';
 import { handleCORS } from './lib/cors';
 import { logApiRequest } from './lib/request-logger';
+import { generateNonce, buildCspHeader } from './lib/csp';
 
 // =============================================================================
 // Configuration
@@ -42,29 +43,6 @@ const SECURITY_HEADERS: Record<string, string> = {
   'X-Download-Options': 'noopen',
   'X-XSS-Protection': '1; mode=block',
 };
-
-// Fast Refresh in `next dev` requires eval; production has no eval callers
-// (grep-verified), so unsafe-eval is dev-only.
-const SCRIPT_SRC =
-  process.env.NODE_ENV === 'production'
-    ? "script-src 'self' 'unsafe-inline'"
-    : "script-src 'self' 'unsafe-inline' 'unsafe-eval'";
-
-const CSP_HEADER = [
-  "default-src 'self'",
-  SCRIPT_SRC,
-  "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob: https:",
-  "font-src 'self' data:",
-  "connect-src 'self' ws: wss:",
-  "media-src 'self'",
-  "object-src 'none'",
-  "frame-src 'none'",
-  "base-uri 'self'",
-  "form-action 'self'",
-  "frame-ancestors 'none'",
-  "upgrade-insecure-requests",
-].join('; ');
 
 // =============================================================================
 // API Version Handling
@@ -269,14 +247,26 @@ export async function middleware(req: NextRequest) {
           return handleCORS(req, response);
         }
 
-        // Continue to route handler
-        const response = NextResponse.next();
+        // Issue #459: per-request nonce so Next.js can mark its inline scripts
+        // and client components (e.g. next-themes) as trusted under a strict
+        // script-src policy. The nonce is forwarded to server components via a
+        // request header so the root layout can pass it to ThemeProvider.
+        const nonce = generateNonce();
+        const requestHeaders = new Headers(req.headers);
+        requestHeaders.set('x-nonce', nonce);
+
+        // Continue to route handler with the nonce attached to the request
+        const response = NextResponse.next({
+          request: {
+            headers: requestHeaders,
+          },
+        });
 
         // Add security headers
         Object.entries(SECURITY_HEADERS).forEach(([key, value]) => {
           response.headers.set(key, value);
         });
-        response.headers.set('Content-Security-Policy', CSP_HEADER);
+        response.headers.set('Content-Security-Policy', buildCspHeader(nonce));
 
         // Add request ID
         response.headers.set('x-request-id', requestId);
