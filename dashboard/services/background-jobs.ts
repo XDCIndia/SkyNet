@@ -23,6 +23,7 @@ import {
   type MetricSample,
   type StallRiskAssessment,
 } from '@/lib/stall-predictor';
+import { backfillRecentEpochs } from '@/lib/sealing-accountability';
 
 interface JobConfig {
   name: string;
@@ -576,6 +577,24 @@ function startStallPredictor(): void {
   setInterval(checkStallRisk, 5 * 60_000);
 }
 
+// ─────────────────────────────────────────────────────────────
+// Issue #473: Sealing-Slot Accountability backfill
+// Runs every 5 min. Computes per-epoch per-masternode sealing
+// stats for the last 3 completed epochs and caches them in
+// skynet.sealing_stats. Never throws; degrades gracefully on
+// RPC/DB failure.
+// ─────────────────────────────────────────────────────────────
+
+function startSealingBackfill(): void {
+  logger.info('[Sealing] Starting sealing accountability backfill (5-min interval)');
+  const run = () =>
+    backfillRecentEpochs(3).catch((error: any) =>
+      logger.warn('[Sealing] backfill run failed', { message: error?.message }),
+    );
+  setTimeout(run, 90_000); // 90-s delay on startup
+  setInterval(run, 5 * 60_000);
+}
+
 // Configure all background jobs
 const jobs: JobConfig[] = [
   {
@@ -633,6 +652,13 @@ const jobs: JobConfig[] = [
     enabled: process.env.ENABLE_STALL_PREDICTOR !== 'false',
     intervalMs: 5 * 60_000,
     startFunction: startStallPredictor,
+  },
+  // Issue #473: Sealing-Slot Accountability backfill
+  {
+    name: 'SealingAccountability',
+    enabled: process.env.ENABLE_SEALING_BACKFILL !== 'false',
+    intervalMs: 5 * 60_000,
+    startFunction: startSealingBackfill,
   },
 ];
 
