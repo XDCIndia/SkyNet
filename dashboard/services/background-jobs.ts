@@ -41,6 +41,7 @@ import { startSnapshotWatchdog, stopSnapshotWatchdog } from '@/lib/snapshot-watc
 import { startExplorerWatchdog, stopExplorerWatchdog } from '@/lib/explorer-watchdog';
 import { startClientCveMonitor, stopClientCveMonitor } from '@/lib/client-cve-monitor';
 import { checkExpiryMonitors } from '@/lib/expiry-monitor';
+import { purgeExpiredStatusSubscribers } from '@/lib/status-subscribers';
 import { startWebhookDeliveryWorker, stopWebhookDeliveryWorker } from '@/lib/webhook-queue';
 import { recordStallPrediction as recordStallPredictionMetric } from '@/lib/metrics';
 import {
@@ -777,6 +778,25 @@ function startExpiryMonitor(): void {
   });
 }
 
+// ─────────────────────────────────────────────────────────────
+// Issue #642: status page subscriber expiry sweep
+// Runs hourly. Deletes 'pending' skynet.status_subscribers rows (migration
+// 156) whose verification window has closed. Tolerates the table not
+// existing yet and never crashes the job.
+// ─────────────────────────────────────────────────────────────
+
+function startStatusSubscriberSweeper(): void {
+  const intervalMs = parseInt(
+    process.env.STATUS_SUBSCRIBER_SWEEP_INTERVAL_MS || String(60 * 60_000),
+    10,
+  );
+  logger.info('[StatusSubscribers] Starting subscriber expiry sweeper (hourly)');
+  scheduleJob('StatusSubscriberSweeper', async () => { await purgeExpiredStatusSubscribers(); }, {
+    intervalMs,
+    initialDelayMs: 5 * 60_000, // let the DB settle after boot
+  });
+}
+
 // Configure all background jobs
 const jobs: JobConfig[] = [
   {
@@ -924,6 +944,15 @@ const jobs: JobConfig[] = [
     enabled: process.env.ENABLE_EXPIRY_MONITOR !== 'false',
     intervalMs: parseInt(process.env.EXPIRY_CHECK_INTERVAL_MS || String(6 * 60 * 60_000), 10),
     startFunction: startExpiryMonitor,
+  },
+  // Issue #642: status page subscriber expiry — hourly purge of 'pending'
+  // skynet.status_subscribers rows (migration 156) that were never verified
+  // within their verification window.
+  {
+    name: 'StatusSubscriberSweeper',
+    enabled: process.env.ENABLE_STATUS_SUBSCRIBER_SWEEPER !== 'false',
+    intervalMs: parseInt(process.env.STATUS_SUBSCRIBER_SWEEP_INTERVAL_MS || String(60 * 60_000), 10),
+    startFunction: startStatusSubscriberSweeper,
   },
   // Issue #703: Explorer/indexer freshness watchdog — probes the public
   // explorer APIs (xdcscan, blocksscan) every 5 min, records availability,

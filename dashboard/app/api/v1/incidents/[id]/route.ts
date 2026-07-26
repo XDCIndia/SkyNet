@@ -1,12 +1,27 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { Pool } from 'pg';
 import { authenticateRequest, unauthorizedResponse } from '@/lib/auth';
+import {
+  assignIncidentRoles,
+  isIncidentLifecycle,
+  markStatusPagePrompted,
+  shouldPromptStatusPage,
+  transitionLifecycle,
+  type IncidentRow,
+} from '@/lib/incident-workflow';
 
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL || 'postgresql://gateway:***@localhost:5433/xdc_gateway',
 });
 
 // PATCH /api/v1/incidents/[id] — update incident status (protected)
+//
+// #645 — two modes:
+//   Workflow mode (lifecycle / commander / comms_lead in body): drives the
+//     declared → mitigating → resolved lifecycle, assigns incident-command
+//     roles, records timeline events, auto-drafts the postmortem on resolve,
+//     and reports whether the status page should be updated.
+//   Legacy mode (status / resolution_notes): unchanged pre-#645 behavior.
 export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -17,18 +32,91 @@ export async function PATCH(
     return unauthorizedResponse(auth.error);
   }
 
+  const incidentId = parseInt((await params).id);
+  if (isNaN(incidentId)) {
+    return NextResponse.json(
+      { success: false, error: 'Invalid incident ID' },
+      { status: 400 }
+    );
+  }
+
+  let body: any;
   try {
-    const incidentId = parseInt((await params).id);
-    if (isNaN(incidentId)) {
+    body = await request.json();
+  } catch {
+    return NextResponse.json(
+      { success: false, error: 'Invalid JSON body' },
+      { status: 400 }
+    );
+  }
+
+  const { status, resolution_notes, lifecycle, commander, comms_lead, actor } = body;
+
+  // ─── Workflow mode (#645) ──────────────────────────────────────────────────
+  if (lifecycle !== undefined || commander !== undefined || comms_lead !== undefined) {
+    if (lifecycle !== undefined && (typeof lifecycle !== 'string' || !isIncidentLifecycle(lifecycle))) {
       return NextResponse.json(
-        { success: false, error: 'Invalid incident ID' },
+        { success: false, error: 'Invalid lifecycle. Must be one of: declared, mitigating, resolved' },
         { status: 400 }
       );
     }
+    for (const [field, value] of [['commander', commander], ['comms_lead', comms_lead]] as const) {
+      if (value !== undefined && value !== null && typeof value !== 'string') {
+        return NextResponse.json(
+          { success: false, error: `Invalid ${field}: must be a string or null` },
+          { status: 400 }
+        );
+      }
+    }
 
-    const body = await request.json();
-    const { status, resolution_notes } = body;
+    const actorName = typeof actor === 'string' && actor.trim() ? actor.trim() : 'operator';
 
+    try {
+      let incident: IncidentRow | undefined;
+      if (commander !== undefined || comms_lead !== undefined) {
+        incident = await assignIncidentRoles(
+          incidentId,
+          { commander, commsLead: comms_lead },
+          actorName,
+        );
+      }
+      if (lifecycle !== undefined) {
+        incident = await transitionLifecycle(incidentId, lifecycle, actorName);
+      }
+      if (!incident) {
+        // Unreachable: the workflow branch requires at least one of the three
+        // fields, and each op returns a row or throws.
+        return NextResponse.json(
+          { success: false, error: 'Incident not found' },
+          { status: 404 }
+        );
+      }
+
+      const statusPagePrompt = shouldPromptStatusPage(incident);
+      if (statusPagePrompt) {
+        await markStatusPagePrompted(incidentId);
+      }
+
+      return NextResponse.json({
+        success: true,
+        incident,
+        statusPagePrompt,
+      });
+    } catch (error: any) {
+      const msg: string = error?.message ?? 'Unknown error';
+      if (msg.includes('not found')) {
+        return NextResponse.json({ success: false, error: msg }, { status: 404 });
+      }
+      if (msg.includes('invalid lifecycle transition')) {
+        return NextResponse.json({ success: false, error: msg }, { status: 400 });
+      }
+      console.error('Error updating incident workflow:', error);
+      return NextResponse.json({ success: false, error: msg }, { status: 500 });
+    }
+  }
+
+  // ─── Legacy mode (pre-#645 status updates) ─────────────────────────────────
+  try {
     // Validate status
     const validStatuses = ['open', 'active', 'resolved', 'closed', 'escalated'];
     if (!status || !validStatuses.includes(status)) {

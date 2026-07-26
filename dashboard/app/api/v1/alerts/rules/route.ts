@@ -3,6 +3,10 @@ import { queryAll, withTransaction } from '@/lib/db';
 import { withErrorHandling } from '@/lib/errors';
 import { authenticateRequest, unauthorizedResponse } from '@/lib/auth';
 import { z } from 'zod';
+import {
+  COMPOSITE_GROUP_BY_KEYS,
+  validateCompositeExpression,
+} from '@/lib/alert-expressions';
 
 // Query params schema
 const AlertRulesQuerySchema = z.object({
@@ -11,12 +15,19 @@ const AlertRulesQuerySchema = z.object({
   severity: z.enum(['critical', 'warning', 'info']).optional(),
 });
 
+// #640 composite expression: validated by the pure tree validator
+// (depth/leaf caps, sample-based leaf types only).
+const CompositeExpressionSchema = z.custom<unknown>(
+  (v) => validateCompositeExpression(v).valid,
+  (v) => ({ message: validateCompositeExpression(v).error || 'Invalid composite expression' })
+);
+
 // Alert rule schema
 const AlertRuleSchema = z.object({
   name: z.string().min(1).max(100),
   description: z.string().max(500).optional(),
   nodeId: z.string().uuid().optional(),
-  conditionType: z.enum(['node_offline', 'sync_behind', 'disk_usage', 'peer_count', 'cpu_usage', 'memory_usage', 'stale_client_version', 'stall_risk']),
+  conditionType: z.enum(['node_offline', 'sync_behind', 'disk_usage', 'peer_count', 'cpu_usage', 'memory_usage', 'stale_client_version', 'stall_risk', 'composite']),
   thresholdValue: z.number().positive(),
   durationMinutes: z.number().int().min(1).max(1440).default(5),
   severity: z.enum(['critical', 'warning', 'info']).default('warning'),
@@ -27,7 +38,56 @@ const AlertRuleSchema = z.object({
   restoreThresholdValue: z.number().min(0).nullable().optional(),
   // #668 minimum time-in-state: breach must hold this long before firing.
   minBreachMinutes: z.number().int().min(0).max(1440).optional(),
+  // #640 composite Boolean monitor: AND/OR/NOT expression tree (JSONB).
+  expression: CompositeExpressionSchema.optional(),
+  // #640 per-tag multi-alerts: one alert per group once thresholdValue
+  // nodes in the group breach. Only valid for composite rules.
+  groupBy: z.array(z.enum(COMPOSITE_GROUP_BY_KEYS)).max(3).optional(),
+  // #640 breach must hold this long before firing (composite rules).
+  forDurationMinutes: z.number().int().min(0).max(1440).optional(),
 });
+
+// #640 cross-field checks: expressions/groups only make sense on composite
+// rules. requireExpression is true on create, false on partial update (the
+// expression may already be stored from the create).
+function compositeRefinement(requireExpression: boolean) {
+  return (
+    val: { conditionType?: string; expression?: unknown; groupBy?: string[] },
+    ctx: z.RefinementCtx
+  ) => {
+    if (val.expression !== undefined &&
+        val.conditionType !== undefined &&
+        val.conditionType !== 'composite') {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['expression'],
+        message: 'expression is only valid when conditionType is composite',
+      });
+    }
+    if (requireExpression &&
+        val.conditionType === 'composite' &&
+        val.expression === undefined) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['expression'],
+        message: 'composite rules require an expression',
+      });
+    }
+    if (val.groupBy !== undefined &&
+        val.groupBy.length > 0 &&
+        val.conditionType !== undefined &&
+        val.conditionType !== 'composite') {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['groupBy'],
+        message: 'groupBy is only valid when conditionType is composite',
+      });
+    }
+  };
+}
+
+const AlertRuleCreateSchema = AlertRuleSchema.superRefine(compositeRefinement(true));
+const AlertRuleUpdateSchema = AlertRuleSchema.partial().superRefine(compositeRefinement(false));
 
 /**
  * GET /api/v1/alerts/rules
@@ -115,7 +175,7 @@ async function postHandler(request: NextRequest) {
   }
 
   const body = await request.json();
-  const validated = AlertRuleSchema.parse(body);
+  const validated = AlertRuleCreateSchema.parse(body);
 
   const result = await withTransaction(async (client) => {
     // Insert rule. #668 columns are included only when supplied so the
@@ -141,6 +201,20 @@ async function postHandler(request: NextRequest) {
     if (validated.minBreachMinutes !== undefined) {
       columns.push('min_breach_minutes');
       values.push(validated.minBreachMinutes);
+    }
+    // #640 composite columns — included only when supplied so the route
+    // keeps working if migration 159 has not been applied yet.
+    if (validated.expression !== undefined) {
+      columns.push('expression');
+      values.push(JSON.stringify(validated.expression));
+    }
+    if (validated.groupBy !== undefined) {
+      columns.push('group_by');
+      values.push(validated.groupBy);
+    }
+    if (validated.forDurationMinutes !== undefined) {
+      columns.push('for_duration_minutes');
+      values.push(validated.forDurationMinutes);
     }
     const placeholders = columns.map((_, i) => `$${i + 1}`).join(', ');
     const ruleResult = await client.query(
@@ -194,7 +268,7 @@ async function putHandler(request: NextRequest) {
     );
   }
 
-  const validated = AlertRuleSchema.partial().parse(updates);
+  const validated = AlertRuleUpdateSchema.parse(updates);
 
   const result = await withTransaction(async (client) => {
     // Update rule
@@ -241,6 +315,18 @@ async function putHandler(request: NextRequest) {
     if (validated.minBreachMinutes !== undefined) {
       fields.push(`min_breach_minutes = $${paramIndex++}`);
       values.push(validated.minBreachMinutes);
+    }
+    if (validated.expression !== undefined) {
+      fields.push(`expression = $${paramIndex++}`);
+      values.push(JSON.stringify(validated.expression));
+    }
+    if (validated.groupBy !== undefined) {
+      fields.push(`group_by = $${paramIndex++}`);
+      values.push(validated.groupBy);
+    }
+    if (validated.forDurationMinutes !== undefined) {
+      fields.push(`for_duration_minutes = $${paramIndex++}`);
+      values.push(validated.forDurationMinutes);
     }
 
     fields.push(`updated_at = NOW()`);

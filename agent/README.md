@@ -33,6 +33,14 @@ heartbeats, so they are 0 on the first heartbeat after agent start.
 }
 ```
 
+## Store-and-forward spool (#666)
+
+If the dashboard is unreachable (network error or HTTP 5xx), heartbeats are
+buffered to a local JSON-lines spool file on disk and replayed — oldest
+first, with their original payloads and timestamps intact — as soon as the
+endpoint recovers. The buffer is capped (`--spool-max-entries`, oldest
+dropped first) and stale entries expire (`--spool-max-age`).
+
 ## Prerequisites
 
 - Go 1.21+
@@ -73,10 +81,14 @@ export XDCNET_NODE_ID=my-node-001
 | `--node-id` | `XDCNET_NODE_ID` | (required) | Unique node identifier |
 | `--endpoint` | — | `http://localhost:3000/api/heartbeat` | Dashboard API URL |
 | `--interval` | — | `30s` | Heartbeat interval |
+| `--spool-dir` | `XDCNET_SPOOL_DIR` | user cache dir | Store-and-forward spool directory; `off` disables |
+| `--spool-max-entries` | — | `10000` | Max buffered heartbeats (oldest dropped beyond this) |
+| `--spool-max-age` | — | `24h` | Discard buffered heartbeats older than this |
 
 ## Roadmap
 
 - [x] Real CPU/memory/disk metrics via gopsutil (#699 — includes disk IOPS and network bandwidth)
+- [x] Agent-side store-and-forward spool for heartbeats/metrics (#666)
 - [ ] XDC blockchain node health checks (block height, peer count)
 - [ ] Prometheus `/metrics` endpoint
 - [ ] Systemd service file

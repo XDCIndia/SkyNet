@@ -1,6 +1,8 @@
 /**
  * Geo-enrichment for skynet.nodes — resolves node IPs to lat/lng/city/country
- * so the dashboard map can plot ethstats-fed nodes.
+ * so the dashboard map can plot ethstats-fed nodes, plus ASN / hosting
+ * provider (issue #644) for the per-ASN / per-provider concentration
+ * analytics served by /api/v1/network/concentration.
  *
  * Geolocation source: ip-api.com batch endpoint (same pattern as
  * app/api/security/nodes/route.ts `geolocateBatch`), extended with lat/lon.
@@ -11,6 +13,7 @@
  */
 
 import type { Pool } from 'pg';
+import { normalizeHostingProvider, parseAsnString } from './hosting-providers';
 
 // =============================================================================
 // Types
@@ -21,6 +24,12 @@ export interface GeoResult {
   city: string;
   lat: number;
   lng: number;
+  /** Numeric ASN (e.g. 16509), null when ip-api returned none. */
+  asn: number | null;
+  /** ASN organization name (ip-api `asname`, else the `as` suffix). */
+  asnName: string | null;
+  /** Canonical hosting/cloud provider, null for non-hosting networks. */
+  hostingProvider: string | null;
 }
 
 export interface GeoEnrichOptions {
@@ -117,7 +126,7 @@ export function isPrivateIp(ip: string): boolean {
 // =============================================================================
 
 const IP_API_BATCH_URL =
-  'http://ip-api.com/batch?fields=status,message,query,countryCode,city,lat,lon';
+  'http://ip-api.com/batch?fields=status,message,query,countryCode,city,lat,lon,as,asname,isp,org';
 
 interface IpApiBatchItem {
   status: string;
@@ -127,6 +136,11 @@ interface IpApiBatchItem {
   city?: string;
   lat?: number;
   lon?: number;
+  /** e.g. "AS16509 Amazon.com, Inc." */
+  as?: string;
+  asname?: string;
+  isp?: string;
+  org?: string;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -184,11 +198,23 @@ async function geolocateBatch(
           typeof item.lat === 'number' &&
           typeof item.lon === 'number'
         ) {
+          const parsedAsn = parseAsnString(item.as ?? null);
+          const asnName =
+            ((item.asname || parsedAsn.name || '').trim() || null)?.slice(0, 255) ?? null;
+          const hostingProvider = normalizeHostingProvider({
+            asn: parsedAsn.asn,
+            asnName,
+            org: item.org,
+            isp: item.isp,
+          });
           result.set(item.query, {
             countryCode: (item.countryCode || '').slice(0, 5),
             city: (item.city || '').slice(0, 100),
             lat: item.lat,
             lng: item.lon,
+            asn: parsedAsn.asn,
+            asnName,
+            hostingProvider: hostingProvider ? hostingProvider.slice(0, 100) : null,
           });
         } else {
           result.set(item.query, null);
@@ -212,10 +238,12 @@ async function geolocateBatch(
 
 /**
  * Run one enrichment cycle: pick active, recently-seen nodes with an IP but
- * no location, geolocate them, and update skynet.nodes.location_*.
+ * no location (or, once migration 157 lands, no ASN), geolocate them, and
+ * update skynet.nodes.location_* plus asn/asn_name/hosting_provider.
  *
- * Resolves column presence at runtime (`node_ip` lands with migration 024),
- * so the worker degrades gracefully before/without that migration.
+ * Resolves column presence at runtime (`node_ip` lands with migration 024,
+ * `asn` with migration 157), so the worker degrades gracefully before/without
+ * those migrations.
  */
 export async function runGeoEnrichCycle(
   pool: Pool,
@@ -241,27 +269,31 @@ export async function runGeoEnrichCycle(
   };
 
   try {
-    // ── 0. Bail out cleanly if node_ip doesn't exist yet (pre-migration-024) ──
-    const colRes = await pool.query<{ exists: boolean }>(
-      `SELECT EXISTS (
-         SELECT 1 FROM information_schema.columns
-         WHERE table_schema = 'skynet' AND table_name = 'nodes' AND column_name = 'node_ip'
-       ) AS exists`,
+    // ── 0. Bail out cleanly if node_ip doesn't exist yet (pre-migration-024).
+    // The ASN columns land with migration 157; until then the worker keeps
+    // doing geo-only enrichment and simply skips ASN persistence. ────────────
+    const colRes = await pool.query<{ column_name: string }>(
+      `SELECT column_name
+         FROM information_schema.columns
+        WHERE table_schema = 'skynet' AND table_name = 'nodes'
+          AND column_name IN ('node_ip', 'asn')`,
     );
-    if (!colRes.rows[0]?.exists) {
+    const columns = new Set(colRes.rows.map((r) => r.column_name));
+    if (!columns.has('node_ip')) {
       log('info', 'geo_enrich_skipped', { reason: 'node_ip column not present yet' });
       summary.durationMs = Date.now() - startedAt;
       return summary;
     }
+    const hasAsnColumns = columns.has('asn');
 
-    // ── 1. Candidates: has IP, no location, active and recently seen ─────────
+    // ── 1. Candidates: has IP, missing geo (or ASN), active and recently seen ─
     // node_ip is the ethstats-path IP; heartbeat-path nodes only have the
     // postgres `ipv4` inet column, so fall back to it when node_ip is empty.
     const rows = await pool.query<{ id: string; node_ip: string }>(
       `SELECT id, COALESCE(NULLIF(node_ip, ''), host(ipv4)) AS node_ip
          FROM skynet.nodes
         WHERE COALESCE(NULLIF(node_ip, ''), host(ipv4)) IS NOT NULL
-          AND location_lat IS NULL
+          AND ${hasAsnColumns ? '(location_lat IS NULL OR asn IS NULL)' : 'location_lat IS NULL'}
           AND is_active = true
           AND last_seen > NOW() - ($1 || ' minutes')::interval
         ORDER BY last_seen DESC
@@ -316,17 +348,41 @@ export async function runGeoEnrichCycle(
     for (const [ip, geo] of resolvedNow) {
       if (!geo) continue;
       try {
-        const upd = await pool.query(
-          `UPDATE skynet.nodes
-              SET location_lat     = $1,
-                  location_lng     = $2,
-                  location_country = $3,
-                  location_city    = $4,
-                  updated_at       = NOW()
-            WHERE COALESCE(NULLIF(node_ip, ''), host(ipv4)) = $5
-              AND location_lat IS NULL`,
-          [geo.lat, geo.lng, geo.countryCode || null, geo.city || null, ip],
-        );
+        const upd = hasAsnColumns
+          ? await pool.query(
+              `UPDATE skynet.nodes
+                  SET location_lat     = $1,
+                      location_lng     = $2,
+                      location_country = $3,
+                      location_city    = $4,
+                      asn              = $5,
+                      asn_name         = $6,
+                      hosting_provider = $7,
+                      updated_at       = NOW()
+                WHERE COALESCE(NULLIF(node_ip, ''), host(ipv4)) = $8
+                  AND (location_lat IS NULL OR asn IS NULL)`,
+              [
+                geo.lat,
+                geo.lng,
+                geo.countryCode || null,
+                geo.city || null,
+                geo.asn,
+                geo.asnName,
+                geo.hostingProvider,
+                ip,
+              ],
+            )
+          : await pool.query(
+              `UPDATE skynet.nodes
+                  SET location_lat     = $1,
+                      location_lng     = $2,
+                      location_country = $3,
+                      location_city    = $4,
+                      updated_at       = NOW()
+                WHERE COALESCE(NULLIF(node_ip, ''), host(ipv4)) = $5
+                  AND location_lat IS NULL`,
+              [geo.lat, geo.lng, geo.countryCode || null, geo.city || null, ip],
+            );
         summary.updated += upd.rowCount ?? 0;
       } catch (err) {
         log('error', 'geo_update_error', {

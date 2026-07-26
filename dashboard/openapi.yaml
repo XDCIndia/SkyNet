@@ -1461,6 +1461,33 @@ paths:
       responses:
         '200':
           description: Success
+  /api/v1/incidents/{id}/timeline:
+    get:
+      summary: List incidents timeline
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Submit incidents timeline
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
   /api/v1/incidents/github:
     post:
       summary: Create a GitHub issue for an incident
@@ -1939,6 +1966,19 @@ paths:
       responses:
         '200':
           description: Success
+  /api/v1/network/concentration:
+    get:
+      summary: Hosting/ASN concentration analytics
+      description: >-
+        Per-ASN and per-hosting-provider concentration (HHI) across the
+        active fleet and unique peers, with provider normalization and a
+        0-100 concentration contra-score (issue #644). Degrades to 200 with
+        available:false when migration 157 (node ASN enrichment columns) has
+        not been applied or peer snapshots are missing.
+      tags: [v1, network]
+      responses:
+        '200':
+          description: Concentration analytics (or available:false when not yet enriched)
   /api/v1/network/decentralization:
     get:
       summary: List network decentralization
@@ -2003,6 +2043,23 @@ paths:
                     type: boolean
                   data:
                     $ref: '#/components/schemas/NetworkHealth'
+  /api/v1/network/operator-diversity:
+    get:
+      summary: Operator attribution and operator-weighted diversity
+      description: >-
+        Operator attribution + operator-weighted diversity (issue #646): each
+        live fleet node is attributed to an operator — stored manual
+        attributions first, then clustering heuristics (shared masternode
+        registration address, shared coinbase, IPv4 /24 + client + node-name
+        base) — and concentration metrics (HHI, Nakamoto coefficient,
+        top-operator share) are computed over operator node counts instead of
+        raw nodes. Unregistered heuristic clusters surface as pseudo-operators;
+        unattributed nodes are reported separately. Degrades to heuristics-only
+        with persisted:false when migration 160 has not been applied.
+      tags: [v1, network]
+      responses:
+        '200':
+          description: Operator diversity report with per-node attributions
   /api/v1/network/propagation:
     get:
       summary: List network propagation
@@ -2539,6 +2596,81 @@ paths:
           description: Operator (master) API key required
         '503':
           description: ETHSTATS_WS_SECRET not configured on the server
+  /api/v1/operators:
+    get:
+      summary: List registered node operators
+      description: >-
+        Operator registry (issue #646): known node operators with their
+        attributed node counts. Answers operators:[] with persisted:false
+        when migration 160 has not been applied.
+      tags: [v1]
+      responses:
+        '200':
+          description: Operator list with attributed node counts
+    post:
+      summary: Register or update an operator
+      description: >-
+        Upserts an operator by slug (derived from the name when omitted).
+        Requires a Bearer token; `verified` is honored only for master API
+        keys — self-service registration lands unverified. Returns 503 when
+        migration 160 has not been applied.
+      tags: [v1]
+      responses:
+        '200':
+          description: Stored operator
+        '400':
+          description: Invalid operator input
+        '401':
+          description: Missing or invalid API key
+        '503':
+          description: Operator registry unavailable (migration 160 not applied)
+  /api/v1/operators/attributions:
+    get:
+      summary: List node→operator attributions
+      description: >-
+        Stored attributions with source tracking (issue #646), joined with
+        their operators. Answers attributions:[] with persisted:false when
+        migration 160 has not been applied.
+      tags: [v1]
+      responses:
+        '200':
+          description: Attribution list
+    post:
+      summary: Create or replace a manual attribution
+      description: >-
+        Attributes a node key (normalized node name) to an operator slug with
+        source=manual and confidence 1.0. Manual attributions override the
+        clustering heuristics in /api/v1/network/operator-diversity and
+        propagate across heuristic clusters containing the node. Requires a
+        Bearer token.
+      tags: [v1]
+      responses:
+        '200':
+          description: Stored attribution
+        '400':
+          description: Invalid attribution input
+        '401':
+          description: Missing or invalid API key
+        '404':
+          description: Unknown operator slug
+        '503':
+          description: Operator registry unavailable (migration 160 not applied)
+    delete:
+      summary: Remove a node attribution
+      description: >-
+        Deletes the attribution for a node key. Requires a Bearer token.
+      tags: [v1]
+      responses:
+        '200':
+          description: Attribution removed
+        '400':
+          description: nodeKey missing
+        '401':
+          description: Missing or invalid API key
+        '404':
+          description: No attribution for the node key
+        '503':
+          description: Operator registry unavailable (migration 160 not applied)
   /api/v1/peers/census:
     get:
       summary: P2P network census from the discv4 crawler
@@ -2889,6 +3021,49 @@ paths:
   /api/v1/status:
     get:
       summary: List status
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
+      responses:
+        '200':
+          description: Success
+  /api/v1/status/subscribe:
+    post:
+      summary: Submit status subscribe
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
+      responses:
+        '200':
+          description: Success
+  /api/v1/status/unsubscribe:
+    get:
+      summary: List status unsubscribe
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Submit status unsubscribe
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
+      responses:
+        '200':
+          description: Success
+  /api/v1/status/verify:
+    get:
+      summary: List status verify
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Submit status verify
       description: Auto-generated scaffold — hand-fill request/response details.
       tags: [v1]
       security: []

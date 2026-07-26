@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
@@ -245,10 +246,22 @@ func newHeartbeat(nodeID string, m HostMetrics) Heartbeat {
 
 var httpClient = &http.Client{Timeout: 10 * time.Second}
 
+// defaultSpoolDir returns the default on-disk location for the
+// store-and-forward buffer (#666).
+func defaultSpoolDir() string {
+	if cacheDir, err := os.UserCacheDir(); err == nil && cacheDir != "" {
+		return filepath.Join(cacheDir, "xdcnet-agent", "spool")
+	}
+	return filepath.Join(os.TempDir(), "xdcnet-agent-spool")
+}
+
 func main() {
 	nodeID := flag.String("node-id", "", "Unique node identifier (required)")
 	endpoint := flag.String("endpoint", "http://localhost:3000/api/heartbeat", "Dashboard API endpoint")
 	interval := flag.Duration("interval", 30*time.Second, "Heartbeat interval")
+	spoolDir := flag.String("spool-dir", "", "Directory for the store-and-forward spool (default: user cache dir; \"off\" disables)")
+	spoolMaxEntries := flag.Int("spool-max-entries", 10000, "Max buffered heartbeats (oldest dropped beyond this)")
+	spoolMaxAge := flag.Duration("spool-max-age", 24*time.Hour, "Discard buffered heartbeats older than this")
 	flag.Parse()
 
 	if *nodeID == "" {
@@ -258,10 +271,30 @@ func main() {
 			log.Fatal("--node-id is required (or set XDCNET_NODE_ID)")
 		}
 	}
+	if *spoolDir == "" {
+		if v := os.Getenv("XDCNET_SPOOL_DIR"); v != "" {
+			*spoolDir = v
+		} else {
+			*spoolDir = defaultSpoolDir()
+		}
+	}
 
 	log.Printf("XDCNet Agent %s starting (node=%s, interval=%s)", Version, *nodeID, *interval)
 
 	collector := NewCollector()
+
+	// Store-and-forward buffer (#666): heartbeats that fail to deliver are
+	// spooled to disk and replayed in order once the endpoint recovers.
+	var spool *Spool
+	if *spoolDir != "off" {
+		if s, err := NewSpool(*spoolDir, *nodeID, *spoolMaxEntries, *spoolMaxAge); err != nil {
+			log.Printf("WARN spool disabled: %v", err)
+		} else {
+			spool = s
+		}
+	}
+
+	post := func(payload []byte) error { return postHeartbeat(*endpoint, payload) }
 
 	ticker := time.NewTicker(*interval)
 	defer ticker.Stop()
@@ -270,12 +303,12 @@ func main() {
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 
 	// Send initial heartbeat immediately
-	sendHeartbeat(collector, *nodeID, *endpoint)
+	sendHeartbeat(collector, spool, post, *nodeID)
 
 	for {
 		select {
 		case <-ticker.C:
-			sendHeartbeat(collector, *nodeID, *endpoint)
+			sendHeartbeat(collector, spool, post, *nodeID)
 		case sig := <-sigCh:
 			log.Printf("Received %s, shutting down", sig)
 			return
@@ -283,7 +316,31 @@ func main() {
 	}
 }
 
-func sendHeartbeat(collector *Collector, nodeID, endpoint string) {
+// postHeartbeat delivers one serialized heartbeat. Transport errors and 5xx
+// responses are returned as errors (retryable — the payload gets spooled);
+// other non-2xx statuses are logged but treated as final (re-sending a
+// malformed/rejected payload would never succeed).
+func postHeartbeat(endpoint string, body []byte) error {
+	resp, err := httpClient.Post(endpoint, "application/json", bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode >= 500 {
+		return fmt.Errorf("server returned %d", resp.StatusCode)
+	}
+	if resp.StatusCode >= 300 {
+		log.Printf("WARN heartbeat returned %d", resp.StatusCode)
+	}
+	return nil
+}
+
+// sendHeartbeat collects and delivers one heartbeat. Before sending the
+// fresh sample it replays anything buffered in the spool (oldest first,
+// original timestamps intact); if the fresh heartbeat itself cannot be
+// delivered it is appended to the spool for a later attempt.
+func sendHeartbeat(collector *Collector, spool *Spool, post func(payload []byte) error, nodeID string) {
 	hb := newHeartbeat(nodeID, collector.Collect(time.Now()))
 
 	body, err := json.Marshal(hb)
@@ -292,17 +349,20 @@ func sendHeartbeat(collector *Collector, nodeID, endpoint string) {
 		return
 	}
 
-	resp, err := httpClient.Post(endpoint, "application/json", bytes.NewReader(body))
-	if err != nil {
-		log.Printf("ERROR post: %v", err)
+	if spool != nil {
+		if err := spool.Flush(post); err != nil {
+			log.Printf("WARN spool replay incomplete: %v", err)
+		}
+	}
+
+	if err := post(body); err != nil {
+		log.Printf("ERROR post: %v — buffering to spool", err)
+		if spool != nil {
+			spool.Enqueue(body)
+		}
 		return
 	}
-	defer resp.Body.Close()
 
-	if resp.StatusCode >= 300 {
-		log.Printf("WARN heartbeat returned %d", resp.StatusCode)
-	} else {
-		fmt.Printf("♥ heartbeat sent (%s) cpu=%.1f%% mem=%.1f%% disk=%.1f%% iops=%.0f rx=%.0fB/s tx=%.0fB/s\n",
-			hb.Timestamp, hb.CPUPct, hb.MemPct, hb.DiskPct, hb.DiskIOPS, hb.NetRxBps, hb.NetTxBps)
-	}
+	fmt.Printf("♥ heartbeat sent (%s) cpu=%.1f%% mem=%.1f%% disk=%.1f%% iops=%.0f rx=%.0fB/s tx=%.0fB/s\n",
+		hb.Timestamp, hb.CPUPct, hb.MemPct, hb.DiskPct, hb.DiskIOPS, hb.NetRxBps, hb.NetTxBps)
 }

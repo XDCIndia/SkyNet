@@ -433,6 +433,77 @@ All three guards degrade gracefully when migration 149 has not been applied:
 the engine then behaves exactly as before (fire immediately, resolve
 immediately, no flap suppression).
 
+## Composite & Multi-Condition Rules (Issue #640)
+
+Rules with `condition_type: 'composite'` combine the sample-based leaf
+conditions (`node_offline`, `peer_count`, `disk_usage`, `cpu_usage`,
+`memory_usage`, `sync_behind`) into Boolean monitors (migration 159). The
+expression tree is stored in `alert_rules.expression` (JSONB):
+
+```json
+{
+  "op": "and",
+  "conditions": [
+    { "type": "cpu_usage", "threshold": 90 },
+    {
+      "op": "or",
+      "conditions": [
+        { "type": "disk_usage", "threshold": 85 },
+        { "op": "not", "condition": { "type": "sync_behind", "threshold": 100 } }
+      ]
+    }
+  ]
+}
+```
+
+Grammar: leaves are `{ "type", "threshold" }`; combinators are
+`{ "op": "and"|"or", "conditions": [...] }` and
+`{ "op": "not", "condition": <expr> }`. Trees are capped at 8 levels / 32
+leaves. Set-based conditions (`sync_stall`, `block_divergence`) cannot be
+leaves — they stay top-level rule types.
+
+Create one via `POST /api/v1/alerts/rules`:
+
+```json
+{
+  "name": "Hot node",
+  "conditionType": "composite",
+  "thresholdValue": 1,
+  "severity": "critical",
+  "expression": { "op": "and", "conditions": [
+    { "type": "cpu_usage", "threshold": 90 },
+    { "type": "disk_usage", "threshold": 85 }
+  ] }
+}
+```
+
+### group_by — per-tag multi-alerts
+
+`groupBy` aggregates breaching nodes into **one alert per group** instead of
+one alert per node. Supported keys: `tag`, `role`, `location_country`,
+`network`, `client_type`. The rule fires a group alert once at least
+`thresholdValue` nodes in that group breach the expression; the alert is
+fleet-scoped (`node_id` NULL) and fingerprinted by group key
+(`rule:composite:group:tag:eu`):
+
+```json
+{
+  "name": "Regional outage",
+  "conditionType": "composite",
+  "thresholdValue": 3,
+  "groupBy": ["tag"],
+  "expression": { "type": "node_offline", "threshold": 5 }
+}
+```
+
+— fires one alert per tag once 3+ nodes sharing that tag are offline.
+
+### for_duration
+
+`forDurationMinutes` requires the composite breach to hold that long before
+firing. It folds into the #668 state machine: the effective minimum
+time-in-state is `max(minBreachMinutes, forDurationMinutes)`.
+
 ## Self-Monitoring: Dead Man's Switch (Issue #690)
 
 SkyNet's in-process alert engine cannot fire when SkyNet itself is down — a

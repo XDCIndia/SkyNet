@@ -5,6 +5,8 @@ import dynamic from 'next/dynamic';
 import { RefreshCw, Scale } from 'lucide-react';
 import DashboardLayout from '@/components/DashboardLayout';
 import { LoadingState } from '@/components/ui/LoadingState';
+import ConcentrationBars from '@/components/decentralization/ConcentrationBars';
+import HostingConcentrationPanel from '@/components/decentralization/HostingConcentrationPanel';
 import { ICON_CARD } from '@/lib/design-tokens';
 import type { ConcentrationReport, DecentralizationReport } from '@/lib/decentralization';
 import type { DecentralizationTrendPoint } from '@/lib/decentralization-db';
@@ -56,39 +58,13 @@ function StatCard({ label, value, hint }: { label: string; value: string; hint?:
   );
 }
 
-function ConcentrationBars({ report, limit = 8 }: { report: ConcentrationReport; limit?: number }) {
-  const entries = report.entries.slice(0, limit);
-  if (entries.length === 0) {
-    return <p className="text-sm text-[var(--text-muted)]">No data reported yet.</p>;
-  }
-  return (
-    <ul className="space-y-2">
-      {entries.map(e => (
-        <li key={e.key}>
-          <div className="flex items-center gap-2 text-sm">
-            <span className="w-28 truncate text-[var(--text-primary)]" title={e.key}>{e.key}</span>
-            <span className="flex-1 h-2 rounded-full bg-[var(--bg-hover)] overflow-hidden">
-              <span
-                className="block h-full rounded-full bg-[var(--accent-blue)]"
-                style={{ width: `${Math.max(2, e.share * 100)}%` }}
-              />
-            </span>
-            <span className="w-28 text-right text-xs tabular-nums text-[var(--text-secondary)]">
-              {e.count} · {(e.share * 100).toFixed(1)}%
-            </span>
-          </div>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 /**
  * /network/decentralization — public Network Decentralization Index
  * (issue #434). Reads /api/v1/network/decentralization: stake Nakamoto
  * coefficient, stake Gini, geo/ISP concentration, client diversity and the
  * composite censorship-resistance score, plus historical trends from the
- * daily snapshot rollup.
+ * daily snapshot rollup. The hosting/ASN concentration panel (issue #644)
+ * self-fetches /api/v1/network/concentration.
  */
 export default function DecentralizationPage() {
   const [report, setReport] = useState<ReportData | null>(null);
@@ -269,6 +245,9 @@ export default function DecentralizationPage() {
                 <ConcentrationBars report={report.isp} />
               </section>
             </div>
+
+            {/* Hosting / ASN concentration analytics (issue #644) */}
+            <HostingConcentrationPanel />
 
             {/* Top stake holders */}
             {stake && stake.topHolders.length > 0 && (

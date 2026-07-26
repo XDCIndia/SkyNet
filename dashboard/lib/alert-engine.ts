@@ -25,6 +25,11 @@
  *      before firing). Per-fingerprint state in skynet.alert_condition_states
  *      tracks pending/firing/ok transitions; too many transitions inside the
  *      flap window suppresses the alert until the condition is stable.
+ *   6. Composite Boolean monitors (#640): rules with condition_type
+ *      'composite' evaluate an AND/OR/NOT expression tree
+ *      (alert_rules.expression, JSONB) over the sample-based leaf conditions.
+ *      group_by aggregates breaching nodes into one alert per group;
+ *      for_duration_minutes extends the #668 minimum time-in-state.
  */
 
 import { query } from '@/lib/db';
@@ -34,6 +39,12 @@ import { deliverAlert } from './alert-delivery';
 import { findMatchingActiveSilence, isInhibitedByNodeDown } from './alert-silences';
 import { recordAlertFired, recordAlertEngineRun } from './metrics';
 import { reportJobRun } from './job-monitor';
+import {
+  CompositeExpression,
+  computeGroupKeys,
+  describeCompositeExpression,
+  expressionRequiresMetrics,
+} from './alert-expressions';
 
 // ─────────────────────────────────────────────────────────────
 // Types
@@ -52,7 +63,8 @@ export type AlertConditionType =
   | 'contract_event'
   | 'bridge_invariant'
   | 'privileged_op'
-  | 'reward_shortfall';
+  | 'reward_shortfall'
+  | 'composite';
 
 export type AlertSeverity = 'critical' | 'warning' | 'info';
 
@@ -76,6 +88,23 @@ export interface AlertRule {
    * this many minutes before the alert may fire. 0 = fire immediately.
    */
   minBreachMinutes: number;
+  /**
+   * #640 composite rules: boolean AND/OR/NOT tree over sample-based leaf
+   * conditions. NULL unless conditionType is 'composite'.
+   */
+  expression: CompositeExpression | null;
+  /**
+   * #640 per-tag multi-alerts: when non-empty, breaching nodes are grouped
+   * by these attributes ('tag', 'role', 'location_country', 'network',
+   * 'client_type') and the rule fires one alert per group once at least
+   * thresholdValue nodes in the group breach. Empty = per-node alerts.
+   */
+  groupBy: string[];
+  /**
+   * #640 minimum breach duration for composite rules. The engine uses
+   * max(minBreachMinutes, forDurationMinutes) as the minimum time-in-state.
+   */
+  forDurationMinutes: number;
 }
 
 /** Latest-metric sample for one node, plus fleet context. */
@@ -206,6 +235,47 @@ export function evaluateCondition(
 }
 
 // ─────────────────────────────────────────────────────────────
+// Issue #640: composite (Boolean) expressions — pure, unit-tested
+// ─────────────────────────────────────────────────────────────
+
+/**
+ * Evaluate a composite expression tree against one node's latest sample.
+ * Leaves delegate to evaluateCondition; AND requires every child, OR any
+ * child, NOT inverts its child. The message lists the triggered branches;
+ * the value is the maximum value among triggered branches (0 for a pure
+ * NOT trigger).
+ */
+export function evaluateCompositeExpression(
+  expr: CompositeExpression,
+  sample: MetricSample,
+  now: Date = new Date()
+): ConditionResult {
+  if ('op' in expr) {
+    if (expr.op === 'not') {
+      const inner = evaluateCompositeExpression(expr.condition, sample, now);
+      return {
+        triggered: !inner.triggered,
+        message: inner.triggered
+          ? ''
+          : `NOT (${describeCompositeExpression(expr.condition)})`,
+        value: 0,
+      };
+    }
+    const results = expr.conditions.map(c => evaluateCompositeExpression(c, sample, now));
+    const triggered = expr.op === 'and'
+      ? results.every(r => r.triggered)
+      : results.some(r => r.triggered);
+    const active = results.filter(r => r.triggered && r.message);
+    return {
+      triggered,
+      message: active.map(r => r.message).join(expr.op === 'and' ? ' AND ' : ' OR '),
+      value: active.length > 0 ? Math.max(...active.map(r => r.value)) : 0,
+    };
+  }
+  return evaluateCondition(expr.type, expr.threshold, sample, now);
+}
+
+// ─────────────────────────────────────────────────────────────
 // Issue #668: hysteresis + flap detection (pure, unit-tested)
 // ─────────────────────────────────────────────────────────────
 
@@ -327,6 +397,9 @@ export function buildBootstrapRules(): AlertRule[] {
       cooldownMinutes: cooldown,
       restoreThresholdValue: null,
       minBreachMinutes: 0,
+      expression: null,
+      groupBy: [],
+      forDurationMinutes: 0,
     },
     {
       id: 'bootstrap:sync_stall',
@@ -339,6 +412,9 @@ export function buildBootstrapRules(): AlertRule[] {
       cooldownMinutes: cooldown,
       restoreThresholdValue: null,
       minBreachMinutes: 0,
+      expression: null,
+      groupBy: [],
+      forDurationMinutes: 0,
     },
     {
       id: 'bootstrap:peer_count',
@@ -351,6 +427,9 @@ export function buildBootstrapRules(): AlertRule[] {
       cooldownMinutes: cooldown,
       restoreThresholdValue: null,
       minBreachMinutes: 0,
+      expression: null,
+      groupBy: [],
+      forDurationMinutes: 0,
     },
     {
       id: 'bootstrap:block_divergence',
@@ -363,6 +442,9 @@ export function buildBootstrapRules(): AlertRule[] {
       cooldownMinutes: cooldown,
       restoreThresholdValue: null,
       minBreachMinutes: 0,
+      expression: null,
+      groupBy: [],
+      forDurationMinutes: 0,
     },
   ];
 }
@@ -375,15 +457,20 @@ async function loadRules(): Promise<AlertRule[]> {
   const result = await query(`
     SELECT id, name, node_id, condition_type, threshold_value,
            duration_minutes, severity, cooldown_minutes,
-           restore_threshold_value, min_breach_minutes
+           restore_threshold_value, min_breach_minutes,
+           expression, group_by, for_duration_minutes
     FROM skynet.alert_rules
     WHERE is_active = true
   `).catch((err: any) => {
     // cooldown_minutes predates migration 038; restore_threshold_value /
-    // min_breach_minutes predate migration 149 — retry without them
+    // min_breach_minutes predate migration 149; expression / group_by /
+    // for_duration_minutes predate migration 159 — retry without them
     if (err?.message?.includes('cooldown_minutes') ||
         err?.message?.includes('restore_threshold_value') ||
-        err?.message?.includes('min_breach_minutes')) {
+        err?.message?.includes('min_breach_minutes') ||
+        err?.message?.includes('expression') ||
+        err?.message?.includes('group_by') ||
+        err?.message?.includes('for_duration_minutes')) {
       return query(`
         SELECT id, name, node_id, condition_type, threshold_value,
                duration_minutes, severity, 30 AS cooldown_minutes
@@ -406,6 +493,9 @@ async function loadRules(): Promise<AlertRule[]> {
     restoreThresholdValue:
       r.restore_threshold_value != null ? Number(r.restore_threshold_value) : null,
     minBreachMinutes: Number(r.min_breach_minutes ?? 0),
+    expression: (r.expression ?? null) as CompositeExpression | null,
+    groupBy: Array.isArray(r.group_by) ? r.group_by.map(String) : [],
+    forDurationMinutes: Number(r.for_duration_minutes ?? 0),
   }));
 }
 
@@ -445,6 +535,12 @@ const METRIC_FRESHNESS_MS = 5 * 60_000;
 
 interface NodeSample extends MetricSample {
   lastMetricAt: Date | null;
+  // #640 group_by attributes (composite rules)
+  tags: string[];
+  role: string | null;
+  locationCountry: string | null;
+  network: string | null;
+  clientType: string | null;
 }
 
 /**
@@ -464,7 +560,8 @@ async function getLatestSamples(nodeId?: string | null): Promise<NodeSample[]> {
     SELECT n.id AS node_id, n.name AS node_name, n.last_heartbeat,
            l.block_height, l.peer_count, l.cpu_percent, l.memory_percent,
            l.disk_percent, l.collected_at AS last_metric_at,
-           (SELECT MAX(block_height) FROM latest) AS fleet_max_height
+           (SELECT MAX(block_height) FROM latest) AS fleet_max_height,
+           n.tags, n.role, n.location_country, n.network, n.client_type
     FROM skynet.nodes n
     LEFT JOIN latest l ON l.node_id = n.id
     WHERE n.is_active = true
@@ -482,6 +579,11 @@ async function getLatestSamples(nodeId?: string | null): Promise<NodeSample[]> {
     lastHeartbeat: r.last_heartbeat ? new Date(r.last_heartbeat) : null,
     lastMetricAt: r.last_metric_at ? new Date(r.last_metric_at) : null,
     fleetMaxHeight: r.fleet_max_height != null ? Number(r.fleet_max_height) : null,
+    tags: Array.isArray(r.tags) ? r.tags.map(String) : [],
+    role: r.role ?? null,
+    locationCountry: r.location_country ?? null,
+    network: r.network ?? null,
+    clientType: r.client_type ?? null,
   }));
 }
 
@@ -526,6 +628,12 @@ async function findBreachingNodes(
       }
     }
     return breaching;
+  }
+
+  // #640 — composite rules: boolean expression over the latest samples,
+  // optionally aggregated into one alert per group_by group.
+  if (rule.conditionType === 'composite') {
+    return findCompositeBreaches(rule, samples);
   }
 
   switch (rule.conditionType) {
@@ -626,6 +734,85 @@ async function findBreachingNodes(
     default:
       return [];
   }
+}
+
+// ─────────────────────────────────────────────────────────────
+// Issue #640: composite rule evaluation (per-node + group_by)
+// ─────────────────────────────────────────────────────────────
+
+/**
+ * Evaluate a composite rule against the latest samples.
+ *
+ * Without group_by the rule behaves like a sample-based rule: one candidate
+ * per breaching node. With group_by, breaching nodes are bucketed by the
+ * configured attributes and the rule yields ONE candidate per group once at
+ * least threshold_value nodes in that group breach — group candidates are
+ * fleet-scoped (node_id NULL), fingerprinted by their group key.
+ */
+async function findCompositeBreaches(
+  rule: AlertRule,
+  samples?: NodeSample[]
+): Promise<BreachingNode[]> {
+  const expr = rule.expression;
+  if (!expr) {
+    logger.warn(`[AlertEngine] composite rule "${rule.name}" has no expression — skipping`);
+    return [];
+  }
+
+  const now = new Date();
+  const list = samples ?? (await getLatestSamples(rule.nodeId));
+  const needsMetrics = expressionRequiresMetrics(expr);
+  const hits: Array<{ sample: NodeSample; result: ConditionResult }> = [];
+
+  for (const sample of list) {
+    // Same freshness rule as sample-based conditions, unless every leaf
+    // reasons about last_heartbeat (node_offline only).
+    if (needsMetrics &&
+        (!sample.lastMetricAt ||
+         now.getTime() - sample.lastMetricAt.getTime() > METRIC_FRESHNESS_MS)) {
+      continue;
+    }
+    const result = evaluateCompositeExpression(expr, sample, now);
+    if (result.triggered) hits.push({ sample, result });
+  }
+
+  if (rule.groupBy.length === 0) {
+    return hits.map(({ sample, result }) => ({
+      nodeId: sample.nodeId,
+      nodeName: sample.nodeName,
+      fingerprintKey: sample.nodeId,
+      message: result.message,
+      value: result.value,
+    }));
+  }
+
+  // group_by: one candidate per group with >= threshold_value breaching nodes
+  const minCount = Math.max(1, safeInt(rule.thresholdValue, 1));
+  const groups = new Map<string, Array<{ sample: NodeSample; result: ConditionResult }>>();
+  for (const hit of hits) {
+    for (const key of computeGroupKeys(hit.sample, rule.groupBy)) {
+      const members = groups.get(key) ?? [];
+      members.push(hit);
+      groups.set(key, members);
+    }
+  }
+
+  const breaching: BreachingNode[] = [];
+  for (const [key, members] of groups) {
+    if (members.length < minCount) continue;
+    const names = members.slice(0, 5).map(m => m.sample.nodeName).join(', ');
+    const suffix = members.length > 5 ? `, +${members.length - 5} more` : '';
+    breaching.push({
+      nodeId: null, // fleet-scoped: no single node owns a group alert
+      nodeName: key,
+      fingerprintKey: `group:${key}`,
+      message:
+        `${members.length} node(s) in ${key} breaching (${names}${suffix}): ` +
+        members[0]!.result.message,
+      value: members.length,
+    });
+  }
+  return breaching;
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -861,6 +1048,9 @@ export async function fireContractEventAlert(
     cooldownMinutes: 7 * 24 * 60,
     restoreThresholdValue: null, // one-shot event — no hysteresis (#668)
     minBreachMinutes: 0,
+    expression: null,
+    groupBy: [],
+    forDurationMinutes: 0,
   };
 
   const event = input.eventSignature || 'event';
@@ -940,6 +1130,9 @@ export async function fireBridgeInvariantAlert(
     cooldownMinutes: 60,
     restoreThresholdValue: null, // recovery handled by the poller (#668)
     minBreachMinutes: 0,
+    expression: null,
+    groupBy: [],
+    forDurationMinutes: 0,
   };
 
   const ratio = Number.isFinite(input.ratio) ? input.ratio.toFixed(6) : 'unbounded';
@@ -1040,6 +1233,9 @@ export async function firePrivilegedOpAlert(
     cooldownMinutes: 7 * 24 * 60,
     restoreThresholdValue: null, // one-shot event — no hysteresis (#668)
     minBreachMinutes: 0,
+    expression: null,
+    groupBy: [],
+    forDurationMinutes: 0,
   };
 
   const event = input.eventSignature || 'privileged event';
@@ -1125,6 +1321,9 @@ export async function fireRewardShortfallAlert(
     cooldownMinutes: 30 * 24 * 60,
     restoreThresholdValue: null, // one-shot event — no hysteresis (#668)
     minBreachMinutes: 0,
+    expression: null,
+    groupBy: [],
+    forDurationMinutes: 0,
   };
 
   const node: BreachingNode = {
@@ -1301,16 +1500,20 @@ export async function runAlertEngine(): Promise<EngineRunSummary> {
     let skipped = 0;
 
     try {
-      const ruleSamples = SAMPLE_BASED_CONDITIONS.includes(rule.conditionType) && !rule.nodeId
+      const ruleSamples = (SAMPLE_BASED_CONDITIONS.includes(rule.conditionType) ||
+                           rule.conditionType === 'composite') && !rule.nodeId
         ? await getSamples()
         : undefined;
       const breaching = await findBreachingNodes(rule, ruleSamples);
       const fingerprints = new Set<string>();
 
       // #668 — per-fingerprint condition state for hysteresis,
-      // minimum time-in-state and flap suppression.
+      // minimum time-in-state and flap suppression. #640's
+      // for_duration_minutes is the same knob for composite rules —
+      // the longer of the two wins.
       const now = new Date();
-      const minBreachMs = safeInt(rule.minBreachMinutes, 0) * 60_000;
+      const minBreachMs =
+        safeInt(Math.max(rule.minBreachMinutes, rule.forDurationMinutes), 0) * 60_000;
       const flapCfg = getFlapConfig();
       const states = await loadConditionStates(rule.id);
 

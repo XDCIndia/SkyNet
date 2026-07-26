@@ -45,6 +45,7 @@ import {
   COLLECTOR_STALE_CRIT_SECONDS,
   type ComponentStatus,
 } from './self-monitor';
+import { notifyStatusTransition } from './status-subscribers';
 
 // ---------------------------------------------------------------------------
 // Public status vocabulary
@@ -386,11 +387,36 @@ export async function buildStatusPagePayloadUncached(): Promise<StatusPagePayloa
   };
 }
 
+/**
+ * Last overall status this process notified subscribers about (#642).
+ * Module-level (per-instance), same semantics as the in-process payload
+ * cache: transitions are detected on rebuild, and delivery failures are
+ * swallowed so notification problems can never break the status page.
+ */
+let lastNotifiedOverall: OverallStatus | null = null;
+
+/** Test hook: reset the transition baseline between suites. */
+export function _resetStatusTransitionBaselineForTesting(): void {
+  lastNotifiedOverall = null;
+}
+
 /** Cached payload for the public surfaces (30 s in-process TTL). */
 export async function buildStatusPagePayload(): Promise<StatusPagePayload> {
   const cached = memGet<StatusPagePayload>(STATUS_PAGE_CACHE_KEY);
   if (cached) return cached;
   const payload = await buildStatusPagePayloadUncached();
+
+  // #642: fan overall-status transitions out to verified subscribers.
+  // Fire-and-forget — the page must never wait on (or fail because of)
+  // notification delivery.
+  if (lastNotifiedOverall !== null && lastNotifiedOverall !== payload.overall) {
+    const previous = lastNotifiedOverall;
+    void notifyStatusTransition(previous, payload).catch((err) =>
+      logger.warn('Status page: subscriber notification failed', { error: String(err) }),
+    );
+  }
+  lastNotifiedOverall = payload.overall;
+
   memSet(STATUS_PAGE_CACHE_KEY, payload, STATUS_PAGE_CACHE_TTL_SECONDS);
   return payload;
 }

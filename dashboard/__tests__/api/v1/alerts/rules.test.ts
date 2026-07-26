@@ -212,6 +212,70 @@ describe('POST /api/v1/alerts/rules', () => {
     const res = await POST(req, {} as never);
     expect(res.status).toBe(500);
   });
+
+  // #640 — composite Boolean monitors
+  const compositeBody = {
+    name: 'Hot node composite',
+    conditionType: 'composite',
+    thresholdValue: 1,
+    expression: {
+      op: 'and',
+      conditions: [
+        { type: 'cpu_usage', threshold: 90 },
+        { type: 'disk_usage', threshold: 85 },
+      ],
+    },
+    groupBy: ['tag'],
+    forDurationMinutes: 10,
+  };
+
+  it('creates a composite rule with expression + groupBy (201)', async () => {
+    let insertParams: unknown[] | undefined;
+    mockWithTransaction.mockImplementation(async (fn: any) => {
+      const client = {
+        query: vi.fn().mockImplementation(async (_sql: string, params: unknown[]) => {
+          insertParams = params;
+          return { rows: [{ ...dbRule, condition_type: 'composite' }] };
+        }),
+      };
+      return fn(client);
+    });
+
+    const req = createAuthenticatedRequest('POST', 'http://localhost/api/v1/alerts/rules', {
+      body: compositeBody,
+    });
+    const res = await POST(req, {} as never);
+    expect(res.status).toBe(201);
+    // expression persisted as JSON, group_by as a text[] param
+    expect(insertParams).toContain(JSON.stringify(compositeBody.expression));
+    expect(insertParams).toContainEqual(['tag']);
+    expect(insertParams).toContain(10);
+  });
+
+  it('returns 500 for a composite rule without an expression', async () => {
+    const { expression, ...noExpr } = compositeBody;
+    const req = createAuthenticatedRequest('POST', 'http://localhost/api/v1/alerts/rules', {
+      body: noExpr,
+    });
+    const res = await POST(req, {} as never);
+    expect(res.status).toBe(500);
+  });
+
+  it('returns 500 when expression is set on a non-composite rule', async () => {
+    const req = createAuthenticatedRequest('POST', 'http://localhost/api/v1/alerts/rules', {
+      body: { ...validRuleBody, expression: { type: 'cpu_usage', threshold: 90 } },
+    });
+    const res = await POST(req, {} as never);
+    expect(res.status).toBe(500);
+  });
+
+  it('returns 500 for an invalid expression tree', async () => {
+    const req = createAuthenticatedRequest('POST', 'http://localhost/api/v1/alerts/rules', {
+      body: { ...compositeBody, expression: { op: 'xor', conditions: [{ type: 'cpu_usage', threshold: 1 }] } },
+    });
+    const res = await POST(req, {} as never);
+    expect(res.status).toBe(500);
+  });
 });
 
 // ---------------------------------------------------------------------------

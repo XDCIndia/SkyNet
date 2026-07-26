@@ -1,10 +1,11 @@
 // Standalone geo-enrichment worker for XDC SkyNet.
 // Run with: npx tsx geo-enrich-worker.ts
 //
-// Resolves skynet.nodes.node_ip → location_* via ip-api.com so ethstats-fed
-// nodes show up on the dashboard map. Runs one cycle immediately, then every
-// GEO_ENRICH_INTERVAL_MS (default 15 min). Errors inside a cycle never kill
-// the process — the timer keeps running.
+// Resolves skynet.nodes.node_ip → location_* + asn/hosting_provider via
+// ip-api.com so ethstats-fed nodes show up on the dashboard map and feed the
+// hosting/ASN concentration analytics (issue #644). Runs one cycle
+// immediately, then every GEO_ENRICH_INTERVAL_MS (default 15 min). Errors
+// inside a cycle never kill the process — the timer keeps running.
 
 import { Pool } from 'pg';
 import { runGeoEnrichCycle, type GeoResult } from './lib/geo-enrich';

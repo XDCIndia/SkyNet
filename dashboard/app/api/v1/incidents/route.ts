@@ -311,11 +311,22 @@ export async function POST(request: NextRequest) {
 
     await client.query('COMMIT');
 
+    // #645 — best-effort workflow capture after commit: seed the timeline
+    // (declared + node state), pull in related alerts, and flag whether the
+    // operator should be prompted to update the public status page. Never
+    // fails the ingest path (migration 158 may not be applied yet).
+    const { tryWorkflowCapture } = await import('@/lib/incident-workflow');
+    const statusPagePrompt = await tryWorkflowCapture(
+      incident.id,
+      existingResult.rows.length === 0,
+    );
+
     return NextResponse.json({
       success: true,
       incident,
       action: existingResult.rows.length > 0 ? 'updated' : 'created',
       escalationNeeded,
+      statusPagePrompt,
     });
   } catch (error: unknown) {
     await client.query('ROLLBACK');
