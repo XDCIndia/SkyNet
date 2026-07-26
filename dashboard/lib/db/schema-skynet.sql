@@ -77,6 +77,8 @@ CREATE TABLE IF NOT EXISTS skynet.stats_blocks (
   PRIMARY KEY (chain_id, hash)
 );
 CREATE INDEX IF NOT EXISTS idx_stats_blocks_chain_number ON skynet.stats_blocks(chain_id, number DESC);
+-- 036: freshness index — every stats view filters on first_seen_at.
+CREATE INDEX IF NOT EXISTS idx_stats_blocks_first_seen ON skynet.stats_blocks(chain_id, first_seen_at DESC);
 
 -- Peer snapshots
 CREATE TABLE IF NOT EXISTS skynet.peer_snapshots (
@@ -405,8 +407,8 @@ WITH ranked AS (
     gas_used,
     block_ts,
     first_seen_at,
-    ROW_NUMBER() OVER (PARTITION BY chain_id ORDER BY number DESC) AS rn,
-    LAG(block_ts)  OVER (PARTITION BY chain_id ORDER BY number)    AS prev_ts
+    ROW_NUMBER() OVER (PARTITION BY chain_id ORDER BY number DESC, hash) AS rn,
+    LAG(block_ts)  OVER (PARTITION BY chain_id ORDER BY number, hash)    AS prev_ts
   FROM skynet.stats_blocks
   WHERE number > 0
     AND block_ts > '2001-01-01'::timestamptz
@@ -421,6 +423,8 @@ SELECT
   miner,
   CASE
     WHEN rn < 40 AND prev_ts IS NOT NULL
+         AND block_ts > prev_ts
+         AND block_ts - prev_ts <= INTERVAL '120 seconds'
     THEN EXTRACT(EPOCH FROM (block_ts - prev_ts)) * 1000
   END AS block_time_ms,
   difficulty,
