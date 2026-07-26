@@ -13,12 +13,17 @@
  *   - localhost / *.localhost
  *   - IP literals in loopback / RFC1918 / link-local / CGNAT / reserved ranges
  *     (v4 and v6)
- * Hostname-based SSRF (a public name that resolves to an internal IP) is NOT
- * covered — the readable SSRF oracle it fed (POST /api/diagnostics) is
- * admin-gated as of #547.
+ * Hostname-based SSRF (a public name that resolves to an internal IP) is
+ * covered at FETCH time by resolveTimeHostError() below (lib/collector.ts
+ * calls it before polling node-supplied hosts) — registration cannot do it
+ * because dev fleets register docker names that only resolve on the host.
+ * Residual: DNS-rebinding TOCTOU (lookup-then-connect re-resolves) is NOT
+ * closed — that would need connecting to the validated address.
  *
  * Escape hatch for private dev fleets: REGISTRATION_ALLOW_PRIVATE_HOSTS=1.
  */
+
+import { promises as dns } from 'dns';
 
 const PRIVATE_V4_RANGES: Array<[number, number]> = [
   // [network, prefixLength]
@@ -150,5 +155,61 @@ export function hostValidationError(raw: string): string | null {
   }
 
   // Arbitrary hostname (incl. docker names) — allowed; see header comment.
+  return null;
+}
+
+/**
+ * Resolve-time companion to hostValidationError (#605), for use at FETCH time
+ * on node-supplied hosts (lib/collector.ts). `hostname` must be an
+ * already-normalised URL hostname (v6 brackets are stripped here).
+ *
+ * Returns a rejection reason when the host is — or resolves to — a
+ * private/reserved address, or null when acceptable. DNS failures fail OPEN
+ * (return null): dev fleets register docker names that only resolve inside
+ * their own network, and the fetch itself fails naturally for unresolvable
+ * names. This closes the public-name→private-IP bypass; the redirect bypass
+ * is closed by the caller (redirect:'manual' + 3xx-as-failure).
+ */
+export async function resolveTimeHostError(hostname: string): Promise<string | null> {
+  if (process.env.REGISTRATION_ALLOW_PRIVATE_HOSTS === '1') return null;
+
+  let host = hostname.trim();
+  if (host.startsWith('[') && host.endsWith(']')) host = host.slice(1, -1);
+  while (host.endsWith('.')) host = host.slice(0, -1);
+  if (!host) return 'host must not be empty';
+
+  const lower = host.toLowerCase();
+  if (lower === 'localhost' || lower.endsWith('.localhost')) {
+    return 'localhost hosts are not allowed';
+  }
+
+  const v4 = parseIpv4(host);
+  if (v4 !== null) {
+    if (isPrivateIpv4(v4)) return 'private/reserved IP addresses are not allowed';
+    return null;
+  }
+
+  if (host.includes(':')) {
+    if (isPrivateIpv6(host)) return 'private/reserved IPv6 addresses are not allowed';
+    return null;
+  }
+
+  // Hostname: re-check what it actually resolves to.
+  let answers: Array<{ address: string; family: number }>;
+  try {
+    answers = await dns.lookup(host, { all: true, verbatim: true });
+  } catch {
+    return null; // unresolvable (docker names, dead hosts) — fetch fails naturally
+  }
+  for (const { address, family } of answers) {
+    if (family === 4) {
+      const a = parseIpv4(address);
+      if (a !== null && isPrivateIpv4(a)) {
+        return `hostname resolves to private/reserved address ${address}`;
+      }
+    } else if (isPrivateIpv6(address)) {
+      return `hostname resolves to private/reserved address ${address}`;
+    }
+  }
   return null;
 }

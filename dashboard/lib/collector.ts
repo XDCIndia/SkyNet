@@ -1,5 +1,6 @@
 import { query, Node, NodeMetric, withTransaction } from './db';
 import { queryPrometheus, PROMETHEUS_QUERIES } from './prometheus';
+import { resolveTimeHostError } from './public-host';
 
 const RPC_URL = process.env.RPC_URL || 'http://127.0.0.1:8989';
 const COLLECTOR_INTERVAL = parseInt(process.env.COLLECTOR_INTERVAL || '30000'); // 30 seconds
@@ -63,7 +64,7 @@ function normalizeRpcUrl(raw: string, defaultPort = 8545): string {
   return `http://${raw}${hasPort ? '' : `:${defaultPort}`}`;
 }
 
-async function rpcCall(method: string, params: unknown[] = [], url: string = RPC_URL): Promise<unknown> {
+async function rpcCall(method: string, params: unknown[] = [], url: string = RPC_URL, opts: { nodeSupplied?: boolean } = {}): Promise<unknown> {
   const normalizedUrl = normalizeRpcUrl(url);
   try {
     const res = await fetch(normalizedUrl, {
@@ -71,7 +72,14 @@ async function rpcCall(method: string, params: unknown[] = [], url: string = RPC
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ jsonrpc: '2.0', method, params, id: 1 }),
       signal: AbortSignal.timeout(5000),
+      // #605: node-supplied hosts must not be allowed to redirect — a 302 to
+      // an internal address would bypass every host check (SSRF).
+      redirect: opts.nodeSupplied ? 'manual' : 'follow',
     });
+    if (opts.nodeSupplied && res.status >= 300 && res.status < 400) {
+      console.error(`RPC redirect refused for node-supplied host (${res.status})`);
+      return null;
+    }
     const data: RPCResponse = await res.json();
     if (data.error) {
       console.error(`RPC error for ${method}:`, data.error.message);
@@ -96,7 +104,21 @@ async function getActiveNodes(): Promise<Node[]> {
 
 async function collectNodeMetrics(node: Node): Promise<Partial<NodeMetric> | null> {
   const startTime = Date.now();
-  
+
+  // #605: resolve-time SSRF re-check. Registration validated the host STRING
+  // (lib/public-host.ts), but a public hostname can resolve to a private IP —
+  // re-check the DNS answers at fetch time, before any RPC goes out.
+  try {
+    const hostname = new URL(normalizeRpcUrl(node.host)).hostname;
+    const hostErr = await resolveTimeHostError(hostname);
+    if (hostErr) {
+      console.warn(`Skipping metrics collection for node ${node.name ?? node.id}: ${hostErr}`);
+      return null;
+    }
+  } catch {
+    return null; // unparseable host — nothing safe to fetch
+  }
+
   try {
     // Collect RPC data in parallel
     const [
@@ -107,12 +129,12 @@ async function collectNodeMetrics(node: Node): Promise<Partial<NodeMetric> | nul
       txPool,
       gasPrice,
     ] = await Promise.all([
-      rpcCall('eth_blockNumber', [], node.host) as Promise<string | null>,
-      rpcCall('eth_syncing', [], node.host) as Promise<SyncStatus | boolean | null>,
-      rpcCall('admin_peers', [], node.host) as Promise<PeerInfo[] | null>,
-      rpcCall('admin_nodeInfo', [], node.host) as Promise<NodeInfo | null>,
-      rpcCall('txpool_status', [], node.host) as Promise<TxPoolStatus | null>,
-      rpcCall('eth_gasPrice', [], node.host) as Promise<string | null>,
+      rpcCall('eth_blockNumber', [], node.host, { nodeSupplied: true }) as Promise<string | null>,
+      rpcCall('eth_syncing', [], node.host, { nodeSupplied: true }) as Promise<SyncStatus | boolean | null>,
+      rpcCall('admin_peers', [], node.host, { nodeSupplied: true }) as Promise<PeerInfo[] | null>,
+      rpcCall('admin_nodeInfo', [], node.host, { nodeSupplied: true }) as Promise<NodeInfo | null>,
+      rpcCall('txpool_status', [], node.host, { nodeSupplied: true }) as Promise<TxPoolStatus | null>,
+      rpcCall('eth_gasPrice', [], node.host, { nodeSupplied: true }) as Promise<string | null>,
     ]);
 
     const rpcLatency = Date.now() - startTime;
