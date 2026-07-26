@@ -990,10 +990,14 @@ function main(): void {
     );
   }, 10000);
 
-  // Realtime stats push: the ethstats ingest fires pg_notify('stats_block', chainId)
-  // for every genuinely new block. Rebroadcast the stats channels immediately
-  // (trailing debounce — blocks from several chains can land in the same second)
-  // instead of waiting for the 10s tick, like classic ethstats.
+  // Realtime stats push (RT-SERVER-1): the ethstats ingest fires
+  //   - pg_notify('stats_block', chainId)    for every genuinely new block
+  //   - pg_notify('stats_node_update', name) for node-level stats/pending/
+  //     latency updates (throttled to 1 notify per node per 5s at ingest)
+  // Rebroadcast the affected channel immediately instead of waiting for the
+  // 10s tick, like classic ethstats. Region markers are consumed by
+  // __tests__/lib/stats-node-notify.test.ts — keep them intact.
+  // REGION:stats-notify-schedulers:start
   let statsNotifyTimer: NodeJS.Timeout | null = null;
   const scheduleStatsRebroadcast = () => {
     if (statsNotifyTimer) return;
@@ -1021,7 +1025,54 @@ function main(): void {
     }, 500);
   };
 
-  const startStatsBlockListener = () => {
+  // RT-SERVER-1: node updates arrive far more often than blocks, so this uses
+  // a true trailing debounce (each notify re-arms the 2s timer) with a
+  // max-wait cap — without the cap a continuous notify stream (a large fleet
+  // inside its 5s-per-node ingest throttle) would starve the push forever.
+  // Only the `nodes` channel is rebroadcast: stats/pending/latency writes do
+  // not change blocks/charts data.
+  const NODES_NOTIFY_DEBOUNCE_MS = 2000;
+  const NODES_NOTIFY_MAX_WAIT_MS = 5000;
+  let nodesNotifyTimer: NodeJS.Timeout | null = null;
+  let nodesNotifyArmedAt = 0;
+  const fireNodesRebroadcast = () => {
+    nodesNotifyTimer = null;
+    // Same no-consumer guard as the block path: node notifies keep arriving
+    // regardless of whether anyone is watching.
+    if (wss.clients.size === 0) return;
+    (async () => {
+      const [statsNodes, statsNetwork] = await Promise.all([
+        getStatsNodes(),
+        getStatsNetwork(),
+      ]);
+      broadcastToChannel(
+        wss,
+        'nodes',
+        buildNodesMessageData(statsNodes, statsNetwork),
+        buildNodesMessageData(statsNodes, statsNetwork, true) // R9 anon variant: masked IPs
+      );
+    })().catch((err) =>
+      jsonLog('error', 'ws_node_notify_error', {
+        stack: safeForLog(err instanceof Error ? err.stack : String(err)),
+      })
+    );
+  };
+  const scheduleNodesRebroadcast = () => {
+    const now = Date.now();
+    if (nodesNotifyTimer) {
+      // Max wait reached — let the pending fire cover this notify.
+      if (now - nodesNotifyArmedAt >= NODES_NOTIFY_MAX_WAIT_MS) return;
+      clearTimeout(nodesNotifyTimer);
+    } else {
+      nodesNotifyArmedAt = now;
+    }
+    nodesNotifyTimer = setTimeout(fireNodesRebroadcast, NODES_NOTIFY_DEBOUNCE_MS);
+  };
+  // REGION:stats-notify-schedulers:end
+
+  const startStatsListener = () => {
+    // One dedicated LISTEN connection for BOTH stats channels — extended from
+    // the original stats_block-only listener, not duplicated.
     const listenClient = new Client({ connectionString: DB_URL });
     let restarting = false;
     const restart = (why: string) => {
@@ -1029,9 +1080,12 @@ function main(): void {
       restarting = true;
       jsonLog('warn', 'ws_stats_listener_restart', { reason: why });
       try { listenClient.end().catch(() => undefined); } catch { /* already closed */ }
-      setTimeout(startStatsBlockListener, 5000);
+      setTimeout(startStatsListener, 5000);
     };
-    listenClient.on('notification', () => scheduleStatsRebroadcast());
+    listenClient.on('notification', (msg) => {
+      if (msg.channel === 'stats_node_update') scheduleNodesRebroadcast();
+      else scheduleStatsRebroadcast();
+    });
     listenClient.on('error', (err) =>
       restart(safeForLog(err instanceof Error ? err.message : String(err)))
     );
@@ -1039,12 +1093,13 @@ function main(): void {
     listenClient
       .connect()
       .then(() => listenClient.query('LISTEN stats_block'))
+      .then(() => listenClient.query('LISTEN stats_node_update'))
       .then(() => jsonLog('info', 'ws_stats_listener_started', {}))
       .catch((err) =>
         restart(safeForLog(err instanceof Error ? err.message : String(err)))
       );
   };
-  startStatsBlockListener();
+  startStatsListener();
 
   jsonLog('info', 'ws_server_started', {
     port: WS_PORT,

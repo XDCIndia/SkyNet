@@ -353,7 +353,8 @@ async function handleMessage(ws: EthstatsSocket, raw: string): Promise<void> {
       const statsRec = mapStats(payload as StatsPayload);
       Object.assign(ws.nodeRecord, statsRec);
       try {
-        await upsertEthstatsNode(pool, ws.nodeRecord);
+        // RT-SERVER-1: node-level event → throttled stats_node_update notify
+        await upsertEthstatsNode(pool, ws.nodeRecord, undefined, { nodeUpdate: true });
       } catch (err) {
         jsonLog('error', 'ethstats_db_error', {
           event,
@@ -369,7 +370,8 @@ async function handleMessage(ws: EthstatsSocket, raw: string): Promise<void> {
       const pendingRec = mapPending(payload as PendingPayload);
       Object.assign(ws.nodeRecord, pendingRec);
       try {
-        await upsertEthstatsNode(pool, ws.nodeRecord);
+        // RT-SERVER-1: node-level event → throttled stats_node_update notify
+        await upsertEthstatsNode(pool, ws.nodeRecord, undefined, { nodeUpdate: true });
       } catch (err) {
         jsonLog('error', 'ethstats_db_error', {
           event,
@@ -385,7 +387,8 @@ async function handleMessage(ws: EthstatsSocket, raw: string): Promise<void> {
       const latRec = mapLatency(payload as LatencyPayload);
       Object.assign(ws.nodeRecord, latRec);
       try {
-        await upsertEthstatsNode(pool, ws.nodeRecord);
+        // RT-SERVER-1: node-level event → throttled stats_node_update notify
+        await upsertEthstatsNode(pool, ws.nodeRecord, undefined, { nodeUpdate: true });
       } catch (err) {
         jsonLog('error', 'ethstats_db_error', {
           event,
