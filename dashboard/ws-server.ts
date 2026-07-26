@@ -29,6 +29,14 @@ import {
   WsConnectionTracker,
   checkWsMessageRate,
 } from './lib/ws-acl';
+// RT-SERVER-2: per-chain subscribe filtering (pure, unit-tested in
+// __tests__/lib/ws-chain-filter.test.ts); this file only wires it in.
+import {
+  parseChainIdFilter,
+  filterNodesPayloadForChain,
+  filterBlocksPayloadForChain,
+} from './lib/ws-chain-filter';
+import type { StatsBlocksPayload, StatsNodesPayload } from './lib/hooks/useWebSocket';
 
 // =============================================================================
 // Configuration
@@ -120,6 +128,11 @@ const pool = new Pool({
 // =============================================================================
 
 const clientSubscriptions = new Map<WebSocket, Set<string>>();
+// RT-SERVER-2: optional per-socket chain filter set via
+// { type: 'subscribe', channels: [...], chainId: 51 }. When present, the
+// nodes/blocks frames sent to that socket carry only the selected chain
+// (payload slimming); chainId:null / 'all' on a later subscribe clears it.
+const clientChainFilters = new Map<WebSocket, number>();
 const authenticatedClients = new WeakSet<WebSocket>();
 // #503: per-IP concurrent connection gauge (acquire on connect, release on close).
 const connectionTracker = new WsConnectionTracker(WS_MAX_CONN_PER_IP);
@@ -298,6 +311,11 @@ function buildBlocksMessageData(
   chartRows: StatsRow[],
   nodeRows: StatsRow[],
   networkRows: StatsRow[],
+  // RT-SERVER-2(b): the frequent stats_block notify rebroadcast reuses the
+  // last computed topMiners (< 30s old) instead of recomputing it per push —
+  // miner rankings move slowly relative to the ~2s block cadence. Callers
+  // outside that path omit this argument and always get a fresh computation.
+  cachedTopMiners?: Record<string, Array<{ miner: string; blocks: number }>>,
 ) {
   // Group chart rows by chain (already ordered oldest -> newest by the query).
   const chartsByChain = new Map<string, StatsRow[]>();
@@ -340,8 +358,10 @@ function buildBlocksMessageData(
   }
 
   // topMiners: prefer the pre-aggregated jsonb from v_stats_network; fall back
-  // to counting miners across the chain's chart rows.
-  const topMiners: Record<string, Array<{ miner: string; blocks: number }>> = {};
+  // to counting miners across the chain's chart rows. Skipped entirely when
+  // the caller passed a still-fresh cached value (RT-SERVER-2(b)).
+  const topMiners: Record<string, Array<{ miner: string; blocks: number }>> = cachedTopMiners ?? {};
+  if (!cachedTopMiners) {
   for (const row of networkRows) {
     const key = String(row.chain_id);
     const raw = row.top_miners;
@@ -366,6 +386,7 @@ function buildBlocksMessageData(
     topMiners[key] = Array.from(counts.entries())
       .map(([miner, blocks]) => ({ miner, blocks }))
       .sort((a, b) => b.blocks - a.blocks);
+  }
   }
 
   // propagationHistogram: v_stats_charts has no per-block propagation data, so
@@ -423,7 +444,50 @@ interface BroadcastMessage {
 // first-90-seconds gap). Frames older than SNAPSHOT_FRESH_MS are treated as
 // absent and a refresh is triggered instead of serving stale-as-live data.
 const SNAPSHOT_FRESH_MS = 30_000;
-const lastChannelFrames = new Map<string, { frame: string; anonFrame: string | null; at: number }>();
+
+// RT-SERVER-2: entries keep the raw data + timestamp alongside the serialized
+// frames so sockets with a chainId filter can be served per-chain frames
+// (built on demand, memoized per broadcast) on both the broadcast and the
+// snapshot paths.
+interface ChannelFrameEntry {
+  frame: string;
+  anonFrame: string | null;
+  at: number;
+  data: unknown;
+  anonData: unknown;
+  timestamp: string;
+}
+const lastChannelFrames = new Map<string, ChannelFrameEntry>();
+
+/**
+ * RT-SERVER-2: pick the serialized frame for one socket. Sockets without a
+ * chainId filter (or on non-filterable channels) get the pre-serialized full
+ * / anon frame; filtered sockets get a per-chain frame, memoized in `memo`
+ * (keyed by chainId + variant) so N filtered sockets on the same chain cost
+ * one JSON.stringify per broadcast, not N.
+ */
+function frameForSocket(
+  channel: string,
+  entry: ChannelFrameEntry,
+  ws: HardenedWebSocket,
+  memo: Map<string, string>,
+): string {
+  const anon = entry.anonFrame !== null && !ws.isAuthenticated;
+  const chainId = clientChainFilters.get(ws);
+  if (chainId === undefined || (channel !== 'nodes' && channel !== 'blocks')) {
+    return anon ? (entry.anonFrame as string) : entry.frame;
+  }
+  const memoKey = `${chainId}:${anon ? 'anon' : 'full'}`;
+  const hit = memo.get(memoKey);
+  if (hit !== undefined) return hit;
+  const base = anon ? entry.anonData : entry.data;
+  const filtered = channel === 'nodes'
+    ? filterNodesPayloadForChain(base as StatsNodesPayload, chainId)
+    : filterBlocksPayloadForChain(base as StatsBlocksPayload, chainId);
+  const frame = JSON.stringify({ type: channel, data: filtered, timestamp: entry.timestamp });
+  memo.set(memoKey, frame);
+  return frame;
+}
 
 function broadcastToChannel(wss: WebSocketServer, channel: string, data: unknown, anonData?: unknown): void {
   const message: BroadcastMessage = {
@@ -438,7 +502,16 @@ function broadcastToChannel(wss: WebSocketServer, channel: string, data: unknown
   const anonStr = anonData !== undefined
     ? JSON.stringify({ ...message, data: anonData })
     : null;
-  lastChannelFrames.set(channel, { frame: messageStr, anonFrame: anonStr, at: Date.now() });
+  const entry: ChannelFrameEntry = {
+    frame: messageStr,
+    anonFrame: anonStr,
+    at: Date.now(),
+    data,
+    anonData: anonData !== undefined ? anonData : data,
+    timestamp: message.timestamp,
+  };
+  lastChannelFrames.set(channel, entry);
+  const filteredFrameMemo = new Map<string, string>();
 
   wss.clients.forEach((socket) => {
     const ws = socket as HardenedWebSocket;
@@ -476,8 +549,33 @@ function broadcastToChannel(wss: WebSocketServer, channel: string, data: unknown
       return; // skip this client, don't block the loop
     }
 
-    ws.send(anonStr !== null && !ws.isAuthenticated ? anonStr : messageStr);
+    ws.send(frameForSocket(channel, entry, ws, filteredFrameMemo));
   });
+}
+
+// RT-SERVER-2(b): last computed blocks topMiners with its build time. The
+// stats_block notify rebroadcast (every ~2s per block) reuses it for up to
+// TOP_MINERS_CACHE_MS instead of re-deriving miner rankings per push; the
+// 10s tick keeps computing fresh and re-primes the cache.
+const TOP_MINERS_CACHE_MS = 30_000;
+let topMinersCache: {
+  value: Record<string, Array<{ miner: string; blocks: number }>>;
+  at: number;
+} | null = null;
+
+function buildBlocksDataReusingTopMiners(
+  chartRows: StatsRow[],
+  nodeRows: StatsRow[],
+  networkRows: StatsRow[],
+) {
+  const now = Date.now();
+  const cached =
+    topMinersCache !== null && now - topMinersCache.at <= TOP_MINERS_CACHE_MS
+      ? topMinersCache.value
+      : undefined;
+  const data = buildBlocksMessageData(chartRows, nodeRows, networkRows, cached);
+  if (!cached) topMinersCache = { value: data.topMiners, at: now };
+  return data;
 }
 
 async function broadcastUpdates(wss: WebSocketServer): Promise<void> {
@@ -505,7 +603,11 @@ async function broadcastUpdates(wss: WebSocketServer): Promise<void> {
       buildNodesMessageData(statsNodes, statsNetwork),
       buildNodesMessageData(statsNodes, statsNetwork, true) // R9 anon variant: masked IPs
     );
-    broadcastToChannel(wss, 'blocks',  buildBlocksMessageData(statsCharts, statsNodes, statsNetwork));
+    // RT-SERVER-2(b): the 10s tick always computes topMiners fresh and
+    // re-primes the cache the frequent notify rebroadcast reuses.
+    const blocksData = buildBlocksMessageData(statsCharts, statsNodes, statsNetwork);
+    topMinersCache = { value: blocksData.topMiners, at: Date.now() };
+    broadcastToChannel(wss, 'blocks',  blocksData);
   } catch (error) {
     jsonLog('error', 'ws_broadcast_error', {
       stack: safeForLog(error instanceof Error ? error.stack : String(error)),
@@ -527,12 +629,13 @@ function sendSnapshotToSocket(ws: HardenedWebSocket): boolean {
     ? [...PUBLIC_CHANNELS, ...PRIVATE_CHANNELS]
     : Array.from(subs);
   let allFresh = true;
+  const filteredFrameMemo = new Map<string, string>();
   for (const channel of wanted) {
     if (PRIVATE_CHANNELS.has(channel) && !ws.isAuthenticated) continue;
     if (!PUBLIC_CHANNELS.has(channel) && !PRIVATE_CHANNELS.has(channel)) continue;
     const entry = lastChannelFrames.get(channel);
     if (entry && Date.now() - entry.at <= SNAPSHOT_FRESH_MS) {
-      ws.send(entry.anonFrame !== null && !ws.isAuthenticated ? entry.anonFrame : entry.frame);
+      ws.send(frameForSocket(channel, entry, ws, filteredFrameMemo));
     } else {
       allFresh = false;
     }
@@ -710,6 +813,14 @@ async function handleClientMessage(wss: WebSocketServer, ws: HardenedWebSocket, 
         const subs = clientSubscriptions.get(ws) || new Set<string>();
         granted.forEach((ch) => subs.add(ch));
         clientSubscriptions.set(ws, subs);
+        // RT-SERVER-2: optional per-chain filter. Absent/invalid leaves the
+        // current filter untouched; chainId:null or 'all' clears it; a valid
+        // positive integer narrows this socket's nodes/blocks frames to that
+        // chain. Persists in clientChainFilters until a later subscribe
+        // changes it.
+        const chainFilter = parseChainIdFilter(data.chainId);
+        if (chainFilter === null) clientChainFilters.delete(ws);
+        else if (chainFilter !== undefined) clientChainFilters.set(ws, chainFilter);
         if (denied.length > 0) {
           if (!ws.isAuthenticated && denied.some((ch) => PRIVATE_CHANNELS.has(ch))) {
             ws.send(JSON.stringify({
@@ -726,7 +837,7 @@ async function handleClientMessage(wss: WebSocketServer, ws: HardenedWebSocket, 
         }
         ws.send(JSON.stringify({
           type: 'ack',
-          data: { subscribed: Array.from(subs) },
+          data: { subscribed: Array.from(subs), chainId: clientChainFilters.get(ws) ?? null },
           timestamp: new Date().toISOString(),
         }));
         // R9: immediate snapshot for the newly-subscribed channels — kills
@@ -949,6 +1060,7 @@ function main(): void {
     ws.on('close', (code, reason) => {
       clearHeartbeat(ws);
       clientSubscriptions.delete(ws);
+      clientChainFilters.delete(ws);
       authenticatedClients.delete(ws);
       connectionTracker.release(ws.remoteIp);
       const durationSeconds = Math.round((Date.now() - ws.connectedAt) / 1000);
@@ -965,6 +1077,7 @@ function main(): void {
     ws.on('error', (error) => {
       clearHeartbeat(ws);
       clientSubscriptions.delete(ws);
+      clientChainFilters.delete(ws);
       authenticatedClients.delete(ws);
       // Primitive 5: structured error log
       jsonLog('error', 'ws_client_error', {
@@ -1016,7 +1129,9 @@ function main(): void {
         // (~44 KB vs ~6 KB) already goes out on the 10s tick above; resending
         // it per block cost ~25 KB/s per client (~72% of WS egress) for
         // freshness the table does not need.
-        broadcastToChannel(wss, 'blocks', buildBlocksMessageData(statsCharts, statsNodes, statsNetwork));
+        // RT-SERVER-2(b): topMiners reuses the <30s cached value instead of
+        // being recomputed on every block.
+        broadcastToChannel(wss, 'blocks', buildBlocksDataReusingTopMiners(statsCharts, statsNodes, statsNetwork));
       })().catch((err) =>
         jsonLog('error', 'ws_stats_notify_error', {
           stack: safeForLog(err instanceof Error ? err.stack : String(err)),

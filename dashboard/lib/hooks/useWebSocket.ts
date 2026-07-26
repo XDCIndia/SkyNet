@@ -104,7 +104,13 @@ interface UseWebSocketReturn {
   connected: boolean;
   error: string | null;
   send: (message: Record<string, unknown>) => void;
-  subscribe: (channels: string[]) => void;
+  /**
+   * Subscribe to channels, optionally narrowing the nodes/blocks feed to one
+   * chain (RT-SERVER-2). `chainId` undefined leaves the server-side filter
+   * untouched; `null` clears it (full multi-chain feed). The filter persists
+   * across reconnects — the onopen subscribe re-applies it.
+   */
+  subscribe: (channels: string[], chainId?: number | null) => void;
 }
 
 // NEXT_PUBLIC_WS_URL wins when set; otherwise derive from the page origin at
@@ -127,6 +133,10 @@ export function useWebSocket(initialNodes: StatsNodesPayload | null = null): Use
   // Set by the effect cleanup on unmount so async socket handlers stop
   // scheduling reconnects for a dead component.
   const cancelled = useRef(false);
+  // RT-SERVER-2: desired per-chain filter, kept in a ref so the onopen
+  // subscribe (initial connect and every reconnect) re-applies it even when
+  // subscribe() was called while the socket was still connecting.
+  const chainFilterRef = useRef<number | null>(null);
   
   const [connected, setConnected] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -161,17 +171,23 @@ export function useWebSocket(initialNodes: StatsNodesPayload | null = null): Use
         // #486 — private ops channels (metrics/incidents/peers/health) now
         // require server-side auth. Anonymous dashboards get the public stats
         // channels; operators with an admin token get everything.
+        // RT-SERVER-2: re-apply the desired per-chain filter on every
+        // (re)connect — the server keeps it per socket, so a fresh socket
+        // starts unfiltered.
+        const chainId = chainFilterRef.current;
         const token = getAdminToken();
         if (token) {
           socket.send(JSON.stringify({ type: 'auth', token }));
           socket.send(JSON.stringify({
             type: 'subscribe',
-            channels: ['metrics', 'incidents', 'peers', 'health', 'nodes', 'blocks']
+            channels: ['metrics', 'incidents', 'peers', 'health', 'nodes', 'blocks'],
+            chainId,
           }));
         } else {
           socket.send(JSON.stringify({
             type: 'subscribe',
-            channels: ['nodes', 'blocks']
+            channels: ['nodes', 'blocks'],
+            chainId,
           }));
         }
       };
@@ -258,8 +274,16 @@ export function useWebSocket(initialNodes: StatsNodesPayload | null = null): Use
     }
   }, []);
 
-  const subscribe = useCallback((channels: string[]) => {
-    send({ type: 'subscribe', channels });
+  const subscribe = useCallback((channels: string[], chainId?: number | null) => {
+    // RT-SERVER-2: remember the filter so the onopen subscribe re-applies it
+    // if the socket is still connecting (or drops and reconnects) — send()
+    // alone would silently no-op while not OPEN.
+    if (chainId !== undefined) chainFilterRef.current = chainId;
+    send({
+      type: 'subscribe',
+      channels,
+      ...(chainId !== undefined ? { chainId } : {}),
+    });
   }, [send]);
 
   useEffect(() => {
