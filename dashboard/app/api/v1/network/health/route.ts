@@ -123,7 +123,7 @@ export async function GET(request: NextRequest) {
       maxBlock, // max_block_height
       nakamoto, // nakamoto_coefficient
       avgSync, // avg_sync_percent
-      avgLatency, // avg_rpc_latency_ms
+      Math.round(avgLatency), // avg_rpc_latency_ms
     ]);
 
     return NextResponse.json({
