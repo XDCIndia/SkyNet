@@ -2,6 +2,8 @@
 
 import React, { useEffect, useState, useCallback } from 'react';
 import { GitFork, ShieldCheck, ShieldAlert, RefreshCw } from 'lucide-react';
+import { ErrorDisplay } from './ErrorDisplay';
+import { fetchJson, errorStateFromException, type ApiErrorState } from '@/lib/api-client';
 
 /**
  * DivergenceWatchdog — Epic #474 visibility layer.
@@ -79,15 +81,21 @@ const STATUS_META = {
 
 export default function DivergenceWatchdog() {
   const [data, setData] = useState<DivergenceData | null>(null);
+  const [error, setError] = useState<ApiErrorState | null>(null);
 
   const load = useCallback(async () => {
     try {
-      const res = await fetch('/api/v1/network/divergence?window=24h', { cache: 'no-store' });
-      if (!res.ok) return;
-      const json = await res.json();
-      if (json?.success && json.data) setData(json.data);
-    } catch {
-      // Section is supplementary — keep last known state on failure
+      const json = await fetchJson<{ success?: boolean; data?: DivergenceData }>(
+        '/api/v1/network/divergence?window=24h'
+      );
+      if (json?.success && json.data) {
+        setData(json.data);
+        setError(null);
+      }
+    } catch (err) {
+      // Section is supplementary — keep last known state on refresh failure,
+      // but surface a classified error when nothing has loaded yet (#160).
+      setError(errorStateFromException(err));
     }
   }, []);
 
@@ -97,7 +105,25 @@ export default function DivergenceWatchdog() {
     return () => clearInterval(intervalId);
   }, [load]);
 
-  if (!data) return null;
+  if (!data) {
+    // First load failed — show a recovery card instead of vanishing (#160).
+    if (error) {
+      return (
+        <div className="mb-6">
+          <div className="card-xdc">
+            <div className="flex items-center gap-2 mb-2">
+              <GitFork className="w-4 h-4 text-[var(--accent-blue)]" />
+              <h3 className="text-sm font-medium text-[var(--text-primary)]">
+                Multi-Client Divergence Watchdog
+              </h3>
+            </div>
+            <ErrorDisplay error={error} compact onRetry={load} hint="Retrying automatically." />
+          </div>
+        </div>
+      );
+    }
+    return null;
+  }
 
   const meta = STATUS_META[data.status] ?? STATUS_META.unknown;
 

@@ -9,13 +9,18 @@ const nextConfig = {
   // with UnhandledSchemeError (#347). Regression-guarded by
   // __tests__/next-config.test.ts (#392).
   serverExternalPackages: ["ioredis", "prom-client"],
-  webpack: (config, { isServer }) => {
+  webpack: (config, { isServer, nextRuntime }) => {
     // ioredis + prom-client use Node.js built-ins (node:diagnostics_channel, etc.).
     // These are only loaded on the Node.js runtime, not Edge. Mark as external so
     // webpack does not try to bundle them for Edge/browser.
     if (isServer) {
       config.externals = [...(config.externals || []), "ioredis", "prom-client"];
-    } else {
+    }
+    // Browser bundles AND the Edge middleware bundle (#347) can neither
+    // resolve nor execute node:* specifiers — stub them out so an accidental
+    // import chain (e.g. rate-limiter → redis → ioredis) degrades instead of
+    // failing the build with UnhandledSchemeError.
+    if (!isServer || nextRuntime === "edge") {
       config.resolve = config.resolve || {};
       config.resolve.fallback = {
         ...(config.resolve.fallback || {}),

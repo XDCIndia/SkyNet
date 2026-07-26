@@ -107,6 +107,10 @@ services:
     container_name: skynet-postgres
     environment:
       - POSTGRES_USER=skynet
+      # Applied only on first initialization of the postgres-data volume (#346).
+      # To change the password on an existing deployment, either run
+      #   docker exec skynet-postgres psql -U skynet -d skynet -c "ALTER USER skynet WITH PASSWORD '<new>';"
+      # and update DB_PASSWORD in .env to match, or recreate the volume.
       - POSTGRES_PASSWORD=${DB_PASSWORD:?DB_PASSWORD must be set in .env}
       - POSTGRES_DB=skynet
     volumes:

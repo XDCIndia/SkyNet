@@ -119,26 +119,33 @@ export async function queryWithResilience<T extends QueryResultRow = any>(
     let lastError: Error | null = null;
 
     for (let attempt = 1; attempt <= maxRetries; attempt++) {
+      // #449: the pool already sets statement_timeout as a startup parameter
+      // (see lib/db/pool.ts). Only callers that pass a non-default timeout
+      // override it here, and the default is restored before the client goes
+      // back to the pool — a bare SET would otherwise leak the custom value
+      // to the next borrower of this connection.
+      const customTimeout = timeout !== DEFAULT_STATEMENT_TIMEOUT
+        ? Math.max(0, Math.floor(timeout))
+        : null;
+      let client: PoolClient | null = null;
+
       try {
         const pool = getPool();
-        const client = await pool.connect();
-        
-        try {
-          // Set statement timeout for this query
-          await client.query(`SET statement_timeout = ${timeout}`);
-          
-          const result = await client.query<T>(text, params);
-          
-          logger.debug('Query executed', {
-            requestId: getRequestId(),
-            rows: result.rowCount,
-            attempt,
-          });
-          
-          return result;
-        } finally {
-          client.release();
+        client = await pool.connect();
+
+        if (customTimeout !== null) {
+          await client.query(`SET statement_timeout = ${customTimeout}`);
         }
+
+        const result = await client.query<T>(text, params);
+
+        logger.debug('Query executed', {
+          requestId: getRequestId(),
+          rows: result.rowCount,
+          attempt,
+        });
+
+        return result;
       } catch (error) {
         lastError = error as Error;
 
@@ -148,13 +155,22 @@ export async function queryWithResilience<T extends QueryResultRow = any>(
 
         // Exponential backoff with jitter
         const delay = baseDelay * Math.pow(2, attempt - 1) + Math.random() * 100;
-        
+
         logger.warn(`Query attempt ${attempt} failed, retrying in ${delay.toFixed(0)}ms`, {
           requestId: getRequestId(),
           error: (error as Error).message,
         });
-        
+
         await sleep(delay);
+      } finally {
+        if (client) {
+          if (customTimeout !== null) {
+            await client
+              .query(`SET statement_timeout = ${DEFAULT_STATEMENT_TIMEOUT}`)
+              .catch(() => {});
+          }
+          client.release();
+        }
       }
     }
 

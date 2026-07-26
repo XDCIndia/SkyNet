@@ -258,11 +258,24 @@ export async function checkRateLimitRedis(
 ): Promise<RateLimitResult | null> {
   if (!process.env.REDIS_URL) return null;
 
-  // Lazy import to avoid loading ioredis in environments that don't need it
+  // Lazy import so ioredis is only loaded when Redis is actually configured.
+  //
+  // webpackIgnore (#347): this module is imported by the Edge middleware
+  // (middleware.ts), and lib/redis.ts is a server-only module backed by
+  // ioredis, which uses Node.js built-ins (node:diagnostics_channel, …) that
+  // webpack cannot bundle for Edge/browser. Without webpackIgnore, webpack
+  // traces this dynamic import and embeds a broken ioredis stub into the
+  // Edge middleware bundle (and previously failed the whole build with
+  // UnhandledSchemeError). With webpackIgnore the import is resolved by the
+  // runtime module system instead: it succeeds under Node.js (route
+  // handlers, workers, tests) and throws in the Edge runtime, where the
+  // catch below falls back to the in-memory limiter as designed.
   let getRedis: typeof import('./redis').getRedis;
   let isRedisConnected: typeof import('./redis').isRedisConnected;
   try {
-    ({ getRedis, isRedisConnected } = await import('./redis'));
+    ({ getRedis, isRedisConnected } = await import(
+      /* webpackIgnore: true */ './redis'
+    ));
   } catch {
     return null;
   }

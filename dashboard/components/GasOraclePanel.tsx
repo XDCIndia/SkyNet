@@ -1,14 +1,16 @@
 'use client';
 
 import React, { useEffect, useState, useCallback } from 'react';
-import { Fuel, RefreshCw } from 'lucide-react';
+import { Fuel } from 'lucide-react';
+import { ErrorDisplay } from './ErrorDisplay';
+import { fetchJson, errorStateFromException, type ApiErrorState } from '@/lib/api-client';
 
 /**
  * Gas oracle panel (#494) — shows the { slow, standard, fast } tier estimates
  * with 90% confidence intervals from /api/v1/gas/oracle, plus recent block
  * utilization. Self-fetching on a 30s cadence (matches the API cache TTL);
- * renders nothing until data arrives and degrades silently when the endpoint
- * is unreachable.
+ * renders nothing until data arrives and shows a classified, retryable error
+ * state when the endpoint is unreachable (#160).
  */
 
 interface TierEstimate {
@@ -40,16 +42,14 @@ function formatGwei(v: number): string {
 
 export default function GasOraclePanel() {
   const [oracle, setOracle] = useState<OracleResponse | null>(null);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<ApiErrorState | null>(null);
 
   const fetchOracle = useCallback(async () => {
     try {
-      const res = await fetch('/api/v1/gas/oracle', { cache: 'no-store' });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      setOracle(await res.json());
-      setError(false);
-    } catch {
-      setError(true);
+      setOracle(await fetchJson<OracleResponse>('/api/v1/gas/oracle'));
+      setError(null);
+    } catch (err) {
+      setError(errorStateFromException(err));
     }
   }, []);
 
@@ -74,16 +74,7 @@ export default function GasOraclePanel() {
       </div>
 
       {error && !oracle ? (
-        <div className="flex items-center justify-between text-xs text-[var(--text-muted)]">
-          <span>Gas oracle temporarily unavailable</span>
-          <button
-            onClick={fetchOracle}
-            className="flex items-center gap-1 px-2 py-1 rounded-xl bg-[var(--bg-hover)] hover:bg-[var(--bg-input)] border border-[var(--border-input)] transition-colors"
-          >
-            <RefreshCw className="w-3 h-3" />
-            Retry
-          </button>
-        </div>
+        <ErrorDisplay error={error} compact onRetry={fetchOracle} hint="Retrying automatically." />
       ) : oracle ? (
         <>
           <div className="grid grid-cols-3 gap-3">

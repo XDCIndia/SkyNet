@@ -2,6 +2,8 @@
 
 import React, { useEffect, useState, useCallback } from 'react';
 import { Signal, RefreshCw } from 'lucide-react';
+import { ErrorDisplay } from './ErrorDisplay';
+import { fetchJson, errorStateFromException, type ApiErrorState } from '@/lib/api-client';
 import { ICON_CARD } from '@/lib/design-tokens';
 
 /**
@@ -63,23 +65,21 @@ function formatMs(ms: number | null): string {
 export default function PropagationHeatmap({ chainId = 50, blocks = 25 }: { chainId?: number; blocks?: number }) {
   const [data, setData] = useState<PropagationData | null>(null);
   const [loading, setLoading] = useState(true);
-  const [failed, setFailed] = useState(false);
+  const [error, setError] = useState<ApiErrorState | null>(null);
 
   const load = useCallback(async () => {
     try {
-      const res = await fetch(`/api/v1/network/propagation?chainId=${chainId}&blocks=${blocks}`, {
-        cache: 'no-store',
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const json = await res.json();
+      const json = await fetchJson<{ success?: boolean; data?: PropagationData }>(
+        `/api/v1/network/propagation?chainId=${chainId}&blocks=${blocks}`
+      );
       if (json?.success && json.data) {
         setData(json.data);
-        setFailed(false);
+        setError(null);
       } else {
-        throw new Error('bad payload');
+        setError({ message: 'Propagation data temporarily unavailable.', code: 'NO_DATA', retryable: true });
       }
-    } catch {
-      setFailed(true);
+    } catch (err) {
+      setError(errorStateFromException(err));
     } finally {
       setLoading(false);
     }
@@ -129,10 +129,13 @@ export default function PropagationHeatmap({ chainId = 50, blocks = 25 }: { chai
 
       {loading ? (
         <div className="h-32 bg-[var(--bg-hover)] rounded-xl animate-pulse"></div>
-      ) : failed || !data ? (
-        <p className="text-xs text-[var(--text-muted)]">
-          Propagation data temporarily unavailable — retrying automatically.
-        </p>
+      ) : error || !data ? (
+        <ErrorDisplay
+          error={error ?? 'Propagation data temporarily unavailable.'}
+          compact
+          onRetry={load}
+          hint="Retrying automatically."
+        />
       ) : data.nodes.length === 0 ? (
         <p className="text-xs text-[var(--text-muted)]">
           No propagation samples yet — rows appear as fleet nodes report new blocks.

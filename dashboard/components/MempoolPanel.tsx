@@ -1,7 +1,9 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { Waves, AlertTriangle, RefreshCw } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { Waves, AlertTriangle } from 'lucide-react';
+import { ErrorDisplay } from './ErrorDisplay';
+import { fetchJson, errorStateFromException, type ApiErrorState } from '@/lib/api-client';
 
 interface MempoolSummary {
   open: { pending: number; stuck: number };
@@ -32,42 +34,51 @@ function truncateHash(hash: string): string {
  */
 export default function MempoolPanel({ network = 'mainnet' }: { network?: string }) {
   const [summary, setSummary] = useState<MempoolSummary | null>(null);
-  const [unavailable, setUnavailable] = useState(false);
+  const [error, setError] = useState<ApiErrorState | null>(null);
 
-  useEffect(() => {
-    let cancelled = false;
-    async function load() {
-      try {
-        const res = await fetch(`/api/v1/mempool/summary?network=${network}`, { cache: 'no-store' });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const json = await res.json();
-        if (cancelled) return;
-        if (json?.success && json.data) {
-          setSummary(json.data);
-          setUnavailable(false);
-        } else {
-          setUnavailable(true);
-        }
-      } catch {
-        if (!cancelled) setUnavailable(true);
+  // useCallback keeps the retry handler stable so the ErrorDisplay retry
+  // button can re-trigger a fetch outside the polling effect (#160).
+  const load = useCallback(async () => {
+    try {
+      const json = await fetchJson<{ success?: boolean; data?: MempoolSummary }>(
+        `/api/v1/mempool/summary?network=${network}`
+      );
+      if (json?.success && json.data) {
+        setSummary(json.data);
+        setError(null);
+      } else {
+        // Sampler has not run yet — not an HTTP failure, but the panel
+        // should still say so instead of spinning forever (#160).
+        setError({
+          message: 'No mempool samples collected yet — the sampler may still be warming up.',
+          code: 'NO_DATA',
+          retryable: true,
+        });
       }
+    } catch (err) {
+      setError(errorStateFromException(err));
     }
-    load();
-    const id = setInterval(load, REFRESH_INTERVAL);
-    return () => { cancelled = true; clearInterval(id); };
   }, [network]);
 
-  if (unavailable) {
+  useEffect(() => {
+    load();
+    const id = setInterval(load, REFRESH_INTERVAL);
+    return () => clearInterval(id);
+  }, [load]);
+
+  if (error && !summary) {
     return (
       <div className="card-xdc">
         <div className="flex items-center gap-2 mb-2">
           <Waves className="w-4 h-4 text-[var(--accent-blue)]" />
           <h3 className="text-sm font-medium text-[var(--text-primary)]">Mempool Monitor</h3>
         </div>
-        <p className="text-xs text-[var(--text-muted)] flex items-center gap-1.5">
-          <RefreshCw className="w-3 h-3" />
-          Mempool data temporarily unavailable — retrying automatically.
-        </p>
+        <ErrorDisplay
+          error={error}
+          compact
+          onRetry={load}
+          hint="Retrying automatically."
+        />
       </div>
     );
   }

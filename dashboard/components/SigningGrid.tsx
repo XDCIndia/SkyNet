@@ -1,8 +1,10 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Grid3X3 } from 'lucide-react';
+import { ErrorDisplay } from './ErrorDisplay';
+import { fetchJson, errorStateFromException, type ApiErrorState } from '@/lib/api-client';
 import { ICON_CARD } from '@/lib/design-tokens';
 
 // Signing-grid visualization (Issue #672) — per-masternode matrix of the last
@@ -140,33 +142,35 @@ export default function SigningGridPanel({
 }) {
   const [grid, setGrid] = useState<SigningGridData | null>(null);
   const [loading, setLoading] = useState(true);
-  const [failed, setFailed] = useState(false);
+  const [error, setError] = useState<ApiErrorState | null>(null);
+
+  // useCallback keeps the retry handler stable so the ErrorDisplay retry
+  // button can re-trigger a fetch outside the polling effect (#160).
+  const load = useCallback(async () => {
+    try {
+      const params = new URLSearchParams({ blocks: String(blocks) });
+      if (masternode) params.append('masternode', masternode);
+      const json = await fetchJson<{ success?: boolean; data?: SigningGridData }>(
+        `/api/v1/consensus/signing-grid?${params}`
+      );
+      if (json.success && json.data) {
+        setGrid(json.data);
+        setError(null);
+      } else {
+        setError({ message: 'Signing grid unavailable.', code: 'NO_DATA', retryable: true });
+      }
+    } catch (err) {
+      setError(errorStateFromException(err));
+    } finally {
+      setLoading(false);
+    }
+  }, [blocks, masternode]);
 
   useEffect(() => {
-    let cancelled = false;
-    const load = async () => {
-      try {
-        const params = new URLSearchParams({ blocks: String(blocks) });
-        if (masternode) params.append('masternode', masternode);
-        const res = await fetch(`/api/v1/consensus/signing-grid?${params}`);
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const json = await res.json();
-        if (cancelled) return;
-        if (json.success) setGrid(json.data);
-        else setFailed(true);
-      } catch {
-        if (!cancelled) setFailed(true);
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    };
     load();
     const interval = setInterval(load, 60000);
-    return () => {
-      cancelled = true;
-      clearInterval(interval);
-    };
-  }, [blocks, masternode]);
+    return () => clearInterval(interval);
+  }, [load]);
 
   return (
     <div className="card-xdc">
@@ -189,8 +193,13 @@ export default function SigningGridPanel({
             </div>
           ))}
         </div>
-      ) : failed || !grid ? (
-        <div className="text-center py-8 text-[var(--text-secondary)]">Signing grid unavailable</div>
+      ) : error || !grid ? (
+        <ErrorDisplay
+          error={error ?? 'Signing grid unavailable.'}
+          compact
+          onRetry={load}
+          hint="Retrying automatically."
+        />
       ) : grid.status === 'no_data' || grid.masternodes.length === 0 ? (
         <div className="text-center py-8 text-[var(--text-secondary)]">
           {masternode

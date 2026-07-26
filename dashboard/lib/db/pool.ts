@@ -40,6 +40,10 @@ export function getPool(): Pool {
     pool = new Pool({
       connectionString: DATABASE_URL,
       ...POOL_CONFIG,
+      // #449: apply statement_timeout as a startup parameter on every pooled
+      // connection so both the plain client and the resilient client are
+      // covered — not just the queries that SET it explicitly.
+      statement_timeout: DEFAULT_STATEMENT_TIMEOUT,
       // #449: set search_path as a startup parameter instead of firing
       // `SET search_path` from pool.on('connect') — the pool does not await
       // that query before handing the client to a waiting caller (racy), and

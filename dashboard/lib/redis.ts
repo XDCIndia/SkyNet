@@ -1,8 +1,17 @@
 /**
  * XDC SkyNet - Redis Client
  * Provides Redis connection with fallback handling
+ *
+ * Server-only (#347): ioredis pulls in Node.js built-ins
+ * (node:diagnostics_channel, node:net, …) that webpack cannot bundle for the
+ * Edge middleware or browser. The `server-only` marker fails the build with a
+ * clear error if this module is ever statically imported from a client
+ * component, instead of surfacing as an UnhandledSchemeError deep in ioredis.
+ * Server code that only *optionally* uses Redis must import this module via
+ * a lazy dynamic import (see lib/rate-limiter.ts).
  */
 
+import 'server-only';
 import Redis from 'ioredis';
 import { config } from './config';
 

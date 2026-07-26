@@ -204,6 +204,25 @@ export default function DatabasePanel({ nodeId, dbEngine }: DatabasePanelProps) 
     );
   }
 
+  // Fetch failed and there is nothing to show — render a recovery card (#160).
+  if (!current && error) {
+    return (
+      <div className="card-xdc">
+        <div className="flex items-center gap-3 mb-2">
+          <div className="w-10 h-10 rounded-xl bg-[var(--accent-blue)]/10 flex items-center justify-center">
+            <Database className="w-5 h-5 text-[var(--accent-blue)]" />
+          </div>
+          <h2 className="text-lg font-semibold text-[var(--text-primary)]">Database Deep-Dive</h2>
+        </div>
+        <ErrorState
+          title="Could not load database metrics"
+          message={error.message}
+          onRetry={error.retryable === false ? undefined : () => { setLoading(true); void fetchData(); }}
+        />
+      </div>
+    );
+  }
+
   // If no DB data at all, show a minimal placeholder
   if (!current) {
     return (

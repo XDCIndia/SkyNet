@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
+import { fetchJson, errorStateFromException, type ApiErrorState } from '@/lib/api-client';
 
 // #96: real-time block feed — last 10 blocks rendered as a terminal-style log.
 // Backed by /api/v1/network/stats (server-side 5s cache + in-flight dedup),
@@ -34,7 +35,7 @@ function formatGas(gasUsed: number): string {
 export default function BlockFeed() {
   const [blocks, setBlocks] = useState<FeedBlock[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<ApiErrorState | null>(null);
   // Number of the block at the top of the previous render — used to flash the
   // newest row when a fresh block arrives.
   const prevTopRef = useRef<number | null>(null);
@@ -45,9 +46,9 @@ export default function BlockFeed() {
 
     const load = async () => {
       try {
-        const res = await fetch('/api/v1/network/stats', { cache: 'no-store' });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = await res.json();
+        // fetchJson classifies network/auth/timeout/server failures so the
+        // feed can say *why* it stalled instead of spinning forever (#160).
+        const data = await fetchJson<{ lastBlocks?: FeedBlock[] }>('/api/v1/network/stats');
         if (cancelled) return;
         const feed: FeedBlock[] = Array.isArray(data.lastBlocks)
           ? data.lastBlocks.slice(0, FEED_LENGTH)
@@ -58,9 +59,9 @@ export default function BlockFeed() {
         }
         if (top !== null) prevTopRef.current = top;
         setBlocks(feed);
-        setError(false);
-      } catch {
-        if (!cancelled) setError(true);
+        setError(null);
+      } catch (err) {
+        if (!cancelled) setError(errorStateFromException(err));
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -107,7 +108,9 @@ export default function BlockFeed() {
           ))
         ) : blocks.length === 0 ? (
           <p className="text-[var(--text-tertiary)] py-2">
-            {error ? '// block feed unavailable — retrying automatically' : '// waiting for blocks…'}
+            {error
+              ? `// ${error.message} Retrying automatically.`
+              : '// waiting for blocks…'}
           </p>
         ) : (
           blocks.map((block) => {

@@ -88,17 +88,38 @@ environment for you; only manual script invocations need this.
   5432, to avoid clashing with a locally installed Postgres). Your
   `DATABASE_URL` must match:
   `postgresql://skynet:devonly_change_me@localhost:5433/skynet`
-- `password authentication failed for user "skynet"` usually means you are
-  hitting a *different* Postgres on port 5432, or the dev container's data
-  volume was created with an older password. Reset the volume:
-  ```bash
-  docker compose -f docker-compose.dev.yml down -v
-  docker compose -f docker-compose.dev.yml up -d
-  npm run db:migrate
-  ```
-- Verify connectivity directly:
+- `password authentication failed for user "skynet"` (#346) — root causes:
+  - **Stale data volume (most common).** Postgres applies
+    `POSTGRES_PASSWORD` only when the volume is *first* initialized. If
+    `postgres-dev-data` was created with a different password, changing the
+    compose file has no effect: TCP connections fail while
+    `docker exec -it skynet-postgres psql -U skynet -d skynet` still works
+    (local sockets are trust-authenticated). `./scripts/dev-bootstrap.sh`
+    detects this and realigns the password automatically. To fix by hand:
+    ```bash
+    docker exec skynet-postgres \
+      psql -U skynet -d skynet \
+      -c "ALTER USER skynet WITH PASSWORD 'devonly_change_me';"
+    ```
+    or reset the volume entirely:
+    ```bash
+    docker compose -f docker-compose.dev.yml down -v
+    docker compose -f docker-compose.dev.yml up -d
+    npm run db:migrate
+    ```
+  - **Wrong Postgres.** You are hitting a different server (e.g. a local
+    install on 5432, or the *production* `docker-compose.yml` stack — both
+    compose files name their container `skynet-postgres`, so only one can
+    run at a time). Check `docker ps` and confirm port 5433 belongs to the
+    dev container.
+- Verify connectivity directly (forces TCP + password auth):
   ```bash
   psql "postgresql://skynet:devonly_change_me@localhost:5433/skynet" -c 'select 1'
+  # or, without a local psql (must target the container IP — 127.0.0.1 and
+  # unix sockets are trust-authenticated inside the container):
+  docker exec -e PGPASSWORD=devonly_change_me skynet-postgres psql \
+    -h "$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' skynet-postgres)" \
+    -U skynet -d skynet -c 'select 1'
   ```
 
 ### WebSocket server startup requirements

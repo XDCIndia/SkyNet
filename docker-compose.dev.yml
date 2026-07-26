@@ -19,6 +19,13 @@ services:
     container_name: skynet-postgres
     environment:
       POSTGRES_USER: skynet
+      # NOTE (#346): POSTGRES_PASSWORD is only applied when the data volume is
+      # initialized (first boot). Changing it later does NOT update an existing
+      # volume — TCP auth then fails with `password authentication failed for
+      # user "skynet"` while `docker exec ... psql` still works (local sockets
+      # are trust-authenticated). scripts/dev-bootstrap.sh detects this and
+      # realigns the password automatically; a full reset is:
+      #   docker compose -f docker-compose.dev.yml down -v && ./scripts/dev-bootstrap.sh
       POSTGRES_PASSWORD: devonly_change_me
       POSTGRES_DB: skynet
     volumes:
