@@ -45,8 +45,10 @@ const envSchema = z.object({
   RATE_LIMIT_AUTHENTICATED: z.coerce.number().optional().default(1200),
   RATE_LIMIT_HEARTBEAT: z.coerce.number().optional().default(600),
 
-  // Optional database pool
-  DB_POOL_MAX: z.coerce.number().optional().default(20),
+  // Optional database pool — keep the dashboard process conservative so the
+  // deployed stack (Next.js + WebSocket + ethstats + workers + Prisma) stays
+  // well under Postgres max_connections (100). See lib/db/pool.ts.
+  DB_POOL_MAX: z.coerce.number().optional().default(10),
   DB_POOL_MIN: z.coerce.number().optional().default(5),
   DB_CONNECTION_TIMEOUT: z.coerce.number().optional().default(10000),
   DB_IDLE_TIMEOUT: z.coerce.number().optional().default(30000),
@@ -171,7 +173,7 @@ function parseEnv(): ValidatedEnv {
       RATE_LIMIT_PUBLIC: 600,
       RATE_LIMIT_AUTHENTICATED: 1200,
       RATE_LIMIT_HEARTBEAT: 600,
-      DB_POOL_MAX: 20,
+      DB_POOL_MAX: 10,
       DB_POOL_MIN: 5,
       DB_CONNECTION_TIMEOUT: 10000,
       DB_IDLE_TIMEOUT: 30000,
@@ -230,4 +232,14 @@ export function isProduction(): boolean {
 
 export function isTest(): boolean {
   return env.NODE_ENV === 'test';
+}
+
+/**
+ * Returns true when the environment clearly indicates development/test mode,
+ * allowing insecure dev defaults to be used. Returns false for anything that
+ * looks like production (including typo'd or whitespace-padded values).
+ */
+export function allowsInsecureDevFallback(nodeEnv?: string): boolean {
+  const normalized = nodeEnv?.trim().toLowerCase() ?? '';
+  return normalized === '' || normalized === 'development' || normalized === 'test';
 }

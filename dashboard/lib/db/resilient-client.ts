@@ -4,6 +4,7 @@
  */
 
 import { Pool, PoolClient, QueryResult, QueryResultRow } from 'pg';
+import { getPool as getSharedPool, closePool as closeSharedPool, isPoolInitialized, POOL_CONFIG, DEFAULT_STATEMENT_TIMEOUT } from './pool';
 import { logger } from '../logger';
 import { getCircuitBreaker, CircuitBreaker } from '../circuit-breaker';
 import { getCurrentRequestId as getRequestId } from '../request-context';
@@ -12,53 +13,27 @@ import { getCurrentRequestId as getRequestId } from '../request-context';
 // Configuration
 // =============================================================================
 
-const DATABASE_URL = process.env.DATABASE_URL;
-// Schema is a SQL identifier (cannot be bound as a parameter) and is interpolated
-// into `SET search_path`; validate it so it can never carry an injection payload.
-const DB_SCHEMA = process.env.DB_SCHEMA || 'skynet';
-if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(DB_SCHEMA)) {
-  throw new Error(`Invalid DB_SCHEMA "${DB_SCHEMA}": must be a plain SQL identifier`);
-}
-
-if (!DATABASE_URL) {
-  throw new Error('DATABASE_URL environment variable is required');
-}
-
-// =============================================================================
-// Pool Configuration
-// =============================================================================
-
 interface PoolMetrics {
   totalCount: number;
   idleCount: number;
   waitingCount: number;
 }
 
-const POOL_CONFIG = {
-  max: parseInt(process.env.DB_POOL_MAX || '20'),
-  min: parseInt(process.env.DB_POOL_MIN || '5'),
-  idleTimeoutMillis: parseInt(process.env.DB_IDLE_TIMEOUT || '30000'),
-  connectionTimeoutMillis: parseInt(process.env.DB_CONNECTION_TIMEOUT || '5000'),
-  acquireTimeoutMillis: parseInt(process.env.DB_ACQUIRE_TIMEOUT || '10000'),
-  statement_timeout: parseInt(process.env.DB_STATEMENT_TIMEOUT || '30000'),
-};
-
 // =============================================================================
-// Connection Pool Singleton
+// Connection Pool Singleton (shared via ./pool)
 // =============================================================================
 
-let pool: Pool | null = null;
 let circuitBreaker: CircuitBreaker | null = null;
 let isPoolHealthy = true;
 let lastPoolError: Error | null = null;
 let lastPoolErrorTime: number | null = null;
+const listenedPools = new WeakSet<Pool>();
 
 export function getPool(): Pool {
-  if (!pool) {
-    pool = new Pool({
-      connectionString: DATABASE_URL,
-      ...POOL_CONFIG,
-    });
+  const pool = getSharedPool();
+
+  if (!listenedPools.has(pool)) {
+    listenedPools.add(pool);
 
     // Handle pool errors
     pool.on('error', (err) => {
@@ -70,16 +45,12 @@ export function getPool(): Pool {
       lastPoolErrorTime = Date.now();
     });
 
-    pool.on('connect', (client) => {
-      // Set search_path on each connection
-      client.query(`SET search_path TO ${DB_SCHEMA}, public`)
-        .catch(err => logger.error('Failed to set search_path', err));
-    });
-
     pool.on('acquire', () => {
       isPoolHealthy = true;
     });
+  }
 
+  if (!circuitBreaker) {
     // Initialize circuit breaker
     circuitBreaker = getCircuitBreaker('database', {
       failureThreshold: 5,
@@ -90,6 +61,7 @@ export function getPool(): Pool {
 
     logger.info('Database pool initialized', POOL_CONFIG);
   }
+
   return pool;
 }
 
@@ -138,7 +110,7 @@ export async function queryWithResilience<T extends QueryResultRow = any>(
   const {
     maxRetries = 3,
     baseDelay = 100,
-    timeout = POOL_CONFIG.statement_timeout,
+    timeout = DEFAULT_STATEMENT_TIMEOUT,
   } = options;
 
   const cb = circuitBreaker || getCircuitBreaker('database');
@@ -278,13 +250,14 @@ export async function query<T extends QueryResultRow = any>(
 // =============================================================================
 
 export async function closePool(): Promise<void> {
-  if (pool) {
-    logger.info('Closing database pool...');
-    await pool.end();
-    pool = null;
-    circuitBreaker = null;
-    logger.info('Database pool closed');
+  if (!isPoolInitialized()) {
+    return;
   }
+
+  logger.info('Closing database pool...');
+  await closeSharedPool();
+  circuitBreaker = null;
+  logger.info('Database pool closed');
 }
 
 // =============================================================================
@@ -304,7 +277,7 @@ export interface DatabaseHealth {
 }
 
 export async function checkDatabaseHealth(): Promise<DatabaseHealth> {
-  if (!pool) {
+  if (!isPoolInitialized()) {
     return {
       connected: false,
       healthy: false,
@@ -318,6 +291,7 @@ export async function checkDatabaseHealth(): Promise<DatabaseHealth> {
     };
   }
 
+  const pool = getSharedPool();
   const start = Date.now();
   let connected = false;
   let latencyMs = -1;
@@ -351,10 +325,11 @@ export async function checkDatabaseHealth(): Promise<DatabaseHealth> {
 // =============================================================================
 
 export function getPoolMetrics(): PoolMetrics {
-  if (!pool) {
+  if (!isPoolInitialized()) {
     return { totalCount: 0, idleCount: 0, waitingCount: 0 };
   }
-  
+
+  const pool = getSharedPool();
   return {
     totalCount: pool.totalCount,
     idleCount: pool.idleCount,

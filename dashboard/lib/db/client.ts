@@ -3,50 +3,15 @@
  * Provides connection pooling, query helpers, and type-safe database access
  */
 
-import { Pool, PoolClient, QueryResult, QueryResultRow } from 'pg';
-import { env } from '../env';
+import { PoolClient, QueryResult, QueryResultRow } from 'pg';
+import { getPool, closePool } from './pool';
 import { recordDbPoolStats } from '../metrics';
 
 // =============================================================================
 // Database Configuration
 // =============================================================================
 
-const DATABASE_URL = env.DATABASE_URL;
-// A schema name is a SQL identifier and cannot be passed as a bind parameter, so
-// it is interpolated into `SET search_path`. Validate it once to guarantee it can
-// never carry an injection payload (defense-in-depth even though it is env-sourced).
-const DB_SCHEMA = env.DB_SCHEMA;
-if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(DB_SCHEMA)) {
-  throw new Error(`Invalid DB_SCHEMA "${DB_SCHEMA}": must be a plain SQL identifier`);
-}
-
-// =============================================================================
-// Connection Pool Singleton
-// =============================================================================
-
-let pool: Pool | null = null;
-
-export function getPool(): Pool {
-  if (!pool) {
-    pool = new Pool({
-      connectionString: DATABASE_URL,
-      max: 20,
-      idleTimeoutMillis: 30000,
-      connectionTimeoutMillis: 5000,
-    });
-
-    // Handle pool errors
-    pool.on('error', (err: Error) => {
-      console.error('Unexpected error on idle PostgreSQL client', err);
-    });
-
-    // Set search_path on each connection
-    pool.on('connect', (client: import('pg').PoolClient) => {
-      client.query(`SET search_path TO ${DB_SCHEMA}, public`);
-    });
-  }
-  return pool;
-}
+export { getPool, closePool };
 
 // =============================================================================
 // Query Helpers
@@ -149,17 +114,6 @@ export async function queryWithRetry<T extends QueryResultRow = any>(
   }
   
   throw lastError;
-}
-
-// =============================================================================
-// Graceful Shutdown
-// =============================================================================
-
-export async function closePool(): Promise<void> {
-  if (pool) {
-    await pool.end();
-    pool = null;
-  }
 }
 
 // =============================================================================

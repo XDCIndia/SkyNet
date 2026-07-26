@@ -12,6 +12,11 @@
  *   to mark migrations 001-<id> as applied without re-executing their SQL.
  */
 
+// #348: `npm run db:migrate` runs outside Next.js, so it never gets Next's
+// automatic .env.local loading and users had to export DATABASE_URL/API_KEYS
+// by hand. This side-effect import must stay FIRST so process.env is
+// populated before ../env parses it at module load.
+import '../load-env';
 import { Pool } from 'pg';
 import * as fs from 'fs/promises';
 import * as path from 'path';
@@ -438,7 +443,7 @@ async function main() {
   const arg = process.argv[3];
   const dryRun = process.argv.includes('--dry-run');
 
-  const { getPool } = await import('./client');
+  const { getPool, closePool } = await import('./client');
   const pool = getPool();
 
   try {
@@ -486,7 +491,7 @@ async function main() {
         process.exit(1);
     }
   } finally {
-    await pool.end();
+    await closePool();
   }
 }
 
