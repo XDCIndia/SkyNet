@@ -56,6 +56,7 @@ import {
   ContainerPanel,
   ConsensusPanel,
   RestartHistory,
+  NodeTimeline,
   type NodeDetail,
   type NodeStatus,
   type MetricHistory,
@@ -1149,6 +1150,9 @@ export default function NodeDetailPage() {
 
         {/* Auto-Heal & Restart History (#599) */}
         <RestartHistory nodeId={nodeId} />
+
+        {/* Unified health timeline (#493) — lazy-loaded on expand */}
+        <NodeTimeline nodeId={nodeId} />
 
         {/* Grid: Incidents */}
         <div className="card-xdc">
