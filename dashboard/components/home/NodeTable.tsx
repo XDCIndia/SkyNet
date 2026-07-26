@@ -11,7 +11,7 @@ import {
   Globe,
   Trash2,
 } from 'lucide-react';
-import { formatTimeAgo } from '@/lib/formatters';
+import { formatTimeAgo, getClientDisplayName } from '@/lib/formatters';
 import type { NodeShape } from './NodeCard';
 
 type SortField = keyof NodeShape | 'security_score';
@@ -46,14 +46,6 @@ function NodeTypeBadge({ nodeType }: { nodeType?: string }) {
       {nodeType?.charAt(0).toUpperCase() + nodeType.slice(1)}
     </span>
   );
-}
-
-function getClientDisplayName(clientType?: string, clientVersion?: string): string {
-  if (!clientType) return 'Unknown';
-  const ct = clientType.toLowerCase();
-  const version = clientVersion?.toLowerCase() || '';
-  if (ct === 'geth' && (version.includes('v2.6.') || version.includes('xdc/v2.'))) return 'XDC';
-  return clientType?.charAt(0).toUpperCase() + clientType.slice(1);
 }
 
 function ClientTypeBadge({ clientType, clientVersion }: { clientType?: string; clientVersion?: string }) {

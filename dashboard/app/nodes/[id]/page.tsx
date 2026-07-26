@@ -3,7 +3,8 @@
 import { useState, useEffect, useCallback, useMemo, useRef, type ReactNode } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import DashboardLayout from '@/components/DashboardLayout';
-import { fetchWithAdminAuth } from '@/lib/admin-token';
+import { ErrorBoundary } from '@/components/ErrorBoundary';
+import { fetchWithAdminAuth, MissingAdminTokenError } from '@/lib/admin-token';
 import { Term } from '@/components/ui/Glossary';
 import { 
   Server, 
@@ -700,11 +701,12 @@ export default function NodeDetailPage() {
 
     setIsRemovingNode(true);
     try {
-      const res = await fetch(`/api/v1/nodes/${nodeId}`, {
+      // v1 node DELETE requires auth: send the operator admin token (#377).
+      // Never hardcode API keys in client code — they ship in the browser bundle.
+      const res = await fetchWithAdminAuth(`/api/v1/nodes/${nodeId}`, {
         method: 'DELETE',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${process.env.NEXT_PUBLIC_API_KEY || 'xdc-netown-key-2026-prod'}`,
         },
       });
 
@@ -721,7 +723,11 @@ export default function NodeDetailPage() {
       }
     } catch (err) {
       console.error('Error removing node:', err);
-      setToast({ message: 'Failed to remove node. Please try again.', type: 'error' });
+      if (err instanceof MissingAdminTokenError) {
+        setToast({ message: err.message, type: 'error' });
+      } else {
+        setToast({ message: 'Failed to remove node. Please try again.', type: 'error' });
+      }
       setShowRemoveConfirm(false);
     } finally {
       setIsRemovingNode(false);
@@ -1141,8 +1147,10 @@ export default function NodeDetailPage() {
           <StoragePanel status={status} metrics={metrics} />
         </div>
 
-        {/* Database Deep-Dive Panel */}
-        <DatabasePanel nodeId={nodeId} dbEngine={status.dbEngine} />
+        {/* Database Deep-Dive Panel — boundary contains panel crashes (#160) */}
+        <ErrorBoundary section="Database panel">
+          <DatabasePanel nodeId={nodeId} dbEngine={status.dbEngine} />
+        </ErrorBoundary>
 
         {/* Fleet Comparison Panel */}
         <ComparisonPanel currentNodeId={node.id} currentNodeName={node.name} />

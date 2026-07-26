@@ -34,6 +34,7 @@ STATE_FILE="${SKYNET_STATE:-${XDC_STATE_DIR}/skynet.json}"
 RPC_URL="${XDC_RPC_URL:-http://127.0.0.1:8545}"
 SKYNET_API="${SKYNET_API_URL:-https://skynet.xdcindia.com/api}"
 SKYNET_API_KEY="${SKYNET_API_KEY:-}"
+SKYNET_API_VERSION="${SKYNET_API_VERSION:-v1}"
 NODE_NAME="${NODE_NAME:-$(hostname)}"
 NODE_ROLE="${NODE_ROLE:-fullnode}"
 HEARTBEAT_INTERVAL=30
@@ -46,6 +47,7 @@ if [[ -f "$CONF_FILE" ]]; then
     RPC_URL="${XDC_RPC_URL:-$RPC_URL}"
     SKYNET_API="${SKYNET_API_URL:-$SKYNET_API}"
     SKYNET_API_KEY="${SKYNET_API_KEY:-}"
+    SKYNET_API_VERSION="${SKYNET_API_VERSION:-v1}"
     NODE_NAME="${NODE_NAME:-$(hostname)}"
     NODE_ROLE="${NODE_ROLE:-fullnode}"
 fi
@@ -734,7 +736,7 @@ inject_peers() {
     
     # Fetch healthy peers from SkyNet API
     local peers_resp
-    peers_resp=$(curl -s -f "${SKYNET_API}/peers/healthy?limit=20" 2>/dev/null || echo "")
+    peers_resp=$(curl -s -f "${SKYNET_API}/${SKYNET_API_VERSION}/peers/healthy?limit=20" 2>/dev/null || echo "")
     
     if [[ -z "$peers_resp" ]]; then
         warn "Could not fetch peers from SkyNet API"
@@ -941,4 +943,7 @@ main() {
     esac
 }
 
-main "$@"
+# Only run main when executed directly (allows tests to source this file)
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+    main "$@"
+fi

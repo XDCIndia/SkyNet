@@ -11,3 +11,9 @@ export { ErrorState } from './ErrorState';
 export type { ErrorStateProps } from './ErrorState';
 
 export { Term, GlossaryPanel } from './Glossary';
+
+export { Toast, useToast } from './Toast';
+export type { ToastType, ToastData, ToastProps } from './Toast';
+
+export { ConfirmDialog } from './ConfirmDialog';
+export type { ConfirmDialogProps } from './ConfirmDialog';

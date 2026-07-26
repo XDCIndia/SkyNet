@@ -17,6 +17,7 @@
 import { execSync } from 'child_process';
 import { query } from '@/lib/db';
 import { logger } from '@/lib/logger';
+import { reportJobRun } from '@/lib/job-monitor';
 
 export interface PollerTarget {
   nodeId: string;
@@ -84,17 +85,20 @@ export function startNodeDiscovery(): void {
 
   logger.info('[NodeDiscovery] Starting dynamic node discovery (5-min interval)');
 
+  // #375 — report every run to the job monitor (state, heartbeat, failure alert)
+  const run = () =>
+    refreshTargets()
+      .then(() => reportJobRun('NodeDiscovery', true))
+      .catch(err => {
+        reportJobRun('NodeDiscovery', false, err);
+        logger.error('[NodeDiscovery] refresh failed', { err });
+      });
+
   // Immediate refresh
-  refreshTargets().catch(err =>
-    logger.error('[NodeDiscovery] Initial refresh failed', { err })
-  );
+  run();
 
   // Refresh every 5 minutes
-  discoveryTimer = setInterval(() => {
-    refreshTargets().catch(err =>
-      logger.error('[NodeDiscovery] Periodic refresh failed', { err })
-    );
-  }, 5 * 60 * 1000);
+  discoveryTimer = setInterval(run, 5 * 60 * 1000);
 }
 
 /** Stop the discovery service (e.g., during graceful shutdown) */

@@ -1,8 +1,10 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { Database, TrendingUp, Clock, Server, ChevronDown, ChevronUp } from 'lucide-react';
 import { Sparkline } from '@/components/charts/Sparkline';
+import { ErrorState } from '@/components/ui/ErrorState';
+import { fetchJson, errorStateFromException, type ApiErrorState } from '@/lib/api-client';
 
 interface DBCurrent {
   dbEngine: string | null;
@@ -132,32 +134,35 @@ function StackedBar({ chaindata, ancient, state, total }: StackedBarProps) {
 export default function DatabasePanel({ nodeId, dbEngine }: DatabasePanelProps) {
   const [data, setData] = useState<DBData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<ApiErrorState | null>(null);
   const [collapsed, setCollapsed] = useState(false);
 
+  // useCallback keeps the retry handler stable so the ErrorState retry button
+  // can re-trigger a fetch outside the polling effect (#160).
+  const fetchData = useCallback(async () => {
+    if (!nodeId || nodeId === 'undefined') {
+      // Invalid node id — stop loading rather than spinning forever (#160).
+      setLoading(false);
+      return;
+    }
+    try {
+      const json = await fetchJson<DBData>(`/api/v1/nodes/${nodeId}/database`);
+      setData(json);
+      setError(null);
+    } catch (err) {
+      // Surface the failure instead of silently degrading (#160).
+      setError(errorStateFromException(err));
+    } finally {
+      setLoading(false);
+    }
+  }, [nodeId]);
+
   useEffect(() => {
-    if (!nodeId || nodeId === 'undefined') return;
-
-    let mounted = true;
-    const fetchData = async () => {
-      try {
-        const res = await fetch(`/api/v1/nodes/${nodeId}/database`, { cache: 'no-store' });
-        if (res.ok && mounted) {
-          setData(await res.json());
-        }
-      } catch {
-        // Silently fail — panel shows no-data state
-      } finally {
-        if (mounted) setLoading(false);
-      }
-    };
-
+    setLoading(true);
     fetchData();
     const interval = setInterval(fetchData, 60_000);
-    return () => {
-      mounted = false;
-      clearInterval(interval);
-    };
-  }, [nodeId]);
+    return () => clearInterval(interval);
+  }, [fetchData]);
 
   const current = data?.current;
   const history = data?.history ?? [];
@@ -175,6 +180,25 @@ export default function DatabasePanel({ nodeId, dbEngine }: DatabasePanelProps) 
       <div className="card-xdc animate-pulse">
         <div className="h-6 w-48 bg-white/10 rounded mb-4" />
         <div className="h-24 bg-white/5 rounded" />
+      </div>
+    );
+  }
+
+  // Fetch failed and there is nothing to show — render a recovery card (#160).
+  if (!current && error) {
+    return (
+      <div className="card-xdc">
+        <div className="flex items-center gap-3 mb-2">
+          <div className="w-10 h-10 rounded-xl bg-[var(--accent-blue)]/10 flex items-center justify-center">
+            <Database className="w-5 h-5 text-[var(--accent-blue)]" />
+          </div>
+          <h2 className="text-lg font-semibold text-[var(--text-primary)]">Database Deep-Dive</h2>
+        </div>
+        <ErrorState
+          title="Could not load database metrics"
+          message={error.message}
+          onRetry={error.retryable === false ? undefined : () => { setLoading(true); void fetchData(); }}
+        />
       </div>
     );
   }

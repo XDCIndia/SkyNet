@@ -33,6 +33,7 @@ import {
 } from 'lucide-react';
 import ClientDiversityChart from './ClientDiversityChart';
 import NetworkFilter from './NetworkFilter';
+import { fetchWithAdminAuth, MissingAdminTokenError } from '@/lib/admin-token';
 
 // Types
 interface FleetNode {
@@ -599,11 +600,12 @@ export default function FleetOverview() {
       if (!confirm(`Delete ${selectedNodes.size} selected node(s)? This cannot be undone.`)) return;
       const ids = Array.from(selectedNodes);
       try {
-        const res = await fetch('/api/v1/nodes/bulk-delete', {
+        // v1 bulk-delete requires auth: send the operator admin token (#377).
+        // Never hardcode API keys in client code — they ship in the browser bundle.
+        const res = await fetchWithAdminAuth('/api/v1/nodes/bulk-delete', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            'x-api-key': 'xdc-netown-key-2026-prod',
           },
           body: JSON.stringify({ nodeIds: ids, confirm: true }),
         });
@@ -615,7 +617,11 @@ export default function FleetOverview() {
           alert(`Delete failed: ${err.error || res.statusText}`);
         }
       } catch (e) {
-        alert('Delete failed: network error');
+        if (e instanceof MissingAdminTokenError) {
+          alert(e.message);
+        } else {
+          alert('Delete failed: network error');
+        }
       }
       return;
     }

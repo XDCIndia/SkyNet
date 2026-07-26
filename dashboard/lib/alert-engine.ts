@@ -27,6 +27,7 @@ import { broadcastAlert } from './websocket';
 import { deliverAlert } from './alert-delivery';
 import { findMatchingActiveSilence, isInhibitedByNodeDown } from './alert-silences';
 import { recordAlertFired, recordAlertEngineRun } from './metrics';
+import { reportJobRun } from './job-monitor';
 
 // ─────────────────────────────────────────────────────────────
 // Types
@@ -849,20 +850,27 @@ export async function runAlertEngine(): Promise<EngineRunSummary> {
 // ─────────────────────────────────────────────────────────────
 
 let _engineInterval: NodeJS.Timeout | null = null;
+// #449: without a re-entrancy guard a hung DB makes 60s ticks queue up
+// indefinitely — each interval fires while the previous run is still stuck.
+let _tickInFlight = false;
 
 export function startAlertEngine(intervalMs = 60_000): void {
   if (_engineInterval) return; // already running
-  _engineInterval = setInterval(() => {
-    runAlertEngine().catch(err => {
-      recordAlertEngineRun(false); // #501
-      logger.error('[AlertEngine] error', err instanceof Error ? err : new Error(String(err)));
-    });
-  }, intervalMs);
+  const tick = (label = 'tick'): void => {
+    if (_tickInFlight) return; // previous run still in flight — skip this tick
+    _tickInFlight = true;
+    runAlertEngine()
+      .then(() => reportJobRun('AlertTriggerEngine', true)) // #375
+      .catch(err => {
+        reportJobRun('AlertTriggerEngine', false, err); // #375
+        recordAlertEngineRun(false); // #501
+        logger.error(`[AlertEngine] ${label} error`, err instanceof Error ? err : new Error(String(err)));
+      })
+      .finally(() => { _tickInFlight = false; });
+  };
+  _engineInterval = setInterval(() => tick(), intervalMs);
   // Run immediately on start
-  runAlertEngine().catch(err => {
-    recordAlertEngineRun(false); // #501
-    logger.error('[AlertEngine] initial run error', err instanceof Error ? err : new Error(String(err)));
-  });
+  tick('initial run');
   logger.info(`[AlertEngine] canonical engine started, interval=${intervalMs}ms`);
 }
 

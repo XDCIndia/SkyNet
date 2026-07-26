@@ -15,6 +15,7 @@
 import { query } from '@/lib/db';
 import { logger } from '@/lib/logger';
 import { sendTelegramAlert, sendWebhookAlert } from '@/lib/alert-delivery';
+import { reportJobRun } from '@/lib/job-monitor';
 import {
   deliverToOnCallChannel,
   meetsMinSeverity,
@@ -294,9 +295,12 @@ let _escalationInterval: NodeJS.Timeout | null = null;
 export function startEscalationEngine(intervalMs = 60_000): void {
   if (_escalationInterval) return; // already running
   _escalationInterval = setInterval(() => {
-    runEscalationSweep().catch((err) =>
-      logger.error('[Escalation] sweep error', toError(err))
-    );
+    runEscalationSweep()
+      .then(() => reportJobRun('AlertEscalationEngine', true)) // #375
+      .catch((err) => {
+        reportJobRun('AlertEscalationEngine', false, err); // #375
+        logger.error('[Escalation] sweep error', toError(err));
+      });
   }, intervalMs);
   logger.info(`[Escalation] started, interval=${intervalMs}ms`);
 }

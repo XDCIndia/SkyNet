@@ -17,6 +17,7 @@
 
 import { query } from '@/lib/db';
 import { logger } from '@/lib/logger';
+import { reportJobRun } from './job-monitor';
 import { env } from './env';
 import { parseHexBlockNumber } from './rpc-probes';
 import {
@@ -374,21 +375,33 @@ export async function pollContractWatches(deps: PollDeps = {}): Promise<WatchPol
 // ─────────────────────────────────────────────────────────────
 
 let _watchInterval: NodeJS.Timeout | null = null;
+let _bootTimeout: NodeJS.Timeout | null = null;
 
 export function startContractWatchPoller(intervalMs = 60_000): void {
-  if (_watchInterval) return; // already running
+  if (_watchInterval || _bootTimeout) return; // already running
+  // #375 — report every cycle to the job monitor (state, heartbeat, failure alert)
   const run = () =>
-    pollContractWatches().catch((err) =>
-      logger.error('[ContractWatches] poll cycle error',
-        err instanceof Error ? err : new Error(String(err)))
-    );
+    pollContractWatches()
+      .then(() => reportJobRun('ContractWatchPoller', true))
+      .catch((err) => {
+        reportJobRun('ContractWatchPoller', false, err);
+        logger.error('[ContractWatches] poll cycle error',
+          err instanceof Error ? err : new Error(String(err)));
+      });
   // Delay the first run so boot-time migrations/jobs settle first.
-  setTimeout(run, 30_000);
+  _bootTimeout = setTimeout(() => {
+    _bootTimeout = null;
+    run();
+  }, 30_000);
   _watchInterval = setInterval(run, intervalMs);
   logger.info(`[ContractWatches] poller started, interval=${intervalMs}ms`);
 }
 
 export function stopContractWatchPoller(): void {
+  if (_bootTimeout) {
+    clearTimeout(_bootTimeout);
+    _bootTimeout = null;
+  }
   if (_watchInterval) {
     clearInterval(_watchInterval);
     _watchInterval = null;

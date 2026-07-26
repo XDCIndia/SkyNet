@@ -2,6 +2,9 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
+import { ErrorState } from '@/components/ui';
+import { Toast, useToast } from '@/components/ui/Toast';
+import { fetchErrorMessage } from '@/lib/v2-helpers';
 
 interface FleetNode {
   id: string;
@@ -48,27 +51,31 @@ export default function V2FleetPage() {
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [expandedHosts, setExpandedHosts] = useState<Set<string>>(new Set());
+  const [error, setError] = useState<string | null>(null);
+  const { toast, showToast, clearToast } = useToast();
 
   const fetchData = useCallback(async () => {
     try {
+      setError(null);
       const [fleetRes, alertsRes] = await Promise.all([
         fetch('/api/v1/fleet/overview', { cache: 'no-store' }),
         fetch('/api/v1/alerts', { cache: 'no-store' }),
       ]);
-      if (fleetRes.ok) {
-        const d = await fleetRes.json();
-        const n = d.data?.nodes || [];
-        setNodes(n);
-        // Auto-expand all hosts
-        const hosts = new Set<string>(n.map((node: FleetNode) => node.host || 'unknown'));
-        setExpandedHosts(hosts);
-      }
+      if (!fleetRes.ok) throw new Error(`Fleet request failed (${fleetRes.status})`);
+      const d = await fleetRes.json();
+      const n = d.data?.nodes || [];
+      setNodes(n);
+      // Auto-expand all hosts
+      const hosts = new Set<string>(n.map((node: FleetNode) => node.host || 'unknown'));
+      setExpandedHosts(hosts);
+      // Alerts are secondary: a failure here must not blank the fleet view.
       if (alertsRes.ok) {
-        const d = await alertsRes.json();
-        setAlerts(d.alerts || []);
+        const a = await alertsRes.json();
+        setAlerts(a.alerts || []);
       }
     } catch (e) {
       console.error(e);
+      setError(fetchErrorMessage(e, 'Failed to load fleet data'));
     } finally {
       setLoading(false);
     }
@@ -125,8 +132,32 @@ export default function V2FleetPage() {
     );
   }
 
+  // Full-page error only when there is no data to show; with stale data a
+  // banner (below) keeps the last good snapshot visible while retrying.
+  if (error && nodes.length === 0) {
+    return (
+      <div className="glass-card" style={{ marginTop: 24 }}>
+        <ErrorState
+          title="Unable to load fleet"
+          message={error}
+          onRetry={fetchData}
+        />
+      </div>
+    );
+  }
+
   return (
     <div>
+      {/* Stale-data error banner: last good snapshot stays visible, retry offered */}
+      {error && (
+        <div role="alert" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, padding: '10px 14px', marginBottom: 14, borderRadius: 10, background: 'rgba(255,69,58,0.08)', border: '1px solid rgba(255,69,58,0.25)', flexWrap: 'wrap' }}>
+          <span style={{ fontSize: 12, color: '#FF453A' }}>Unable to refresh fleet: {error}. Showing last known data.</span>
+          <button onClick={fetchData}
+            style={{ padding: '5px 12px', borderRadius: 8, background: 'rgba(255,69,58,0.1)', border: '1px solid rgba(255,69,58,0.3)', color: '#FF453A', fontSize: 11, fontWeight: 600, cursor: 'pointer' }}>
+            ↺ Retry
+          </button>
+        </div>
+      )}
       {/* Header */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 24, flexWrap: 'wrap', gap: 12, opacity: 0, animation: 'fadeUp .8s ease .1s forwards' }}>
         <div>
@@ -176,7 +207,7 @@ export default function V2FleetPage() {
               { label: '↑ Update Selected', color: '#30D158' },
               { label: '⊘ Force Sync', color: '#FF9F0A' },
             ].map(a => (
-              <button key={a.label} onClick={() => alert('Action: ' + a.label + ' — implement via API')}
+              <button key={a.label} onClick={() => showToast('Action: ' + a.label + ' — implement via API', 'info')}
                 style={{ padding: '6px 14px', borderRadius: 8, background: `${a.color}15`, border: `1px solid ${a.color}30`, color: a.color, fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>
                 {a.label}
               </button>
@@ -297,6 +328,7 @@ export default function V2FleetPage() {
           </div>
         </div>
       )}
+      {toast && <Toast message={toast.message} type={toast.type} onClose={clearToast} />}
     </div>
   );
 }

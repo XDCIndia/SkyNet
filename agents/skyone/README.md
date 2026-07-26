@@ -20,11 +20,21 @@ chmod +x agent.sh
 
 # Configure environment
 export SKYNET_API="https://your-skynet-dashboard.com"
+export SKYNET_API_VERSION="v1"  # optional; API version prefix (default: v1)
 export NODE_ID="your-unique-node-id"
 export RPC_PORT=8545  # or your node's RPC port
 
 # Run (typically via cron or systemd)
 ./agent.sh
+```
+
+Peer auto-injection (`./agent.sh --add-peers`) fetches healthy peers from
+`${SKYNET_API}/${SKYNET_API_VERSION}/peers/healthy` and adds them via `admin_addPeer`.
+
+## Tests
+
+```bash
+./agent.test.sh   # mocks curl and verifies the peer-injection endpoint path
 ```
 
 ## Ports by Client

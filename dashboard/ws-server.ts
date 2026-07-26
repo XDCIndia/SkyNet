@@ -49,6 +49,10 @@ import { startMetricsHttpServer } from './lib/metrics-http';
 
 const WS_PORT = parseInt(process.env.WS_PORT || '3006');
 const DATABASE_URL = process.env.DATABASE_URL;
+// #352: `false` is an explicit LOCAL DEVELOPMENT opt-out — every socket is
+// then trusted with the full channel set and no credential is needed (see
+// the connection handler). Never set this in production; the pm2 config is
+// guarded against it by __tests__/ecosystem-config.test.ts.
 const WS_AUTH_REQUIRED = process.env.WS_AUTH_REQUIRED !== 'false'; // Default to true
 
 // Channel visibility (#486). Public stats channels are open to anonymous
@@ -953,6 +957,14 @@ function clearHeartbeat(ws: HardenedWebSocket): void {
 // =============================================================================
 
 function main(): void {
+  // #352: WS_AUTH_REQUIRED=false is an explicit local-development opt-out —
+  // every socket is trusted with all channels. Surface it loudly at startup.
+  if (!WS_AUTH_REQUIRED) {
+    jsonLog('warn', 'ws_auth_disabled_dev_only', {
+      message: 'WS authentication disabled — every connection is fully trusted. Local development only.',
+    });
+  }
+
   // #501: expose this process's prom-client registry for Prometheus scrapes.
   startMetricsHttpServer({ port: WS_METRICS_PORT, service: 'skynet-ws', log: jsonLog });
 
@@ -1012,11 +1024,20 @@ function main(): void {
     ws.lastActivityAt  = Date.now();
     // #503: anonymous sockets are confined to the public stats channels until
     // applyAuthSuccess replaces this with the credential's ACL.
-    ws.allowedChannels = new Set<string>(PUBLIC_CHANNELS);
+    // #352: with WS_AUTH_REQUIRED=false (explicit local-dev opt-out) every
+    // socket is trusted — full channel set, unmasked frames, no credential.
+    ws.isAuthenticated = !WS_AUTH_REQUIRED;
+    ws.allowedChannels = WS_AUTH_REQUIRED
+      ? new Set<string>(PUBLIC_CHANNELS)
+      : new Set<string>(WS_ALL_CHANNELS);
 
     // Default subscriptions: public stats channels only (#486). Private ops
-    // channels are granted on successful auth.
-    clientSubscriptions.set(ws, new Set(PUBLIC_CHANNELS));
+    // channels are granted on successful auth — or immediately when auth is
+    // disabled for local development (#352).
+    clientSubscriptions.set(
+      ws,
+      new Set(WS_AUTH_REQUIRED ? PUBLIC_CHANNELS : WS_ALL_CHANNELS)
+    );
 
     // Primitive 5: structured open log
     jsonLog('info', 'ws_connected', {
@@ -1028,8 +1049,10 @@ function main(): void {
     // #503: external consumers authenticate with a DB API key via the
     // ?api_key= query param (browsers/scripts that cannot set headers).
     // Failure closes the socket; success narrows it to the key's ACL.
+    // Skipped when auth is disabled (#352) — the socket is already trusted,
+    // so a bogus dev param must not kill the connection with a 1008.
     const apiKeyParam = new URL(req.url || '/', 'http://localhost').searchParams.get('api_key');
-    if (apiKeyParam) {
+    if (apiKeyParam && WS_AUTH_REQUIRED) {
       authenticateWsKey(apiKeyParam)
         .then((auth) => {
           if (ws.readyState !== WebSocket.OPEN) return;
@@ -1132,12 +1155,19 @@ function main(): void {
   });
 
   // Periodic broadcasts every 10 seconds
+  // #449: skip a tick while the previous broadcast is still running — the
+  // fan-out issues 7 DB queries and a hung DB must not pile them up.
+  let broadcastTickInFlight = false;
   setInterval(() => {
-    broadcastUpdates(wss).catch((err) =>
-      jsonLog('error', 'ws_broadcast_error', {
-        stack: safeForLog(err instanceof Error ? err.stack : String(err)),
-      })
-    );
+    if (broadcastTickInFlight) return;
+    broadcastTickInFlight = true;
+    broadcastUpdates(wss)
+      .catch((err) =>
+        jsonLog('error', 'ws_broadcast_error', {
+          stack: safeForLog(err instanceof Error ? err.stack : String(err)),
+        })
+      )
+      .finally(() => { broadcastTickInFlight = false; });
   }, 10000);
 
   // Realtime stats push (RT-SERVER-1): the ethstats ingest fires

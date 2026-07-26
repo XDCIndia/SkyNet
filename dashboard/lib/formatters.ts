@@ -80,6 +80,15 @@ export function formatTimeAgo(date: string | Date): string {
   return Math.floor(diffSec / 86400) + 'd ago';
 }
 
+export function getClientDisplayName(clientType?: string, clientVersion?: string): string {
+  if (!clientType) return 'Unknown';
+  const ct = clientType.toLowerCase();
+  const version = clientVersion?.toLowerCase() || '';
+  // Geth builds running the XDC client (v2.6.x / XDC/v2.x) display as "XDC"
+  if (ct === 'geth' && (version.includes('v2.6.') || version.includes('xdc/v2.'))) return 'XDC';
+  return clientType.charAt(0).toUpperCase() + clientType.slice(1);
+}
+
 // Color helpers for status
 export function getSyncColor(percent: number): string {
   if (percent >= 99) return '#10B981';

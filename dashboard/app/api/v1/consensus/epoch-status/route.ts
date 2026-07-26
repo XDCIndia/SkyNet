@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
-import { queryWithResilience } from '@/lib/db/resilient-client';
 import { Pool } from 'pg';
 
 const pool = new Pool({

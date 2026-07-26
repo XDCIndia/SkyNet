@@ -170,7 +170,13 @@ export async function getLog(options: {
   }
 
   const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
-  const limit = options.limit ?? 100;
+  // Clamp to a sane positive integer so a bad caller value can't break the
+  // query, and bind it as a $n parameter instead of interpolating (#356).
+  const parsedLimit = Number(options.limit ?? 100);
+  const limit = Number.isFinite(parsedLimit)
+    ? Math.min(Math.max(1, Math.trunc(parsedLimit)), 1000)
+    : 100;
+  params.push(limit);
 
   try {
     await ensureTable();
@@ -179,7 +185,7 @@ export async function getLog(options: {
        FROM skynet.compliance_log
        ${where}
        ORDER BY logged_at DESC
-       LIMIT ${limit}`,
+       LIMIT $${paramIdx}`,
       params
     );
     return result.rows.map((r: any) => ({

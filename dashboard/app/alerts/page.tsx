@@ -31,6 +31,8 @@ import {
 } from 'lucide-react';
 import DashboardLayout from '@/components/DashboardLayout';
 import { Button, EmptyState } from '@/components/ui';
+import { Toast, useToast } from '@/components/ui/Toast';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import {
   fetchWithAdminAuth,
   getAdminToken,
@@ -172,6 +174,9 @@ export default function AlertsPage() {
   // #505 — contract event watches
   const [watches, setWatches] = useState<ContractWatch[]>([]);
   const [showWatchModal, setShowWatchModal] = useState(false);
+  // #381 — in-app toast + confirm dialog instead of native alert()/confirm()
+  const { toast, showToast, clearToast } = useToast();
+  const [confirmState, setConfirmState] = useState<{ title: string; message: string; onConfirm: () => void } | null>(null);
 
   const handleTestChannel = useCallback(async (channelId: string) => {
     setTestResults((prev: Record<string, TestResult>) => ({ ...prev, [channelId]: 'pending' }));
@@ -280,7 +285,7 @@ export default function AlertsPage() {
       if (res.ok) fetchData();
     } catch (err) {
       if (err instanceof MissingAdminTokenError) {
-        alert('Set your admin token at the top of the page to acknowledge alerts.');
+        showToast('Set your admin token at the top of the page to acknowledge alerts.', 'info');
         return;
       }
       console.error('Error acknowledging alert:', err);
@@ -298,7 +303,7 @@ export default function AlertsPage() {
       if (res.ok) fetchData();
     } catch (err) {
       if (err instanceof MissingAdminTokenError) {
-        alert('Set your admin token at the top of the page to resolve alerts.');
+        showToast('Set your admin token at the top of the page to resolve alerts.', 'info');
         return;
       }
       console.error('Error resolving alert:', err);
@@ -311,36 +316,44 @@ export default function AlertsPage() {
     return () => clearInterval(interval);
   }, [fetchData, historyOffset]);
 
-  const handleDeleteRule = async (id: string) => {
-    if (!confirm('Are you sure you want to delete this alert rule?')) return;
-    
-    try {
-      const res = await fetch(`/api/v1/alerts/rules?id=${id}`, { method: 'DELETE' });
-      if (res.ok) {
-        setRules(prev => prev.filter(r => r.id !== id));
-      }
-    } catch (err) {
-      console.error('Error deleting rule:', err);
-    }
+  const handleDeleteRule = (id: string) => {
+    setConfirmState({
+      title: 'Delete alert rule?',
+      message: 'Are you sure you want to delete this alert rule?',
+      onConfirm: async () => {
+        try {
+          const res = await fetch(`/api/v1/alerts/rules?id=${id}`, { method: 'DELETE' });
+          if (res.ok) {
+            setRules(prev => prev.filter(r => r.id !== id));
+          }
+        } catch (err) {
+          console.error('Error deleting rule:', err);
+        }
+      },
+    });
   };
 
-  const handleDeleteChannel = async (id: string) => {
-    if (!confirm('Are you sure you want to delete this notification channel?')) return;
-
-    try {
-      const res = await fetchWithAdminAuth(`/api/v1/alerts/channels?id=${id}`, { method: 'DELETE' });
-      if (res.ok) {
-        setChannels(prev => prev.filter(c => c.id !== id));
-      } else if (res.status === 401) {
-        alert('Authentication failed — please re-enter your admin token at the top of the page.');
-      }
-    } catch (err) {
-      if (err instanceof MissingAdminTokenError) {
-        alert(err.message);
-      } else {
-        console.error('Error deleting channel:', err);
-      }
-    }
+  const handleDeleteChannel = (id: string) => {
+    setConfirmState({
+      title: 'Delete notification channel?',
+      message: 'Are you sure you want to delete this notification channel?',
+      onConfirm: async () => {
+        try {
+          const res = await fetchWithAdminAuth(`/api/v1/alerts/channels?id=${id}`, { method: 'DELETE' });
+          if (res.ok) {
+            setChannels(prev => prev.filter(c => c.id !== id));
+          } else if (res.status === 401) {
+            showToast('Authentication failed — please re-enter your admin token at the top of the page.', 'error');
+          }
+        } catch (err) {
+          if (err instanceof MissingAdminTokenError) {
+            showToast(err.message, 'error');
+          } else {
+            console.error('Error deleting channel:', err);
+          }
+        }
+      },
+    });
   };
 
   // #505 — contract watch toggle/delete (operator-gated, admin token required)
@@ -354,34 +367,38 @@ export default function AlertsPage() {
       if (res.ok) {
         fetchData(historyOffset);
       } else if (res.status === 401) {
-        alert('Authentication failed — please re-enter your admin token at the top of the page.');
+        showToast('Authentication failed — please re-enter your admin token at the top of the page.', 'error');
       }
     } catch (err) {
       if (err instanceof MissingAdminTokenError) {
-        alert(err.message);
+        showToast(err.message, 'error');
       } else {
         console.error('Error toggling watch:', err);
       }
     }
   };
 
-  const handleDeleteWatch = async (id: number) => {
-    if (!confirm('Are you sure you want to delete this contract watch?')) return;
-
-    try {
-      const res = await fetchWithAdminAuth(`/api/v1/watches?id=${id}`, { method: 'DELETE' });
-      if (res.ok) {
-        setWatches(prev => prev.filter(w => w.id !== id));
-      } else if (res.status === 401) {
-        alert('Authentication failed — please re-enter your admin token at the top of the page.');
-      }
-    } catch (err) {
-      if (err instanceof MissingAdminTokenError) {
-        alert(err.message);
-      } else {
-        console.error('Error deleting watch:', err);
-      }
-    }
+  const handleDeleteWatch = (id: number) => {
+    setConfirmState({
+      title: 'Delete contract watch?',
+      message: 'Are you sure you want to delete this contract watch?',
+      onConfirm: async () => {
+        try {
+          const res = await fetchWithAdminAuth(`/api/v1/watches?id=${id}`, { method: 'DELETE' });
+          if (res.ok) {
+            setWatches(prev => prev.filter(w => w.id !== id));
+          } else if (res.status === 401) {
+            showToast('Authentication failed — please re-enter your admin token at the top of the page.', 'error');
+          }
+        } catch (err) {
+          if (err instanceof MissingAdminTokenError) {
+            showToast(err.message, 'error');
+          } else {
+            console.error('Error deleting watch:', err);
+          }
+        }
+      },
+    });
   };
 
   const toggleHistoryExpand = (id: number) => {
@@ -1146,6 +1163,20 @@ export default function AlertsPage() {
           onSave={() => { setShowWatchModal(false); fetchData(historyOffset); }}
         />
       )}
+
+      {/* #381 — in-app toast + confirm dialog */}
+      {toast && <Toast message={toast.message} type={toast.type} onClose={clearToast} />}
+      <ConfirmDialog
+        open={confirmState !== null}
+        title={confirmState?.title ?? ''}
+        message={confirmState?.message ?? ''}
+        onConfirm={() => {
+          const action = confirmState?.onConfirm;
+          setConfirmState(null);
+          action?.();
+        }}
+        onCancel={() => setConfirmState(null)}
+      />
     </DashboardLayout>
   );
 }
@@ -1243,8 +1274,9 @@ function WatchModal({ onClose, onSave }: {
           )}
 
           <div>
-            <label className="block text-sm font-medium text-[var(--text-secondary)] mb-1">Label *</label>
+            <label htmlFor="alert-rule-label" className="block text-sm font-medium text-[var(--text-secondary)] mb-1">Label *</label>
             <input
+              id="alert-rule-label"
               type="text"
               value={form.label}
               onChange={e => setForm({ ...form, label: e.target.value })}
@@ -1256,8 +1288,9 @@ function WatchModal({ onClose, onSave }: {
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-[var(--text-secondary)] mb-1">Contract Address *</label>
+            <label htmlFor="alert-rule-address" className="block text-sm font-medium text-[var(--text-secondary)] mb-1">Contract Address *</label>
             <input
+              id="alert-rule-address"
               type="text"
               value={form.address}
               onChange={e => setForm({ ...form, address: e.target.value })}
@@ -1268,10 +1301,11 @@ function WatchModal({ onClose, onSave }: {
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-[var(--text-secondary)] mb-1">
+            <label htmlFor="alert-rule-event-signature" className="block text-sm font-medium text-[var(--text-secondary)] mb-1">
               Event Signature <span className="text-[var(--text-tertiary)] font-normal">(or paste topic0 below)</span>
             </label>
             <input
+              id="alert-rule-event-signature"
               type="text"
               value={form.eventSignature}
               onChange={e => setForm({ ...form, eventSignature: e.target.value })}
@@ -1281,8 +1315,9 @@ function WatchModal({ onClose, onSave }: {
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-[var(--text-secondary)] mb-1">topic0 (raw)</label>
+            <label htmlFor="alert-rule-topic0" className="block text-sm font-medium text-[var(--text-secondary)] mb-1">topic0 (raw)</label>
             <input
+              id="alert-rule-topic0"
               type="text"
               value={form.topic0}
               onChange={e => setForm({ ...form, topic0: e.target.value })}
@@ -1297,8 +1332,9 @@ function WatchModal({ onClose, onSave }: {
 
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-medium text-[var(--text-secondary)] mb-1">Chain</label>
+              <label htmlFor="alert-rule-chain" className="block text-sm font-medium text-[var(--text-secondary)] mb-1">Chain</label>
               <select
+                id="alert-rule-chain"
                 value={form.chainId}
                 onChange={e => setForm({ ...form, chainId: Number(e.target.value) })}
                 className={inputClass}
@@ -1308,8 +1344,9 @@ function WatchModal({ onClose, onSave }: {
               </select>
             </div>
             <div>
-              <label className="block text-sm font-medium text-[var(--text-secondary)] mb-1">Severity</label>
+              <label htmlFor="alert-rule-severity" className="block text-sm font-medium text-[var(--text-secondary)] mb-1">Severity</label>
               <select
+                id="alert-rule-severity"
                 value={form.severity}
                 onChange={e => setForm({ ...form, severity: e.target.value as 'critical' | 'warning' | 'info' })}
                 className={inputClass}
@@ -1629,10 +1666,13 @@ function ChannelModal({ channel, hasAdminToken, onClose, onSave }: {
     secret: channel?.config?.secret || '',
   });
   const [saving, setSaving] = useState(false);
+  // #381 — inline error banner instead of native alert() (matches WatchModal/RuleModal)
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
+    setSaveError(null);
 
     let config: any = {};
     if (channelType === 'telegram') {
@@ -1674,18 +1714,18 @@ function ChannelModal({ channel, hasAdminToken, onClose, onSave }: {
           const msg = explained.nextStep
             ? `${explained.headline} ${explained.nextStep}`
             : explained.headline;
-          alert(msg);
+          setSaveError(msg);
         } catch {
           if (res.status === 401) {
-            alert('Authentication failed — please re-enter your admin token at the top of the page.');
+            setSaveError('Authentication failed — please re-enter your admin token at the top of the page.');
           } else {
-            alert(`Save failed (${res.status}). Please try again.`);
+            setSaveError(`Save failed (${res.status}). Please try again.`);
           }
         }
       }
     } catch (err) {
       if (err instanceof MissingAdminTokenError) {
-        alert(err.message);
+        setSaveError(err.message);
         return;
       }
       console.error('Error saving channel:', err);
@@ -1707,6 +1747,16 @@ function ChannelModal({ channel, hasAdminToken, onClose, onSave }: {
         </div>
 
         <form onSubmit={handleSubmit} className="p-4 space-y-4">
+          {saveError && (
+            <div
+              role="alert"
+              className="flex items-start gap-2 px-3 py-2 rounded-lg border border-[var(--critical)]/30 bg-[var(--critical)]/10 text-[var(--critical)] text-sm"
+            >
+              <AlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0" aria-hidden="true" />
+              <span>{saveError}</span>
+            </div>
+          )}
+
           {/* Channel Type */}
           {!channel && (
             <div>

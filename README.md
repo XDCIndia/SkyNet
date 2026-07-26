@@ -108,6 +108,11 @@ cd dashboard && npm run ws
 
 Open http://localhost:3005/fleet — the seeded fleet is visible immediately.
 
+If anything goes wrong during setup, see the
+[troubleshooting guide](CONTRIBUTING.md#troubleshooting-development-setup)
+in CONTRIBUTING.md — it covers env vars, migrations, Postgres auth, the
+WebSocket server, and a post-setup verification checklist.
+
 ### Path C — Self-hosted production deployment
 
 See [DEPLOYMENT.md](DEPLOYMENT.md) for Docker Compose, Kubernetes manifests,

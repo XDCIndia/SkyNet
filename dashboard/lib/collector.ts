@@ -355,74 +355,160 @@ async function collectAndStoreMetrics(): Promise<void> {
   }
 }
 
+export interface NetworkHealthNodeRow {
+  health_status: 'healthy' | 'degraded' | 'offline';
+  block_height: number | string;
+  sync_percent: number | string;
+  peer_count: number | string;
+  rpc_latency_ms: number | string;
+}
+
+export interface NetworkHealthAggregate {
+  total_nodes: number;
+  healthy_nodes: number;
+  degraded_nodes: number;
+  offline_nodes: number;
+  total_peers: number;
+  avg_block_height: number;
+  max_block_height: number;
+  avg_sync_percent: number;
+  avg_rpc_latency_ms: number;
+}
+
+function numericValue(value: number | string | null | undefined): number {
+  if (value === null || value === undefined) return 0;
+  if (typeof value === 'number') return value;
+  const parsed = Number(value);
+  return Number.isNaN(parsed) ? 0 : parsed;
+}
+
+export function aggregateNetworkHealth(rows: NetworkHealthNodeRow[]): NetworkHealthAggregate {
+  let total_nodes = 0;
+  let healthy_nodes = 0;
+  let degraded_nodes = 0;
+  let offline_nodes = 0;
+  let total_peers = 0;
+  let sum_block_height = 0;
+  let max_block_height = 0;
+  let sum_sync_percent = 0;
+  let sum_rpc_latency_ms = 0;
+
+  for (const row of rows) {
+    total_nodes++;
+    if (row.health_status === 'healthy') healthy_nodes++;
+    else if (row.health_status === 'degraded') degraded_nodes++;
+    else if (row.health_status === 'offline') offline_nodes++;
+
+    const blockHeight = numericValue(row.block_height);
+    const peerCount = numericValue(row.peer_count);
+    const syncPercent = numericValue(row.sync_percent);
+    const rpcLatency = numericValue(row.rpc_latency_ms);
+
+    total_peers += peerCount;
+    sum_block_height += blockHeight;
+    if (blockHeight > max_block_height) max_block_height = blockHeight;
+    sum_sync_percent += syncPercent;
+    sum_rpc_latency_ms += rpcLatency;
+  }
+
+  return {
+    total_nodes,
+    healthy_nodes,
+    degraded_nodes,
+    offline_nodes,
+    total_peers,
+    avg_block_height: total_nodes > 0 ? Math.round(sum_block_height / total_nodes) : 0,
+    max_block_height,
+    avg_sync_percent: total_nodes > 0 ? sum_sync_percent / total_nodes : 0,
+    avg_rpc_latency_ms: total_nodes > 0 ? Math.round(sum_rpc_latency_ms / total_nodes) : 0,
+  };
+}
+
 async function calculateNetworkHealth(): Promise<void> {
   console.log('[Collector] Calculating network health...');
-  
-  const result = await query(`
+
+  const result = await query<NetworkHealthNodeRow>(`
     WITH latest_metrics AS (
-      SELECT DISTINCT ON (node_id) 
-        node_id, block_height, sync_percent, peer_count, rpc_latency_ms
+      SELECT DISTINCT ON (node_id)
+        node_id,
+        block_height,
+        sync_percent,
+        peer_count,
+        rpc_latency_ms
       FROM skynet.node_metrics
       WHERE collected_at > NOW() - INTERVAL '5 minutes'
       ORDER BY node_id, collected_at DESC
-    ),
-    node_health AS (
-      SELECT 
-        CASE 
-          WHEN sync_percent >= 99 AND peer_count >= 3 AND rpc_latency_ms < 1000 THEN 'healthy'
-          WHEN peer_count = 0 OR rpc_latency_ms > 5000 THEN 'offline'
-          ELSE 'degraded'
-        END as health_status
-      FROM latest_metrics
     )
-    SELECT 
-      COUNT(*) as total_nodes,
-      COUNT(*) FILTER (WHERE health_status = 'healthy') as healthy_nodes,
-      COUNT(*) FILTER (WHERE health_status = 'degraded') as degraded_nodes,
-      COUNT(*) FILTER (WHERE health_status = 'offline') as offline_nodes,
-      COALESCE(SUM(peer_count), 0) as total_peers,
-      COALESCE(AVG(block_height), 0)::bigint as avg_block_height,
-      COALESCE(MAX(block_height), 0)::bigint as max_block_height,
-      COALESCE(AVG(sync_percent), 0) as avg_sync_percent,
-      COALESCE(AVG(rpc_latency_ms), 0)::int as avg_rpc_latency_ms
+    SELECT
+      node_id,
+      block_height,
+      sync_percent,
+      peer_count,
+      rpc_latency_ms,
+      CASE
+        WHEN sync_percent >= 99 AND peer_count >= 3 AND rpc_latency_ms < 1000 THEN 'healthy'
+        WHEN peer_count = 0 OR rpc_latency_ms > 5000 THEN 'offline'
+        ELSE 'degraded'
+      END as health_status
     FROM latest_metrics
-    CROSS JOIN node_health
   `);
 
-  const row = result.rows[0];
-  
-  // Calculate health score (0-100)
-  if (row.total_nodes > 0) {
-    const healthScore = Math.round(
-      (row.healthy_nodes / row.total_nodes) * 100
-    );
-
-    await query(`
-      INSERT INTO skynet.network_health 
-        (health_score, total_nodes, healthy_nodes, degraded_nodes, offline_nodes, 
-         total_peers, avg_block_height, max_block_height, avg_sync_percent, avg_rpc_latency_ms)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-    `, [
-      healthScore,
-      row.total_nodes,
-      row.healthy_nodes,
-      row.degraded_nodes,
-      row.offline_nodes,
-      row.total_peers,
-      row.avg_block_height,
-      row.max_block_height,
-      row.avg_sync_percent,
-      row.avg_rpc_latency_ms,
-    ]);
-
-    console.log(`[Collector] Network health: ${healthScore}/100 (${row.healthy_nodes}/${row.total_nodes} healthy)`);
+  if (!result.rowCount || result.rowCount === 0) {
+    return;
   }
+
+  const agg = aggregateNetworkHealth(result.rows);
+
+  const healthScore = agg.total_nodes > 0
+    ? Math.round((agg.healthy_nodes / agg.total_nodes) * 100)
+    : 0;
+
+  await query(`
+    INSERT INTO skynet.network_health
+      (health_score, total_nodes, healthy_nodes, degraded_nodes, offline_nodes,
+       total_peers, avg_block_height, max_block_height, avg_sync_percent, avg_rpc_latency_ms)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+  `, [
+    healthScore,
+    agg.total_nodes,
+    agg.healthy_nodes,
+    agg.degraded_nodes,
+    agg.offline_nodes,
+    agg.total_peers,
+    agg.avg_block_height,
+    agg.max_block_height,
+    agg.avg_sync_percent,
+    agg.avg_rpc_latency_ms,
+  ]);
+
+  console.log(`[Collector] Network health: ${healthScore}/100 (${agg.healthy_nodes}/${agg.total_nodes} healthy)`);
 }
 
 // Collector state
 let isRunning = false;
 let metricsInterval: NodeJS.Timeout | null = null;
 let healthInterval: NodeJS.Timeout | null = null;
+// #449: collectAndStoreMetrics iterates nodes sequentially (up to ~5s RPC
+// timeout each); with many nodes a run can outlive COLLECTOR_INTERVAL and
+// ticks would pile up concurrently. Skip a tick while the previous one runs.
+let metricsTickInFlight = false;
+let healthTickInFlight = false;
+
+function runMetricsTick(): void {
+  if (metricsTickInFlight) return;
+  metricsTickInFlight = true;
+  collectAndStoreMetrics()
+    .catch(console.error)
+    .finally(() => { metricsTickInFlight = false; });
+}
+
+function runHealthTick(): void {
+  if (healthTickInFlight) return;
+  healthTickInFlight = true;
+  calculateNetworkHealth()
+    .catch(console.error)
+    .finally(() => { healthTickInFlight = false; });
+}
 
 export function startCollector(): void {
   if (isRunning) {
@@ -434,17 +520,13 @@ export function startCollector(): void {
   console.log(`[Collector] Starting with ${COLLECTOR_INTERVAL}ms interval`);
 
   // Initial collection
-  collectAndStoreMetrics().catch(console.error);
-  calculateNetworkHealth().catch(console.error);
+  runMetricsTick();
+  runHealthTick();
 
   // Schedule periodic collections
-  metricsInterval = setInterval(() => {
-    collectAndStoreMetrics().catch(console.error);
-  }, COLLECTOR_INTERVAL);
+  metricsInterval = setInterval(runMetricsTick, COLLECTOR_INTERVAL);
 
-  healthInterval = setInterval(() => {
-    calculateNetworkHealth().catch(console.error);
-  }, HEALTH_INTERVAL);
+  healthInterval = setInterval(runHealthTick, HEALTH_INTERVAL);
 }
 
 export function stopCollector(): void {

@@ -36,9 +36,13 @@ export async function GET(request: NextRequest) {
   const client = await pool.connect();
   try {
     const { searchParams } = new URL(request.url);
-    const limit = Math.min(parseInt(searchParams.get('limit') || '100'), 500);
+    // #356 — guard against NaN (non-numeric input) and bind values as $n
+    // parameters instead of interpolating them into the SQL text.
+    const parsedLimit = parseInt(searchParams.get('limit') || '100', 10);
+    const limit = Math.min(Number.isFinite(parsedLimit) ? parsedLimit : 100, 500);
     const filter = searchParams.get('filter') || 'all'; // active, standby, penalized, all
-    const epoch = parseInt(searchParams.get('epoch') || '0'); // 0 = current
+    const parsedEpoch = parseInt(searchParams.get('epoch') || '0', 10); // 0 = current
+    const epoch = Number.isFinite(parsedEpoch) ? parsedEpoch : 0;
 
     // Get current epoch if not specified
     let targetEpoch = epoch;
@@ -59,9 +63,10 @@ export async function GET(request: NextRequest) {
     let statusFilter = '';
     const params: any[] = [targetEpoch];
     if (filter !== 'all') {
-      statusFilter = `AND status = $${params.length + 1}`;
       params.push(filter);
+      statusFilter = `AND status = $${params.length}`;
     }
+    params.push(limit);
 
     const validatorResult = await client.query(`
       SELECT DISTINCT ON (address)
@@ -73,7 +78,7 @@ export async function GET(request: NextRequest) {
       FROM skynet.masternode_snapshots
       WHERE epoch = $1 ${statusFilter}
       ORDER BY address, collected_at DESC
-      LIMIT ${limit}
+      LIMIT $${params.length}
     `, params);
 
     // Get performance metrics for these validators

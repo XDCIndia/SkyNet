@@ -13,7 +13,9 @@ CREATE TABLE IF NOT EXISTS skynet.divergence_events (
     detected_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
     resolved_at TIMESTAMP WITH TIME ZONE,
     resolution_notes TEXT,
-    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    -- Required by fork-detector.ts: ON CONFLICT (block_number, detected_at)
+    UNIQUE (block_number, detected_at)
 );
 
 -- Indexes for efficient querying

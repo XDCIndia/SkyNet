@@ -1,6 +1,8 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
+import { ErrorState } from '@/components/ui';
+import { fetchErrorMessage, downloadStaticNodesJson } from '@/lib/v2-helpers';
 
 interface Peer {
   enode: string;
@@ -32,23 +34,24 @@ export default function V2PeersPage() {
   const [minBlock, setMinBlock] = useState('');
   const [tab, setTab] = useState<'all' | 'healthy'>('all');
   const [copied, setCopied] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   const fetchData = useCallback(async () => {
     try {
+      setError(null);
       const [peersRes, healthyRes] = await Promise.all([
         fetch('/api/v1/peers', { cache: 'no-store' }),
         fetch('/api/v1/peers/healthy', { cache: 'no-store' }),
       ]);
-      if (peersRes.ok) {
-        const d = await peersRes.json();
-        setPeers(d.peers || []);
-      }
-      if (healthyRes.ok) {
-        const d = await healthyRes.json();
-        setHealthyPeers(d.peers || []);
-      }
+      if (!peersRes.ok) throw new Error(`Peers request failed (${peersRes.status})`);
+      if (!healthyRes.ok) throw new Error(`Healthy peers request failed (${healthyRes.status})`);
+      const d = await peersRes.json();
+      setPeers(d.peers || []);
+      const h = await healthyRes.json();
+      setHealthyPeers(h.peers || []);
     } catch (e) {
       console.error(e);
+      setError(fetchErrorMessage(e, 'Failed to load peers'));
     } finally {
       setLoading(false);
     }
@@ -81,17 +84,27 @@ export default function V2PeersPage() {
 
   const downloadStaticNodes = () => {
     const enodes = healthyPeers.slice(0, 25).map(p => p.enode).filter(Boolean);
-    const blob = new Blob([JSON.stringify(enodes, null, 2)], { type: 'application/json' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = 'static-nodes.json';
-    a.click();
+    downloadStaticNodesJson(enodes);
   };
 
   if (loading) {
     return (
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '60vh' }}>
         <div style={{ width: 36, height: 36, borderRadius: '50%', border: '2px solid rgba(255,255,255,0.05)', borderTop: '2px solid rgba(0,212,255,0.8)', animation: 'spin 0.8s linear infinite' }} />
+      </div>
+    );
+  }
+
+  // Full-page error only when there is no data to show; with stale data a
+  // banner (below) keeps the last good snapshot visible while retrying.
+  if (error && peers.length === 0) {
+    return (
+      <div className="glass-card" style={{ marginTop: 24 }}>
+        <ErrorState
+          title="Unable to load peers"
+          message={error}
+          onRetry={fetchData}
+        />
       </div>
     );
   }
@@ -107,6 +120,16 @@ export default function V2PeersPage() {
 
   return (
     <div>
+      {/* Stale-data error banner: last good snapshot stays visible, retry offered */}
+      {error && (
+        <div role="alert" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, padding: '10px 14px', marginBottom: 14, borderRadius: 10, background: 'rgba(255,69,58,0.08)', border: '1px solid rgba(255,69,58,0.25)', flexWrap: 'wrap' }}>
+          <span style={{ fontSize: 12, color: '#FF453A' }}>Unable to refresh peers: {error}. Showing last known data.</span>
+          <button onClick={fetchData}
+            style={{ padding: '5px 12px', borderRadius: 8, background: 'rgba(255,69,58,0.1)', border: '1px solid rgba(255,69,58,0.3)', color: '#FF453A', fontSize: 11, fontWeight: 600, cursor: 'pointer' }}>
+            ↺ Retry
+          </button>
+        </div>
+      )}
       {/* Header */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 24, flexWrap: 'wrap', gap: 12, opacity: 0, animation: 'fadeUp .8s ease .1s forwards' }}>
         <div>

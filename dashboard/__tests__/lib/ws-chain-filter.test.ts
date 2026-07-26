@@ -112,6 +112,30 @@ const blocksPayload: StatsBlocksPayload = {
     '50': { number: 100, hash: '0xh100', ts: '2026-06-01T00:00:00.000Z' },
     '51': { number: 7, hash: '0xh7', ts: null },
   },
+  recent: {
+    '50': [
+      {
+        number: 100,
+        hash: '0xh100',
+        miner: '0xmA',
+        txCount: 1,
+        gasUsed: 21000,
+        blockTs: '2026-06-01T00:00:00.000Z',
+        firstSeenAt: '2026-06-01T00:00:00.000Z',
+      },
+    ],
+    '51': [
+      {
+        number: 7,
+        hash: '0xh7',
+        miner: '0xmB',
+        txCount: 0,
+        gasUsed: 100,
+        blockTs: null,
+        firstSeenAt: null,
+      },
+    ],
+  },
 };
 
 describe('filterBlocksPayloadForChain', () => {
@@ -127,7 +151,7 @@ describe('filterBlocksPayloadForChain', () => {
 
   it('an unknown chain yields empty maps', () => {
     expect(filterBlocksPayloadForChain(blocksPayload, 999)).toEqual({
-      charts: {}, topMiners: {}, propagationHistogram: {}, best: {},
+      charts: {}, topMiners: {}, propagationHistogram: {}, best: {}, recent: {},
     });
   });
 });

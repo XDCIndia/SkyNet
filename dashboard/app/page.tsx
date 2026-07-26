@@ -9,6 +9,8 @@ import NetworkFilter from '@/components/NetworkFilter';
 import { DashboardPageSkeleton } from '@/components/Skeleton';
 import { formatTimeAgo } from '@/lib/formatters';
 import { Term } from '@/components/ui/Glossary';
+import { Toast, useToast } from '@/components/ui/Toast';
+import { fetchWithAdminAuth, MissingAdminTokenError } from '@/lib/admin-token';
 import {
   Server,
   AlertTriangle,
@@ -701,6 +703,7 @@ function HomeContent() {
   const [lastUpdated, setLastUpdated] = useState(0);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const { toast, showToast, clearToast } = useToast();
   const [networkFilter, setNetworkFilter] = useState(() => searchParams.get('network') || 'all');
   const [clientFilter, setClientFilter] = useState(() => searchParams.get('client') || 'all');
   const [osFilter, setOsFilter] = useState('all');
@@ -1114,11 +1117,12 @@ function HomeContent() {
     
     setDeleting(true);
     try {
-      const response = await fetch('/api/v1/nodes/bulk-delete', {
+      // v1 bulk-delete requires auth: send the operator admin token (#377).
+      // Never hardcode API keys in client code — they ship in the browser bundle.
+      const response = await fetchWithAdminAuth('/api/v1/nodes/bulk-delete', {
         method: 'POST',
-        headers: { 
+        headers: {
           'Content-Type': 'application/json',
-          'Authorization': 'Bearer xdc-netown-key-2026-prod',
         },
         body: JSON.stringify({
           nodeIds: Array.from(selectedNodes),
@@ -1127,19 +1131,23 @@ function HomeContent() {
       });
 
       const result = await response.json();
-      
+
       if (response.ok && result.success) {
         // Refresh data
         await fetchData();
         setSelectedNodes(new Set());
         setShowDeleteConfirm(false);
         // Show success message
-        alert(`Successfully deleted ${result.summary.deleted} node(s)`);
+        showToast(`Successfully deleted ${result.summary.deleted} node(s)`, 'success');
       } else {
-        alert(`Delete failed: ${result.error || 'Unknown error'}`);
+        showToast(`Delete failed: ${result.error || 'Unknown error'}`, 'error');
       }
     } catch (error: any) {
-      alert(`Delete failed: ${error.message}`);
+      if (error instanceof MissingAdminTokenError) {
+        showToast(error.message, 'error');
+      } else {
+        showToast(`Delete failed: ${error.message}`, 'error');
+      }
     } finally {
       setDeleting(false);
     }
@@ -1482,6 +1490,7 @@ function HomeContent() {
           </div>
         </div>
       )}
+      {toast && <Toast message={toast.message} type={toast.type} onClose={clearToast} />}
     </DashboardLayout>
   );
 }

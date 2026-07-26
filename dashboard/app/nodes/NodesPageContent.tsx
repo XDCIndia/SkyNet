@@ -21,6 +21,7 @@ import DashboardLayout from '@/components/DashboardLayout';
 import ClientDistributionChart from '@/components/ClientDistributionChart';
 import NetworkFilter from '@/components/NetworkFilter';
 import type { SkyNetNode, FleetStatus } from '@/lib/types';
+import { getClientDisplayName } from '@/lib/formatters';
 
 /**
  * SkyNet Nodes Page Content Component
@@ -202,20 +203,6 @@ export default function NodesPageContent() {
       default:
         return 'bg-[rgba(107,114,128,0.15)] text-[var(--text-secondary)] border-[rgba(107,114,128,0.3)]';
     }
-  };
-
-  // Helper: Determine client display name
-  const getClientDisplayName = (clientType: string, clientVersion: string): string => {
-    const ct = clientType.toLowerCase();
-    const version = clientVersion.toLowerCase();
-    
-    // Check if geth with XDC Client version (v2.6.x or XDC/v2.x)
-    if (ct === 'geth' && (version.includes('v2.6.') || version.includes('xdc/v2.'))) {
-      return 'XDC';
-    }
-    
-    // Otherwise return normal client type
-    return clientType?.charAt(0).toUpperCase() + clientType.slice(1);
   };
 
   // Get client badge color

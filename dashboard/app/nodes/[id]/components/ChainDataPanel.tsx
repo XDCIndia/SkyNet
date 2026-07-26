@@ -5,8 +5,10 @@
  * Shows headers/bodies/receipts/state/freezer breakdown from SkyOne chain-stats data.
  */
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { Layers, Archive, FileText, Database, HardDrive } from 'lucide-react';
+import { ErrorState } from '@/components/ui/ErrorState';
+import { fetchJson, errorStateFromException, type ApiErrorState } from '@/lib/api-client';
 
 interface ChainStats {
   headers?: number | null;
@@ -86,40 +88,48 @@ function StatCard({
 export default function ChainDataPanel({ nodeId, status }: ChainDataPanelProps) {
   const [stats, setStats] = useState<ChainStats | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<ApiErrorState | null>(null);
+
+  // useCallback keeps the retry handler stable so the ErrorState retry button
+  // can re-trigger a fetch outside the polling effect (#160).
+  const fetchStats = useCallback(async () => {
+    if (!nodeId || nodeId === 'undefined') {
+      // Invalid node id — stop loading rather than spinning forever (#160).
+      setLoading(false);
+      return;
+    }
+    try {
+      // Try to get chain stats from the node database API
+      const data = await fetchJson<{
+        current?: {
+          chaindataSize?: number | null;
+          ancientSize?: number | null;
+          stateSize?: number | null;
+          collectedAt?: string | null;
+        } | null;
+      }>(`/api/v1/nodes/${nodeId}/database`);
+      // Map DB data into chain stats shape
+      setStats({
+        chaindataSize: data.current?.chaindataSize ?? null,
+        ancientSize: data.current?.ancientSize ?? null,
+        stateSize: data.current?.stateSize ?? null,
+        collectedAt: data.current?.collectedAt ?? null,
+      });
+      setError(null);
+    } catch (err) {
+      // Surface the failure instead of silently degrading (#160).
+      setError(errorStateFromException(err));
+    } finally {
+      setLoading(false);
+    }
+  }, [nodeId]);
 
   useEffect(() => {
-    if (!nodeId || nodeId === 'undefined') return;
-
-    let mounted = true;
-
-    const fetchStats = async () => {
-      try {
-        // Try to get chain stats from the node database API
-        const res = await fetch(`/api/v1/nodes/${nodeId}/database`, { cache: 'no-store' });
-        if (res.ok && mounted) {
-          const data = await res.json();
-          // Map DB data into chain stats shape
-          setStats({
-            chaindataSize: data.current?.chaindataSize ?? null,
-            ancientSize: data.current?.ancientSize ?? null,
-            stateSize: data.current?.stateSize ?? null,
-            collectedAt: data.current?.collectedAt ?? null,
-          });
-        }
-      } catch {
-        // Silently degrade
-      } finally {
-        if (mounted) setLoading(false);
-      }
-    };
-
+    setLoading(true);
     fetchStats();
     const interval = setInterval(fetchStats, 60_000);
-    return () => {
-      mounted = false;
-      clearInterval(interval);
-    };
-  }, [nodeId]);
+    return () => clearInterval(interval);
+  }, [fetchStats]);
 
   // Derive from status prop as fallback
   const chaindata = stats?.chaindataSize ?? status?.database?.chaindata ?? status?.storage?.chainDataSize ?? null;
@@ -143,6 +153,25 @@ export default function ChainDataPanel({ nodeId, status }: ChainDataPanelProps) 
   }
 
   const noData = chaindata == null && ancient == null && stateSize == null;
+
+  // Fetch failed and the status prop has no fallback data — recovery card (#160).
+  if (noData && error) {
+    return (
+      <div className="card-xdc">
+        <div className="flex items-center gap-3 mb-2">
+          <div className="w-10 h-10 rounded-xl bg-[var(--accent-blue)]/10 flex items-center justify-center">
+            <Layers className="w-5 h-5 text-[var(--accent-blue)]" />
+          </div>
+          <h2 className="text-lg font-semibold text-white">Chain Data Breakdown</h2>
+        </div>
+        <ErrorState
+          title="Could not load chain data"
+          message={error.message}
+          onRetry={error.retryable === false ? undefined : () => { setLoading(true); void fetchStats(); }}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="card-xdc">

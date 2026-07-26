@@ -281,12 +281,14 @@ export function getDirectWSBridgeStats(): { connectedNodes: number; nodeIds: str
 // ─────────────────────────────────────────────────────────────
 
 function startPollingLoop(): void {
-  setInterval(async () => {
-    try {
-      await pollBlocksAndStatus();
-    } catch (err) {
-      console.error('[WS] polling error:', err);
-    }
+  // #449: no overlap protection — a slow DB query must not let 2s ticks pile up.
+  let tickInFlight = false;
+  setInterval(() => {
+    if (tickInFlight) return;
+    tickInFlight = true;
+    pollBlocksAndStatus()
+      .catch(err => console.error('[WS] polling error:', err))
+      .finally(() => { tickInFlight = false; });
   }, 2000); // every 2 s — matches XDC block time
 }
 

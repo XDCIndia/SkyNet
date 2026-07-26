@@ -325,7 +325,7 @@ export default function OnboardingPage() {
                 </div>
 
                 <div>
-                  <label className="block text-sm font-medium text-[var(--text-secondary)] mb-3">Network</label>
+                  <span className="block text-sm font-medium text-[var(--text-secondary)] mb-3">Network</span>
                   <div role="radiogroup" aria-label="Network" className="grid grid-cols-2 gap-3">
                     {(['mainnet', 'apothem'] as const).map((net) => (
                       <button

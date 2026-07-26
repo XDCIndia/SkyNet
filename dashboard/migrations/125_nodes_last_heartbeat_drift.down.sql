@@ -1,0 +1,5 @@
+-- Migration 125 (down)
+-- last_heartbeat is intentionally NOT dropped: it may pre-date this migration
+-- (added by 025_stats_views on the numbered path) and may hold production
+-- data written by the heartbeat routes and ethstats ingestion.
+-- No-op.

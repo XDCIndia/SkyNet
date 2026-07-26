@@ -71,7 +71,7 @@ function SidebarNav({ pathname, time, onClose }: { pathname: string; time: Date 
       {/* Logo */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '4px 14px 22px', borderBottom: '1px solid rgba(255,255,255,0.05)', marginBottom: 18 }}>
         <div style={{ width: 34, height: 34, borderRadius: 9, overflow: 'hidden', background: 'rgba(0,212,255,0.08)', border: '1px solid rgba(0,212,255,0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-          <img src="/xdc-logo.png" alt="XDC" width={28} height={28} style={{ objectFit: 'contain' }} />
+          <Image src="/xdc-logo.png" alt="XDC" width={28} height={28} style={{ objectFit: 'contain' }} />
         </div>
         <div>
           <div style={{ fontSize: 15, fontWeight: 700, letterSpacing: '-0.03em', color: 'white' }}>SkyNet</div>
@@ -210,7 +210,7 @@ export default function V2Layout({ children }: { children: React.ReactNode }) {
             <button className="v2-hamburger" onClick={() => setSidebarOpen(true)} style={{ background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: 8, padding: '6px 9px', cursor: 'pointer', display: 'flex', flexDirection: 'column', gap: 3.5 }}>
               {[0, 1, 2].map(i => <div key={i} style={{ width: 17, height: 1.5, background: 'rgba(255,255,255,0.6)', borderRadius: 1 }} />)}
             </button>
-            <img src="/xdc-logo.png" alt="XDC" width={24} height={24} style={{ borderRadius: 6 }} />
+            <Image src="/xdc-logo.png" alt="XDC" width={24} height={24} style={{ borderRadius: 6 }} />
             <span style={{ fontSize: 15, fontWeight: 700, letterSpacing: '-0.03em' }}>SkyNet</span>
             <span style={{ fontSize: 8, color: 'rgba(0,212,255,0.55)', letterSpacing: '0.08em', fontWeight: 600 }}>v2</span>
           </div>

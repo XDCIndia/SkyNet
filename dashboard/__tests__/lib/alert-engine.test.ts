@@ -1,10 +1,12 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   evaluateCondition,
   computeFingerprint,
   isInCooldown,
   buildBootstrapRules,
   runAlertEngine,
+  startAlertEngine,
+  stopAlertEngine,
   MetricSample,
 } from '@/lib/alert-engine';
 import { mockQuery } from '@/lib/test-utils';
@@ -259,5 +261,49 @@ describe('alert-engine: run loop dedup (#452 regression)', () => {
     const summary = await runAlertEngine();
     // bootstrap rules were evaluated (node_offline, sync_stall, peer_count, block_divergence)
     expect(summary.rulesEvaluated).toBeGreaterThanOrEqual(3);
+  });
+});
+
+describe('alert-engine: scheduler re-entrancy guard (#449)', () => {
+  beforeEach(() => {
+    mockQuery.mockReset();
+  });
+
+  afterEach(() => {
+    stopAlertEngine();
+    vi.useRealTimers();
+  });
+
+  it('skips ticks while a previous run is still in flight (hung DB)', async () => {
+    vi.useFakeTimers();
+    // A query that never resolves simulates a hung database.
+    let releaseHungQuery!: () => void;
+    mockQuery.mockImplementation(
+      () => new Promise<any>(resolve => { releaseHungQuery = () => resolve({ rows: [] }); })
+    );
+
+    startAlertEngine(60_000); // initial run starts immediately, first query pending
+    expect(mockQuery).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(180_000); // 3 interval ticks — all skipped
+    expect(mockQuery).toHaveBeenCalledTimes(1);
+
+    // Unstick the run so the in-flight guard resets for later tests.
+    mockQuery.mockResolvedValue({ rows: [] });
+    releaseHungQuery();
+    await vi.advanceTimersByTimeAsync(0);
+  });
+
+  it('resumes ticking after the in-flight run finishes', async () => {
+    vi.useFakeTimers();
+    mockQuery.mockResolvedValue({ rows: [] });
+
+    startAlertEngine(60_000);
+    await vi.advanceTimersByTimeAsync(0); // let the initial run finish
+    const callsAfterFirstRun = mockQuery.mock.calls.length;
+    expect(callsAfterFirstRun).toBeGreaterThan(0);
+
+    await vi.advanceTimersByTimeAsync(60_000); // next tick must run again
+    expect(mockQuery.mock.calls.length).toBeGreaterThan(callsAfterFirstRun);
   });
 });

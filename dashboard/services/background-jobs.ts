@@ -9,14 +9,15 @@
  * Issue: #34  - 'Invalid Ancestor' Sync Error Detection
  * Issue: #491 - Synthetic RPC Probe Runner (60-second job)
  * Issue: #505 - Contract/Event Watch Poller (60-second job)
+ * Issue: #375 - Background job failure monitoring (lib/job-monitor.ts)
  */
 
-import { startAlertEngine } from '@/lib/alert-engine';
-import { startEscalationEngine } from '@/lib/alert-escalation';
+import { startAlertEngine, stopAlertEngine } from '@/lib/alert-engine';
+import { startEscalationEngine, stopEscalationEngine } from '@/lib/alert-escalation';
 import { query } from '@/lib/db';
 import { logger } from '@/lib/logger';
-import { startNodeDiscovery } from './node-discovery';
-import { startHealthChecker } from './health-checker';
+import { startNodeDiscovery, stopNodeDiscovery } from './node-discovery';
+import { startHealthChecker, stopHealthChecker } from './health-checker';
 import { randomUUID } from 'crypto';
 import {
   assessStallRisk,
@@ -26,15 +27,24 @@ import {
   type StallRiskAssessment,
 } from '@/lib/stall-predictor';
 import { backfillRecentEpochs } from '@/lib/sealing-accountability';
-import { startRpcProbeRunner } from './rpc-probe-runner';
-import { startContractWatchPoller } from '@/lib/contract-watches';
+import { startRpcProbeRunner, stopRpcProbeRunner } from './rpc-probe-runner';
+import { startContractWatchPoller, stopContractWatchPoller } from '@/lib/contract-watches';
 import { recordStallPrediction as recordStallPredictionMetric } from '@/lib/metrics';
+import {
+  getJobState,
+  markJobStarted,
+  markJobStopped,
+  scheduleJob,
+  stopAllManagedJobs,
+} from '@/lib/job-monitor';
 
 interface JobConfig {
   name: string;
   enabled: boolean;
   intervalMs: number;
   startFunction: () => void;
+  /** Optional per-module cleanup, called by stopBackgroundJobs() (#375). */
+  stopFunction?: () => void;
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -143,6 +153,7 @@ async function checkBlockHashDivergence(): Promise<void> {
       message: err?.message ?? String(err),
       code: err?.code,
     });
+    throw err; // #375 — let the job monitor record the failure
   }
 }
 
@@ -282,19 +293,25 @@ async function resolveDivergence(): Promise<void> {
       message: err?.message ?? String(err),
       code: err?.code,
     });
+    throw err; // #375 — let the job monitor record the failure
   }
 }
 
 function startDivergenceResolver(): void {
   logger.info('[Divergence] Starting divergence resolution engine (90s)');
-  setTimeout(resolveDivergence, 30_000); // delay first run so detector goes first
-  setInterval(resolveDivergence, 90_000);
+  // delay first run so detector goes first
+  scheduleJob('DivergenceResolver', resolveDivergence, {
+    intervalMs: 90_000,
+    initialDelayMs: 30_000,
+  });
 }
 
 function startDivergenceDetector(): void {
   logger.info('[Divergence] Starting cross-client block hash divergence detector (60s)');
-  checkBlockHashDivergence(); // Run immediately
-  setInterval(checkBlockHashDivergence, 60_000);
+  scheduleJob('BlockHashDivergenceDetector', checkBlockHashDivergence, {
+    intervalMs: 60_000,
+    runImmediately: true,
+  });
 }
 
 // ──────────────────────────────────────────────────────────────
@@ -390,13 +407,16 @@ async function checkInvalidAncestorErrors(): Promise<void> {
       message: err?.message ?? String(err),
       code: err?.code,
     });
+    throw err; // #375 — let the job monitor record the failure
   }
 }
 
 function startInvalidAncestorDetector(): void {
   logger.info('[InvalidAncestor] Starting invalid ancestor error detector (5-min interval)');
-  setTimeout(() => checkInvalidAncestorErrors(), 60_000); // 1-min delay on startup
-  setInterval(checkInvalidAncestorErrors, 5 * 60_000);
+  scheduleJob('InvalidAncestorDetector', checkInvalidAncestorErrors, {
+    intervalMs: 5 * 60_000,
+    initialDelayMs: 60_000, // 1-min delay on startup
+  });
 }
 
 // ──────────────────────────────────────────────────────────────
@@ -461,6 +481,7 @@ async function checkStallRisk(): Promise<void> {
     await resolveStallPredictionOutcomes();
   } catch (err: any) {
     logger.error('[StallPredictor] checkStallRisk error', err instanceof Error ? err : new Error(String(err)));
+    throw err; // #375 — let the job monitor record the failure
   }
 }
 
@@ -579,8 +600,10 @@ async function resolveStallPredictionOutcomes(): Promise<void> {
 
 function startStallPredictor(): void {
   logger.info('[StallPredictor] Starting predictive stall detector (5-min interval)');
-  setTimeout(() => checkStallRisk(), 2 * 60_000); // let metrics accumulate after boot
-  setInterval(checkStallRisk, 5 * 60_000);
+  scheduleJob('StallPredictor', checkStallRisk, {
+    intervalMs: 5 * 60_000,
+    initialDelayMs: 2 * 60_000, // let metrics accumulate after boot
+  });
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -593,12 +616,10 @@ function startStallPredictor(): void {
 
 function startSealingBackfill(): void {
   logger.info('[Sealing] Starting sealing accountability backfill (5-min interval)');
-  const run = () =>
-    backfillRecentEpochs(3).catch((error: any) =>
-      logger.warn('[Sealing] backfill run failed', { message: error?.message }),
-    );
-  setTimeout(run, 90_000); // 90-s delay on startup
-  setInterval(run, 5 * 60_000);
+  scheduleJob('SealingAccountability', () => backfillRecentEpochs(3), {
+    intervalMs: 5 * 60_000,
+    initialDelayMs: 90_000, // 90-s delay on startup
+  });
 }
 
 // Configure all background jobs
@@ -608,6 +629,7 @@ const jobs: JobConfig[] = [
     enabled: process.env.ENABLE_ALERT_ENGINE !== 'false',
     intervalMs: parseInt(process.env.ALERT_CHECK_INTERVAL || '30000', 10),
     startFunction: () => startAlertEngine(parseInt(process.env.ALERT_CHECK_INTERVAL || '30000', 10)),
+    stopFunction: stopAlertEngine,
   },
   // Issue #33: Block Hash Divergence Detector
   {
@@ -622,6 +644,7 @@ const jobs: JobConfig[] = [
     enabled: process.env.ENABLE_NODE_DISCOVERY !== 'false',
     intervalMs: 5 * 60_000,
     startFunction: startNodeDiscovery,
+    stopFunction: stopNodeDiscovery,
   },
   // Issue #67: Cross-Client Consensus Divergence Resolution
   {
@@ -636,6 +659,7 @@ const jobs: JobConfig[] = [
     enabled: process.env.ENABLE_HEALTH_CHECKER !== 'false',
     intervalMs: 60_000,
     startFunction: startHealthChecker,
+    stopFunction: stopHealthChecker,
   },
   // Issue #34: Invalid Ancestor Error Detector
   {
@@ -651,6 +675,7 @@ const jobs: JobConfig[] = [
     enabled: process.env.ENABLE_ALERT_ESCALATION !== 'false',
     intervalMs: 60_000,
     startFunction: () => startEscalationEngine(parseInt(process.env.ALERT_ESCALATION_INTERVAL_MS || '60000', 10)),
+    stopFunction: stopEscalationEngine,
   },
   // Issue #478: Predictive Stall Detection
   {
@@ -672,6 +697,7 @@ const jobs: JobConfig[] = [
     enabled: process.env.ENABLE_RPC_PROBES !== 'false',
     intervalMs: parseInt(process.env.RPC_PROBE_INTERVAL_MS || '60000', 10),
     startFunction: startRpcProbeRunner,
+    stopFunction: stopRpcProbeRunner,
   },
   // Issue #505: Contract/event-level alerting — polls eth_getLogs for
   // configured watches (skynet.contract_watches, migration 119) every 60 s.
@@ -683,6 +709,7 @@ const jobs: JobConfig[] = [
     intervalMs: parseInt(process.env.CONTRACT_WATCH_INTERVAL_MS || '60000', 10),
     startFunction: () =>
       startContractWatchPoller(parseInt(process.env.CONTRACT_WATCH_INTERVAL_MS || '60000', 10)),
+    stopFunction: stopContractWatchPoller,
   },
 ];
 
@@ -697,6 +724,9 @@ export function startBackgroundJobs(): void {
       try {
         logger.info(`Starting background job: ${job.name}`);
         job.startFunction();
+        // #375 — record actual execution state (the job monitor tracks runs,
+        // failures and watchdog heartbeats from here on).
+        markJobStarted(job.name, job.intervalMs);
         logger.info(`Background job started: ${job.name}`);
       } catch (error: any) {
         logger.error(`Failed to start background job: ${job.name}`, {
@@ -713,20 +743,62 @@ export function startBackgroundJobs(): void {
 }
 
 /**
- * Stop all background jobs gracefully
+ * Stop all background jobs gracefully.
+ *
+ * #375 — previously this only logged; no interval was ever cleared. Now each
+ * job's module-level stop function runs and all job-monitor-managed timers
+ * are cleared.
  */
 export function stopBackgroundJobs(): void {
   logger.info('Stopping background jobs...');
+
+  for (const job of jobs) {
+    if (!job.stopFunction) continue;
+    try {
+      job.stopFunction();
+    } catch (error: any) {
+      logger.error(`Failed to stop background job: ${job.name}`, {
+        message: error?.message ?? String(error),
+        code: error?.code,
+      });
+    }
+    markJobStopped(job.name);
+  }
+
+  stopAllManagedJobs();
   logger.info('Background jobs stopped');
 }
 
+export interface JobStatus {
+  name: string;
+  enabled: boolean;
+  /** True only while the job's timers are actually live (#375). */
+  running: boolean;
+  lastRunAt: string | null;
+  lastSuccessAt: string | null;
+  lastFailureAt: string | null;
+  consecutiveFailures: number;
+  lastError: string | null;
+}
+
 /**
- * Get status of all background jobs
+ * Get status of all background jobs.
+ *
+ * #375 — previously this echoed configuration state (`running = enabled`).
+ * It now reports actual execution state from the job monitor.
  */
-export function getJobStatus(): { name: string; enabled: boolean; running: boolean }[] {
-  return jobs.map(job => ({
-    name: job.name,
-    enabled: job.enabled,
-    running: job.enabled,
-  }));
+export function getJobStatus(): JobStatus[] {
+  return jobs.map(job => {
+    const state = getJobState(job.name);
+    return {
+      name: job.name,
+      enabled: job.enabled,
+      running: state?.running ?? false,
+      lastRunAt: state?.lastRunAt ?? null,
+      lastSuccessAt: state?.lastSuccessAt ?? null,
+      lastFailureAt: state?.lastFailureAt ?? null,
+      consecutiveFailures: state?.consecutiveFailures ?? 0,
+      lastError: state?.lastError ?? null,
+    };
+  });
 }

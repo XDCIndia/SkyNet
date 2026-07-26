@@ -1,0 +1,122 @@
+import { describe, it, expect } from 'vitest';
+import fs from 'fs';
+import path from 'path';
+
+// Regression guard for #444: the WebSocket server historically
+//   1. assigned default subscriptions to private ops channels BEFORE auth and
+//      broadcastToChannel never checked ws.isAuthenticated, so anonymous
+//      sockets received fleet metrics/incidents/peers/health;
+//   2. derived its JWT secret from API_KEYS[0] or fell back to the public
+//      hardcoded string 'dev-secret-change-in-production';
+//   3. compared API keys with Array.includes (not timing-safe).
+// All three were remediated (#486 channel visibility, #503 per-key ACL,
+// #536 JWT removal + timing-safe compare). ws-server.ts self-executes main()
+// and cannot be imported, so — like ecosystem-config.test.ts (#190) — this
+// suite scans the source to make sure the vulnerable patterns never return,
+// and re-pins the anonymous-principal policy in lib/ws-acl.
+
+import {
+  WS_PUBLIC_CHANNELS,
+  WS_PRIVATE_CHANNELS,
+  resolveAllowedChannels,
+  partitionSubscribe,
+} from '@/lib/ws-acl';
+
+const wsServerPath = path.resolve(__dirname, '..', 'ws-server.ts');
+const wsServerSource = fs.readFileSync(wsServerPath, 'utf-8');
+const envSchemaPath = path.resolve(__dirname, '..', 'lib', 'env.ts');
+const envSchemaSource = fs.readFileSync(envSchemaPath, 'utf-8');
+
+describe('ws-server.ts — #444 vulnerable patterns must never return', () => {
+  it('has no hardcoded JWT secret fallback', () => {
+    expect(wsServerSource).not.toContain('dev-secret-change-in-production');
+    expect(wsServerSource).not.toMatch(/JWT_SECRET\s*=\s*process\.env/);
+  });
+
+  it('does not verify JWTs at all (no JWT issuer exists in this codebase)', () => {
+    expect(wsServerSource).not.toMatch(/require\(['"]jsonwebtoken['"]\)/);
+    expect(wsServerSource).not.toMatch(/from ['"]jsonwebtoken['"]/);
+    expect(wsServerSource).not.toMatch(/jwt\.verify/);
+  });
+
+  it('never derives a signing secret from an API key', () => {
+    expect(wsServerSource).not.toMatch(/API_KEYS\?\.split\(.*\)\[0\]/);
+  });
+
+  it('compares master API keys with crypto.timingSafeEqual', () => {
+    expect(wsServerSource).toContain('crypto.timingSafeEqual');
+    expect(wsServerSource).not.toMatch(/apiKeys\.includes\(/);
+  });
+
+  it('gates private-channel broadcasts on authentication', () => {
+    expect(wsServerSource).toMatch(/PRIVATE_CHANNELS\.has\(channel\) && !ws\.isAuthenticated/);
+  });
+
+  it('confines anonymous default subscriptions to the public channels', () => {
+    // #352 reshaped this into a conditional: with auth required (the default
+    // and the only production-legal mode) anonymous sockets still get exactly
+    // PUBLIC_CHANNELS; the WS_ALL_CHANNELS branch is reachable only via the
+    // explicit WS_AUTH_REQUIRED=false dev opt-out.
+    expect(wsServerSource).toMatch(
+      /clientSubscriptions\.set\(\s*ws,\s*new Set\(WS_AUTH_REQUIRED \? PUBLIC_CHANNELS : WS_ALL_CHANNELS\)\s*\)/
+    );
+  });
+
+  it('env schema no longer recognizes a JWT_SECRET variable', () => {
+    expect(envSchemaSource).not.toMatch(/JWT_SECRET\s*:/);
+  });
+});
+
+describe('ws-server.ts — #352 WS_AUTH_REQUIRED=false dev opt-out', () => {
+  // #352: local development broke when the server demanded a credential the
+  // dev frontend did not have. The fix keeps auth ON by default but makes the
+  // pre-existing WS_AUTH_REQUIRED=false opt-out actually disable it: trusted
+  // sockets, full channel set, no 1008 on a bogus dev api_key param.
+  it('still defaults WS_AUTH_REQUIRED to true', () => {
+    expect(wsServerSource).toContain(
+      "process.env.WS_AUTH_REQUIRED !== 'false'"
+    );
+  });
+
+  it('trusts sockets only when auth is explicitly disabled', () => {
+    expect(wsServerSource).toContain('ws.isAuthenticated = !WS_AUTH_REQUIRED');
+    expect(wsServerSource).toMatch(
+      /ws\.allowedChannels = WS_AUTH_REQUIRED\s*\?\s*new Set<string>\(PUBLIC_CHANNELS\)\s*:\s*new Set<string>\(WS_ALL_CHANNELS\)/
+    );
+  });
+
+  it('skips handshake api_key rejection when auth is disabled', () => {
+    expect(wsServerSource).toContain('if (apiKeyParam && WS_AUTH_REQUIRED)');
+  });
+
+  it('logs a loud startup warning when auth is disabled', () => {
+    expect(wsServerSource).toContain('ws_auth_disabled_dev_only');
+  });
+});
+
+describe('ws-acl — #444 anonymous sockets can never reach private ops channels', () => {
+  it('every channel named in #444 is private, none is public', () => {
+    for (const ch of ['metrics', 'incidents', 'peers', 'health']) {
+      expect(WS_PRIVATE_CHANNELS).toContain(ch);
+      expect(WS_PUBLIC_CHANNELS).not.toContain(ch);
+    }
+  });
+
+  it('anonymous allowed set contains no private channel', () => {
+    const anon = resolveAllowedChannels({ kind: 'anonymous' });
+    for (const ch of WS_PRIVATE_CHANNELS) {
+      expect(anon.has(ch)).toBe(false);
+    }
+  });
+
+  it("anonymous subscribe is denied for every private channel, even via 'all'", () => {
+    const anon = resolveAllowedChannels({ kind: 'anonymous' });
+    const explicit = partitionSubscribe(anon, [...WS_PRIVATE_CHANNELS]);
+    expect(explicit.granted).toEqual([]);
+    expect(explicit.denied.sort()).toEqual([...WS_PRIVATE_CHANNELS].sort());
+    const wildcard = partitionSubscribe(anon, ['all']);
+    for (const ch of WS_PRIVATE_CHANNELS) {
+      expect(wildcard.granted).not.toContain(ch);
+    }
+  });
+});

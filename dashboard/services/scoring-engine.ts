@@ -25,15 +25,15 @@ function grade(score: number): string {
 }
 
 export async function scoreNode(nodeId: string): Promise<NodeScore> {
-  const node = await query(`SELECT * FROM nodes WHERE id = $1`, [nodeId]);
+  const node = await query(`SELECT * FROM skynet.nodes WHERE id = $1`, [nodeId]);
   if (!node.rows?.[0]) throw new Error('Node not found');
   const n = node.rows[0];
 
   // Sync: 1.0 if at head, decreasing by gap
   // Postgres returns bigint columns (and MAX of them) as strings; coerce to
   // Number explicitly so the gap is always numeric arithmetic, not string-y.
-  const maxBlock = Number((await query(`SELECT MAX(block_number) as max FROM nodes WHERE network = $1`, [n.network])).rows[0]?.max ?? 0);
-  const gap = Math.max(0, maxBlock - Number(n.block_number ?? 0));
+  const maxBlock = Number((await query(`SELECT MAX(block_height) as max FROM skynet.nodes WHERE network = $1`, [n.network])).rows[0]?.max ?? 0);
+  const gap = Math.max(0, maxBlock - Number(n.block_height ?? 0));
   const syncScore = Math.max(0, 1 - gap / 1000);
 
   // Peers: 1.0 at 10+, linear below
@@ -52,7 +52,7 @@ export async function scoreNode(nodeId: string): Promise<NodeScore> {
 }
 
 export async function leaderboard(network = 'mainnet', limit = 20) {
-  const nodes = await query(`SELECT id FROM nodes WHERE network = $1 AND last_seen > NOW() - INTERVAL '10 minutes' ORDER BY block_number DESC LIMIT $2`, [network, limit]);
+  const nodes = await query(`SELECT id FROM skynet.nodes WHERE network = $1 AND last_seen > NOW() - INTERVAL '10 minutes' ORDER BY block_height DESC LIMIT $2`, [network, limit]);
   const scores = await Promise.all(nodes.rows.map((n: any) => scoreNode(n.id).catch(() => null)));
   return scores.filter(Boolean).sort((a: any, b: any) => b.composite - a.composite);
 }

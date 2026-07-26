@@ -48,6 +48,15 @@ VALUES ('xdc_<64 hex>', 'partner-example', '{ws:read}', '{nodes,blocks}');
 `NULL`/empty `ws_channels` = no WS access (fail closed). A key without
 `ws:read` (or `*`) in `permissions` is rejected even with an ACL set.
 
+### Local development (#352)
+
+For local development the dashboard frontend has no credential to present.
+Set `WS_AUTH_REQUIRED=false` in `dashboard/.env.local` to disable WS
+authentication entirely: every socket is then trusted with the full channel
+set (no token, no `auth_required` greeting, no `1008` closes) and the server
+logs a `ws_auth_disabled_dev_only` warning at startup. Auth remains **on by
+default** — never set this variable in production.
+
 ## Frames
 
 Every server frame is an envelope:

@@ -7,6 +7,7 @@
 
 import { query } from '@/lib/db';
 import { logger } from '@/lib/logger';
+import { reportJobRun } from '@/lib/job-monitor';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
@@ -243,10 +244,38 @@ async function checkImageTagDrift(): Promise<void> {
 const HEALTH_CHECK_INTERVAL_MS = 60_000; // every 60 seconds
 const IMAGE_DRIFT_INTERVAL_MS = 5 * 60_000; // every 5 minutes
 
+// #375 — keep the timer handles so stopHealthChecker() can actually clear
+// them; previously they were created anonymously and could never be stopped.
+let _healthCheckTimer: NodeJS.Timeout | null = null;
+let _imageDriftTimer: NodeJS.Timeout | null = null;
+
 export function startHealthChecker(): void {
+  if (_healthCheckTimer) return; // already running
   logger.info('[HealthChecker] Starting container health checker');
-  checkAllContainers();
+
+  // #375 — report every run to the job monitor (state, heartbeat, failure alert)
+  const runChecks = () =>
+    checkAllContainers()
+      .then(() => reportJobRun('HealthChecker', true))
+      .catch(err => {
+        reportJobRun('HealthChecker', false, err);
+        logger.error('[HealthChecker] check cycle error', { err });
+      });
+
+  runChecks();
   checkImageTagDrift();
-  setInterval(checkAllContainers, HEALTH_CHECK_INTERVAL_MS);
-  setInterval(checkImageTagDrift, IMAGE_DRIFT_INTERVAL_MS);
+  _healthCheckTimer = setInterval(runChecks, HEALTH_CHECK_INTERVAL_MS);
+  _imageDriftTimer = setInterval(checkImageTagDrift, IMAGE_DRIFT_INTERVAL_MS);
+}
+
+export function stopHealthChecker(): void {
+  if (_healthCheckTimer) {
+    clearInterval(_healthCheckTimer);
+    _healthCheckTimer = null;
+  }
+  if (_imageDriftTimer) {
+    clearInterval(_imageDriftTimer);
+    _imageDriftTimer = null;
+  }
+  logger.info('[HealthChecker] Stopped');
 }

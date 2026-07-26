@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import DashboardLayout from '@/components/DashboardLayout';
 import { SkeletonTableRows } from '@/components/Skeleton';
 import { useDelayedLoading } from '@/lib/hooks/useDelayedLoading';
+import { fetchWithAdminAuth, MissingAdminTokenError } from '@/lib/admin-token';
 import { useWebSocket } from '@/lib/hooks/useWebSocket';
 import { formatTimeAgo } from '@/lib/formatters';
 import { 
@@ -396,11 +397,12 @@ export default function FleetPage() {
     for (let i = 0; i < nodeIds.length; i += 100) {
       const batch = nodeIds.slice(i, i + 100);
       try {
-        const res = await fetch('/api/v1/nodes/bulk-delete', {
+        // v1 bulk-delete requires auth: send the operator admin token (#377).
+        // Never hardcode API keys in client code — they ship in the browser bundle.
+        const res = await fetchWithAdminAuth('/api/v1/nodes/bulk-delete', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            'Authorization': `Bearer ${process.env.NEXT_PUBLIC_API_KEY || 'xdc-netown-key-2026-prod'}`,
           },
           body: JSON.stringify({ nodeIds: batch, confirm: true }),
         });
@@ -412,6 +414,9 @@ export default function FleetPage() {
           return { deleted, failed: failed + batch.length, ok: false, error: data?.error };
         }
       } catch (err) {
+        if (err instanceof MissingAdminTokenError) {
+          return { deleted, failed: failed + batch.length, ok: false, error: err.message };
+        }
         return { deleted, failed: failed + batch.length, ok: false };
       }
     }

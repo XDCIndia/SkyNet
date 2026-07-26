@@ -14,6 +14,15 @@ import { logger } from '@/lib/logger';
 let initialized = false;
 
 /**
+ * Predicate to decide whether the current process should run background jobs
+ * in-process. When RUN_BACKGROUND_JOBS=false the web process skips starting
+ * jobs so the standalone worker can run them without double-firing (#167).
+ */
+export function shouldRunBackgroundJobsInProcess(env: Record<string, string | undefined> = process.env): boolean {
+  return env.RUN_BACKGROUND_JOBS !== 'false';
+}
+
+/**
  * Initialize server-side services
  * This function is safe to call multiple times - it only runs once
  */
@@ -30,9 +39,11 @@ export function initializeServer(): void {
   logger.info('=== XDC SkyNet Server Initialization ===');
 
   try {
-    // Start all background jobs
-    startBackgroundJobs();
-    
+    // Start all background jobs unless explicitly disabled for this process
+    if (shouldRunBackgroundJobsInProcess()) {
+      startBackgroundJobs();
+    }
+
     initialized = true;
     logger.info('=== Server Initialization Complete ===');
   } catch (error) {
