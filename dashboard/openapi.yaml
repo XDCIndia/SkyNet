@@ -26,6 +26,21 @@ components:
       description: API key passed as Bearer token
 
   schemas:
+    GasTierEstimate:
+      type: object
+      properties:
+        price:
+          type: number
+          description: Tier gas price estimate in Gwei
+        ci90:
+          type: object
+          description: 90% confidence interval (order-statistic method) in Gwei
+          properties:
+            low:
+              type: number
+            high:
+              type: number
+
     Error:
       type: object
       properties:
@@ -369,6 +384,79 @@ paths:
       responses:
         '200':
           description: Epoch data
+
+  /gas/oracle:
+    get:
+      summary: Gas price oracle with confidence intervals
+      description: >-
+        Tiered gas price estimates (slow/standard/fast, in Gwei) with a 90%
+        confidence interval per tier, derived from recent node-reported gas
+        price samples, the live eth_gasPrice RPC reading, and recent block
+        utilization (gas_used/gas_limit). Responses are cached for 30 seconds.
+        Falls back to static defaults (fallback: true) when no data is
+        available. Issue #494.
+      operationId: getGasOracle
+      parameters:
+        - name: network
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [mainnet, apothem]
+            default: mainnet
+          description: Network to estimate for (chainId=50|51 also accepted).
+        - name: chainId
+          in: query
+          required: false
+          schema:
+            type: integer
+            enum: [50, 51]
+          description: Alternative to the network parameter (51 maps to apothem).
+      responses:
+        '200':
+          description: Tiered gas oracle estimate
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  network:
+                    type: string
+                    enum: [mainnet, apothem]
+                  chainId:
+                    type: integer
+                  unit:
+                    type: string
+                    example: Gwei
+                  slow:
+                    $ref: '#/components/schemas/GasTierEstimate'
+                  standard:
+                    $ref: '#/components/schemas/GasTierEstimate'
+                  fast:
+                    $ref: '#/components/schemas/GasTierEstimate'
+                  rpcGasPrice:
+                    type: number
+                    nullable: true
+                    description: Live eth_gasPrice reading in Gwei, null when the RPC is unavailable
+                  utilization:
+                    type: number
+                    nullable: true
+                    description: Mean gas_used/gas_limit across recent blocks
+                  congestionMultiplier:
+                    type: number
+                  sampleSize:
+                    type: integer
+                  modelVersion:
+                    type: string
+                  computedAt:
+                    type: string
+                    format: date-time
+                  cacheTtlSeconds:
+                    type: integer
+                    example: 30
+                  fallback:
+                    type: boolean
+                    description: Present and true when static defaults were returned
 
   /alerts:
     get:

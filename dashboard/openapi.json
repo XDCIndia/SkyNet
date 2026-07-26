@@ -341,10 +341,73 @@
           }
         }
       }
+    },
+    "/gas/oracle": {
+      "get": {
+        "summary": "Gas price oracle with confidence intervals",
+        "description": "Tiered gas price estimates (slow/standard/fast, in Gwei) with a 90% confidence interval per tier, derived from recent node-reported gas price samples, the live eth_gasPrice RPC reading, and recent block utilization. Cached 30s; falls back to static defaults (fallback: true) when no data is available. Issue #494.",
+        "tags": ["Network"],
+        "parameters": [
+          {
+            "name": "network",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "enum": ["mainnet", "apothem"], "default": "mainnet" }
+          },
+          {
+            "name": "chainId",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "integer", "enum": [50, 51] }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Tiered gas oracle estimate",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "network": { "type": "string", "enum": ["mainnet", "apothem"] },
+                    "chainId": { "type": "integer" },
+                    "unit": { "type": "string", "example": "Gwei" },
+                    "slow": { "$ref": "#/components/schemas/GasTierEstimate" },
+                    "standard": { "$ref": "#/components/schemas/GasTierEstimate" },
+                    "fast": { "$ref": "#/components/schemas/GasTierEstimate" },
+                    "rpcGasPrice": { "type": "number", "nullable": true },
+                    "utilization": { "type": "number", "nullable": true },
+                    "congestionMultiplier": { "type": "number" },
+                    "sampleSize": { "type": "integer" },
+                    "modelVersion": { "type": "string" },
+                    "computedAt": { "type": "string", "format": "date-time" },
+                    "cacheTtlSeconds": { "type": "integer", "example": 30 },
+                    "fallback": { "type": "boolean" }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
     "schemas": {
+      "GasTierEstimate": {
+        "type": "object",
+        "properties": {
+          "price": { "type": "number", "description": "Tier gas price estimate in Gwei" },
+          "ci90": {
+            "type": "object",
+            "description": "90% confidence interval (order-statistic method) in Gwei",
+            "properties": {
+              "low": { "type": "number" },
+              "high": { "type": "number" }
+            }
+          }
+        }
+      },
       "NodeRegistration": {
         "type": "object",
         "required": ["name", "host", "role"],

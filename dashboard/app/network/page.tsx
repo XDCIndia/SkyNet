@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import DashboardLayout from '@/components/DashboardLayout';
+import GasOraclePanel from '@/components/GasOraclePanel';
 import { Term } from '@/components/ui/Glossary';
 import {
   Activity,
@@ -756,6 +757,10 @@ export default function NetworkPage() {
             <TransactionsChart data={stats.txsPerBlock} />
             <GasUsageChart data={stats.gasPerBlock} gasLimit={stats.gasLimit} />
             <EpochProgress epoch={stats.epoch} />
+          </div>
+
+          <div className="mb-6">
+            <GasOraclePanel />
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
