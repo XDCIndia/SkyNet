@@ -22,7 +22,9 @@ import {
   ChevronLast,
   ChevronFirst,
   RefreshCw,
-  ShieldAlert
+  ShieldAlert,
+  TrendingUp,
+  ListOrdered
 } from 'lucide-react';
 import { EmptyState } from '@/components/ui';
 import { Term } from '@/components/ui/Glossary';
@@ -56,6 +58,29 @@ interface MasternodeStats {
     stake: string;
     percentage: string;
   }[];
+  staking?: {
+    requiredStakeXdc: number;
+    estimatedApy: number | null;
+    apyEpoch: number | null;
+  };
+}
+
+// Performance ranking (Issue #106) — per-epoch sealing accountability (#473)
+interface SealingEntry {
+  address: string;
+  xdcAddress: string;
+  assignedSlots: number;
+  sealedSlots: number;
+  missedSlots: number;
+  sealRate: number | null;
+}
+
+interface SealingData {
+  status: 'ok' | 'no_data' | 'unavailable';
+  latest: {
+    epoch: number;
+    masternodes: SealingEntry[];
+  } | null;
 }
 
 interface PaginationInfo {
@@ -137,6 +162,30 @@ function truncateAddress(addr: string, start = 6, end = 4): string {
   if (!addr) return '';
   if (addr.length <= start + end + 3) return addr;
   return `${addr.slice(0, start)}...${addr.slice(-end)}`;
+}
+
+function parseStake(stake?: string): number {
+  return parseFloat(stake?.replace(/,/g, '') || '0');
+}
+
+function formatSecondsAgo(seconds: number): string {
+  if (seconds < 5) return 'just now';
+  if (seconds < 60) return `${seconds}s ago`;
+  const mins = Math.floor(seconds / 60);
+  return `${mins}m ${seconds % 60}s ago`;
+}
+
+// Last-updated indicator with pulse dot (Issue #106)
+function LastUpdated({ seconds }: { seconds: number }) {
+  return (
+    <span className="inline-flex items-center gap-1.5 text-xs text-[var(--text-tertiary)]">
+      <span className="relative flex h-2 w-2">
+        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[var(--success)] opacity-75"></span>
+        <span className="relative inline-flex rounded-full h-2 w-2 bg-[var(--success)]"></span>
+      </span>
+      Updated {formatSecondsAgo(seconds)}
+    </span>
+  );
 }
 
 // Stake Distribution Bar Chart (SVG)
@@ -312,6 +361,9 @@ export default function MasternodesPage() {
   const [expandedRow, setExpandedRow] = useState<string | null>(null);
   const [penalties, setPenalties] = useState<PenaltyRadarData | null>(null);
   const [penaltiesLoading, setPenaltiesLoading] = useState(true);
+  const [sealing, setSealing] = useState<SealingData | null>(null);
+  const [sealingLoading, setSealingLoading] = useState(true);
+  const [lastUpdated, setLastUpdated] = useState(0);
   
   // Pagination state
   const [pagination, setPagination] = useState<PaginationInfo>({
@@ -362,6 +414,7 @@ export default function MasternodesPage() {
       console.error('Failed to fetch masternode data:', err);
     } finally {
       setLoading(false);
+      setLastUpdated(0);
     }
   }, [pagination.limit]);
   
@@ -389,6 +442,33 @@ export default function MasternodesPage() {
     };
     loadPenalties();
     const interval = setInterval(loadPenalties, 60000);
+    return () => { cancelled = true; clearInterval(interval); };
+  }, []);
+
+  // Last-updated ticker
+  useEffect(() => {
+    const id = setInterval(() => setLastUpdated(prev => prev + 1), 1000);
+    return () => clearInterval(id);
+  }, []);
+
+  // Sealing accountability feed (Issue #106 performance ranking) — epoch
+  // granularity, so a slow refresh is fine; failures never break the page.
+  useEffect(() => {
+    let cancelled = false;
+    const loadSealing = async () => {
+      try {
+        const res = await fetch('/api/v1/consensus/sealing-accountability');
+        if (!res.ok) return;
+        const json = await res.json();
+        if (!cancelled && json.success) setSealing(json.data);
+      } catch {
+        // ignore — ranking is best-effort
+      } finally {
+        if (!cancelled) setSealingLoading(false);
+      }
+    };
+    loadSealing();
+    const interval = setInterval(loadSealing, 300000);
     return () => { cancelled = true; clearInterval(interval); };
   }, []);
   
@@ -428,6 +508,40 @@ export default function MasternodesPage() {
       return sortDirection === 'asc' ? comparison : -comparison;
     });
   }, [filter, masternodes, standbynodes, penalized, sortField, sortDirection]);
+
+  // Performance ranking (Issue #106) — sorted by uptime (seal rate),
+  // tie-broken by blocks produced; penalized nodes rank last.
+  const performanceRanking = useMemo(() => {
+    const entries = sealing?.latest?.masternodes ?? [];
+    const penalizedSet = new Set(penalized.map(p => p.address));
+    return [...entries]
+      .map(e => ({ ...e, isPenalized: penalizedSet.has(e.address) }))
+      .sort((a, b) => {
+        if (a.isPenalized !== b.isPenalized) return a.isPenalized ? 1 : -1;
+        const aRate = a.sealRate ?? -1;
+        const bRate = b.sealRate ?? -1;
+        if (aRate !== bRate) return bRate - aRate;
+        return b.sealedSlots - a.sealedSlots;
+      })
+      .slice(0, 10);
+  }, [sealing, penalized]);
+
+  // Standby queue (Issue #106) — standby nodes waiting for promotion,
+  // ordered by stake with the gap to the current promotion cutoff (the
+  // lowest-stake active masternode, first to be displaced).
+  const standbyQueue = useMemo(() => {
+    const cutoff = masternodes.length > 0
+      ? Math.min(...masternodes.map(m => parseStake(m.stake)))
+      : 0;
+    return [...standbynodes]
+      .sort((a, b) => parseStake(b.stake) - parseStake(a.stake))
+      .slice(0, 8)
+      .map((node, i) => ({
+        ...node,
+        queuePosition: i + 1,
+        gapToPromotion: Math.max(cutoff - parseStake(node.stake), 0),
+      }));
+  }, [masternodes, standbynodes]);
   
   const handleSort = (field: 'stake' | 'rank' | 'address') => {
     if (sortField === field) {
@@ -477,26 +591,30 @@ export default function MasternodesPage() {
     <DashboardLayout>
       <div className="space-y-8">
         {/* Header */}
-        <div className="flex items-center justify-between">
-          <div>
-            <h1 className="text-2xl font-medium text-[var(--text-primary)]">
-              <Term name="masternode">Masternodes</Term>
-            </h1>
-            <p className="text-[var(--text-tertiary)] mt-1">XDC <Term name="validator">Validator</Term> network overview — Live from XDCValidator Contract</p>
-          </div>
-          <div className="flex items-center gap-4">
-            <button
-              onClick={handleRefresh}
-              disabled={loading}
-              className="flex items-center gap-2 px-3 py-2 bg-[var(--bg-hover)] hover:bg-[var(--bg-input)] rounded-xl text-sm transition-colors disabled:opacity-50"
-            >
-              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-              Refresh
-            </button>
-            <div className="flex items-center gap-2 text-sm text-[var(--text-tertiary)]">
-              <span>Epoch {stats?.epoch || '--'}</span>
-              <span className="text-[var(--text-tertiary)]">·</span>
-              <span>Block {(stats?.blockNumber || 0).toLocaleString()}</span>
+        <div>
+          <div className="section-label mb-2">masternodes</div>
+          <div className="flex items-center justify-between">
+            <div>
+              <h1 className="text-2xl font-medium text-[var(--text-primary)]">
+                <Term name="masternode">Masternodes</Term>
+              </h1>
+              <p className="text-[var(--text-tertiary)] mt-1">XDC <Term name="validator">Validator</Term> network overview — Live from XDCValidator Contract</p>
+            </div>
+            <div className="flex items-center gap-4">
+              <LastUpdated seconds={lastUpdated} />
+              <button
+                onClick={handleRefresh}
+                disabled={loading}
+                className="flex items-center gap-2 px-3 py-2 bg-[var(--bg-hover)] hover:bg-[var(--bg-input)] rounded-xl text-sm transition-colors disabled:opacity-50"
+              >
+                <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+                Refresh
+              </button>
+              <div className="flex items-center gap-2 text-sm text-[var(--text-tertiary)]">
+                <span>Epoch {stats?.epoch || '--'}</span>
+                <span className="text-[var(--text-tertiary)]">·</span>
+                <span>Block {(stats?.blockNumber || 0).toLocaleString()}</span>
+              </div>
             </div>
           </div>
         </div>
@@ -817,6 +935,46 @@ export default function MasternodesPage() {
           
           {/* Decentralization Metrics */}
           <div className="space-y-6">
+            {/* Staking Info (Issue #106) */}
+            <div className="card-xdc">
+              <div className="flex items-center gap-3 mb-4">
+                <div className="w-10 h-10 rounded-xl bg-[rgba(245,158,11,0.1)] flex items-center justify-center text-[var(--warning)]">
+                  <Coins className={ICON_CARD} />
+                </div>
+                <div>
+                  <h2 className="text-base font-medium text-[var(--text-primary)]">Staking</h2>
+                  <p className="text-xs text-[var(--text-tertiary)]">Masternode economics</p>
+                </div>
+              </div>
+
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-sm text-[var(--text-tertiary)]">Required Stake</span>
+                  <span className="font-mono-nums text-sm">
+                    {(stats?.staking?.requiredStakeXdc ?? 10_000_000).toLocaleString()} XDC
+                  </span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-sm text-[var(--text-tertiary)]">Estimated APY</span>
+                  <span className="font-mono-nums text-sm text-[var(--success)]">
+                    {stats?.staking?.estimatedApy != null ? `${stats.staking.estimatedApy}%` : '--'}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-sm text-[var(--text-tertiary)]">Total Staked</span>
+                  <span className="font-mono-nums text-sm">
+                    {stats ? `${parseFloat(stats.totalStaked.replace(/,/g, '')).toLocaleString('en-US', { maximumFractionDigits: 0 })} XDC` : '--'}
+                  </span>
+                </div>
+              </div>
+
+              <p className="text-xs text-[var(--text-tertiary)] mt-3 pt-3 border-t border-[var(--border-input)]">
+                {stats?.staking?.apyEpoch != null
+                  ? `APY estimated from on-chain epoch ${stats.staking.apyEpoch} rewards, annualized over the required stake.`
+                  : 'APY estimate unavailable — chain reward data not reachable.'}
+              </p>
+            </div>
+
             {/* Nakamoto Coefficient */}
             <div className="card-xdc">
               <div className="flex items-center gap-3 mb-4">
@@ -868,9 +1026,132 @@ export default function MasternodesPage() {
               {stats?.topValidators && <StakeDistributionChart validators={stats.topValidators} />}
             </div>
 
+            {/* Standby Queue (Issue #106) — nodes waiting for promotion */}
+            <div className="card-xdc">
+              <div className="flex items-center gap-3 mb-4">
+                <div className="w-10 h-10 rounded-xl bg-[rgba(245,158,11,0.1)] flex items-center justify-center text-[var(--warning)]">
+                  <ListOrdered className={ICON_CARD} />
+                </div>
+                <div>
+                  <h2 className="text-base font-medium text-[var(--text-primary)]">Standby Queue</h2>
+                  <p className="text-xs text-[var(--text-tertiary)]">Next candidates for promotion</p>
+                </div>
+              </div>
+
+              {standbyQueue.length === 0 ? (
+                <p className="text-xs text-[var(--text-tertiary)]">No standby nodes waiting for promotion.</p>
+              ) : (
+                <div className="space-y-2">
+                  {standbyQueue.map((node) => (
+                    <button
+                      key={node.address}
+                      onClick={() => handleNavigateToDetail(node.xdcAddress)}
+                      className="w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-xl hover:bg-[var(--bg-hover)] transition-colors text-left"
+                      title={`View ${node.xdcAddress}`}
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="text-xs text-[var(--text-tertiary)] font-mono w-6">#{node.queuePosition}</span>
+                        <span className="font-mono text-sm truncate">{truncateAddress(node.xdcAddress)}</span>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <div className="font-mono-nums text-xs">{node.stake || '0'} XDC</div>
+                        <div className="text-xs text-[var(--text-tertiary)]">
+                          {node.gapToPromotion > 0
+                            ? `${node.gapToPromotion.toLocaleString('en-US', { maximumFractionDigits: 0 })} XDC to cutoff`
+                            : 'at cutoff'}
+                        </div>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
             {/* Promotion Race (Issue #472) */}
             <PromotionRacePanel />
           </div>
+        </div>
+
+        {/* Performance Ranking (Issue #106) — uptime / blocks produced / penalties */}
+        <div className="card-xdc">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-[rgba(16,185,129,0.1)] flex items-center justify-center text-[var(--success)]">
+                <TrendingUp className={ICON_CARD} />
+              </div>
+              <div>
+                <h2 className="text-base font-medium text-[var(--text-primary)]">Performance Ranking</h2>
+                <p className="text-xs text-[var(--text-tertiary)]">
+                  Sorted by uptime (seal rate), blocks produced, then penalties
+                  {sealing?.latest ? ` — epoch ${sealing.latest.epoch}` : ''}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {sealingLoading ? (
+            <table className="w-full">
+              <tbody>
+                <SkeletonTableRows colSpan={6} rows={5} />
+              </tbody>
+            </table>
+          ) : !sealing?.latest || performanceRanking.length === 0 ? (
+            <EmptyState
+              icon={<TrendingUp className={ICON_EMPTY} />}
+              title="No performance data available"
+              description="Sealing accountability has not been computed yet — the backfill job populates it per epoch."
+            />
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[640px]">
+                <thead>
+                  <tr className="border-b border-[var(--border-input)]">
+                    <th className="text-left py-2 px-3 text-xs font-medium text-[var(--text-tertiary)]">Rank</th>
+                    <th className="text-left py-2 px-3 text-xs font-medium text-[var(--text-tertiary)]">Address</th>
+                    <th className="text-left py-2 px-3 text-xs font-medium text-[var(--text-tertiary)]">Uptime</th>
+                    <th className="text-left py-2 px-3 text-xs font-medium text-[var(--text-tertiary)]">Blocks Produced</th>
+                    <th className="text-left py-2 px-3 text-xs font-medium text-[var(--text-tertiary)]">Missed</th>
+                    <th className="text-left py-2 px-3 text-xs font-medium text-[var(--text-tertiary)]">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border-subtle)]">
+                  {performanceRanking.map((entry, i) => (
+                    <tr
+                      key={entry.address}
+                      className="hover:bg-[var(--bg-hover)] cursor-pointer"
+                      onClick={() => handleNavigateToDetail(entry.xdcAddress)}
+                    >
+                      <td className="py-2.5 px-3 text-[var(--text-tertiary)] font-mono-nums">{i + 1}</td>
+                      <td className="py-2.5 px-3">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono text-sm">{truncateAddress(entry.xdcAddress)}</span>
+                          <CopyButton text={entry.xdcAddress} />
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <span className={`font-mono-nums ${
+                          entry.sealRate === null ? 'text-[var(--text-tertiary)]' :
+                          entry.sealRate >= 99 ? 'text-[var(--success)]' :
+                          entry.sealRate >= 90 ? 'text-[var(--warning)]' : 'text-[var(--critical)]'
+                        }`}>
+                          {entry.sealRate === null ? '—' : `${entry.sealRate}%`}
+                        </span>
+                      </td>
+                      <td className="py-2.5 px-3 font-mono-nums">{entry.sealedSlots}</td>
+                      <td className="py-2.5 px-3 font-mono-nums">
+                        <span className={entry.missedSlots > 0 ? 'text-[var(--critical)]' : 'text-[var(--text-tertiary)]'}>
+                          {entry.missedSlots}
+                        </span>
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <StatusBadge status={entry.isPenalized ? 'penalized' : 'active'} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
 
         {/* Penalty Radar (Issue #471) — chain-observed penalty transitions */}
