@@ -14,9 +14,12 @@
 --     block_ts is node-controlled, so this is also the view-level complement
 --     to the ingest forgery guards (R9 PR 3).
 
--- 1. Freshness index for the hot view path
+-- 1. Freshness index for the hot view path. Leading column is first_seen_at:
+--    neither v_stats_charts nor v_stats_network predicates on chain_id, and
+--    the retention DELETE below filters on first_seen_at alone — a
+--    (chain_id, first_seen_at) btree would seq-scan all three consumers.
 CREATE INDEX IF NOT EXISTS idx_stats_blocks_first_seen
-  ON skynet.stats_blocks (chain_id, first_seen_at DESC);
+  ON skynet.stats_blocks (first_seen_at DESC);
 
 -- 2. Retention: stats_blocks rows are only consumed within a 1-day window
 CREATE OR REPLACE FUNCTION skynet.cleanup_old_metrics()

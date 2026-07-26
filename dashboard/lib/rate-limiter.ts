@@ -510,6 +510,28 @@ export function getHeartbeatIdentifier(req: Request): string | null {
   return getClientIP(req);
 }
 
+/**
+ * Resolve the bucket identifier for a tier (R10 audit fix).
+ * Identify callers are keyless by design — any Bearer value presented there
+ * is unvalidated attacker input. Keying the identify bucket on it lets a
+ * client mint a virgin bucket per request by rotating the header, defeating
+ * the tier entirely; the identify tier is therefore always keyed on the
+ * (proxy-verified) client IP.
+ */
+export function getIdentifierForTier(
+  req: Request,
+  tier: RateLimitTier,
+  apiKey?: string | null
+): string {
+  if (tier === 'heartbeat') {
+    return getHeartbeatIdentifier(req) || getClientIP(req);
+  }
+  if (tier === 'identify') {
+    return `ip:${getClientIP(req)}`;
+  }
+  return getRateLimitIdentifier(req, apiKey);
+}
+
 // =============================================================================
 // Stats (for monitoring/debugging)
 // =============================================================================

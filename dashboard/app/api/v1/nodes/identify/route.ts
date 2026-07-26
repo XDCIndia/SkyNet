@@ -202,8 +202,10 @@ async function postHandler(request: NextRequest) {
       // Parse smart node name for metadata extraction
       const smartNameInfo = parseSmartNodeName(nodeName);
 
-      // Extract IP from fingerprint or use provided IP
-      const hostIp = data.ip || data.fingerprint.split('@')[1] || 'unknown';
+      // Extract IP from fingerprint or use provided IP. Use the same parser
+      // as the recovery path: a naive split('@')[1] keeps the
+      // `:client:network` suffix, which then fails host validation below.
+      const hostIp = data.ip || extractFingerprintIp(data.fingerprint) || 'unknown';
 
       // R9: hostIp is stored verbatim on the new node row, and server-side
       // jobs (lib/collector.ts) POST JSON-RPC to every active node's host —
