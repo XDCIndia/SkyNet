@@ -121,4 +121,29 @@ describe('POST /api/v1/nodes/heartbeat', () => {
   // `[id]/heartbeat/route.ts`, not the public `/heartbeat/route.ts` exercised
   // here. The original assertion was targeting the wrong endpoint, so no
   // `incidentsDetected` field belongs in this route's response.
+
+  it('accepts arbitrary network names and numeric chain ids (#544)', async () => {
+    mockQuery.mockResolvedValue([]);
+    mockWithTransaction.mockImplementation(async (fn) => {
+      const mockClient = {
+        query: vi.fn().mockResolvedValue({ rows: [] }),
+      };
+      return fn(mockClient);
+    });
+
+    const req = createAuthenticatedRequest('POST', '/api/v1/nodes/heartbeat', {
+      body: {
+        nodeId: '550e8400-e29b-41d4-a716-446655440000',
+        blockHeight: 100,
+        network: '9821720740',
+        chainId: 9821720740,
+      },
+    });
+
+    const res = await POST(req);
+    const data = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(data.success).toBe(true);
+  });
 });

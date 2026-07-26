@@ -7,13 +7,15 @@ import { safeForLog } from '@/lib/logger';
 import { env } from '@/lib/env';
 import { parseClient } from '@/lib/clients';
 import { isVersionMinorsBehind, latestVersionsByKey } from '@/lib/client-adoption';
+import { chainIdForNetwork } from '@/lib/chain-id';
 
 // Zod schema for heartbeat request body — validates at the API boundary (#164)
 const HeartbeatSchema = z.object({
   nodeId: z.string().uuid({ message: 'nodeId must be a valid UUID' }),
   blockHeight: z.number().int().nonnegative().optional().default(0),
   peerCount: z.number().int().nonnegative().optional().default(0),
-  network: z.enum(['mainnet', 'apothem', 'devnet']).optional().default('mainnet'),
+  // #544: accept arbitrary network names so private/random chains can heartbeat.
+  network: z.string().optional().default('mainnet'),
   // isSyncing / syncing — both field names supported for legacy compat
   syncing: z.boolean().optional(),
   isSyncing: z.boolean().optional(),
@@ -155,9 +157,12 @@ export async function POST(request: NextRequest) {
     const consensusRound = consensus.round        ?? null;
     const consensusV2    = consensus.v2Active     ?? false;
     const epochProgress  = consensus.epochProgress ?? null;
-    const chainId        = body.chainId ?? consensus.chainId ?? null;
+    // #544: explicit chainId wins; fall back to consensus.chainId, then try to
+    // map the reported network name (including numeric strings like "9821720740").
+    const chainId        = body.chainId ?? consensus.chainId ?? chainIdForNetwork(network) ?? null;
 
-    // Genesis/ChainID verification (Issue #30)
+    // Genesis/ChainID verification (Issue #30) — only warn for known mainnet/apothem
+    // hashes. Private chains are intentionally not policed here.
     const GENESIS_HASHES: Record<number, string> = {
       50: '0x4a9d748bd78a8d0385b67788c2435dcdb914f98a96250b68863a1f8b7642d6b1', // Mainnet
       51: '0xbdea51faab8a1c4f1b7f0f56a63c8c3e1f2b0e6a3d9c5f7e2b4a8d1c6e9f3a7', // Apothem

@@ -310,6 +310,12 @@ register_node() {
     
     local host
     host=$(curl -s -m 5 ifconfig.me 2>/dev/null || hostname -I | awk '{print $1}')
+
+    # Detect chain id for registration so private chains get the right chain_id
+    local reg_chain_id_hex reg_chain_id
+    reg_chain_id_hex=$(rpc_call "eth_chainId" | jq -r '.result // "0x0"')
+    reg_chain_id=$(hex_to_dec "$reg_chain_id_hex" 2>/dev/null || echo "0")
+    [[ -z "$reg_chain_id" || "$reg_chain_id" == "0" ]] && reg_chain_id=""
     
     local payload
     payload=$(cat <<EOF
@@ -317,6 +323,7 @@ register_node() {
     "name": "$NODE_NAME",
     "host": "$host",
     "role": "$NODE_ROLE",
+    "chainId": $( [[ -n "$reg_chain_id" ]] && echo "$reg_chain_id" || echo "null" ),
     "rpcUrl": "$RPC_URL",
     "location": {
         "city": "$DETECT_CITY",
@@ -392,6 +399,12 @@ collect_metrics() {
     elif [[ -n "$genesis_hash" ]]; then
         genesis_network="unknown"
     fi
+
+    # Detect chain id from RPC (decimal) for dynamic network support
+    local chain_id_hex chain_id
+    chain_id_hex=$(rpc_call "eth_chainId" | jq -r '.result // "0x0"')
+    chain_id=$(hex_to_dec "$chain_id_hex" 2>/dev/null || echo "0")
+    [[ -z "$chain_id" || "$chain_id" == "0" ]] && chain_id=""
     
     # Check for mismatch with configured NETWORK env var
     local expected_network="${NETWORK:-}"
@@ -572,6 +585,8 @@ collect_metrics() {
     cat <<EOF
 {
     "nodeId": "$NODE_ID",
+    "chainId": $( [[ -n "$chain_id" ]] && echo "$chain_id" || echo "null" ),
+    "network": "${genesis_network}",
     "blockHeight": $block_height,
     "syncing": $is_syncing,
     $( [[ -n "$sync_progress" ]] && echo "\"syncProgress\": $sync_progress," || true )
