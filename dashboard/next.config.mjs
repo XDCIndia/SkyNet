@@ -27,7 +27,10 @@ const nextConfig = {
   },
   // output: 'standalone', // disabled - causes prerender copy issues
   poweredByHeader: false,
-  typescript: { ignoreBuildErrors: true },
+  // typescript.ignoreBuildErrors defaults to false — the production build
+  // MUST fail on type errors (gate integrity, #658). Do not re-add.
+  // eslint gate stays off until the measured 34 errors on main are fixed
+  // (tracked separately); then this line is deleted too.
   eslint: { ignoreDuringBuilds: true },
   env: {
     PROMETHEUS_URL: process.env.PROMETHEUS_URL || 'http://127.0.0.1:19090',

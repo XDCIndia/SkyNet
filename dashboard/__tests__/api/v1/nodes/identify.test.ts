@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { extractFingerprintIp } from '@/app/api/v1/nodes/identify/route';
+import { extractFingerprintIp } from '@/lib/fingerprint';
 
 describe('extractFingerprintIp (#534)', () => {
   it('parses coinbase@IP:client:network', () => {

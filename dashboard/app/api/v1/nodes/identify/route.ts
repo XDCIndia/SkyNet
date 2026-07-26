@@ -4,6 +4,7 @@ import { createErrorResponse, withErrorHandling } from '@/lib/errors';
 import { logger } from '@/lib/logger';
 import { getClientIP } from '@/lib/rate-limiter';
 import { chainIdForNetwork } from '@/lib/chain-id';
+import { extractFingerprintIp } from '@/lib/fingerprint';
 import { hostValidationError } from '@/lib/public-host';
 import { z } from 'zod';
 import crypto from 'crypto';
@@ -54,21 +55,6 @@ function parseSmartNodeName(name: string): {
   const clientType = parts[0] as string;
 
   return { clientType, version, nodeType, ip, network };
-}
-
-/**
- * Extract the IP component from a node fingerprint.
- * Observed formats: `coinbase@IP:client:network` and bare `@IP`.
- * Returns null when the fingerprint carries no usable IP.
- */
-export function extractFingerprintIp(fingerprint: string): string | null {
-  const at = fingerprint.indexOf('@');
-  if (at === -1) return null;
-  const afterAt = fingerprint.slice(at + 1);
-  if (!afterAt) return null;
-  // Strip a trailing `:client:network` pair when present.
-  const ip = afterAt.replace(/:[^:]*:[^:]*$/, '');
-  return ip || null;
 }
 
 /**
