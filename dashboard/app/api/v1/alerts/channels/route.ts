@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { queryAll, queryOne, withTransaction } from '@/lib/db';
-import { withErrorHandling } from '@/lib/errors';
+import { withErrorHandling, ValidationError } from '@/lib/errors';
 import { authenticateRequest, unauthorizedResponse } from '@/lib/auth';
+import { webhookUrlValidationError } from '@/lib/public-host';
 import { z } from 'zod';
 
 // All supported channel types (#497 added slack/discord/pagerduty/opsgenie)
@@ -80,6 +81,24 @@ const AlertChannelSchema = z.object({
   minSeverity: z.enum(['critical', 'warning', 'info']).optional(),
   isActive: z.boolean().default(true),
 });
+
+/**
+ * #460 — save-time SSRF guard for webhook channel configs. The dashboard
+ * server POSTs alert payloads to operator-supplied URLs; without validation
+ * this is a blind SSRF primitive (http://169.254.169.254/, http://127.0.0.1/…).
+ * Throws ValidationError (400) on rejection.
+ */
+function assertWebhookConfigSafe(channelType: string, config: unknown): void {
+  if (channelType !== 'webhook') return;
+  const url = (config as { url?: unknown })?.url;
+  if (typeof url !== 'string') return; // zod schema already enforces presence
+  const reason = webhookUrlValidationError(url);
+  if (reason) {
+    throw new ValidationError(`Webhook URL rejected: ${reason}`, [
+      { field: 'config.url', message: reason, code: 'custom' },
+    ]);
+  }
+}
 
 /**
  * GET /api/v1/alerts/channels
@@ -222,6 +241,7 @@ async function postHandler(request: NextRequest) {
 
   const body = await request.json();
   const validated = AlertChannelSchema.parse(body);
+  assertWebhookConfigSafe(validated.channelType, validated.config);
 
   // min_severity (migration 102) is only referenced when explicitly provided,
   // so channel creation still works against a pre-migration database.
@@ -272,6 +292,13 @@ async function putHandler(request: NextRequest) {
   }
 
   const validated = AlertChannelSchema.partial().parse(updates);
+
+  // #460 — SSRF guard on config updates too. Only webhook configs carry a
+  // `url` key, so validate whenever a new config contains one, independent of
+  // whether channelType is included in this PUT body.
+  if (validated.config !== undefined) {
+    assertWebhookConfigSafe('webhook', validated.config);
+  }
 
   const fields: string[] = [];
   const values: unknown[] = [];
