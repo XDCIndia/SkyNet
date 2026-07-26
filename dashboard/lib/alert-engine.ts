@@ -26,6 +26,7 @@ import { logger } from '@/lib/logger';
 import { broadcastAlert } from './websocket';
 import { deliverAlert } from './alert-delivery';
 import { findMatchingActiveSilence, isInhibitedByNodeDown } from './alert-silences';
+import { recordAlertFired, recordAlertEngineRun } from './metrics';
 
 // ─────────────────────────────────────────────────────────────
 // Types
@@ -818,6 +819,7 @@ export async function runAlertEngine(): Promise<EngineRunSummary> {
         }
 
         newAlerts++;
+        recordAlertFired(rule.severity); // #501
         logger.info(`[AlertEngine] fired ${rule.conditionType} on ${node.nodeName}`, {
           rule: rule.name,
           alertId,
@@ -838,6 +840,7 @@ export async function runAlertEngine(): Promise<EngineRunSummary> {
     summary.results.push({ rule: rule.name, newAlerts, skipped });
   }
 
+  recordAlertEngineRun(true); // #501
   return summary;
 }
 
@@ -850,14 +853,16 @@ let _engineInterval: NodeJS.Timeout | null = null;
 export function startAlertEngine(intervalMs = 60_000): void {
   if (_engineInterval) return; // already running
   _engineInterval = setInterval(() => {
-    runAlertEngine().catch(err =>
-      logger.error('[AlertEngine] error', err instanceof Error ? err : new Error(String(err)))
-    );
+    runAlertEngine().catch(err => {
+      recordAlertEngineRun(false); // #501
+      logger.error('[AlertEngine] error', err instanceof Error ? err : new Error(String(err)));
+    });
   }, intervalMs);
   // Run immediately on start
-  runAlertEngine().catch(err =>
-    logger.error('[AlertEngine] initial run error', err instanceof Error ? err : new Error(String(err)))
-  );
+  runAlertEngine().catch(err => {
+    recordAlertEngineRun(false); // #501
+    logger.error('[AlertEngine] initial run error', err instanceof Error ? err : new Error(String(err)));
+  });
   logger.info(`[AlertEngine] canonical engine started, interval=${intervalMs}ms`);
 }
 

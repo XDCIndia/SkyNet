@@ -28,6 +28,7 @@ import {
 import { backfillRecentEpochs } from '@/lib/sealing-accountability';
 import { startRpcProbeRunner } from './rpc-probe-runner';
 import { startContractWatchPoller } from '@/lib/contract-watches';
+import { recordStallPrediction as recordStallPredictionMetric } from '@/lib/metrics';
 
 interface JobConfig {
   name: string;
@@ -497,6 +498,7 @@ async function recordStallPrediction(
         fleetMedianRate,
       ]
     );
+    recordStallPredictionMetric(assessment.level); // #501
 
     // One alert per episode+level (fingerprint dedup).
     const fingerprint = `stall-risk-${assessment.level}-${nodeId}-${episodeId}`;

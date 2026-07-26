@@ -5,6 +5,7 @@
 
 import { Pool, PoolClient, QueryResult, QueryResultRow } from 'pg';
 import { env } from '../env';
+import { recordDbPoolStats } from '../metrics';
 
 // =============================================================================
 // Database Configuration
@@ -59,6 +60,9 @@ export async function query<T extends QueryResultRow = any>(
   params?: any[]
 ): Promise<QueryResult<T>> {
   const pool = getPool();
+  // #501: keep the Prometheus pool gauges current on every checkout
+  // (cheap gauge sets; avoids a separate polling loop).
+  recordDbPoolStats(pool.totalCount, pool.idleCount, pool.waitingCount);
   const client = await pool.connect();
   try {
     return await client.query<T>(text, params);

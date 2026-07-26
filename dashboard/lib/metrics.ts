@@ -10,12 +10,28 @@
  *   skynet_cache_requests_total      — counter,   labels: key_prefix, result (hit|miss)
  *   skynet_http_requests_total       — counter,   labels: route, method, status
  *   skynet_errors_total              — counter,   labels: type
+ *   skynet_ethstats_events_total     — counter,   labels: event (#501)
+ *   skynet_ws_connections            — gauge,     open dashboard WS clients (#501)
+ *   skynet_ws_broadcasts_total       — counter,   labels: channel (#501)
+ *   skynet_db_pool_clients           — gauge,     labels: state (total|idle|waiting) (#501)
+ *   skynet_alerts_fired_total        — counter,   labels: severity (#501)
+ *   skynet_alert_engine_runs_total   — counter,   labels: result (ok|error) (#501)
+ *   skynet_rpc_probes_total          — counter,   labels: endpoint, region, result (#501)
+ *   skynet_rpc_probe_duration_ms     — histogram, labels: endpoint, region (#501)
+ *   skynet_stall_predictions_total   — counter,   labels: level (watch|predicted) (#501)
+ *
+ * Process topology: the Next.js dashboard serves this registry at
+ * GET /api/v1/metrics. The standalone ws-server.ts / ethstats-server.ts
+ * processes import this same module (their registries carry their own
+ * counters plus skynet_nodejs_* process metrics) and expose it through
+ * lib/metrics-http.ts on their own ports — Prometheus scrapes each job.
  */
 
 import {
   Registry,
   Histogram,
   Counter,
+  Gauge,
   collectDefaultMetrics,
 } from 'prom-client';
 
@@ -119,4 +135,137 @@ export async function recordDbQuery<T>(
  */
 export function recordCacheAccess(keyPrefix: string, hit: boolean): void {
   cacheRequests.labels(keyPrefix, hit ? 'hit' : 'miss').inc();
+}
+
+// ── Ethstats ingest events (#501) ──────────────────────────────────────────────
+export const ethstatsEvents = new Counter({
+  name: 'skynet_ethstats_events_total',
+  help: 'Total ethstats WS events processed, by event type',
+  labelNames: ['event'] as const,
+  registers: [metricsRegistry],
+});
+
+/**
+ * Event names come from node-controlled wire frames — treat them as hostile.
+ * Only allowlisted events get their own label value; everything else folds
+ * into 'other' so a rogue node cannot mint unbounded label cardinality.
+ */
+const ETHSTATS_EVENT_ALLOWLIST = new Set([
+  'hello',
+  'block',
+  'stats',
+  'pending',
+  'latency',
+  'history',
+  'node-ping',
+]);
+
+export function recordEthstatsEvent(event: string): void {
+  ethstatsEvents.labels(ETHSTATS_EVENT_ALLOWLIST.has(event) ? event : 'other').inc();
+}
+
+// ── Dashboard WebSocket server (#501) ──────────────────────────────────────────
+export const wsConnections = new Gauge({
+  name: 'skynet_ws_connections',
+  help: 'Currently open dashboard WebSocket client connections',
+  registers: [metricsRegistry],
+});
+
+export const wsBroadcasts = new Counter({
+  name: 'skynet_ws_broadcasts_total',
+  help: 'Total channel broadcasts sent by the dashboard WS server',
+  labelNames: ['channel'] as const,
+  registers: [metricsRegistry],
+});
+
+export function setWsConnections(count: number): void {
+  wsConnections.set(count);
+}
+
+/** Channel names are server-internal constants (ws-acl), safe as labels. */
+export function recordWsBroadcast(channel: string): void {
+  wsBroadcasts.labels(channel).inc();
+}
+
+// ── DB connection pool (#501) ──────────────────────────────────────────────────
+export const dbPoolClients = new Gauge({
+  name: 'skynet_db_pool_clients',
+  help: 'PostgreSQL pool clients by state (dashboard process)',
+  labelNames: ['state'] as const,
+  registers: [metricsRegistry],
+});
+
+export function recordDbPoolStats(total: number, idle: number, waiting: number): void {
+  dbPoolClients.labels('total').set(total);
+  dbPoolClients.labels('idle').set(idle);
+  dbPoolClients.labels('waiting').set(waiting);
+}
+
+// ── Alert engine (#501) ────────────────────────────────────────────────────────
+export const alertsFired = new Counter({
+  name: 'skynet_alerts_fired_total',
+  help: 'Total alerts fired by the canonical alert engine',
+  labelNames: ['severity'] as const,
+  registers: [metricsRegistry],
+});
+
+export const alertEngineRuns = new Counter({
+  name: 'skynet_alert_engine_runs_total',
+  help: 'Total alert engine evaluation runs',
+  labelNames: ['result'] as const,
+  registers: [metricsRegistry],
+});
+
+/** Severity is the fixed union 'critical' | 'warning' | 'info'. */
+export function recordAlertFired(severity: string): void {
+  alertsFired.labels(severity).inc();
+}
+
+export function recordAlertEngineRun(ok: boolean): void {
+  alertEngineRuns.labels(ok ? 'ok' : 'error').inc();
+}
+
+// ── Synthetic RPC probes (#501) ────────────────────────────────────────────────
+export const rpcProbes = new Counter({
+  name: 'skynet_rpc_probes_total',
+  help: 'Total synthetic RPC probe attempts',
+  labelNames: ['endpoint', 'region', 'result'] as const,
+  registers: [metricsRegistry],
+});
+
+export const rpcProbeDuration = new Histogram({
+  name: 'skynet_rpc_probe_duration_ms',
+  help: 'Synthetic RPC probe latency in milliseconds',
+  labelNames: ['endpoint', 'region'] as const,
+  buckets: [50, 100, 250, 500, 1000, 2500, 5000, 10000],
+  registers: [metricsRegistry],
+});
+
+/**
+ * Endpoint/region come from operator env config (bounded set), not from
+ * node-reported data, so they are safe as labels.
+ */
+export function recordRpcProbe(
+  endpoint: string,
+  region: string,
+  ok: boolean,
+  latencyMs: number | null
+): void {
+  rpcProbes.labels(endpoint, region, ok ? 'ok' : 'error').inc();
+  if (latencyMs !== null && Number.isFinite(latencyMs)) {
+    rpcProbeDuration.labels(endpoint, region).observe(latencyMs);
+  }
+}
+
+// ── Stall predictions (#501) ───────────────────────────────────────────────────
+export const stallPredictions = new Counter({
+  name: 'skynet_stall_predictions_total',
+  help: 'Total stall-risk predictions recorded, by level',
+  labelNames: ['level'] as const,
+  registers: [metricsRegistry],
+});
+
+/** Level is the fixed union 'watch' | 'predicted'. */
+export function recordStallPrediction(level: string): void {
+  stallPredictions.labels(level).inc();
 }
