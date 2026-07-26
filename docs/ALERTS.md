@@ -4,6 +4,36 @@
 
 This document describes the alerting system in XDCNetOwn (SkyNet), including alert types, severity levels, routing rules, and configuration options.
 
+## Architecture (Issue #498)
+
+SkyNet has **one canonical alert engine**: `dashboard/lib/alert-engine.ts`.
+The legacy parallel pipelines (`lib/alert-trigger-engine.ts`,
+`services/alert-trigger.ts`, `lib/alerting.ts`) were removed in #498.
+
+```
+skynet.alert_rules ──► lib/alert-engine.ts ──► skynet.alerts ──► delivery stage
+ (one rule schema)      (evaluate + dedup)      (one row/firing)   ├─ WS broadcast (lib/websocket)
+                                                                   └─ lib/alert-delivery (Telegram/webhook)
+```
+
+- **Rules** live only in `skynet.alert_rules` (per-rule `threshold_value`,
+  `cooldown_minutes`), editable via `/api/v1/alerts/rules`. When the table is
+  empty the engine synthesizes bootstrap-only rules from env vars
+  (`ALERT_SYNC_STALL_MINUTES`, `ALERT_PEER_DROP_THRESHOLD`,
+  `ALERT_OFFLINE_MINUTES`, `ALERT_COOLDOWN_MINUTES`) to preserve legacy
+  behavior until seed rows exist (migration `038_alert_engine_consolidation`).
+- **Evaluation** computes one fingerprint per `(rule_id, condition_type, node)`
+  and inserts into `skynet.alerts` exactly once per firing (see
+  [Alert Deduplication](#alert-deduplication)).
+- **Delivery** is a separate stage — no delivery logic inside the evaluator.
+  Every firing is broadcast over WebSocket and passed to
+  `lib/alert-delivery.ts`, which fans out to active `skynet.alert_channels`
+  rows, falling back to `TELEGRAM_BOT_TOKEN`/`TELEGRAM_CHAT_ID`/`WEBHOOK_URL`
+  env vars when no channels are configured.
+- **Entry points**: the background scheduler (`services/background-jobs.ts`,
+  `ALERT_CHECK_INTERVAL`, default 30s) and the authenticated
+  `POST /api/v1/alerts/evaluate` endpoint both call the same `runAlertEngine()`.
+
 ## Alert Types
 
 ### Node Health Alerts
@@ -284,7 +314,23 @@ routing:
 
 ## Alert Deduplication
 
-### Deduplication Logic
+### Canonical implementation (#498, fixes #452)
+
+Each firing is identified by a single fingerprint:
+
+```
+fingerprint = "{rule_id}:{condition_type}:{node_id}"
+```
+
+`skynet.alerts` enforces **one active alert per fingerprint** via a partial
+unique index (`idx_alerts_fingerprint_active ... WHERE status = 'active'`).
+The engine skips a firing when an active alert with the same fingerprint
+exists or when one fired within the rule's `cooldown_minutes`; when the
+condition clears, the active alert is auto-resolved so the fingerprint can
+fire again after recovery. Inserts use `ON CONFLICT DO NOTHING`, so
+concurrent engine runs cannot create duplicates.
+
+### Legacy reference (pre-#498, kept for context)
 
 ```typescript
 interface DeduplicationKey {

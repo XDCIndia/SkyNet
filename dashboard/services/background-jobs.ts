@@ -1,15 +1,15 @@
 /**
  * Background Jobs Service
- * 
+ *
  * Manages all background job scheduling for the XDCNetOwn platform.
- * 
+ *
  * Issue: #684 - Alert Trigger Engine Not Connected
+ * Issue: #498 - Single canonical alert engine (lib/alert-engine.ts)
  * Issue: #33  - Cross-Client Block Hash Divergence (60-second job)
  * Issue: #34  - 'Invalid Ancestor' Sync Error Detection
  */
 
-import { startAlertEngine as startLegacyAlertEngine } from './alert-trigger';
-import { startAlertEngine } from '@/lib/alert-trigger-engine';
+import { startAlertEngine } from '@/lib/alert-engine';
 import { startEscalationEngine } from '@/lib/alert-escalation';
 import { query } from '@/lib/db';
 import { logger } from '@/lib/logger';

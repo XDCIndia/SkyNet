@@ -89,6 +89,18 @@ export async function sendWebhookAlert(
 }
 
 /**
+ * Escape node-reported strings before embedding in Telegram HTML —
+ * node names/descriptions are operator-controlled and must be treated
+ * as hostile (#498 hardening).
+ */
+function escapeHtml(s: string): string {
+  return s
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+/**
  * Format incident as HTML message for Telegram
  */
 function formatTelegramMessage(
@@ -117,8 +129,8 @@ function formatTelegramMessage(
     heartbeat_gap: 'Heartbeat Gap',
   };
 
-  let message = `${severityEmoji[incident.severity]} <b>${incident.severity.toUpperCase()}: ${typeLabels[incident.type] || incident.type}</b>\n\n`;
-  message += `<b>Node:</b> ${node.name || node.id}\n`;
+  let message = `${severityEmoji[incident.severity]} <b>${incident.severity.toUpperCase()}: ${escapeHtml(typeLabels[incident.type] || incident.type)}</b>\n\n`;
+  message += `<b>Node:</b> ${escapeHtml(node.name || node.id)}\n`;
   
   if (metrics?.blockHeight !== undefined) {
     const stuckDuration = incident.type === 'sync_stall' ? ' (stuck 5m+)' : '';
@@ -145,13 +157,13 @@ function formatTelegramMessage(
   }
 
   if (incident.description) {
-    message += `\n${incident.description}\n`;
+    message += `\n${escapeHtml(incident.description)}\n`;
   }
 
   // Add dashboard link if node id is available
   if (node.id) {
     const dashboardUrl = process.env.DASHBOARD_URL || 'https://xdc.openscan.ai';
-    message += `\n<a href="${dashboardUrl}/nodes/${node.id}">View Dashboard</a>`;
+    message += `\n<a href="${dashboardUrl}/nodes/${encodeURIComponent(node.id)}">View Dashboard</a>`;
   }
 
   return message;
@@ -395,11 +407,11 @@ export async function deliverResolution(
             heartbeat_gap: 'Heartbeat Gap',
           };
 
-          let message = `✅ <b>RESOLVED: ${typeLabels[incident.type] || incident.type}</b>\n\n`;
-          message += `<b>Node:</b> ${nodeInfo.name || nodeInfo.id}\n`;
+          let message = `✅ <b>RESOLVED: ${escapeHtml(typeLabels[incident.type] || incident.type)}</b>\n\n`;
+          message += `<b>Node:</b> ${escapeHtml(nodeInfo.name || nodeInfo.id)}\n`;
           message += `<b>Severity:</b> ${incident.severity}\n`;
           if (resolutionDetails) {
-            message += `\n${resolutionDetails}\n`;
+            message += `\n${escapeHtml(resolutionDetails)}\n`;
           }
           message += `\n<em>Incident auto-resolved at ${new Date().toLocaleString()}</em>`;
 
