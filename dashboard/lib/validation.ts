@@ -196,6 +196,29 @@ export const UpgradePlanSchema = z.object({
 });
 
 // =============================================================================
+// Protocol Upgrade Schemas (#502)
+// =============================================================================
+
+export const ProtocolUpgradeStatusSchema = z.enum(['scheduled', 'active', 'completed', 'cancelled']);
+
+const ProtocolUpgradeBaseSchema = z.object({
+  name: z.string().min(1).max(200),
+  network: z.string().max(20).default('mainnet'),
+  targetBlock: z.coerce.number().int().positive().optional(),
+  targetTime: z.coerce.date().optional(),
+  minClientVersions: z.record(z.string().max(50), z.string().max(50)).default({}),
+  status: ProtocolUpgradeStatusSchema.default('scheduled'),
+  notes: z.string().max(2000).optional(),
+});
+
+export const ProtocolUpgradeSchema = ProtocolUpgradeBaseSchema.refine(
+  (data) => data.targetBlock !== undefined || data.targetTime !== undefined,
+  { message: 'targetBlock or targetTime is required' }
+);
+
+export const ProtocolUpgradeUpdateSchema = ProtocolUpgradeBaseSchema.partial();
+
+// =============================================================================
 // Query Parameter Schemas
 // =============================================================================
 
@@ -254,6 +277,8 @@ export type Command = z.infer<typeof CommandSchema>;
 export type BanPeer = z.infer<typeof BanPeerSchema>;
 export type ApiKeyCreate = z.infer<typeof ApiKeyCreateSchema>;
 export type UpgradePlan = z.infer<typeof UpgradePlanSchema>;
+export type ProtocolUpgrade = z.infer<typeof ProtocolUpgradeSchema>;
+export type ProtocolUpgradeUpdate = z.infer<typeof ProtocolUpgradeUpdateSchema>;
 export type NodeQuery = z.infer<typeof NodeQuerySchema>;
 export type MetricsQuery = z.infer<typeof MetricsQuerySchema>;
 export type IncidentQuery = z.infer<typeof IncidentQuerySchema>;
