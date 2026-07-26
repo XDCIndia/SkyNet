@@ -62,10 +62,12 @@ Client → server messages:
 | --- | --- |
 | `{ "type": "auth", "token": "..." }` | authenticate (see above) |
 | `{ "type": "subscribe", "channels": ["nodes", ...] }` | subscribe; `"all"` expands to your allowed set |
+| `{ "type": "subscribe", "channels": ["nodes","blocks"], "chainId": 51 }` | optional per-chain filter: nodes/blocks frames carry only that chain (`null`/`"all"` clears; absent leaves the current filter untouched) |
 | `{ "type": "unsubscribe", "channels": [...] }` | unsubscribe |
 | `{ "type": "action", "action": "..." }` | operator actions (master keys only) |
 
-`subscribe` is answered with an `ack` (`data.subscribed` = full current set)
+`subscribe` is answered with an `ack` (`data.subscribed` = full current set,
+`data.chainId` = the active per-chain filter or `null`)
 plus, for denied entries, an error frame:
 
 ```json

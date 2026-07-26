@@ -42,7 +42,13 @@ interface WsHelpers {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   buildNodesMessageData(nodeRows: StatsRow[], networkRows: StatsRow[]): any;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  buildBlocksMessageData(chartRows: StatsRow[], nodeRows: StatsRow[], networkRows: StatsRow[]): any;
+  buildBlocksMessageData(
+    chartRows: StatsRow[],
+    nodeRows: StatsRow[],
+    networkRows: StatsRow[],
+    cachedTopMiners?: Record<string, Array<{ miner: string; blocks: number }>>,
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  ): any;
 }
 
 let helpers: WsHelpers;
@@ -381,6 +387,15 @@ describe('buildBlocksMessageData (blocks channel)', () => {
   it('empty inputs produce empty keyed objects (broadcast never crashes)', () => {
     const data = helpers.buildBlocksMessageData([], [], []);
     expect(data).toEqual({ charts: {}, topMiners: {}, propagationHistogram: {}, best: {} });
+  });
+
+  it('RT-SERVER-2(b): a provided cached topMiners is reused verbatim, skipping the recompute', () => {
+    const cached = { '99': [{ miner: '0xCached', blocks: 5 }] };
+    const data = helpers.buildBlocksMessageData(chartRows, [], networkRows, cached);
+    // Not the value the inputs would have produced — the cache wins outright.
+    expect(data.topMiners).toEqual(cached);
+    // The other maps are still built from the live rows.
+    expect(sortedKeys(data.charts)).toEqual(['50', '51']);
   });
 });
 

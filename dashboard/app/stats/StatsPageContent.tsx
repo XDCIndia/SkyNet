@@ -60,7 +60,7 @@ export default function StatsPageContent({
 }: {
   initialData?: StatsNodesPayload | null;
 }) {
-  const { nodes, blocks, connected, error } = useWebSocket(initialData);
+  const { nodes, blocks, connected, error, subscribe } = useWebSocket(initialData);
 
   // SSR and the first client render both start at 'all' (hydration-safe);
   // the mount effect then applies any ?net= deep link.
@@ -68,6 +68,15 @@ export default function StatsPageContent({
   useEffect(() => {
     setSelected(parseNetParam(new URLSearchParams(window.location.search).get('net')));
   }, []);
+
+  // RT-SERVER-2: narrow the WS nodes/blocks feed to the selected chain
+  // (payload slimming); 'all' clears the server-side filter. subscribe()
+  // persists the filter across reconnects, and the server answers each
+  // subscribe with an immediate filtered snapshot, so changing ?net=
+  // re-subscribes and re-renders without waiting for the next 10s tick.
+  useEffect(() => {
+    subscribe(['nodes', 'blocks'], selected === 'all' ? null : selected);
+  }, [selected, subscribe]);
 
   const handleNetworkChange = (value: number | 'all') => {
     setSelected(value);
@@ -84,16 +93,22 @@ export default function StatsPageContent({
     if (nodes) setLastUpdated(new Date());
   }, [nodes]);
 
-  // Chain ids from LIVE data only (node summaries + node list), sorted, nulls excluded.
+  // Chain ids from the SSR snapshot AND live data, sorted, nulls excluded.
+  // The initialData union matters once the server-side chain filter is active
+  // (RT-SERVER-2): a filtered feed only carries the selected chain, and
+  // deriving the selector options from live data alone would collapse it to
+  // that single chain until the user switches back to 'all'.
   const chainIds = useMemo(() => {
-    if (!nodes) return [];
     const ids = new Set<number>();
-    for (const s of nodes.network ?? []) ids.add(s.chainId);
-    for (const n of nodes.nodes ?? []) {
-      if (n.chainId != null) ids.add(n.chainId);
+    for (const payload of [initialData, nodes]) {
+      if (!payload) continue;
+      for (const s of payload.network ?? []) ids.add(s.chainId);
+      for (const n of payload.nodes ?? []) {
+        if (n.chainId != null) ids.add(n.chainId);
+      }
     }
     return Array.from(ids).sort((a, b) => a - b);
-  }, [nodes]);
+  }, [nodes, initialData]);
 
   const filteredNodes = useMemo(() => {
     if (!nodes) return [];
