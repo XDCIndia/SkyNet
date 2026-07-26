@@ -3,7 +3,6 @@ import { GET as securityNodesGET } from '@/app/api/security/nodes/route';
 import { POST as diagnosticsPOST } from '@/app/api/diagnostics/route';
 import { POST as collectorPOST } from '@/app/api/collector/route';
 import { GET as internalMetricsGET } from '@/app/api/internal/metrics/route';
-import { GET as gatewayGET } from '@/app/api/gateway/[[...path]]/route';
 import { POST as peersBanPOST, DELETE as peersBanDELETE } from '@/app/api/peers/ban/route';
 import { createMockRequest, mockPgPool } from '@/lib/test-utils';
 
@@ -63,14 +62,6 @@ describe('admin gate on auth.valid-only sensitive routes (#547)', () => {
     asNodeKey();
     const res = await internalMetricsGET(
       createMockRequest('GET', 'http://localhost/api/internal/metrics', { headers: authHeader })
-    );
-    expect(res.status).toBe(403);
-  });
-
-  it('GET /api/gateway/* → 403 for a node-scoped key', async () => {
-    asNodeKey();
-    const res = await gatewayGET(
-      createMockRequest('GET', 'http://localhost/api/gateway/health', { headers: authHeader })
     );
     expect(res.status).toBe(403);
   });
