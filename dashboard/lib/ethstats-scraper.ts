@@ -45,7 +45,6 @@ export async function scrapeEthstats(ip?: string, port?: number): Promise<Ethsta
     let msgCount = 0;
     let startTime = 0;
 
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
     const WS = require('ws') as typeof import('ws').default;
     const ws = new WS(wsUrl + '?_primuscb=' + Date.now() + '-0', {
       headers: {

@@ -1287,10 +1287,6 @@ export default function NodeDetailPage() {
       {/* Confirmation Dialog for Node Removal — #282 */}
       {showRemoveConfirm && (
         <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="remove-node-title"
-          aria-describedby="remove-node-desc"
           className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50"
           onKeyDown={(e) => {
             if (e.key === 'Escape') setShowRemoveConfirm(false);
@@ -1310,7 +1306,13 @@ export default function NodeDetailPage() {
             }
           }}
         >
-          <div className="bg-[var(--bg-card)] border border-white/10 rounded-xl p-6 max-w-md w-full mx-4 shadow-2xl">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="remove-node-title"
+            aria-describedby="remove-node-desc"
+            className="bg-[var(--bg-card)] border border-white/10 rounded-xl p-6 max-w-md w-full mx-4 shadow-2xl"
+          >
             <div className="flex items-center gap-3 mb-4">
               <div className="w-10 h-10 rounded-xl bg-[var(--critical)]/10 flex items-center justify-center">
                 <AlertCircle className="w-5 h-5 text-[var(--critical)]" />

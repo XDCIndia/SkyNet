@@ -1060,8 +1060,9 @@ function RuleModal({ rule, channels, preselectedNodeId, preselectedNodeName, onC
           )}
 
           <div>
-            <label className="block text-sm font-medium text-[var(--text-secondary)] mb-1">Rule Name *</label>
+            <label htmlFor="alert-rule-name" className="block text-sm font-medium text-[var(--text-secondary)] mb-1">Rule Name *</label>
             <input
+              id="alert-rule-name"
               type="text"
               value={form.name}
               onChange={e => setForm({ ...form, name: e.target.value })}
@@ -1071,8 +1072,9 @@ function RuleModal({ rule, channels, preselectedNodeId, preselectedNodeName, onC
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-[var(--text-secondary)] mb-1">Description</label>
+            <label htmlFor="alert-rule-description" className="block text-sm font-medium text-[var(--text-secondary)] mb-1">Description</label>
             <textarea
+              id="alert-rule-description"
               value={form.description}
               onChange={e => setForm({ ...form, description: e.target.value })}
               rows={2}
@@ -1089,8 +1091,9 @@ function RuleModal({ rule, channels, preselectedNodeId, preselectedNodeName, onC
           )}
 
           <div>
-            <label className="block text-sm font-medium text-[var(--text-secondary)] mb-1">Condition *</label>
+            <label htmlFor="alert-condition-type" className="block text-sm font-medium text-[var(--text-secondary)] mb-1">Condition *</label>
             <select
+              id="alert-condition-type"
               value={form.conditionType}
               onChange={e => setForm({ ...form, conditionType: e.target.value })}
               className="w-full px-3 py-2 bg-[var(--bg-hover)] border border-[var(--border-subtle)] rounded-lg text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)]"
@@ -1128,8 +1131,9 @@ function RuleModal({ rule, channels, preselectedNodeId, preselectedNodeName, onC
               </div>
             </div>
             <div>
-              <label className="block text-sm font-medium text-[var(--text-secondary)] mb-1">Duration (min) *</label>
+              <label htmlFor="alert-duration-minutes" className="block text-sm font-medium text-[var(--text-secondary)] mb-1">Duration (min) *</label>
               <input
+                id="alert-duration-minutes"
                 type="number"
                 value={form.durationMinutes}
                 onChange={e => setForm({ ...form, durationMinutes: parseInt(e.target.value) })}
@@ -1141,7 +1145,7 @@ function RuleModal({ rule, channels, preselectedNodeId, preselectedNodeName, onC
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-[var(--text-secondary)] mb-1">Severity *</label>
+            <span className="block text-sm font-medium text-[var(--text-secondary)] mb-1">Severity *</span>
             <div className="flex gap-2">
               {(['critical', 'warning', 'info'] as const).map(sev => (
                 <button
@@ -1161,7 +1165,7 @@ function RuleModal({ rule, channels, preselectedNodeId, preselectedNodeName, onC
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-[var(--text-secondary)] mb-1">Notification Channels</label>
+            <span className="block text-sm font-medium text-[var(--text-secondary)] mb-1">Notification Channels</span>
             <div className="space-y-2">
               {channels.map(channel => (
                 <label key={channel.id} className="flex items-center gap-2 p-2 rounded-lg border border-[var(--border-subtle)] cursor-pointer hover:bg-[var(--bg-hover)]">
@@ -1330,7 +1334,7 @@ function ChannelModal({ channel, hasAdminToken, onClose, onSave }: {
           {/* Channel Type */}
           {!channel && (
             <div>
-              <label className="block text-sm font-medium text-[var(--text-secondary)] mb-1">Channel Type *</label>
+              <span className="block text-sm font-medium text-[var(--text-secondary)] mb-1">Channel Type *</span>
               <div className="grid grid-cols-3 gap-2">
                 {[
                   { id: 'telegram', icon: <MessageSquare className="w-4 h-4" />, label: 'Telegram' },
@@ -1356,8 +1360,9 @@ function ChannelModal({ channel, hasAdminToken, onClose, onSave }: {
           )}
 
           <div>
-            <label className="block text-sm font-medium text-[var(--text-secondary)] mb-1">Channel Name *</label>
+            <label htmlFor="alert-channel-name" className="block text-sm font-medium text-[var(--text-secondary)] mb-1">Channel Name *</label>
             <input
+              id="alert-channel-name"
               type="text"
               value={form.name}
               onChange={e => setForm({ ...form, name: e.target.value })}
@@ -1370,8 +1375,9 @@ function ChannelModal({ channel, hasAdminToken, onClose, onSave }: {
           {channelType === 'telegram' && (
             <>
               <div>
-                <label className="block text-sm font-medium text-[var(--text-secondary)] mb-1">Bot Token *</label>
+                <label htmlFor="telegram-bot-token" className="block text-sm font-medium text-[var(--text-secondary)] mb-1">Bot Token *</label>
                 <input
+                  id="telegram-bot-token"
                   type="text"
                   value={form.botToken}
                   onChange={e => setForm({ ...form, botToken: e.target.value })}
@@ -1381,8 +1387,9 @@ function ChannelModal({ channel, hasAdminToken, onClose, onSave }: {
                 />
               </div>
               <div>
-                <label className="block text-sm font-medium text-[var(--text-secondary)] mb-1">Chat ID *</label>
+                <label htmlFor="telegram-chat-id" className="block text-sm font-medium text-[var(--text-secondary)] mb-1">Chat ID *</label>
                 <input
+                  id="telegram-chat-id"
                   type="text"
                   value={form.chatId}
                   onChange={e => setForm({ ...form, chatId: e.target.value })}
@@ -1399,8 +1406,9 @@ function ChannelModal({ channel, hasAdminToken, onClose, onSave }: {
             <>
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm font-medium text-[var(--text-secondary)] mb-1">SMTP Host *</label>
+                  <label htmlFor="smtp-host" className="block text-sm font-medium text-[var(--text-secondary)] mb-1">SMTP Host *</label>
                   <input
+                    id="smtp-host"
                     type="text"
                     value={form.smtpHost}
                     onChange={e => setForm({ ...form, smtpHost: e.target.value })}
@@ -1410,8 +1418,9 @@ function ChannelModal({ channel, hasAdminToken, onClose, onSave }: {
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-[var(--text-secondary)] mb-1">Port *</label>
+                  <label htmlFor="smtp-port" className="block text-sm font-medium text-[var(--text-secondary)] mb-1">Port *</label>
                   <input
+                    id="smtp-port"
                     type="number"
                     value={form.smtpPort}
                     onChange={e => setForm({ ...form, smtpPort: parseInt(e.target.value) })}
@@ -1421,8 +1430,9 @@ function ChannelModal({ channel, hasAdminToken, onClose, onSave }: {
                 </div>
               </div>
               <div>
-                <label className="block text-sm font-medium text-[var(--text-secondary)] mb-1">Username *</label>
+                <label htmlFor="smtp-username" className="block text-sm font-medium text-[var(--text-secondary)] mb-1">Username *</label>
                 <input
+                  id="smtp-username"
                   type="text"
                   value={form.username}
                   onChange={e => setForm({ ...form, username: e.target.value })}
@@ -1431,8 +1441,9 @@ function ChannelModal({ channel, hasAdminToken, onClose, onSave }: {
                 />
               </div>
               <div>
-                <label className="block text-sm font-medium text-[var(--text-secondary)] mb-1">Password *</label>
+                <label htmlFor="smtp-password" className="block text-sm font-medium text-[var(--text-secondary)] mb-1">Password *</label>
                 <input
+                  id="smtp-password"
                   type="password"
                   value={form.password}
                   onChange={e => setForm({ ...form, password: e.target.value })}
@@ -1441,8 +1452,9 @@ function ChannelModal({ channel, hasAdminToken, onClose, onSave }: {
                 />
               </div>
               <div>
-                <label className="block text-sm font-medium text-[var(--text-secondary)] mb-1">From Address *</label>
+                <label htmlFor="smtp-from-address" className="block text-sm font-medium text-[var(--text-secondary)] mb-1">From Address *</label>
                 <input
+                  id="smtp-from-address"
                   type="email"
                   value={form.fromAddress}
                   onChange={e => setForm({ ...form, fromAddress: e.target.value })}
@@ -1451,8 +1463,9 @@ function ChannelModal({ channel, hasAdminToken, onClose, onSave }: {
                 />
               </div>
               <div>
-                <label className="block text-sm font-medium text-[var(--text-secondary)] mb-1">To Addresses (comma-separated) *</label>
+                <label htmlFor="smtp-to-addresses" className="block text-sm font-medium text-[var(--text-secondary)] mb-1">To Addresses (comma-separated) *</label>
                 <input
+                  id="smtp-to-addresses"
                   type="text"
                   value={form.toAddresses}
                   onChange={e => setForm({ ...form, toAddresses: e.target.value })}
@@ -1468,8 +1481,9 @@ function ChannelModal({ channel, hasAdminToken, onClose, onSave }: {
           {channelType === 'webhook' && (
             <>
               <div>
-                <label className="block text-sm font-medium text-[var(--text-secondary)] mb-1">Webhook URL *</label>
+                <label htmlFor="webhook-url" className="block text-sm font-medium text-[var(--text-secondary)] mb-1">Webhook URL *</label>
                 <input
+                  id="webhook-url"
                   type="url"
                   value={form.url}
                   onChange={e => setForm({ ...form, url: e.target.value })}
@@ -1479,8 +1493,9 @@ function ChannelModal({ channel, hasAdminToken, onClose, onSave }: {
                 />
               </div>
               <div>
-                <label className="block text-sm font-medium text-[var(--text-secondary)] mb-1">Method</label>
+                <label htmlFor="webhook-method" className="block text-sm font-medium text-[var(--text-secondary)] mb-1">Method</label>
                 <select
+                  id="webhook-method"
                   value={form.method}
                   onChange={e => setForm({ ...form, method: e.target.value })}
                   className="w-full px-3 py-2 bg-[var(--bg-hover)] border border-[var(--border-subtle)] rounded-lg text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)]"
@@ -1490,8 +1505,9 @@ function ChannelModal({ channel, hasAdminToken, onClose, onSave }: {
                 </select>
               </div>
               <div>
-                <label className="block text-sm font-medium text-[var(--text-secondary)] mb-1">Secret (optional, for HMAC signature)</label>
+                <label htmlFor="webhook-secret" className="block text-sm font-medium text-[var(--text-secondary)] mb-1">Secret (optional, for HMAC signature)</label>
                 <input
+                  id="webhook-secret"
                   type="text"
                   value={form.secret}
                   onChange={e => setForm({ ...form, secret: e.target.value })}

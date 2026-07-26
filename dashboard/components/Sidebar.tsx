@@ -397,14 +397,12 @@ function CollapsibleGroup({
       <div
         id={`sidebar-group-${group.id}`}
         hidden={!itemsVisible}
-        role="list"
       >
         {visibleItems.map(item => {
           const isActive = pathname === item.path || (item.path !== '/' && pathname.startsWith(item.path));
           return (
             <button
               key={item.id}
-              role="listitem"
               onClick={() => onNavClick(item.path)}
               className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg mb-0.5 transition-all text-left ${
                 isActive

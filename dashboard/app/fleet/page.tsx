@@ -196,7 +196,11 @@ function BulkDeleteConfirmDialog({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50" onClick={handleClose}>
+    <div
+      className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50"
+      onClick={(e) => { if (e.target === e.currentTarget) handleClose(); }}
+      onKeyDown={handleKeyDown}
+    >
       <div
         ref={dialogRef}
         role="dialog"
@@ -204,8 +208,6 @@ function BulkDeleteConfirmDialog({
         aria-labelledby="bulk-delete-title"
         aria-describedby="bulk-delete-description"
         className="bg-[var(--bg-card)] border border-white/10 rounded-xl p-6 max-w-md w-full mx-4 shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-        onKeyDown={handleKeyDown}
       >
         <div className="flex items-center gap-3 mb-4">
           <div className="w-10 h-10 rounded-xl bg-[var(--critical)]/10 flex items-center justify-center">

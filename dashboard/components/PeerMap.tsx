@@ -329,8 +329,9 @@ export default function PeerMap({ peers }: PeerMapProps) {
             <h3 className="text-lg font-semibold text-[var(--text-primary)] mb-4">Add Static Peer</h3>
             <div className="space-y-4">
               <div>
-                <label className="block text-sm text-[var(--text-secondary)] mb-2">Enode URL</label>
+                <label htmlFor="add-peer-enode" className="block text-sm text-[var(--text-secondary)] mb-2">Enode URL</label>
                 <input
+                  id="add-peer-enode"
                   type="text"
                   value={newPeerEnode}
                   onChange={(e) => setNewPeerEnode(e.target.value)}

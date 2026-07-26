@@ -210,7 +210,6 @@ export default function StatsPageContent({
                     wait anchors the layout instead of jumping on first data. */}
                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
                   {Array.from({ length: 6 }).map((_, i) => (
-                    // eslint-disable-next-line react/no-array-index-key
                     <LoadingState key={i} variant="skeleton" height={72} />
                   ))}
                 </div>

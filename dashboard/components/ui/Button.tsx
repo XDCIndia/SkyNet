@@ -109,7 +109,6 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
     return (
       <button
         ref={ref}
-        // eslint-disable-next-line react/button-has-type
         type={type}
         disabled={isDisabled}
         aria-busy={loading ? 'true' : undefined}
