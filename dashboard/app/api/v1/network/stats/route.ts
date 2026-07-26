@@ -75,7 +75,7 @@ async function fetchStats(network: XdcNetwork, rpcUrl: string): Promise<any> {
     // second eth_getBlockByNumber round-trip.
     const difficulty = parseInt(latestBlock?.difficulty || '1', 16).toString();
 
-    // Get last 25 blocks for charts
+    // Get last 50 blocks for charts (#104 — live block time chart window)
     const blocks: any[] = [];
     const blockTimes: number[] = [];
     const txsPerBlock: number[] = [];
@@ -84,7 +84,7 @@ async function fetchStats(network: XdcNetwork, rpcUrl: string): Promise<any> {
 
     // Fetch blocks in parallel for better performance
     const blockPromises = [];
-    for (let i = 0; i < 25; i++) {
+    for (let i = 0; i < 50; i++) {
       const bn = '0x' + (blockNum - i).toString(16);
       blockPromises.push(
         rpcCall(rpcUrl, 'eth_getBlockByNumber', [bn, false]).then(b => ({ index: i, block: b }))
@@ -172,6 +172,16 @@ async function fetchStats(network: XdcNetwork, rpcUrl: string): Promise<any> {
     const blocksRemaining = EPOCH_BLOCKS - epochProgress;
     const epochProgressPercent = Math.round((epochProgress / EPOCH_BLOCKS) * 100);
 
+    // XDPoS consensus round (#104 — epoch ring shows current round).
+    // Best effort: not every endpoint exposes the XDPoS namespace.
+    let round = 0;
+    try {
+      const mnInfo = await rpcCall(rpcUrl, 'XDPoS_getMasternodesByNumber', ['latest']);
+      round = parseInt(mnInfo?.Round) || 0;
+    } catch {
+      // Round unavailable — ring still renders with epoch/block data
+    }
+
     // Estimate time to next epoch
     const secondsToNextEpoch = blocksRemaining * avgBlockTime;
 
@@ -193,6 +203,7 @@ async function fetchStats(network: XdcNetwork, rpcUrl: string): Promise<any> {
       gasPerBlock,
       epoch: {
         number: epochNumber,
+        round,
         progress: epochProgressPercent,
         blocksRemaining,
         secondsToNextEpoch: Math.round(secondsToNextEpoch),

@@ -21,7 +21,9 @@ import {
   TrendingUp,
   Box,
   ArrowUpCircle,
-  Users
+  Users,
+  Gauge,
+  GitFork
 } from 'lucide-react';
 import { ICON_CARD } from '@/lib/design-tokens';
 
@@ -51,6 +53,7 @@ interface NetworkStats {
   gasPerBlock: number[];
   epoch: {
     number: number;
+    round?: number;
     progress: number;
     blocksRemaining: number;
     secondsToNextEpoch: number;
@@ -107,6 +110,12 @@ function formatTimeRemaining(seconds: number): string {
   return `${mins}m ${secs}s`;
 }
 
+// #104 — `// section_name` labels per the Precision Darkness design system.
+// The `// ` prefix is rendered by the .section-label::before rule in globals.css.
+function SectionLabel({ children }: { children: React.ReactNode }) {
+  return <p className="section-label mb-3">{children}</p>;
+}
+
 function StatCard({
   label,
   value,
@@ -160,14 +169,16 @@ function StatCard({
 function BlockTimeChart({ data }: { data: number[] }) {
   const maxValue = Math.max(...data, 10);
   const chartHeight = 120;
-  
+  const TARGET_SECONDS = 2;
+  const targetY = chartHeight - (TARGET_SECONDS / maxValue) * chartHeight;
+
   return (
     <div className="card-xdc">
       <div className="flex items-center gap-2 mb-4">
         <Clock className={`${ICON_CARD} text-[var(--accent-blue)]`} />
-        <h3 className="text-sm font-medium text-[var(--text-primary)]">Block Time (last 25 blocks)</h3>
+        <h3 className="text-sm font-medium text-[var(--text-primary)]">Block Time (last 50 blocks)</h3>
       </div>
-      
+
       <div className="relative h-[140px]">
         <svg viewBox={`0 0 ${data.length * 12 + 20} ${chartHeight + 30}`} className="w-full h-full">
           {[0, 2.5, 5, 7.5, 10].map((val) => (
@@ -191,11 +202,33 @@ function BlockTimeChart({ data }: { data: number[] }) {
               </text>
             </g>
           ))}
-          
+
+          {/* #104 — 2s block-time target line */}
+          <line
+            x1="20"
+            y1={targetY}
+            x2={data.length * 12 + 20}
+            y2={targetY}
+            stroke="var(--accent-blue)"
+            strokeWidth="0.75"
+            strokeDasharray="4 3"
+            opacity={0.7}
+          />
+          <text
+            x={data.length * 12 + 18}
+            y={targetY - 2}
+            fill="var(--accent-blue)"
+            fontSize="6"
+            textAnchor="end"
+            opacity={0.9}
+          >
+            2s target
+          </text>
+
           {data.map((time, i) => {
             const height = (time / maxValue) * chartHeight;
             const color = time <= 2.5 ? 'var(--success)' : time <= 5 ? 'var(--warning)' : 'var(--critical)';
-            
+
             return (
               <rect
                 key={i}
@@ -211,7 +244,7 @@ function BlockTimeChart({ data }: { data: number[] }) {
           })}
         </svg>
       </div>
-      
+
       <div className="flex items-center justify-between text-xs text-[var(--text-muted)] mt-2">
         <span>Latest &rarr;</span>
         <div className="flex items-center gap-3">
@@ -407,7 +440,7 @@ function EpochProgress({ epoch }: { epoch: NetworkStats['epoch'] }) {
         </div>
       </div>
       
-      <div className="mt-4 grid grid-cols-2 gap-3">
+      <div className="mt-4 grid grid-cols-3 gap-3">
         <div className="text-center">
           <p className="text-base font-medium text-[var(--accent-blue)] font-mono-nums">{epoch.progress}%</p>
           <p className="text-xs text-[var(--text-muted)]">Progress</p>
@@ -416,6 +449,12 @@ function EpochProgress({ epoch }: { epoch: NetworkStats['epoch'] }) {
           <p className="text-base font-medium text-[var(--text-primary)] font-mono-nums">{epoch.blocksRemaining}</p>
           <p className="text-xs text-[var(--text-muted)]">Blocks Left</p>
         </div>
+        <div className="text-center">
+          <p className="text-base font-medium text-[var(--text-primary)] font-mono-nums">
+            {epoch.round !== undefined && epoch.round > 0 ? epoch.round : '—'}
+          </p>
+          <p className="text-xs text-[var(--text-muted)]">Round</p>
+        </div>
       </div>      
       
       <div className="mt-3 pt-3 border-t border-[var(--border-subtle)] text-center">
@@ -423,6 +462,253 @@ function EpochProgress({ epoch }: { epoch: NetworkStats['epoch'] }) {
           Next epoch in ~{formatTimeRemaining(epoch.secondsToNextEpoch)}
         </p>
       </div>
+    </div>
+  );
+}
+
+// #104 — TPS meter: semicircular gauge for transactions per second
+function TpsGauge({ tps }: { tps: number }) {
+  // Dynamic scale: at least 10 tx/s, otherwise ~1.5x current value
+  const scale = Math.max(10, Math.ceil(tps * 1.5));
+  const fraction = Math.min(tps / scale, 1);
+  const radius = 50;
+  const arcLength = Math.PI * radius; // half circumference
+  const color =
+    tps >= scale * 0.66 ? 'var(--success)' :
+    tps >= scale * 0.33 ? 'var(--accent-blue)' : 'var(--text-muted)';
+
+  return (
+    <div className="card-xdc">
+      <div className="flex items-center gap-2 mb-4">
+        <Gauge className={`${ICON_CARD} text-[var(--accent-blue)]`} />
+        <h3 className="text-sm font-medium text-[var(--text-primary)]">TPS Meter</h3>
+      </div>
+
+      <div className="flex items-center justify-center">
+        <div className="relative">
+          <svg width="140" height="80" viewBox="0 0 120 70">
+            {/* Track */}
+            <path
+              d="M 10 60 A 50 50 0 0 1 110 60"
+              fill="none"
+              stroke="rgba(255,255,255,0.05)"
+              strokeWidth="8"
+              strokeLinecap="round"
+            />
+            {/* Value arc */}
+            <path
+              d="M 10 60 A 50 50 0 0 1 110 60"
+              fill="none"
+              stroke={color}
+              strokeWidth="8"
+              strokeLinecap="round"
+              strokeDasharray={`${fraction * arcLength} ${arcLength}`}
+              className="transition-all duration-500"
+            />
+          </svg>
+          <div className="absolute inset-x-0 bottom-0 flex flex-col items-center">
+            <span className="text-2xl font-medium text-[var(--text-primary)] font-mono-nums">
+              {tps.toFixed(1)}
+            </span>
+            <span className="text-xs text-[var(--text-muted)]">tx/s</span>
+          </div>
+        </div>
+      </div>
+
+      <div className="mt-3 pt-3 border-t border-[var(--border-subtle)] text-center">
+        <p className="text-xs text-[var(--text-muted)]">
+          Avg over last 10 blocks · scale 0–{scale} tx/s
+        </p>
+      </div>
+    </div>
+  );
+}
+
+// #104 — validator participation: masternodes voting this epoch
+interface ValidatorParticipationData {
+  epoch: number;
+  voting: number;
+  total: number;
+  participationPercent: number | null;
+}
+
+function ValidatorParticipationCard() {
+  const [data, setData] = useState<ValidatorParticipationData | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      try {
+        const res = await fetch('/api/v1/consensus/validators?filter=active&limit=500', { cache: 'no-store' });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const json = await res.json();
+        const validators = json?.data?.validators;
+        if (!cancelled && json?.success && Array.isArray(validators)) {
+          const voting = validators.filter((v: any) => v.votesParticipated > 0).length;
+          const participated = validators.reduce((sum: number, v: any) => sum + (v.votesParticipated || 0), 0);
+          const expected = validators.reduce((sum: number, v: any) => sum + (v.votesExpected || 0), 0);
+          setData({
+            epoch: json.data.epoch,
+            voting,
+            total: validators.length,
+            participationPercent: expected > 0 ? Math.round((participated / expected) * 1000) / 10 : null,
+          });
+          setFailed(false);
+        }
+      } catch {
+        if (!cancelled) setFailed(true);
+      }
+    };
+    load();
+    const intervalId = setInterval(load, 30000);
+    return () => {
+      cancelled = true;
+      clearInterval(intervalId);
+    };
+  }, []);
+
+  // Supplementary section — stay hidden until data arrives (or on failure)
+  if (!data || failed) return null;
+
+  const pct = data.participationPercent;
+  const color =
+    pct === null ? 'var(--text-muted)' :
+    pct >= 90 ? 'var(--success)' :
+    pct >= 66 ? 'var(--warning)' : 'var(--critical)';
+
+  return (
+    <div className="card-xdc">
+      <div className="flex items-center gap-2 mb-4">
+        <Users className={`${ICON_CARD} text-[var(--accent-blue)]`} />
+        <h3 className="text-sm font-medium text-[var(--text-primary)]">Validator Participation</h3>
+      </div>
+
+      <div className="flex items-center justify-center py-2">
+        <div className="text-center">
+          <p className="text-2xl font-medium font-mono-nums" style={{ color }}>
+            {pct === null ? '—' : `${pct}%`}
+          </p>
+          <p className="text-xs text-[var(--text-muted)] mt-1">of expected votes this epoch</p>
+        </div>
+      </div>
+
+      <div className="mt-3 pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between text-xs">
+        <span className="text-[var(--text-muted)]">
+          <span className="font-mono-nums text-[var(--text-primary)]">{data.voting}</span>
+          {' / '}
+          <span className="font-mono-nums text-[var(--text-primary)]">{data.total}</span>
+          {' masternodes voting'}
+        </span>
+        <span className="text-[var(--text-muted)]">
+          Epoch <span className="font-mono-nums text-[var(--accent-blue)]">{data.epoch}</span>
+        </span>
+      </div>
+    </div>
+  );
+}
+
+// #104 — fork monitor: highlights client disagreements from fork-status probe
+interface ForkStatusClient {
+  name: string;
+  blockHash: string;
+  blockHeight: number;
+  clientType?: string;
+}
+
+interface ForkStatus {
+  forked: boolean;
+  divergenceBlock: number | null;
+  majorityHash?: string;
+  clients: ForkStatusClient[];
+}
+
+function hashPrefix(hash: string | undefined): string {
+  if (!hash) return '—';
+  return hash.length > 12 ? `${hash.slice(0, 10)}…` : hash;
+}
+
+function ForkMonitorCard() {
+  const [data, setData] = useState<ForkStatus | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      try {
+        const res = await fetch('/api/v1/network/fork-status', { cache: 'no-store' });
+        if (!res.ok) return;
+        const json = await res.json();
+        if (!cancelled && json && Array.isArray(json.clients)) {
+          setData(json);
+        }
+      } catch {
+        // Supplementary — keep last known state on failure
+      }
+    };
+    load();
+    const intervalId = setInterval(load, 15000);
+    return () => {
+      cancelled = true;
+      clearInterval(intervalId);
+    };
+  }, []);
+
+  if (!data) return null;
+
+  const statusColor = data.forked ? 'var(--critical)' : 'var(--success)';
+
+  return (
+    <div className="card-xdc">
+      <div className="flex items-center justify-between mb-4">
+        <div className="flex items-center gap-2">
+          <GitFork className={`${ICON_CARD} text-[var(--accent-blue)]`} />
+          <h3 className="text-sm font-medium text-[var(--text-primary)]">Fork Monitor</h3>
+        </div>
+        <span
+          className="text-xs font-medium px-2 py-0.5 rounded-full"
+          style={{ color: statusColor, backgroundColor: `color-mix(in srgb, ${statusColor} 12%, transparent)` }}
+        >
+          {data.forked ? 'Fork detected' : 'Clients in sync'}
+        </span>
+      </div>
+
+      {data.forked && data.divergenceBlock !== null && (
+        <p className="text-xs text-[var(--critical)] mb-3">
+          Client disagreement at block{' '}
+          <span className="font-mono-nums">{formatNumber(data.divergenceBlock)}</span>
+        </p>
+      )}
+
+      {data.clients.length === 0 ? (
+        <p className="text-xs text-[var(--text-muted)]">No clients reporting block hashes right now.</p>
+      ) : (
+        <div className="space-y-1.5 max-h-[160px] overflow-y-auto scrollbar-thin">
+          {data.clients.map((client) => {
+            // Highlight clients that disagree with the majority hash
+            const disagrees = data.forked && data.majorityHash !== undefined && client.blockHash !== data.majorityHash;
+            return (
+              <div
+                key={client.name}
+                className="flex items-center justify-between gap-2 rounded-xl px-2 py-1.5 border"
+                style={disagrees
+                  ? { borderColor: 'var(--critical)', backgroundColor: 'rgba(239,68,68,0.08)' }
+                  : { borderColor: 'var(--border-subtle)' }}
+              >
+                <span className="text-xs text-[var(--text-primary)] truncate">
+                  {client.name}
+                  {disagrees && <span className="text-[var(--critical)] ml-1.5">diverged</span>}
+                </span>
+                <span className="text-xs font-mono whitespace-nowrap">
+                  <span className={disagrees ? 'text-[var(--critical)]' : 'text-[var(--accent-blue)]'}>
+                    #{formatNumber(client.blockHeight)}
+                  </span>
+                  <span className="text-[var(--text-muted)] ml-2">{hashPrefix(client.blockHash)}</span>
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
@@ -977,6 +1263,7 @@ export default function NetworkPage() {
             </div>
           )}
 
+          <SectionLabel>network overview</SectionLabel>
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4 mb-6">
             <StatCard
               label="Best Block"
@@ -1030,6 +1317,7 @@ export default function NetworkPage() {
             />
           </div>
 
+          <SectionLabel>block production</SectionLabel>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
             <BlockTimeChart data={stats.blockTimes} />
             <TransactionsChart data={stats.txsPerBlock} />
@@ -1037,6 +1325,14 @@ export default function NetworkPage() {
             <EpochProgress epoch={stats.epoch} />
           </div>
 
+          <SectionLabel>consensus</SectionLabel>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 mb-6">
+            <TpsGauge tps={stats.tps} />
+            <ValidatorParticipationCard />
+            <ForkMonitorCard />
+          </div>
+
+          <SectionLabel>gas &amp; mempool</SectionLabel>
           <div className="mb-6">
             <GasOraclePanel />
           </div>
@@ -1046,8 +1342,10 @@ export default function NetworkPage() {
           </div>
           <UpgradeEventsSection />
 
+          <SectionLabel>fork monitor</SectionLabel>
           <DivergenceWatchdog />
 
+          <SectionLabel>nodes</SectionLabel>
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <LastBlocksTable blocks={stats.lastBlocks} />
             <NodePerformanceTable nodes={nodes} />
