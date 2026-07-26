@@ -34,6 +34,7 @@ import {
   Zap,
   Scale,
   FileText,
+  Wallet,
 } from 'lucide-react';
 import { Button } from './ui';
 import { ICON_NAV } from '@/lib/design-tokens';
@@ -116,6 +117,7 @@ const navGroups: NavGroup[] = [
     items: [
       { id: 'register',     label: 'Register Node',  icon: <ServerCog className={ICON_NAV} />,    path: '/register', isPublic: true },
       { id: 'security',     label: 'Security Audit', icon: <ShieldAlert className={ICON_NAV} />,  path: '/security' },
+      { id: 'treasury',     label: 'Treasury Watch', icon: <Wallet className={ICON_NAV} />,       path: '/treasury' },
       { id: 'node-scanner', label: 'Node Scanner',   icon: <ScanLine className={ICON_NAV} />,     path: '/node-scanner' },
     ],
   },

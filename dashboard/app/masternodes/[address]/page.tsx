@@ -24,7 +24,8 @@ import {
   ShieldAlert,
   BadgeCheck,
   History,
-  UserRound
+  UserRound,
+  ArrowLeftRight
 } from 'lucide-react';
 import { ICON_CARD, ICON_EMPTY } from '@/lib/design-tokens';
 import SigningGridPanel from '@/components/SigningGrid';
@@ -324,7 +325,110 @@ function EquivocationSection({ address }: { address: string }) {
   );
 }
 
-// Operator identity registry (Issue #698) — moniker/avatar/website/contact
+// Failover-pair monitoring (Issue #737) — failover history with time-to-recover
+// and concurrent-signing overlaps for this masternode's primary/standby pair
+interface FailoverEvent {
+  eventType: 'failover' | 'concurrent_signing';
+  fromNode: string | null;
+  toNode: string | null;
+  ttrSeconds: number | null;
+  detectedAt?: string;
+}
+
+interface FailoverSummary {
+  failoversTotal: number;
+  concurrentSigningTotal: number;
+  avgTtrSeconds: number | null;
+  lastFailoverAt: string | null;
+}
+
+function formatTtr(seconds: number | null): string {
+  if (seconds == null) return '—';
+  if (seconds < 60) return `${seconds}s`;
+  const mins = Math.floor(seconds / 60);
+  const secs = Math.round(seconds % 60);
+  return secs > 0 ? `${mins}m ${secs}s` : `${mins}m`;
+}
+
+function FailoverSection({ address }: { address: string }) {
+  const [events, setEvents] = useState<FailoverEvent[] | null>(null);
+  const [summary, setSummary] = useState<FailoverSummary | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    // scan=0: detection runs via the failover endpoints themselves; the
+    // detail page only reads recorded history.
+    fetch(`/api/v1/masternodes/failover-events?address=${address}&limit=10&scan=0`)
+      .then((res) => res.json())
+      .then((json) => {
+        if (cancelled || !json.success) return;
+        setEvents(json.data.events);
+        setSummary(json.data.summary);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [address]);
+
+  // Render only when failover history exists — pairs are opt-in.
+  if (!events || events.length === 0 || !summary) return null;
+
+  return (
+    <div className="card-xdc border border-[var(--accent-blue)]/20 bg-gradient-to-r from-[var(--accent-blue)]/5 to-transparent">
+      <div className="flex items-center gap-3 mb-6">
+        <div className="w-10 h-10 rounded-xl bg-[var(--accent-blue)]/10 flex items-center justify-center text-[var(--accent-blue)]">
+          <ArrowLeftRight className={ICON_CARD} />
+        </div>
+        <div>
+          <h2 className="text-base font-medium text-[var(--text-primary)]">Failover Pair</h2>
+          <p className="text-xs text-[var(--text-secondary)]">
+            {summary.failoversTotal} failover{summary.failoversTotal === 1 ? '' : 's'} recorded
+            {summary.avgTtrSeconds != null && ` · avg time-to-recover ${formatTtr(summary.avgTtrSeconds)}`}
+            {summary.concurrentSigningTotal > 0 && (
+              <span className="text-[var(--critical)]">
+                {` · ${summary.concurrentSigningTotal} concurrent-signing overlap${summary.concurrentSigningTotal === 1 ? '' : 's'}`}
+              </span>
+            )}
+          </p>
+        </div>
+      </div>
+
+      <div className="overflow-x-auto">
+        <table className="w-full">
+          <thead>
+            <tr className="border-b border-[var(--border-input)]">
+              <th className="text-left py-2 px-4 text-xs font-medium text-[var(--text-secondary)]">Event</th>
+              <th className="text-left py-2 px-4 text-xs font-medium text-[var(--text-secondary)]">From</th>
+              <th className="text-left py-2 px-4 text-xs font-medium text-[var(--text-secondary)]">To</th>
+              <th className="text-right py-2 px-4 text-xs font-medium text-[var(--text-secondary)]">Time-to-Recover</th>
+              <th className="text-right py-2 px-4 text-xs font-medium text-[var(--text-secondary)]">Detected</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[var(--border-subtle)]">
+            {events.map((ev, i) => (
+              <tr key={`${ev.detectedAt}-${i}`} className="hover:bg-[var(--bg-hover)]">
+                <td className={`py-2 px-4 text-xs font-medium ${ev.eventType === 'concurrent_signing' ? 'text-[var(--critical)]' : 'text-[var(--text-primary)]'}`}>
+                  {ev.eventType === 'concurrent_signing' ? 'Concurrent signing' : 'Failover'}
+                </td>
+                <td className="py-2 px-4 font-mono text-xs text-[var(--text-secondary)]">{ev.fromNode ?? '—'}</td>
+                <td className="py-2 px-4 font-mono text-xs text-[var(--text-secondary)]">{ev.toNode ?? '—'}</td>
+                <td className="py-2 px-4 text-right font-mono-nums text-[var(--text-secondary)]">
+                  {ev.eventType === 'failover' ? formatTtr(ev.ttrSeconds) : '—'}
+                </td>
+                <td className="py-2 px-4 text-right text-xs text-[var(--text-secondary)]">
+                  {ev.detectedAt ? new Date(ev.detectedAt).toLocaleString() : '—'}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+
 interface Identity {
   moniker: string;
   avatarUrl: string | null;
@@ -1357,6 +1461,9 @@ export default function MasternodeDetailPage() {
 
         {/* Equivocation Evidence (Issue #736) — rendered only when duplicate-signing was recorded */}
         <EquivocationSection address={detail.address} />
+
+        {/* Failover Pair (Issue #737) — failover history + TTR, rendered only for watched pairs with events */}
+        <FailoverSection address={detail.address} />
 
         {/* Signing Grid (Issue #672) — last-N blocks signed/missed for this masternode */}
         <SigningGridPanel

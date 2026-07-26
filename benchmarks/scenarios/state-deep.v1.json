@@ -1,0 +1,26 @@
+{
+  "specVersion": "rpc-loadtest/v1",
+  "scenarioId": "state-deep",
+  "version": 1,
+  "description": "Heavier archive-style reads: full blocks with transactions, code fetches, log scans over a pinned single-block window. Fixtures are pinned to XDC mainnet block 60000000 (0x3938700) and the XDPoS voting contract (0x0...088) so every runner exercises identical requests.",
+  "seed": "skynet-754-state-deep-v1",
+  "totalRequests": 300,
+  "concurrency": 4,
+  "timeoutMs": 15000,
+  "fixtures": {
+    "blockNumber": "0x3938700",
+    "votingContract": "0x0000000000000000000000000000000000000088"
+  },
+  "mix": [
+    { "method": "eth_getBlockByNumber", "params": ["{{fixture:blockNumber}}", true], "weight": 30 },
+    {
+      "method": "eth_getLogs",
+      "params": [{ "fromBlock": "{{fixture:blockNumber}}", "toBlock": "{{fixture:blockNumber}}" }],
+      "weight": 25
+    },
+    { "method": "eth_getCode", "params": ["{{fixture:votingContract}}", "{{fixture:blockNumber}}"], "weight": 20 },
+    { "method": "eth_getTransactionCount", "params": ["{{fixture:votingContract}}", "latest"], "weight": 10 },
+    { "method": "eth_blockNumber", "params": [], "weight": 10 },
+    { "method": "eth_syncing", "params": [], "weight": 5 }
+  ]
+}

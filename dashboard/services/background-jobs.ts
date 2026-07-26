@@ -14,7 +14,9 @@
  * Issue: #375 - Background job failure monitoring (lib/job-monitor.ts)
  * Issue: #728 - Snapshot freshness watchdog (30-minute job)
  * Issue: #725 - SSL certificate & domain expiry monitors (lib/expiry-monitor.ts)
+ * Issue: #761 - Ecosystem frontend integrity monitoring (lib/frontend-integrity.ts)
  * Issue: #703 - Explorer/indexer freshness watchdog (5-minute job)
+ * Issue: #753 - Oracle/price-feed deviation monitor (5-minute job)
  * Issue: #727 - Durable webhook delivery retry queue (30-second sweep)
  */
 
@@ -37,10 +39,14 @@ import { startRpcProbeRunner, stopRpcProbeRunner } from './rpc-probe-runner';
 import { startContractWatchPoller, stopContractWatchPoller } from '@/lib/contract-watches';
 import { startBridgeInvariantPoller, stopBridgeInvariantPoller } from '@/lib/bridge-invariants';
 import { startPrivilegedOpsPoller, stopPrivilegedOpsPoller } from '@/lib/privileged-ops';
+import { startTreasuryWatchPoller, stopTreasuryWatchPoller } from '@/lib/treasury-watch';
+import { startMultisigWatchPoller, stopMultisigWatchPoller } from '@/lib/multisig-liveness';
 import { startSnapshotWatchdog, stopSnapshotWatchdog } from '@/lib/snapshot-watchdog';
 import { startExplorerWatchdog, stopExplorerWatchdog } from '@/lib/explorer-watchdog';
+import { startOracleDeviationMonitor, stopOracleDeviationMonitor } from '@/lib/oracle-deviation';
 import { startClientCveMonitor, stopClientCveMonitor } from '@/lib/client-cve-monitor';
 import { checkExpiryMonitors } from '@/lib/expiry-monitor';
+import { checkFrontendIntegrityMonitors } from '@/lib/frontend-integrity';
 import { purgeExpiredStatusSubscribers } from '@/lib/status-subscribers';
 import { startWebhookDeliveryWorker, stopWebhookDeliveryWorker } from '@/lib/webhook-queue';
 import { recordStallPrediction as recordStallPredictionMetric } from '@/lib/metrics';
@@ -779,6 +785,28 @@ function startExpiryMonitor(): void {
 }
 
 // ─────────────────────────────────────────────────────────────
+// Issue #761: Ecosystem frontend integrity monitoring
+// Runs every 15 min. Probes the DNS records (A/AAAA/NS), TLS certificate
+// fingerprint and page content hash of each active property in
+// skynet.frontend_integrity_monitors (migration 166) whose own
+// interval_seconds has elapsed. First probes establish baselines; drift fires
+// deduped alerts (DNS/TLS critical, content warning) that auto-resolve when
+// the observed value returns to baseline.
+// ─────────────────────────────────────────────────────────────
+
+function startFrontendIntegrityMonitor(): void {
+  const intervalMs = parseInt(
+    process.env.FRONTEND_INTEGRITY_CHECK_INTERVAL_MS || String(15 * 60_000),
+    10
+  );
+  logger.info('[FrontendIntegrity] Starting frontend integrity monitor (15-minute interval)');
+  scheduleJob('FrontendIntegrityMonitor', async () => { await checkFrontendIntegrityMonitors(); }, {
+    intervalMs,
+    initialDelayMs: 4 * 60_000, // let the DB and network settle after boot
+  });
+}
+
+// ─────────────────────────────────────────────────────────────
 // Issue #642: status page subscriber expiry sweep
 // Runs hourly. Deletes 'pending' skynet.status_subscribers rows (migration
 // 156) whose verification window has closed. Tolerates the table not
@@ -923,6 +951,37 @@ const jobs: JobConfig[] = [
       startPrivilegedOpsPoller(parseInt(process.env.PRIVILEGED_OPS_INTERVAL_MS || '60000', 10)),
     stopFunction: stopPrivilegedOpsPoller,
   },
+  // Issue #758: Treasury watch + multisig config-drift monitor — polls
+  // eth_getBalance and Safe config view calls (getOwners/getThreshold/
+  // getModulesPaginated/getGuard) for watched foundation/ecosystem wallets
+  // (skynet.treasury_wallets, migration 166) every 60 s, firing
+  // 'treasury_outflow' and 'treasury_config_drift' alerts. Degrades
+  // gracefully when the upstream RPC is down: the wallet is marked errored
+  // and retried next cycle, the job never crashes.
+  {
+    name: 'TreasuryWatchPoller',
+    enabled: process.env.ENABLE_TREASURY_WATCH !== 'false',
+    intervalMs: parseInt(process.env.TREASURY_WATCH_INTERVAL_MS || '60000', 10),
+    startFunction: () =>
+      startTreasuryWatchPoller(parseInt(process.env.TREASURY_WATCH_INTERVAL_MS || '60000', 10)),
+    stopFunction: stopTreasuryWatchPoller,
+  },
+  // Issue #760: Stale-approval and signer-liveness monitoring — per watched
+  // multisig (skynet.multisig_watches, migration 166) refreshes the owner
+  // set via getOwners(), scans eth_getLogs for ApproveHash /
+  // ExecutionSuccess / ExecutionFailure every 60 s, tracks the open queue
+  // and per-signer activity, and fires 'multisig_stale_tx' /
+  // 'signer_inactive' alerts past the per-watch thresholds. Degrades
+  // gracefully when the upstream RPC is down: the watch is marked errored
+  // and retried next cycle, the job never crashes.
+  {
+    name: 'MultisigWatchPoller',
+    enabled: process.env.ENABLE_MULTISIG_WATCHES !== 'false',
+    intervalMs: parseInt(process.env.MULTISIG_WATCH_INTERVAL_MS || '60000', 10),
+    startFunction: () =>
+      startMultisigWatchPoller(parseInt(process.env.MULTISIG_WATCH_INTERVAL_MS || '60000', 10)),
+    stopFunction: stopMultisigWatchPoller,
+  },
   // Issue #728: Snapshot freshness watchdog — HEADs the official mainnet and
   // Apothem snapshot URLs every 30 min, alerts when a snapshot goes stale or
   // shrinks, and feeds the dashboard SnapshotFreshnessPanel via
@@ -944,6 +1003,18 @@ const jobs: JobConfig[] = [
     enabled: process.env.ENABLE_EXPIRY_MONITOR !== 'false',
     intervalMs: parseInt(process.env.EXPIRY_CHECK_INTERVAL_MS || String(6 * 60 * 60_000), 10),
     startFunction: startExpiryMonitor,
+  },
+  // Issue #761: Ecosystem frontend integrity monitoring — probes DNS records,
+  // TLS cert fingerprints and page content hashes for the watched properties
+  // in skynet.frontend_integrity_monitors (migration 166) every 15 min
+  // (per-monitor interval_seconds cadence) and fires deduped drift alerts.
+  // Per-monitor failures degrade gracefully (row marked errored, retried next
+  // cycle); the job never crashes.
+  {
+    name: 'FrontendIntegrityMonitor',
+    enabled: process.env.ENABLE_FRONTEND_INTEGRITY_MONITOR !== 'false',
+    intervalMs: parseInt(process.env.FRONTEND_INTEGRITY_CHECK_INTERVAL_MS || String(15 * 60_000), 10),
+    startFunction: startFrontendIntegrityMonitor,
   },
   // Issue #642: status page subscriber expiry — hourly purge of 'pending'
   // skynet.status_subscribers rows (migration 156) that were never verified
@@ -967,6 +1038,20 @@ const jobs: JobConfig[] = [
     startFunction: () =>
       startExplorerWatchdog(parseInt(process.env.EXPLORER_WATCHDOG_INTERVAL_MS || '300000', 10)),
     stopFunction: stopExplorerWatchdog,
+  },
+  // Issue #753: Oracle/price-feed deviation monitor — polls the configured
+  // price sources (2+ per asset) every 5 min, records per-source prices in
+  // skynet.price_feed_sources and per-asset deviation/depeg samples in
+  // skynet.price_deviation_history (migration 162), and alerts on
+  // cross-source divergence, depeg drift, and broken feeds. Served via
+  // /api/v1/oracles.
+  {
+    name: 'OracleDeviationMonitor',
+    enabled: process.env.ENABLE_PRICE_WATCH !== 'false',
+    intervalMs: parseInt(process.env.PRICE_WATCH_INTERVAL_MS || '300000', 10),
+    startFunction: () =>
+      startOracleDeviationMonitor(parseInt(process.env.PRICE_WATCH_INTERVAL_MS || '300000', 10)),
+    stopFunction: stopOracleDeviationMonitor,
   },
   // Issue #705: Client-version CVE matching — every 10 min cross-references
   // the fleet's reported client builds against the curated CVE registry,

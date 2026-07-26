@@ -64,6 +64,10 @@ export type AlertConditionType =
   | 'bridge_invariant'
   | 'privileged_op'
   | 'reward_shortfall'
+  | 'multisig_stale_tx'
+  | 'signer_inactive'
+  | 'treasury_config_drift'
+  | 'treasury_outflow'
   | 'composite';
 
 export type AlertSeverity = 'critical' | 'warning' | 'info';
@@ -1266,6 +1270,90 @@ export async function firePrivilegedOpAlert(
 }
 
 // ─────────────────────────────────────────────────────────────
+// Issue #760: multisig stale-approval / signer-liveness alerts
+// (rule_type 'multisig_stale_tx' | 'signer_inactive')
+//
+// The MultisigWatchPoller (lib/multisig-liveness.ts) tracks queued Safe
+// transactions (ApproveHash without a matching execution) and per-signer
+// on-chain activity for watched multisigs, and fires one alert per stale
+// queued tx / inactive signer through this engine — same dedup
+// (fingerprint), silence (#496) and delivery path as every other rule.
+// One-shot events like privileged ops: node_id stays NULL and there is no
+// auto-resolution (staleness "recovers" by execution, which the poller
+// records instead of re-firing).
+// ─────────────────────────────────────────────────────────────
+
+export interface MultisigAlertInput {
+  watchId: number | string;
+  label: string;
+  safeAddress: string;
+  kind: 'stale_tx' | 'signer_inactive';
+  severity: AlertSeverity;
+  /** stale_tx: the queued Safe tx hash; signer_inactive: the signer address. */
+  subject: string;
+  /** Whole hours the tx has been queued / the signer has been idle. */
+  ageHours: number;
+}
+
+/**
+ * Fire one alert for a stale queued Safe transaction or an inactive signer.
+ * Returns the new alert id, or null when deduped/silenced.
+ * Dedup fingerprint: watch + kind + subject — the poller also stamps
+ * stale_alerted_at / inactive_alerted_at, so each subject pages once.
+ */
+export async function fireMultisigAlert(
+  input: MultisigAlertInput
+): Promise<number | null> {
+  const conditionType = input.kind === 'stale_tx' ? 'multisig_stale_tx' : 'signer_inactive';
+  const rule: AlertRule = {
+    id: `multisig_watch:${input.watchId}`,
+    name: input.kind === 'stale_tx' ? 'Stale multisig transaction' : 'Multisig signer inactive',
+    nodeId: null,
+    conditionType,
+    thresholdValue: 0,
+    durationMinutes: 0,
+    severity: input.severity,
+    // 7-day cooldown: a re-scan (cursor reset) cannot re-page anyone.
+    cooldownMinutes: 7 * 24 * 60,
+    restoreThresholdValue: null, // one-shot event — no hysteresis (#668)
+    minBreachMinutes: 0,
+    expression: null,
+    groupBy: [],
+    forDurationMinutes: 0,
+  };
+
+  const message =
+    input.kind === 'stale_tx'
+      ? `Queued Safe transaction ${input.subject} on ${input.label} (${input.safeAddress}) ` +
+        `has been awaiting execution for ~${input.ageHours}h without being executed`
+      : `Signer ${input.subject} of watched Safe ${input.label} (${input.safeAddress}) ` +
+        `has shown no on-chain activity for ~${input.ageHours}h`;
+
+  const node: BreachingNode = {
+    nodeId: null,
+    nodeName: input.label,
+    fingerprintKey: `${input.kind}:${input.subject}`,
+    message,
+    value: input.ageHours,
+  };
+
+  const fingerprint = computeFingerprint(rule.id, rule.conditionType, node.fingerprintKey);
+
+  if (await isSilenced(rule, node, fingerprint)) return null;
+
+  const alertId = await fireAlert(rule, node, fingerprint);
+  if (alertId == null) return null;
+
+  logger.info(`[AlertEngine] fired ${conditionType} for watch ${input.watchId}`, {
+    label: input.label,
+    subject: input.subject,
+    alertId,
+  });
+  await deliverFiring(alertId, rule, node);
+  return alertId;
+}
+
+// ─────────────────────────────────────────────────────────────
 // Epic #477: reward shortfall alerts (rule_type 'reward_shortfall')
 //
 // The reward ledger sync (lib/reward-ledger.ts) compares each masternode's
@@ -1351,6 +1439,149 @@ export async function fireRewardShortfallAlert(
   await deliverFiring(alertId, rule, node);
   return alertId;
 }
+
+// ─────────────────────────────────────────────────────────────
+// Issue #758: treasury watch alerts (rule_type 'treasury_config_drift'
+// and 'treasury_outflow')
+//
+// The TreasuryWatchPoller (lib/treasury-watch.ts) tracks labeled
+// foundation/ecosystem wallets (migration 161) and fires one alert per
+// detected event through this engine — same dedup (fingerprint), silence
+// (#496) and delivery path as metric-based rules. Both kinds are one-shot
+// events (no auto-resolution) and not node-scoped: node_id stays NULL.
+// ─────────────────────────────────────────────────────────────
+
+export interface TreasuryConfigDriftAlertInput {
+  walletId: number | string;
+  label: string;
+  address: string;
+  chainId: number;
+  /** Human-readable old → new descriptions, one per changed config field. */
+  changes: string[];
+  severity: AlertSeverity;
+  blockNumber: number;
+}
+
+/**
+ * Fire one alert for a Safe config drift on a watched treasury wallet
+ * (owner swap, threshold change, module/guard change).
+ * Returns the new alert id, or null when deduped/silenced.
+ * Dedup fingerprint: wallet + the observed change set — re-reading the same
+ * drifted config (e.g. after a state resync) cannot duplicate the alert.
+ */
+export async function fireTreasuryConfigDriftAlert(
+  input: TreasuryConfigDriftAlertInput
+): Promise<number | null> {
+  const rule: AlertRule = {
+    id: `treasury_wallet:${input.walletId}`,
+    name: 'Treasury Safe config drift',
+    nodeId: null,
+    conditionType: 'treasury_config_drift',
+    thresholdValue: 0,
+    durationMinutes: 0,
+    severity: input.severity,
+    // 7-day cooldown: a rediscovery of the same drift does not re-page.
+    cooldownMinutes: 7 * 24 * 60,
+    restoreThresholdValue: null, // one-shot event — no hysteresis (#668)
+    minBreachMinutes: 0,
+    expression: null,
+    groupBy: [],
+    forDurationMinutes: 0,
+  };
+
+  const node: BreachingNode = {
+    nodeId: null,
+    nodeName: input.label,
+    fingerprintKey: input.changes.join(' | '),
+    message:
+      `Safe config changed on watched treasury wallet ${input.label} (${input.address}, ` +
+      `chain ${input.chainId}) at block ${input.blockNumber}: ${input.changes.join('; ')}`,
+    value: input.blockNumber,
+  };
+
+  const fingerprint = computeFingerprint(rule.id, rule.conditionType, node.fingerprintKey);
+
+  if (await isSilenced(rule, node, fingerprint)) return null;
+
+  const alertId = await fireAlert(rule, node, fingerprint);
+  if (alertId == null) return null;
+
+  logger.info(`[AlertEngine] fired treasury_config_drift for wallet ${input.walletId}`, {
+    label: input.label,
+    alertId,
+  });
+  await deliverFiring(alertId, rule, node);
+  return alertId;
+}
+
+export interface TreasuryOutflowAlertInput {
+  walletId: number | string;
+  label: string;
+  address: string;
+  chainId: number;
+  /** Decimal wei strings — formatted here, never parsed as floats. */
+  amountWei: string;
+  destination: string;
+  previousBalanceWei: string;
+  newBalanceWei: string;
+  severity: AlertSeverity;
+  blockNumber: number;
+}
+
+/**
+ * Fire one alert for a large outflow from a watched treasury wallet.
+ * Returns the new alert id, or null when deduped/silenced.
+ * Dedup fingerprint: wallet + detection block — one alert per observed
+ * balance drop, even across poll cycles.
+ */
+export async function fireTreasuryOutflowAlert(
+  input: TreasuryOutflowAlertInput
+): Promise<number | null> {
+  const rule: AlertRule = {
+    id: `treasury_wallet:${input.walletId}`,
+    name: 'Treasury large outflow',
+    nodeId: null,
+    conditionType: 'treasury_outflow',
+    thresholdValue: 0,
+    durationMinutes: 0,
+    severity: input.severity,
+    // 24h cooldown: an outflow straddling two poll cycles does not re-page.
+    cooldownMinutes: 24 * 60,
+    restoreThresholdValue: null, // one-shot event — no hysteresis (#668)
+    minBreachMinutes: 0,
+    expression: null,
+    groupBy: [],
+    forDurationMinutes: 0,
+  };
+
+  const node: BreachingNode = {
+    nodeId: null,
+    nodeName: input.label,
+    fingerprintKey: String(input.blockNumber),
+    message:
+      `Large outflow of ~${weiToXdcApprox(input.amountWei)} XDC from watched treasury ` +
+      `wallet ${input.label} (${input.address}, chain ${input.chainId}) to ${input.destination} ` +
+      `(balance ${weiToXdcApprox(input.previousBalanceWei)} → ` +
+      `${weiToXdcApprox(input.newBalanceWei)} XDC, block ${input.blockNumber})`,
+    value: input.blockNumber,
+  };
+
+  const fingerprint = computeFingerprint(rule.id, rule.conditionType, node.fingerprintKey);
+
+  if (await isSilenced(rule, node, fingerprint)) return null;
+
+  const alertId = await fireAlert(rule, node, fingerprint);
+  if (alertId == null) return null;
+
+  logger.info(`[AlertEngine] fired treasury_outflow for wallet ${input.walletId}`, {
+    label: input.label,
+    amountWei: input.amountWei,
+    alertId,
+  });
+  await deliverFiring(alertId, rule, node);
+  return alertId;
+}
+
 
 // ─────────────────────────────────────────────────────────────
 // Issue #668: per-fingerprint condition state (migration 149)

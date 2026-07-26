@@ -548,6 +548,39 @@ paths:
           description: Unauthorized
         '404':
           description: Monitor not found
+  /api/security/frontend-integrity:
+    delete:
+      summary: Delete security frontend integrity
+      description: Deprecated unversioned route. No public successor.
+      deprecated: true
+      tags: [legacy]
+      responses:
+        '200':
+          description: Success
+    get:
+      summary: List security frontend integrity
+      description: Deprecated unversioned route. No public successor.
+      deprecated: true
+      tags: [legacy]
+      responses:
+        '200':
+          description: Success
+    patch:
+      summary: Update security frontend integrity
+      description: Deprecated unversioned route. No public successor.
+      deprecated: true
+      tags: [legacy]
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Submit security frontend integrity
+      description: Deprecated unversioned route. No public successor.
+      deprecated: true
+      tags: [legacy]
+      responses:
+        '200':
+          description: Success
   /api/security/nodes:
     get:
       summary: Get per-node security posture
@@ -1816,6 +1849,57 @@ paths:
       responses:
         '200':
           description: Success
+  /api/v1/masternodes/failover-events:
+    get:
+      summary: Failover history + time-to-recover metrics for watched pairs (#737)
+      description: >-
+        Issue #737. Lists recorded failover transitions (primary stops
+        signing, standby starts — each with a ttr_seconds time-to-recover)
+        and concurrent-signing overlaps for registered failover pairs, plus
+        aggregate TTR metrics (avg/min/max, 24h counts, last failover).
+        Filters: address (masternode), eventType (failover|concurrent_signing),
+        page/limit (<=100); scan=0 serves recorded history without running a
+        detection scan. Degrades with persisted=false when migration 165 is
+        not applied.
+      tags: [v1]
+      security: []
+      responses:
+        '200':
+          description: Failover events, TTR summary and pagination
+        '400':
+          description: Invalid address or eventType filter
+  /api/v1/masternodes/failover-pairs:
+    get:
+      summary: List registered failover pairs (#737)
+      description: >-
+        Issue #737. Lists operator-declared primary/standby node pairs per
+        masternode identity. Runs one detection scan by default (scan=0 to
+        skip). Degrades with persisted=false when migration 165 is not
+        applied.
+      tags: [v1]
+      security: []
+      responses:
+        '200':
+          description: Registered failover pairs
+    post:
+      summary: Register or update a failover pair (#737)
+      description: >-
+        Issue #737. Declares the primary and standby node (ethstats node
+        names) serving one masternode identity. Body: { masternode,
+        primaryNode, standbyNode, label?, enabled?, detectionWindowSecs? }.
+        One pair per masternode; re-posting updates config and preserves the
+        detection cursor unless the node names changed. Requires a Bearer
+        token.
+      tags: [v1]
+      responses:
+        '200':
+          description: Pair registered/updated
+        '400':
+          description: Invalid address or pair input
+        '401':
+          description: Unauthorized
+        '503':
+          description: Registry unavailable — migration 165 not applied
   /api/v1/masternodes/penalties:
     get:
       summary: List masternodes penalties
@@ -1861,6 +1945,122 @@ paths:
       responses:
         '200':
           description: Success
+  /api/v1/multisig-watches:
+    get:
+      summary: List watched multisigs (#760)
+      description: >-
+        Lists configured multisig (Safe) watches polled by the
+        MultisigWatchPoller background job — queued-transaction staleness and
+        signer-liveness tracking. With ?id=<id>, returns that watch plus its
+        tracked queue (multisig_queued_txs) and signer registry
+        (multisig_signers). Requires authentication.
+      operationId: listMultisigWatches
+      tags: [v1, alerts]
+      parameters:
+        - name: id
+          in: query
+          required: false
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Watch list, or watch detail with queue and signers
+        '400':
+          description: Invalid id
+        '401':
+          description: Unauthorized
+        '404':
+          description: Watch not found
+    post:
+      summary: Create a multisig watch (#760)
+      description: >-
+        Watches one Safe for stale queued transactions (ApproveHash without a
+        matching execution past stale_after_seconds, default 72 h) and
+        inactive signers (no on-chain activity past
+        signer_inactive_after_seconds, default 30 d). Duplicate
+        (chain_id, safe_address) returns the existing watch with 200.
+      operationId: createMultisigWatch
+      tags: [v1, alerts]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [safe_address, label]
+              properties:
+                safe_address:
+                  type: string
+                  description: Safe address (0x or xdc prefixed, 40 hex chars)
+                label:
+                  type: string
+                chain_id:
+                  type: integer
+                  enum: [50, 51]
+                  default: 50
+                stale_after_seconds:
+                  type: integer
+                  minimum: 3600
+                  default: 259200
+                signer_inactive_after_seconds:
+                  type: integer
+                  minimum: 86400
+                  default: 2592000
+                severity:
+                  type: string
+                  enum: [critical, warning, info]
+                  default: warning
+      responses:
+        '200':
+          description: Watch already existed (deduplicated)
+        '201':
+          description: Watch created
+        '400':
+          description: Validation failed
+        '401':
+          description: Unauthorized
+    patch:
+      summary: Update a multisig watch (#760)
+      description: >-
+        Updates label / severity / thresholds / is_active (?id=<id>).
+        Re-activating a watch clears its errored state.
+      operationId: updateMultisigWatch
+      tags: [v1, alerts]
+      parameters:
+        - name: id
+          in: query
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Watch updated
+        '400':
+          description: Validation failed
+        '401':
+          description: Unauthorized
+        '404':
+          description: Watch not found
+    delete:
+      summary: Delete a multisig watch (#760)
+      description: >-
+        Deletes a watch (?id=<id>); its queue/signer rows cascade. Fired
+        alerts are kept as history.
+      operationId: deleteMultisigWatch
+      tags: [v1, alerts]
+      parameters:
+        - name: id
+          in: query
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Watch deleted
+        '401':
+          description: Unauthorized
+        '404':
+          description: Watch not found
   /api/v1/network/benchmarks:
     get:
       summary: Public XDC performance benchmarks
@@ -2043,6 +2243,51 @@ paths:
                     type: boolean
                   data:
                     $ref: '#/components/schemas/NetworkHealth'
+  /api/v1/network/loadtests:
+    get:
+      summary: RPC load-test run history
+      description: >-
+        Ingested RPC load-test run aggregates (issue #754), newest first,
+        from skynet.rpc_loadtest_runs (migration 164). Runs are produced by
+        the benchmark harness (scripts/rpc-loadtest.mjs) executing versioned,
+        seeded scenarios (spec rpc-loadtest/v1, see docs/RPC-LOADTESTING.md).
+        Degrades to 200 with persisted:false when migration 164 has not been
+        applied.
+      tags: [v1, network]
+      parameters:
+        - in: query
+          name: scenario
+          schema: { type: string }
+          description: Exact scenarioId filter (e.g. read-heavy).
+        - in: query
+          name: endpoint
+          schema: { type: string }
+          description: Exact endpoint URL filter.
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        '200':
+          description: Stored run aggregates (or persisted:false when the table is missing)
+        '400':
+          description: Invalid limit or endpoint filter
+    post:
+      summary: Ingest an RPC load-test run
+      description: >-
+        Validates and stores one finished load-test run (schema
+        rpc-loadtest-result/v1, issue #754). Only aggregates are persisted —
+        raw per-request sample streams are dropped at validation. Requires a
+        Bearer API key; answers 503 when migration 164 has not been applied.
+      tags: [v1, network]
+      responses:
+        '200':
+          description: Run ingested; returns the stored row id
+        '400':
+          description: Payload failed rpc-loadtest-result/v1 validation
+        '401':
+          description: Unauthorized
+        '503':
+          description: Load-test store unavailable (migration 164 not applied)
   /api/v1/network/operator-diversity:
     get:
       summary: Operator attribution and operator-weighted diversity
@@ -2671,6 +2916,14 @@ paths:
           description: No attribution for the node key
         '503':
           description: Operator registry unavailable (migration 160 not applied)
+  /api/v1/oracles:
+    get:
+      summary: List oracles
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
   /api/v1/peers/census:
     get:
       summary: P2P network census from the discv4 crawler
@@ -3067,6 +3320,43 @@ paths:
       description: Auto-generated scaffold — hand-fill request/response details.
       tags: [v1]
       security: []
+      responses:
+        '200':
+          description: Success
+  /api/v1/treasury:
+    get:
+      summary: List treasury
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+  /api/v1/treasury/wallets:
+    delete:
+      summary: Delete treasury wallets
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+    get:
+      summary: List treasury wallets
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+    patch:
+      summary: Update treasury wallets
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Submit treasury wallets
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
       responses:
         '200':
           description: Success

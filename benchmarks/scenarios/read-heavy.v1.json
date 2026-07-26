@@ -1,0 +1,22 @@
+{
+  "specVersion": "rpc-loadtest/v1",
+  "scenarioId": "read-heavy",
+  "version": 1,
+  "description": "Cheap read mix approximating explorer/wallet traffic: chain tip polling, pinned-block retrieval, balance checks. Fixtures are pinned to XDC mainnet block 60000000 (0x3938700) and the XDPoS voting contract (0x0...088) so every runner exercises identical requests.",
+  "seed": "skynet-754-read-heavy-v1",
+  "totalRequests": 600,
+  "concurrency": 8,
+  "timeoutMs": 10000,
+  "fixtures": {
+    "blockNumber": "0x3938700",
+    "votingContract": "0x0000000000000000000000000000000000000088"
+  },
+  "mix": [
+    { "method": "eth_blockNumber", "params": [], "weight": 40 },
+    { "method": "eth_getBlockByNumber", "params": ["{{fixture:blockNumber}}", false], "weight": 25 },
+    { "method": "eth_getBalance", "params": ["{{fixture:votingContract}}", "latest"], "weight": 15 },
+    { "method": "eth_gasPrice", "params": [], "weight": 10 },
+    { "method": "eth_chainId", "params": [], "weight": 5 },
+    { "method": "net_version", "params": [], "weight": 5 }
+  ]
+}

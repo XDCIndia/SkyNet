@@ -1100,6 +1100,155 @@ function ExpiryMonitorsSection() {
   );
 }
 
+// ─── Ecosystem Frontend Integrity Monitors (Issue #761) ─────────────────────
+interface FrontendIntegrityMonitor {
+  id: number;
+  name: string;
+  url: string;
+  check_dns: boolean;
+  check_tls: boolean;
+  check_content: boolean;
+  interval_seconds: number;
+  is_active: boolean;
+  last_checked_at: string | null;
+  last_changed_at: string | null;
+  last_error: string | null;
+  consecutive_failures: number;
+  dns_status: 'disabled' | 'pending' | 'ok' | 'changed' | 'error';
+  tls_status: 'disabled' | 'pending' | 'ok' | 'changed' | 'error';
+  content_status: 'disabled' | 'pending' | 'ok' | 'changed' | 'error';
+  overdue: boolean;
+  errored: boolean;
+}
+
+type AspectStatus = FrontendIntegrityMonitor['dns_status'];
+
+const ASPECT_STATUS_STYLE: Record<AspectStatus, string> = {
+  changed:  'bg-[var(--critical)]/15 text-[var(--critical)] border-[var(--critical)]/30',
+  error:    'bg-[var(--warning)]/15 text-[var(--warning)] border-[var(--warning)]/30',
+  ok:       'bg-[var(--success)]/15 text-[var(--success)] border-[var(--success)]/30',
+  pending:  'bg-[var(--bg-hover)] text-[var(--text-tertiary)] border-[var(--border-subtle)]',
+  disabled: 'bg-[var(--bg-hover)] text-[var(--text-tertiary)] border-[var(--border-subtle)]',
+};
+
+function AspectBadge({ label, status }: { label: string; status: AspectStatus }) {
+  return (
+    <span className={`inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-xl border ${ASPECT_STATUS_STYLE[status]}`}>
+      {label}: {status === 'disabled' ? 'off' : status}
+    </span>
+  );
+}
+
+function formatInterval(seconds: number): string {
+  if (seconds % 3600 === 0) return `${seconds / 3600}h`;
+  if (seconds % 60 === 0) return `${seconds / 60}m`;
+  return `${seconds}s`;
+}
+
+function FrontendIntegritySection() {
+  const [monitors, setMonitors] = useState<FrontendIntegrityMonitor[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const load = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      const res = await fetch('/api/security/frontend-integrity');
+      const json = await res.json();
+      if (!res.ok || !json.success) throw new Error(json.error || `HTTP ${res.status}`);
+      setMonitors(json.data);
+      setError(null);
+    } catch (e: any) {
+      setError(e?.message ?? 'Failed to load frontend integrity monitors');
+    } finally {
+      setRefreshing(false);
+    }
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+
+  return (
+    <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl overflow-hidden">
+      {/* Header */}
+      <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-[var(--border-subtle)] bg-[var(--bg-header)]">
+        <div className="flex items-center gap-2">
+          <Globe className="w-4 h-4 text-[var(--accent-blue)]" />
+          <h2 className="text-sm font-medium">Ecosystem Frontend Integrity</h2>
+          <span className="text-xs text-[var(--text-tertiary)]">DNS · TLS fingerprint · content hash</span>
+        </div>
+        <button
+          onClick={load}
+          className="flex items-center gap-1.5 px-2.5 py-1 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] rounded-xl transition-colors"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} /> Refresh
+        </button>
+      </div>
+
+      {/* Body */}
+      {error ? (
+        <div className="flex items-center gap-2 px-4 py-6 text-sm text-[var(--critical)]">
+          <AlertTriangle className="w-4 h-4 flex-shrink-0" /> {error}
+        </div>
+      ) : !monitors ? (
+        <div className="flex items-center justify-center py-10 text-[var(--text-tertiary)]">
+          <RefreshCw className="w-4 h-4 animate-spin mr-2" /> Loading frontend integrity monitors…
+        </div>
+      ) : monitors.length === 0 ? (
+        <div className="px-4 py-10 text-center text-sm text-[var(--text-tertiary)]">
+          No properties watched. Monitors are seeded by migration 166 and probed at each monitor&apos;s own interval.
+        </div>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-[var(--border-subtle)] text-xs text-[var(--text-tertiary)] uppercase tracking-wide">
+                <th className="px-3 py-2.5 text-left font-medium">Property</th>
+                <th className="px-3 py-2.5 text-left font-medium">Integrity</th>
+                <th className="px-3 py-2.5 text-left font-medium">Interval</th>
+                <th className="px-3 py-2.5 text-left font-medium">Last Checked</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[var(--border-subtle)]">
+              {monitors.map(m => (
+                <tr key={m.id} className={`hover:bg-[var(--bg-hover)] transition-colors ${m.is_active ? '' : 'opacity-50'}`}>
+                  <td className="px-3 py-2.5">
+                    <div className="text-xs font-medium text-[var(--text-primary)]">{m.name}</div>
+                    <code className="font-mono text-xs text-[var(--text-tertiary)]">{m.url}</code>
+                    {m.last_error && (
+                      <div className="flex items-center gap-1 mt-0.5 text-xs text-[var(--warning)]" title={m.last_error}>
+                        <AlertTriangle className="w-3 h-3 flex-shrink-0" />
+                        <span className="truncate max-w-[260px]">{m.last_error}</span>
+                      </div>
+                    )}
+                  </td>
+                  <td className="px-3 py-2.5">
+                    <div className="flex flex-wrap gap-1">
+                      <AspectBadge label="DNS" status={m.dns_status} />
+                      <AspectBadge label="TLS" status={m.tls_status} />
+                      <AspectBadge label="Content" status={m.content_status} />
+                    </div>
+                  </td>
+                  <td className="px-3 py-2.5">
+                    <span className={`text-xs tabular-nums ${m.overdue ? 'text-[var(--warning)] font-medium' : 'text-[var(--text-secondary)]'}`}>
+                      {formatInterval(m.interval_seconds)}{m.overdue ? ' (overdue)' : ''}
+                    </span>
+                  </td>
+                  <td className="px-3 py-2.5">
+                    <span className="inline-flex items-center gap-1 text-xs text-[var(--text-tertiary)]">
+                      <Clock className="w-3 h-3" />
+                      {m.last_checked_at ? new Date(m.last_checked_at).toLocaleString() : 'never'}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ─── Page ─────────────────────────────────────────────────────────────────────
 // ─── Main page ────────────────────────────────────────────────────────────────
 export default function SecurityPage() {
@@ -1160,6 +1309,9 @@ export default function SecurityPage() {
 
             {/* SSL & domain expiry monitors (#725) */}
             <ExpiryMonitorsSection />
+
+            {/* Ecosystem frontend integrity monitors (#761) */}
+            <FrontendIntegritySection />
 
             {/* KYC Governance Flow */}
             <div>
