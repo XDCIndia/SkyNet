@@ -4,9 +4,12 @@ import { withErrorHandling } from '@/lib/errors';
 import { authenticateRequest, unauthorizedResponse } from '@/lib/auth';
 import { z } from 'zod';
 
+// All supported channel types (#497 added slack/discord/pagerduty/opsgenie)
+const CHANNEL_TYPES = ['telegram', 'email', 'webhook', 'slack', 'discord', 'pagerduty', 'opsgenie'] as const;
+
 // Query params schema
 const AlertChannelsQuerySchema = z.object({
-  channelType: z.enum(['telegram', 'email', 'webhook']).optional(),
+  channelType: z.enum(CHANNEL_TYPES).optional(),
   isActive: z.coerce.boolean().optional(),
 });
 
@@ -35,11 +38,46 @@ const WebhookConfigSchema = z.object({
   secret: z.string().optional(),
 });
 
+// Slack incoming webhook config (#497)
+const SlackConfigSchema = z.object({
+  webhookUrl: z.string().url(),
+  channel: z.string().max(100).optional(),
+  username: z.string().max(100).optional(),
+});
+
+// Discord webhook config (#497)
+const DiscordConfigSchema = z.object({
+  webhookUrl: z.string().url(),
+  username: z.string().max(100).optional(),
+});
+
+// PagerDuty Events API v2 config (#497)
+const PagerDutyConfigSchema = z.object({
+  routingKey: z.string().min(1),
+});
+
+// OpsGenie v2 alerts API config (#497)
+const OpsGenieConfigSchema = z.object({
+  apiKey: z.string().min(1),
+  region: z.enum(['us', 'eu']).default('us'),
+});
+
 // Alert channel schema
 const AlertChannelSchema = z.object({
   name: z.string().min(1).max(100),
-  channelType: z.enum(['telegram', 'email', 'webhook']),
-  config: z.union([TelegramConfigSchema, EmailConfigSchema, WebhookConfigSchema]),
+  channelType: z.enum(CHANNEL_TYPES),
+  config: z.union([
+    TelegramConfigSchema,
+    EmailConfigSchema,
+    WebhookConfigSchema,
+    SlackConfigSchema,
+    DiscordConfigSchema,
+    PagerDutyConfigSchema,
+    OpsGenieConfigSchema,
+  ]),
+  // Per-channel severity gate (#497): only alerts at or above this severity
+  // are delivered to the channel. Default 'info' = everything.
+  minSeverity: z.enum(['critical', 'warning', 'info']).optional(),
   isActive: z.boolean().default(true),
 });
 
@@ -80,19 +118,40 @@ async function getHandler(request: NextRequest) {
 
   const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
 
-  const channels = await queryAll(`
-    SELECT 
-      id,
-      name,
-      channel_type as "channelType",
-      config,
-      is_active as "isActive",
-      created_at as "createdAt",
-      updated_at as "updatedAt"
-    FROM skynet.alert_channels
-    ${whereClause}
-    ORDER BY created_at DESC
-  `, values);
+  // min_severity comes from migration 102 — fall back to the pre-migration
+  // column list when it hasn't been applied yet.
+  let channels;
+  try {
+    channels = await queryAll(`
+      SELECT
+        id,
+        name,
+        channel_type as "channelType",
+        config,
+        min_severity as "minSeverity",
+        is_active as "isActive",
+        created_at as "createdAt",
+        updated_at as "updatedAt"
+      FROM skynet.alert_channels
+      ${whereClause}
+      ORDER BY created_at DESC
+    `, values);
+  } catch (err: any) {
+    if (!err?.message?.includes('min_severity')) throw err;
+    channels = await queryAll(`
+      SELECT
+        id,
+        name,
+        channel_type as "channelType",
+        config,
+        is_active as "isActive",
+        created_at as "createdAt",
+        updated_at as "updatedAt"
+      FROM skynet.alert_channels
+      ${whereClause}
+      ORDER BY created_at DESC
+    `, values);
+  }
 
   // Mask sensitive config values
   const sanitizedChannels = channels.map(channel => ({
@@ -135,6 +194,17 @@ function maskConfig(config: any, channelType: string): any {
         );
       }
       break;
+    case 'slack':
+    case 'discord':
+      // Webhook URLs are bearer secrets — anyone holding one can post.
+      masked.webhookUrl = config.webhookUrl ? '••••' : '';
+      break;
+    case 'pagerduty':
+      masked.routingKey = config.routingKey ? '••••••••' : '';
+      break;
+    case 'opsgenie':
+      masked.apiKey = config.apiKey ? '••••••••' : '';
+      break;
   }
   return masked;
 }
@@ -153,13 +223,23 @@ async function postHandler(request: NextRequest) {
   const body = await request.json();
   const validated = AlertChannelSchema.parse(body);
 
-  const result = await queryOne(
-    `INSERT INTO skynet.alert_channels 
-     (name, channel_type, config, is_active)
-     VALUES ($1, $2, $3, $4)
-     RETURNING id, name, channel_type as "channelType", config, is_active as "isActive", created_at as "createdAt"`,
-    [validated.name, validated.channelType, JSON.stringify(validated.config), validated.isActive]
-  );
+  // min_severity (migration 102) is only referenced when explicitly provided,
+  // so channel creation still works against a pre-migration database.
+  const result = validated.minSeverity !== undefined
+    ? await queryOne(
+        `INSERT INTO skynet.alert_channels
+         (name, channel_type, config, is_active, min_severity)
+         VALUES ($1, $2, $3, $4, $5)
+         RETURNING id, name, channel_type as "channelType", config, min_severity as "minSeverity", is_active as "isActive", created_at as "createdAt"`,
+        [validated.name, validated.channelType, JSON.stringify(validated.config), validated.isActive, validated.minSeverity]
+      )
+    : await queryOne(
+        `INSERT INTO skynet.alert_channels
+         (name, channel_type, config, is_active)
+         VALUES ($1, $2, $3, $4)
+         RETURNING id, name, channel_type as "channelType", config, is_active as "isActive", created_at as "createdAt"`,
+        [validated.name, validated.channelType, JSON.stringify(validated.config), validated.isActive]
+      );
 
   return NextResponse.json({
     success: true,
@@ -212,6 +292,10 @@ async function putHandler(request: NextRequest) {
   if (validated.isActive !== undefined) {
     fields.push(`is_active = $${paramIndex++}`);
     values.push(validated.isActive);
+  }
+  if (validated.minSeverity !== undefined) {
+    fields.push(`min_severity = $${paramIndex++}`);
+    values.push(validated.minSeverity);
   }
 
   fields.push(`updated_at = NOW()`);

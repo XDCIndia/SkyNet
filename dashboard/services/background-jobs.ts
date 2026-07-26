@@ -10,6 +10,7 @@
 
 import { startAlertEngine as startLegacyAlertEngine } from './alert-trigger';
 import { startAlertEngine } from '@/lib/alert-trigger-engine';
+import { startEscalationEngine } from '@/lib/alert-escalation';
 import { query } from '@/lib/db';
 import { logger } from '@/lib/logger';
 import { startNodeDiscovery } from './node-discovery';
@@ -426,6 +427,14 @@ const jobs: JobConfig[] = [
     enabled: process.env.ENABLE_INVALID_ANCESTOR_DETECTOR !== 'false',
     intervalMs: 5 * 60_000,
     startFunction: startInvalidAncestorDetector,
+  },
+  // Issue #497: On-call escalation sweep — re-notifies unacknowledged alerts
+  // per the table-driven policy in skynet.alert_escalations (migration 102).
+  {
+    name: 'AlertEscalationEngine',
+    enabled: process.env.ENABLE_ALERT_ESCALATION !== 'false',
+    intervalMs: 60_000,
+    startFunction: () => startEscalationEngine(parseInt(process.env.ALERT_ESCALATION_INTERVAL_MS || '60000', 10)),
   },
 ];
 
