@@ -3,6 +3,7 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import DashboardLayout from '@/components/DashboardLayout';
 import GasOraclePanel from '@/components/GasOraclePanel';
+import MempoolPanel from '@/components/MempoolPanel';
 import { Term } from '@/components/ui/Glossary';
 import {
   Activity,
@@ -761,6 +762,10 @@ export default function NetworkPage() {
 
           <div className="mb-6">
             <GasOraclePanel />
+          </div>
+
+          <div className="mb-6">
+            <MempoolPanel />
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
