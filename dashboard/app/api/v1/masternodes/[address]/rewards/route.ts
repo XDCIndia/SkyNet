@@ -25,6 +25,12 @@ export const dynamic = 'force-dynamic';
 
 const ADDRESS_RE = /^(0x|xdc)[0-9a-fA-F]{40}$/;
 
+/** Filename suffix for range-scoped exports, e.g. "-e11990-12000". */
+function rangeFilenameSuffix(sinceEpoch: number | null, untilEpoch: number | null): string {
+  if (sinceEpoch == null && untilEpoch == null) return '';
+  return `-e${sinceEpoch ?? ''}-${untilEpoch ?? ''}`;
+}
+
 /**
  * GET /api/v1/masternodes/[address]/rewards
  * Operator reward ledger + tax export (Epic #477).
@@ -38,8 +44,12 @@ const ADDRESS_RE = /^(0x|xdc)[0-9a-fA-F]{40}$/;
  *   page, limit (<=500), sinceEpoch, untilEpoch — JSON listing filters
  *   live=0      — skip the chain sync (serve ledger only)
  *   epochs=N    — how many recent epochs to sync (default 10, max 30)
- *   format=csv  — streamed CSV export of ALL recorded rows (no pagination)
- *   format=pdf  — PDF reward statement (epoch rows + totals + fiat provenance)
+ *   format=csv  — streamed CSV export (no pagination); sinceEpoch/untilEpoch
+ *                 scope the statement to an epoch range (#738)
+ *   format=pdf  — PDF reward statement over the same rows and epoch range
+ *                 (epoch rows + totals + fiat provenance)
+ *   /efficiency — reward efficiency score: realized vs theoretical with
+ *                 miss-cost attribution (Issue #738)
  *
  * Degrades gracefully: when the RPC is unreachable the response serves the
  * recorded ledger with `chainAvailable: false`; when migration 117/151 has
@@ -95,24 +105,34 @@ export async function GET(
     const quote = await getXdcPriceQuote();
     const priceUsd = quote.priceUsd;
 
-    // CSV export: stream every recorded row (no pagination) — tax export.
+    // CSV export: stream recorded rows (no pagination) — tax export.
+    // sinceEpoch/untilEpoch scope the statement to an epoch range (#738).
     if (format === 'csv') {
-      return streamRewardsCsv(address, priceUsd);
+      return streamRewardsCsv(address, priceUsd, {
+        sinceEpoch: sinceEpoch ?? undefined,
+        untilEpoch: untilEpoch ?? undefined,
+      });
     }
 
-    // PDF export: full-ledger statement with fiat provenance.
+    // PDF export: ledger statement with fiat provenance (same rows + range
+    // as the CSV export, #738).
     if (format === 'pdf') {
+      const range = { sinceEpoch: sinceEpoch ?? undefined, untilEpoch: untilEpoch ?? undefined };
       const rows: EpochReward[] = [];
-      for await (const row of iterateEpochRewards(address)) rows.push(row);
+      for await (const row of iterateEpochRewards(address, 500, range)) rows.push(row);
+      const rangeLabel =
+        sinceEpoch != null || untilEpoch != null
+          ? ` (epochs ${sinceEpoch ?? '…'}-${untilEpoch ?? '…'})`
+          : '';
       const pdf = buildRewardsPdf(new Map([[address, rows]]), {
-        subject: `Masternode ${address}`,
+        subject: `Masternode ${address}${rangeLabel}`,
         priceUsd,
         priceSource: quote.source,
       });
       return new Response(new Uint8Array(pdf), {
         headers: {
           'Content-Type': 'application/pdf',
-          'Content-Disposition': `attachment; filename="xdc-rewards-${address.slice(0, 10)}.pdf"`,
+          'Content-Disposition': `attachment; filename="xdc-rewards-${address.slice(0, 10)}${rangeFilenameSuffix(sinceEpoch, untilEpoch)}.pdf"`,
           'Cache-Control': 'no-store',
           'X-Content-Type-Options': 'nosniff',
         },
@@ -147,6 +167,12 @@ export async function GET(
       sinceEpoch: sinceEpoch ?? undefined,
       untilEpoch: untilEpoch ?? undefined,
     });
+
+    // Range-scoped export links (#738): the CSV/PDF statements and the
+    // efficiency endpoint honor the same sinceEpoch/untilEpoch filter.
+    const rangeQuery =
+      (sinceEpoch != null ? `&sinceEpoch=${sinceEpoch}` : '') +
+      (untilEpoch != null ? `&untilEpoch=${untilEpoch}` : '');
 
     // null => migration 117/151 not applied yet: degrade to chain-only payload.
     const persisted = result !== null;
@@ -183,8 +209,9 @@ export async function GET(
           priceUsd,
           priceSource: quote.source,
           priceFetchedAt: quote.fetchedAt,
-          exportCsv: `/api/v1/masternodes/${address}/rewards?format=csv&live=0`,
-          exportPdf: `/api/v1/masternodes/${address}/rewards?format=pdf&live=0`,
+          exportCsv: `/api/v1/masternodes/${address}/rewards?format=csv&live=0${rangeQuery}`,
+          exportPdf: `/api/v1/masternodes/${address}/rewards?format=pdf&live=0${rangeQuery}`,
+          efficiencyScore: `/api/v1/masternodes/${address}/rewards/efficiency?live=0${rangeQuery}`,
           pagination: {
             page,
             limit,
@@ -210,14 +237,19 @@ export async function GET(
 }
 
 /**
- * Stream the full reward ledger for an address as CSV (RFC 4180, CRLF line
+ * Stream the reward ledger for an address as CSV (RFC 4180, CRLF line
  * endings). Rows are pulled from the DB in pages via an async generator, so
  * memory stays flat regardless of ledger size. A trailing TOTAL row carries
- * bigint-exact wei sums for tax reconciliation.
+ * bigint-exact wei sums for tax reconciliation. `range` scopes the export
+ * to an epoch window (Issue #738).
  */
-async function streamRewardsCsv(address: string, priceUsd: number | null): Promise<Response> {
+async function streamRewardsCsv(
+  address: string,
+  priceUsd: number | null,
+  range: { sinceEpoch?: number; untilEpoch?: number } = {},
+): Promise<Response> {
   const encoder = new TextEncoder();
-  const filename = `xdc-rewards-${address.slice(0, 10)}.csv`;
+  const filename = `xdc-rewards-${address.slice(0, 10)}${rangeFilenameSuffix(range.sinceEpoch ?? null, range.untilEpoch ?? null)}.csv`;
 
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
@@ -229,7 +261,7 @@ async function streamRewardsCsv(address: string, priceUsd: number | null): Promi
         let firstEpoch: number | null = null;
         let lastEpoch: number | null = null;
 
-        for await (const row of iterateEpochRewards(address)) {
+        for await (const row of iterateEpochRewards(address, 500, range)) {
           controller.enqueue(
             encoder.encode(rewardRowToCsvLine(row, rewardWeiToUsd(row.rewardWei, priceUsd)) + '\r\n'),
           );

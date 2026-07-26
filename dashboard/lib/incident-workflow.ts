@@ -45,6 +45,7 @@ export const TIMELINE_EVENT_TYPES = [
   'note',
   'status_page_prompt',
   'postmortem',
+  'summary',
 ] as const;
 export type TimelineEventType = (typeof TIMELINE_EVENT_TYPES)[number];
 
@@ -360,6 +361,21 @@ export async function transitionLifecycle(
     updated.postmortem_draft = draft;
   }
 
+  // #748: every state change re-drafts the stakeholder summary from the
+  // timeline. Runs after the resolve-time captures above so the 'resolved'
+  // draft includes late alerts and the postmortem event. Dynamic import
+  // avoids a runtime cycle with lib/incident-summaries.ts; failures (incl.
+  // a missing module) must never break the lifecycle transition itself.
+  try {
+    const { tryAutoDraftSummary } = await import('./incident-summaries');
+    await tryAutoDraftSummary(incidentId, `lifecycle:${target}`);
+  } catch (err) {
+    logger.warn('Auto stakeholder summary draft failed (non-fatal)', {
+      incidentId,
+      error: String(err),
+    });
+  }
+
   return updated;
 }
 
@@ -436,6 +452,9 @@ export async function tryWorkflowCapture(incidentId: number, isNew: boolean): Pr
         { actor: 'incident-ingest', metadata: { type: incident?.type } },
       );
       await captureNodeState(incidentId);
+      // #748: draft the first stakeholder summary at declaration time.
+      const { tryAutoDraftSummary } = await import('./incident-summaries');
+      await tryAutoDraftSummary(incidentId, 'declared');
       if (incident && shouldPromptStatusPage(incident)) {
         await markStatusPagePrompted(incidentId);
         prompted = true; // caller surfaces the status-page prompt

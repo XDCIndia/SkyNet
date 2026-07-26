@@ -107,10 +107,26 @@ interface RewardsData {
   persisted: boolean;
   usdAvailable: boolean;
   exportCsv: string;
+  exportPdf: string;
+}
+
+// Reward efficiency score (Issue #738) — realized vs theoretical + miss-cost attribution
+interface EfficiencyData {
+  efficiencyPct: number | null;
+  evaluatedEpochs: number;
+  realizedXdc: string;
+  theoreticalXdc: string;
+  loss: {
+    missedSignaturesXdc: string;
+    downtimeXdc: string;
+    missedSignatureEpochs: number;
+    downtimeEpochs: number;
+  };
 }
 
 function RewardsSection({ address }: { address: string }) {
   const [data, setData] = useState<RewardsData | null>(null);
+  const [efficiency, setEfficiency] = useState<EfficiencyData | null>(null);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
 
@@ -130,6 +146,14 @@ function RewardsSection({ address }: { address: string }) {
       .finally(() => {
         if (!cancelled) setLoading(false);
       });
+    // Efficiency score loads independently — a failure here must not blank
+    // the ledger section.
+    fetch(`/api/v1/masternodes/${address}/rewards/efficiency?live=0`)
+      .then((res) => res.json())
+      .then((json) => {
+        if (!cancelled && json.success) setEfficiency(json.data);
+      })
+      .catch(() => {});
     return () => {
       cancelled = true;
     };
@@ -148,13 +172,22 @@ function RewardsSection({ address }: { address: string }) {
           </div>
         </div>
         {data && (
-          <a
-            href={data.exportCsv}
-            className="flex items-center gap-2 px-3 py-1.5 text-sm bg-[var(--success)]/10 text-[var(--success)] rounded-xl hover:bg-[var(--success)]/20 transition-colors"
-          >
-            <Download className="w-4 h-4" />
-            Export CSV
-          </a>
+          <div className="flex items-center gap-2">
+            <a
+              href={data.exportCsv}
+              className="flex items-center gap-2 px-3 py-1.5 text-sm bg-[var(--success)]/10 text-[var(--success)] rounded-xl hover:bg-[var(--success)]/20 transition-colors"
+            >
+              <Download className="w-4 h-4" />
+              Export CSV
+            </a>
+            <a
+              href={data.exportPdf}
+              className="flex items-center gap-2 px-3 py-1.5 text-sm bg-[var(--success)]/10 text-[var(--success)] rounded-xl hover:bg-[var(--success)]/20 transition-colors"
+            >
+              <Download className="w-4 h-4" />
+              Export PDF
+            </a>
+          </div>
         )}
       </div>
 
@@ -195,6 +228,56 @@ function RewardsSection({ address }: { address: string }) {
               </div>
             </div>
           </div>
+
+          {/* Reward efficiency score (Issue #738) */}
+          {efficiency && efficiency.evaluatedEpochs > 0 && (
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
+              <div className="bg-[var(--bg-hover)] rounded-xl p-3">
+                <div className="text-xs uppercase text-[var(--text-secondary)] mb-1">Efficiency</div>
+                <div
+                  className={`text-base font-medium font-mono-nums ${
+                    efficiency.efficiencyPct == null
+                      ? 'text-[var(--text-primary)]'
+                      : efficiency.efficiencyPct >= 95
+                        ? 'text-[var(--success)]'
+                        : efficiency.efficiencyPct >= 75
+                          ? 'text-[var(--warning)]'
+                          : 'text-[var(--critical)]'
+                  }`}
+                >
+                  {efficiency.efficiencyPct != null ? `${efficiency.efficiencyPct.toFixed(2)}%` : '—'}
+                </div>
+                <div className="text-xs text-[var(--text-secondary)] mt-0.5">
+                  {efficiency.evaluatedEpochs} epochs scored
+                </div>
+              </div>
+              <div className="bg-[var(--bg-hover)] rounded-xl p-3">
+                <div className="text-xs uppercase text-[var(--text-secondary)] mb-1">Realized / Theoretical</div>
+                <div className="text-base font-medium font-mono-nums text-[var(--text-primary)]">
+                  {efficiency.realizedXdc} / {efficiency.theoreticalXdc}
+                </div>
+                <div className="text-xs text-[var(--text-secondary)] mt-0.5">XDC</div>
+              </div>
+              <div className="bg-[var(--bg-hover)] rounded-xl p-3">
+                <div className="text-xs uppercase text-[var(--text-secondary)] mb-1">Missed-Signature Cost</div>
+                <div className="text-base font-medium font-mono-nums text-[var(--text-primary)]">
+                  {efficiency.loss.missedSignaturesXdc} XDC
+                </div>
+                <div className="text-xs text-[var(--text-secondary)] mt-0.5">
+                  {efficiency.loss.missedSignatureEpochs} partial epochs
+                </div>
+              </div>
+              <div className="bg-[var(--bg-hover)] rounded-xl p-3">
+                <div className="text-xs uppercase text-[var(--text-secondary)] mb-1">Downtime Cost</div>
+                <div className="text-base font-medium font-mono-nums text-[var(--text-primary)]">
+                  {efficiency.loss.downtimeXdc} XDC
+                </div>
+                <div className="text-xs text-[var(--text-secondary)] mt-0.5">
+                  {efficiency.loss.downtimeEpochs} zero-reward epochs
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Recent epochs table */}
           <div className="overflow-x-auto">
@@ -312,6 +395,95 @@ function EquivocationSection({ address }: { address: string }) {
                 </td>
                 <td className="py-2 px-4 font-mono text-xs text-[var(--critical)]">
                   {truncateAddress(ev.blockHashB, 10, 8)}
+                </td>
+                <td className="py-2 px-4 text-right text-xs text-[var(--text-secondary)]">
+                  {ev.detectedAt ? new Date(ev.detectedAt).toLocaleString() : '—'}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+// Tx-ordering fairness + proposer censorship evidence (Issue #739) —
+// ordering deviations, self-insertions and skipped pending txs attributed
+// to this masternode as block proposer
+interface CensorshipEvent {
+  masternode: string;
+  blockNumber: number;
+  eventType: 'ordering_deviation' | 'self_insertion' | 'censorship';
+  txHash: string | null;
+  severity: 'critical' | 'warning';
+  detectedAt?: string;
+}
+
+const CENSORSHIP_TYPE_LABELS: Record<CensorshipEvent['eventType'], string> = {
+  ordering_deviation: 'Ordering deviation',
+  self_insertion: 'Self-insertion',
+  censorship: 'Censorship',
+};
+
+function CensorshipSection({ address }: { address: string }) {
+  const [events, setEvents] = useState<CensorshipEvent[] | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    // scan=0: detection runs via the censorship endpoint itself; the
+    // detail page only reads recorded evidence.
+    fetch(`/api/v1/masternodes/censorship?address=${address}&limit=10&scan=0`)
+      .then((res) => res.json())
+      .then((json) => {
+        if (!cancelled && json.success) setEvents(json.data.events);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [address]);
+
+  // Render only when there is evidence — fairness findings are exceptional.
+  if (!events || events.length === 0) return null;
+
+  return (
+    <div className="card-xdc border border-[var(--critical)]/30 bg-gradient-to-r from-[var(--critical)]/5 to-transparent">
+      <div className="flex items-center gap-3 mb-6">
+        <div className="w-10 h-10 rounded-xl bg-[var(--critical)]/10 flex items-center justify-center text-[var(--critical)]">
+          <AlertTriangle className={ICON_CARD} />
+        </div>
+        <div>
+          <h2 className="text-base font-medium text-[var(--critical)]">Tx-Ordering Fairness Findings</h2>
+          <p className="text-xs text-[var(--text-secondary)]">
+            Ordering deviations, self-inserted transactions and skipped pending txs recorded for this proposer
+          </p>
+        </div>
+      </div>
+
+      <div className="overflow-x-auto">
+        <table className="w-full">
+          <thead>
+            <tr className="border-b border-[var(--border-input)]">
+              <th className="text-left py-2 px-4 text-xs font-medium text-[var(--text-secondary)]">Block</th>
+              <th className="text-left py-2 px-4 text-xs font-medium text-[var(--text-secondary)]">Type</th>
+              <th className="text-left py-2 px-4 text-xs font-medium text-[var(--text-secondary)]">Severity</th>
+              <th className="text-left py-2 px-4 text-xs font-medium text-[var(--text-secondary)]">Tx</th>
+              <th className="text-right py-2 px-4 text-xs font-medium text-[var(--text-secondary)]">Detected</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[var(--border-subtle)]">
+            {events.map((ev) => (
+              <tr key={`${ev.blockNumber}-${ev.eventType}-${ev.txHash ?? 'block'}`} className="hover:bg-[var(--bg-hover)]">
+                <td className="py-2 px-4 font-mono-nums">{ev.blockNumber.toLocaleString()}</td>
+                <td className="py-2 px-4 text-xs text-[var(--text-primary)]">
+                  {CENSORSHIP_TYPE_LABELS[ev.eventType] ?? ev.eventType}
+                </td>
+                <td className={`py-2 px-4 text-xs ${ev.severity === 'critical' ? 'text-[var(--critical)]' : 'text-[var(--warning)]'}`}>
+                  {ev.severity}
+                </td>
+                <td className="py-2 px-4 font-mono text-xs text-[var(--text-secondary)]">
+                  {ev.txHash ? truncateAddress(ev.txHash, 10, 8) : '—'}
                 </td>
                 <td className="py-2 px-4 text-right text-xs text-[var(--text-secondary)]">
                   {ev.detectedAt ? new Date(ev.detectedAt).toLocaleString() : '—'}
@@ -1461,6 +1633,9 @@ export default function MasternodeDetailPage() {
 
         {/* Equivocation Evidence (Issue #736) — rendered only when duplicate-signing was recorded */}
         <EquivocationSection address={detail.address} />
+
+        {/* Tx-Ordering Fairness (Issue #739) — rendered only when fairness/censorship evidence was recorded */}
+        <CensorshipSection address={detail.address} />
 
         {/* Failover Pair (Issue #737) — failover history + TTR, rendered only for watched pairs with events */}
         <FailoverSection address={detail.address} />

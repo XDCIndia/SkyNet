@@ -312,6 +312,15 @@ paths:
       responses:
         '200':
           description: Success
+  /api/cron/developer-activity:
+    post:
+      summary: Submit cron developer activity
+      description: Deprecated unversioned route. No public successor.
+      deprecated: true
+      tags: [legacy]
+      responses:
+        '200':
+          description: Success
   /api/cron/heartbeat-check:
     post:
       summary: Evaluate heartbeat dead-man's-switch monitors
@@ -882,6 +891,15 @@ paths:
       responses:
         '200':
           description: Analytics data
+  /api/v1/analytics/developer-activity:
+    get:
+      summary: List analytics developer activity
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
+      responses:
+        '200':
+          description: Success
   /api/v1/annotations:
     get:
       summary: List event annotations (#693)
@@ -1494,6 +1512,68 @@ paths:
       responses:
         '200':
           description: Success
+  /api/v1/incidents/{id}/summaries:
+    get:
+      summary: List stakeholder summaries for an incident (#748)
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Generate a stakeholder summary draft from the incident timeline (#748)
+      description: Body: { tone? = 'public' | 'technical' | 'executive', actor? }. Drafts are also auto-generated on incident state changes.
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+  /api/v1/incidents/{id}/summaries/{summaryId}:
+    get:
+      summary: Fetch a single stakeholder summary (#748)
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: summaryId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+    patch:
+      summary: Edit a summary draft and/or publish it to the status page / Telegram (#748)
+      description: Body: { content?, publish?, channels? = ['status_page', 'telegram'], actor? }. Edit-before-publish — published summaries are immutable.
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: summaryId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
   /api/v1/incidents/{id}/timeline:
     get:
       summary: List incidents timeline
@@ -1783,9 +1863,11 @@ paths:
         unreachable, persisted=false when migration 117/151 is not applied,
         rewardUsd=null when the optional price feed is unavailable
         (priceSource reports fiat provenance: env or coingecko). Use
-        format=csv for a streamed RFC 4180 CSV export of all recorded rows
-        (trailing TOTAL row for tax reconciliation) or format=pdf for a PDF
-        reward statement.
+        format=csv for a streamed RFC 4180 CSV export (trailing TOTAL row
+        for tax reconciliation) or format=pdf for a PDF reward statement;
+        sinceEpoch/untilEpoch scope both exports to an epoch range (#738).
+        The efficiencyScore link returns the reward efficiency score
+        (realized vs theoretical with miss-cost attribution, #738).
       operationId: getMasternodeRewards
       tags: [v1, masternodes]
       security: []
@@ -1832,7 +1914,8 @@ paths:
           in: query
           description: >-
             csv streams a full-ledger CSV export (no pagination); pdf
-            returns a PDF reward statement with fiat provenance
+            returns a PDF reward statement with fiat provenance. Both honor
+            sinceEpoch/untilEpoch (#738).
           schema:
             type: string
             enum: [csv, pdf]
@@ -1841,6 +1924,78 @@ paths:
           description: Reward ledger rows, totals, shortfalls and degradation flags (JSON), or CSV/PDF export
         '400':
           description: Invalid address or epoch filter
+  /api/v1/masternodes/{address}/rewards/efficiency:
+    get:
+      summary: Reward efficiency score with miss-cost attribution (#738)
+      description: >-
+        Issue #738. Realized rewards vs the theoretical maximum (the
+        ledger's uniform-share expectation, migration 151) per masternode,
+        the efficiency percentage (realized/theoretical*100, 2 decimals,
+        null without a baseline), and loss attribution splitting the gap
+        into missed-signature losses (partial epochs) and downtime losses
+        (zero-reward epochs). sinceEpoch/untilEpoch restrict the scored
+        range; live=0 skips the chain sync. Degrades with
+        chainAvailable=false when the RPC is unreachable and
+        persisted=false when migration 117/151 is not applied (falls back
+        to this sync's chain rows).
+      operationId: getMasternodeRewardEfficiency
+      tags: [v1, masternodes]
+      security: []
+      parameters:
+        - name: address
+          in: path
+          required: true
+          description: 0x- or xdc-prefixed masternode coinbase address
+          schema:
+            type: string
+        - name: sinceEpoch
+          in: query
+          schema:
+            type: integer
+        - name: untilEpoch
+          in: query
+          schema:
+            type: integer
+        - name: live
+          in: query
+          description: Set to 0 to skip the chain sync and score the recorded ledger only
+          schema:
+            type: string
+            enum: ['0']
+        - name: epochs
+          in: query
+          description: How many recent epochs to sync from chain (default 10, max 30)
+          schema:
+            type: integer
+            default: 10
+            maximum: 30
+      responses:
+        '200':
+          description: Efficiency score, realized/theoretical totals and loss attribution
+        '400':
+          description: Invalid address or epoch filter
+  /api/v1/masternodes/censorship:
+    get:
+      summary: Tx-ordering fairness + proposer censorship radar (#739)
+      description: >-
+        Issue #739. Samples trailing blocks plus the live txpool, compares
+        actual inclusion order against expected fee-descending order, flags
+        proposer self-insertion and tracks pending transactions skipped
+        across consecutive blocks by the same proposer. Persists evidence to
+        skynet.censorship_events (migration 170) and alerts on censorship
+        once the configurable skip threshold (CENSORSHIP_SKIP_THRESHOLD,
+        default 3) is reached. Filters: address, type
+        (ordering_deviation|self_insertion|censorship), sinceBlock,
+        network (mainnet|apothem), page/limit (<=100); scan=0 serves
+        recorded evidence without running a detection scan. Degrades with
+        persisted=false when migration 170 is not applied.
+      tags: [v1]
+      security: []
+      responses:
+        '200':
+          description: Censorship/ordering evidence, summary and pagination
+        '400':
+          description: Invalid address, type or sinceBlock filter
   /api/v1/masternodes/equivocations:
     get:
       summary: List masternodes equivocations
@@ -1900,6 +2055,28 @@ paths:
           description: Unauthorized
         '503':
           description: Registry unavailable — migration 165 not applied
+  /api/v1/masternodes/lifecycle:
+    get:
+      summary: List masternodes lifecycle
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+    patch:
+      summary: Update masternodes lifecycle
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Submit masternodes lifecycle
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
   /api/v1/masternodes/penalties:
     get:
       summary: List masternodes penalties
@@ -2841,6 +3018,126 @@ paths:
           description: Operator (master) API key required
         '503':
           description: ETHSTATS_WS_SECRET not configured on the server
+  /api/v1/operator-reports:
+    get:
+      summary: List operator report subscriptions
+      description: >-
+        Scheduled operator report subscriptions (issue #740): per-operator
+        monthly PDF/email digest configuration (delivery email, day_of_month,
+        uptime SLA target). Requires a Bearer token — subscriptions carry
+        operator email addresses. Answers subscriptions:[] with
+        persisted:false when migration 167 has not been applied.
+      tags: [v1]
+      responses:
+        '200':
+          description: Subscription list
+        '401':
+          description: Missing or invalid API key
+    post:
+      summary: Create an operator report subscription
+      description: >-
+        Subscribes an operator email to the scheduled monthly report (uptime
+        vs SLA, rewards, alert recap per masternode, delivered as a PDF
+        attachment). Body: operatorId, email, optional dayOfMonth (1-28,
+        default 1), optional slaTargetPercent (default 99.9). Requires a
+        Bearer token.
+      tags: [v1]
+      responses:
+        '201':
+          description: Created subscription
+        '400':
+          description: Invalid subscription input
+        '401':
+          description: Missing or invalid API key
+        '404':
+          description: Unknown operator
+        '409':
+          description: Subscription for this operator and email already exists
+        '503':
+          description: Operator reports unavailable (migration 167 not applied)
+  /api/v1/operator-reports/{id}:
+    get:
+      summary: Get a subscription with its recent generated reports
+      description: >-
+        Subscription detail plus recent skynet.operator_reports rows (status,
+        attempts, last_error, summary) so delivery failures are visible.
+        Requires a Bearer token.
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Subscription and report history
+        '401':
+          description: Missing or invalid API key
+        '404':
+          description: Subscription not found
+    patch:
+      summary: Update an operator report subscription
+      description: >-
+        Patches email, dayOfMonth, slaTargetPercent and/or enabled. Requires
+        a Bearer token.
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Updated subscription
+        '400':
+          description: Invalid subscription input
+        '401':
+          description: Missing or invalid API key
+        '404':
+          description: Subscription not found
+        '409':
+          description: Subscription for this operator and email already exists
+    delete:
+      summary: Delete an operator report subscription
+      description: >-
+        Removes the subscription; generated report history cascades.
+        Requires a Bearer token.
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Subscription deleted
+        '401':
+          description: Missing or invalid API key
+        '404':
+          description: Subscription not found
+  /api/v1/operator-reports/{id}/run:
+    post:
+      summary: Generate and deliver the current period's report now
+      description: >-
+        Manual trigger (issue #740): generates the current monthly period's
+        report for the subscription when absent (idempotent) and emails it
+        unless already sent — intended for on-demand retries and SMTP
+        verification. Requires a Bearer token.
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Report row with delivered flag
+        '401':
+          description: Missing or invalid API key
+        '404':
+          description: Subscription not found
+        '503':
+          description: Operator reports unavailable (migration 167 not applied)
   /api/v1/operators:
     get:
       summary: List registered node operators
@@ -2869,6 +3166,20 @@ paths:
           description: Missing or invalid API key
         '503':
           description: Operator registry unavailable (migration 160 not applied)
+  /api/v1/operators/{slug}/portfolio:
+    get:
+      summary: List operators portfolio
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
   /api/v1/operators/attributions:
     get:
       summary: List node→operator attributions

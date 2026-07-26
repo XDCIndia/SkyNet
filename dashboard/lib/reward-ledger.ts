@@ -840,12 +840,26 @@ export async function listEpochRewards(
 
 /**
  * Iterate ALL recorded rewards for an address in ascending-epoch order,
- * in pages, for streaming exports. Yields [] when the table is missing.
+ * in pages, for streaming exports. `range` restricts the export to an
+ * epoch window (Issue #738 — per-range statements). Yields [] when the
+ * table is missing.
  */
 export async function* iterateEpochRewards(
   address: string,
   pageSize = 500,
+  range: { sinceEpoch?: number; untilEpoch?: number } = {},
 ): AsyncGenerator<EpochReward> {
+  const where: string[] = ['address = $1'];
+  const params: unknown[] = [normalizeAddress(address)];
+  if (range.sinceEpoch != null) {
+    params.push(range.sinceEpoch);
+    where.push(`epoch >= $${params.length}`);
+  }
+  if (range.untilEpoch != null) {
+    params.push(range.untilEpoch);
+    where.push(`epoch <= $${params.length}`);
+  }
+
   let offset = 0;
   for (;;) {
     let rows: RewardLedgerRow[];
@@ -854,10 +868,10 @@ export async function* iterateEpochRewards(
         `SELECT id, address, epoch, checkpoint_block, reward_wei::text, expected_wei::text,
                 source, recorded_at
          FROM skynet.reward_ledger
-         WHERE address = $1
+         WHERE ${where.join(' AND ')}
          ORDER BY epoch ASC, id ASC
-         LIMIT $2 OFFSET $3`,
-        [normalizeAddress(address), pageSize, offset],
+         LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+        [...params, pageSize, offset],
       );
     } catch (error) {
       if (isPersistenceUnavailable(error)) return;

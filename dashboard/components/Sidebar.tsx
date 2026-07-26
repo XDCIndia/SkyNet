@@ -35,6 +35,7 @@ import {
   Scale,
   FileText,
   Wallet,
+  Briefcase,
 } from 'lucide-react';
 import { Button } from './ui';
 import { ICON_NAV } from '@/lib/design-tokens';
@@ -87,6 +88,7 @@ const navGroups: NavGroup[] = [
       { id: 'stats',        label: 'Stats',            icon: <Gauge className={ICON_NAV} />,           path: '/stats' },
       { id: 'peers',        label: 'Peers',            icon: <Globe className={ICON_NAV} />,           path: '/peers' },
       { id: 'masternodes',  label: 'Masternodes',      icon: <Pickaxe className={ICON_NAV} />,         path: '/masternodes' },
+      { id: 'portfolio',    label: 'Portfolio',        icon: <Briefcase className={ICON_NAV} />,       path: '/portfolio' },
       { id: 'localnet',     label: 'Local Net',        icon: <Network className={ICON_NAV} />,         path: '/localnet' },
     ],
   },

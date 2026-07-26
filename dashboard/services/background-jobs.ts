@@ -18,6 +18,7 @@
  * Issue: #703 - Explorer/indexer freshness watchdog (5-minute job)
  * Issue: #753 - Oracle/price-feed deviation monitor (5-minute job)
  * Issue: #727 - Durable webhook delivery retry queue (30-second sweep)
+ * Issue: #740 - Scheduled operator reports (hourly sweep, monthly per-operator PDF/email)
  */
 
 import { startAlertEngine, stopAlertEngine } from '@/lib/alert-engine';
@@ -48,6 +49,7 @@ import { startClientCveMonitor, stopClientCveMonitor } from '@/lib/client-cve-mo
 import { checkExpiryMonitors } from '@/lib/expiry-monitor';
 import { checkFrontendIntegrityMonitors } from '@/lib/frontend-integrity';
 import { purgeExpiredStatusSubscribers } from '@/lib/status-subscribers';
+import { runScheduledOperatorReports } from '@/lib/operator-reports';
 import { startWebhookDeliveryWorker, stopWebhookDeliveryWorker } from '@/lib/webhook-queue';
 import { recordStallPrediction as recordStallPredictionMetric } from '@/lib/metrics';
 import {
@@ -825,6 +827,27 @@ function startStatusSubscriberSweeper(): void {
   });
 }
 
+// ─────────────────────────────────────────────────────────────
+// Issue #740: Scheduled operator reports
+// Sweeps hourly. On/after each subscription's day_of_month (UTC) the previous
+// month's report is generated (per-masternode uptime vs SLA, rewards, alerts;
+// skynet.operator_reports, migration 167) and emailed as a PDF. Failed
+// deliveries are retried each sweep until OPERATOR_REPORT_MAX_ATTEMPTS, then
+// paged as a deduped alert. Tolerates migration 167 not being applied.
+// ─────────────────────────────────────────────────────────────
+
+function startOperatorReportScheduler(): void {
+  const intervalMs = parseInt(
+    process.env.OPERATOR_REPORT_SWEEP_INTERVAL_MS || String(60 * 60_000),
+    10,
+  );
+  logger.info('[OperatorReports] Starting scheduled operator report sweep (hourly)');
+  scheduleJob('OperatorReportScheduler', async () => { await runScheduledOperatorReports(); }, {
+    intervalMs,
+    initialDelayMs: 6 * 60_000, // let the DB and collectors settle after boot
+  });
+}
+
 // Configure all background jobs
 const jobs: JobConfig[] = [
   {
@@ -1024,6 +1047,17 @@ const jobs: JobConfig[] = [
     enabled: process.env.ENABLE_STATUS_SUBSCRIBER_SWEEPER !== 'false',
     intervalMs: parseInt(process.env.STATUS_SUBSCRIBER_SWEEP_INTERVAL_MS || String(60 * 60_000), 10),
     startFunction: startStatusSubscriberSweeper,
+  },
+  // Issue #740: Scheduled operator reports — hourly sweep generating and
+  // emailing the monthly per-operator PDF digest (uptime vs SLA, rewards,
+  // alerts per masternode; skynet.operator_report_subscriptions /
+  // skynet.operator_reports, migration 167), with delivery retries and a
+  // deduped alert once the attempt budget is exhausted.
+  {
+    name: 'OperatorReportScheduler',
+    enabled: process.env.ENABLE_OPERATOR_REPORTS !== 'false',
+    intervalMs: parseInt(process.env.OPERATOR_REPORT_SWEEP_INTERVAL_MS || String(60 * 60_000), 10),
+    startFunction: startOperatorReportScheduler,
   },
   // Issue #703: Explorer/indexer freshness watchdog — probes the public
   // explorer APIs (xdcscan, blocksscan) every 5 min, records availability,

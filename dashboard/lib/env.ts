@@ -123,6 +123,10 @@ const envSchema = z.object({
   // Optional node identity (for agent deployments)
   NODE_NAME: z.string().optional(),
   CORS_ORIGINS: z.string().optional(),
+
+  // Optional GitHub developer-activity ingestion (#757)
+  GITHUB_ORG: z.string().optional().default('XDCIndia'),
+  GITHUB_TOKEN: z.string().optional(),
 });
 
 export type ValidatedEnv = z.infer<typeof envSchema>;
@@ -196,6 +200,7 @@ function parseEnv(): ValidatedEnv {
       NAME_RESOLVER_TTL_MS: 3600000,
       COLLECTOR_INTERVAL: 30000,
       HEALTH_INTERVAL: 60000,
+      GITHUB_ORG: 'XDCIndia',
     };
   }
 

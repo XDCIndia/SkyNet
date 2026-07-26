@@ -16,7 +16,8 @@ import {
   HardDrive,
   Pickaxe,
   Network,
-  Zap
+  Zap,
+  Briefcase
 } from 'lucide-react';
 import { ICON_NAV } from '@/lib/design-tokens';
 
@@ -35,6 +36,7 @@ const navItems: NavItem[] = [
   { id: 'benchmarks', label: 'Benchmarks', icon: <Zap className={ICON_NAV} />, path: '/benchmarks' },
   { id: 'peers', label: 'Peers', icon: <Globe className={ICON_NAV} />, path: '/peers' },
   { id: 'masternodes', label: 'Masternodes', icon: <Pickaxe className={ICON_NAV} />, path: '/masternodes' },
+  { id: 'portfolio', label: 'Portfolio', icon: <Briefcase className={ICON_NAV} />, path: '/portfolio' },
   { id: 'localnet', label: 'Local Net', icon: <Network className={ICON_NAV} />, path: '/localnet' },
 ];
 

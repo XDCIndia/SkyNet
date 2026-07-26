@@ -1,7 +1,8 @@
 import { Metadata } from 'next';
-import { Activity, CheckCircle2, AlertTriangle, XCircle, HelpCircle } from 'lucide-react';
+import { Activity, CheckCircle2, AlertTriangle, XCircle, HelpCircle, Megaphone } from 'lucide-react';
 import { buildStatusPagePayload } from '@/lib/status-page';
 import type { OverallStatus, PublicStatus, StatusPagePayload } from '@/lib/status-page';
+import { getRecentStatusPageUpdates, type StatusPageUpdateRow } from '@/lib/incident-summaries';
 import { logger } from '@/lib/logger';
 
 /**
@@ -87,8 +88,15 @@ function ComponentRow({
 
 export default async function StatusPage() {
   let payload: StatusPagePayload | null = null;
+  let updates: StatusPageUpdateRow[] = [];
   try {
-    payload = await buildStatusPagePayload();
+    // #748: operator-published incident summaries render alongside the
+    // auto-generated component statuses. getRecentStatusPageUpdates degrades
+    // to [] on any failure.
+    [payload, updates] = await Promise.all([
+      buildStatusPagePayload(),
+      getRecentStatusPageUpdates(5),
+    ]);
   } catch (error) {
     // The public surface must never 500 a blank page — show a plain
     // unavailable message, same precedent as the share page (#500).
@@ -132,6 +140,30 @@ export default async function StatusPage() {
           <BannerIcon className="h-5 w-5" aria-hidden="true" />
           <span className="text-sm font-medium">{banner.label}</span>
         </div>
+
+        {updates.length > 0 && (
+          <section aria-label="Incident updates">
+            <div className="flex items-center gap-2 px-1 pb-2">
+              <Megaphone className="h-4 w-4 text-[var(--text-tertiary)]" aria-hidden="true" />
+              <h2 className="text-sm font-medium text-[var(--text-primary)]">Incident Updates</h2>
+            </div>
+            <div className="divide-y divide-[var(--border-card)] rounded-xl border border-[var(--border-card)] bg-[var(--bg-card)]">
+              {updates.map((u) => (
+                <article key={u.id} className="px-5 py-4">
+                  <div className="flex items-baseline justify-between gap-4">
+                    <h3 className="text-sm font-medium text-[var(--text-primary)]">{u.title}</h3>
+                    <time className="shrink-0 text-xs text-[var(--text-tertiary)]">
+                      {new Date(u.published_at).toISOString()}
+                    </time>
+                  </div>
+                  <p className="mt-1 whitespace-pre-line text-sm text-[var(--text-secondary)]">
+                    {u.body}
+                  </p>
+                </article>
+              ))}
+            </div>
+          </section>
+        )}
 
         {payload.networks.map((network) => (
           <section key={network.network} aria-label={network.name}>

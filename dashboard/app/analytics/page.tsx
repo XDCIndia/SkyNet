@@ -12,7 +12,9 @@ import {
   HardDrive,
   Server,
   RefreshCw,
-  ChevronDown
+  ChevronDown,
+  GitCommit,
+  Users
 } from 'lucide-react';
 import DashboardLayout from '@/components/DashboardLayout';
 import { ICON_CARD, ICON_EMPTY } from '@/lib/design-tokens';
@@ -42,6 +44,28 @@ interface AnalyticsData {
 
 type MetricType = 'uptime' | 'peers' | 'blocks' | 'latency' | 'cpu' | 'memory' | 'disk';
 type TimeRange = '24h' | '7d' | '30d' | '90d';
+
+// #757: daily developer-activity snapshots across XDC org repos.
+interface DeveloperActivityData {
+  range: string;
+  timeseries: Array<{
+    day: string;
+    org: string;
+    commits: number;
+    activeDevelopers: number;
+    reposTracked: number;
+    reposActive: number;
+  }>;
+  summary: {
+    totalCommits: number;
+    peakActiveDevelopers: number;
+    org: string | null;
+    latestDay: string | null;
+    latestCommits: number;
+    latestActiveDevelopers: number;
+    latestReposActive: number;
+  };
+}
 
 const METRICS: { id: MetricType; label: string; icon: React.ReactNode; color: string; unit: string }[] = [
   { id: 'uptime', label: 'Node Uptime', icon: <Activity className="w-4 h-4" />, color: 'var(--success)', unit: '%' },
@@ -358,6 +382,9 @@ export default function AnalyticsPage() {
   // #693: change markers overlaid on the metric chart. Failures degrade to
   // "no markers" — annotations must never break the chart itself.
   const [annotations, setAnnotations] = useState<EventAnnotation[]>([]);
+  // #757: developer-activity series, independent of the node-metric range
+  // because the source data is a daily GitHub snapshot.
+  const [devActivity, setDevActivity] = useState<DeveloperActivityData | null>(null);
 
   const metricConfig = METRICS.find(m => m.id === selectedMetric)!;
 
@@ -393,6 +420,16 @@ export default function AnalyticsPage() {
       })
       .catch(() => setAnnotations([]));
   }, [timeRange]);
+
+  // #757: fetch once — daily snapshots, so a fixed 90d window.
+  useEffect(() => {
+    fetch('/api/v1/analytics/developer-activity?range=90d')
+      .then(res => (res.ok ? res.json() : null))
+      .then(result => {
+        setDevActivity(result?.success ? result.data : null);
+      })
+      .catch(() => setDevActivity(null));
+  }, []);
 
   // #693: position annotations within the chart's actual time extent.
   const chartAnnotations: ChartAnnotation[] = useMemo(() => {
@@ -665,6 +702,71 @@ export default function AnalyticsPage() {
                 </div>
               </div>
             </div>
+          </div>
+        )}
+
+        {/* #757: Developer activity across XDC org repos (daily GitHub snapshots) */}
+        {devActivity && (
+          <div className="bg-[var(--bg-card)] rounded-xl border border-[var(--border-subtle)] p-6">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-2 mb-6">
+              <div className="flex items-center gap-2">
+                <GitCommit className={ICON_CARD} style={{ color: 'var(--accent-blue)' }} />
+                <h2 className="text-base font-medium text-[var(--text-primary)]">Developer Activity</h2>
+                {devActivity.summary.org && (
+                  <span className="text-xs text-[var(--text-tertiary)]">github.com/{devActivity.summary.org}</span>
+                )}
+              </div>
+              <div className="flex items-center gap-4 text-sm text-[var(--text-tertiary)]">
+                <span>
+                  <span className="text-[var(--text-primary)] font-medium font-mono-nums">{devActivity.summary.totalCommits.toLocaleString()}</span> commits / 90d
+                </span>
+                <span>
+                  <span className="text-[var(--text-primary)] font-medium font-mono-nums">{devActivity.summary.latestActiveDevelopers}</span> active devs today
+                </span>
+                <span>
+                  <span className="text-[var(--text-primary)] font-medium font-mono-nums">{devActivity.summary.latestReposActive}</span> active repos today
+                </span>
+              </div>
+            </div>
+
+            {devActivity.timeseries.length > 0 ? (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <div>
+                  <h3 className="text-sm font-medium text-[var(--text-secondary)] mb-4">Commits per Day</h3>
+                  <div className="h-48">
+                    <BarChart
+                      data={devActivity.timeseries}
+                      xKey="day"
+                      yKey="commits"
+                      color="var(--accent-blue)"
+                      height={180}
+                    />
+                  </div>
+                </div>
+                <div>
+                  <h3 className="text-sm font-medium text-[var(--text-secondary)] mb-4">
+                    <span className="inline-flex items-center gap-1.5">
+                      <Users className="w-4 h-4" style={{ color: 'var(--purple)' }} />
+                      Active Developers per Day
+                    </span>
+                  </h3>
+                  <div className="h-48">
+                    <LineChart
+                      data={devActivity.timeseries}
+                      xKey="day"
+                      yKey="activeDevelopers"
+                      color="var(--purple)"
+                      height={180}
+                    />
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="h-48 flex flex-col items-center justify-center text-[var(--text-tertiary)]">
+                <GitCommit className={`${ICON_EMPTY} mb-4 opacity-50`} />
+                <p>No developer activity snapshots yet — the daily cron has not run</p>
+              </div>
+            )}
           </div>
         )}
       </div>
