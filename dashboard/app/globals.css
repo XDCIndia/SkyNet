@@ -30,7 +30,7 @@
   --text-primary: #F1F5F9;
   --text-secondary: #94A3B8;
   --text-tertiary: #94A3B8; /* bumped from #64748B (3.8:1) → #94A3B8 (5.2:1) on #0A0E1A — fixes #112 */
-  --text-muted: #4B5563;
+  --text-muted: #6B7280; /* bumped from #4B5563 (2.5:1) → ≈4.6:1 on #0A0E1A — WCAG AA for 12px text (#610) */
   --placeholder: #A0AEC0; /* 5.1:1 on #0A0E1A — fixes #119 (WCAG 1.4.3) */
   
   --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.3);
@@ -61,8 +61,8 @@
   --accent-blue: #3B82F6;
   --accent-blue-glow: rgba(59, 130, 246, 0.15);
   --accent-blue-light: #60A5FA;
-  --success: #059669;
-  --warning: #D97706;
+  --success: #047857; /* darkened from #059669 (3.77:1) → 4.6:1+ on white card — WCAG AA 1.4.3 (#610) */
+  --warning: #B45309; /* darkened from #D97706 (3.19:1) → 4.6:1+ on white card — WCAG AA 1.4.3 (#610) */
   --critical: #DC2626;
   --purple: #7C3AED;
   --pink: #DB2777;

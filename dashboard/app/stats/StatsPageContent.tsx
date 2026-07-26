@@ -225,7 +225,7 @@ export default function StatsPageContent({
 
             {/* ②b Client diversity (ethernodes-style share of the listed fleet) */}
             <ClientDiversity
-              entries={filteredNodes.map(n => ({
+              entries={filteredNodes.filter(n => n.active).map(n => ({
                 clientType: n.clientType,
                 clientVersion: n.clientVersion,
               }))}

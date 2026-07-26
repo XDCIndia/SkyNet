@@ -201,7 +201,7 @@ function Field({ id, label, required, error, touched, value, hint, children }: F
 // ── Step Progress Header ─────────────────────────────────────
 
 function StepHeader({ currentStep }: { currentStep: number }) {
-  const step = STEPS[currentStep - 1];
+  const step = STEPS[currentStep - 1]!; // currentStep is 1..STEPS.length
   return (
     <div style={{ marginBottom: 24 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 14 }}>
@@ -432,7 +432,7 @@ export default function V2RegisterPage() {
   // ── Helper: is field valid (touched + no error + has value) ──
 
   const isFieldValid = (field: FieldName) =>
-    touched[field] && !errors[field] && !!form[field];
+    !!touched[field] && !errors[field] && !!form[field];
 
   // ── Success screen ────────────────────────────────────────
 

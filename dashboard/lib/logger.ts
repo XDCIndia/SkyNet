@@ -131,7 +131,14 @@ class Logger {
     this.log('warn', message, context, error);
   }
 
-  error(message: string, error?: Error, context?: Record<string, unknown>): void {
+  error(message: string, error?: Error | Record<string, unknown>, context?: Record<string, unknown>): void {
+    // Tolerate the historical footgun: warn() is (message, context, error)
+    // but error()/fatal() were (message, error, context), so many call sites
+    // pass the context object as arg 2. Accept both shapes.
+    if (error !== undefined && !(error instanceof Error)) {
+      this.log('error', message, error, undefined);
+      return;
+    }
     this.log('error', message, context, error);
   }
 

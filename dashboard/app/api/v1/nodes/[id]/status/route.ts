@@ -122,7 +122,7 @@ export async function GET(
       apothem: ['https://rpc.apothem.network', 'https://rpc.openscan.ai/51'],
     };
     
-    const rpcs = rpcEndpoints[nodeNetwork] || rpcEndpoints['mainnet'];
+    const rpcs = (rpcEndpoints[nodeNetwork] ?? rpcEndpoints['mainnet'])!;
     for (const rpc of rpcs) {
       try {
         const resp = await fetch(rpc, {

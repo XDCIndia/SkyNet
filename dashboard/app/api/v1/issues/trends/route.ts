@@ -49,7 +49,7 @@ async function getHandler(request: NextRequest) {
   for (let i = days - 1; i >= 0; i--) {
     const date = new Date(today);
     date.setDate(date.getDate() - i);
-    const dateStr = date.toISOString().split('T')[0];
+    const dateStr = date.toISOString().split('T')[0]!;
     
     const existing = trends.find((t: any) => t.date === dateStr);
     result.push({

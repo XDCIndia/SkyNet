@@ -55,7 +55,9 @@ export default function StatsSummaryTiles({ nodes, selected, networkCount }: Sta
 
     let lastCommitted: number | null = null;
     for (const n of scopedNodes) {
-      const num = n.lastCommitted?.number;
+      // #609: same liveness rule as Best Block (#537) — a dead node's last
+      // committed height is history, not current finality.
+      const num = n.active ? n.lastCommitted?.number : null;
       if (num != null && (lastCommitted == null || num > lastCommitted)) lastCommitted = num;
     }
 

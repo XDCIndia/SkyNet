@@ -8,7 +8,7 @@ const geoCache = new Map<string, { country: string; city: string; lat: number; l
 function extractIP(remoteAddress: string): string | null {
   if (remoteAddress.startsWith('[')) return null; // IPv6 skip
   const parts = remoteAddress.split(':');
-  return parts.length >= 2 ? parts[0] : remoteAddress;
+  return parts.length >= 2 ? parts[0]! : remoteAddress;
 }
 
 function isPrivateIP(ip: string): boolean {
@@ -93,7 +93,7 @@ export async function GET() {
           if (!countries[geo.country]) {
             countries[geo.country] = { name: geo.country, count: 0 };
           }
-          countries[geo.country].count++;
+          countries[geo.country]!.count++;
         }
       }
 

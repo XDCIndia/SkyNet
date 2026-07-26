@@ -77,3 +77,40 @@ describe('hostValidationError (#548)', () => {
     expect(hostValidationError('http://169.254.169.254/')).toBeNull();
   });
 });
+
+// #605: resolve-time companion used at fetch time by lib/collector.ts.
+import { resolveTimeHostError } from '@/lib/public-host';
+
+describe('resolveTimeHostError (#605)', () => {
+  afterEach(() => {
+    delete process.env.REGISTRATION_ALLOW_PRIVATE_HOSTS;
+  });
+
+  it('rejects IP literals in private/reserved ranges (v4 + v6, bracketed or not)', async () => {
+    for (const h of ['127.0.0.1', '10.1.2.3', '169.254.169.254', '[::1]', '::1', 'fe80::1']) {
+      expect(await resolveTimeHostError(h), h).not.toBeNull();
+    }
+  });
+
+  it('rejects localhost spellings and trailing-dot forms', async () => {
+    expect(await resolveTimeHostError('localhost')).not.toBeNull();
+    expect(await resolveTimeHostError('foo.localhost')).not.toBeNull();
+    expect(await resolveTimeHostError('127.0.0.1.')).not.toBeNull();
+  });
+
+  it('fails open on unresolvable docker-style names (dev fleets)', async () => {
+    expect(await resolveTimeHostError('local-geth-mc')).toBeNull();
+    expect(await resolveTimeHostError('9f8dadb7174e')).toBeNull();
+  });
+
+  it('accepts public IP literals without any DNS lookup', async () => {
+    expect(await resolveTimeHostError('65.21.71.4')).toBeNull();
+    expect(await resolveTimeHostError('[2a01:4f9:4a:10ab::2]')).toBeNull();
+  });
+
+  it('honours the REGISTRATION_ALLOW_PRIVATE_HOSTS escape hatch', async () => {
+    process.env.REGISTRATION_ALLOW_PRIVATE_HOSTS = '1';
+    expect(await resolveTimeHostError('127.0.0.1')).toBeNull();
+    expect(await resolveTimeHostError('localhost')).toBeNull();
+  });
+});

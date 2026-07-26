@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
-import { authenticateRequest, unauthorizedResponse } from '@/lib/auth';
+import { authenticateRequest, hasPermission, unauthorizedResponse, forbiddenResponse } from '@/lib/auth';
 import { z } from 'zod';
 
 const BanPeerBodySchema = z.object({
@@ -9,13 +9,18 @@ const BanPeerBodySchema = z.object({
   reason: z.string().max(200).optional(),
 });
 
-// POST /api/peers/ban - Ban a peer (protected)
+// POST /api/peers/ban - Ban a peer (admin only — same blast radius as the
+// #547 class: auth.valid alone is defeated by anonymous self-issued node keys,
+// and banning fires admin_removePeer at the fleet RPC)
 export async function POST(request: NextRequest) {
   try {
     // Authenticate request
     const auth = await authenticateRequest(request);
     if (!auth.valid) {
       return unauthorizedResponse(auth.error);
+    }
+    if (!hasPermission(auth, 'admin')) {
+      return forbiddenResponse('Admin access required');
     }
 
     const body = await request.json();
@@ -72,13 +77,16 @@ export async function POST(request: NextRequest) {
   }
 }
 
-// DELETE /api/peers/ban - Unban a peer (protected)
+// DELETE /api/peers/ban - Unban a peer (admin only — see POST)
 export async function DELETE(request: NextRequest) {
   try {
     // Authenticate request
     const auth = await authenticateRequest(request);
     if (!auth.valid) {
       return unauthorizedResponse(auth.error);
+    }
+    if (!hasPermission(auth, 'admin')) {
+      return forbiddenResponse('Admin access required');
     }
 
     const { searchParams } = new URL(request.url);

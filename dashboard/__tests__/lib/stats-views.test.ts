@@ -203,11 +203,13 @@ describe.skipIf(!HAS_REAL_TEST_DB)('skynet stats views (migration 025) — real 
       expect(Number(res.rows[0].propagation_ms)).toBeCloseTo(150, 6);
     });
 
-    it('computes propagation_ms for the offline node (still counted)', async () => {
+    it('yields NULL propagation_ms for the offline node (038 liveness gate)', async () => {
+      // 038: propagation_ms is gated on the same 5-minute liveness window as
+      // every sibling stat — offline-node (last_seen 10 min ago) is excluded.
       const res = await pool.query(
         `SELECT propagation_ms FROM skynet.v_stats_nodes WHERE name = 'offline-node'`
       );
-      expect(Number(res.rows[0].propagation_ms)).toBeCloseTo(300, 6);
+      expect(res.rows[0].propagation_ms).toBeNull();
     });
 
     it('propagates NULL propagation_ms when the block hash has no stats_blocks row', async () => {
@@ -245,8 +247,9 @@ describe.skipIf(!HAS_REAL_TEST_DB)('skynet stats views (migration 025) — real 
       expect(Number(row.best_block)).toBe(1199);
       expect(row.best_block_hash).toBe('0xnomatch');
       expect(Number(row.avg_block_time_ms)).toBeCloseTo(2000, 6);
-      // AVG ignores NULL propagation → (150 + 300) / 2
-      expect(Number(row.avg_propagation_ms)).toBeCloseTo(225, 6);
+      // AVG ignores NULL propagation; with 038 the offline node also yields
+      // NULL, so only behind-node's 150 contributes (nullprop-node is NULL).
+      expect(Number(row.avg_propagation_ms)).toBeCloseTo(150, 6);
     });
 
     it('chain 50: top_miners jsonb ordered by blocks desc', async () => {

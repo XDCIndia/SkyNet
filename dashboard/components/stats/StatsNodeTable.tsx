@@ -158,10 +158,16 @@ export default function StatsNodeTable({ nodes, bestBlocks }: StatsNodeTableProp
                   {node.latencyMs != null ? `${node.latencyMs}ms` : '—'}
                 </td>
                 <td className="px-3 py-1.5 tabular-nums text-[var(--text-tertiary)]">
-                  {node.propagationMs != null ? `${(Math.max(0, node.propagationMs) / 1000).toFixed(1)}s` : '—'}
+                  {node.propagationMs != null
+                    ? node.propagationMs > 60000
+                      ? '>60s' // beyond the view's plausibility bound — don't render raw hours
+                      : `${(Math.max(0, node.propagationMs) / 1000).toFixed(1)}s`
+                    : '—'}
                 </td>
                 <td className="px-3 py-1.5 tabular-nums text-[var(--text-tertiary)]">
-                  {node.uptimePercent != null ? `${node.uptimePercent}%` : '—'}
+                  {/* #609: self-reported uptime is meaningless on a dead node
+                      (live fleet read 100% on ○ Offline rows) — show — instead */}
+                  {node.active && node.uptimePercent != null ? `${node.uptimePercent}%` : '—'}
                 </td>
                 <td className="px-3 py-1.5 whitespace-nowrap">
                   {!node.active ? (

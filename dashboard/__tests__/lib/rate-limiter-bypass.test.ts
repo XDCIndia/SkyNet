@@ -66,7 +66,7 @@ describe('isRateLimitingEnabled (#182)', () => {
     isRateLimitingEnabled();
 
     expect(warn).toHaveBeenCalledTimes(1);
-    expect(warn.mock.calls[0][0]).toMatch(/RATE_LIMIT_DISABLED/);
+    expect(warn.mock.calls[0]![0]).toMatch(/RATE_LIMIT_DISABLED/);
     warn.mockRestore();
   });
 

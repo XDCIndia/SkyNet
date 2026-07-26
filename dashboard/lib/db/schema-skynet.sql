@@ -253,9 +253,9 @@ ALTER TABLE skynet.nodes
 ALTER TABLE skynet.node_metrics
   ADD COLUMN IF NOT EXISTS block_hash    VARCHAR(66);
 
--- Views synced with migration 037 (031 dedup + 032 replay guards / height-0
+-- Views synced with migration 038 (031 dedup + 032 replay guards / height-0
 -- NULL + 033 blocks_fresh chain-freshness signal + 034 propagation clamp +
--- 037 (chain_id, name) DISTINCT ON key).
+-- 037 (chain_id, name) DISTINCT ON key + 038 propagation freshness gate).
 CREATE OR REPLACE VIEW skynet.v_stats_nodes AS
 SELECT DISTINCT ON (chain_id, name) *
 FROM (
@@ -283,8 +283,10 @@ SELECT
   n.last_committed_hash,
   -- #537 (034): clamp at 0 — insert order can make block_received_at precede
   -- first_seen_at by a few ms for the first reporter of a block.
+  -- #608 (038): NULL for nodes outside the 5-minute liveness window.
   CASE
     WHEN sb.first_seen_at IS NOT NULL AND lm.block_received_at IS NOT NULL
+         AND n.last_seen >= NOW() - INTERVAL '5 minutes'
     THEN GREATEST(0, EXTRACT(EPOCH FROM (lm.block_received_at - sb.first_seen_at)) * 1000)
   END                                          AS propagation_ms,
   n.location_lat,
