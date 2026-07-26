@@ -352,6 +352,53 @@ body {
   animation: fadeIn 0.5s ease forwards;
 }
 
+/* RT-UI-2: one-shot freshness flash for /stats rows whose telemetry changed
+   in the latest nodes push. Subtle green wash that fades back to transparent;
+   the global prefers-reduced-motion block above collapses it to ~0ms. */
+@keyframes node-row-flash {
+  0% {
+    background-color: color-mix(in srgb, var(--success) 16%, transparent);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+.animate-node-row-flash {
+  animation: node-row-flash 1.6s ease-out;
+}
+
+@keyframes node-dot-flash {
+  0% {
+    opacity: 1;
+    transform: scale(1.3);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1);
+  }
+}
+
+.animate-node-dot-flash {
+  animation: node-dot-flash 1.6s ease-out forwards;
+}
+
+/* Header LIVE dot: quick pop on every nodes push arrival. */
+@keyframes live-pop {
+  0% {
+    transform: scale(1.8);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.animate-live-pop {
+  animation: live-pop 0.5s ease-out;
+}
+
 /* macOS-style Dock */
 .dock {
   position: fixed;

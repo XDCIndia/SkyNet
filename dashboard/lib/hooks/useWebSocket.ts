@@ -113,6 +113,9 @@ interface UseWebSocketReturn {
   health: unknown | null;
   nodes: StatsNodesPayload | null;
   blocks: StatsBlocksPayload | null;
+  /** RT-UI-2: Date.now() of the most recent `nodes` channel arrival (null until
+   *  the first WS push — the SSR snapshot does not count as a live push). */
+  lastNodesAt: number | null;
   connected: boolean;
   error: string | null;
   send: (message: Record<string, unknown>) => void;
@@ -160,6 +163,7 @@ export function useWebSocket(initialNodes: StatsNodesPayload | null = null): Use
   // first WS broadcast replaces it. Other channels stay WS-only.
   const [nodes, setNodes] = useState<StatsNodesPayload | null>(initialNodes);
   const [blocks, setBlocks] = useState<StatsBlocksPayload | null>(null);
+  const [lastNodesAt, setLastNodesAt] = useState<number | null>(null);
 
   const connect = useCallback(() => {
     if (cancelled.current) return;
@@ -223,6 +227,7 @@ export function useWebSocket(initialNodes: StatsNodesPayload | null = null): Use
               break;
             case 'nodes':
               setNodes(message.data as StatsNodesPayload);
+              setLastNodesAt(Date.now());
               break;
             case 'blocks':
               setBlocks(message.data as StatsBlocksPayload);
@@ -328,6 +333,7 @@ export function useWebSocket(initialNodes: StatsNodesPayload | null = null): Use
     health,
     nodes,
     blocks,
+    lastNodesAt,
     connected,
     error,
     send,

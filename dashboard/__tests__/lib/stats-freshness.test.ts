@@ -1,0 +1,103 @@
+import { describe, it, expect } from 'vitest';
+import { diffChangedNodeKeys, formatAgo, nodeRowKey } from '@/lib/stats-freshness';
+import type { StatsNode } from '@/lib/hooks/useWebSocket';
+
+function makeNode(overrides: Partial<StatsNode> = {}): StatsNode {
+  return {
+    name: 'node-a',
+    chainId: 50,
+    network: 'mainnet',
+    ip: '1.2.3.4',
+    coinbase: null,
+    clientType: 'geth',
+    clientVersion: null,
+    blockNumber: 100,
+    blockHash: null,
+    peers: 10,
+    pending: 2,
+    gasPrice: null,
+    latencyMs: 42,
+    active: true,
+    syncing: false,
+    mining: true,
+    uptimePercent: 99,
+    propagationMs: 300,
+    lastCommitted: null,
+    lat: null,
+    lng: null,
+    country: null,
+    ...overrides,
+  };
+}
+
+describe('nodeRowKey', () => {
+  it('combines name and ip, tolerating a null ip', () => {
+    expect(nodeRowKey(makeNode())).toBe('node-a|1.2.3.4');
+    expect(nodeRowKey(makeNode({ ip: null }))).toBe('node-a|');
+  });
+});
+
+describe('diffChangedNodeKeys', () => {
+  it('returns an empty set when there is no previous payload (first render)', () => {
+    expect(diffChangedNodeKeys(null, [makeNode()]).size).toBe(0);
+    expect(diffChangedNodeKeys(undefined, [makeNode()]).size).toBe(0);
+    expect(diffChangedNodeKeys([makeNode()], null).size).toBe(0);
+  });
+
+  it('returns an empty set when nothing changed', () => {
+    const a = [makeNode(), makeNode({ name: 'node-b', ip: '5.6.7.8' })];
+    const b = [makeNode(), makeNode({ name: 'node-b', ip: '5.6.7.8' })];
+    expect(diffChangedNodeKeys(a, b).size).toBe(0);
+  });
+
+  it('flags rows whose blockNumber, peers or pending changed', () => {
+    const prev = [makeNode(), makeNode({ name: 'node-b', ip: '5.6.7.8' })];
+    const next = [
+      makeNode({ blockNumber: 101 }), // block advanced
+      makeNode({ name: 'node-b', ip: '5.6.7.8', peers: 11, pending: 9 }),
+    ];
+    const changed = diffChangedNodeKeys(prev, next);
+    expect(changed).toEqual(new Set(['node-a|1.2.3.4', 'node-b|5.6.7.8']));
+  });
+
+  it('does not flag rows where only non-diffed fields moved (latency, uptime…)', () => {
+    const prev = [makeNode()];
+    const next = [makeNode({ latencyMs: 500, uptimePercent: 50, propagationMs: 999 })];
+    expect(diffChangedNodeKeys(prev, next).size).toBe(0);
+  });
+
+  it('treats a newly appeared node as changed so its row flashes in', () => {
+    const prev = [makeNode()];
+    const next = [makeNode(), makeNode({ name: 'node-new', ip: '9.9.9.9' })];
+    expect(diffChangedNodeKeys(prev, next)).toEqual(new Set(['node-new|9.9.9.9']));
+  });
+
+  it('distinguishes nodes with the same name but different ips', () => {
+    const prev = [makeNode({ ip: '1.1.1.1' }), makeNode({ ip: '2.2.2.2' })];
+    const next = [makeNode({ ip: '1.1.1.1' }), makeNode({ ip: '2.2.2.2', blockNumber: 200 })];
+    expect(diffChangedNodeKeys(prev, next)).toEqual(new Set(['node-a|2.2.2.2']));
+  });
+
+  it('flags null ↔ value transitions on diffed fields', () => {
+    const prev = [makeNode({ peers: null })];
+    const next = [makeNode({ peers: 0 })];
+    expect(diffChangedNodeKeys(prev, next)).toEqual(new Set(['node-a|1.2.3.4']));
+  });
+});
+
+describe('formatAgo', () => {
+  it('renders sub-minute latency with one decimal', () => {
+    expect(formatAgo(800)).toBe('0.8s ago');
+    expect(formatAgo(10_000)).toBe('10.0s ago');
+    expect(formatAgo(59_900)).toBe('59.9s ago');
+  });
+
+  it('switches to minutes at 60s', () => {
+    expect(formatAgo(60_000)).toBe('1m 00s ago');
+    expect(formatAgo(65_000)).toBe('1m 05s ago');
+  });
+
+  it('clamps negative values to zero', () => {
+    expect(formatAgo(-50)).toBe('0.0s ago');
+  });
+});
