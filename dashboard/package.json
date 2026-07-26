@@ -23,6 +23,8 @@
     "test": "vitest",
     "test:coverage": "vitest run --coverage",
     "sdk:generate": "npx openapi-typescript openapi.yaml -o lib/sdk/api-types.ts",
+    "openapi:generate": "node scripts/gen-openapi.mjs",
+    "openapi:check": "node scripts/openapi-check.mjs",
     "schema:dump": "pg_dump -U skynet -d skynet --schema-only --no-owner --no-privileges --schema=skynet > lib/db/schema.sql",
     "schema:check": "node scripts/schema-check.mjs",
     "stats:parity": "tsx scripts/stats-parity.ts"

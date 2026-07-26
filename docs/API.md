@@ -27,6 +27,50 @@ Authorization: Bearer YOUR_API_KEY
 | `operator` | Multiple nodes | Fleet management |
 | `admin` | Full access | Administration |
 
+## OpenAPI specification
+
+The machine-readable contract for the whole API surface lives at
+`dashboard/openapi.yaml` (OpenAPI 3.0.3). It covers all three API
+generations — every route handler under `dashboard/app/api/**` has a spec
+entry, enforced by a coverage gate:
+
+```bash
+cd dashboard
+npm run openapi:check      # fails when a route handler lacks a spec entry
+npm run openapi:generate   # re-scaffold missing entries from route.ts files
+npm run sdk:generate       # regenerate TS types from the spec
+```
+
+`scripts/gen-openapi.mjs` walks `app/api/**/route.ts` and scaffolds missing
+paths/operations; hand-filled entries are preserved verbatim on regeneration.
+After adding or changing a route, run `openapi:generate`, hand-fill the new
+scaffold, and confirm `openapi:check` passes.
+
+**CI wiring:** add a step that runs `npm run openapi:check` from the
+`dashboard/` directory (the script exits non-zero on any coverage gap, so any
+pipeline can gate on it; the check is also exercised by
+`dashboard/__tests__/scripts/openapi-check.test.ts`).
+
+## API generations and deprecation policy
+
+Three generations of the API coexist:
+
+| Generation | Base path | Status |
+|------------|-----------|--------|
+| v2 | `/api/v2/*` | Current — canonical for new consumers |
+| v1 | `/api/v1/*` | Stable — fully supported |
+| legacy | unversioned `/api/*` | **Deprecated** — marked `deprecated: true` in the spec |
+
+**Sunset policy for legacy routes:** unversioned routes remain functional but
+are frozen (no new features). Each legacy operation's spec description names
+its canonical v1/v2 replacement (e.g. `/api/nodes` → `/api/v1/nodes`,
+`/api/fleet` → `/api/v1/fleet/status`, `/api/security/audit` →
+`/api/v2/audit`). Internal/infrastructure endpoints with no public successor
+(`collector`, `cron`, `internal`, `gateway`, `localnet`, `export`) are marked
+deprecated for external consumers. Legacy routes are candidates for removal in
+the next major spec version; consumers should migrate to the named
+replacements.
+
 ## Endpoints
 
 ### Node Registration
