@@ -2,8 +2,8 @@
 --
 -- Migration 035 replaced nodes UNIQUE(name) with UNIQUE(name, chain_id) plus a
 -- partial index for NULL-chain names, so the COALESCE(chain_id, -1) guard from
--- 031/032 is vestigial: Postgres DISTINCT ON treats NULLs as equal, so plain
--- (chain_id, name) groups identically. Live-verified before writing this
+-- 031/032/034 is vestigial: Postgres DISTINCT ON treats NULLs as equal, so
+-- plain (chain_id, name) groups identically. Live-verified before writing this
 -- migration: simplified vs current definition select identical rows per group
 -- (the only delta is propagation_ms, which is nondeterministic between any two
 -- evaluations of even the same definition — lateral LIMIT 1 tie on
@@ -15,8 +15,11 @@
 -- (UNIQUE(name, chain_id)). Applied migrations are immutable; the correction
 -- rides here.
 --
--- View body is otherwise identical to 032 (both views must be recreated
--- together: v_stats_network depends on v_stats_nodes).
+-- View bodies are otherwise identical to 034 (the LIVE baseline — an earlier
+-- revision of this file was authored against 032 and silently dropped 034's
+-- GREATEST(0, …) propagation clamp and 033/034's fresh_chains/blocks_fresh;
+-- caught by the pre-merge audit). Both views must be recreated together:
+-- v_stats_network depends on v_stats_nodes.
 
 DROP VIEW IF EXISTS skynet.v_stats_network;
 DROP VIEW IF EXISTS skynet.v_stats_nodes;
@@ -46,9 +49,11 @@ SELECT
   n.last_committed_number,
   n.last_committed_round,
   n.last_committed_hash,
+  -- #537: clamp at 0 — insert order can make block_received_at precede
+  -- first_seen_at by a few ms for the first reporter of a block.
   CASE
     WHEN sb.first_seen_at IS NOT NULL AND lm.block_received_at IS NOT NULL
-    THEN EXTRACT(EPOCH FROM (lm.block_received_at - sb.first_seen_at)) * 1000
+    THEN GREATEST(0, EXTRACT(EPOCH FROM (lm.block_received_at - sb.first_seen_at)) * 1000)
   END                                          AS propagation_ms,
   n.location_lat,
   n.location_lng,
@@ -88,6 +93,10 @@ WITH recent_blocks AS (
     AND first_seen_at >= NOW() - INTERVAL '1 hour'
     AND block_ts >= NOW() - INTERVAL '1 day'
     AND block_ts >= first_seen_at - INTERVAL '10 minutes'
+),
+-- #523: chains with at least one block passing the replay guards = fresh.
+fresh_chains AS (
+  SELECT DISTINCT chain_id FROM recent_blocks
 ),
 block_times AS (
   SELECT chain_id,
@@ -142,9 +151,11 @@ SELECT
   bt.avg_block_time_ms,
   AVG(v.propagation_ms) FILTER (WHERE v.propagation_ms BETWEEN 0 AND 60000)
                                                                     AS avg_propagation_ms,
-  mc.top_miners
+  mc.top_miners,
+  (fc.chain_id IS NOT NULL)                                         AS blocks_fresh
 FROM skynet.v_stats_nodes v
 LEFT JOIN block_times  bt ON bt.chain_id = v.chain_id
 LEFT JOIN miner_counts mc ON mc.chain_id = v.chain_id
+LEFT JOIN fresh_chains fc ON fc.chain_id = v.chain_id
 WHERE v.chain_id IS NOT NULL
-GROUP BY v.chain_id, bt.avg_block_time_ms, mc.top_miners;
+GROUP BY v.chain_id, bt.avg_block_time_ms, mc.top_miners, fc.chain_id;

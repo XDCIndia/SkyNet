@@ -13,7 +13,6 @@ import { remoteIpFromRequest } from './lib/remote-ip';
 // buildNodesMessageData's maskIps variant in that module.)
 import {
   buildNodesMessageData,
-  chainName,
   toIsoOrNull,
   toNumOrNull,
   STATS_NODES_SQL,
