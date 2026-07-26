@@ -14,6 +14,7 @@ export { default as RPCMatrix } from './RPCMatrix';
 export { default as ContainerPanel } from './ContainerPanel';
 export { default as ConsensusPanel } from './ConsensusPanel';
 export { default as RestartHistory } from './RestartHistory';
+export { default as NodeTimeline } from './NodeTimeline';
 
 // Phase 4 panels (Issues #6, #7, #8, #9)
 export { default as SystemInfoPanel } from './SystemInfoPanel';
