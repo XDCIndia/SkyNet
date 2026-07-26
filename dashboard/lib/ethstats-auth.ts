@@ -39,7 +39,22 @@ export interface HelloAuthDecision {
    * availability) — see the decision table below.
    */
   keyStateError?: boolean;
-  reason?: 'invalid-secret';
+  reason?: 'invalid-secret' | 'name-registered' | 'shared-secret-disabled';
+}
+
+export interface HelloAuthOptions {
+  /**
+   * #586: refuse the shared secret for names that hold an active per-node
+   * key ('name registered — node key required'). Ships default-ON
+   * (fail-closed); the live rollout sets ETHSTATS_ENFORCE_KEYED_NAMES=0
+   * until the keyed reporters migrate (see ethstats_shared_on_keyed_name).
+   */
+  enforceKeyedNames?: boolean;
+  /**
+   * #586: full cutover — refuse the shared secret for ALL names. Only after
+   * every reporter (incl. the community fleet, #479) has a per-node key.
+   */
+  sharedSecretDisabled?: boolean;
 }
 
 export interface HelloAuthInput {
@@ -48,7 +63,7 @@ export interface HelloAuthInput {
   name: string;
   /** Chain from hello.info.net; undefined (→ NULL) is matched with IS NOT DISTINCT FROM. */
   chainId?: number;
-  /** Raw ETHSTATS_WS_SECRET value (''-separated list); '' disables shared auth. */
+  /** Raw ETHSTATS_WS_SECRET value ('|'-separated list); '' disables shared auth. */
   sharedSecretsRaw: string;
 }
 
@@ -72,12 +87,17 @@ SELECT
 /**
  * Decide how (or whether) a hello authenticates.
  *
- * Decision table:
+ * Decision table (options from #586):
  *  - presented secret matches the node's own active key for (name, chain)
- *      → keyed (works even when the shared secret is unset/misconfigured)
+ *      → keyed (works even when the shared secret is disabled/unset)
+ *  - presented secret matches the shared secret, but sharedSecretDisabled
+ *      → rejected 'shared-secret-disabled'
+ *  - presented secret matches the shared secret, enforceKeyedNames is on and
+ *    the name holds an active key
+ *      → rejected 'name-registered' (the squat guard)
  *  - presented secret matches the shared secret
  *      → shared; flagged sharedOnKeyedName when the name is keyed
- *  - otherwise → rejected
+ *  - otherwise → rejected 'invalid-secret'
  *
  * A DB error on the key-state lookup fails OPEN for shared-secret hellos
  * (keyStateError: true): a database blip must not black out fleet ingest,
@@ -87,6 +107,7 @@ SELECT
 export async function resolveHelloAuth(
   db: Queryable,
   input: HelloAuthInput,
+  options: HelloAuthOptions = {},
 ): Promise<HelloAuthDecision> {
   let hasKey = false;
   let keyMatch = false;
@@ -106,7 +127,16 @@ export async function resolveHelloAuth(
   if (keyMatch) {
     return { ok: true, mode: 'keyed', keyStateError };
   }
-  if (input.sharedSecretsRaw && validateSecret(input.secret, input.sharedSecretsRaw)) {
+  const sharedOk =
+    Boolean(input.sharedSecretsRaw) &&
+    validateSecret(input.secret, input.sharedSecretsRaw);
+  if (sharedOk && options.sharedSecretDisabled) {
+    return { ok: false, reason: 'shared-secret-disabled', keyStateError };
+  }
+  if (sharedOk) {
+    if (options.enforceKeyedNames && hasKey) {
+      return { ok: false, reason: 'name-registered', keyStateError };
+    }
     return {
       ok: true,
       mode: 'shared',

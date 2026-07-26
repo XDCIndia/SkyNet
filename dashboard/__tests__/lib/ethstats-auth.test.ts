@@ -99,3 +99,74 @@ describe('resolveHelloAuth (#585)', () => {
     expect(d).toMatchObject({ ok: false, reason: 'invalid-secret', keyStateError: true });
   });
 });
+
+describe('resolveHelloAuth enforcement knobs (#586)', () => {
+  it('enforceKeyedNames rejects a shared-secret hello on a keyed name', async () => {
+    const { db } = stubDb(true, false);
+    const d = await resolveHelloAuth(
+      db,
+      { secret: SHARED, name: 'xdc168-fast-mainnet', chainId: 50, sharedSecretsRaw: SHARED },
+      { enforceKeyedNames: true },
+    );
+    expect(d).toMatchObject({ ok: false, reason: 'name-registered' });
+  });
+
+  it('enforceKeyedNames still accepts shared for unkeyed names (community fleet)', async () => {
+    const { db } = stubDb(false, false);
+    const d = await resolveHelloAuth(
+      db,
+      { secret: SHARED, name: 'community-node-1', chainId: 50, sharedSecretsRaw: SHARED },
+      { enforceKeyedNames: true },
+    );
+    expect(d).toMatchObject({ ok: true, mode: 'shared', sharedOnKeyedName: false });
+  });
+
+  it('enforceKeyedNames accepts the keyed hello for the same name', async () => {
+    const { db } = stubDb(true, true);
+    const d = await resolveHelloAuth(
+      db,
+      { secret: 'node-key-abc', name: 'xdc168-fast-mainnet', chainId: 50, sharedSecretsRaw: SHARED },
+      { enforceKeyedNames: true },
+    );
+    expect(d).toMatchObject({ ok: true, mode: 'keyed' });
+  });
+
+  it('sharedSecretDisabled refuses the shared secret even for unkeyed names', async () => {
+    const { db } = stubDb(false, false);
+    const d = await resolveHelloAuth(
+      db,
+      { secret: SHARED, name: 'community-node-1', chainId: 50, sharedSecretsRaw: SHARED },
+      { sharedSecretDisabled: true },
+    );
+    expect(d).toMatchObject({ ok: false, reason: 'shared-secret-disabled' });
+  });
+
+  it('sharedSecretDisabled still accepts keyed hellos (cutover target state)', async () => {
+    const { db } = stubDb(true, true);
+    const d = await resolveHelloAuth(
+      db,
+      { secret: 'node-key-abc', name: 'gp5-109-mainnet', chainId: 50, sharedSecretsRaw: SHARED },
+      { sharedSecretDisabled: true, enforceKeyedNames: true },
+    );
+    expect(d).toMatchObject({ ok: true, mode: 'keyed' });
+  });
+
+  it('DB error under enforcement fails OPEN for a valid shared secret (hasKey unknown)', async () => {
+    const d = await resolveHelloAuth(
+      failingDb,
+      { secret: SHARED, name: 'xdc168-fast-mainnet', chainId: 50, sharedSecretsRaw: SHARED },
+      { enforceKeyedNames: true },
+    );
+    expect(d).toMatchObject({ ok: true, mode: 'shared', keyStateError: true });
+  });
+
+  it('invalid secret on a keyed name under enforcement stays invalid-secret (guard only gates shared)', async () => {
+    const { db } = stubDb(true, false);
+    const d = await resolveHelloAuth(
+      db,
+      { secret: 'nope', name: 'xdc168-fast-mainnet', chainId: 50, sharedSecretsRaw: SHARED },
+      { enforceKeyedNames: true },
+    );
+    expect(d).toMatchObject({ ok: false, reason: 'invalid-secret' });
+  });
+});

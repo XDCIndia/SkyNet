@@ -61,6 +61,15 @@ const MAX_CONNECTIONS = parseInt(process.env.ETHSTATS_MAX_CONN || '200');
 // connection cap so one source can't hold all the slots.
 const HELLO_TIMEOUT_MS  = parseInt(process.env.ETHSTATS_HELLO_TIMEOUT_MS || '15000');
 const MAX_CONN_PER_IP   = parseInt(process.env.ETHSTATS_MAX_CONN_PER_IP || '10');
+// #586: name-squat guard. Ships default-ON (fail-closed): a shared-secret
+// hello for a name that holds an active per-node key is refused. The live
+// rollout sets ETHSTATS_ENFORCE_KEYED_NAMES=0 until the keyed reporters
+// migrate off the shared secret (watch the ethstats_shared_on_keyed_name
+// warn log — that IS the migration checklist).
+const ENFORCE_KEYED_NAMES = process.env.ETHSTATS_ENFORCE_KEYED_NAMES !== '0';
+// #586: full cutover switch — refuse the shared secret for ALL names once
+// every reporter (incl. the community fleet, blocked on #479) has a key.
+const SHARED_SECRET_DISABLED = process.env.ETHSTATS_DISABLE_SHARED_SECRET === '1';
 // Per-connection message token bucket (#550): one authed connection used to be
 // able to drive unbounded concurrent DB writes against a pool of max:5.
 // Legit nodes send a block every ~2s + stats/latency every few seconds, so
@@ -244,19 +253,32 @@ async function handleMessage(ws: EthstatsSocket, raw: string): Promise<void> {
     // #585: the shared secret authenticates ANY name — one leak = fleet-wide
     // impersonation. A node may instead hello with its own api_keys key,
     // bound to (name, chain); auth_mode is logged for the #586 cutover.
-    const auth = await resolveHelloAuth(pool, {
-      secret: String(hp.secret ?? ''),
-      name: rec.name,
-      chainId: rec.chainId,
-      sharedSecretsRaw: SECRETS_RAW,
-    });
+    const auth = await resolveHelloAuth(
+      pool,
+      {
+        secret: String(hp.secret ?? ''),
+        name: rec.name,
+        chainId: rec.chainId,
+        sharedSecretsRaw: SECRETS_RAW,
+      },
+      {
+        enforceKeyedNames: ENFORCE_KEYED_NAMES,
+        sharedSecretDisabled: SHARED_SECRET_DISABLED,
+      },
+    );
     if (!auth.ok) {
       jsonLog('warn', 'ethstats_auth_fail', {
         remoteIp: ws.remoteIp,
         nodeId: String(hp.id ?? ''),
         reason: auth.reason,
       });
-      ws.close(1008, 'invalid secret');
+      const closeReason =
+        auth.reason === 'name-registered'
+          ? 'name registered — node key required'
+          : auth.reason === 'shared-secret-disabled'
+            ? 'shared secret disabled — node key required'
+            : 'invalid secret';
+      ws.close(1008, closeReason);
       return;
     }
     if (auth.keyStateError) {
