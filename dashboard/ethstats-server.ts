@@ -53,6 +53,14 @@ const PRIMUS_PING_MS  = parseInt(process.env.ETHSTATS_PING_MS || '20000');
 // JSON.parse. DoS resistance comes from the per-connection bucket below.
 const MAX_MSG_BYTES   = parseInt(process.env.ETHSTATS_MAX_MSG_BYTES || String(1024 * 1024));
 const MAX_CONNECTIONS = parseInt(process.env.ETHSTATS_MAX_CONN || '200');
+// R9: an unauthenticated socket used to live forever (no ping/pong, no idle
+// sweep) — 200 silent TCP connections exhausted the global cap and blacked
+// out the whole fleet ('1013 server at capacity'), and the per-connection
+// token bucket can't help because a silent socket sends no messages. Two
+// bounds: a deadline to complete the hello handshake, and a per-IP
+// connection cap so one source can't hold all the slots.
+const HELLO_TIMEOUT_MS  = parseInt(process.env.ETHSTATS_HELLO_TIMEOUT_MS || '15000');
+const MAX_CONN_PER_IP   = parseInt(process.env.ETHSTATS_MAX_CONN_PER_IP || '10');
 // Per-connection message token bucket (#550): one authed connection used to be
 // able to drive unbounded concurrent DB writes against a pool of max:5.
 // Legit nodes send a block every ~2s + stats/latency every few seconds, so
@@ -131,6 +139,8 @@ interface EthstatsSocket extends WebSocket {
   msgBucket: TokenBucket;
   /** consecutive messages dropped by the bucket — close at the limit */
   msgViolations: number;
+  /** deadline for completing the hello handshake (cleared on auth) */
+  helloTimer?: NodeJS.Timeout;
 }
 
 /** Last time an unknown-event log line was emitted, keyed by node name / IP. */
@@ -241,6 +251,10 @@ async function handleMessage(ws: EthstatsSocket, raw: string): Promise<void> {
       return;
     }
     ws.authenticated = true;
+    if (ws.helloTimer) {
+      clearTimeout(ws.helloTimer);
+      ws.helloTimer = undefined;
+    }
     ws.nodeName = rec.name;
     // Persist the client IP (proxy-verified via remoteIpFromRequest, #551);
     // strip the ::ffff: IPv4-mapped prefix when present.
@@ -402,12 +416,39 @@ function main(): void {
     // #551: X-Real-IP / LAST XFF entry only — the first XFF entry is
     // client-controlled and was persisted as the node's public IP.
     ws.remoteIp = remoteIpFromRequest(req);
+
+    // ── Per-IP connection cap ────────────────────────────────────────────────
+    // R9: without this, one source can hold every slot under the global cap
+    // with sockets that never speak.
+    let ipCount = 0;
+    wss.clients.forEach((c) => {
+      if ((c as EthstatsSocket).remoteIp === ws.remoteIp) ipCount++;
+    });
+    if (ipCount > MAX_CONN_PER_IP) {
+      jsonLog('warn', 'ethstats_ip_conn_cap', {
+        remoteIp: ws.remoteIp,
+        max: MAX_CONN_PER_IP,
+      });
+      socket.close(1013, 'too many connections from this IP');
+      return;
+    }
+
     ws.connectedAt    = Date.now();
     ws.authenticated  = false;
     ws.nodeName       = '';
     ws.nodeRecord     = { name: '' };
     ws.msgBucket      = new TokenBucket(MSG_RATE_PER_SEC, MSG_BURST);
     ws.msgViolations  = 0;
+
+    // ── Hello handshake deadline ─────────────────────────────────────────────
+    // R9: close sockets that never complete hello; cleared on successful auth.
+    ws.helloTimer = setTimeout(() => {
+      if (!ws.authenticated) {
+        jsonLog('warn', 'ethstats_hello_timeout', { remoteIp: ws.remoteIp });
+        ws.close(1008, 'hello timeout');
+      }
+    }, HELLO_TIMEOUT_MS);
+    ws.helloTimer.unref?.();
 
     jsonLog('info', 'ethstats_connected', {
       remoteIp: ws.remoteIp,
@@ -446,6 +487,10 @@ function main(): void {
     });
 
     ws.on('close', (code: number, reason: Buffer) => {
+      if (ws.helloTimer) {
+        clearTimeout(ws.helloTimer);
+        ws.helloTimer = undefined;
+      }
       // Drop the rate-limit bookkeeping for this node so the map can't grow
       // unbounded across reconnects.
       lastUnknownEventLogAt.delete(ws.nodeName);
@@ -475,6 +520,8 @@ function main(): void {
     path: '/api',
     maxPayloadMb: MAX_MSG_BYTES / (1024 * 1024),
     maxConnections: MAX_CONNECTIONS,
+    maxConnectionsPerIp: MAX_CONN_PER_IP,
+    helloTimeoutMs: HELLO_TIMEOUT_MS,
     primusPingDisabled: true, // primus pings are no longer sent (reth flapping fix)
     deprecatedPrimusPingMs: PRIMUS_PING_MS,
     secretsConfigured: SECRETS_RAW.split('|').filter(Boolean).length,
