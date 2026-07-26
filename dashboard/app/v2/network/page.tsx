@@ -1,9 +1,14 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { ErrorState } from '@/components/ui';
+import { fetchErrorMessage } from '@/lib/v2-helpers';
 
 const V2_BACKOFF_BASE_MS = 5_000;
 const V2_BACKOFF_MAX_MS = 60_000;
+// #400: consecutive hard failures before the page gives up on the stale-data
+// banner and shows a dedicated error state with a manual retry.
+const V2_MAX_CONSECUTIVE_FAILURES = 3;
 
 interface NetworkStats {
   bestBlock: number;
@@ -51,10 +56,26 @@ export default function V2NetworkPage() {
   const [statsStale, setStatsStale] = useState(false);
   const [masternodeCount, setMasternodeCount] = useState<{ active: number; standby: number } | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const retryDelayRef = useRef(V2_BACKOFF_BASE_MS);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const consecutiveFailuresRef = useRef(0);
 
   const fetchData = useCallback(async () => {
+    const scheduleRetry = () => {
+      retryDelayRef.current = Math.min(retryDelayRef.current * 2, V2_BACKOFF_MAX_MS);
+      retryTimerRef.current = setTimeout(fetchData, retryDelayRef.current);
+    };
+    // Hard failures (HTTP errors, network exceptions) count toward the
+    // full-page error state; stale-but-ok responses only drive the banner.
+    const recordFailure = (err: unknown, fallback: string) => {
+      consecutiveFailuresRef.current += 1;
+      setStatsStale(true);
+      if (consecutiveFailuresRef.current >= V2_MAX_CONSECUTIVE_FAILURES) {
+        setError(fetchErrorMessage(err, fallback));
+      }
+      scheduleRetry();
+    };
     try {
       const [netRes, mnActiveRes, mnStandbyRes] = await Promise.all([
         fetch('/api/v1/network/stats', { cache: 'no-store' }),
@@ -70,16 +91,15 @@ export default function V2NetworkPage() {
         setStats(parsed);
         if (parsed.stale) {
           setStatsStale(true);
-          retryDelayRef.current = Math.min(retryDelayRef.current * 2, V2_BACKOFF_MAX_MS);
-          retryTimerRef.current = setTimeout(fetchData, retryDelayRef.current);
+          scheduleRetry();
         } else {
           setStatsStale(false);
+          setError(null);
+          consecutiveFailuresRef.current = 0;
           retryDelayRef.current = V2_BACKOFF_BASE_MS;
         }
       } else {
-        setStatsStale(true);
-        retryDelayRef.current = Math.min(retryDelayRef.current * 2, V2_BACKOFF_MAX_MS);
-        retryTimerRef.current = setTimeout(fetchData, retryDelayRef.current);
+        recordFailure(new Error(`Network stats request failed (${netRes.status})`), 'Failed to load network stats');
       }
       if (mnActiveRes.ok && mnStandbyRes.ok) {
         // #553: payload is { success, data: { pagination: { total } } }.
@@ -92,13 +112,21 @@ export default function V2NetworkPage() {
       }
     } catch (e) {
       console.error(e);
-      setStatsStale(true);
-      retryDelayRef.current = Math.min(retryDelayRef.current * 2, V2_BACKOFF_MAX_MS);
-      retryTimerRef.current = setTimeout(fetchData, retryDelayRef.current);
+      recordFailure(e, 'Failed to fetch network data');
     } finally {
       setLoading(false);
     }
   }, []);
+
+  // Manual retry from the error state: reset backoff and the failure counter
+  // so the page recovers immediately instead of waiting out the backoff timer.
+  const handleManualRetry = useCallback(() => {
+    consecutiveFailuresRef.current = 0;
+    retryDelayRef.current = V2_BACKOFF_BASE_MS;
+    if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
+    setError(null);
+    void fetchData();
+  }, [fetchData]);
 
   useEffect(() => {
     fetchData();
@@ -113,6 +141,21 @@ export default function V2NetworkPage() {
     return (
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '60vh' }}>
         <div style={{ width: 36, height: 36, borderRadius: '50%', border: '2px solid rgba(255,255,255,0.05)', borderTop: '2px solid rgba(0,212,255,0.8)', animation: 'spin 0.8s linear infinite' }} />
+      </div>
+    );
+  }
+
+  // #400: dedicated error state after repeated failures when there is no data
+  // to show. With a previous snapshot on screen, the stale-data banner (below)
+  // stays visible instead and auto-retry continues in the background.
+  if (error && !stats) {
+    return (
+      <div className="glass-card" style={{ marginTop: 24 }}>
+        <ErrorState
+          title="Unable to load network stats"
+          message={error}
+          onRetry={handleManualRetry}
+        />
       </div>
     );
   }
