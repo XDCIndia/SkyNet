@@ -246,7 +246,14 @@ export function validateQuery<T>(
 // =============================================================================
 
 /**
- * Wrap an API route handler with error handling
+ * Wrap an API route handler with error handling.
+ *
+ * NOTE: the returned function has an OPTIONAL second argument
+ * (`context?: T`), which Next.js route type validation rejects on DYNAMIC
+ * routes ("Expected RouteContext, got undefined"). Dynamic routes must not
+ * export `withErrorHandling(handler)` directly — export an exact-signature
+ * arrow that delegates to the wrapper instead (see
+ * app/api/v1/nodes/[id]/errors/route.ts). Surfaced by #658.
  */
 export function withErrorHandling<R extends Request = Request, T = unknown>(
   handler: (req: R, context: T) => Promise<Response>

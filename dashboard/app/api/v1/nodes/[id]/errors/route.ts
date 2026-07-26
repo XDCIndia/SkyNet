@@ -333,4 +333,10 @@ export async function GET(
   }
 }
 
-export const POST = withErrorHandling(postHandler);
+// Next route type validation rejects the wrapper's optional second argument
+// on dynamic routes — export an exact-signature delegate instead (#658).
+const wrappedPost = withErrorHandling(postHandler);
+export const POST = (
+  request: NextRequest,
+  context: { params: Promise<{ id: string }> }
+) => wrappedPost(request, context);
