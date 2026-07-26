@@ -193,4 +193,36 @@ describe('POST /api/v1/nodes/register', () => {
     expect(data.data.nodeId).toBe(existingId);
     expect(data.data.apiKey).toBeDefined();
   });
+
+  it('accepts arbitrary network names and derives chain_id from numeric network (#544)', async () => {
+    const nodeId = '660e8400-e29b-41d4-a716-446655440000';
+    let capturedChainId: unknown = null;
+
+    mockWithTransaction.mockImplementation(async (fn: any) => {
+      const mockClient = {
+        query: vi.fn().mockImplementation((sql: string, params: unknown[]) => {
+          if (sql.includes('SELECT id FROM skynet.nodes')) {
+            capturedChainId = params[1];
+            return { rows: [] };
+          }
+          if (sql.includes('INSERT INTO skynet.nodes')) {
+            return { rows: [{ id: nodeId, name: 'random-node', host: 'https://rnd.example.com', role: 'fullnode', created_at: new Date() }] };
+          }
+          return { rows: [] };
+        }),
+      };
+      return fn(mockClient);
+    });
+
+    const req = createMockRequest('POST', '/api/v1/nodes/register', {
+      body: validBody({ name: 'random-node', network: '20250', role: 'fullnode' }),
+    });
+
+    const res = await POST(req, {} as never);
+    const data = await res.json();
+
+    expect(res.status).toBe(201);
+    expect(data.success).toBe(true);
+    expect(capturedChainId).toBe(20250);
+  });
 });

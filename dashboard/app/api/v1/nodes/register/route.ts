@@ -21,7 +21,9 @@ const PublicRegistrationSchema = z.object({
   // Smart naming fields
   client: z.enum(['geth', 'erigon', 'gp5', 'nethermind', 'reth', 'XDC', 'unknown']).optional(),
   clientVersion: z.string().max(100).optional(),
-  network: z.enum(['mainnet', 'apothem', 'devnet']).optional().default('mainnet'),
+  // #544: allow arbitrary network names so private/random chains can register.
+  // chainId wins when provided; numeric network strings parse to chain ids.
+  network: z.string().optional().default('mainnet'),
   chainId: z.number().int().positive().optional(),
 });
 
