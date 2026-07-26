@@ -4,6 +4,7 @@ import React, { useEffect, useState, useCallback, useRef } from 'react';
 import DashboardLayout from '@/components/DashboardLayout';
 import GasOraclePanel from '@/components/GasOraclePanel';
 import MempoolPanel from '@/components/MempoolPanel';
+import DivergenceWatchdog from '@/components/DivergenceWatchdog';
 import { Term } from '@/components/ui/Glossary';
 import {
   Activity,
@@ -1043,6 +1044,8 @@ export default function NetworkPage() {
             <MempoolPanel />
           </div>
           <UpgradeEventsSection />
+
+          <DivergenceWatchdog />
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <LastBlocksTable blocks={stats.lastBlocks} />
