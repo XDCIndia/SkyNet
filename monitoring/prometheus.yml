@@ -12,16 +12,32 @@ scrape_configs:
     static_configs:
       - targets: ['localhost:9090']
 
+  # Next.js dashboard — prom-client registry at /api/v1/metrics (#141).
+  # Requires Bearer auth (#483): the token must be one of the dashboard's
+  # comma-separated API_KEYS values. Store it in a file, never in this YAML.
   - job_name: 'skynet-dashboard'
     static_configs:
       - targets: ['dashboard:3005']
-    metrics_path: '/api/metrics/prometheus'
+    metrics_path: '/api/v1/metrics'
+    bearer_token_file: /etc/prometheus/secrets/skynet_api_key
     scrape_interval: 30s
 
+  # Standalone dashboard WebSocket server (#501) — port via WS_METRICS_PORT.
+  # bearer_token_file is only needed when METRICS_BEARER_TOKEN is set on the
+  # server; remove the line for open scraping on a private network.
   - job_name: 'skynet-websocket'
     static_configs:
-      - targets: ['websocket:3006']
+      - targets: ['websocket:9106']
     metrics_path: '/metrics'
+    bearer_token_file: /etc/prometheus/secrets/metrics_token
+    scrape_interval: 30s
+
+  # Standalone ethstats ingest server (#501) — port via ETHSTATS_METRICS_PORT.
+  - job_name: 'skynet-ethstats'
+    static_configs:
+      - targets: ['ethstats:9107']
+    metrics_path: '/metrics'
+    bearer_token_file: /etc/prometheus/secrets/metrics_token
     scrape_interval: 30s
 
   - job_name: 'postgres'

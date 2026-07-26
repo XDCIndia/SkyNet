@@ -17,6 +17,7 @@
  */
 
 import { env } from './env';
+import { recordRpcProbe } from './metrics';
 
 // ─────────────────────────────────────────────────────────────
 // Types
@@ -339,6 +340,12 @@ export async function runProbeCycle(deps: {
   const results = await Promise.all(
     endpoints.map((endpointUrl) => probeEndpoint(endpointUrl, region, fetchImpl))
   );
+
+  // #501: Prometheus probe series (endpoint/region are operator-configured,
+  // bounded label sets).
+  for (const r of results) {
+    recordRpcProbe(r.endpointUrl, r.region, r.ok, r.latencyMs);
+  }
 
   for (const r of results) {
     try {

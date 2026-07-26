@@ -33,6 +33,8 @@ import {
 import { resolveHelloAuth } from './lib/ethstats-auth';
 import { TokenBucket } from './lib/token-bucket';
 import { remoteIpFromRequest } from './lib/remote-ip';
+import { recordEthstatsEvent } from './lib/metrics';
+import { startMetricsHttpServer } from './lib/metrics-http';
 
 // =============================================================================
 // Configuration
@@ -76,6 +78,8 @@ const SHARED_SECRET_DISABLED = process.env.ETHSTATS_DISABLE_SHARED_SECRET === '1
 // 10 msg/s sustained with a 30-message burst is generous headroom.
 const MSG_RATE_PER_SEC = parseInt(process.env.ETHSTATS_MSG_RATE || '10');
 const MSG_BURST        = parseInt(process.env.ETHSTATS_MSG_BURST || '30');
+// Prometheus scrape endpoint for this process's registry (#501).
+const METRICS_PORT    = parseInt(process.env.ETHSTATS_METRICS_PORT || '9107');
 // Consecutive dropped messages before the connection is closed as abusive.
 const MSG_VIOLATION_LIMIT = 100;
 // reth nodes emit events we don't handle (e.g. 'new-payload') thousands of
@@ -230,6 +234,10 @@ async function handleMessage(ws: EthstatsSocket, raw: string): Promise<void> {
   }
 
   const { event, payload } = envelope;
+
+  // #501: Prometheus ingest-rate series (label allowlisted inside the helper —
+  // event names are node-controlled wire data).
+  recordEthstatsEvent(event);
 
   // ── hello ──────────────────────────────────────────────────────────────────
   if (event === 'hello') {
@@ -444,6 +452,9 @@ async function handleMessage(ws: EthstatsSocket, raw: string): Promise<void> {
 // =============================================================================
 
 function main(): void {
+  // #501: expose this process's prom-client registry for Prometheus scrapes.
+  startMetricsHttpServer({ port: METRICS_PORT, service: 'skynet-ethstats', log: jsonLog });
+
   const wss = new WebSocketServer({
     port: ETHSTATS_PORT,
     path: '/api',                  // geth dials wss://host:port/api

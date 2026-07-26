@@ -37,6 +37,11 @@ import {
   filterBlocksPayloadForChain,
 } from './lib/ws-chain-filter';
 import type { StatsBlocksPayload, StatsNodesPayload } from './lib/hooks/useWebSocket';
+// #501: Prometheus series for WS connections/broadcasts, scraped via the
+// per-process metrics HTTP endpoint (this file's registry is separate from
+// the Next.js one served at /api/v1/metrics).
+import { recordWsBroadcast, setWsConnections } from './lib/metrics';
+import { startMetricsHttpServer } from './lib/metrics-http';
 
 // =============================================================================
 // Configuration
@@ -63,6 +68,8 @@ const IDLE_SWEEP_MS       = parseInt(process.env.WS_IDLE_SWEEP_MS     || '60000'
 const IDLE_TIMEOUT_MS     = parseInt(process.env.WS_IDLE_TIMEOUT_MS   || '300000'); // 5 min idle
 const BACKPRESSURE_WARN   = parseInt(process.env.WS_BACKPRESSURE_WARN || String(1 * 1024 * 1024));  // 1 MB
 const BACKPRESSURE_KILL   = parseInt(process.env.WS_BACKPRESSURE_KILL || String(4 * 1024 * 1024));  // 4 MB
+// #501: Prometheus scrape endpoint for this process's registry.
+const WS_METRICS_PORT     = parseInt(process.env.WS_METRICS_PORT || '9106');
 
 if (!DATABASE_URL) {
   process.stderr.write(JSON.stringify({
@@ -536,6 +543,7 @@ function broadcastToChannel(wss: WebSocketServer, channel: string, data: unknown
   };
   lastChannelFrames.set(channel, entry);
   const filteredFrameMemo = new Map<string, string>();
+  recordWsBroadcast(channel); // #501
 
   wss.clients.forEach((socket) => {
     const ws = socket as HardenedWebSocket;
@@ -945,6 +953,9 @@ function clearHeartbeat(ws: HardenedWebSocket): void {
 // =============================================================================
 
 function main(): void {
+  // #501: expose this process's prom-client registry for Prometheus scrapes.
+  startMetricsHttpServer({ port: WS_METRICS_PORT, service: 'skynet-ws', log: jsonLog });
+
   const wss = new WebSocketServer({ port: WS_PORT });
 
   // --- Primitive 1: Heartbeat ---
@@ -1012,6 +1023,7 @@ function main(): void {
       remoteIp: safeForLog(remoteIp),
       activeConnections: wss.clients.size,
     });
+    setWsConnections(wss.clients.size); // #501
 
     // #503: external consumers authenticate with a DB API key via the
     // ?api_key= query param (browsers/scripts that cannot set headers).
@@ -1096,6 +1108,7 @@ function main(): void {
         duration_seconds: durationSeconds,
         activeConnections: wss.clients.size,
       });
+      setWsConnections(wss.clients.size); // #501
     });
 
     ws.on('error', (error) => {
