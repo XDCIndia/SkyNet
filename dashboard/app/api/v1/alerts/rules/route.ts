@@ -16,7 +16,7 @@ const AlertRuleSchema = z.object({
   name: z.string().min(1).max(100),
   description: z.string().max(500).optional(),
   nodeId: z.string().uuid().optional(),
-  conditionType: z.enum(['node_offline', 'sync_behind', 'disk_usage', 'peer_count', 'cpu_usage', 'memory_usage']),
+  conditionType: z.enum(['node_offline', 'sync_behind', 'disk_usage', 'peer_count', 'cpu_usage', 'memory_usage', 'stale_client_version']),
   thresholdValue: z.number().positive(),
   durationMinutes: z.number().int().min(1).max(1440).default(5),
   severity: z.enum(['critical', 'warning', 'info']).default('warning'),

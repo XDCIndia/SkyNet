@@ -6,7 +6,7 @@ CREATE TABLE IF NOT EXISTS skynet.alert_rules (
   name VARCHAR(100) NOT NULL,
   description TEXT,
   node_id UUID REFERENCES skynet.nodes(id) ON DELETE CASCADE,
-  condition_type VARCHAR(50) NOT NULL CHECK (condition_type IN ('node_offline', 'sync_behind', 'disk_usage', 'peer_count', 'cpu_usage', 'memory_usage')),
+  condition_type VARCHAR(50) NOT NULL CHECK (condition_type IN ('node_offline', 'sync_behind', 'disk_usage', 'peer_count', 'cpu_usage', 'memory_usage', 'stale_client_version')),
   threshold_value NUMERIC(10,2) NOT NULL,
   duration_minutes INT DEFAULT 5,
   severity VARCHAR(10) NOT NULL DEFAULT 'warning' CHECK (severity IN ('critical', 'warning', 'info')),

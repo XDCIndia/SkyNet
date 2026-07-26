@@ -5,6 +5,8 @@ import { broadcastNewBlock, broadcastNodeStatus } from '@/lib/websocket';
 import { authenticateRequest, unauthorizedResponse, forbiddenResponse } from '@/lib/auth';
 import { safeForLog } from '@/lib/logger';
 import { env } from '@/lib/env';
+import { parseClient } from '@/lib/clients';
+import { isVersionMinorsBehind, latestVersionsByKey } from '@/lib/client-adoption';
 
 // Zod schema for heartbeat request body — validates at the API boundary (#164)
 const HeartbeatSchema = z.object({
@@ -321,9 +323,10 @@ export async function POST(request: NextRequest) {
 // Lightweight alert evaluation — only checks the node that just sent a heartbeat
 async function evaluateAlertsAsync(client: any, nodeId: string): Promise<void> {
   try {
-    // Get latest metrics for this node
+    // Get latest metrics for this node (client fields feed the
+    // stale_client_version rule, issue #490)
     const metricsResult = await client.query(`
-      SELECT disk_percent, cpu_percent, peer_count
+      SELECT disk_percent, cpu_percent, peer_count, client_type, client_version
       FROM skynet.node_metrics
       WHERE node_id = $1
       ORDER BY collected_at DESC
@@ -337,10 +340,11 @@ async function evaluateAlertsAsync(client: any, nodeId: string): Promise<void> {
     // half-renames). Canonical schema uses condition_type / is_active /
     // threshold_value, and the check constraint accepts
     // disk_usage|cpu_usage|peer_count (not disk_full|high_cpu|low_peers).
+    // #490 adds 'stale_client_version' (migration 103).
     const rulesResult = await client.query(`
       SELECT * FROM skynet.alert_rules
       WHERE is_active = true
-        AND condition_type IN ('disk_usage', 'cpu_usage', 'peer_count')
+        AND condition_type IN ('disk_usage', 'cpu_usage', 'peer_count', 'stale_client_version')
         AND (node_id IS NULL OR node_id = $1)
     `, [nodeId]);
 
@@ -348,6 +352,9 @@ async function evaluateAlertsAsync(client: any, nodeId: string): Promise<void> {
       SELECT name FROM skynet.nodes WHERE id = $1
     `, [nodeId]);
     const nodeName = nodeResult.rows[0]?.name || nodeId;
+
+    // Lazily filled on the first stale_client_version rule (issue #490).
+    let latestByClientKey: Map<string, string> | null = null;
 
     for (const rule of rulesResult.rows) {
       let breached = false;
@@ -362,6 +369,22 @@ async function evaluateAlertsAsync(client: any, nodeId: string): Promise<void> {
         case 'peer_count':
           breached = metrics.peer_count < (threshold || 2);
           break;
+        case 'stale_client_version': {
+          // #490: breach when this node's client version is >= threshold
+          // (default 2) minor releases behind the latest version of the same
+          // client seen on the live fleet. Latest-per-client is computed
+          // once per evaluation, only when such a rule exists.
+          if (latestByClientKey == null) {
+            latestByClientKey = await loadLatestClientVersions(client);
+          }
+          const parsed = parseClient(metrics.client_version, metrics.client_type);
+          breached = isVersionMinorsBehind(
+            parsed.version,
+            latestByClientKey.get(parsed.key) ?? null,
+            threshold || 2
+          );
+          break;
+        }
       }
 
       if (!breached) continue;
@@ -391,4 +414,25 @@ async function evaluateAlertsAsync(client: any, nodeId: string): Promise<void> {
   } catch (err) {
     console.error('evaluateAlertsAsync error:', err);
   }
+}
+
+/**
+ * Latest parseable client version per client key across the live fleet
+ * (issue #490) — the "latest seen" baseline for stale_client_version rules.
+ */
+async function loadLatestClientVersions(client: any): Promise<Map<string, string>> {
+  const result = await client.query(`
+    SELECT client_type, client_version
+    FROM skynet.nodes
+    WHERE is_active = true
+      AND last_seen >= NOW() - INTERVAL '15 minutes'
+      AND client_version IS NOT NULL
+  `);
+  return latestVersionsByKey(
+    result.rows.map((r: any) => ({
+      chainId: null,
+      clientType: r.client_type ?? null,
+      clientVersion: r.client_version ?? null,
+    }))
+  );
 }

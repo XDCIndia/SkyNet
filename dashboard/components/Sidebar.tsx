@@ -30,6 +30,7 @@ import {
   Search,
   ScanLine,
   Network,
+  Boxes,
 } from 'lucide-react';
 import { Button } from './ui';
 
@@ -100,6 +101,7 @@ const navGroups: NavGroup[] = [
       { id: 'analytics',   label: 'Analytics',          icon: <TrendingUp className="w-5 h-5" />,  path: '/analytics' },
       { id: 'consensus',   label: 'Consensus',          icon: <ShieldCheck className="w-5 h-5" />, path: '/dashboard/consensus' },
       { id: 'multi-client',label: 'Multi-Client',       icon: <Layers className="w-5 h-5" />,      path: '/dashboard/multi-client' },
+      { id: 'clients',     label: 'Client Versions',    icon: <Boxes className="w-5 h-5" />,        path: '/clients' },
       { id: 'skyone',      label: 'SkyOne Dashboard',   icon: <Monitor className="w-5 h-5" />,     path: '/skyone' },
     ],
   },
