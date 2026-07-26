@@ -50,7 +50,7 @@ function parseNetParam(raw: string | null): number | 'all' {
  * and changing the selector rewrites the URL without a scroll/navigation.
  */
 export default function StatsPageContent() {
-  const { nodes, blocks, connected } = useWebSocket();
+  const { nodes, blocks, connected, error } = useWebSocket();
   const searchParams = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
@@ -157,7 +157,11 @@ export default function StatsPageContent() {
               }`}
             />
           </div>
-          <span aria-live="polite" className="text-[12px] text-[var(--text-secondary)]">
+          {/* aria-live="off": the timestamp bumps with every ~10s broadcast —
+              a polite live region would re-announce the time forever. The
+              connection dot above (role="status") carries the meaningful
+              connectivity changes. */}
+          <span aria-live="off" className="text-[12px] text-[var(--text-secondary)]">
             {lastUpdated
               ? `Updated ${lastUpdated.toLocaleTimeString()}`
               : connected
@@ -168,11 +172,39 @@ export default function StatsPageContent() {
 
         {!nodes ? (
           /* Empty / loading state — no data yet (disconnected or first broadcast pending) */
-          <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-2xl py-8">
-            <LoadingState variant="spinner" />
-            <p className="text-center text-[13px] text-[var(--text-tertiary)] -mt-4 pb-4">
-              {connected ? 'Waiting for live stats…' : 'Connecting to live stats feed…'}
-            </p>
+          <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-2xl p-6 space-y-4">
+            {error ? (
+              <div role="alert" className="text-center space-y-3 py-6">
+                <p className="text-[14px] font-medium text-[var(--critical)]">
+                  Live feed interrupted
+                </p>
+                <p className="text-[13px] text-[var(--text-tertiary)]">
+                  {error} — reconnecting automatically with backoff.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => window.location.reload()}
+                  className="px-4 py-2 rounded-lg text-[13px] font-medium text-white bg-[var(--accent-blue)] hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-blue)]"
+                >
+                  Retry now
+                </button>
+              </div>
+            ) : (
+              <>
+                <p className="text-center text-[13px] text-[var(--text-tertiary)]">
+                  {connected ? 'Waiting for live stats…' : 'Connecting to live stats feed…'}
+                </p>
+                {/* Skeleton layout approximating the tiles + table, so the WS
+                    wait anchors the layout instead of jumping on first data. */}
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+                  {Array.from({ length: 6 }).map((_, i) => (
+                    // eslint-disable-next-line react/no-array-index-key
+                    <LoadingState key={i} variant="skeleton" height={72} />
+                  ))}
+                </div>
+                <LoadingState variant="skeleton" rows={8} height={36} />
+              </>
+            )}
           </div>
         ) : (
           <>
