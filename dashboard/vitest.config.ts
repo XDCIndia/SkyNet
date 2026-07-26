@@ -6,6 +6,9 @@ export default defineConfig({
     globals: true,
     environment: 'node',
     setupFiles: ['./lib/test-utils.ts'],
+    // Only collect the vitest suites — tests/ holds Playwright specs
+    // (playwright.config.ts), which vitest's default glob would mis-collect.
+    include: ['__tests__/**/*.test.{ts,tsx}'],
     coverage: {
       reporter: ['text', 'json', 'html'],
       exclude: [

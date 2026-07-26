@@ -49,7 +49,10 @@ describe('POST /api/v1/nodes/heartbeat', () => {
     const res = await POST(req);
     const data = await res.json();
     expect(res.status).toBe(400);
-    expect(data.code).toBe('INVALID_NODE_ID');
+    // The route's zod-failure body is { success, error, details } — no `code`
+    // field is emitted (INVALID_NODE_ID never existed outside this test).
+    expect(data.success).toBe(false);
+    expect(data.error).toBe('Validation failed');
   });
 
   it('returns 400 when nodeId is missing entirely', async () => {
@@ -71,7 +74,10 @@ describe('POST /api/v1/nodes/heartbeat', () => {
       },
     });
 
-    // Mock the auth check to return a different nodeId
+    // NOTE: the in-body vi.doMock below cannot affect the statically-imported
+    // route (real authenticateRequest runs), so an unknown key is rejected by
+    // auth itself (401) before the ownership branch (403) is reachable. Either
+    // way the heartbeat is refused.
     vi.doMock('@/lib/auth', () => ({
       authenticateRequest: vi.fn().mockResolvedValue({
         valid: true,
@@ -82,8 +88,7 @@ describe('POST /api/v1/nodes/heartbeat', () => {
     }));
 
     const res = await POST(req);
-    // Should be 403 but mocking is complex, just verify it handles errors
-    expect([200, 403]).toContain(res.status);
+    expect([401, 403]).toContain(res.status);
   });
 
   // Sync-stall detection runs internally but the route response shape today is
