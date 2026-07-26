@@ -6,10 +6,18 @@ import { Pool, Client } from 'pg';
 import crypto from 'crypto';
 import { safeForLog } from './lib/logger';
 import { remoteIpFromRequest } from './lib/remote-ip';
-// R9: mask node IPs for ANONYMOUS consumers of the public `nodes` channel
-// (lib/mask-ip is separate so tests can import it — this file self-executes
-// main() and can never be imported by a test).
-import { maskEmbeddedIps, maskPublicIp } from './lib/mask-ip';
+// R12: payload mapping + view SQL live in lib/stats-payload so the /stats
+// SSR snapshot (app/stats/page.tsx) renders the identical frame — this file
+// self-executes main() and can never be imported by the Next.js server.
+// (R9/R10 anon masking — maskPublicIp/maskEmbeddedIps — is applied inside
+// buildNodesMessageData's maskIps variant in that module.)
+import {
+  buildNodesMessageData,
+  toIsoOrNull,
+  toNumOrNull,
+  STATS_NODES_SQL,
+  STATS_NETWORK_SQL,
+} from './lib/stats-payload';
 
 // =============================================================================
 // Configuration
@@ -228,23 +236,9 @@ function logStatsQueryErrorOnce(view: string, error: unknown): void {
   });
 }
 
-function toNumOrNull(value: unknown): number | null {
-  if (value === null || value === undefined) return null;
-  const n = Number(value);
-  return Number.isFinite(n) ? n : null;
-}
-
-function toIsoOrNull(value: unknown): string | null {
-  if (value === null || value === undefined) return null;
-  const d = value instanceof Date ? value : new Date(String(value));
-  return Number.isNaN(d.getTime()) ? null : d.toISOString();
-}
-
 async function getStatsNodes(): Promise<StatsRow[]> {
   try {
-    const result = await dbQuery(
-      'SELECT * FROM skynet.v_stats_nodes ORDER BY block_height DESC NULLS LAST, name ASC'
-    );
+    const result = await dbQuery(STATS_NODES_SQL);
     return result.rows as StatsRow[];
   } catch (error) {
     logStatsQueryErrorOnce('skynet.v_stats_nodes', error);
@@ -254,7 +248,7 @@ async function getStatsNodes(): Promise<StatsRow[]> {
 
 async function getStatsNetwork(): Promise<StatsRow[]> {
   try {
-    const result = await dbQuery('SELECT * FROM skynet.v_stats_network');
+    const result = await dbQuery(STATS_NETWORK_SQL);
     return result.rows as StatsRow[];
   } catch (error) {
     logStatsQueryErrorOnce('skynet.v_stats_network', error);
@@ -275,76 +269,10 @@ async function getStatsCharts(): Promise<StatsRow[]> {
   }
 }
 
-function chainName(chainId: number): string {
-  switch (chainId) {
-    case 50:   return 'XDC Mainnet';
-    case 51:   return 'XDC Apothem';
-    case 5151: return 'XDC Devnet';
-    default:   return `Network ${chainId}`;
-  }
-}
-
 // Propagation histogram buckets (ms). bucketMs = bucket upper bound; the final
 // sentinel stands for the open-ended "2500+ ms" bucket (kept numeric for JSON).
 const PROPAGATION_BUCKET_EDGES_MS = [100, 250, 500, 1000, 2500];
 const PROPAGATION_OVERFLOW_BUCKET_MS = 10000;
-
-function buildNodesMessageData(nodeRows: StatsRow[], networkRows: StatsRow[], maskIps = false) {
-  return {
-    network: networkRows.map((row) => {
-      const chainId = Number(row.chain_id);
-      return {
-        chainId,
-        name: chainName(chainId),
-        nodeCount: toNumOrNull(row.node_count) ?? 0,
-        active: toNumOrNull(row.active_count) ?? 0,
-        syncing: toNumOrNull(row.syncing_count) ?? 0,
-        bestBlock: toNumOrNull(row.best_block),
-        avgBlockTime: toNumOrNull(row.avg_block_time_ms),
-        avgPropagationMs: toNumOrNull(row.avg_propagation_ms),
-        // #523: false when no block has passed the replay guards in the last
-        // hour — the chain's reported heights may be years stale.
-        blocksFresh: row.blocks_fresh === true,
-      };
-    }),
-    nodes: nodeRows.map((row) => ({
-      // R10: names/client strings are operator-controlled and sometimes embed
-      // the node's own IPv4 ("geth-apothem-203.0.113.10") — mask those too in
-      // the anon variant, or the ip-field redaction is reassemblable.
-      name: maskIps ? maskEmbeddedIps(String(row.name ?? '')) : String(row.name ?? ''),
-      chainId: toNumOrNull(row.chain_id),
-      network: (row.network as string | null) ?? null,
-      ip: maskIps ? maskPublicIp((row.node_ip as string | null) ?? null) : ((row.node_ip as string | null) ?? null),
-      coinbase: (row.coinbase as string | null) ?? null,
-      clientType: (row.client_type as string | null) ?? null,
-      clientVersion: maskIps
-        ? maskEmbeddedIps((row.client_version as string | null) ?? '') || null
-        : ((row.client_version as string | null) ?? null),
-      blockNumber: toNumOrNull(row.block_height),
-      blockHash: (row.block_hash as string | null) ?? null,
-      peers: toNumOrNull(row.peer_count),
-      pending: toNumOrNull(row.pending_tx),
-      gasPrice: toNumOrNull(row.gas_price),
-      latencyMs: toNumOrNull(row.rpc_latency_ms),
-      active: Boolean(row.is_active),
-      syncing: Boolean(row.is_syncing),
-      mining: Boolean(row.mining),
-      uptimePercent: toNumOrNull(row.uptime_percent),
-      propagationMs: toNumOrNull(row.propagation_ms),
-      lastCommitted:
-        row.last_committed_number === null || row.last_committed_number === undefined
-          ? null
-          : {
-              number: toNumOrNull(row.last_committed_number),
-              round: toNumOrNull(row.last_committed_round),
-              hash: (row.last_committed_hash as string | null) ?? null,
-            },
-      lat: toNumOrNull(row.location_lat),
-      lng: toNumOrNull(row.location_lng),
-      country: (row.location_country as string | null) ?? null,
-    })),
-  };
-}
 
 function buildBlocksMessageData(
   chartRows: StatsRow[],

@@ -23,6 +23,17 @@ import type { Pool } from 'pg';
 
 const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
 
+// lib/test-utils.ts (global setup) stubs DATABASE_URL with a passwordless URL
+// for import-time Pool construction — that stub must not defeat the skip guard
+// (pg SCRAM rejects a missing password). Only run against a credentialed URL.
+const HAS_REAL_TEST_DB = (() => {
+  try {
+    return !!TEST_DATABASE_URL && !!new URL(TEST_DATABASE_URL).password;
+  } catch {
+    return false; // malformed URL — skip rather than fail file load
+  }
+})();
+
 // Fixed timestamps so propagation/block-time maths is exact. Anchored 10 min
 // in the past (not a hardcoded date) because the 030+ views exclude blocks
 // older than 1 hour (first_seen_at) / 1 day (block_ts) as replay data.
@@ -142,7 +153,7 @@ async function seed(pool: Pool): Promise<void> {
   );
 }
 
-describe.skipIf(!TEST_DATABASE_URL)('skynet stats views (migration 025) — real Postgres', () => {
+describe.skipIf(!HAS_REAL_TEST_DB)('skynet stats views (migration 025) — real Postgres', () => {
   let pool: Pool;
 
   beforeAll(async () => {

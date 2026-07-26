@@ -253,10 +253,11 @@ ALTER TABLE skynet.nodes
 ALTER TABLE skynet.node_metrics
   ADD COLUMN IF NOT EXISTS block_hash    VARCHAR(66);
 
--- Views synced with migration 033 (031 dedup + 032 replay guards / height-0
--- NULL + 033 blocks_fresh chain-freshness signal).
+-- Views synced with migration 037 (031 dedup + 032 replay guards / height-0
+-- NULL + 033 blocks_fresh chain-freshness signal + 034 propagation clamp +
+-- 037 (chain_id, name) DISTINCT ON key).
 CREATE OR REPLACE VIEW skynet.v_stats_nodes AS
-SELECT DISTINCT ON (COALESCE(chain_id, -1), name) *
+SELECT DISTINCT ON (chain_id, name) *
 FROM (
 SELECT
   n.name,
@@ -310,7 +311,7 @@ LEFT JOIN skynet.stats_blocks sb
   ON sb.chain_id = n.chain_id
  AND sb.hash     = lm.block_hash
 ) dedup_base
-ORDER BY COALESCE(chain_id, -1), name,
+ORDER BY chain_id, name,
          (block_height IS NULL), block_height DESC NULLS LAST, last_seen DESC NULLS LAST;
 
 CREATE OR REPLACE VIEW skynet.v_stats_network AS

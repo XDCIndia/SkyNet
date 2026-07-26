@@ -58,7 +58,8 @@ const nextConfig = {
       },
       {
         key: 'X-Frame-Options',
-        value: 'SAMEORIGIN',
+        // Aligned with middleware.ts (DENY) and CSP frame-ancestors 'none'.
+        value: 'DENY',
       },
       {
         key: 'X-Content-Type-Options',
@@ -99,10 +100,9 @@ const nextConfig = {
             key: 'Access-Control-Allow-Headers',
             value: 'Content-Type, Authorization',
           },
-          {
-            key: 'Access-Control-Allow-Credentials',
-            value: 'true',
-          },
+          // No Access-Control-Allow-Credentials: auth is Authorization-header
+          // based (no cookie flow), and ACAC:true combined with the
+          // middleware's Allow-Origin:* is spec-invalid.
           {
             key: 'Access-Control-Max-Age',
             value: '86400',

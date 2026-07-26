@@ -6,17 +6,31 @@
  * module scope and process.exit(1)s when DATABASE_URL is unset, so its
  * helpers cannot be imported directly — and the file is out of scope for
  * edits. Instead this test extracts the pure helper region (the v_stats_*
- * query helpers + buildNodesMessageData/buildBlocksMessageData) from the
- * source text, transpiles it with the project's own TypeScript compiler and
- * evaluates it with stubbed dbQuery/jsonLog/safeForLog. The tests therefore
- * exercise the REAL message-building code against a mocked pool; they fail
- * loudly if the source markers move, which is the intended drift guard.
+ * query helpers + buildBlocksMessageData) from the source text, transpiles
+ * it with the project's own TypeScript compiler and evaluates it with
+ * stubbed dbQuery/jsonLog/safeForLog. The tests therefore exercise the REAL
+ * message-building code against a mocked pool; they fail loudly if the
+ * source markers move, which is the intended drift guard.
+ *
+ * Round 12: buildNodesMessageData/chainName/toNumOrNull/toIsoOrNull moved to
+ * lib/stats-payload.ts (shared with the /stats SSR snapshot) and are
+ * imported by ws-server.ts — so they are imported here the same way and
+ * injected into the evaluated region. buildNodesMessageData is additionally
+ * tested directly in __tests__/lib/stats-payload.test.ts.
  */
 
 import { describe, it, expect, beforeAll, vi, type Mock } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
+import {
+  buildNodesMessageData,
+  chainName,
+  toIsoOrNull,
+  toNumOrNull,
+  STATS_NODES_SQL,
+  STATS_NETWORK_SQL,
+} from '@/lib/stats-payload';
 
 type StatsRow = Record<string, unknown>;
 
@@ -41,6 +55,9 @@ beforeAll(() => {
     'utf8'
   );
   // Region: stats-query error guard → end of buildBlocksMessageData.
+  // (buildNodesMessageData & the scalar helpers now live in lib/stats-payload
+  // and are injected below; the region still defines getStatsNodes/
+  // getStatsNetwork/getStatsCharts + buildBlocksMessageData.)
   const start = src.indexOf('const statsQueryErrorLogged');
   const end = src.indexOf('// Backpressure-aware broadcast');
   if (start === -1 || end === -1 || end <= start) {
@@ -58,9 +75,25 @@ beforeAll(() => {
     'dbQuery',
     'jsonLog',
     'safeForLog',
+    'chainName',
+    'toNumOrNull',
+    'toIsoOrNull',
+    'buildNodesMessageData',
+    'STATS_NODES_SQL',
+    'STATS_NETWORK_SQL',
     `${js}\nreturn { getStatsNodes, getStatsNetwork, getStatsCharts, chainName, buildNodesMessageData, buildBlocksMessageData };`
   );
-  helpers = factory(dbQueryMock, jsonLogMock, (s: unknown) => String(s)) as WsHelpers;
+  helpers = factory(
+    dbQueryMock,
+    jsonLogMock,
+    (s: unknown) => String(s),
+    chainName,
+    toNumOrNull,
+    toIsoOrNull,
+    buildNodesMessageData,
+    STATS_NODES_SQL,
+    STATS_NETWORK_SQL
+  ) as WsHelpers;
 });
 
 const sortedKeys = (obj: object): string[] => Object.keys(obj).sort();
