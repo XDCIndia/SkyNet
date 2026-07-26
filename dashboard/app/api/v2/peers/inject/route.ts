@@ -11,9 +11,11 @@ export const dynamic = 'force-dynamic';
  * Issues #1/#2 — Batch Peer Injection (Nethermind + Erigon stuck peers)
  *
  * Given a nodeId, fetches all healthy fleet enodes from the DB and calls
- * admin_addPeer on each via the target node's RPC URL.
+ * admin_addPeer on each via the target node's RPC URL. When `enodes` is
+ * provided, injects exactly those enodes instead (Issue #105 — one-click
+ * inject of a single healthy peer to a selected node).
  *
- * Body: { nodeId: string, source?: string }
+ * Body: { nodeId: string, source?: string, enodes?: string[] }
  * Returns: { injected: number, failed: number, enodes: string[] }
  *
  * Auth required (#509): this triggers admin_addPeer on fleet nodes.
@@ -26,10 +28,25 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json();
-    const { nodeId, source = 'manual' } = body;
+    const { nodeId, source = 'manual', enodes: requestedEnodes } = body;
 
     if (!nodeId) {
       return NextResponse.json({ success: false, error: 'nodeId required' }, { status: 400 });
+    }
+
+    // #105: optional explicit enode list (one-click inject of a chosen peer).
+    // Validate shape — only plausible enode:// URLs are accepted.
+    let explicitEnodes: string[] | null = null;
+    if (requestedEnodes !== undefined) {
+      if (!Array.isArray(requestedEnodes) || requestedEnodes.length === 0) {
+        return NextResponse.json({ success: false, error: 'enodes must be a non-empty array' }, { status: 400 });
+      }
+      explicitEnodes = requestedEnodes.filter(
+        (e): e is string => typeof e === 'string' && e.startsWith('enode://') && e.length < 2048
+      );
+      if (!explicitEnodes.length) {
+        return NextResponse.json({ success: false, error: 'no valid enode:// URLs provided' }, { status: 400 });
+      }
     }
 
     // Fetch target node RPC URL
@@ -49,8 +66,11 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: false, error: 'Node has no RPC URL configured' }, { status: 400 });
     }
 
-    // Fetch healthy enodes from DB — registered active nodes with valid enodes (excluding self)
-    const enodesResult = await query(
+    // Fetch healthy enodes from DB — registered active nodes with valid enodes (excluding self).
+    // Skipped when the caller passed an explicit enode list (#105).
+    const enodesResult = explicitEnodes
+      ? { rows: [] }
+      : await query(
       `SELECT DISTINCT n.enode, n.name, n.client_type
        FROM skynet.nodes n
        WHERE n.is_active = true
@@ -62,7 +82,9 @@ export async function POST(request: NextRequest) {
     );
 
     // Also get enodes from healthy peer snapshots
-    const peerEnodesResult = await query(
+    const peerEnodesResult = explicitEnodes
+      ? { rows: [] }
+      : await query(
       `SELECT DISTINCT ps.peer_enode AS enode
        FROM skynet.peer_snapshots ps
        WHERE ps.collected_at > NOW() - INTERVAL '30 minutes'
@@ -73,7 +95,7 @@ export async function POST(request: NextRequest) {
     );
 
     // Deduplicate
-    const enodeSet = new Set<string>();
+    const enodeSet = new Set<string>(explicitEnodes ?? []);
     for (const r of enodesResult.rows) {
       if (r.enode) enodeSet.add(r.enode);
     }
