@@ -230,6 +230,16 @@ channels:
 
 ## Alert Routing
 
+### Implemented: On-Call Channels & Escalation (Issue #497)
+
+The live implementation is table-driven (migration `102_alert_escalations`):
+
+- **Channel types**: `telegram`, `email`, `webhook`, plus `slack` (incoming webhook + Block Kit), `discord` (webhook embeds), `pagerduty` (Events API v2, `dedup_key` = alert fingerprint), and `opsgenie` (v2 alerts API, `alias` = fingerprint). Managed via `GET/POST/PUT/DELETE /api/v1/alerts/channels` and tested with `POST /api/v1/alerts/channels/test`.
+- **Severity routing**: each channel has a `min_severity` gate (`info` < `warning` < `critical`); `skynet.alert_escalations.channel_types` further restricts which channel *types* a severity may route to. Defaults: `critical → pagerduty/opsgenie/slack/discord/telegram/webhook`, `warning → slack/discord/telegram/webhook/email`, `info → none`. A `warning` never reaches PagerDuty unless an operator edits the policy.
+- **Ack/escalation**: alerts are acknowledged via `PATCH /api/v1/alerts/active` (`action: 'acknowledge'`). The escalation sweep (`lib/alert-escalation.ts`, background job `AlertEscalationEngine`, every 60s) re-notifies active, unacknowledged alerts once `escalate_after_minutes` has passed (default 5 min for criticals), repeating every `repeat_minutes` up to `max_escalations` attempts, tracked via `alerts.escalated_at` / `alerts.escalation_count`.
+
+The YAML below is the aspirational target configuration model; the sections above describe what is actually implemented.
+
 ### Routing Rules
 
 ```yaml

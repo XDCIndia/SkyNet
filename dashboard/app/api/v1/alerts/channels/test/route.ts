@@ -15,6 +15,7 @@ import { withErrorHandling, ValidationError } from '@/lib/errors';
 import { authenticateRequest, unauthorizedResponse } from '@/lib/auth';
 import { queryOne } from '@/lib/db';
 import { sendTelegramAlert, sendWebhookAlert } from '@/lib/alert-delivery';
+import { deliverToOnCallChannel } from '@/lib/alert-drivers';
 
 const TestAlertBodySchema = z.object({
   channelId: z.string().uuid(),
@@ -97,6 +98,19 @@ async function postHandler(request: NextRequest) {
         };
         delivered = await sendWebhookAlert(url, payload, config.secret);
         if (!delivered) errorMsg = 'Webhook endpoint returned a non-OK response. Check the URL and ensure it accepts POST requests.';
+      }
+    } else if (channelType === 'slack' || channelType === 'discord' || channelType === 'pagerduty' || channelType === 'opsgenie') {
+      // #497 on-call drivers — config keys are validated at save time; the
+      // driver reports false when required keys are absent.
+      delivered = await deliverToOnCallChannel(channelType, config, {
+        severity: 'info',
+        title: TEST_SUBJECT,
+        message: TEST_BODY,
+        fingerprint: `skynet-test-${channelId}`,
+        status: 'active',
+      });
+      if (!delivered) {
+        errorMsg = `${channelType} delivery failed. Check the channel config (webhookUrl / routingKey / apiKey) and that the endpoint accepts posts.`;
       }
     } else if (channelType === 'email') {
       // Email transport is complex (requires nodemailer which is not imported here).
