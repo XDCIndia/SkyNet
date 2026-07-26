@@ -18,7 +18,9 @@ import {
   Timer,
   Globe,
   TrendingUp,
-  Box
+  Box,
+  ArrowUpCircle,
+  Users
 } from 'lucide-react';
 
 // Exponential-backoff constants for the network/stats retry loop
@@ -628,6 +630,156 @@ function RpcHealthTable({ endpoints, storageReady }: { endpoints: RpcEndpointHea
             ))}
           </tbody>
         </table>
+// ─── Protocol-upgrade events (#502) ─────────────────────────────────────────
+
+interface UpgradeEventData {
+  available: boolean;
+  epochBoundaries: Array<{ epoch: number; startBlock: number; endBlock: number; isCurrent: boolean }>;
+  validatorSetChanges: Array<{
+    epoch: number;
+    added: string[];
+    removed: string[];
+    retained: number;
+    previousCount: number;
+    count: number;
+    changed: boolean;
+  }>;
+  upgrades: Array<{
+    id: number;
+    name: string;
+    network: string;
+    status: string;
+    targetBlock: number | null;
+    countdown: { blocksRemaining: number; secondsRemaining: number; reached: boolean; estimatedTime: string } | null;
+    adoption: { totalNodes: number; readyNodes: number; adoptionPercent: number; staleNodes: Array<{ nodeId: string; clientVersion: string }> };
+  }>;
+}
+
+function UpgradeEventsSection() {
+  const [data, setData] = useState<UpgradeEventData | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      try {
+        const res = await fetch('/api/v1/network/upgrades', { cache: 'no-store' });
+        if (!res.ok) return;
+        const json = await res.json();
+        if (!cancelled && json?.success && json.data?.available) {
+          setData(json.data);
+        }
+      } catch {
+        // Section is supplementary — stay hidden on failure
+      }
+    };
+    load();
+    const intervalId = setInterval(load, 30000);
+    return () => {
+      cancelled = true;
+      clearInterval(intervalId);
+    };
+  }, []);
+
+  if (!data) return null;
+
+  const statusColor = (status: string) =>
+    status === 'completed' ? 'var(--success)' :
+    status === 'active' ? 'var(--warning)' : 'var(--accent-blue)';
+
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-6">
+      <div className="card-xdc">
+        <div className="flex items-center gap-2 mb-4">
+          <ArrowUpCircle className="w-4 h-4 text-[var(--accent-blue)]" />
+          <h3 className="text-sm font-semibold text-[var(--text-primary)]">Protocol Upgrades</h3>
+        </div>
+
+        {data.upgrades.length === 0 ? (
+          <p className="text-xs text-[var(--text-muted)]">No protocol upgrades scheduled.</p>
+        ) : (
+          <div className="space-y-4">
+            {data.upgrades.map((u) => (
+              <div key={u.id} className="border-b border-white/5 pb-3 last:border-0 last:pb-0">
+                <div className="flex items-center justify-between mb-1">
+                  <span className="text-sm font-medium text-[var(--text-primary)]">{u.name}</span>
+                  <span
+                    className="text-[11px] font-medium px-2 py-0.5 rounded-full capitalize"
+                    style={{ color: statusColor(u.status), backgroundColor: `color-mix(in srgb, ${statusColor(u.status)} 12%, transparent)` }}
+                  >
+                    {u.status}
+                  </span>
+                </div>
+                {u.targetBlock !== null && u.countdown && (
+                  <p className="text-xs text-[var(--text-muted)] mb-2">
+                    Target block <span className="font-mono text-[var(--accent-blue)]">{formatNumber(u.targetBlock)}</span>
+                    {u.countdown.reached
+                      ? ' — reached'
+                      : ` — ${formatNumber(u.countdown.blocksRemaining)} blocks (~${formatTimeRemaining(u.countdown.secondsRemaining)}) remaining`}
+                  </p>
+                )}
+                <div className="flex items-center gap-2">
+                  <div className="flex-1 h-2 rounded-full bg-white/5 overflow-hidden">
+                    <div
+                      className="h-full rounded-full transition-all duration-500"
+                      style={{
+                        width: `${Math.min(100, u.adoption.adoptionPercent)}%`,
+                        backgroundColor: u.adoption.adoptionPercent >= 90 ? 'var(--success)' : u.adoption.adoptionPercent >= 50 ? 'var(--warning)' : 'var(--critical)',
+                      }}
+                    />
+                  </div>
+                  <span className="text-xs font-mono text-[var(--text-primary)]">
+                    {u.adoption.adoptionPercent}%
+                  </span>
+                </div>
+                <p className="text-[11px] text-[var(--text-muted)] mt-1">
+                  {u.adoption.readyNodes}/{u.adoption.totalNodes} nodes on required version
+                </p>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="card-xdc">
+        <div className="flex items-center gap-2 mb-4">
+          <Users className="w-4 h-4 text-[var(--accent-blue)]" />
+          <h3 className="text-sm font-semibold text-[var(--text-primary)]">Epoch Events</h3>
+        </div>
+
+        <div className="flex flex-wrap gap-1.5 mb-4">
+          {data.epochBoundaries.map((b) => (
+            <span
+              key={b.epoch}
+              className="text-[11px] font-mono px-2 py-1 rounded-md border border-white/5"
+              style={b.isCurrent
+                ? { color: 'var(--accent-blue)', backgroundColor: 'rgba(59,130,246,0.08)' }
+                : { color: 'var(--text-muted)' }}
+              title={`Epoch ${b.epoch}: blocks ${formatNumber(b.startBlock)}–${formatNumber(b.endBlock)}`}
+            >
+              E{b.epoch} @{formatNumber(b.startBlock)}
+            </span>
+          ))}
+        </div>
+
+        {data.validatorSetChanges.length === 0 ? (
+          <p className="text-xs text-[var(--text-muted)]">No validator-set history available.</p>
+        ) : (
+          <div className="space-y-2">
+            {data.validatorSetChanges.map((d) => (
+              <div key={d.epoch} className="flex items-center justify-between text-xs border-b border-white/5 pb-2 last:border-0 last:pb-0">
+                <span className="text-[var(--text-primary)] font-medium">Epoch {d.epoch}</span>
+                <span className="text-[var(--text-muted)]">
+                  {d.previousCount} → {d.count} validators
+                </span>
+                <span className="font-mono">
+                  {d.added.length > 0 && <span className="text-[var(--success)]">+{d.added.length} </span>}
+                  {d.removed.length > 0 && <span className="text-[var(--critical)]">−{d.removed.length}</span>}
+                  {!d.changed && <span className="text-[var(--text-muted)]">no change</span>}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -886,6 +1038,7 @@ export default function NetworkPage() {
           <div className="mb-6">
             <MempoolPanel />
           </div>
+          <UpgradeEventsSection />
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <LastBlocksTable blocks={stats.lastBlocks} />
