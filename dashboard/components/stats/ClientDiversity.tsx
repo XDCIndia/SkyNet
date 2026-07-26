@@ -1,18 +1,25 @@
 'use client';
 
 import { useMemo } from 'react';
-import { Boxes } from 'lucide-react';
+import Link from 'next/link';
+import { AlertTriangle, Boxes } from 'lucide-react';
 import {
   aggregateClientDiversity,
+  findSuperminorityRisk,
+  SUPERMINORITY_THRESHOLD_PCT,
   type ClientDiversityEntry,
   type ClientDiversityGroup,
 } from '@/lib/clients';
 
 export interface ClientDiversityProps {
   /** Nodes to count — pass only the ones that should represent the live fleet. */
-  entries: ClientDiversityEntry[];
+  entries?: ClientDiversityEntry[];
+  /** Precomputed groups (e.g. from /api/v1/clients/diversity) — wins over entries. */
+  groups?: ClientDiversityGroup[];
   /** Optional subtitle context, e.g. the selected network label. */
   context?: string | null;
+  /** Link the panel header to the standalone /clients/diversity trend page (#476). */
+  trendLink?: boolean;
 }
 
 /**
@@ -46,9 +53,13 @@ function versionSummary(group: ClientDiversityGroup): string {
  * fleet plus a legend with per-client counts, percentages and the version
  * breakdown underneath.
  */
-export default function ClientDiversity({ entries, context }: ClientDiversityProps) {
-  const groups = useMemo(() => aggregateClientDiversity(entries), [entries]);
-  const total = entries.length;
+export default function ClientDiversity({ entries, groups: groupsProp, context, trendLink = false }: ClientDiversityProps) {
+  const groups = useMemo(
+    () => groupsProp ?? aggregateClientDiversity(entries ?? []),
+    [groupsProp, entries]
+  );
+  const total = useMemo(() => groups.reduce((sum, g) => sum + g.count, 0), [groups]);
+  const superminority = useMemo(() => findSuperminorityRisk(groups), [groups]);
 
   if (total === 0) return null;
 
@@ -62,11 +73,38 @@ export default function ClientDiversity({ entries, context }: ClientDiversityPro
           <Boxes className="w-4 h-4 text-[var(--accent-blue)]" aria-hidden="true" />
           <h2 className="text-[14px] font-medium text-[var(--text-primary)]">Client Diversity</h2>
         </div>
-        <span className="text-[12px] text-[var(--text-secondary)]">
-          {total} node{total === 1 ? '' : 's'}
-          {context ? ` · ${context}` : ''}
+        <span className="flex items-center gap-3 text-[12px] text-[var(--text-secondary)]">
+          <span>
+            {total} node{total === 1 ? '' : 's'}
+            {context ? ` · ${context}` : ''}
+          </span>
+          {trendLink && (
+            <Link
+              href="/clients/diversity"
+              className="text-[var(--accent-blue)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-blue)]"
+            >
+              History →
+            </Link>
+          )}
         </span>
       </div>
+
+      {/* #476: superminority warning — one client above ⅔ of the fleet can
+          halt the chain or finalize an invalid block on its own. */}
+      {superminority && (
+        <div
+          role="alert"
+          className="mb-3 flex items-start gap-2 rounded-xl border border-[var(--warning)] bg-[var(--bg-input)] px-3 py-2.5"
+        >
+          <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0 text-[var(--warning)]" aria-hidden="true" />
+          <p className="text-[12px] leading-snug text-[var(--text-primary)]">
+            <span className="font-medium">Superminority risk:</span> {superminority.name} runs{' '}
+            {superminority.pct}% of {total} node{total === 1 ? '' : 's'} (&gt;
+            {SUPERMINORITY_THRESHOLD_PCT}%). A bug in this client alone could halt the network —
+            run a minority client to improve resilience.
+          </p>
+        </div>
+      )}
 
       {/* Stacked share bar */}
       <div

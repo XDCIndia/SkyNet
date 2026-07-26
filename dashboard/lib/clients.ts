@@ -162,3 +162,32 @@ export function aggregateClientDiversity(
     }))
     .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
 }
+
+/**
+ * Share (0–100) above which a single client is a superminority risk: more
+ * than two thirds of the fleet runs it, so a bug in that client can halt the
+ * chain or finalize an invalid one (issue #476).
+ */
+export const SUPERMINORITY_THRESHOLD_PCT = 66;
+
+export interface SuperminorityRisk {
+  key: string;
+  name: string;
+  count: number;
+  pct: number;
+}
+
+/**
+ * Return the dominant client when it exceeds the superminority threshold,
+ * else null. `groups` is the aggregateClientDiversity output (sorted by count
+ * descending), so the first match is the largest offender. Exactly at the
+ * threshold does NOT trigger — the risk is strictly greater than ⅔.
+ */
+export function findSuperminorityRisk(
+  groups: ClientDiversityGroup[],
+  thresholdPct: number = SUPERMINORITY_THRESHOLD_PCT
+): SuperminorityRisk | null {
+  const top = groups.find(g => g.pct > thresholdPct);
+  if (!top) return null;
+  return { key: top.key, name: top.name, count: top.count, pct: top.pct };
+}
