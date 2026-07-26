@@ -461,6 +461,9 @@ export default function Sidebar() {
   const retryDelayRef = useRef(5000);
   const desktopSearchRef = useRef<HTMLInputElement | null>(null);
   const mobileSearchRef = useRef<HTMLInputElement | null>(null);
+  const mobileMenuButtonRef = useRef<HTMLButtonElement | null>(null);
+  const mobileDrawerRef = useRef<HTMLElement | null>(null);
+  const drawerWasOpenRef = useRef(false);
 
   // ── Data fetching ───────────────────────────────────────────────────────────
 
@@ -562,6 +565,17 @@ export default function Sidebar() {
 
   // Close mobile on route change
   useEffect(() => { setMobileOpen(false); }, [pathname]);
+
+  // ── Mobile drawer focus management (#611): move focus into the drawer on
+  // open, restore it to the hamburger trigger on close.
+  useEffect(() => {
+    if (mobileOpen) {
+      mobileDrawerRef.current?.querySelector<HTMLElement>('button')?.focus();
+    } else if (drawerWasOpenRef.current) {
+      mobileMenuButtonRef.current?.focus();
+    }
+    drawerWasOpenRef.current = mobileOpen;
+  }, [mobileOpen]);
 
   // ── Handlers ────────────────────────────────────────────────────────────────
 
@@ -730,9 +744,11 @@ export default function Sidebar() {
         <div className="flex items-center justify-between px-4 py-3">
           <div className="flex items-center gap-3">
             <button
+              ref={mobileMenuButtonRef}
               onClick={() => setMobileOpen(true)}
               className="p-2 -ml-2 min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-[var(--bg-hover)] rounded-lg"
               aria-label="Open menu"
+              aria-expanded={mobileOpen}
             >
               <Menu className="w-6 h-6 text-[var(--text-secondary)]" aria-hidden="true" />
             </button>
@@ -784,18 +800,21 @@ export default function Sidebar() {
         />
       )}
 
-      {/* Mobile Sidebar */}
-      <aside
-        className={`lg:hidden fixed left-0 top-0 h-screen z-50 w-[280px] bg-[var(--bg-sidebar)] border-r border-[var(--border-subtle)] transform transition-transform duration-300 ease-out ${
-          mobileOpen ? 'translate-x-0' : '-translate-x-full'
-        }`}
-        aria-label="Navigation drawer"
-        aria-hidden={!mobileOpen}
-      >
-        <div className="flex flex-col h-full">
-          <SidebarContent isMobile />
-        </div>
-      </aside>
+      {/* Mobile Sidebar — rendered only when open (#611): the previous
+          always-mounted off-canvas <aside> kept ~20 focusable controls in
+          the tab order inside an aria-hidden subtree (axe aria-hidden-focus
+          violation + invisible tab stops). */}
+      {mobileOpen && (
+        <aside
+          ref={mobileDrawerRef}
+          className="lg:hidden fixed left-0 top-0 h-screen z-50 w-[280px] bg-[var(--bg-sidebar)] border-r border-[var(--border-subtle)] transform transition-transform duration-300 ease-out translate-x-0"
+          aria-label="Navigation drawer"
+        >
+          <div className="flex flex-col h-full">
+            <SidebarContent isMobile />
+          </div>
+        </aside>
+      )}
 
       {/* Desktop Sidebar */}
       <aside
