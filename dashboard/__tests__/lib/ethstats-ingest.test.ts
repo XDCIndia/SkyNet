@@ -20,6 +20,7 @@ import {
   shouldRecordStatsBlock,
   isLoopbackIp,
   MAX_BLOCK_AGE_SECONDS,
+  MAX_BLOCK_FUTURE_SKEW_SECONDS,
   type HelloPayload,
   type BlockPayload,
   type StatsPayload,
@@ -503,7 +504,7 @@ describe('upsertEthstatsNode', () => {
       chainId: 50,
       clientType: 'geth',
       blockHeight: 55000000,
-      blockHash: '0xblockhash',
+      blockHash: '0x' + 'ef'.repeat(32), // canonical — R9 format guard
       coinbase: '0xminer',
       gasUsed: 84000,
       gasLimit: 30000000,
@@ -539,7 +540,7 @@ describe('upsertEthstatsNode', () => {
     expect(blocksParams).toEqual([
       50,                 // chain_id
       55000000,           // number
-      '0xblockhash',      // hash
+      '0x' + 'ef'.repeat(32), // hash
       '0xminer',          // miner
       4,                  // tx_count
       84000,              // gas_used
@@ -570,7 +571,7 @@ describe('upsertEthstatsNode', () => {
       chainId: 50,
       clientType: 'geth',
       blockHeight: 100,
-      blockHash: '0xsamehash',
+      blockHash: '0x' + '12'.repeat(32), // canonical — R9 format guard
       // fresh timestamp — the sync-flood guard rejects old blocks outright
       blockTime: Math.floor(Date.now() / 1000),
     };
@@ -958,16 +959,39 @@ describe('isLoopbackIp', () => {
 describe('shouldRecordStatsBlock', () => {
   const NOW_MS = 1_800_000_000_000; // fixed clock for determinism
   const nowSec = NOW_MS / 1000;
+  // R9: blockHash must now be a canonical 0x-prefixed 32-byte hash.
+  const VALID_HASH = '0x' + 'ab'.repeat(32);
   const base = {
     name: 'n',
     chainId: 50,
     blockHeight: 105_000_000,
-    blockHash: '0xabc',
+    blockHash: VALID_HASH,
     blockTime: nowSec - 5, // 5 s old — fresh
   };
 
   it('accepts a fresh block', () => {
     expect(shouldRecordStatsBlock(base, NOW_MS)).toBe(true);
+  });
+
+  it('rejects a future-dated block beyond the skew tolerance (R9)', () => {
+    expect(
+      shouldRecordStatsBlock({ ...base, blockTime: nowSec + 3600 }, NOW_MS)
+    ).toBe(false);
+  });
+
+  it('accepts a block within the future-skew tolerance (NTP drift)', () => {
+    expect(
+      shouldRecordStatsBlock({ ...base, blockTime: nowSec + MAX_BLOCK_FUTURE_SKEW_SECONDS }, NOW_MS)
+    ).toBe(true);
+    expect(
+      shouldRecordStatsBlock({ ...base, blockTime: nowSec + MAX_BLOCK_FUTURE_SKEW_SECONDS + 1 }, NOW_MS)
+    ).toBe(false);
+  });
+
+  it('rejects non-canonical block hashes (R9 forgery key)', () => {
+    for (const bad of ['0xabc', '0xdeadbeef', 'abcdef', '0x' + 'ab'.repeat(31), '0x' + 'zz'.repeat(32)]) {
+      expect(shouldRecordStatsBlock({ ...base, blockHash: bad }, NOW_MS), bad).toBe(false);
+    }
   });
 
   it('accepts a block exactly MAX_BLOCK_AGE_SECONDS old (boundary)', () => {
@@ -1178,7 +1202,7 @@ describe('upsertEthstatsNode — stats_blocks guard', () => {
       chainId: 50,
       clientType: 'geth',
       blockHeight: 105_000_001,
-      blockHash: '0xfreshblock',
+      blockHash: '0x' + 'cd'.repeat(32), // canonical hash — R9 format guard
       blockTime: nowSec - 2,
       nodeIp: '44.1.2.3',
     }, NOW_MS);
