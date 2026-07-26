@@ -18,6 +18,17 @@ import {
   STATS_NODES_SQL,
   STATS_NETWORK_SQL,
 } from './lib/stats-payload';
+// #503: per-key channel ACL + per-IP abuse controls. All policy decisions
+// live in lib/ws-acl (pure, unit-tested); this file only wires them in.
+import {
+  WS_PUBLIC_CHANNELS,
+  WS_PRIVATE_CHANNELS,
+  WS_ALL_CHANNELS,
+  evaluateApiKeyRow,
+  partitionSubscribe,
+  WsConnectionTracker,
+  checkWsMessageRate,
+} from './lib/ws-acl';
 
 // =============================================================================
 // Configuration
@@ -29,11 +40,15 @@ const WS_AUTH_REQUIRED = process.env.WS_AUTH_REQUIRED !== 'false'; // Default to
 
 // Channel visibility (#486). Public stats channels are open to anonymous
 // sockets (the /stats page needs them); ops channels require authentication.
-const PUBLIC_CHANNELS  = new Set(['nodes', 'blocks']);
-const PRIVATE_CHANNELS = new Set(['metrics', 'incidents', 'peers', 'health']);
+// #503: the arrays are the single source of truth in lib/ws-acl.
+const PUBLIC_CHANNELS  = new Set<string>(WS_PUBLIC_CHANNELS);
+const PRIVATE_CHANNELS = new Set<string>(WS_PRIVATE_CHANNELS);
 
 // Hardening knobs (all overridable via env)
 const WS_MAX_CONNECTIONS = parseInt(process.env.WS_MAX_CONNECTIONS || '500');
+// #503: per-IP concurrent connection cap — one abusive source must not be
+// able to consume the whole WS_MAX_CONNECTIONS pool.
+const WS_MAX_CONN_PER_IP  = parseInt(process.env.WS_MAX_CONN_PER_IP  || '20');
 const PING_INTERVAL_MS    = parseInt(process.env.WS_PING_INTERVAL_MS  || '30000'); // 30 s
 const PONG_TIMEOUT_MS     = parseInt(process.env.WS_PONG_TIMEOUT_MS   || '10000'); // 10 s after ping
 const IDLE_SWEEP_MS       = parseInt(process.env.WS_IDLE_SWEEP_MS     || '60000'); // 60 s sweep
@@ -77,6 +92,9 @@ interface HardenedWebSocket extends WebSocket {
   isAuthenticated: boolean;
   userId?: string;
   nodeId?: string;
+  // #503: channels this socket may subscribe to / receive (anonymous →
+  // public stats channels; authed key → its ACL; master env key → all).
+  allowedChannels: Set<string>;
   // Heartbeat
   pingTimer?: NodeJS.Timeout;
   pongDeadline?: NodeJS.Timeout;
@@ -103,6 +121,8 @@ const pool = new Pool({
 
 const clientSubscriptions = new Map<WebSocket, Set<string>>();
 const authenticatedClients = new WeakSet<WebSocket>();
+// #503: per-IP concurrent connection gauge (acquire on connect, release on close).
+const connectionTracker = new WsConnectionTracker(WS_MAX_CONN_PER_IP);
 
 // =============================================================================
 // Data query helpers
@@ -432,6 +452,10 @@ function broadcastToChannel(wss: WebSocketServer, channel: string, data: unknown
     // explicit subscribe before the gate existed).
     if (PRIVATE_CHANNELS.has(channel) && !ws.isAuthenticated) return;
 
+    // #503 — defense in depth: even if a subscription predates an ACL
+    // narrowing, a socket never receives a channel outside its allowed set.
+    if (!ws.allowedChannels?.has(channel)) return;
+
     // --- Primitive 4: Backpressure ---
     const buffered = ws.bufferedAmount;
     if (buffered > BACKPRESSURE_KILL) {
@@ -555,11 +579,103 @@ function authenticateClient(token: string): { valid: boolean; userId?: string; n
   return isValid ? { valid: true, userId: 'api-key-user' } : { valid: false };
 }
 
+interface WsAuthResult {
+  valid: boolean;
+  userId?: string;
+  nodeId?: string;
+  /** null = unrestricted (master env key); otherwise the key's channel ACL. */
+  allowedChannels: Set<string> | null;
+  /** Server-log-only failure detail — never sent to the client. */
+  reason?: string;
+}
+
+/**
+ * #503: master env keys first (timing-safe, unrestricted), then DB keys from
+ * skynet.api_keys. A DB key needs the `ws:read` (or `*`) permission AND a
+ * non-empty ws_channels ACL (migration 109); anything else fails closed.
+ * DB errors degrade to "invalid" — they never crash the socket handler and
+ * never grant access.
+ */
+async function authenticateWsKey(token: string): Promise<WsAuthResult> {
+  const master = authenticateClient(token);
+  if (master.valid) {
+    return { valid: true, userId: master.userId, allowedChannels: null };
+  }
+  try {
+    const result = await dbQuery(
+      `SELECT permissions, ws_channels, node_id
+       FROM skynet.api_keys
+       WHERE key = $1 AND is_active = true`,
+      [token]
+    );
+    const row = result.rows[0] as
+      | { permissions: string[] | null; ws_channels: string[] | null; node_id: string | null }
+      | undefined;
+    if (!row) return { valid: false, allowedChannels: null };
+    const verdict = evaluateApiKeyRow(row);
+    if (!verdict.ok) {
+      return { valid: false, allowedChannels: null, reason: verdict.reason };
+    }
+    return {
+      valid: true,
+      userId: 'api-key-user',
+      nodeId: row.node_id ?? undefined,
+      allowedChannels: verdict.allowedChannels,
+    };
+  } catch (error) {
+    jsonLog('error', 'ws_auth_db_error', {
+      error: safeForLog(error instanceof Error ? error.message : String(error)),
+    });
+    return { valid: false, allowedChannels: null, reason: 'db_error' };
+  }
+}
+
+/**
+ * Apply a successful auth to the socket: mark authenticated, set the ACL
+ * (null → all channels), narrow existing subscriptions to the ACL and grant
+ * the allowed channels, then notify the client.
+ */
+function applyAuthSuccess(wss: WebSocketServer, ws: HardenedWebSocket, auth: WsAuthResult): void {
+  ws.isAuthenticated = true;
+  ws.userId = auth.userId;
+  ws.nodeId = auth.nodeId;
+  ws.allowedChannels = auth.allowedChannels ?? new Set<string>(WS_ALL_CHANNELS);
+  authenticatedClients.add(ws);
+  // Authed clients receive the channels their ACL allows (#486 granted all
+  // private channels to master keys; #503 narrows DB keys to ws_channels).
+  const authSubs = clientSubscriptions.get(ws) || new Set<string>();
+  Array.from(authSubs).forEach((ch) => {
+    if (!ws.allowedChannels.has(ch)) authSubs.delete(ch);
+  });
+  ws.allowedChannels.forEach((ch) => authSubs.add(ch));
+  clientSubscriptions.set(ws, authSubs);
+  ws.send(JSON.stringify({
+    type: 'auth_success',
+    data: { userId: auth.userId, channels: Array.from(ws.allowedChannels) },
+    timestamp: new Date().toISOString(),
+  }));
+  // R9: channels were just granted — serve their cached frames immediately
+  // instead of waiting for the next tick.
+  if (!sendSnapshotToSocket(ws)) triggerSnapshotRefresh(wss);
+}
+
+function sendAuthFailure(ws: HardenedWebSocket, reason?: string): void {
+  if (reason) {
+    jsonLog('warn', 'ws_auth_rejected', { remoteIp: safeForLog(ws.remoteIp), reason });
+  }
+  ws.send(JSON.stringify({
+    type: 'error',
+    data: { message: 'Invalid token' },
+    timestamp: new Date().toISOString(),
+  }));
+  ws.close(1008, 'Invalid token');
+}
+
 // =============================================================================
 // Message handler
 // =============================================================================
 
-function handleClientMessage(wss: WebSocketServer, ws: HardenedWebSocket, message: string): void {
+async function handleClientMessage(wss: WebSocketServer, ws: HardenedWebSocket, message: string): Promise<void> {
   // Primitive 3: update idle timestamp on every incoming message
   ws.lastActivityAt = Date.now();
 
@@ -576,50 +692,35 @@ function handleClientMessage(wss: WebSocketServer, ws: HardenedWebSocket, messag
           }));
           return;
         }
-        const auth = authenticateClient(data.token);
+        const auth = await authenticateWsKey(String(data.token));
         if (!auth.valid) {
-          ws.send(JSON.stringify({
-            type: 'error',
-            data: { message: 'Invalid token' },
-            timestamp: new Date().toISOString(),
-          }));
-          ws.close(1008, 'Invalid token');
+          sendAuthFailure(ws, auth.reason);
           return;
         }
-        ws.isAuthenticated = true;
-        ws.userId = auth.userId;
-        ws.nodeId = auth.nodeId;
-        authenticatedClients.add(ws);
-        // #486 — authed clients additionally receive the private ops channels.
-        const authSubs = clientSubscriptions.get(ws) || new Set<string>();
-        PRIVATE_CHANNELS.forEach((ch) => authSubs.add(ch));
-        clientSubscriptions.set(ws, authSubs);
-        ws.send(JSON.stringify({
-          type: 'auth_success',
-          data: { userId: auth.userId },
-          timestamp: new Date().toISOString(),
-        }));
-        // R9: private channels were just granted — serve their cached frames
-        // immediately instead of waiting for the next tick.
-        if (!sendSnapshotToSocket(ws)) triggerSnapshotRefresh(wss);
+        applyAuthSuccess(wss, ws, auth);
         break;
       }
 
       case 'subscribe': {
-        // #486 — anonymous sockets may subscribe to public stats channels
-        // (nodes/blocks); private ops channels require auth first.
-        const requested = (data.channels as string[] | undefined) || [];
-        const denied = !ws.isAuthenticated &&
-          requested.some((ch) => ch === 'all' || PRIVATE_CHANNELS.has(ch));
+        // #486/#503 — a socket may only subscribe within its allowed set:
+        // anonymous → public stats channels; authed DB key → its ws_channels
+        // ACL; master key → everything. 'all' expands to the allowed set.
+        const requested = ((data.channels as string[] | undefined) || []).map(String);
+        const { granted, denied } = partitionSubscribe(ws.allowedChannels, requested);
         const subs = clientSubscriptions.get(ws) || new Set<string>();
-        requested
-          .filter((ch) => ws.isAuthenticated || PUBLIC_CHANNELS.has(ch))
-          .forEach((ch) => subs.add(ch));
+        granted.forEach((ch) => subs.add(ch));
         clientSubscriptions.set(ws, subs);
-        if (denied) {
+        if (denied.length > 0) {
+          if (!ws.isAuthenticated && denied.some((ch) => PRIVATE_CHANNELS.has(ch))) {
+            ws.send(JSON.stringify({
+              type: 'auth_required',
+              data: { message: 'Authentication required for private channels' },
+              timestamp: new Date().toISOString(),
+            }));
+          }
           ws.send(JSON.stringify({
-            type: 'auth_required',
-            data: { message: 'Authentication required for private channels' },
+            type: 'error',
+            data: { code: 'CHANNEL_DENIED', message: 'Channels not permitted for this credential', denied },
             timestamp: new Date().toISOString(),
           }));
         }
@@ -749,10 +850,23 @@ function main(): void {
     // client-controlled (spoofed IPs poison logs and rate accounting).
     const remoteIp = remoteIpFromRequest(req);
 
+    // --- Primitive 2b: per-IP connection cap (#503) ---
+    if (!connectionTracker.tryAcquire(remoteIp)) {
+      jsonLog('warn', 'ws_ip_conn_cap_exceeded', {
+        remoteIp: safeForLog(remoteIp),
+        maxPerIp: WS_MAX_CONN_PER_IP,
+      });
+      ws.close(1008, 'Too many connections from your IP');
+      return;
+    }
+
     ws.remoteIp        = remoteIp;
     ws.isAuthenticated = false;
     ws.connectedAt     = Date.now();
     ws.lastActivityAt  = Date.now();
+    // #503: anonymous sockets are confined to the public stats channels until
+    // applyAuthSuccess replaces this with the credential's ACL.
+    ws.allowedChannels = new Set<string>(PUBLIC_CHANNELS);
 
     // Default subscriptions: public stats channels only (#486). Private ops
     // channels are granted on successful auth.
@@ -764,7 +878,26 @@ function main(): void {
       activeConnections: wss.clients.size,
     });
 
-    if (WS_AUTH_REQUIRED) {
+    // #503: external consumers authenticate with a DB API key via the
+    // ?api_key= query param (browsers/scripts that cannot set headers).
+    // Failure closes the socket; success narrows it to the key's ACL.
+    const apiKeyParam = new URL(req.url || '/', 'http://localhost').searchParams.get('api_key');
+    if (apiKeyParam) {
+      authenticateWsKey(apiKeyParam)
+        .then((auth) => {
+          if (ws.readyState !== WebSocket.OPEN) return;
+          if (!auth.valid) {
+            sendAuthFailure(ws, auth.reason);
+            return;
+          }
+          applyAuthSuccess(wss, ws, auth);
+        })
+        .catch((err) =>
+          jsonLog('error', 'ws_api_key_auth_error', {
+            stack: safeForLog(err instanceof Error ? err.stack : String(err)),
+          })
+        );
+    } else if (WS_AUTH_REQUIRED) {
       ws.send(JSON.stringify({
         type: 'auth_required',
         data: { message: 'Please authenticate with { type: "auth", token: "your-token" }' },
@@ -786,13 +919,38 @@ function main(): void {
     });
 
     ws.on('message', (message) => {
-      handleClientMessage(wss, ws, message.toString());
+      // #503: per-IP inbound message rate limit — drop the frame with a
+      // structured error instead of letting a flood reach the handlers.
+      const rate = checkWsMessageRate(ws.remoteIp);
+      if (rate.limited) {
+        jsonLog('warn', 'ws_message_rate_limited', {
+          remoteIp: safeForLog(ws.remoteIp),
+          retryAfter: rate.retryAfter,
+        });
+        ws.send(JSON.stringify({
+          type: 'error',
+          data: {
+            code: 'RATE_LIMITED',
+            message: 'Message rate limit exceeded',
+            retryAfter: rate.retryAfter,
+          },
+          timestamp: new Date().toISOString(),
+        }));
+        return;
+      }
+      handleClientMessage(wss, ws, message.toString()).catch((err) =>
+        jsonLog('error', 'ws_message_handler_error', {
+          remoteIp: safeForLog(ws.remoteIp),
+          stack: safeForLog(err instanceof Error ? err.stack : String(err)),
+        })
+      );
     });
 
     ws.on('close', (code, reason) => {
       clearHeartbeat(ws);
       clientSubscriptions.delete(ws);
       authenticatedClients.delete(ws);
+      connectionTracker.release(ws.remoteIp);
       const durationSeconds = Math.round((Date.now() - ws.connectedAt) / 1000);
       // Primitive 5: structured close log
       jsonLog('info', 'ws_disconnected', {
@@ -891,6 +1049,7 @@ function main(): void {
   jsonLog('info', 'ws_server_started', {
     port: WS_PORT,
     maxConnections: WS_MAX_CONNECTIONS,
+    maxConnectionsPerIp: WS_MAX_CONN_PER_IP,
     pingIntervalMs: PING_INTERVAL_MS,
     pongTimeoutMs: PONG_TIMEOUT_MS,
     idleSweepMs: IDLE_SWEEP_MS,
