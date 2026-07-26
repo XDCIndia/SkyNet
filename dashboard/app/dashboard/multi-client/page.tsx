@@ -45,7 +45,9 @@ export default function MultiClientPage() {
   const [nodes, setNodes] = useState<Node[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [lastUpdated, setLastUpdated] = useState<Date>(new Date());
+  // Initialized to null to avoid SSR/client hydration mismatch (#462);
+  // populated by fetchNodes() on mount.
+  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
 
   const fetchNodes = async () => {
     try {
@@ -158,7 +160,7 @@ export default function MultiClientPage() {
         </div>
         <div className="flex items-center gap-3">
           <span className="text-sm text-[var(--text-muted)]">
-            Last updated: {lastUpdated.toLocaleTimeString()}
+            Last updated: {lastUpdated ? lastUpdated.toLocaleTimeString() : '—'}
           </span>
           <button
             onClick={fetchNodes}

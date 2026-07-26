@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { ChevronDown, ChevronUp, ExternalLink, AlertCircle, AlertTriangle, Info, CheckCircle, Minimize2, Maximize2 } from 'lucide-react';
+import { getAdminToken } from '@/lib/admin-token';
 
 interface Incident {
   id: number;
@@ -71,7 +72,7 @@ export default function IncidentsPanel({ refreshInterval = 30000, defaultCollaps
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${localStorage.getItem('skynet_token') || ''}`,
+          'Authorization': `Bearer ${getAdminToken() || ''}`,
         },
         body: JSON.stringify({
           status: 'resolved',

@@ -425,6 +425,7 @@ function KycGovernanceSection({ data }: { data: AuditData }) {
                           <a
                             href={`https://xdcscan.com/address/${addr}`}
                             target="_blank"
+                            rel="noopener noreferrer"
                             className="p-1 hover:bg-white/10 rounded transition-colors"
                           >
                             <ExternalLink className="w-3.5 h-3.5 text-[var(--text-tertiary)]" />
@@ -865,6 +866,7 @@ function NodeScannerTab() {
                         <a
                           href={`https://xdcscan.com/address/${node.address}`}
                           target="_blank"
+                          rel="noopener noreferrer"
                           className="p-0.5 hover:bg-white/10 rounded transition-colors"
                         >
                           <ExternalLink className="w-3 h-3 text-[var(--text-tertiary)]" />
@@ -971,7 +973,7 @@ export default function SecurityPage() {
             </p>
           </div>
           <div className="flex items-center gap-2">
-            <a href="https://github.com/AnilChinchawale/AllForOne/blob/main/XINFIN-SECURITY-AUDIT.md" target="_blank" className="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-[var(--bg-card)] border border-[var(--border-card)] rounded-lg hover:bg-white/5 transition-colors">
+            <a href="https://github.com/AnilChinchawale/AllForOne/blob/main/XINFIN-SECURITY-AUDIT.md" target="_blank" rel="noopener noreferrer" className="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-[var(--bg-card)] border border-[var(--border-card)] rounded-lg hover:bg-white/5 transition-colors">
               <ExternalLink className="w-3.5 h-3.5" /> Audit Report
             </a>
           </div>

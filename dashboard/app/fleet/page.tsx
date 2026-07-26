@@ -386,34 +386,43 @@ export default function FleetPage() {
     }
   };
 
-  // Bulk delete nodes
-  const handleBulkDelete = async () => {
-    setIsBulkDeleting(true);
-    const nodesToDelete = Array.from(selectedNodes);
-    let successCount = 0;
-    let failCount = 0;
-
-    for (const nodeId of nodesToDelete) {
+  // Bulk delete nodes via the bulk endpoint (single transaction per batch)
+  // instead of N per-node DELETEs (#462). The API caps batches at 100 IDs.
+  const postBulkDelete = async (nodeIds: string[]): Promise<{ deleted: number; failed: number; ok: boolean; error?: string }> => {
+    let deleted = 0;
+    let failed = 0;
+    for (let i = 0; i < nodeIds.length; i += 100) {
+      const batch = nodeIds.slice(i, i + 100);
       try {
-        const res = await fetch(`/api/v1/nodes/${nodeId}`, {
-          method: 'DELETE',
-          headers: { 
+        const res = await fetch('/api/v1/nodes/bulk-delete', {
+          method: 'POST',
+          headers: {
             'Content-Type': 'application/json',
             'Authorization': `Bearer ${process.env.NEXT_PUBLIC_API_KEY || 'xdc-netown-key-2026-prod'}`,
           },
+          body: JSON.stringify({ nodeIds: batch, confirm: true }),
         });
-
+        const data = await res.json().catch(() => null);
         if (res.ok) {
-          successCount++;
+          deleted += data?.summary?.deleted ?? 0;
+          failed += data?.summary?.failed ?? 0;
         } else {
-          failCount++;
+          return { deleted, failed: failed + batch.length, ok: false, error: data?.error };
         }
       } catch (err) {
-        failCount++;
+        return { deleted, failed: failed + batch.length, ok: false };
       }
     }
+    return { deleted, failed, ok: true };
+  };
 
-    setToast(`Deleted ${successCount} nodes${failCount > 0 ? `, ${failCount} failed` : ''}`);
+  const handleBulkDelete = async () => {
+    setIsBulkDeleting(true);
+    const nodesToDelete = Array.from(selectedNodes);
+
+    const { deleted, failed, error } = await postBulkDelete(nodesToDelete);
+    setToast(`Deleted ${deleted} nodes${failed > 0 ? `, ${failed} failed` : ''}${error ? ` (${error})` : ''}`);
+
     setSelectedNodes(new Set());
     setIsBulkDeleting(false);
     setShowBulkDeleteConfirm(false);
@@ -423,24 +432,14 @@ export default function FleetPage() {
   // Delete non-active nodes (not healthy or syncing)
   const deleteNonActiveNodes = async () => {
     const nonActiveNodes = nodes.filter(n => n.status === 'offline' && n.block_height === 0);
-    let successCount = 0;
-
-    for (const node of nonActiveNodes) {
-      try {
-        const res = await fetch(`/api/v1/nodes/${node.id}`, {
-          method: 'DELETE',
-          headers: { 
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${process.env.NEXT_PUBLIC_API_KEY || 'xdc-netown-key-2026-prod'}`,
-          },
-        });
-        if (res.ok) successCount++;
-      } catch (err) {
-        console.error('Failed to delete node:', err);
-      }
+    if (nonActiveNodes.length === 0) {
+      setToast('No non-active nodes to remove');
+      return;
     }
 
-    setToast(`Removed ${successCount} non-active nodes`);
+    const { deleted, failed, error } = await postBulkDelete(nonActiveNodes.map(n => n.id));
+    setToast(`Removed ${deleted} non-active nodes${failed > 0 ? `, ${failed} failed` : ''}${error ? ` (${error})` : ''}`);
+
     await fetchFleet();
   };
 
