@@ -1089,6 +1089,28 @@ paths:
       responses:
         '200':
           description: Success
+  /api/v1/network/divergence:
+    get:
+      summary: Multi-client divergence watchdog status
+      description: >-
+        Fleet-wide cross-client block-hash divergence state (Epic #474):
+        chains compared per client type, current divergence status, active +
+        recent detector events aggregated per client pair, and event history
+        with resolution state. Degrades to 200 with available:false when the
+        block_divergence_events table is missing (migrations 006/116).
+      tags: [v1, network]
+      parameters:
+        - in: query
+          name: window
+          schema: { type: string, enum: ['1h', '6h', '24h', '7d'], default: '24h' }
+          description: Time window bounding the recent-event history.
+      responses:
+        '200':
+          description: Divergence status, chain comparison, pair summary, and event history
+        '400':
+          description: Invalid window parameter
+        '401':
+          description: Unauthorized (when an Authorization header is supplied)
   /api/v1/network/epoch:
     get:
       summary: Get current epoch information
