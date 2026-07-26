@@ -82,7 +82,7 @@ export default function PeerDistribution({ peers }: PeerDistributionProps) {
             <Globe className="w-5 h-5 text-[var(--accent-blue)]" />
           </div>
           <div>
-            <h2 className="text-lg font-semibold text-[var(--text-primary)]">Global Peer Distribution</h2>
+            <h2 className="text-base font-medium text-[var(--text-primary)]">Global Peer Distribution</h2>
             <div className="text-sm text-[var(--text-secondary)]">
               {peers.length} peers · {countryStats.length} countries ·{' '}
               <span className="text-[var(--success)]">{inbound} in</span> / <span className="text-[var(--accent-blue)]">{outbound} out</span>
@@ -90,17 +90,17 @@ export default function PeerDistribution({ peers }: PeerDistributionProps) {
           </div>
         </div>
         {/* View toggle */}
-        <div className="flex items-center gap-1 bg-[var(--bg-card)] rounded-lg p-1">
+        <div className="flex items-center gap-1 bg-[var(--bg-card)] rounded-xl p-1">
           <button
             onClick={() => setViewMode('map')}
-            className={`p-1.5 rounded-md transition-colors ${viewMode === 'map' ? 'bg-[var(--accent-blue)]/20 text-[var(--accent-blue)]' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}`}
+            className={`p-1.5 rounded-xl transition-colors ${viewMode === 'map' ? 'bg-[var(--accent-blue)]/20 text-[var(--accent-blue)]' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}`}
             title="Map view"
           >
             <Map className="w-4 h-4" />
           </button>
           <button
             onClick={() => setViewMode('list')}
-            className={`p-1.5 rounded-md transition-colors ${viewMode === 'list' ? 'bg-[var(--accent-blue)]/20 text-[var(--accent-blue)]' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}`}
+            className={`p-1.5 rounded-xl transition-colors ${viewMode === 'list' ? 'bg-[var(--accent-blue)]/20 text-[var(--accent-blue)]' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}`}
             title="List view"
           >
             <List className="w-4 h-4" />
@@ -159,7 +159,7 @@ export default function PeerDistribution({ peers }: PeerDistributionProps) {
 
             {/* No geo warning */}
             {!hasGeo && peers.length > 0 && (
-              <div className="absolute bottom-2 left-2 px-2 py-1 rounded bg-[var(--bg-card)]/80 text-[12px] text-[var(--text-secondary)] border border-[rgba(255,255,255,0.06)]">
+              <div className="absolute bottom-2 left-2 px-2 py-1 rounded-xl bg-[var(--bg-card)]/80 text-xs text-[var(--text-secondary)] border border-[rgba(255,255,255,0.06)]">
                 ⓘ Approximate positions — geo-location pending
               </div>
             )}
@@ -171,7 +171,7 @@ export default function PeerDistribution({ peers }: PeerDistributionProps) {
               {countryStats.slice(0, 8).map(([country, stat]) => (
                 <div
                   key={country}
-                  className={`p-2 rounded-lg cursor-pointer transition-all ${
+                  className={`p-2 rounded-xl cursor-pointer transition-all ${
                     hoveredCountry === country ? 'bg-[rgba(30,144,255,0.15)] border border-[rgba(30,144,255,0.3)]' : 'bg-[rgba(255,255,255,0.02)] border border-transparent hover:bg-[rgba(255,255,255,0.04)]'
                   }`}
                   onMouseEnter={() => setHoveredCountry(country)}
@@ -182,7 +182,7 @@ export default function PeerDistribution({ peers }: PeerDistributionProps) {
                       <span className="text-sm">{getFlag(stat.code)}</span>
                       <span className="text-xs text-[var(--text-primary)] truncate max-w-[60px]">{stat.name}</span>
                     </div>
-                    <span className="text-sm font-bold font-mono-nums text-[var(--accent-blue)]">{stat.count}</span>
+                    <span className="text-sm font-medium font-mono-nums text-[var(--accent-blue)]">{stat.count}</span>
                   </div>
                   <div className="mt-1 w-full h-1 rounded-full bg-[rgba(255,255,255,0.06)]">
                     <div className="h-full rounded-full bg-[var(--accent-blue)]"
@@ -201,10 +201,10 @@ export default function PeerDistribution({ peers }: PeerDistributionProps) {
           ) : (
             <div className="space-y-1 max-h-[400px] overflow-y-auto">
               {countryStats.map(([country, stat], i) => (
-                <div key={country} className="flex items-center justify-between p-3 rounded-lg hover:bg-[rgba(255,255,255,0.03)] transition-colors">
+                <div key={country} className="flex items-center justify-between p-3 rounded-xl hover:bg-[rgba(255,255,255,0.03)] transition-colors">
                   <div className="flex items-center gap-3">
-                    <span className="w-6 h-6 rounded-full bg-[var(--bg-card)] flex items-center justify-center text-xs font-bold text-[var(--text-secondary)]">{i + 1}</span>
-                    <span className="text-lg">{getFlag(stat.code)}</span>
+                    <span className="w-6 h-6 rounded-full bg-[var(--bg-card)] flex items-center justify-center text-xs font-medium text-[var(--text-secondary)]">{i + 1}</span>
+                    <span className="text-base">{getFlag(stat.code)}</span>
                     <div>
                       <div className="text-sm font-medium text-[var(--text-primary)]">{stat.name}</div>
                       <div className="text-xs text-[var(--text-secondary)]">
@@ -219,7 +219,7 @@ export default function PeerDistribution({ peers }: PeerDistributionProps) {
                       <div className="h-full rounded-full bg-gradient-to-r from-[var(--accent-blue)] to-[var(--success)]"
                         style={{ width: `${Math.min(100, (stat.count / peers.length) * 100)}%` }} />
                     </div>
-                    <span className="text-lg font-bold font-mono-nums text-[var(--text-primary)] w-8 text-right">{stat.count}</span>
+                    <span className="text-base font-medium font-mono-nums text-[var(--text-primary)] w-8 text-right">{stat.count}</span>
                   </div>
                 </div>
               ))}

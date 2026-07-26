@@ -146,7 +146,7 @@ function TermInner({
 
           <div className="p-4">
             {/* Header */}
-            <p className="text-xs font-semibold uppercase tracking-widest text-[var(--accent-blue,var(--accent-blue))] mb-1">
+            <p className="text-xs font-medium uppercase tracking-widest text-[var(--accent-blue,var(--accent-blue))] mb-1">
               {entry.label}
             </p>
 
@@ -165,7 +165,7 @@ function TermInner({
               <button
                 type="button"
                 onClick={() => setExpanded((v) => !v)}
-                className="text-[11px] text-[var(--accent-blue,var(--accent-blue))] hover:underline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--accent-blue,var(--accent-blue))]"
+                className="text-xs text-[var(--accent-blue,var(--accent-blue))] hover:underline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--accent-blue,var(--accent-blue))]"
               >
                 {expanded ? 'Show less' : 'Learn more'}
               </button>
@@ -175,7 +175,7 @@ function TermInner({
                   href={entry.learnMore}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-[11px] text-[var(--text-tertiary,var(--text-muted))] hover:text-[var(--accent-blue,var(--accent-blue))] transition-colors"
+                  className="text-xs text-[var(--text-tertiary,var(--text-muted))] hover:text-[var(--accent-blue,var(--accent-blue))] transition-colors"
                   onClick={(e) => e.stopPropagation()}
                 >
                   Docs &rarr;
@@ -209,7 +209,7 @@ export function GlossaryPanel({ className = '' }: { className?: string }) {
       ].join(' ')}
     >
       <div className="flex items-center gap-3 p-4 pb-3">
-        <h2 className="text-lg font-semibold text-[var(--text-primary,var(--text-primary))]">
+        <h2 className="text-base font-medium text-[var(--text-primary,var(--text-primary))]">
           Glossary
         </h2>
         <span className="text-xs text-[var(--text-tertiary,var(--text-muted))]">

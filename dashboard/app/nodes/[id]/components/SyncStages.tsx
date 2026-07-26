@@ -51,7 +51,7 @@ export default function SyncStages({ clientType, syncPercent = 0, isSyncing }: S
       {/* Header */}
       <div className="flex items-center justify-between mb-5">
         <div>
-          <h3 className="text-sm font-semibold text-[var(--text-primary)]">Sync Pipeline</h3>
+          <h3 className="text-sm font-medium text-[var(--text-primary)]">Sync Pipeline</h3>
           <p className="text-xs text-[var(--text-tertiary)] mt-0.5">
             {allDone
               ? `All ${total} stages complete`
@@ -90,13 +90,13 @@ export default function SyncStages({ clientType, syncPercent = 0, isSyncing }: S
                       <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
                     </svg>
                   ) : (
-                    <span className="text-[10px] font-bold">{i + 1}</span>
+                    <span className="text-xs font-medium">{i + 1}</span>
                   )}
                 </div>
                 {/* Label */}
                 <span
                   className={[
-                    'mt-1.5 text-[10px] font-medium text-center leading-tight max-w-[60px] break-words',
+                    'mt-1.5 text-xs font-medium text-center leading-tight max-w-[60px] break-words',
                     isDone ? 'text-[var(--success)]' : isActive ? 'text-[var(--accent-blue)]' : 'text-[var(--text-tertiary)]',
                   ].join(' ')}
                 >
@@ -142,7 +142,7 @@ export default function SyncStages({ clientType, syncPercent = 0, isSyncing }: S
                       <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
                     </svg>
                   ) : (
-                    <span className="text-[9px] font-bold">{i + 1}</span>
+                    <span className="text-xs font-medium">{i + 1}</span>
                   )}
                 </div>
                 {i < total - 1 && (

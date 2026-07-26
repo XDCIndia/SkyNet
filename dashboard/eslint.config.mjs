@@ -1,5 +1,10 @@
 import tsParser from '@typescript-eslint/parser';
 import noHardcodedHex from './eslint-rules/no-hardcoded-hex.js';
+import noHexInClassnames from './eslint-rules/no-hex-in-classnames.js';
+import fontSizeScale from './eslint-rules/font-size-scale.js';
+import fontWeightScale from './eslint-rules/font-weight-scale.js';
+import iconSizeTokens from './eslint-rules/icon-size-tokens.js';
+import borderRadiusTokens from './eslint-rules/border-radius-tokens.js';
 import jsxA11y from 'eslint-plugin-jsx-a11y';
 
 export default [
@@ -45,12 +50,32 @@ export default [
           'no-hardcoded-hex': noHardcodedHex,
         },
       },
+      'design-system': {
+        rules: {
+          'no-hex-in-classnames': noHexInClassnames,
+          'font-size-scale': fontSizeScale,
+          'font-weight-scale': fontWeightScale,
+          'icon-size-tokens': iconSizeTokens,
+          'border-radius-tokens': borderRadiusTokens,
+        },
+      },
       'jsx-a11y': jsxA11y,
     },
     rules: {
       // Promoted from 'warn' → 'error' after Track E hex cleanup (META #331).
       // All 1159 violations resolved; zero remaining as of this commit.
       'no-hardcoded-hex/no-hardcoded-hex': 'error',
+
+      // ── design-system guardrails (#631) ─────────────────────────────────────
+      // Local rules in eslint-rules/ enforcing the design tokens from
+      // lib/design-tokens.ts (typography #635, color #638, radii #630, icons #629).
+      // Kept at 'warn' while the sweeps for #629–#638 land; promote to 'error'
+      // once the remaining violations are resolved (Sprint 10 #321 pattern).
+      'design-system/no-hex-in-classnames': 'warn',
+      'design-system/font-size-scale': 'warn',
+      'design-system/font-weight-scale': 'warn',
+      'design-system/icon-size-tokens': 'warn',
+      'design-system/border-radius-tokens': 'warn',
 
       // ── jsx-a11y (#149) ─────────────────────────────────────────────────────
       // Plugin added Sprint 14; codebase already clean so using 'error' severity

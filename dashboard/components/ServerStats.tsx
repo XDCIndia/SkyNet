@@ -55,7 +55,7 @@ function CircularGauge({
           />
         </svg>
         <div className="absolute inset-0 flex flex-col items-center justify-center">
-          <span className="text-lg font-bold font-mono-nums" style={{ color }}>
+          <span className="text-base font-medium font-mono-nums" style={{ color }}>
             {Math.round(value)}%
           </span>
         </div>
@@ -113,7 +113,7 @@ export default function ServerStats({ data }: ServerStatsProps) {
           <Monitor className="w-5 h-5 text-[var(--critical)]" />
         </div>
         <div>
-          <h2 className="text-lg font-semibold text-[var(--text-primary)]">Server Resources</h2>
+          <h2 className="text-base font-medium text-[var(--text-primary)]">Server Resources</h2>
           <div className="text-sm text-[var(--text-secondary)]">System performance metrics</div>
         </div>
       </div>
@@ -158,21 +158,21 @@ export default function ServerStats({ data }: ServerStatsProps) {
       <div className="grid grid-cols-3 gap-3 mt-5">
         <div className="p-3 rounded-xl bg-[rgba(255,255,255,0.02)] text-center">
           <div className="section-header mb-1">Goroutines</div>
-          <div className="text-lg font-semibold font-mono-nums text-[var(--text-primary)]">
+          <div className="text-base font-medium font-mono-nums text-[var(--text-primary)]">
             {formatNumber(displayGoroutines)}
           </div>
         </div>
         
         <div className="p-3 rounded-xl bg-[rgba(255,255,255,0.02)] text-center">
           <div className="section-header mb-1">Sys Load</div>
-          <div className="text-lg font-semibold font-mono-nums text-[var(--text-primary)]">
+          <div className="text-base font-medium font-mono-nums text-[var(--text-primary)]">
             {data.sysLoad.toFixed(2)}
           </div>
         </div>
         
         <div className="p-3 rounded-xl bg-[rgba(255,255,255,0.02)] text-center">
           <div className="section-header mb-1">Proc Load</div>
-          <div className="text-lg font-semibold font-mono-nums text-[var(--text-primary)]">
+          <div className="text-base font-medium font-mono-nums text-[var(--text-primary)]">
             {data.procLoad.toFixed(2)}
           </div>
         </div>

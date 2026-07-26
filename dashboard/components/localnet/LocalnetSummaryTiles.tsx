@@ -54,16 +54,16 @@ export default function LocalnetSummaryTiles({ data }: LocalnetSummaryTilesProps
       {tiles.map(({ label, value, sub, icon }) => (
         <div
           key={label}
-          className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-2xl p-4"
+          className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl p-4"
         >
           <div className="flex items-center gap-2 mb-2 text-[var(--text-secondary)]">
             {icon}
-            <span className="text-[12px]">{label}</span>
+            <span className="text-xs">{label}</span>
           </div>
-          <div className="text-[24px] font-medium tabular-nums text-[var(--text-primary)]">
+          <div className="text-2xl font-medium tabular-nums text-[var(--text-primary)]">
             {value}
           </div>
-          {sub && <div className="text-[12px] text-[var(--text-tertiary)] mt-0.5">{sub}</div>}
+          {sub && <div className="text-xs text-[var(--text-tertiary)] mt-0.5">{sub}</div>}
         </div>
       ))}
     </div>

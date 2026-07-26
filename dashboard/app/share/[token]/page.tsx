@@ -12,6 +12,7 @@ import {
   isValidShareTokenFormat,
 } from '@/lib/share-links';
 import type { StatsNodesPayload } from '@/lib/hooks/useWebSocket';
+import { ICON_CARD, ICON_EMPTY } from '@/lib/design-tokens';
 
 // Public share links must always reflect the current link state (a revoked
 // link must stop serving data immediately) and current fleet stats.
@@ -76,12 +77,12 @@ function computeBestBlocks(payload: StatsNodesPayload): Record<number, number> {
 function Unavailable({ reason }: { reason: 'revoked' | 'expired' }) {
   return (
     <div className="min-h-screen bg-[var(--bg-body)] flex items-center justify-center p-6">
-      <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-2xl p-8 max-w-md text-center space-y-3">
-        <Link2Off className="w-8 h-8 mx-auto text-[var(--text-tertiary)]" aria-hidden="true" />
-        <h1 className="text-[18px] font-medium text-[var(--text-primary)]">
+      <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl p-8 max-w-md text-center space-y-3">
+        <Link2Off className={`${ICON_EMPTY} mx-auto text-[var(--text-tertiary)]`} aria-hidden="true" />
+        <h1 className="text-base font-medium text-[var(--text-primary)]">
           This shared dashboard is no longer available
         </h1>
-        <p className="text-[13px] text-[var(--text-secondary)]">
+        <p className="text-sm text-[var(--text-secondary)]">
           {reason === 'revoked'
             ? 'The link was revoked by its owner.'
             : 'The link has expired.'}{' '}
@@ -124,7 +125,7 @@ export default async function SharePage({ params }: SharePageProps) {
   if (!payload || (payload.network.length === 0 && payload.nodes.length === 0)) {
     return (
       <div className="min-h-screen bg-[var(--bg-body)] flex items-center justify-center p-6">
-        <p className="text-[14px] text-[var(--text-secondary)]">
+        <p className="text-base text-[var(--text-secondary)]">
           Network stats are temporarily unavailable — please try again shortly.
         </p>
       </div>
@@ -143,20 +144,20 @@ export default async function SharePage({ params }: SharePageProps) {
       <div className="p-4 sm:p-6 space-y-5 max-w-[1600px] mx-auto tracking-[-0.15px]">
         <header className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <Activity className="w-5 h-5 text-[var(--accent-blue)]" aria-hidden="true" />
-            <h1 className="text-[24px] font-medium text-[var(--text-primary)]">
+            <Activity className={`${ICON_CARD} text-[var(--accent-blue)]`} aria-hidden="true" />
+            <h1 className="text-2xl font-medium text-[var(--text-primary)]">
               {link?.label ?? 'XDC Network Stats'}
             </h1>
           </div>
-          <span className="text-[12px] text-[var(--text-secondary)]">
+          <span className="text-xs text-[var(--text-secondary)]">
             Read-only shared snapshot · XDC SkyNet
           </span>
         </header>
 
         <StatsSummaryTiles nodes={payload} selected="all" networkCount={chainIds.length} />
 
-        <h2 className="text-[14px] font-medium text-[var(--text-secondary)]">Nodes</h2>
-        <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-2xl overflow-hidden">
+        <h2 className="text-base font-medium text-[var(--text-secondary)]">Nodes</h2>
+        <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl overflow-hidden">
           <StatsNodeTable nodes={payload.nodes} bestBlocks={computeBestBlocks(payload)} />
         </div>
       </div>

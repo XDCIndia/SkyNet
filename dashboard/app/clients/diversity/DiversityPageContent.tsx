@@ -8,6 +8,7 @@ import ClientDiversity from '@/components/stats/ClientDiversity';
 import { LoadingState } from '@/components/ui/LoadingState';
 import type { ClientDiversityGroup, SuperminorityRisk } from '@/lib/clients';
 import type { DiversityTrendSeries } from '@/lib/client-diversity-history';
+import { ICON_CARD } from '@/lib/design-tokens';
 
 // Defer echarts out of the initial bundle — same pattern as StatsNodeMap on /stats.
 const DiversityTrendChart = dynamic(() => import('@/components/clients/DiversityTrendChart'), {
@@ -84,8 +85,8 @@ export default function DiversityPageContent() {
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <Radar className="w-5 h-5 text-[var(--accent-blue)]" aria-hidden="true" />
-            <h1 className="text-[24px] font-medium text-[var(--text-primary)]">Client Diversity</h1>
+            <Radar className={`${ICON_CARD} text-[var(--accent-blue)]`} aria-hidden="true" />
+            <h1 className="text-2xl font-medium text-[var(--text-primary)]">Client Diversity</h1>
           </div>
           <div className="flex items-center gap-2">
             {/* Network scope */}
@@ -93,7 +94,7 @@ export default function DiversityPageContent() {
               aria-label="Network"
               value={net === 'all' ? 'all' : String(net)}
               onChange={e => setNet(e.target.value === 'all' ? 'all' : Number(e.target.value))}
-              className="bg-[var(--bg-input)] border border-[var(--border-card)] rounded-lg px-2.5 py-1.5 text-[12px] text-[var(--text-primary)]"
+              className="bg-[var(--bg-input)] border border-[var(--border-card)] rounded-xl px-2.5 py-1.5 text-xs text-[var(--text-primary)]"
             >
               <option value="all">All networks</option>
               {(data?.chains ?? []).map(id => (
@@ -103,16 +104,16 @@ export default function DiversityPageContent() {
               ))}
             </select>
             {/* Trend window */}
-            <div role="group" aria-label="Trend window" className="flex rounded-lg overflow-hidden border border-[var(--border-card)]">
+            <div role="group" aria-label="Trend window" className="flex rounded-xl overflow-hidden border border-[var(--border-card)]">
               {DAY_OPTIONS.map(option => (
                 <button
                   key={option}
                   type="button"
                   onClick={() => setDays(option)}
                   aria-pressed={days === option}
-                  className={`px-3 py-1.5 text-[12px] font-medium ${
+                  className={`px-3 py-1.5 text-xs font-medium ${
                     days === option
-                      ? 'bg-[var(--accent-blue)] text-white'
+                      ? 'bg-[var(--accent-blue)] text-[var(--text-primary)]'
                       : 'bg-[var(--bg-input)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                   }`}
                 >
@@ -129,15 +130,15 @@ export default function DiversityPageContent() {
             <LoadingState variant="skeleton" height={360} />
           </div>
         ) : error && !data ? (
-          <div role="alert" className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-2xl p-6 text-center space-y-3">
-            <p className="text-[14px] font-medium text-[var(--critical)]">
+          <div role="alert" className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl p-6 text-center space-y-3">
+            <p className="text-base font-medium text-[var(--critical)]">
               Failed to load client diversity data
             </p>
-            <p className="text-[13px] text-[var(--text-tertiary)]">{error}</p>
+            <p className="text-sm text-[var(--text-tertiary)]">{error}</p>
             <button
               type="button"
               onClick={() => load(days, net)}
-              className="px-4 py-2 rounded-lg text-[13px] font-medium text-white bg-[var(--accent-blue)] hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-blue)]"
+              className="px-4 py-2 rounded-xl text-sm font-medium text-[var(--text-primary)] bg-[var(--accent-blue)] hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-blue)]"
             >
               Retry
             </button>
@@ -150,14 +151,14 @@ export default function DiversityPageContent() {
             {/* Historical trend */}
             <section
               aria-label="Client diversity trend"
-              className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-2xl p-4"
+              className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl p-4"
             >
               <div className="flex items-center justify-between gap-3 mb-3 flex-wrap">
-                <h2 className="text-[14px] font-medium text-[var(--text-primary)]">
+                <h2 className="text-base font-medium text-[var(--text-primary)]">
                   Share trend · {days} days · {contextLabel}
                 </h2>
                 {!data.snapshotsRecorded && data.trend.length === 0 && (
-                  <span className="text-[11px] text-[var(--text-tertiary)]">
+                  <span className="text-xs text-[var(--text-tertiary)]">
                     Snapshots not enabled yet (migration pending)
                   </span>
                 )}

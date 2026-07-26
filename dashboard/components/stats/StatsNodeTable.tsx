@@ -70,7 +70,7 @@ export default function StatsNodeTable({ nodes, bestBlocks }: StatsNodeTableProp
 
   return (
     <div className="overflow-x-auto">
-      <table className="w-full text-[13px] tracking-[-0.15px]">
+      <table className="w-full text-sm tracking-[-0.15px]">
         <caption className="sr-only">Network nodes — block, peer, latency and consensus status per node</caption>
         <thead className="sticky top-0 bg-[var(--bg-header)] z-10">
           <tr className="border-b border-[var(--border-subtle)]">
@@ -78,7 +78,7 @@ export default function StatsNodeTable({ nodes, bestBlocks }: StatsNodeTableProp
               <th
                 key={h}
                 scope="col"
-                className="px-3 py-2 text-left text-[12px] font-semibold text-[var(--text-secondary)] whitespace-nowrap"
+                className="px-3 py-2 text-left text-xs font-medium text-[var(--text-secondary)] whitespace-nowrap"
               >
                 {h}
               </th>
@@ -122,18 +122,18 @@ export default function StatsNodeTable({ nodes, bestBlocks }: StatsNodeTableProp
                   </span>
                 </td>
                 <td
-                  className="px-3 py-1.5 text-[14px] font-medium text-[var(--text-primary)] max-w-[220px] truncate"
+                  className="px-3 py-1.5 text-base font-medium text-[var(--text-primary)] max-w-[220px] truncate"
                   title={node.name}
                 >
                   {node.name}
                 </td>
                 <td className="px-3 py-1.5 whitespace-nowrap">
                   {node.mining ? (
-                    <span className="inline-flex items-center rounded-full px-2 py-0.5 text-[12px] font-medium bg-[var(--success)]/15 text-[var(--success)]">
+                    <span className="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium bg-[var(--success)]/15 text-[var(--success)]">
                       Miner
                     </span>
                   ) : (
-                    <span className="inline-flex items-center rounded-full px-2 py-0.5 text-[12px] font-medium bg-[var(--bg-hover)] text-[var(--text-tertiary)]">
+                    <span className="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium bg-[var(--bg-hover)] text-[var(--text-tertiary)]">
                       Follower
                     </span>
                   )}
@@ -146,11 +146,11 @@ export default function StatsNodeTable({ nodes, bestBlocks }: StatsNodeTableProp
                     const c = parseClient(node.clientVersion, node.clientType);
                     return (
                       <>
-                        <span className="text-[13px] font-medium text-[var(--text-primary)]">
+                        <span className="text-sm font-medium text-[var(--text-primary)]">
                           {c.name}
                         </span>
                         {c.version && (
-                          <span className="block text-[11px] font-mono text-[var(--text-tertiary)] max-w-[160px] truncate">
+                          <span className="block text-xs font-mono text-[var(--text-tertiary)] max-w-[160px] truncate">
                             {c.version}
                           </span>
                         )}
@@ -161,7 +161,7 @@ export default function StatsNodeTable({ nodes, bestBlocks }: StatsNodeTableProp
                 <td className="px-3 py-1.5 text-[var(--text-secondary)] whitespace-nowrap">
                   {networkLabel(node)}
                 </td>
-                <td className="px-3 py-1.5 font-mono text-[13px] text-[var(--text-secondary)] whitespace-nowrap">
+                <td className="px-3 py-1.5 font-mono text-sm text-[var(--text-secondary)] whitespace-nowrap">
                   {node.ip ?? '—'}
                 </td>
                 <td
@@ -184,7 +184,7 @@ export default function StatsNodeTable({ nodes, bestBlocks }: StatsNodeTableProp
                 <td className="px-3 py-1.5 tabular-nums">{node.peers ?? '—'}</td>
                 <td className="px-3 py-1.5 tabular-nums">{node.pending ?? '—'}</td>
                 <td
-                  className="px-3 py-1.5 font-mono text-[13px] text-[var(--text-secondary)] whitespace-nowrap"
+                  className="px-3 py-1.5 font-mono text-sm text-[var(--text-secondary)] whitespace-nowrap"
                   title={node.coinbase ?? undefined}
                 >
                   {node.coinbase ? truncateAddress(node.coinbase) : '—'}

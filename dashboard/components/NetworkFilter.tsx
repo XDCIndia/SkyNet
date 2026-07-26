@@ -48,7 +48,7 @@ export default function NetworkFilter({ value, onChange, className = '' }: Netwo
       <button
         onClick={() => setIsOpen(!isOpen)}
         className={`
-          flex items-center gap-2 px-3 py-2 rounded-lg 
+          flex items-center gap-2 px-3 py-2 rounded-xl 
           bg-[var(--bg-body)] border border-[rgba(255,255,255,0.1)]
           text-sm text-[var(--text-primary)] hover:border-[var(--accent-blue)]
           transition-colors min-w-[160px] justify-between
@@ -67,7 +67,7 @@ export default function NetworkFilter({ value, onChange, className = '' }: Netwo
       {isOpen && (
         <div className="
           absolute top-full left-0 mt-1 
-          w-full min-w-[200px] rounded-lg 
+          w-full min-w-[200px] rounded-xl 
           bg-[var(--bg-card-alt)] border border-[rgba(255,255,255,0.1)]
           shadow-lg z-50 overflow-hidden
         ">
@@ -84,7 +84,7 @@ export default function NetworkFilter({ value, onChange, className = '' }: Netwo
                 }
               `}
             >
-              <span className="text-lg">{option.icon}</span>
+              <span className="text-base">{option.icon}</span>
               <span>{option.label}</span>
               {value === option.value && (
                 <div className="ml-auto w-2 h-2 rounded-full bg-[var(--accent-blue)]" />

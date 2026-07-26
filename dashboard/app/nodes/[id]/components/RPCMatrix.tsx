@@ -3,6 +3,7 @@
 import { useState, useMemo } from 'react';
 import { Code2, ChevronDown, ChevronUp, CheckCircle2, XCircle, AlertTriangle } from 'lucide-react';
 import type { NodeDetail, NodeStatus } from './types';
+import { ICON_CARD } from '@/lib/design-tokens';
 
 interface RPCMatrixProps {
   node: NodeDetail;
@@ -56,7 +57,7 @@ const NAMESPACE_COLORS: Record<string, string> = {
   net:      'text-[var(--success)] bg-[var(--success)]/10',
   txpool:   'text-[var(--purple)] bg-[var(--purple)]/10',
   xdpos:    'text-[var(--cyan)] bg-[var(--cyan)]/10',
-  erigon:   'text-[#F97316] bg-[#F97316]/10',
+  erigon:   'text-[var(--warning)] bg-[var(--warning)]/10',
 };
 
 const CLIENTS = [
@@ -122,18 +123,18 @@ export default function RPCMatrix({ node, status }: RPCMatrixProps) {
       >
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-[var(--accent-blue)]/10 flex items-center justify-center text-[var(--accent-blue)]">
-            <Code2 className="w-5 h-5" />
+            <Code2 className={ICON_CARD} />
           </div>
           <div>
-            <h2 className="text-lg font-semibold">RPC Compatibility</h2>
+            <h2 className="text-base font-medium">RPC Compatibility</h2>
             <p className="text-xs text-[var(--text-muted)]">
-              <span className="font-mono text-[var(--success)] font-bold">{supported}</span>
+              <span className="font-mono text-[var(--success)] font-medium">{supported}</span>
               <span className="text-[var(--text-secondary)]">/{total}</span>
               <span className="ml-1">methods supported for {clientLabel}</span>
             </p>
           </div>
         </div>
-        <button className="p-2 text-[var(--text-muted)] hover:text-white transition-colors rounded-lg hover:bg-white/5">
+        <button className="p-2 text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors rounded-xl hover:bg-[var(--bg-hover)]">
           {isExpanded ? <ChevronUp className="w-5 h-5" /> : <ChevronDown className="w-5 h-5" />}
         </button>
       </div>
@@ -141,10 +142,10 @@ export default function RPCMatrix({ node, status }: RPCMatrixProps) {
       {isExpanded && (
         <div className="mt-5">
           {/* Table */}
-          <div className="overflow-x-auto rounded-xl border border-white/5">
+          <div className="overflow-x-auto rounded-xl border border-[var(--border-subtle)]">
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-white/10 bg-white/5">
+                <tr className="border-b border-[var(--border-input)] bg-[var(--bg-hover)]">
                   <th className="text-left px-4 py-3 text-[var(--text-muted)] font-medium text-xs uppercase tracking-wider w-1/3">
                     Method
                   </th>
@@ -162,7 +163,7 @@ export default function RPCMatrix({ node, status }: RPCMatrixProps) {
                         {client.label}
                         {client.key === clientKey && (
                           <span
-                            className="text-[9px] px-1.5 py-0.5 rounded-full font-bold"
+                            className="text-xs px-1.5 py-0.5 rounded-full font-medium"
                             style={{ background: `${client.color}20`, color: client.color }}
                           >
                             THIS NODE
@@ -180,16 +181,16 @@ export default function RPCMatrix({ node, status }: RPCMatrixProps) {
                   return methods.map((method, idx) => (
                     <tr
                       key={method.name}
-                      className={`border-b border-white/5 transition-colors hover:bg-white/5 ${
-                        idx === 0 ? 'border-t border-white/10' : ''
+                      className={`border-b border-[var(--border-subtle)] transition-colors hover:bg-[var(--bg-hover)] ${
+                        idx === 0 ? 'border-t border-[var(--border-input)]' : ''
                       }`}
                     >
                       <td className="px-4 py-2.5">
                         <div className="flex items-center gap-2">
                           {idx === 0 && (
                             <span
-                              className={`text-[10px] font-bold uppercase px-1.5 py-0.5 rounded mr-1 ${
-                                NAMESPACE_COLORS[ns] ?? 'text-[var(--text-muted)] bg-white/10'
+                              className={`text-xs font-medium uppercase px-1.5 py-0.5 rounded-xl mr-1 ${
+                                NAMESPACE_COLORS[ns] ?? 'text-[var(--text-muted)] bg-[var(--bg-input)]'
                               }`}
                             >
                               {ns}

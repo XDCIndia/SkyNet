@@ -42,7 +42,7 @@ function NodeTypeBadge({ nodeType }: { nodeType?: string }) {
   };
   const bg = styles[nodeType.toLowerCase()] ?? styles.fullnode ?? '';
   return (
-    <span className={`inline-flex items-center gap-1 px-2 py-0.5 text-[12px] font-medium rounded border ${bg}`}>
+    <span className={`inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium rounded-xl border ${bg}`}>
       {nodeType?.charAt(0).toUpperCase() + nodeType.slice(1)}
     </span>
   );
@@ -52,7 +52,7 @@ function ClientTypeBadge({ clientType, clientVersion }: { clientType?: string; c
   if (!clientType || clientType === 'Unknown') return null;
   const displayName = getClientDisplayName(clientType, clientVersion);
   return (
-    <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[12px] font-medium rounded border bg-[var(--bg-hover)] text-[var(--text-tertiary)] border-[var(--border-subtle)]">
+    <span className="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium rounded-xl border bg-[var(--bg-hover)] text-[var(--text-tertiary)] border-[var(--border-subtle)]">
       {displayName}
     </span>
   );
@@ -102,7 +102,7 @@ function MiniRingGauge({ value, label }: { value: number | null; label: string }
           {value !== null ? pct : '—'}
         </text>
       </svg>
-      <span className="text-[8px] text-[var(--text-tertiary)] uppercase tracking-wide leading-none">{label}</span>
+      <span className="text-xs text-[var(--text-tertiary)] uppercase tracking-wide leading-none">{label}</span>
     </div>
   );
 }
@@ -156,18 +156,18 @@ function TableRow({
 }) {
   return (
     <tr
-      className="hover:bg-white/[0.03] cursor-pointer transition-colors border-b border-[var(--border-subtle)]"
+      className="hover:bg-[var(--bg-hover)] cursor-pointer transition-colors border-b border-[var(--border-subtle)]"
       onClick={onClick}
     >
       <td className="py-2 px-3" onClick={onSelect}>
         <div
-          className={`w-4 h-4 rounded border flex items-center justify-center transition-colors ${
+          className={`w-4 h-4 rounded-xl border flex items-center justify-center transition-colors ${
             isSelected
               ? 'bg-[var(--accent-blue)] border-[var(--accent-blue)]'
               : 'border-[var(--text-muted)] hover:border-[var(--accent-blue)]'
           }`}
         >
-          {isSelected && <CheckSquare className="w-3 h-3 text-white" />}
+          {isSelected && <CheckSquare className="w-3 h-3 text-[var(--text-primary)]" />}
         </div>
       </td>
 
@@ -178,7 +178,7 @@ function TableRow({
       <td className="py-2 px-3">
         <div className="flex flex-col">
           <span className="text-sm font-medium text-[var(--text-primary)] truncate max-w-[150px]">{node.name}</span>
-          <span className="text-[12px] text-[var(--text-tertiary)] truncate max-w-[150px]">{node.host}</span>
+          <span className="text-xs text-[var(--text-tertiary)] truncate max-w-[150px]">{node.host}</span>
         </div>
       </td>
 
@@ -193,7 +193,7 @@ function TableRow({
       <td className="py-2 px-3">
         <div className="flex items-center gap-1">
           <ClientTypeBadge clientType={node.client_type} clientVersion={node.clientVersion} />
-          <span className="text-[12px] text-[var(--text-tertiary)]">
+          <span className="text-xs text-[var(--text-tertiary)]">
             {node.clientVersion?.split('/')[1]?.split('-')[0] || ''}
           </span>
         </div>
@@ -201,7 +201,7 @@ function TableRow({
 
       <td className="py-2 px-3">
         <span
-          className="text-[11px] font-mono text-[var(--text-tertiary)] truncate max-w-[180px] block"
+          className="text-xs font-mono text-[var(--text-tertiary)] truncate max-w-[180px] block"
           title={node.dockerImage || ''}
         >
           {node.dockerImage ? `🐳 ${node.dockerImage.split('/').pop()}` : '—'}
@@ -213,7 +213,7 @@ function TableRow({
           <span className="text-sm font-mono-nums">{node.blockHeight > 0 ? node.blockHeight.toLocaleString() : '—'}</span>
           {node.syncPercent < 100 && node.networkHeight && (
             <span
-              className={`text-[12px] font-mono-nums ${
+              className={`text-xs font-mono-nums ${
                 node.syncPercent >= 99 ? 'text-[var(--success)]' : node.syncPercent >= 95 ? 'text-[var(--warning)]' : 'text-[var(--critical)]'
               }`}
             >
@@ -221,12 +221,12 @@ function TableRow({
             </span>
           )}
           {node.blockDiff !== undefined && node.blockDiff > 0 && (
-            <span className="text-[12px] text-[var(--success)]">↑{node.blockDiff.toLocaleString()}</span>
+            <span className="text-xs text-[var(--success)]">↑{node.blockDiff.toLocaleString()}</span>
           )}
           {node.stallHours && node.stallHours > 0 && (
             <div className="flex items-center gap-1 mt-0.5" title={`Stuck at block ${node.stalledAtBlock?.toLocaleString()}`}>
               <Clock className="h-3 w-3 text-[var(--warning)]" />
-              <span className="text-[12px] text-[var(--warning)]">{node.stallHours.toFixed(1)}h</span>
+              <span className="text-xs text-[var(--warning)]">{node.stallHours.toFixed(1)}h</span>
             </div>
           )}
         </div>
@@ -238,7 +238,7 @@ function TableRow({
             {node.peakBlock ? node.peakBlock.toLocaleString() : '—'}
           </span>
           {node.peakBlock && node.peakBlock > node.blockHeight && (
-            <span className="text-[12px] text-[var(--warning)]" title="Node regressed from peak - possible roadblock">
+            <span className="text-xs text-[var(--warning)]" title="Node regressed from peak - possible roadblock">
               ⚠ was higher
             </span>
           )}
@@ -343,7 +343,7 @@ export default function NodeTable({
             <tr className="border-b border-[var(--border-subtle)]">
               <th className="py-3 px-3 w-8">
                 <div
-                  className={`w-4 h-4 rounded border flex items-center justify-center cursor-pointer transition-colors ${
+                  className={`w-4 h-4 rounded-xl border flex items-center justify-center cursor-pointer transition-colors ${
                     allSelected
                       ? 'bg-[var(--accent-blue)] border-[var(--accent-blue)]'
                       : selectedNodes.size > 0
@@ -352,7 +352,7 @@ export default function NodeTable({
                   }`}
                   onClick={() => onSelectAll(!allSelected)}
                 >
-                  {(allSelected || selectedNodes.size > 0) && <CheckSquare className="w-3 h-3 text-white" />}
+                  {(allSelected || selectedNodes.size > 0) && <CheckSquare className="w-3 h-3 text-[var(--text-primary)]" />}
                 </div>
               </th>
               <TableHeader label="" field="status" sortField={sortField} sortDirection={sortDirection} onSort={onSort} className="w-8" />
@@ -393,7 +393,7 @@ export default function NodeTable({
               <span className="text-sm text-[var(--accent-blue)]">{selectedNodes.size} selected</span>
               <button
                 onClick={onDeleteSelected}
-                className="px-3 py-1.5 text-xs bg-red-500/10 hover:bg-red-500/20 text-red-500 rounded transition-colors flex items-center gap-1.5"
+                className="px-3 py-1.5 text-xs bg-red-500/10 hover:bg-red-500/20 text-red-500 rounded-xl transition-colors flex items-center gap-1.5"
               >
                 <Trash2 className="w-3 h-3" />
                 Delete Selected
@@ -407,7 +407,7 @@ export default function NodeTable({
             <button
               onClick={() => goToPage(page - 1)}
               disabled={page === 0}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] text-sm text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] text-sm text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
               aria-label="Previous page"
             >
               <ChevronLeft className="w-4 h-4" />
@@ -419,7 +419,7 @@ export default function NodeTable({
             <button
               onClick={() => goToPage(page + 1)}
               disabled={page >= totalPages - 1}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] text-sm text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] text-sm text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
               aria-label="Next page"
             >
               Next

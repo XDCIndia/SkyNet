@@ -82,7 +82,7 @@ export default function PromotionRacePanel() {
           <TrendingUp className="w-5 h-5" />
         </div>
         <div>
-          <h2 className="text-lg font-semibold text-[var(--text-primary)]">Promotion Race</h2>
+          <h2 className="text-base font-medium text-[var(--text-primary)]">Promotion Race</h2>
           <p className="text-xs text-[var(--text-tertiary)]">Standby → masternode cutoff</p>
         </div>
       </div>
@@ -90,7 +90,7 @@ export default function PromotionRacePanel() {
       {loading ? (
         <div className="space-y-2 animate-pulse">
           {[...Array(4)].map((_, i) => (
-            <div key={i} className="h-8 bg-white/5 rounded" />
+            <div key={i} className="h-8 bg-[var(--bg-hover)] rounded-xl" />
           ))}
         </div>
       ) : !data || data.status === 'unavailable' ? (
@@ -108,10 +108,10 @@ export default function PromotionRacePanel() {
           )}
 
           {data.cutoff && (
-            <div className="mb-4 pb-3 border-b border-white/10">
+            <div className="mb-4 pb-3 border-b border-[var(--border-input)]">
               <div className="text-sm">
                 <span className="text-[var(--text-tertiary)]">Cutoff (rank {data.cutoff.rank}):</span>{' '}
-                <span className="font-mono-nums font-semibold">{formatXdc(data.cutoff.stakeXdc)} XDC</span>
+                <span className="font-mono-nums font-medium">{formatXdc(data.cutoff.stakeXdc)} XDC</span>
               </div>
               {data.nextEpoch && (
                 <div className="text-xs text-[var(--text-tertiary)] mt-1">
@@ -127,13 +127,13 @@ export default function PromotionRacePanel() {
                 {data.setSize && c.rank === data.setSize + 1 && (
                   <div className="flex items-center gap-2 my-2">
                     <span className="flex-1 border-t border-dashed border-[var(--warning)]/40" />
-                    <span className="text-[10px] uppercase tracking-wide text-[var(--warning)]">cutoff</span>
+                    <span className="text-xs uppercase tracking-wide text-[var(--warning)]">cutoff</span>
                     <span className="flex-1 border-t border-dashed border-[var(--warning)]/40" />
                   </div>
                 )}
                 <button
                   onClick={() => router.push(`/masternodes/${c.xdcAddress}`)}
-                  className="w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded hover:bg-white/5 transition-colors text-left"
+                  className="w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-xl hover:bg-[var(--bg-hover)] transition-colors text-left"
                   title={`${c.xdcAddress} — rank ${c.rank}`}
                 >
                   <div className="flex items-center gap-2 min-w-0">
@@ -150,7 +150,7 @@ export default function PromotionRacePanel() {
                     ) : (
                       <div className="text-xs text-[var(--text-tertiary)]">—</div>
                     )}
-                    <div className="text-[10px] text-[var(--text-tertiary)]">
+                    <div className="text-xs text-[var(--text-tertiary)]">
                       {c.tier === 'active'
                         ? `sealing · ${relativeTime(c.lastSealedAt)}`
                         : c.estBlocksToPromotion !== null

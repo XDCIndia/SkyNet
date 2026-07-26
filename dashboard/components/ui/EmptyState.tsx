@@ -65,7 +65,7 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
       )}
 
       <h3
-        className="text-[var(--text-primary)] font-semibold"
+        className="text-[var(--text-primary)] font-medium"
         style={{ fontSize: '1.125rem' }}
       >
         {title}

@@ -23,6 +23,7 @@ import {
   RefreshCw
 } from 'lucide-react';
 import { EmptyState } from '@/components/ui';
+import { ICON_CARD, ICON_EMPTY } from '@/lib/design-tokens';
 
 interface Peer {
   id: string;
@@ -56,7 +57,7 @@ function ScoreBadge({ score }: { score: number }) {
   else if (score >= 50) color = 'bg-[var(--warning)]/10 text-[var(--warning)]';
   
   return (
-    <span className={`px-2 py-0.5 text-xs font-medium rounded ${color}`}>
+    <span className={`px-2 py-0.5 text-xs font-medium rounded-xl ${color}`}>
       {score}
     </span>
   );
@@ -209,20 +210,20 @@ export default function PeersPage() {
       <div className="space-y-8">
         <div className="flex items-center justify-between">
           <div>
-            <h1 className="text-2xl font-semibold text-[var(--text-primary)]">Peers & Network</h1>
+            <h1 className="text-2xl font-medium text-[var(--text-primary)]">Peers & Network</h1>
             <p className="text-[var(--text-muted)] mt-1">Manage peer connections and network topology</p>
           </div>
           <div className="flex items-center gap-3">
             <button
               onClick={() => router.push('/peers/healthy')}
-              className="flex items-center gap-2 px-4 py-2 bg-[var(--success)]/10 hover:bg-[var(--success)]/20 text-[var(--success)] rounded-lg text-sm transition-colors"
+              className="flex items-center gap-2 px-4 py-2 bg-[var(--success)]/10 hover:bg-[var(--success)]/20 text-[var(--success)] rounded-xl text-sm transition-colors"
             >
               <CheckCircle2 className="w-4 h-4" />
               Healthy Peers
             </button>
             <button
               onClick={() => router.push('/peers/census')}
-              className="flex items-center gap-2 px-4 py-2 bg-[var(--accent-blue)]/10 hover:bg-[var(--accent-blue)]/20 text-[var(--accent-blue)] rounded-lg text-sm transition-colors"
+              className="flex items-center gap-2 px-4 py-2 bg-[var(--accent-blue)]/10 hover:bg-[var(--accent-blue)]/20 text-[var(--accent-blue)] rounded-xl text-sm transition-colors"
             >
               <Network className="w-4 h-4" />
               Census
@@ -235,7 +236,7 @@ export default function PeersPage() {
             )}
             <button
               onClick={fetchPeers}
-              className="p-2 hover:bg-white/5 rounded-lg transition-colors"
+              className="p-2 hover:bg-[var(--bg-hover)] rounded-xl transition-colors"
               title="Refresh"
             >
               <RefreshCw className="w-4 h-4 text-[var(--text-muted)]" />
@@ -247,23 +248,23 @@ export default function PeersPage() {
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="card-xdc">
             <div className="section-header mb-1">Total Peers</div>
-            <div className="text-2xl font-bold font-mono-nums">{livePeers.length}</div>
+            <div className="text-2xl font-medium font-mono-nums">{livePeers.length}</div>
           </div>
           <div className="card-xdc">
             <div className="section-header mb-1 text-[var(--success)]">Inbound</div>
-            <div className="text-2xl font-bold font-mono-nums text-[var(--success)]">
+            <div className="text-2xl font-medium font-mono-nums text-[var(--success)]">
               {livePeers.filter(p => p.direction === 'inbound').length}
             </div>
           </div>
           <div className="card-xdc">
             <div className="section-header mb-1 text-[var(--accent-blue)]">Outbound</div>
-            <div className="text-2xl font-bold font-mono-nums text-[var(--accent-blue)]">
+            <div className="text-2xl font-medium font-mono-nums text-[var(--accent-blue)]">
               {livePeers.filter(p => p.direction === 'outbound').length}
             </div>
           </div>
           <div className="card-xdc">
             <div className="section-header mb-1">Countries</div>
-            <div className="text-2xl font-bold font-mono-nums">{geoStats.uniqueCountries}</div>
+            <div className="text-2xl font-medium font-mono-nums">{geoStats.uniqueCountries}</div>
           </div>
         </div>
 
@@ -271,10 +272,10 @@ export default function PeersPage() {
           <div className="card-xdc lg:col-span-2">
             <div className="flex items-center gap-3 mb-4">
               <div className="w-10 h-10 rounded-xl bg-[rgba(30,144,255,0.1)] flex items-center justify-center text-[var(--accent-blue)]">
-                <Network className="w-5 h-5" />
+                <Network className={ICON_CARD} />
               </div>
               <div>
-                <h2 className="text-lg font-semibold text-[var(--text-primary)]">Peer Management</h2>
+                <h2 className="text-base font-medium text-[var(--text-primary)]">Peer Management</h2>
                 <p className="text-xs text-[var(--text-muted)]">{livePeers.length} connected peers</p>
               </div>
             </div>
@@ -291,7 +292,7 @@ export default function PeersPage() {
                   setSortDirection(dir);
                 }}
                 aria-label="Sort peers"
-                className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[var(--accent-blue)]"
+                className="w-full bg-[var(--bg-hover)] border border-[var(--border-input)] rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-[var(--accent-blue)]"
               >
                 <option value="name-asc">Name A–Z</option>
                 <option value="name-desc">Name Z–A</option>
@@ -307,15 +308,15 @@ export default function PeersPage() {
               {showSkeleton ? (
                 <div className="space-y-3">
                   {[...Array(3)].map((_, i) => (
-                    <div key={i} className="border border-white/10 rounded-lg p-4 space-y-2 animate-pulse">
-                      <div className="h-4 bg-white/10 rounded w-1/2" />
-                      <div className="h-3 bg-white/5 rounded w-3/4" />
+                    <div key={i} className="border border-[var(--border-input)] rounded-xl p-4 space-y-2 animate-pulse">
+                      <div className="h-4 bg-[var(--bg-input)] rounded-xl w-1/2" />
+                      <div className="h-3 bg-[var(--bg-hover)] rounded-xl w-3/4" />
                     </div>
                   ))}
                 </div>
               ) : sortedPeers.length === 0 ? (
                 <EmptyState
-                  icon={<Network className="w-10 h-10" />}
+                  icon={<Network className={ICON_EMPTY} />}
                   title="No peers connected"
                   description="Your node has no active peer connections. Check that your node is running and reachable on its P2P port."
                   action={{ label: 'View healthy peers', href: '/peers/healthy' }}
@@ -326,7 +327,7 @@ export default function PeersPage() {
                     key={peer.id}
                     role="group"
                     aria-label={peer.name || peer.id}
-                    className="border border-white/10 rounded-lg p-4 space-y-2 bg-white/[0.02]"
+                    className="border border-[var(--border-input)] rounded-xl p-4 space-y-2 bg-[var(--bg-hover)]"
                   >
                     {/* Primary identifier */}
                     <div className="flex items-center justify-between">
@@ -348,7 +349,7 @@ export default function PeersPage() {
                     </div>
                     <div className="flex justify-between text-sm">
                       <span className="text-[var(--text-tertiary)]">Protocol</span>
-                      <span className="px-2 py-0.5 bg-white/5 rounded text-xs">{peer.protocols?.[0] || 'eth/68'}</span>
+                      <span className="px-2 py-0.5 bg-[var(--bg-hover)] rounded-xl text-xs">{peer.protocols?.[0] || 'eth/68'}</span>
                     </div>
                     <div className="flex justify-between text-sm">
                       <span className="text-[var(--text-tertiary)]">Location</span>
@@ -362,11 +363,11 @@ export default function PeersPage() {
                       <span>{peer.latencyMs ? <LatencyBadge latency={peer.latencyMs} /> : '—'}</span>
                     </div>
                     {/* Action — 44×44px touch target */}
-                    <div className="pt-2 border-t border-white/10">
+                    <div className="pt-2 border-t border-[var(--border-input)]">
                       <button
                         onClick={() => handleBanPeer(peer)}
                         aria-label={`Ban peer ${peer.name || peer.id}`}
-                        className="w-full min-h-[44px] flex items-center justify-center gap-2 rounded-lg bg-[var(--warning)]/10 hover:bg-[var(--warning)]/20 text-[var(--warning)] text-sm transition-colors"
+                        className="w-full min-h-[44px] flex items-center justify-center gap-2 rounded-xl bg-[var(--warning)]/10 hover:bg-[var(--warning)]/20 text-[var(--warning)] text-sm transition-colors"
                       >
                         <ShieldAlert className="w-4 h-4" />
                         Ban Peer
@@ -381,7 +382,7 @@ export default function PeersPage() {
             <div className="hidden md:block overflow-x-auto">
               <table className="w-full min-w-[900px]">
                 <thead>
-                  <tr className="border-b border-white/10">
+                  <tr className="border-b border-[var(--border-input)]">
                     <th className="text-left py-3 px-3 text-xs font-medium text-[var(--text-muted)]">Name</th>
                     <th className="text-left py-3 px-3 text-xs font-medium text-[var(--text-muted)]">Client</th>
                     <th className="text-left py-3 px-3 text-xs font-medium text-[var(--text-muted)]">Protocol</th>
@@ -391,14 +392,14 @@ export default function PeersPage() {
                     <th className="text-left py-3 px-3 text-xs font-medium text-[var(--text-muted)]">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-white/5">
+                <tbody className="divide-y divide-[var(--border-subtle)]">
                   {showSkeleton ? (
                     <SkeletonTableRows colSpan={7} rows={5} />
                   ) : loading ? null : sortedPeers.length === 0 ? (
                     <tr>
                       <td colSpan={7}>
                         <EmptyState
-                          icon={<Network className="w-10 h-10" />}
+                          icon={<Network className={ICON_EMPTY} />}
                           title="No peers connected"
                           description="Your node has no active peer connections. Check that your node is running and reachable on its P2P port."
                           action={{ label: 'View healthy peers', href: '/peers/healthy' }}
@@ -407,14 +408,14 @@ export default function PeersPage() {
                     </tr>
                   ) : (
                     sortedPeers.map((peer) => (
-                      <tr key={peer.id} className="hover:bg-white/[0.02]">
+                      <tr key={peer.id} className="hover:bg-[var(--bg-hover)]">
                         <td className="py-3 px-3">
                           <div className="text-sm font-medium">{peer.name?.slice(0, 30) || 'Unknown'}</div>
                           <div className="text-xs text-[var(--text-muted)] font-mono">{peer.id?.slice(0, 16)}...</div>
                         </td>
                         <td className="py-3 px-3 text-xs">{peer.clientVersion || 'Unknown'}</td>
                         <td className="py-3 px-3">
-                          <span className="px-2 py-0.5 bg-white/5 rounded text-xs">{peer.protocols?.[0] || 'eth/68'}</span>
+                          <span className="px-2 py-0.5 bg-[var(--bg-hover)] rounded-xl text-xs">{peer.protocols?.[0] || 'eth/68'}</span>
                         </td>
                         <td className="py-3 px-3">
                           {peer.direction === 'inbound' ? (
@@ -440,7 +441,7 @@ export default function PeersPage() {
                           <div className="flex gap-1">
                             <button
                               onClick={() => handleBanPeer(peer)}
-                              className="p-1.5 hover:bg-white/5 rounded"
+                              className="p-1.5 hover:bg-[var(--bg-hover)] rounded-xl"
                               title="Ban"
                             >
                               <ShieldAlert className="w-4 h-4 text-[var(--warning)]" />
@@ -459,16 +460,16 @@ export default function PeersPage() {
             <div className="card-xdc">
               <div className="flex items-center gap-3 mb-4">
                 <div className="w-10 h-10 rounded-xl bg-[rgba(16,185,129,0.1)] flex items-center justify-center text-[var(--success)]">
-                  <MapPin className="w-5 h-5" />
+                  <MapPin className={ICON_CARD} />
                 </div>
                 <div>
-                  <h2 className="text-lg font-semibold text-[var(--text-primary)]">Geo Diversity</h2>
+                  <h2 className="text-base font-medium text-[var(--text-primary)]">Geo Diversity</h2>
                   <p className="text-xs text-[var(--text-muted)]">Network decentralization</p>
                 </div>
               </div>
               
               <div className="text-center mb-4">
-                <div className="text-4xl font-bold font-mono-nums" style={{ 
+                <div className="text-2xl font-medium font-mono-nums" style={{ 
                   color: geoStats.score >= 80 ? 'var(--success)' : geoStats.score >= 50 ? 'var(--warning)' : 'var(--critical)' 
                 }}>
                   {geoStats.score}
@@ -483,7 +484,7 @@ export default function PeersPage() {
                 </div>
               </div>
               
-              <div className="mt-4 pt-4 border-t border-white/10">
+              <div className="mt-4 pt-4 border-t border-[var(--border-input)]">
                 <div className="text-xs font-medium mb-2">Distribution</div>
                 {Object.entries(geoStats.byContinent).map(([continent, count]) => (
                   <div key={continent} className="flex items-center justify-between text-sm mb-1">
@@ -497,10 +498,10 @@ export default function PeersPage() {
             <div className="card-xdc">
               <div className="flex items-center gap-3 mb-4">
                 <div className="w-10 h-10 rounded-xl bg-[rgba(139,92,246,0.1)] flex items-center justify-center text-[var(--purple)]">
-                  <Activity className="w-5 h-5" />
+                  <Activity className={ICON_CARD} />
                 </div>
                 <div>
-                  <h2 className="text-lg font-semibold text-[var(--text-primary)]">Protocol Matrix</h2>
+                  <h2 className="text-base font-medium text-[var(--text-primary)]">Protocol Matrix</h2>
                   <p className="text-xs text-[var(--text-muted)]">Active protocol versions</p>
                 </div>
               </div>
@@ -510,7 +511,7 @@ export default function PeersPage() {
                   <div className="text-sm text-[var(--text-muted)]">No protocol data</div>
                 ) : (
                   Object.entries(protocols).map(([protocol, count]) => (
-                    <div key={protocol} className="flex items-center justify-between p-2 bg-white/5 rounded-lg">
+                    <div key={protocol} className="flex items-center justify-between p-2 bg-[var(--bg-hover)] rounded-xl">
                       <span className="text-sm font-mono">{protocol}</span>
                       <span className="text-sm font-mono-nums text-[var(--success)]">{count} peers</span>
                     </div>
@@ -524,17 +525,17 @@ export default function PeersPage() {
         <div className="card-xdc">
           <div className="flex items-center gap-3 mb-4">
             <div className="w-10 h-10 rounded-xl bg-[rgba(239,68,68,0.1)] flex items-center justify-center text-[var(--critical)]">
-              <ShieldAlert className="w-5 h-5" />
+              <ShieldAlert className={ICON_CARD} />
             </div>
             <div>
-              <h2 className="text-lg font-semibold text-[var(--text-primary)]">Banned Peers</h2>
+              <h2 className="text-base font-medium text-[var(--text-primary)]">Banned Peers</h2>
               <p className="text-xs text-[var(--text-muted)]">{bannedPeers.length} banned addresses</p>
             </div>
           </div>
           
           {bannedPeers.length === 0 ? (
             <EmptyState
-              icon={<Shield className="w-10 h-10 text-[var(--success)]" />}
+              icon={<Shield className={`${ICON_EMPTY} text-[var(--success)]`} />}
               title="No banned peers"
               description="No peers have been banned. Ban a peer from the table above if it exhibits malicious or disruptive behaviour."
             />
@@ -547,7 +548,7 @@ export default function PeersPage() {
                     key={peer.id}
                     role="group"
                     aria-label={`Banned peer ${peer.remote_ip}`}
-                    className="border border-white/10 rounded-lg p-4 space-y-2 bg-white/[0.02]"
+                    className="border border-[var(--border-input)] rounded-xl p-4 space-y-2 bg-[var(--bg-hover)]"
                   >
                     <div className="font-mono text-xs text-[var(--text-primary)] break-all">
                       {peer.enode.slice(0, 40)}...
@@ -564,11 +565,11 @@ export default function PeersPage() {
                       <span className="text-[var(--text-tertiary)]">Banned</span>
                       <span className="text-xs text-[var(--text-tertiary)]">{new Date(peer.banned_at).toLocaleDateString()}</span>
                     </div>
-                    <div className="pt-2 border-t border-white/10">
+                    <div className="pt-2 border-t border-[var(--border-input)]">
                       <button
                         onClick={() => handleUnban(peer)}
                         aria-label={`Unban peer ${peer.remote_ip}`}
-                        className="w-full min-h-[44px] flex items-center justify-center gap-2 rounded-lg bg-white/5 hover:bg-white/10 text-sm transition-colors"
+                        className="w-full min-h-[44px] flex items-center justify-center gap-2 rounded-xl bg-[var(--bg-hover)] hover:bg-[var(--bg-input)] text-sm transition-colors"
                       >
                         <Shield className="w-4 h-4 text-[var(--success)]" />
                         Unban
@@ -582,16 +583,16 @@ export default function PeersPage() {
               <div className="hidden md:block overflow-x-auto">
                 <table className="w-full">
                   <thead>
-                    <tr className="border-b border-white/10">
+                    <tr className="border-b border-[var(--border-input)]">
                       <th className="text-left py-3 px-4 text-xs font-medium text-[var(--text-muted)]">Enode</th>
                       <th className="text-left py-3 px-4 text-xs font-medium text-[var(--text-muted)]">Reason</th>
                       <th className="text-left py-3 px-4 text-xs font-medium text-[var(--text-muted)]">Banned Date</th>
                       <th className="text-left py-3 px-4 text-xs font-medium text-[var(--text-muted)]">Action</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-white/5">
+                  <tbody className="divide-y divide-[var(--border-subtle)]">
                     {bannedPeers.map((peer) => (
-                      <tr key={peer.id} className="hover:bg-white/[0.02]">
+                      <tr key={peer.id} className="hover:bg-[var(--bg-hover)]">
                         <td className="py-3 px-4 text-sm font-mono truncate max-w-[200px]">
                           {peer.enode.slice(0, 40)}...
                         </td>
@@ -602,7 +603,7 @@ export default function PeersPage() {
                         <td className="py-3 px-4">
                           <button
                             onClick={() => handleUnban(peer)}
-                            className="px-3 py-1.5 bg-white/5 hover:bg-white/10 rounded text-xs transition-colors"
+                            className="px-3 py-1.5 bg-[var(--bg-hover)] hover:bg-[var(--bg-input)] rounded-xl text-xs transition-colors"
                           >
                             Unban
                           </button>
@@ -619,10 +620,10 @@ export default function PeersPage() {
       
       {/* Toast */}
       {toast && (
-        <div className="fixed bottom-24 right-6 bg-[var(--bg-card)] border border-white/10 rounded-lg px-4 py-3 shadow-lg z-50 flex items-center gap-3 animate-fade-in">
+        <div className="fixed bottom-24 right-6 bg-[var(--bg-card)] border border-[var(--border-input)] rounded-xl px-4 py-3 shadow-lg z-50 flex items-center gap-3 animate-fade-in">
           <CheckCircle2 className="w-5 h-5 text-[var(--success)]" />
           <span className="text-sm">{toast}</span>
-          <button onClick={() => setToast(null)} className="text-[var(--text-muted)] hover:text-white">
+          <button onClick={() => setToast(null)} className="text-[var(--text-muted)] hover:text-[var(--text-primary)]">
             <X className="w-4 h-4" />
           </button>
         </div>

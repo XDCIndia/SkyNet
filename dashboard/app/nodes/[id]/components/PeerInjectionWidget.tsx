@@ -85,13 +85,13 @@ export default function PeerInjectionWidget({ nodeId }: PeerInjectionWidgetProps
   };
 
   return (
-    <div className="flex items-center gap-3 p-3 rounded-xl bg-white/[0.03] border border-white/[0.08]">
-      <div className="w-8 h-8 rounded-lg bg-[var(--accent-blue)]/10 flex items-center justify-center flex-shrink-0">
+    <div className="flex items-center gap-3 p-3 rounded-xl bg-[var(--bg-hover)] border border-[var(--border-input)]">
+      <div className="w-8 h-8 rounded-xl bg-[var(--accent-blue)]/10 flex items-center justify-center flex-shrink-0">
         <Users className="w-4 h-4 text-[var(--accent-blue)]" />
       </div>
 
       <div className="flex-1 min-w-0">
-        <div className="text-xs font-medium text-white flex items-center gap-1.5">Peer Injection <span className="px-1.5 py-0.5 text-[9px] font-bold bg-gradient-to-r from-blue-500 to-purple-500 text-white rounded-full uppercase tracking-wide">New</span></div>
+        <div className="text-xs font-medium text-[var(--text-primary)] flex items-center gap-1.5">Peer Injection <span className="px-1.5 py-0.5 text-xs font-medium bg-gradient-to-r from-blue-500 to-purple-500 text-[var(--text-primary)] rounded-full uppercase tracking-wide">New</span></div>
         {latest ? (
           <div className="text-xs text-[var(--text-muted)]">
             Last:{' '}
@@ -129,7 +129,7 @@ export default function PeerInjectionWidget({ nodeId }: PeerInjectionWidgetProps
       <button
         onClick={handleInject}
         disabled={injecting}
-        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--accent-blue)]/10 hover:bg-[var(--accent-blue)]/20 text-[var(--accent-blue)] text-xs font-medium border border-[var(--accent-blue)]/20 transition-colors disabled:opacity-50"
+        className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--accent-blue)]/10 hover:bg-[var(--accent-blue)]/20 text-[var(--accent-blue)] text-xs font-medium border border-[var(--accent-blue)]/20 transition-colors disabled:opacity-50"
       >
         <RefreshCw className={`w-3.5 h-3.5 ${injecting ? 'animate-spin' : ''}`} />
         {injecting ? 'Injecting...' : 'Inject Peers'}

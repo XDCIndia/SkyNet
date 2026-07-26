@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { Layers, ChevronDown, ChevronUp, TrendingUp, TrendingDown, Minus } from 'lucide-react';
+import { ICON_CARD } from '@/lib/design-tokens';
 
 interface ComparisonPanelProps {
   currentNodeId: string;
@@ -57,14 +58,14 @@ function getClientStyle(client: string): { bg: string; text: string; label: stri
   if (c === 'erigon') return { bg: 'bg-orange-500/15', text: 'text-orange-400', label: 'Erigon' };
   if (c === 'nm' || c === 'nethermind') return { bg: 'bg-purple-500/15', text: 'text-purple-400', label: c === 'nm' ? 'NM' : 'Nethermind' };
   if (c === 'reth') return { bg: 'bg-green-500/15', text: 'text-green-400', label: 'Reth' };
-  return { bg: 'bg-white/10', text: 'text-[var(--text-secondary)]', label: client?.toUpperCase() || '?' };
+  return { bg: 'bg-[var(--bg-input)]', text: 'text-[var(--text-secondary)]', label: client?.toUpperCase() || '?' };
 }
 
 function getNetworkStyle(network: string): { bg: string; text: string } {
   const n = network.toLowerCase();
   if (n === 'mainnet') return { bg: 'bg-blue-500/15', text: 'text-blue-400' };
   if (n === 'apothem' || n === 'testnet') return { bg: 'bg-purple-500/15', text: 'text-purple-400' };
-  return { bg: 'bg-white/10', text: 'text-[var(--text-secondary)]' };
+  return { bg: 'bg-[var(--bg-input)]', text: 'text-[var(--text-secondary)]' };
 }
 
 function getNodeStatus(lastSeen?: string, statusStr?: string): 'healthy' | 'syncing' | 'offline' {
@@ -142,14 +143,14 @@ function NodeCard({
 
   return (
     <div
-      className={`relative flex-shrink-0 w-56 rounded-xl p-4 border transition-all duration-300 bg-white/5 ${
+      className={`relative flex-shrink-0 w-56 rounded-xl p-4 border transition-all duration-300 bg-[var(--bg-hover)] ${
         isCurrent
           ? 'border-[var(--accent-blue)]/60 shadow-[0_0_16px_rgba(30,144,255,0.25)] ring-1 ring-[var(--accent-blue)]/30'
-          : 'border-white/10 hover:border-white/20'
+          : 'border-[var(--border-input)] hover:border-[var(--border-input)]'
       }`}
     >
       {isCurrent && (
-        <span className="absolute -top-2 left-3 px-2 py-0.5 bg-[var(--accent-blue)] text-white text-[10px] font-semibold rounded-full">
+        <span className="absolute -top-2 left-3 px-2 py-0.5 bg-[var(--accent-blue)] text-[var(--text-primary)] text-xs font-medium rounded-full">
           This Node
         </span>
       )}
@@ -157,7 +158,7 @@ function NodeCard({
       {/* Node name */}
       <Link
         href={`/nodes/${node.id}`}
-        className="block text-sm font-semibold text-[var(--text-primary)] hover:text-[var(--accent-blue)] transition-colors truncate mb-2"
+        className="block text-sm font-medium text-[var(--text-primary)] hover:text-[var(--accent-blue)] transition-colors truncate mb-2"
         title={node.name}
       >
         {node.name}
@@ -165,16 +166,16 @@ function NodeCard({
 
       {/* Badges row */}
       <div className="flex items-center gap-1.5 flex-wrap mb-3">
-        <span className={`px-1.5 py-0.5 text-[10px] font-medium rounded ${clientStyle.bg} ${clientStyle.text}`}>
+        <span className={`px-1.5 py-0.5 text-xs font-medium rounded-xl ${clientStyle.bg} ${clientStyle.text}`}>
           {clientStyle.label}
         </span>
         {parsed.network && (
-          <span className={`px-1.5 py-0.5 text-[10px] font-medium rounded ${networkStyle.bg} ${networkStyle.text}`}>
+          <span className={`px-1.5 py-0.5 text-xs font-medium rounded-xl ${networkStyle.bg} ${networkStyle.text}`}>
             {parsed.network}
           </span>
         )}
         {stateScheme && (
-          <span className={`px-1.5 py-0.5 text-[10px] font-medium rounded ${isPBSS ? 'bg-purple-500/15 text-purple-400' : 'bg-green-500/15 text-green-400'}`}>
+          <span className={`px-1.5 py-0.5 text-xs font-medium rounded-xl ${isPBSS ? 'bg-purple-500/15 text-purple-400' : 'bg-green-500/15 text-green-400'}`}>
             {isPBSS ? 'PBSS' : 'HBSS'}
           </span>
         )}
@@ -183,8 +184,8 @@ function NodeCard({
 
       {/* Block height */}
       <div className="mb-2">
-        <div className="text-[10px] text-[var(--text-muted)] uppercase tracking-wider mb-0.5">Block Height</div>
-        <div className={`text-base font-bold font-mono ${blockColor}`}>
+        <div className="text-xs text-[var(--text-muted)] uppercase tracking-wider mb-0.5">Block Height</div>
+        <div className={`text-base font-medium font-mono ${blockColor}`}>
           {formatBlockHeight(blockHeight)}
         </div>
         {!isCurrent && currentBlockHeight > 0 && blockHeight > 0 && (
@@ -194,11 +195,11 @@ function NodeCard({
 
       {/* Sync progress */}
       <div className="mb-2">
-        <div className="flex items-center justify-between text-[10px] text-[var(--text-muted)] uppercase tracking-wider mb-1">
+        <div className="flex items-center justify-between text-xs text-[var(--text-muted)] uppercase tracking-wider mb-1">
           <span>Sync</span>
           <span>{syncPct.toFixed(1)}%</span>
         </div>
-        <div className="h-1.5 bg-white/10 rounded-full overflow-hidden">
+        <div className="h-1.5 bg-[var(--bg-input)] rounded-full overflow-hidden">
           <div
             className={`h-full rounded-full transition-all duration-500 ${syncPct >= 99.9 ? 'bg-[var(--success)]' : syncPct > 90 ? 'bg-[var(--warning)]' : 'bg-[var(--critical)]'}`}
             style={{ width: `${Math.min(100, syncPct)}%` }}
@@ -209,7 +210,7 @@ function NodeCard({
       {/* Peer count */}
       <div className="flex items-center justify-between text-xs">
         <span className="text-[var(--text-muted)]">Peers</span>
-        <span className={`font-mono font-semibold ${(node.peerCount ?? 0) > 0 ? 'text-[var(--success)]' : 'text-[var(--critical)]'}`}>
+        <span className={`font-mono font-medium ${(node.peerCount ?? 0) > 0 ? 'text-[var(--success)]' : 'text-[var(--critical)]'}`}>
           {node.peerCount ?? 0}
         </span>
       </div>
@@ -285,8 +286,8 @@ export default function ComparisonPanel({ currentNodeId, currentNodeName }: Comp
     return (
       <div className="card-xdc animate-pulse">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-white/10" />
-          <div className="h-5 bg-white/10 rounded w-40" />
+          <div className="w-10 h-10 rounded-xl bg-[var(--bg-input)]" />
+          <div className="h-5 bg-[var(--bg-input)] rounded-xl w-40" />
         </div>
       </div>
     );
@@ -306,10 +307,10 @@ export default function ComparisonPanel({ currentNodeId, currentNodeName }: Comp
       >
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-[var(--accent-blue)]/10 flex items-center justify-center">
-            <Layers className="w-5 h-5 text-[var(--accent-blue)]" />
+            <Layers className={`${ICON_CARD} text-[var(--accent-blue)]`} />
           </div>
           <div className="text-left">
-            <h2 className="text-lg font-semibold">Fleet Comparison</h2>
+            <h2 className="text-base font-medium">Fleet Comparison</h2>
             <p className="text-xs text-[var(--text-muted)]">
               {sameServerNodes.length} node{sameServerNodes.length !== 1 ? 's' : ''} on server{' '}
               <span className="text-[var(--text-primary)] font-medium">{currentParsed.server}</span>
@@ -328,7 +329,7 @@ export default function ComparisonPanel({ currentNodeId, currentNodeName }: Comp
           {/* Same Server Group */}
           {sameServerNodes.length > 1 && (
             <div>
-              <div className="text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider mb-3 flex items-center gap-2">
+              <div className="text-xs font-medium text-[var(--text-muted)] uppercase tracking-wider mb-3 flex items-center gap-2">
                 <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent-blue)]" />
                 Same Server — {currentParsed.server}
               </div>
@@ -355,7 +356,7 @@ export default function ComparisonPanel({ currentNodeId, currentNodeName }: Comp
           {/* Same Client, Different Network */}
           {sameClientNodes.length > 0 && (
             <div>
-              <div className="text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider mb-3 flex items-center gap-2">
+              <div className="text-xs font-medium text-[var(--text-muted)] uppercase tracking-wider mb-3 flex items-center gap-2">
                 <span className="w-1.5 h-1.5 rounded-full bg-[var(--purple)]" />
                 Same Client ({currentParsed.client?.toUpperCase()}) — Cross Network
               </div>

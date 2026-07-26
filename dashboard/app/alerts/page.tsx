@@ -41,6 +41,7 @@ import {
   MissingAdminTokenError,
 } from '@/lib/admin-token';
 import { explainError } from '@/lib/error-dictionary';
+import { ICON_CARD, ICON_EMPTY } from '@/lib/design-tokens';
 
 interface AlertRule {
   id: string;
@@ -138,7 +139,7 @@ function StatusBadge({ status }: { status: string }) {
   };
   
   return (
-    <span className={`px-2 py-0.5 text-xs font-medium rounded ${styles[status as keyof typeof styles]}`}>
+    <span className={`px-2 py-0.5 text-xs font-medium rounded-xl ${styles[status as keyof typeof styles]}`}>
       {status?.charAt(0).toUpperCase() + status.slice(1)}
     </span>
   );
@@ -417,18 +418,18 @@ export default function AlertsPage() {
         {/* Header */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-lg bg-gradient-to-br from-[var(--warning)]/20 to-[var(--critical)]/20 flex items-center justify-center border border-[var(--warning)]/30">
-              <Bell className="w-5 h-5 text-[var(--warning)]" />
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[var(--warning)]/20 to-[var(--critical)]/20 flex items-center justify-center border border-[var(--warning)]/30">
+              <Bell className={`${ICON_CARD} text-[var(--warning)]`} />
             </div>
             <div>
-              <h1 className="text-xl font-bold text-[var(--text-primary)]">Alert Management</h1>
+              <h1 className="text-base font-medium text-[var(--text-primary)]">Alert Management</h1>
               <p className="text-sm text-[var(--text-tertiary)]">Configure monitoring rules and notifications</p>
             </div>
           </div>
 
           <button
             onClick={() => fetchData()}
-            className="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-[var(--bg-hover)] rounded-lg transition-colors"
+            className="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-[var(--bg-hover)] rounded-xl transition-colors"
             aria-label="Refresh alerts"
           >
             <RefreshCw className={`w-5 h-5 text-[var(--text-tertiary)] ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
@@ -436,7 +437,7 @@ export default function AlertsPage() {
         </div>
 
         {/* Admin token panel (#184) — required for save/update/delete on channels */}
-        <div className="flex items-center justify-between gap-3 px-3 py-2 rounded-md border border-[var(--border-default)] bg-[var(--bg-elevated)] text-sm">
+        <div className="flex items-center justify-between gap-3 px-3 py-2 rounded-xl border border-[var(--border-default)] bg-[var(--bg-elevated)] text-sm">
           <div className="flex items-center gap-2 text-[var(--text-secondary)]">
             <span className={`inline-block w-2 h-2 rounded-full ${hasAdminToken ? 'bg-[var(--success)]' : 'bg-[var(--text-tertiary)]'}`} />
             <span>
@@ -453,21 +454,21 @@ export default function AlertsPage() {
                   clearAdminToken();
                   setHasAdminToken(false);
                 }}
-                className="px-2 py-1 text-xs rounded border border-[var(--border-default)] hover:bg-[var(--bg-hover)] text-[var(--text-tertiary)]"
+                className="px-2 py-1 text-xs rounded-xl border border-[var(--border-default)] hover:bg-[var(--bg-hover)] text-[var(--text-tertiary)]"
               >
                 Clear
               </button>
             )}
             <button
               onClick={() => setShowTokenInput(s => !s)}
-              className="px-2 py-1 text-xs rounded border border-[var(--border-default)] hover:bg-[var(--bg-hover)] text-[var(--text-primary)]"
+              className="px-2 py-1 text-xs rounded-xl border border-[var(--border-default)] hover:bg-[var(--bg-hover)] text-[var(--text-primary)]"
             >
               {showTokenInput ? 'Cancel' : hasAdminToken ? 'Update' : 'Set token'}
             </button>
           </div>
         </div>
         {showTokenInput && (
-          <div className="flex items-center gap-2 px-3 py-2 rounded-md border border-[var(--border-default)] bg-[var(--bg-base)]">
+          <div className="flex items-center gap-2 px-3 py-2 rounded-xl border border-[var(--border-default)] bg-[var(--bg-base)]">
             <input
               type="password"
               autoComplete="off"
@@ -493,7 +494,7 @@ export default function AlertsPage() {
                 setTokenDraft('');
                 setShowTokenInput(false);
               }}
-              className="px-3 py-1 text-xs rounded bg-[var(--accent)] text-[var(--bg-base)] font-medium"
+              className="px-3 py-1 text-xs rounded-xl bg-[var(--accent)] text-[var(--bg-base)] font-medium"
             >
               Save
             </button>
@@ -501,7 +502,7 @@ export default function AlertsPage() {
         )}
 
         {/* Tabs */}
-        <div className="flex items-center gap-1 bg-[var(--bg-hover)] p-1 rounded-lg w-fit" role="tablist" aria-label="Alert management views">
+        <div className="flex items-center gap-1 bg-[var(--bg-hover)] p-1 rounded-xl w-fit" role="tablist" aria-label="Alert management views">
           {[
             { id: 'active', label: 'Active Alerts', count: activeAlertCount },
             { id: 'rules', label: 'Alert Rules', count: rules.length },
@@ -516,14 +517,14 @@ export default function AlertsPage() {
               aria-selected={activeTab === tab.id}
               aria-controls={`panel-${tab.id}`}
               onClick={() => setActiveTab(tab.id as any)}
-              className={`px-4 py-2 rounded-md text-sm font-medium transition-all flex items-center gap-2 ${
+              className={`px-4 py-2 rounded-xl text-sm font-medium transition-all flex items-center gap-2 ${
                 activeTab === tab.id
                   ? 'bg-[var(--bg-card)] text-[var(--text-primary)] shadow-sm'
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
               {tab.label}
-              <span className={`px-1.5 py-0.5 rounded text-xs ${
+              <span className={`px-1.5 py-0.5 rounded-xl text-xs ${
                 activeTab === tab.id ? 'bg-[var(--bg-hover)]' : 'bg-[var(--bg-card)]'
               }`}>
                 {tab.count}
@@ -537,10 +538,10 @@ export default function AlertsPage() {
           <div role="tabpanel" id="panel-active" aria-labelledby="tab-active">
             <div className="flex items-center justify-between">
               <div>
-                <h2 className="text-lg font-semibold text-[var(--text-primary)]">
+                <h2 className="text-base font-medium text-[var(--text-primary)]">
                   Active Alerts
                   {activeAlertCount > 0 && (
-                    <span className="ml-2 px-2 py-0.5 text-sm font-bold rounded-full bg-[var(--critical)]/20 text-[var(--critical)]">
+                    <span className="ml-2 px-2 py-0.5 text-sm font-medium rounded-full bg-[var(--critical)]/20 text-[var(--critical)]">
                       {activeAlertCount}
                     </span>
                   )}
@@ -551,7 +552,7 @@ export default function AlertsPage() {
               </div>
               <button
                 onClick={() => fetchData(historyOffset)}
-                className="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-[var(--bg-hover)] rounded-lg transition-colors"
+                className="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-[var(--bg-hover)] rounded-xl transition-colors"
                 aria-label="Refresh active alerts"
               >
                 <RefreshCw className={`w-4 h-4 text-[var(--text-tertiary)] ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
@@ -578,7 +579,7 @@ export default function AlertsPage() {
                 >
                   <div className="flex items-start justify-between gap-4">
                     <div className="flex items-start gap-3 min-w-0">
-                      <div className={`p-2 rounded-lg flex-shrink-0 ${SEVERITY_COLORS[alert.severity] || SEVERITY_COLORS.warning}`}>
+                      <div className={`p-2 rounded-xl flex-shrink-0 ${SEVERITY_COLORS[alert.severity] || SEVERITY_COLORS.warning}`}>
                         {alert.severity === 'critical' ? (
                           <AlertTriangle className="w-4 h-4" />
                         ) : (
@@ -591,7 +592,7 @@ export default function AlertsPage() {
                           <p className="text-sm text-[var(--text-secondary)] mt-0.5">{alert.message}</p>
                         )}
                         <div className="flex flex-wrap items-center gap-2 mt-1 text-xs text-[var(--text-tertiary)]">
-                          <span className={`px-1.5 py-0.5 rounded text-xs font-medium ${
+                          <span className={`px-1.5 py-0.5 rounded-xl text-xs font-medium ${
                             alert.status === 'active' ? 'bg-[var(--critical)]/10 text-[var(--critical)]' :
                             alert.status === 'acknowledged' ? 'bg-[var(--warning)]/10 text-[var(--warning)]' :
                             'bg-[var(--success)]/10 text-[var(--success)]'
@@ -611,7 +612,7 @@ export default function AlertsPage() {
                           )}
                           <span>{new Date(alert.triggered_at).toLocaleString()}</span>
                           {alert.rule_type && (
-                            <span className="bg-[var(--bg-hover)] px-1.5 py-0.5 rounded">{alert.rule_type}</span>
+                            <span className="bg-[var(--bg-hover)] px-1.5 py-0.5 rounded-xl">{alert.rule_type}</span>
                           )}
                         </div>
                       </div>
@@ -623,7 +624,7 @@ export default function AlertsPage() {
                           onClick={() => handleAcknowledge(alert.id)}
                           title="Mark as seen. Alert stays in the active list. Channel notifications stop until the alert is resolved."
                           aria-label="Acknowledge alert — mark as seen, stop notifications"
-                          className="px-3 py-1.5 text-xs font-medium bg-[var(--warning)]/10 text-[var(--warning)] border border-[var(--warning)]/20 rounded-lg hover:bg-[var(--warning)]/20 transition-colors flex items-center gap-1"
+                          className="px-3 py-1.5 text-xs font-medium bg-[var(--warning)]/10 text-[var(--warning)] border border-[var(--warning)]/20 rounded-xl hover:bg-[var(--warning)]/20 transition-colors flex items-center gap-1"
                         >
                           Acknowledge
                           <HelpCircle className="w-3 h-3 opacity-60" aria-hidden="true" />
@@ -634,7 +635,7 @@ export default function AlertsPage() {
                           onClick={() => handleResolve(alert.id)}
                           title="Mark as resolved. Removes from active list. Will re-fire if the underlying condition persists past the cooldown window (30 min default)."
                           aria-label="Resolve alert — mark issue as fixed, remove from active list"
-                          className="px-3 py-1.5 text-xs font-medium bg-[var(--success)]/10 text-[var(--success)] border border-[var(--success)]/20 rounded-lg hover:bg-[var(--success)]/20 transition-colors flex items-center gap-1"
+                          className="px-3 py-1.5 text-xs font-medium bg-[var(--success)]/10 text-[var(--success)] border border-[var(--success)]/20 rounded-xl hover:bg-[var(--success)]/20 transition-colors flex items-center gap-1"
                         >
                           Resolve
                           <HelpCircle className="w-3 h-3 opacity-60" aria-hidden="true" />
@@ -647,7 +648,7 @@ export default function AlertsPage() {
 
               {activeAlerts.length === 0 && (
                 <EmptyState
-                  icon={<CheckCircle className="w-12 h-12 text-[var(--success)]" />}
+                  icon={<CheckCircle className={`${ICON_EMPTY} text-[var(--success)]`} />}
                   title="All clear — no active alerts"
                   description="Your nodes are healthy. Alert evaluation runs every 5 minutes. Set up rules to get notified when something needs attention."
                   action={{ label: 'Create an alert rule', onClick: () => { setActiveTab('rules'); } }}
@@ -661,10 +662,10 @@ export default function AlertsPage() {
         {activeTab === 'rules' && (
           <div role="tabpanel" id="panel-rules" aria-labelledby="tab-rules">
             <div className="flex items-center justify-between">
-              <h2 className="text-lg font-semibold text-[var(--text-primary)]">Alert Rules</h2>
+              <h2 className="text-base font-medium text-[var(--text-primary)]">Alert Rules</h2>
               <button
                 onClick={() => { setEditingRule(null); setShowRuleModal(true); }}
-                className="px-4 py-2 bg-[var(--accent-blue)] text-white rounded-lg text-sm font-medium hover:bg-[var(--accent-blue)]/90 transition-colors flex items-center gap-2"
+                className="px-4 py-2 bg-[var(--accent-blue)] text-[var(--text-primary)] rounded-xl text-sm font-medium hover:bg-[var(--accent-blue)]/90 transition-colors flex items-center gap-2"
               >
                 <Plus className="w-4 h-4" />
                 Add Rule
@@ -681,7 +682,7 @@ export default function AlertsPage() {
                 >
                   <div className="flex items-start justify-between">
                     <div className="flex items-start gap-3">
-                      <div className={`p-2 rounded-lg ${SEVERITY_COLORS[rule.severity]}`}>
+                      <div className={`p-2 rounded-xl ${SEVERITY_COLORS[rule.severity]}`}>
                         {rule.severity === 'critical' && <AlertTriangle className="w-4 h-4" />}
                         {rule.severity === 'warning' && <AlertCircle className="w-4 h-4" />}
                         {rule.severity === 'info' && <Bell className="w-4 h-4" />}
@@ -693,7 +694,7 @@ export default function AlertsPage() {
                           <p className="text-sm text-[var(--text-secondary)]">{rule.description}</p>
                         )}
                         <div className="flex flex-wrap items-center gap-2 mt-2">
-                          <span className="text-xs px-2 py-0.5 bg-[var(--bg-hover)] rounded">
+                          <span className="text-xs px-2 py-0.5 bg-[var(--bg-hover)] rounded-xl">
                             {CONDITION_TYPES.find(c => c.value === rule.conditionType)?.label || rule.conditionType}
                           </span>
                           <span className="text-xs text-[var(--text-tertiary)]">
@@ -717,7 +718,7 @@ export default function AlertsPage() {
                             {rule.channels.map(channel => (
                               <span 
                                 key={channel.id}
-                                className="text-xs px-2 py-0.5 bg-[var(--bg-hover)] rounded flex items-center gap-1"
+                                className="text-xs px-2 py-0.5 bg-[var(--bg-hover)] rounded-xl flex items-center gap-1"
                               >
                                 {channel.channelType === 'telegram' && <MessageSquare className="w-3 h-3" />}
                                 {channel.channelType === 'email' && <Mail className="w-3 h-3" />}
@@ -733,14 +734,14 @@ export default function AlertsPage() {
                     <div className="flex items-center gap-1">
                       <button
                         onClick={() => { setEditingRule(rule); setShowRuleModal(true); }}
-                        className="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-[var(--bg-hover)] rounded-lg transition-colors"
+                        className="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-[var(--bg-hover)] rounded-xl transition-colors"
                         aria-label={`Edit rule: ${rule.name}`}
                       >
                         <Edit2 className="w-4 h-4 text-[var(--text-secondary)]" aria-hidden="true" />
                       </button>
                       <button
                         onClick={() => handleDeleteRule(rule.id)}
-                        className="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-[var(--critical)]/10 rounded-lg transition-colors"
+                        className="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-[var(--critical)]/10 rounded-xl transition-colors"
                         aria-label={`Delete rule: ${rule.name}`}
                       >
                         <Trash2 className="w-4 h-4 text-[var(--critical)]" aria-hidden="true" />
@@ -752,7 +753,7 @@ export default function AlertsPage() {
 
               {rules.length === 0 && (
                 <EmptyState
-                  icon={<Bell className="w-12 h-12" />}
+                  icon={<Bell className={ICON_EMPTY} />}
                   title="No alert rules configured"
                   description="Alert rules watch your nodes for conditions like high CPU, low peers, or block stalls, then fire notifications to your channels."
                   action={{ label: 'Create your first rule', onClick: () => { setEditingRule(null); setShowRuleModal(true); } }}
@@ -766,12 +767,12 @@ export default function AlertsPage() {
         {activeTab === 'channels' && (
           <div role="tabpanel" id="panel-channels" aria-labelledby="tab-channels">
             <div className="flex items-center justify-between">
-              <h2 className="text-lg font-semibold text-[var(--text-primary)]">Notification Channels</h2>
+              <h2 className="text-base font-medium text-[var(--text-primary)]">Notification Channels</h2>
               <button
                 onClick={() => { setEditingChannel(null); setShowChannelModal(true); }}
                 disabled={!hasAdminToken}
                 title={!hasAdminToken ? 'Set admin token (above) to take action.' : undefined}
-                className="px-4 py-2 bg-[var(--accent-blue)] text-white rounded-lg text-sm font-medium hover:bg-[var(--accent-blue)]/90 transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                className="px-4 py-2 bg-[var(--accent-blue)] text-[var(--text-primary)] rounded-xl text-sm font-medium hover:bg-[var(--accent-blue)]/90 transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <Plus className="w-4 h-4" />
                 Add Channel
@@ -788,7 +789,7 @@ export default function AlertsPage() {
                 >
                   <div className="flex items-start justify-between">
                     <div className="flex items-start gap-3">
-                      <div className="p-2 bg-[var(--bg-hover)] rounded-lg">
+                      <div className="p-2 bg-[var(--bg-hover)] rounded-xl">
                         {channel.channelType === 'telegram' && <MessageSquare className="w-5 h-5 text-[var(--accent-blue)]" />}
                         {channel.channelType === 'email' && <Mail className="w-5 h-5 text-[var(--success)]" />}
                         {channel.channelType === 'webhook' && <Globe className="w-5 h-5 text-[var(--purple)]" />}
@@ -815,7 +816,7 @@ export default function AlertsPage() {
                         onClick={() => { setEditingChannel(channel); setShowChannelModal(true); }}
                         disabled={!hasAdminToken}
                         aria-label={!hasAdminToken ? 'Set admin token to edit channel' : `Edit channel: ${channel.name}`}
-                        className="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-[var(--bg-hover)] rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                        className="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-[var(--bg-hover)] rounded-xl transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         <Edit2 className="w-4 h-4 text-[var(--text-secondary)]" aria-hidden="true" />
                       </button>
@@ -823,7 +824,7 @@ export default function AlertsPage() {
                         onClick={() => handleDeleteChannel(channel.id)}
                         disabled={!hasAdminToken}
                         aria-label={!hasAdminToken ? 'Set admin token to delete channel' : `Delete channel: ${channel.name}`}
-                        className="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-[var(--critical)]/10 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                        className="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-[var(--critical)]/10 rounded-xl transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         <Trash2 className="w-4 h-4 text-[var(--critical)]" aria-hidden="true" />
                       </button>
@@ -868,7 +869,7 @@ export default function AlertsPage() {
               {channels.length === 0 && (
                 <div className="col-span-2">
                   <EmptyState
-                    icon={<Mail className="w-12 h-12" />}
+                    icon={<Mail className={ICON_EMPTY} />}
                     title="No notification channels configured"
                     description="Add a Telegram bot, email address, or webhook so that alert rules have somewhere to send notifications when conditions fire."
                     action={{ label: 'Add a channel', onClick: () => { setEditingChannel(null); setShowChannelModal(true); } }}
@@ -883,7 +884,7 @@ export default function AlertsPage() {
         {activeTab === 'history' && (
           <div role="tabpanel" id="panel-history" aria-labelledby="tab-history">
             <div className="flex items-center justify-between mb-3">
-              <h2 className="text-lg font-semibold text-[var(--text-primary)]">Alert History</h2>
+              <h2 className="text-base font-medium text-[var(--text-primary)]">Alert History</h2>
               {historyTotal > 0 && (
                 <span className="text-xs text-[var(--text-tertiary)]">
                   Showing {historyOffset + 1}–{Math.min(historyOffset + HISTORY_PAGE_SIZE, historyTotal)} of {historyTotal}
@@ -906,9 +907,9 @@ export default function AlertsPage() {
                   {entries.map(e => (
                     <span
                       key={e.title}
-                      className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-xs bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-[var(--text-secondary)]"
+                      className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-xl text-xs bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-[var(--text-secondary)]"
                     >
-                      <span className="font-semibold text-[var(--text-primary)]">{e.count}×</span>
+                      <span className="font-medium text-[var(--text-primary)]">{e.count}×</span>
                       {e.title}
                     </span>
                   ))}
@@ -931,7 +932,7 @@ export default function AlertsPage() {
                   >
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-3">
-                        <div className={`p-1.5 rounded ${SEVERITY_COLORS[item.severity]}`}>
+                        <div className={`p-1.5 rounded-xl ${SEVERITY_COLORS[item.severity]}`}>
                           {item.severity === 'critical' && <AlertTriangle className="w-4 h-4" aria-hidden="true" />}
                           {item.severity === 'warning' && <AlertCircle className="w-4 h-4" aria-hidden="true" />}
                           {item.severity === 'info' && <Bell className="w-4 h-4" aria-hidden="true" />}
@@ -973,7 +974,7 @@ export default function AlertsPage() {
 
               {history.length === 0 && (
                 <EmptyState
-                  icon={<CheckCircle className="w-12 h-12 text-[var(--success)]" />}
+                  icon={<CheckCircle className={`${ICON_EMPTY} text-[var(--success)]`} />}
                   title="No alert history yet"
                   description="Fired alerts will be recorded here. History lets you audit past incidents and see how quickly issues were resolved."
                   action={{ label: 'View alert rules', onClick: () => setActiveTab('rules') }}
@@ -991,7 +992,7 @@ export default function AlertsPage() {
                     fetchData(newOffset);
                   }}
                   disabled={historyOffset === 0}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] text-sm text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] text-sm text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                   aria-label="Previous page"
                 >
                   <ChevronLeft className="w-4 h-4" />
@@ -1007,7 +1008,7 @@ export default function AlertsPage() {
                     fetchData(newOffset);
                   }}
                   disabled={historyOffset + HISTORY_PAGE_SIZE >= historyTotal}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] text-sm text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] text-sm text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                   aria-label="Next page"
                 >
                   Next
@@ -1023,7 +1024,7 @@ export default function AlertsPage() {
           <div role="tabpanel" id="panel-watches" aria-labelledby="tab-watches">
             <div className="flex items-center justify-between mb-3">
               <div>
-                <h2 className="text-lg font-semibold text-[var(--text-primary)]">Contract Watches</h2>
+                <h2 className="text-base font-medium text-[var(--text-primary)]">Contract Watches</h2>
                 <p className="text-xs text-[var(--text-tertiary)] mt-0.5">
                   Fire an alert whenever a watched contract emits a matching event (eth_getLogs, polled every 60 s).
                 </p>
@@ -1044,7 +1045,7 @@ export default function AlertsPage() {
                   >
                     <div className="flex items-center justify-between gap-3">
                       <div className="flex items-center gap-3 min-w-0">
-                        <div className={`p-1.5 rounded ${SEVERITY_COLORS[watch.severity]}`}>
+                        <div className={`p-1.5 rounded-xl ${SEVERITY_COLORS[watch.severity]}`}>
                           {watch.severity === 'critical' && <AlertTriangle className="w-4 h-4" aria-hidden="true" />}
                           {watch.severity === 'warning' && <AlertCircle className="w-4 h-4" aria-hidden="true" />}
                           {watch.severity === 'info' && <Bell className="w-4 h-4" aria-hidden="true" />}
@@ -1068,30 +1069,30 @@ export default function AlertsPage() {
                       <div className="flex items-center gap-2 flex-shrink-0">
                         {errored ? (
                           <span
-                            className="px-2 py-0.5 text-xs font-medium rounded bg-[var(--critical)]/10 text-[var(--critical)]"
+                            className="px-2 py-0.5 text-xs font-medium rounded-xl bg-[var(--critical)]/10 text-[var(--critical)]"
                             title={watch.last_error ?? ''}
                           >
                             RPC error ×{watch.consecutive_failures}
                           </span>
                         ) : watch.is_active ? (
-                          <span className="px-2 py-0.5 text-xs font-medium rounded bg-[var(--success)]/10 text-[var(--success)]">
+                          <span className="px-2 py-0.5 text-xs font-medium rounded-xl bg-[var(--success)]/10 text-[var(--success)]">
                             watching
                           </span>
                         ) : (
-                          <span className="px-2 py-0.5 text-xs font-medium rounded bg-[var(--bg-hover)] text-[var(--text-tertiary)]">
+                          <span className="px-2 py-0.5 text-xs font-medium rounded-xl bg-[var(--bg-hover)] text-[var(--text-tertiary)]">
                             paused
                           </span>
                         )}
                         <button
                           onClick={() => handleToggleWatch(watch)}
-                          className="px-3 py-1.5 text-xs rounded-lg border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] transition-colors"
+                          className="px-3 py-1.5 text-xs rounded-xl border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] transition-colors"
                           aria-label={`${watch.is_active ? 'Pause' : 'Resume'} watch ${watch.label}`}
                         >
                           {watch.is_active ? 'Pause' : 'Resume'}
                         </button>
                         <button
                           onClick={() => handleDeleteWatch(watch.id)}
-                          className="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-[var(--critical)]/10 rounded-lg transition-colors"
+                          className="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-[var(--critical)]/10 rounded-xl transition-colors"
                           aria-label={`Delete watch ${watch.label}`}
                         >
                           <Trash2 className="w-4 h-4 text-[var(--critical)]" aria-hidden="true" />
@@ -1114,7 +1115,7 @@ export default function AlertsPage() {
 
               {watches.length === 0 && (
                 <EmptyState
-                  icon={<Globe className="w-12 h-12 text-[var(--accent-blue)]" />}
+                  icon={<Globe className={`${ICON_EMPTY} text-[var(--accent-blue)]`} />}
                   title="No contract watches yet"
                   description="Watch a contract event (e.g. Transfer on a token contract) and get alerted through your normal channels the moment it fires on-chain. Requires the admin token to list and create watches."
                   action={{ label: 'Create a watch', onClick: () => setShowWatchModal(true) }}
@@ -1250,14 +1251,14 @@ function WatchModal({ onClose, onSave }: {
   };
 
   const inputClass =
-    'w-full px-3 py-2 bg-[var(--bg-hover)] border border-[var(--border-subtle)] rounded-lg text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)]';
+    'w-full px-3 py-2 bg-[var(--bg-hover)] border border-[var(--border-subtle)] rounded-xl text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)]';
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
       <div className="bg-[var(--bg-card)] rounded-xl border border-[var(--border-subtle)] w-full max-w-lg max-h-[90vh] overflow-auto">
         <div className="flex items-center justify-between p-4 border-b border-[var(--border-subtle)]">
-          <h3 className="text-lg font-semibold text-[var(--text-primary)]">New Contract Watch</h3>
-          <button onClick={onClose} className="p-1 min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-[var(--bg-hover)] rounded" aria-label="Close dialog">
+          <h3 className="text-base font-medium text-[var(--text-primary)]">New Contract Watch</h3>
+          <button onClick={onClose} className="p-1 min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-[var(--bg-hover)] rounded-xl" aria-label="Close dialog">
             <X className="w-5 h-5 text-[var(--text-tertiary)]" aria-hidden="true" />
           </button>
         </div>
@@ -1266,7 +1267,7 @@ function WatchModal({ onClose, onSave }: {
           {saveError && (
             <div
               role="alert"
-              className="flex items-start gap-2 px-3 py-2 rounded-lg border border-[var(--critical)]/30 bg-[var(--critical)]/10 text-[var(--critical)] text-sm"
+              className="flex items-start gap-2 px-3 py-2 rounded-xl border border-[var(--critical)]/30 bg-[var(--critical)]/10 text-[var(--critical)] text-sm"
             >
               <AlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0" aria-hidden="true" />
               <span>{saveError}</span>
@@ -1362,7 +1363,7 @@ function WatchModal({ onClose, onSave }: {
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-lg border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] transition-colors"
+              className="px-4 py-2 rounded-xl border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] transition-colors"
             >
               Cancel
             </button>
@@ -1452,10 +1453,10 @@ function RuleModal({ rule, channels, preselectedNodeId, preselectedNodeName, onC
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
       <div className="bg-[var(--bg-card)] rounded-xl border border-[var(--border-subtle)] w-full max-w-lg max-h-[90vh] overflow-auto">
         <div className="flex items-center justify-between p-4 border-b border-[var(--border-subtle)]">
-          <h3 className="text-lg font-semibold text-[var(--text-primary)]">
+          <h3 className="text-base font-medium text-[var(--text-primary)]">
             {rule ? 'Edit Alert Rule' : 'New Alert Rule'}
           </h3>
-          <button onClick={onClose} className="p-1 min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-[var(--bg-hover)] rounded" aria-label="Close dialog">
+          <button onClick={onClose} className="p-1 min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-[var(--bg-hover)] rounded-xl" aria-label="Close dialog">
             <X className="w-5 h-5 text-[var(--text-tertiary)]" aria-hidden="true" />
           </button>
         </div>
@@ -1465,7 +1466,7 @@ function RuleModal({ rule, channels, preselectedNodeId, preselectedNodeName, onC
           {saveError && (
             <div
               role="alert"
-              className="flex items-start gap-2 px-3 py-2 rounded-lg border border-[var(--critical)]/30 bg-[var(--critical)]/10 text-[var(--critical)] text-sm"
+              className="flex items-start gap-2 px-3 py-2 rounded-xl border border-[var(--critical)]/30 bg-[var(--critical)]/10 text-[var(--critical)] text-sm"
             >
               <AlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0" aria-hidden="true" />
               <span>{saveError}</span>
@@ -1480,7 +1481,7 @@ function RuleModal({ rule, channels, preselectedNodeId, preselectedNodeName, onC
               value={form.name}
               onChange={e => setForm({ ...form, name: e.target.value })}
               required
-              className="w-full px-3 py-2 bg-[var(--bg-hover)] border border-[var(--border-subtle)] rounded-lg text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)]"
+              className="w-full px-3 py-2 bg-[var(--bg-hover)] border border-[var(--border-subtle)] rounded-xl text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)]"
             />
           </div>
 
@@ -1491,12 +1492,12 @@ function RuleModal({ rule, channels, preselectedNodeId, preselectedNodeName, onC
               value={form.description}
               onChange={e => setForm({ ...form, description: e.target.value })}
               rows={2}
-              className="w-full px-3 py-2 bg-[var(--bg-hover)] border border-[var(--border-subtle)] rounded-lg text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)]"
+              className="w-full px-3 py-2 bg-[var(--bg-hover)] border border-[var(--border-subtle)] rounded-xl text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)]"
             />
           </div>
 
           {preselectedNodeName && (
-            <div className="p-3 bg-[var(--accent-blue)]/10 border border-[var(--accent-blue)]/20 rounded-lg">
+            <div className="p-3 bg-[var(--accent-blue)]/10 border border-[var(--accent-blue)]/20 rounded-xl">
               <p className="text-sm text-[var(--text-primary)]">
                 Monitoring node: <span className="font-medium">{preselectedNodeName}</span>
               </p>
@@ -1509,7 +1510,7 @@ function RuleModal({ rule, channels, preselectedNodeId, preselectedNodeName, onC
               id="alert-condition-type"
               value={form.conditionType}
               onChange={e => setForm({ ...form, conditionType: e.target.value })}
-              className="w-full px-3 py-2 bg-[var(--bg-hover)] border border-[var(--border-subtle)] rounded-lg text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)]"
+              className="w-full px-3 py-2 bg-[var(--bg-hover)] border border-[var(--border-subtle)] rounded-xl text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)]"
             >
               {CONDITION_TYPES.map(type => (
                 <option key={type.value} value={type.value}>{type.label}</option>
@@ -1534,7 +1535,7 @@ function RuleModal({ rule, channels, preselectedNodeId, preselectedNodeName, onC
                   onChange={e => setForm({ ...form, thresholdValue: parseFloat(e.target.value) })}
                   required
                   min={1}
-                  className="flex-1 px-3 py-2 bg-[var(--bg-hover)] border border-[var(--border-subtle)] rounded-lg text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)]"
+                  className="flex-1 px-3 py-2 bg-[var(--bg-hover)] border border-[var(--border-subtle)] rounded-xl text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)]"
                 />
                 {selectedCondition && (
                   <span className="text-sm text-[var(--text-tertiary)] whitespace-nowrap" aria-hidden="true">
@@ -1552,7 +1553,7 @@ function RuleModal({ rule, channels, preselectedNodeId, preselectedNodeName, onC
                 onChange={e => setForm({ ...form, durationMinutes: parseInt(e.target.value) })}
                 required
                 min={1}
-                className="w-full px-3 py-2 bg-[var(--bg-hover)] border border-[var(--border-subtle)] rounded-lg text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)]"
+                className="w-full px-3 py-2 bg-[var(--bg-hover)] border border-[var(--border-subtle)] rounded-xl text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)]"
               />
             </div>
           </div>
@@ -1565,7 +1566,7 @@ function RuleModal({ rule, channels, preselectedNodeId, preselectedNodeName, onC
                   key={sev}
                   type="button"
                   onClick={() => setForm({ ...form, severity: sev })}
-                  className={`flex-1 px-3 py-2 rounded-lg border text-sm font-medium capitalize transition-all ${
+                  className={`flex-1 px-3 py-2 rounded-xl border text-sm font-medium capitalize transition-all ${
                     form.severity === sev
                       ? `border-[var(--accent-blue)] bg-[var(--accent-blue)]/10 text-[var(--accent-blue)]`
                       : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:border-[var(--accent-blue)]/50'
@@ -1581,7 +1582,7 @@ function RuleModal({ rule, channels, preselectedNodeId, preselectedNodeName, onC
             <span className="block text-sm font-medium text-[var(--text-secondary)] mb-1">Notification Channels</span>
             <div className="space-y-2">
               {channels.map(channel => (
-                <label key={channel.id} className="flex items-center gap-2 p-2 rounded-lg border border-[var(--border-subtle)] cursor-pointer hover:bg-[var(--bg-hover)]">
+                <label key={channel.id} className="flex items-center gap-2 p-2 rounded-xl border border-[var(--border-subtle)] cursor-pointer hover:bg-[var(--bg-hover)]">
                   <input
                     type="checkbox"
                     checked={form.channelIds.includes(channel.id)}
@@ -1592,7 +1593,7 @@ function RuleModal({ rule, channels, preselectedNodeId, preselectedNodeName, onC
                         setForm({ ...form, channelIds: form.channelIds.filter(id => id !== channel.id) });
                       }
                     }}
-                    className="rounded"
+                    className="rounded-xl"
                   />
                   <span className="text-sm text-[var(--text-primary)]">{channel.name}</span>
                   <span className="text-xs text-[var(--text-tertiary)] capitalize">({channel.channelType})</span>
@@ -1610,7 +1611,7 @@ function RuleModal({ rule, channels, preselectedNodeId, preselectedNodeName, onC
               id="isActive"
               checked={form.isActive}
               onChange={e => setForm({ ...form, isActive: e.target.checked })}
-              className="rounded"
+              className="rounded-xl"
             />
             <label htmlFor="isActive" className="text-sm text-[var(--text-secondary)]">Active</label>
           </div>
@@ -1619,14 +1620,14 @@ function RuleModal({ rule, channels, preselectedNodeId, preselectedNodeName, onC
             <button
               type="button"
               onClick={onClose}
-              className="flex-1 px-4 py-2 bg-[var(--bg-hover)] text-[var(--text-primary)] rounded-lg font-medium"
+              className="flex-1 px-4 py-2 bg-[var(--bg-hover)] text-[var(--text-primary)] rounded-xl font-medium"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={saving || !form.name}
-              className="flex-1 px-4 py-2 bg-[var(--accent-blue)] text-white rounded-lg font-medium disabled:opacity-50 flex items-center justify-center gap-2"
+              className="flex-1 px-4 py-2 bg-[var(--accent-blue)] text-[var(--text-primary)] rounded-xl font-medium disabled:opacity-50 flex items-center justify-center gap-2"
             >
               {saving && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
               {saving ? 'Saving…' : rule ? 'Update' : 'Create'}
@@ -1738,10 +1739,10 @@ function ChannelModal({ channel, hasAdminToken, onClose, onSave }: {
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
       <div className="bg-[var(--bg-card)] rounded-xl border border-[var(--border-subtle)] w-full max-w-lg max-h-[90vh] overflow-auto">
         <div className="flex items-center justify-between p-4 border-b border-[var(--border-subtle)]">
-          <h3 className="text-lg font-semibold text-[var(--text-primary)]">
+          <h3 className="text-base font-medium text-[var(--text-primary)]">
             {channel ? 'Edit Channel' : 'New Notification Channel'}
           </h3>
-          <button onClick={onClose} className="p-1 min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-[var(--bg-hover)] rounded" aria-label="Close dialog">
+          <button onClick={onClose} className="p-1 min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-[var(--bg-hover)] rounded-xl" aria-label="Close dialog">
             <X className="w-5 h-5 text-[var(--text-tertiary)]" aria-hidden="true" />
           </button>
         </div>
@@ -1750,7 +1751,7 @@ function ChannelModal({ channel, hasAdminToken, onClose, onSave }: {
           {saveError && (
             <div
               role="alert"
-              className="flex items-start gap-2 px-3 py-2 rounded-lg border border-[var(--critical)]/30 bg-[var(--critical)]/10 text-[var(--critical)] text-sm"
+              className="flex items-start gap-2 px-3 py-2 rounded-xl border border-[var(--critical)]/30 bg-[var(--critical)]/10 text-[var(--critical)] text-sm"
             >
               <AlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0" aria-hidden="true" />
               <span>{saveError}</span>
@@ -1771,7 +1772,7 @@ function ChannelModal({ channel, hasAdminToken, onClose, onSave }: {
                     key={type.id}
                     type="button"
                     onClick={() => setChannelType(type.id as any)}
-                    className={`flex flex-col items-center gap-1 p-3 rounded-lg border text-sm transition-all ${
+                    className={`flex flex-col items-center gap-1 p-3 rounded-xl border text-sm transition-all ${
                       channelType === type.id
                         ? 'border-[var(--accent-blue)] bg-[var(--accent-blue)]/10 text-[var(--accent-blue)]'
                         : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:border-[var(--accent-blue)]/50'
@@ -1793,7 +1794,7 @@ function ChannelModal({ channel, hasAdminToken, onClose, onSave }: {
               value={form.name}
               onChange={e => setForm({ ...form, name: e.target.value })}
               required
-              className="w-full px-3 py-2 bg-[var(--bg-hover)] border border-[var(--border-subtle)] rounded-lg text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)]"
+              className="w-full px-3 py-2 bg-[var(--bg-hover)] border border-[var(--border-subtle)] rounded-xl text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)]"
             />
           </div>
 
@@ -1809,7 +1810,7 @@ function ChannelModal({ channel, hasAdminToken, onClose, onSave }: {
                   onChange={e => setForm({ ...form, botToken: e.target.value })}
                   required
                   placeholder="123456789:ABCdefGHIjklMNOpqrsTUVwxyz"
-                  className="w-full px-3 py-2 bg-[var(--bg-hover)] border border-[var(--border-subtle)] rounded-lg text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)]"
+                  className="w-full px-3 py-2 bg-[var(--bg-hover)] border border-[var(--border-subtle)] rounded-xl text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)]"
                 />
               </div>
               <div>
@@ -1821,7 +1822,7 @@ function ChannelModal({ channel, hasAdminToken, onClose, onSave }: {
                   onChange={e => setForm({ ...form, chatId: e.target.value })}
                   required
                   placeholder="-1001234567890"
-                  className="w-full px-3 py-2 bg-[var(--bg-hover)] border border-[var(--border-subtle)] rounded-lg text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)]"
+                  className="w-full px-3 py-2 bg-[var(--bg-hover)] border border-[var(--border-subtle)] rounded-xl text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)]"
                 />
               </div>
             </>
@@ -1840,7 +1841,7 @@ function ChannelModal({ channel, hasAdminToken, onClose, onSave }: {
                     onChange={e => setForm({ ...form, smtpHost: e.target.value })}
                     required
                     placeholder="smtp.gmail.com"
-                    className="w-full px-3 py-2 bg-[var(--bg-hover)] border border-[var(--border-subtle)] rounded-lg text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)]"
+                    className="w-full px-3 py-2 bg-[var(--bg-hover)] border border-[var(--border-subtle)] rounded-xl text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)]"
                   />
                 </div>
                 <div>
@@ -1851,7 +1852,7 @@ function ChannelModal({ channel, hasAdminToken, onClose, onSave }: {
                     value={form.smtpPort}
                     onChange={e => setForm({ ...form, smtpPort: parseInt(e.target.value) })}
                     required
-                    className="w-full px-3 py-2 bg-[var(--bg-hover)] border border-[var(--border-subtle)] rounded-lg text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)]"
+                    className="w-full px-3 py-2 bg-[var(--bg-hover)] border border-[var(--border-subtle)] rounded-xl text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)]"
                   />
                 </div>
               </div>
@@ -1863,7 +1864,7 @@ function ChannelModal({ channel, hasAdminToken, onClose, onSave }: {
                   value={form.username}
                   onChange={e => setForm({ ...form, username: e.target.value })}
                   required
-                  className="w-full px-3 py-2 bg-[var(--bg-hover)] border border-[var(--border-subtle)] rounded-lg text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)]"
+                  className="w-full px-3 py-2 bg-[var(--bg-hover)] border border-[var(--border-subtle)] rounded-xl text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)]"
                 />
               </div>
               <div>
@@ -1874,7 +1875,7 @@ function ChannelModal({ channel, hasAdminToken, onClose, onSave }: {
                   value={form.password}
                   onChange={e => setForm({ ...form, password: e.target.value })}
                   required
-                  className="w-full px-3 py-2 bg-[var(--bg-hover)] border border-[var(--border-subtle)] rounded-lg text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)]"
+                  className="w-full px-3 py-2 bg-[var(--bg-hover)] border border-[var(--border-subtle)] rounded-xl text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)]"
                 />
               </div>
               <div>
@@ -1885,7 +1886,7 @@ function ChannelModal({ channel, hasAdminToken, onClose, onSave }: {
                   value={form.fromAddress}
                   onChange={e => setForm({ ...form, fromAddress: e.target.value })}
                   required
-                  className="w-full px-3 py-2 bg-[var(--bg-hover)] border border-[var(--border-subtle)] rounded-lg text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)]"
+                  className="w-full px-3 py-2 bg-[var(--bg-hover)] border border-[var(--border-subtle)] rounded-xl text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)]"
                 />
               </div>
               <div>
@@ -1897,7 +1898,7 @@ function ChannelModal({ channel, hasAdminToken, onClose, onSave }: {
                   onChange={e => setForm({ ...form, toAddresses: e.target.value })}
                   required
                   placeholder="admin@example.com, ops@example.com"
-                  className="w-full px-3 py-2 bg-[var(--bg-hover)] border border-[var(--border-subtle)] rounded-lg text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)]"
+                  className="w-full px-3 py-2 bg-[var(--bg-hover)] border border-[var(--border-subtle)] rounded-xl text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)]"
                 />
               </div>
             </>
@@ -1915,7 +1916,7 @@ function ChannelModal({ channel, hasAdminToken, onClose, onSave }: {
                   onChange={e => setForm({ ...form, url: e.target.value })}
                   required
                   placeholder="https://hooks.example.com/alerts"
-                  className="w-full px-3 py-2 bg-[var(--bg-hover)] border border-[var(--border-subtle)] rounded-lg text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)]"
+                  className="w-full px-3 py-2 bg-[var(--bg-hover)] border border-[var(--border-subtle)] rounded-xl text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)]"
                 />
               </div>
               <div>
@@ -1924,7 +1925,7 @@ function ChannelModal({ channel, hasAdminToken, onClose, onSave }: {
                   id="webhook-method"
                   value={form.method}
                   onChange={e => setForm({ ...form, method: e.target.value })}
-                  className="w-full px-3 py-2 bg-[var(--bg-hover)] border border-[var(--border-subtle)] rounded-lg text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)]"
+                  className="w-full px-3 py-2 bg-[var(--bg-hover)] border border-[var(--border-subtle)] rounded-xl text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)]"
                 >
                   <option value="POST">POST</option>
                   <option value="PUT">PUT</option>
@@ -1938,7 +1939,7 @@ function ChannelModal({ channel, hasAdminToken, onClose, onSave }: {
                   value={form.secret}
                   onChange={e => setForm({ ...form, secret: e.target.value })}
                   placeholder="webhook-secret-key"
-                  className="w-full px-3 py-2 bg-[var(--bg-hover)] border border-[var(--border-subtle)] rounded-lg text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)]"
+                  className="w-full px-3 py-2 bg-[var(--bg-hover)] border border-[var(--border-subtle)] rounded-xl text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)]"
                 />
               </div>
             </>
@@ -1950,7 +1951,7 @@ function ChannelModal({ channel, hasAdminToken, onClose, onSave }: {
               id="channelIsActive"
               checked={form.isActive}
               onChange={e => setForm({ ...form, isActive: e.target.checked })}
-              className="rounded"
+              className="rounded-xl"
             />
             <label htmlFor="channelIsActive" className="text-sm text-[var(--text-secondary)]">Active</label>
           </div>
@@ -1959,7 +1960,7 @@ function ChannelModal({ channel, hasAdminToken, onClose, onSave }: {
             <button
               type="button"
               onClick={onClose}
-              className="flex-1 px-4 py-2 bg-[var(--bg-hover)] text-[var(--text-primary)] rounded-lg font-medium"
+              className="flex-1 px-4 py-2 bg-[var(--bg-hover)] text-[var(--text-primary)] rounded-xl font-medium"
             >
               Cancel
             </button>
@@ -1967,7 +1968,7 @@ function ChannelModal({ channel, hasAdminToken, onClose, onSave }: {
               type="submit"
               disabled={saving || !form.name || !hasAdminToken}
               title={!hasAdminToken ? 'Set admin token (above) to take action.' : undefined}
-              className="flex-1 px-4 py-2 bg-[var(--accent-blue)] text-white rounded-lg font-medium disabled:opacity-50 disabled:cursor-not-allowed"
+              className="flex-1 px-4 py-2 bg-[var(--accent-blue)] text-[var(--text-primary)] rounded-xl font-medium disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {saving ? 'Saving...' : channel ? 'Update' : 'Create'}
             </button>

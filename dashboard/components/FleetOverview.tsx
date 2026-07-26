@@ -250,7 +250,7 @@ function ClientBadge({ clientType, clientVersion }: { clientType?: string; clien
   const style = styles[key] ?? styles['gp5'] ?? { bg: '', text: '', icon: '', label: key };
 
   return (
-    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium ${style.bg} ${style.text}`}>
+    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-xl text-xs font-medium ${style.bg} ${style.text}`}>
       <span>{style.icon}</span>
       {style.label}
     </span>
@@ -272,7 +272,7 @@ function NodeTypeBadge({ nodeType, syncMode }: { nodeType?: string; syncMode?: s
   };
   
   return (
-    <span className="text-xs text-[var(--text-secondary)] bg-[rgba(255,255,255,0.05)] px-2 py-0.5 rounded">
+    <span className="text-xs text-[var(--text-secondary)] bg-[rgba(255,255,255,0.05)] px-2 py-0.5 rounded-xl">
       {getLabel()}
     </span>
   );
@@ -281,7 +281,7 @@ function NodeTypeBadge({ nodeType, syncMode }: { nodeType?: string; syncMode?: s
 // Sparkline Component (Pure SVG)
 function Sparkline({ data }: { data: number[] }) {
   if (data.length < 2) {
-    return <div className="h-6 flex items-center justify-center text-[12px] text-[var(--text-secondary)]">—</div>;
+    return <div className="h-6 flex items-center justify-center text-xs text-[var(--text-secondary)]">—</div>;
   }
   
   const min = Math.min(...data);
@@ -676,7 +676,7 @@ export default function FleetOverview() {
               <RefreshCw className="w-5 h-5 text-[var(--accent-blue)] animate-spin" />
             </div>
             <div>
-              <h2 className="text-lg font-semibold text-[var(--text-primary)]">Fleet Overview</h2>
+              <h2 className="text-base font-medium text-[var(--text-primary)]">Fleet Overview</h2>
               <div className="flex items-center gap-2">
                 <span className="text-sm text-[var(--text-secondary)]">Loading nodes...</span>
               </div>
@@ -689,13 +689,13 @@ export default function FleetOverview() {
           {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
             <div key={i} className="animate-pulse">
               <div className="p-4 rounded-xl border bg-[var(--bg-card)] border-[rgba(255,255,255,0.06)]">
-                <div className="h-4 bg-[rgba(255,255,255,0.1)] rounded mb-3 w-2/3"></div>
-                <div className="h-3 bg-[rgba(255,255,255,0.1)] rounded mb-2"></div>
-                <div className="h-3 bg-[rgba(255,255,255,0.1)] rounded mb-4 w-1/2"></div>
+                <div className="h-4 bg-[rgba(255,255,255,0.1)] rounded-xl mb-3 w-2/3"></div>
+                <div className="h-3 bg-[rgba(255,255,255,0.1)] rounded-xl mb-2"></div>
+                <div className="h-3 bg-[rgba(255,255,255,0.1)] rounded-xl mb-4 w-1/2"></div>
                 <div className="space-y-2">
-                  <div className="h-2 bg-[rgba(255,255,255,0.1)] rounded"></div>
-                  <div className="h-2 bg-[rgba(255,255,255,0.1)] rounded"></div>
-                  <div className="h-2 bg-[rgba(255,255,255,0.1)] rounded"></div>
+                  <div className="h-2 bg-[rgba(255,255,255,0.1)] rounded-xl"></div>
+                  <div className="h-2 bg-[rgba(255,255,255,0.1)] rounded-xl"></div>
+                  <div className="h-2 bg-[rgba(255,255,255,0.1)] rounded-xl"></div>
                 </div>
               </div>
             </div>
@@ -713,14 +713,14 @@ export default function FleetOverview() {
           <div className="w-16 h-16 rounded-xl bg-[rgba(239,68,68,0.15)] flex items-center justify-center mb-4">
             <AlertTriangle className="w-8 h-8 text-[var(--critical)]" />
           </div>
-          <h3 className="text-lg font-semibold text-[var(--text-primary)] mb-2">Failed to Load Nodes</h3>
+          <h3 className="text-base font-medium text-[var(--text-primary)] mb-2">Failed to Load Nodes</h3>
           <p className="text-sm text-[var(--text-secondary)] mb-4 text-center max-w-md">{error}</p>
           <button
             onClick={() => {
               setLoading(true);
               fetchNodes();
             }}
-            className="flex items-center gap-2 px-4 py-2 rounded-lg bg-[var(--accent-blue)] text-white hover:bg-[var(--accent-blue)]/90 transition-colors"
+            className="flex items-center gap-2 px-4 py-2 rounded-xl bg-[var(--accent-blue)] text-[var(--text-primary)] hover:bg-[var(--accent-blue)]/90 transition-colors"
           >
             <RefreshCw className="w-4 h-4" />
             Retry
@@ -738,7 +738,7 @@ export default function FleetOverview() {
           <div className="w-16 h-16 rounded-xl bg-[rgba(107,114,128,0.15)] flex items-center justify-center mb-4">
             <Server className="w-8 h-8 text-[var(--text-secondary)]" />
           </div>
-          <h3 className="text-lg font-semibold text-[var(--text-primary)] mb-2">No Nodes Registered</h3>
+          <h3 className="text-base font-medium text-[var(--text-primary)] mb-2">No Nodes Registered</h3>
           <p className="text-sm text-[var(--text-secondary)] mb-4 text-center max-w-md">
             No nodes have been registered to your fleet yet. Add a node to start monitoring.
           </p>
@@ -756,7 +756,7 @@ export default function FleetOverview() {
             <Server className="w-5 h-5 text-[var(--accent-blue)]" />
           </div>
           <div>
-            <h2 className="text-lg font-semibold text-[var(--text-primary)]">Fleet Overview</h2>
+            <h2 className="text-base font-medium text-[var(--text-primary)]">Fleet Overview</h2>
             <div className="flex items-center gap-2">
               <span className="status-dot active" />
               <span className="text-sm text-[var(--text-secondary)]">{stats.total} nodes monitored</span>
@@ -766,19 +766,19 @@ export default function FleetOverview() {
 
         {/* Stats Summary with Incidents */}
         <div className="flex flex-wrap items-center gap-2 sm:gap-4">
-          <div className="flex items-center gap-1.5 sm:gap-2 px-2 sm:px-3 py-1.5 rounded-lg bg-[rgba(16,185,129,0.15)] border border-[rgba(16,185,129,0.3)]">
+          <div className="flex items-center gap-1.5 sm:gap-2 px-2 sm:px-3 py-1.5 rounded-xl bg-[rgba(16,185,129,0.15)] border border-[rgba(16,185,129,0.3)]">
             <CheckCircle2 className="w-4 h-4 text-[var(--success)]" />
             <span className="text-xs sm:text-sm font-medium text-[var(--success)]"><span className="sm:hidden">{stats.healthy}</span><span className="hidden sm:inline">{stats.healthy} Healthy</span></span>
           </div>
-          <div className="flex items-center gap-1.5 sm:gap-2 px-2 sm:px-3 py-1.5 rounded-lg bg-[rgba(245,158,11,0.15)] border border-[rgba(245,158,11,0.3)]">
+          <div className="flex items-center gap-1.5 sm:gap-2 px-2 sm:px-3 py-1.5 rounded-xl bg-[rgba(245,158,11,0.15)] border border-[rgba(245,158,11,0.3)]">
             <AlertTriangle className="w-4 h-4 text-[var(--warning)]" />
             <span className="text-xs sm:text-sm font-medium text-[var(--warning)]"><span className="sm:hidden">{stats.warning}</span><span className="hidden sm:inline">{stats.warning} Warning</span></span>
           </div>
-          <div className="flex items-center gap-1.5 sm:gap-2 px-2 sm:px-3 py-1.5 rounded-lg bg-[rgba(239,68,68,0.15)] border border-[rgba(239,68,68,0.3)]">
+          <div className="flex items-center gap-1.5 sm:gap-2 px-2 sm:px-3 py-1.5 rounded-xl bg-[rgba(239,68,68,0.15)] border border-[rgba(239,68,68,0.3)]">
             <AlertTriangle className="w-4 h-4 text-[var(--critical)]" />
             <span className="text-xs sm:text-sm font-medium text-[var(--critical)]"><span className="sm:hidden">{stats.critical}</span><span className="hidden sm:inline">{stats.critical} Critical</span></span>
           </div>
-          <div className="flex items-center gap-1.5 sm:gap-2 px-2 sm:px-3 py-1.5 rounded-lg bg-[rgba(107,114,128,0.15)] border border-[rgba(107,114,128,0.3)]">
+          <div className="flex items-center gap-1.5 sm:gap-2 px-2 sm:px-3 py-1.5 rounded-xl bg-[rgba(107,114,128,0.15)] border border-[rgba(107,114,128,0.3)]">
             <Square className="w-4 h-4 text-[var(--text-secondary)]" />
             <span className="text-xs sm:text-sm font-medium text-[var(--text-secondary)]"><span className="sm:hidden">{stats.offline}</span><span className="hidden sm:inline">{stats.offline} Offline</span></span>
           </div>
@@ -791,7 +791,7 @@ export default function FleetOverview() {
           <div className="flex items-center gap-3">
             <AlertTriangle className="w-5 h-5 text-[var(--critical)]" />
             <div className="flex-1">
-              <h3 className="text-sm font-semibold text-[var(--text-primary)] mb-1">Active Incidents</h3>
+              <h3 className="text-sm font-medium text-[var(--text-primary)] mb-1">Active Incidents</h3>
               <div className="flex items-center gap-4 text-sm">
                 <span className="text-[var(--critical)]">{incidents.critical} Critical</span>
                 <span className="text-[var(--warning)]">{incidents.warning} Warning</span>
@@ -800,7 +800,7 @@ export default function FleetOverview() {
             </div>
             <a 
               href="/incidents" 
-              className="px-3 py-1.5 rounded-lg bg-[var(--accent-blue)] text-white text-sm hover:bg-[var(--accent-blue)]/90 transition-colors"
+              className="px-3 py-1.5 rounded-xl bg-[var(--accent-blue)] text-[var(--text-primary)] text-sm hover:bg-[var(--accent-blue)]/90 transition-colors"
             >
               View All
             </a>
@@ -813,7 +813,7 @@ export default function FleetOverview() {
         <div className="mb-6 p-4 rounded-xl border border-[rgba(30,144,255,0.3)] bg-[rgba(30,144,255,0.05)]">
           <div className="flex items-center gap-3 mb-3">
             <Globe className="w-5 h-5 text-[var(--accent-blue)]" />
-            <h3 className="text-sm font-semibold text-[var(--text-primary)]">Network Health</h3>
+            <h3 className="text-sm font-medium text-[var(--text-primary)]">Network Health</h3>
             <span className="text-xs text-[var(--text-secondary)] ml-auto">
               Updated {formatTimeAgo(networkHealth.timestamp)}
             </span>
@@ -821,27 +821,27 @@ export default function FleetOverview() {
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4">
             <div className="text-center">
               <div className="text-xs text-[var(--text-secondary)] mb-1">Avg Block</div>
-              <div className="text-lg font-bold font-mono text-[var(--accent-blue)]">{networkHealth.avgBlockHeight.toLocaleString()}</div>
+              <div className="text-base font-medium font-mono text-[var(--accent-blue)]">{networkHealth.avgBlockHeight.toLocaleString()}</div>
             </div>
             <div className="text-center">
               <div className="text-xs text-[var(--text-secondary)] mb-1">Max Block</div>
-              <div className="text-lg font-bold font-mono text-[var(--success)]">{networkHealth.maxBlockHeight.toLocaleString()}</div>
+              <div className="text-base font-medium font-mono text-[var(--success)]">{networkHealth.maxBlockHeight.toLocaleString()}</div>
             </div>
             <div className="text-center">
               <div className="text-xs text-[var(--text-secondary)] mb-1">Nakamoto</div>
-              <div className="text-lg font-bold font-mono text-[var(--purple)]">{networkHealth.nakamotoCoefficient}</div>
+              <div className="text-base font-medium font-mono text-[var(--purple)]">{networkHealth.nakamotoCoefficient}</div>
             </div>
             <div className="text-center">
               <div className="text-xs text-[var(--text-secondary)] mb-1">Avg Latency</div>
-              <div className="text-lg font-bold font-mono text-[var(--warning)]">{networkHealth.avgRpcLatencyMs.toFixed(1)}ms</div>
+              <div className="text-base font-medium font-mono text-[var(--warning)]">{networkHealth.avgRpcLatencyMs.toFixed(1)}ms</div>
             </div>
             <div className="text-center">
               <div className="text-xs text-[var(--text-secondary)] mb-1">Total Peers</div>
-              <div className="text-lg font-bold font-mono text-[var(--pink)]">{networkHealth.totalPeers.toLocaleString()}</div>
+              <div className="text-base font-medium font-mono text-[var(--pink)]">{networkHealth.totalPeers.toLocaleString()}</div>
             </div>
             <div className="text-center">
               <div className="text-xs text-[var(--text-secondary)] mb-1">Health Score</div>
-              <div className="text-lg font-bold font-mono text-[var(--success)]">{Math.round((networkHealth.healthyNodes / networkHealth.totalNodes) * 100)}%</div>
+              <div className="text-base font-medium font-mono text-[var(--success)]">{Math.round((networkHealth.healthyNodes / networkHealth.totalNodes) * 100)}%</div>
             </div>
           </div>
         </div>
@@ -854,7 +854,7 @@ export default function FleetOverview() {
           <div className="p-4 rounded-xl border border-[rgba(255,255,255,0.06)] bg-[var(--bg-card)]">
             <div className="flex items-center gap-3 mb-4">
               <PieChart className="w-5 h-5 text-[var(--accent-blue)]" />
-              <h3 className="text-sm font-semibold text-[var(--text-primary)]">Client Diversity</h3>
+              <h3 className="text-sm font-medium text-[var(--text-primary)]">Client Diversity</h3>
             </div>
             <ClientDiversityChart
               data={clientDistribution}
@@ -866,16 +866,16 @@ export default function FleetOverview() {
           <div className="p-4 rounded-xl border border-[rgba(255,255,255,0.06)] bg-[var(--bg-card)]">
             <div className="flex items-center gap-3 mb-4">
               <Globe className="w-5 h-5 text-[var(--accent-blue)]" />
-              <h3 className="text-sm font-semibold text-[var(--text-primary)]">Network Distribution</h3>
+              <h3 className="text-sm font-medium text-[var(--text-primary)]">Network Distribution</h3>
             </div>
             <div className="space-y-3">
               {networkDistribution.map((item) => (
                 <div
                   key={item.network}
-                  className="flex items-center justify-between p-3 rounded-lg bg-[rgba(255,255,255,0.03)]"
+                  className="flex items-center justify-between p-3 rounded-xl bg-[rgba(255,255,255,0.03)]"
                 >
                   <div className="flex items-center gap-3">
-                    <span className="text-lg">
+                    <span className="text-base">
                       {item.network === 'mainnet' ? '🔷' : item.network === 'apothem' ? '🧪' : '⚙️'}
                     </span>
                     <span className="text-sm text-[var(--text-primary)] capitalize">
@@ -904,7 +904,7 @@ export default function FleetOverview() {
               <div className="mt-4 pt-4 border-t border-[rgba(255,255,255,0.06)]">
                 <div className="flex items-center justify-between">
                   <span className="text-xs text-[var(--text-secondary)]">Fleet Max Block</span>
-                  <span className="text-sm font-bold font-mono text-[var(--success)]">
+                  <span className="text-sm font-medium font-mono text-[var(--success)]">
                     {fleetMaxBlock.toLocaleString()}
                   </span>
                 </div>
@@ -925,7 +925,7 @@ export default function FleetOverview() {
           <select
             value={filterRegion}
             onChange={(e) => setFilterRegion(e.target.value)}
-            className="w-full sm:w-auto px-3 py-2 sm:py-1.5 rounded-lg bg-[var(--bg-body)] border border-[rgba(255,255,255,0.1)] text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)] min-h-[44px]"
+            className="w-full sm:w-auto px-3 py-2 sm:py-1.5 rounded-xl bg-[var(--bg-body)] border border-[rgba(255,255,255,0.1)] text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)] min-h-[44px]"
           >
             <option value="all">All Regions</option>
             {regions.filter(r => r !== 'all').map(r => (
@@ -936,7 +936,7 @@ export default function FleetOverview() {
           <select
             value={filterRole}
             onChange={(e) => setFilterRole(e.target.value)}
-            className="w-full sm:w-auto px-3 py-2 sm:py-1.5 rounded-lg bg-[var(--bg-body)] border border-[rgba(255,255,255,0.1)] text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)] min-h-[44px]"
+            className="w-full sm:w-auto px-3 py-2 sm:py-1.5 rounded-xl bg-[var(--bg-body)] border border-[rgba(255,255,255,0.1)] text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)] min-h-[44px]"
           >
             <option value="all">All Roles</option>
             {roles.filter(r => r !== 'all').map(r => (
@@ -947,7 +947,7 @@ export default function FleetOverview() {
           <select
             value={filterStatus}
             onChange={(e) => setFilterStatus(e.target.value)}
-            className="w-full sm:w-auto px-3 py-2 sm:py-1.5 rounded-lg bg-[var(--bg-body)] border border-[rgba(255,255,255,0.1)] text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)] min-h-[44px]"
+            className="w-full sm:w-auto px-3 py-2 sm:py-1.5 rounded-xl bg-[var(--bg-body)] border border-[rgba(255,255,255,0.1)] text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)] min-h-[44px]"
           >
             <option value="all">All Statuses</option>
             {statuses.filter(s => s !== 'all').map(s => (
@@ -960,7 +960,7 @@ export default function FleetOverview() {
             placeholder="Filter by tag..."
             value={filterTag}
             onChange={(e) => setFilterTag(e.target.value)}
-            className="w-full sm:w-auto px-3 py-2 sm:py-1.5 rounded-lg bg-[var(--bg-body)] border border-[rgba(255,255,255,0.1)] text-sm text-[var(--text-primary)] placeholder-[var(--text-secondary)] focus:outline-none focus:border-[var(--accent-blue)] min-h-[44px]"
+            className="w-full sm:w-auto px-3 py-2 sm:py-1.5 rounded-xl bg-[var(--bg-body)] border border-[rgba(255,255,255,0.1)] text-sm text-[var(--text-primary)] placeholder-[var(--text-secondary)] focus:outline-none focus:border-[var(--accent-blue)] min-h-[44px]"
           />
           
           {/* Network Filter (Issue #68) */}
@@ -973,20 +973,20 @@ export default function FleetOverview() {
           <div className="flex items-center gap-2 ml-auto">
           <button
             onClick={() => fetchNodes()}
-            className="p-2 rounded-lg transition-colors text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[rgba(255,255,255,0.05)]"
+            className="p-2 rounded-xl transition-colors text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[rgba(255,255,255,0.05)]"
             title="Refresh nodes"
           >
             <RefreshCw className="w-4 h-4" />
           </button>
           <button
             onClick={() => setViewMode('grid')}
-            className={`p-2 rounded-lg transition-colors ${viewMode === 'grid' ? 'bg-[rgba(30,144,255,0.25)] text-[var(--accent-blue)]' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}`}
+            className={`p-2 rounded-xl transition-colors ${viewMode === 'grid' ? 'bg-[rgba(30,144,255,0.25)] text-[var(--accent-blue)]' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}`}
           >
             <Grid3X3 className="w-4 h-4" />
           </button>
           <button
             onClick={() => setViewMode('list')}
-            className={`p-2 rounded-lg transition-colors ${viewMode === 'list' ? 'bg-[rgba(30,144,255,0.25)] text-[var(--accent-blue)]' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}`}
+            className={`p-2 rounded-xl transition-colors ${viewMode === 'list' ? 'bg-[rgba(30,144,255,0.25)] text-[var(--accent-blue)]' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}`}
           >
             <List className="w-4 h-4" />
           </button>
@@ -1004,28 +1004,28 @@ export default function FleetOverview() {
           <div className="flex items-center gap-2 ml-auto">
             <button 
               onClick={() => handleBulkAction('restart')}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[rgba(245,158,11,0.15)] text-[var(--warning)] hover:bg-[rgba(245,158,11,0.25)] transition-colors text-sm"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[rgba(245,158,11,0.15)] text-[var(--warning)] hover:bg-[rgba(245,158,11,0.25)] transition-colors text-sm"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               Restart
             </button>
             <button 
               onClick={() => handleBulkAction('update')}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[rgba(30,144,255,0.15)] text-[var(--accent-blue)] hover:bg-[rgba(30,144,255,0.25)] transition-colors text-sm"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[rgba(30,144,255,0.15)] text-[var(--accent-blue)] hover:bg-[rgba(30,144,255,0.25)] transition-colors text-sm"
             >
               <RefreshCw className="w-3.5 h-3.5" />
               Update
             </button>
             <button 
               onClick={() => handleBulkAction('delete')}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[rgba(239,68,68,0.15)] text-red-400 hover:bg-[rgba(239,68,68,0.25)] transition-colors text-sm"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[rgba(239,68,68,0.15)] text-red-400 hover:bg-[rgba(239,68,68,0.25)] transition-colors text-sm"
             >
               <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
               Delete
             </button>
             <button 
               onClick={() => setSelectedNodes(new Set())}
-              className="px-3 py-1.5 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors text-sm"
+              className="px-3 py-1.5 rounded-xl text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors text-sm"
             >
               Clear
             </button>
@@ -1058,10 +1058,10 @@ export default function FleetOverview() {
               >
                 {/* Selection checkbox */}
                 <div className="absolute top-3 left-3">
-                  <div className={`w-4 h-4 rounded border flex items-center justify-center ${
+                  <div className={`w-4 h-4 rounded-xl border flex items-center justify-center ${
                     isSelected ? 'bg-[var(--accent-blue)] border-[var(--accent-blue)]' : 'border-[var(--text-secondary)]'
                   }`}>
-                    {isSelected && <svg className="w-3 h-3 text-white" fill="currentColor" viewBox="0 0 20 20"><path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd" /></svg>}
+                    {isSelected && <svg className="w-3 h-3 text-[var(--text-primary)]" fill="currentColor" viewBox="0 0 20 20"><path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd" /></svg>}
                   </div>
                 </div>
                 
@@ -1072,13 +1072,13 @@ export default function FleetOverview() {
                       e.stopPropagation();
                       setShowActions(showActions === node.id ? null : node.id);
                     }}
-                    className="p-1 rounded hover:bg-[rgba(255,255,255,0.1)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors"
+                    className="p-1 rounded-xl hover:bg-[rgba(255,255,255,0.1)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors"
                   >
                     <MoreHorizontal className="w-4 h-4" />
                   </button>
                   
                   {showActions === node.id && (
-                    <div className="absolute right-0 top-8 w-40 rounded-lg bg-[var(--bg-card-alt)] border border-[rgba(255,255,255,0.1)] shadow-lg z-10">
+                    <div className="absolute right-0 top-8 w-40 rounded-xl bg-[var(--bg-card-alt)] border border-[rgba(255,255,255,0.1)] shadow-lg z-10">
                       <Link href={`/nodes/${node.id}`} onClick={(e) => e.stopPropagation()}>
                         <button className="w-full px-3 py-2 text-left text-sm text-[var(--text-primary)] hover:bg-[rgba(255,255,255,0.05)] flex items-center gap-2">
                           <Activity className="w-3.5 h-3.5" /> Details
@@ -1099,7 +1099,7 @@ export default function FleetOverview() {
                 
                 {/* Node header */}
                 <div className="flex items-start gap-3 mb-3 pt-6">
-                  <div className={`w-10 h-10 rounded-xl flex items-center justify-center text-xl ${statusStyle.bg}`}>
+                  <div className={`w-10 h-10 rounded-xl flex items-center justify-center text-base ${statusStyle.bg}`}>
                     {getRoleIcon(node.role)}
                   </div>
                   <div className="flex-1 min-w-0">
@@ -1115,21 +1115,21 @@ export default function FleetOverview() {
                 </div>
                 
                 {/* Status badge */}
-                <div className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg ${statusStyle.bg} ${statusStyle.text} text-xs font-medium mb-3`}>
+                <div className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl ${statusStyle.bg} ${statusStyle.text} text-xs font-medium mb-3`}>
                   <StatusIcon className="w-3.5 h-3.5" />
                   {node.status.charAt(0).toUpperCase() + node.status.slice(1)}
                 </div>
                 
                 {/* SkyOne: Stalled badge */}
                 {node.stalled && (
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[rgba(245,158,11,0.15)] text-[var(--warning)] text-xs font-medium mb-3 ml-2">
+                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[rgba(245,158,11,0.15)] text-[var(--warning)] text-xs font-medium mb-3 ml-2">
                     <AlertTriangle className="w-3.5 h-3.5" />
                     Stalled
                   </div>
                 )}
                 
                 {/* Block Height Section - PROMINENT */}
-                <div className="mb-3 p-3 rounded-lg bg-[rgba(30,144,255,0.1)] border border-[rgba(30,144,255,0.2)]">
+                <div className="mb-3 p-3 rounded-xl bg-[rgba(30,144,255,0.1)] border border-[rgba(30,144,255,0.2)]">
                   <div className="flex items-center justify-between mb-1">
                     <span className="text-xs text-[var(--text-secondary)]">Block Height</span>
                     <div className="flex items-center gap-2">
@@ -1146,7 +1146,7 @@ export default function FleetOverview() {
                       )}
                     </div>
                   </div>
-                  <div className="text-lg font-bold font-mono text-[var(--accent-blue)]">
+                  <div className="text-base font-medium font-mono text-[var(--accent-blue)]">
                     {node.blockHeight.toLocaleString()}
                   </div>
                   {historyData.length > 1 && (
@@ -1162,7 +1162,7 @@ export default function FleetOverview() {
                   <div className="flex items-center justify-between text-xs mb-1">
                     <span className="text-[var(--text-secondary)]">Sync Progress</span>
                     <div className="flex items-center gap-2">
-                      <span className={`font-semibold ${
+                      <span className={`font-medium ${
                         (node.syncPercent || 0) > 99 ? 'text-[var(--success)]' :
                         (node.syncPercent || 0) >= 90 ? 'text-[var(--warning)]' : 'text-[var(--critical)]'
                       }`}>{node.syncPercent?.toFixed(1)}%</span>
@@ -1194,24 +1194,24 @@ export default function FleetOverview() {
                 </div>
                 
                 {/* Connected Peers - VISIBLE */}
-                <div className="mb-3 flex items-center justify-between p-2 rounded-lg bg-[rgba(255,255,255,0.02)]">
+                <div className="mb-3 flex items-center justify-between p-2 rounded-xl bg-[rgba(255,255,255,0.02)]">
                   <div className="flex items-center gap-2">
                     <Users className={`w-4 h-4 ${getPeerColor(node.peers)}`} />
                     <span className="text-xs text-[var(--text-secondary)]">Peers</span>
                   </div>
-                  <span className={`text-sm font-bold ${getPeerColor(node.peers)}`}>
+                  <span className={`text-sm font-medium ${getPeerColor(node.peers)}`}>
                     {node.peers}
                   </span>
                 </div>
                 
                 {/* Storage */}
                 {(node.chainDataSize || node.databaseSize || node.storageType) ? (
-                  <div className="mb-3 flex items-center justify-between p-2 rounded-lg bg-[rgba(255,255,255,0.02)]">
+                  <div className="mb-3 flex items-center justify-between p-2 rounded-xl bg-[rgba(255,255,255,0.02)]">
                     <div className="flex items-center gap-2">
                       <Database className="w-4 h-4 text-[var(--text-secondary)]" />
                       <span className="text-xs text-[var(--text-secondary)]">Storage</span>
                       {node.storageType && node.storageType !== 'unknown' && (
-                        <span className={`px-1.5 py-0.5 rounded text-[12px] font-medium ${
+                        <span className={`px-1.5 py-0.5 rounded-xl text-xs font-medium ${
                           node.storageType.includes('NVMe') ? 'bg-[var(--success)]/10 text-[var(--success)]' :
                           node.storageType.includes('SSD') ? 'bg-[var(--accent-blue)]/10 text-[var(--accent-blue)]' :
                           'bg-[var(--warning)]/10 text-[var(--warning)]'
@@ -1222,7 +1222,7 @@ export default function FleetOverview() {
                     </div>
                     <div className="flex items-center gap-2">
                       {(node.iopsEstimate || 0) > 0 && (
-                        <span className="text-[12px] text-[var(--text-secondary)]">~{((node.iopsEstimate || 0) / 1000).toFixed(1)}K IOPS</span>
+                        <span className="text-xs text-[var(--text-secondary)]">~{((node.iopsEstimate || 0) / 1000).toFixed(1)}K IOPS</span>
                       )}
                       <span className="text-sm font-medium text-[var(--text-primary)]">
                         {(node.chainDataSize || node.databaseSize) ? formatBytes(node.chainDataSize || node.databaseSize) : '—'}
@@ -1232,11 +1232,11 @@ export default function FleetOverview() {
                 ) : null}
                 
                 {/* Compact Resource Display with OS Icon */}
-                <div className="mb-3 p-2 rounded-lg bg-[rgba(255,255,255,0.03)]">
+                <div className="mb-3 p-2 rounded-xl bg-[rgba(255,255,255,0.03)]">
                   <div className="flex items-center gap-3">
                     {/* CPU */}
                     <div className="flex-1" title={`CPU: ${node.cpuUsage.toFixed(1)}%`}>
-                      <div className="flex items-center justify-between text-[10px] mb-0.5">
+                      <div className="flex items-center justify-between text-xs mb-0.5">
                         <Cpu className="w-3 h-3 text-[var(--text-secondary)]" />
                         <span style={{ color: getResourceColor(node.cpuUsage) }}>
                           {node.cpuUsage.toFixed(0)}%
@@ -1255,7 +1255,7 @@ export default function FleetOverview() {
                     
                     {/* Memory */}
                     <div className="flex-1" title={`Memory: ${node.memoryUsage.toFixed(1)}%`}>
-                      <div className="flex items-center justify-between text-[10px] mb-0.5">
+                      <div className="flex items-center justify-between text-xs mb-0.5">
                         <MemoryStick className="w-3 h-3 text-[var(--text-secondary)]" />
                         <span style={{ color: getResourceColor(node.memoryUsage) }}>
                           {node.memoryUsage.toFixed(0)}%
@@ -1274,7 +1274,7 @@ export default function FleetOverview() {
                     
                     {/* Disk */}
                     <div className="flex-1" title={`Disk: ${node.diskUsage.toFixed(1)}%`}>
-                      <div className="flex items-center justify-between text-[10px] mb-0.5">
+                      <div className="flex items-center justify-between text-xs mb-0.5">
                         <HardDrive className="w-3 h-3 text-[var(--text-secondary)]" />
                         <span style={{ color: getResourceColor(node.diskUsage) }}>
                           {node.diskUsage.toFixed(0)}%
@@ -1293,7 +1293,7 @@ export default function FleetOverview() {
                     
                     {/* OS Icon */}
                     <div className="flex-shrink-0" title={node.os?.type || 'Linux'}>
-                      <span className="text-lg">{getOSIcon(node.os?.type)}</span>
+                      <span className="text-base">{getOSIcon(node.os?.type)}</span>
                     </div>
                   </div>
                 </div>
@@ -1310,12 +1310,12 @@ export default function FleetOverview() {
                 {/* Tags */}
                 <div className="flex flex-wrap gap-1 mt-2">
                   {node.tags.slice(0, 3).map(tag => (
-                    <span key={tag} className="px-1.5 py-0.5 rounded text-[12px] bg-[rgba(255,255,255,0.05)] text-[var(--text-secondary)]">
+                    <span key={tag} className="px-1.5 py-0.5 rounded-xl text-xs bg-[rgba(255,255,255,0.05)] text-[var(--text-secondary)]">
                       {tag}
                     </span>
                   ))}
                   {node.tags.length > 3 && (
-                    <span className="px-1.5 py-0.5 rounded text-[12px] bg-[rgba(255,255,255,0.05)] text-[var(--text-secondary)]">+{node.tags.length - 3}</span>
+                    <span className="px-1.5 py-0.5 rounded-xl text-xs bg-[rgba(255,255,255,0.05)] text-[var(--text-secondary)]">+{node.tags.length - 3}</span>
                   )}
                 </div>
               </div>
@@ -1335,12 +1335,12 @@ export default function FleetOverview() {
               <tr className="border-b border-[rgba(255,255,255,0.06)]">
                 <th className="text-left py-3 px-2" style={{ width: '40px' }}>
                   <button onClick={handleSelectAll} className="flex items-center gap-2">
-                    <div className={`w-4 h-4 rounded border flex items-center justify-center ${
+                    <div className={`w-4 h-4 rounded-xl border flex items-center justify-center ${
                       selectedNodes.size === filteredNodes.length && filteredNodes.length > 0
                         ? 'bg-[var(--accent-blue)] border-[var(--accent-blue)]' 
                         : 'border-[var(--text-secondary)]'
                     }`}>
-                      {selectedNodes.size === filteredNodes.length && filteredNodes.length > 0 && <svg className="w-3 h-3 text-white" fill="currentColor" viewBox="0 0 20 20"><path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd" /></svg>}
+                      {selectedNodes.size === filteredNodes.length && filteredNodes.length > 0 && <svg className="w-3 h-3 text-[var(--text-primary)]" fill="currentColor" viewBox="0 0 20 20"><path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd" /></svg>}
                     </div>
                   </button>
                 </th>
@@ -1371,17 +1371,17 @@ export default function FleetOverview() {
                   <tr key={node.id} className="hover:bg-[rgba(255,255,255,0.02)] transition-colors">
                     <td className="py-3 px-3">
                       <div 
-                        className={`w-4 h-4 rounded border flex items-center justify-center cursor-pointer ${
+                        className={`w-4 h-4 rounded-xl border flex items-center justify-center cursor-pointer ${
                           isSelected ? 'bg-[var(--accent-blue)] border-[var(--accent-blue)]' : 'border-[var(--text-secondary)]'
                         }`}
                         onClick={() => handleSelectNode(node.id)}
                       >
-                        {isSelected && <svg className="w-3 h-3 text-white" fill="currentColor" viewBox="0 0 20 20"><path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd" /></svg>}
+                        {isSelected && <svg className="w-3 h-3 text-[var(--text-primary)]" fill="currentColor" viewBox="0 0 20 20"><path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd" /></svg>}
                       </div>
                     </td>
                     <td className="py-3 px-3">
                       <div className="flex items-center gap-3">
-                        <div className={`w-8 h-8 rounded-lg flex items-center justify-center text-sm ${statusStyle.bg}`}>
+                        <div className={`w-8 h-8 rounded-xl flex items-center justify-center text-sm ${statusStyle.bg}`}>
                           {getRoleIcon(node.role)}
                         </div>
                         <div>
@@ -1398,13 +1398,13 @@ export default function FleetOverview() {
                     </td>
                     <td className="py-3 px-3">
                       <div className="flex flex-col gap-1">
-                        <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg ${statusStyle.bg} ${statusStyle.text} text-xs font-medium`}>
+                        <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl ${statusStyle.bg} ${statusStyle.text} text-xs font-medium`}>
                           <StatusIcon className="w-3.5 h-3.5" />
                           {node.status}
                         </span>
                         {/* SkyOne: Stalled badge in list view */}
                         {node.stalled && (
-                          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-xs font-medium bg-[rgba(245,158,11,0.15)] text-[var(--warning)]">
+                          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-xl text-xs font-medium bg-[rgba(245,158,11,0.15)] text-[var(--warning)]">
                             <AlertTriangle className="w-3 h-3" />
                             Stalled
                           </span>
@@ -1412,7 +1412,7 @@ export default function FleetOverview() {
                       </div>
                     </td>
                     <td className="py-3 px-3">
-                      <div className="font-mono text-[var(--accent-blue)] font-semibold">{node.blockHeight.toLocaleString()}</div>
+                      <div className="font-mono text-[var(--accent-blue)] font-medium">{node.blockHeight.toLocaleString()}</div>
                       <div className="flex items-center gap-2 text-xs">
                         {blockIncrease > 0 && (
                           <span className="text-[var(--success)]">+{blockIncrease}</span>
@@ -1426,16 +1426,16 @@ export default function FleetOverview() {
                     <td className="py-3 px-3">
                       <div className="w-28">
                         <div className="flex items-center justify-between text-xs mb-1">
-                          <span className={`font-semibold ${
+                          <span className={`font-medium ${
                             (node.syncPercent || 0) > 99 ? 'text-[var(--success)]' :
                             (node.syncPercent || 0) >= 90 ? 'text-[var(--warning)]' : 'text-[var(--critical)]'
                           }`}>{node.syncPercent?.toFixed(1)}%</span>
                           {node.isSyncing && isStalled ? (
-                            <span className="text-[var(--critical)] text-[12px]">Stalled</span>
+                            <span className="text-[var(--critical)] text-xs">Stalled</span>
                           ) : node.isSyncing && syncInfo?.eta ? (
-                            <span className="text-[var(--success)] text-[12px]">~{syncInfo.eta}</span>
+                            <span className="text-[var(--success)] text-xs">~{syncInfo.eta}</span>
                           ) : (node.syncPercent || 0) > 99 ? (
-                            <span className="text-[var(--success)] text-[12px]">✓</span>
+                            <span className="text-[var(--success)] text-xs">✓</span>
                           ) : null}
                         </div>
                         <div className="w-full h-1.5 bg-[rgba(255,255,255,0.1)] rounded-full overflow-hidden mb-1">
@@ -1448,14 +1448,14 @@ export default function FleetOverview() {
                           />
                         </div>
                         {blocksBehind > 0 && (
-                          <div className="text-[12px] text-[var(--text-secondary)]">{blocksBehind.toLocaleString()} behind</div>
+                          <div className="text-xs text-[var(--text-secondary)]">{blocksBehind.toLocaleString()} behind</div>
                         )}
                       </div>
                     </td>
                     <td className="py-3 px-3">
                       <div className="flex items-center gap-2">
                         <Users className={`w-4 h-4 ${getPeerColor(node.peers)}`} />
-                        <span className={`font-semibold ${getPeerColor(node.peers)}`}>{node.peers}</span>
+                        <span className={`font-medium ${getPeerColor(node.peers)}`}>{node.peers}</span>
                       </div>
                     </td>
                     <td className="py-3 px-3">
@@ -1478,7 +1478,7 @@ export default function FleetOverview() {
                           <span className="text-xs" style={{ color: getResourceColor(node.diskUsage) }}>{node.diskUsage.toFixed(0)}%</span>
                         </div>
                         
-                        <span className="text-lg ml-1" title={node.os?.type || 'Linux'}>{getOSIcon(node.os?.type)}</span>
+                        <span className="text-base ml-1" title={node.os?.type || 'Linux'}>{getOSIcon(node.os?.type)}</span>
                       </div>
                     </td>
                     <td className="py-3 px-4 text-sm text-[var(--text-secondary)]">{formatTimeAgo(node.lastSeen)}</td>
@@ -1486,7 +1486,7 @@ export default function FleetOverview() {
                       <div className="flex items-center justify-end gap-1">
                         <Link href={`/nodes/${node.id}`}>
                           <button 
-                            className="p-1.5 rounded hover:bg-[rgba(30,144,255,0.15)] text-[var(--text-secondary)] hover:text-[var(--accent-blue)] transition-colors"
+                            className="p-1.5 rounded-xl hover:bg-[rgba(30,144,255,0.15)] text-[var(--text-secondary)] hover:text-[var(--accent-blue)] transition-colors"
                             title="Details"
                           >
                             <Activity className="w-4 h-4" />
@@ -1494,14 +1494,14 @@ export default function FleetOverview() {
                         </Link>
                         <button 
                           onClick={() => handleNodeAction(node.id, 'restart')}
-                          className="p-1.5 rounded hover:bg-[rgba(245,158,11,0.15)] text-[var(--text-secondary)] hover:text-[var(--warning)] transition-colors"
+                          className="p-1.5 rounded-xl hover:bg-[rgba(245,158,11,0.15)] text-[var(--text-secondary)] hover:text-[var(--warning)] transition-colors"
                           title="Restart"
                         >
                           <RotateCcw className="w-4 h-4" />
                         </button>
                         <button 
                           onClick={() => handleNodeAction(node.id, 'logs')}
-                          className="p-1.5 rounded hover:bg-[rgba(30,144,255,0.15)] text-[var(--text-secondary)] hover:text-[var(--accent-blue)] transition-colors"
+                          className="p-1.5 rounded-xl hover:bg-[rgba(30,144,255,0.15)] text-[var(--text-secondary)] hover:text-[var(--accent-blue)] transition-colors"
                           title="Logs"
                         >
                           <Terminal className="w-4 h-4" />

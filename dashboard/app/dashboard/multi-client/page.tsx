@@ -12,6 +12,7 @@ import {
   RefreshCw,
   Layers
 } from 'lucide-react';
+import { ICON_CARD } from '@/lib/design-tokens';
 
 interface Node {
   id: string;
@@ -142,8 +143,8 @@ export default function MultiClientPage() {
   };
 
   const getBlockHeightClass = (height: number | null, diff: number) => {
-    if (!height) return 'text-gray-400';
-    if (diff > 100) return 'text-red-500 font-bold';
+    if (!height) return 'text-[var(--text-secondary)]';
+    if (diff > 100) return 'text-red-500 font-medium';
     if (diff > 10) return 'text-yellow-500';
     return 'text-green-500';
   };
@@ -159,8 +160,8 @@ export default function MultiClientPage() {
       {/* Header */}
       <div className="flex items-center justify-between mb-6">
         <div>
-          <h1 className="text-2xl font-bold text-[var(--text-primary)] flex items-center gap-2">
-            <Layers className="w-6 h-6 text-[var(--accent-blue)]" />
+          <h1 className="text-2xl font-medium text-[var(--text-primary)] flex items-center gap-2">
+            <Layers className={`${ICON_CARD} text-[var(--accent-blue)]`} />
             Multi-Client Comparison
           </h1>
           <p className="text-[var(--text-secondary)] mt-1">
@@ -174,7 +175,7 @@ export default function MultiClientPage() {
           <button
             onClick={() => fetchNodes()}
             disabled={loading}
-            className="flex items-center gap-2 px-4 py-2 bg-[var(--accent-blue)] text-white rounded-lg hover:bg-[var(--accent-blue)]/90 disabled:opacity-50 transition-colors"
+            className="flex items-center gap-2 px-4 py-2 bg-[var(--accent-blue)] text-[var(--text-primary)] rounded-xl hover:bg-[var(--accent-blue)]/90 disabled:opacity-50 transition-colors"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
             Refresh
@@ -184,7 +185,7 @@ export default function MultiClientPage() {
 
       {/* Error Message */}
       {error && (
-        <div className="mb-6 p-4 bg-red-500/10 border border-red-500/30 rounded-lg text-red-500">
+        <div className="mb-6 p-4 bg-red-500/10 border border-red-500/30 rounded-xl text-red-500">
           {error}
         </div>
       )}
@@ -222,9 +223,9 @@ export default function MultiClientPage() {
                 {/* Server Header */}
                 <div className="px-6 py-4 border-b border-[var(--border-subtle)] flex items-center justify-between">
                   <div className="flex items-center gap-3">
-                    <Server className="w-5 h-5 text-[var(--accent-blue)]" />
-                    <h2 className="text-lg font-semibold text-[var(--text-primary)]">{serverName}</h2>
-                    <span className="px-2 py-0.5 bg-[var(--bg-hover)] rounded text-xs text-[var(--text-muted)]">
+                    <Server className={`${ICON_CARD} text-[var(--accent-blue)]`} />
+                    <h2 className="text-base font-medium text-[var(--text-primary)]">{serverName}</h2>
+                    <span className="px-2 py-0.5 bg-[var(--bg-hover)] rounded-xl text-xs text-[var(--text-muted)]">
                       {Object.values(clients).filter(Boolean).length} clients
                     </span>
                   </div>
@@ -282,7 +283,7 @@ export default function MultiClientPage() {
                           const node = clients[type];
                           const peers = node?.peer_count;
                           const peerClass = peers === null || peers === undefined 
-                            ? 'text-gray-400' 
+                            ? 'text-[var(--text-secondary)]' 
                             : peers < 5 
                               ? 'text-red-500' 
                               : peers < 10 
@@ -315,7 +316,7 @@ export default function MultiClientPage() {
                                   {isSyncing ? (sync ? `${sync.toFixed(1)}%` : 'Syncing...') : '100%'}
                                 </span>
                               ) : (
-                                <span className="text-gray-400">-</span>
+                                <span className="text-[var(--text-secondary)]">-</span>
                               )}
                             </td>
                           );
@@ -332,7 +333,7 @@ export default function MultiClientPage() {
                           const node = clients[type];
                           const cpu = node?.cpu_percent;
                           const cpuClass = cpu === null || cpu === undefined 
-                            ? 'text-gray-400' 
+                            ? 'text-[var(--text-secondary)]' 
                             : cpu > 80 
                               ? 'text-red-500' 
                               : cpu > 50 
@@ -358,7 +359,7 @@ export default function MultiClientPage() {
                           const node = clients[type];
                           const mem = node?.memory_percent;
                           const memClass = mem === null || mem === undefined 
-                            ? 'text-gray-400' 
+                            ? 'text-[var(--text-secondary)]' 
                             : mem > 90 
                               ? 'text-red-500' 
                               : mem > 70 
@@ -395,7 +396,7 @@ export default function MultiClientPage() {
                                   {status || 'unknown'}
                                 </span>
                               ) : (
-                                <span className="text-gray-400 text-xs">-</span>
+                                <span className="text-[var(--text-secondary)] text-xs">-</span>
                               )}
                             </td>
                           );

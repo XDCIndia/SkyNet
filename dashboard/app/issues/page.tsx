@@ -30,6 +30,7 @@ import {
   Activity,
   Calendar
 } from 'lucide-react';
+import { ICON_EMPTY } from '@/lib/design-tokens';
 
 type IssueSeverity = 'critical' | 'high' | 'medium' | 'low' | 'info';
 type IssueStatus = 'open' | 'resolved';
@@ -111,9 +112,9 @@ const severityConfig: Record<IssueSeverity, { icon: React.ReactNode; color: stri
   },
   medium: {
     icon: <AlertTriangle className="w-4 h-4" />,
-    color: 'text-[#FB923C]',
-    bg: 'bg-[#FB923C]/10',
-    border: 'border-[#FB923C]/20',
+    color: 'text-[var(--warning)]',
+    bg: 'bg-[var(--warning)]/10',
+    border: 'border-[var(--warning)]/20',
   },
   low: {
     icon: <Info className="w-4 h-4" />,
@@ -142,7 +143,7 @@ const typeLabels: Record<IssueType, string> = {
 function SeverityBadge({ severity }: { severity: IssueSeverity }) {
   const config = severityConfig[severity];
   return (
-    <span className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-xs font-semibold ${config.color} ${config.bg} border ${config.border}`}>
+    <span className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-xl text-xs font-medium ${config.color} ${config.bg} border ${config.border}`}>
       {config.icon}
       {severity?.toUpperCase()}
     </span>
@@ -152,14 +153,14 @@ function SeverityBadge({ severity }: { severity: IssueSeverity }) {
 function StatusBadge({ status }: { status: IssueStatus }) {
   if (status === 'open') {
     return (
-      <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-xs font-semibold text-[var(--critical)] bg-[var(--critical)]/10 border border-[var(--critical)]/20">
+      <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-xl text-xs font-medium text-[var(--critical)] bg-[var(--critical)]/10 border border-[var(--critical)]/20">
         <span className="w-1.5 h-1.5 rounded-full bg-[var(--critical)] animate-pulse" />
         Open
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-xs font-semibold text-[var(--success)] bg-[var(--success)]/10 border border-[var(--success)]/20">
+    <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-xl text-xs font-medium text-[var(--success)] bg-[var(--success)]/10 border border-[var(--success)]/20">
       <CheckCircle2 className="w-3.5 h-3.5" />
       Resolved
     </span>
@@ -192,7 +193,7 @@ function IssueTimeline({ issue }: { issue: Issue }) {
       {events.map((event, i) => (
         <>
           <div key={event.label} className="flex items-center gap-2 flex-shrink-0">
-            <div className={`p-1.5 rounded ${event.color} bg-white/5`}>
+            <div className={`p-1.5 rounded-xl ${event.color} bg-[var(--bg-hover)]`}>
               {event.icon}
             </div>
             <div className="text-xs">
@@ -201,7 +202,7 @@ function IssueTimeline({ issue }: { issue: Issue }) {
             </div>
           </div>
           {i < events.length - 1 && (
-            <div className="w-6 h-px bg-white/10 flex-shrink-0" />
+            <div className="w-6 h-px bg-[var(--bg-input)] flex-shrink-0" />
           )}
         </>
       ))}
@@ -279,11 +280,11 @@ function TrendsChart({ data }: { data: TrendData[] }) {
       {/* Legend */}
       <div className="flex items-center justify-center gap-6 mt-2">
         <div className="flex items-center gap-2">
-          <div className="w-4 h-0.5 bg-[var(--critical)] rounded" />
+          <div className="w-4 h-0.5 bg-[var(--critical)] rounded-xl" />
           <span className="text-xs text-[var(--text-tertiary)]">Opened</span>
         </div>
         <div className="flex items-center gap-2">
-          <div className="w-4 h-0.5 bg-[var(--success)] rounded border-dashed" style={{ borderTop: '2px dashed var(--success)' }} />
+          <div className="w-4 h-0.5 bg-[var(--success)] rounded-xl border-dashed" style={{ borderTop: '2px dashed var(--success)' }} />
           <span className="text-xs text-[var(--text-tertiary)]">Resolved</span>
         </div>
       </div>
@@ -295,36 +296,36 @@ function TrendsChart({ data }: { data: TrendData[] }) {
 function ResolutionStats({ stats }: { stats: ResolutionStats }) {
   return (
     <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-      <div className="bg-[var(--bg-card)]/50 border border-white/10 rounded-xl p-4">
+      <div className="bg-[var(--bg-card)]/50 border border-[var(--border-input)] rounded-xl p-4">
         <div className="flex items-center gap-2 mb-2">
           <Clock className="w-4 h-4 text-[var(--accent-blue)]" />
           <span className="text-xs text-[var(--text-muted)]">Avg Resolution</span>
         </div>
-        <div className="text-2xl font-bold text-[var(--text-primary)]">{stats.avgResolutionTime}</div>
+        <div className="text-2xl font-medium text-[var(--text-primary)]">{stats.avgResolutionTime}</div>
       </div>
 
-      <div className="bg-[var(--bg-card)]/50 border border-white/10 rounded-xl p-4">
+      <div className="bg-[var(--bg-card)]/50 border border-[var(--border-input)] rounded-xl p-4">
         <div className="flex items-center gap-2 mb-2">
           <AlertCircle className="w-4 h-4 text-[var(--critical)]" />
           <span className="text-xs text-[var(--text-muted)]">Open</span>
         </div>
-        <div className="text-2xl font-bold text-[var(--critical)]">{stats.openCount}</div>
+        <div className="text-2xl font-medium text-[var(--critical)]">{stats.openCount}</div>
       </div>
 
-      <div className="bg-[var(--bg-card)]/50 border border-white/10 rounded-xl p-4">
+      <div className="bg-[var(--bg-card)]/50 border border-[var(--border-input)] rounded-xl p-4">
         <div className="flex items-center gap-2 mb-2">
           <CheckCircle2 className="w-4 h-4 text-[var(--success)]" />
           <span className="text-xs text-[var(--text-muted)]">Resolved</span>
         </div>
-        <div className="text-2xl font-bold text-[var(--success)]">{stats.resolvedCount}</div>
+        <div className="text-2xl font-medium text-[var(--success)]">{stats.resolvedCount}</div>
       </div>
 
-      <div className="bg-[var(--bg-card)]/50 border border-white/10 rounded-xl p-4">
+      <div className="bg-[var(--bg-card)]/50 border border-[var(--border-input)] rounded-xl p-4">
         <div className="flex items-center gap-2 mb-2">
           <Activity className="w-4 h-4 text-[var(--warning)]" />
           <span className="text-xs text-[var(--text-muted)]">Resolution Rate</span>
         </div>
-        <div className="text-2xl font-bold text-[var(--warning)]">
+        <div className="text-2xl font-medium text-[var(--warning)]">
           {stats.resolvedCount + stats.openCount > 0 
             ? Math.round((stats.resolvedCount / (stats.resolvedCount + stats.openCount)) * 100) 
             : 0}%
@@ -339,7 +340,7 @@ function SeverityBreakdown({ bySeverity }: { bySeverity: ResolutionStats['bySeve
   const severities: IssueSeverity[] = ['critical', 'high', 'medium', 'low', 'info'];
   
   return (
-    <div className="bg-[var(--bg-card)]/50 border border-white/10 rounded-xl p-4">
+    <div className="bg-[var(--bg-card)]/50 border border-[var(--border-input)] rounded-xl p-4">
       <div className="flex items-center gap-2 mb-4">
         <TrendingUp className="w-4 h-4 text-[var(--text-muted)]" />
         <span className="text-sm font-medium text-[var(--text-primary)]">By Severity</span>
@@ -385,9 +386,9 @@ function IssueCard({
   const hasSolution = issue.solution_description || issue.solution_code;
 
   return (
-    <div className="bg-[var(--bg-card)]/50 border border-white/10 rounded-xl overflow-hidden">
+    <div className="bg-[var(--bg-card)]/50 border border-[var(--border-input)] rounded-xl overflow-hidden">
       <div 
-        className="p-3 sm:p-4 cursor-pointer hover:bg-white/[0.02] transition-colors"
+        className="p-3 sm:p-4 cursor-pointer hover:bg-[var(--bg-hover)] transition-colors"
         onClick={() => setExpanded(!expanded)}
       >
         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
@@ -402,16 +403,16 @@ function IssueCard({
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <SeverityBadge severity={issue.severity} />
-                <span className="px-2 py-0.5 bg-white/5 rounded text-xs text-[var(--text-muted)]">
+                <span className="px-2 py-0.5 bg-[var(--bg-hover)] rounded-xl text-xs text-[var(--text-muted)]">
                   {typeLabels[issue.type]}
                 </span>
                 {issue.occurrence_count > 1 && (
-                  <span className="px-2 py-0.5 bg-[var(--warning)]/10 text-[var(--warning)] rounded text-xs">
+                  <span className="px-2 py-0.5 bg-[var(--warning)]/10 text-[var(--warning)] rounded-xl text-xs">
                     {issue.occurrence_count}×
                   </span>
                 )}
                 {issue.duplicate_of && (
-                  <span className="px-2 py-0.5 bg-[var(--text-muted)]/20 text-[var(--text-muted)] rounded text-xs">
+                  <span className="px-2 py-0.5 bg-[var(--text-muted)]/20 text-[var(--text-muted)] rounded-xl text-xs">
                     Duplicate
                   </span>
                 )}
@@ -452,7 +453,7 @@ function IssueCard({
                   onResolve(issue.id);
                 }}
                 disabled={isResolving}
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-[var(--success)]/10 hover:bg-[var(--success)]/20 text-[var(--success)] rounded-lg text-xs font-medium transition-colors disabled:opacity-50 min-h-[44px] sm:min-h-0"
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-[var(--success)]/10 hover:bg-[var(--success)]/20 text-[var(--success)] rounded-xl text-xs font-medium transition-colors disabled:opacity-50 min-h-[44px] sm:min-h-0"
               >
                 {isResolving ? (
                   <>
@@ -472,28 +473,28 @@ function IssueCard({
       </div>
 
       {expanded && (
-        <div className="px-4 pb-4 border-t border-white/10">
+        <div className="px-4 pb-4 border-t border-[var(--border-input)]">
           <div className="pt-4 space-y-4">
             {/* Description */}
             {issue.description && (
               <div>
-                <h4 className="text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider mb-2">Description</h4>
+                <h4 className="text-xs font-medium text-[var(--text-muted)] uppercase tracking-wider mb-2">Description</h4>
                 <p className="text-sm text-[var(--text-primary)]/80">{issue.description}</p>
               </div>
             )}
 
             {/* Diagnostics Grid */}
             <div>
-              <h4 className="text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider mb-2">Diagnostics</h4>
+              <h4 className="text-xs font-medium text-[var(--text-muted)] uppercase tracking-wider mb-2">Diagnostics</h4>
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                 {diagnostics.blockHeight !== undefined && (
-                  <div className="bg-white/5 rounded-lg p-3">
+                  <div className="bg-[var(--bg-hover)] rounded-xl p-3">
                     <div className="text-xs text-[var(--text-muted)]">Block Height</div>
                     <div className="text-sm font-mono text-[var(--text-primary)]">{diagnostics.blockHeight.toLocaleString()}</div>
                   </div>
                 )}
                 {diagnostics.peerCount !== undefined && (
-                  <div className="bg-white/5 rounded-lg p-3">
+                  <div className="bg-[var(--bg-hover)] rounded-xl p-3">
                     <div className="text-xs text-[var(--text-muted)]">Peers</div>
                     <div className={`text-sm font-mono ${diagnostics.peerCount < 3 ? 'text-[var(--critical)]' : 'text-[var(--text-primary)]'}`}>
                       {diagnostics.peerCount}
@@ -501,7 +502,7 @@ function IssueCard({
                   </div>
                 )}
                 {diagnostics.cpuPercent !== undefined && (
-                  <div className="bg-white/5 rounded-lg p-3">
+                  <div className="bg-[var(--bg-hover)] rounded-xl p-3">
                     <div className="text-xs text-[var(--text-muted)] flex items-center gap-1">
                       <Cpu className="w-3 h-3" /> CPU
                     </div>
@@ -511,7 +512,7 @@ function IssueCard({
                   </div>
                 )}
                 {diagnostics.memoryPercent !== undefined && (
-                  <div className="bg-white/5 rounded-lg p-3">
+                  <div className="bg-[var(--bg-hover)] rounded-xl p-3">
                     <div className="text-xs text-[var(--text-muted)] flex items-center gap-1">
                       <MemoryStick className="w-3 h-3" /> Memory
                     </div>
@@ -521,7 +522,7 @@ function IssueCard({
                   </div>
                 )}
                 {diagnostics.diskPercent !== undefined && (
-                  <div className="bg-white/5 rounded-lg p-3">
+                  <div className="bg-[var(--bg-hover)] rounded-xl p-3">
                     <div className="text-xs text-[var(--text-muted)] flex items-center gap-1">
                       <HardDrive className="w-3 h-3" /> Disk
                     </div>
@@ -531,7 +532,7 @@ function IssueCard({
                   </div>
                 )}
                 {diagnostics.rpcLatencyMs !== undefined && (
-                  <div className="bg-white/5 rounded-lg p-3">
+                  <div className="bg-[var(--bg-hover)] rounded-xl p-3">
                     <div className="text-xs text-[var(--text-muted)] flex items-center gap-1">
                       <Wifi className="w-3 h-3" /> RPC Latency
                     </div>
@@ -539,14 +540,14 @@ function IssueCard({
                   </div>
                 )}
                 {diagnostics.syncPercent !== undefined && (
-                  <div className="bg-white/5 rounded-lg p-3">
+                  <div className="bg-[var(--bg-hover)] rounded-xl p-3">
                     <div className="text-xs text-[var(--text-muted)]">Sync Progress</div>
                     <div className={`text-sm font-mono ${diagnostics.syncPercent >= 99 ? 'text-[var(--success)]' : 'text-[var(--warning)]'}`}>
                       {diagnostics.syncPercent}%
                     </div>
                   </div>
                 )}
-                <div className="bg-white/5 rounded-lg p-3">
+                <div className="bg-[var(--bg-hover)] rounded-xl p-3">
                   <div className="text-xs text-[var(--text-muted)]">Client</div>
                   <div className="text-sm text-[var(--text-primary)]">{diagnostics.clientType || issue.client_type || 'Unknown'}</div>
                 </div>
@@ -556,8 +557,8 @@ function IssueCard({
             {/* Recent Errors */}
             {diagnostics.recentErrors && diagnostics.recentErrors.length > 0 && (
               <div>
-                <h4 className="text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider mb-2">Recent Errors</h4>
-                <div className="bg-black/30 rounded-lg p-3 space-y-1">
+                <h4 className="text-xs font-medium text-[var(--text-muted)] uppercase tracking-wider mb-2">Recent Errors</h4>
+                <div className="bg-black/30 rounded-xl p-3 space-y-1">
                   {diagnostics.recentErrors.map((err, idx) => (
                     <div key={idx} className="text-xs font-mono text-[var(--critical)]">
                       {err}
@@ -569,7 +570,7 @@ function IssueCard({
 
             {/* Solution Section */}
             {hasSolution && (
-              <div className="bg-[var(--accent-blue)]/5 border border-[var(--accent-blue)]/20 rounded-lg overflow-hidden">
+              <div className="bg-[var(--accent-blue)]/5 border border-[var(--accent-blue)]/20 rounded-xl overflow-hidden">
                 <button
                   onClick={() => setShowSolution(!showSolution)}
                   className="w-full flex items-center justify-between p-3 hover:bg-[var(--accent-blue)]/10 transition-colors"
@@ -592,7 +593,7 @@ function IssueCard({
                     )}
                     
                     {issue.solution_code && (
-                      <div className="bg-black/50 rounded-lg p-3 overflow-x-auto">
+                      <div className="bg-black/50 rounded-xl p-3 overflow-x-auto">
                         <pre className="text-xs font-mono text-[var(--text-primary)]/80 whitespace-pre">{issue.solution_code}</pre>
                       </div>
                     )}
@@ -608,7 +609,7 @@ function IssueCard({
                   href={issue.github_issue_url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex items-center gap-1.5 px-3 py-1.5 bg-white/5 hover:bg-white/10 text-[var(--text-primary)] rounded-lg text-xs transition-colors"
+                  className="flex items-center gap-1.5 px-3 py-1.5 bg-[var(--bg-hover)] hover:bg-[var(--bg-input)] text-[var(--text-primary)] rounded-xl text-xs transition-colors"
                 >
                   <Github className="w-3.5 h-3.5" />
                   GitHub Issue
@@ -620,7 +621,7 @@ function IssueCard({
                   href={issue.github_pr_url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex items-center gap-1.5 px-3 py-1.5 bg-white/5 hover:bg-white/10 text-[var(--text-primary)] rounded-lg text-xs transition-colors"
+                  className="flex items-center gap-1.5 px-3 py-1.5 bg-[var(--bg-hover)] hover:bg-[var(--bg-input)] text-[var(--text-primary)] rounded-xl text-xs transition-colors"
                 >
                   <GitPullRequest className="w-3.5 h-3.5" />
                   Pull Request
@@ -719,13 +720,13 @@ export default function IssuesPage() {
         {/* Header */}
         <div className="flex items-center justify-between">
           <div>
-            <h1 className="text-2xl font-semibold text-[var(--text-primary)]">Issues</h1>
+            <h1 className="text-2xl font-medium text-[var(--text-primary)]">Issues</h1>
             <p className="text-[var(--text-muted)] mt-1">Automated issue detection and resolution tracking</p>
           </div>
           <button
             onClick={fetchIssues}
             disabled={loading}
-            className="flex items-center gap-2 px-4 py-2 bg-white/5 hover:bg-white/10 rounded-lg text-sm transition-colors disabled:opacity-50"
+            className="flex items-center gap-2 px-4 py-2 bg-[var(--bg-hover)] hover:bg-[var(--bg-input)] rounded-xl text-sm transition-colors disabled:opacity-50"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
             Refresh
@@ -737,10 +738,10 @@ export default function IssuesPage() {
 
         {/* Trends Chart & Severity Breakdown */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <div className="lg:col-span-2 bg-[var(--bg-card)]/50 border border-white/10 rounded-xl p-4">
+          <div className="lg:col-span-2 bg-[var(--bg-card)]/50 border border-[var(--border-input)] rounded-xl p-4">
             <div className="flex items-center gap-2 mb-4">
               <TrendingUp className="w-5 h-5 text-[var(--accent-blue)]" />
-              <span className="text-lg font-semibold text-[var(--text-primary)]">Issue Trends (7 Days)</span>
+              <span className="text-base font-medium text-[var(--text-primary)]">Issue Trends (7 Days)</span>
             </div>
             <TrendsChart data={trends} />
           </div>
@@ -750,30 +751,30 @@ export default function IssuesPage() {
 
         {/* Stats Cards */}
         <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
-          <div className="bg-[var(--bg-card)]/50 border border-white/10 rounded-xl p-4">
+          <div className="bg-[var(--bg-card)]/50 border border-[var(--border-input)] rounded-xl p-4">
             <div className="text-xs text-[var(--text-muted)] uppercase tracking-wider">Open Issues</div>
-            <div className="text-2xl font-bold text-[var(--text-primary)] mt-1">{summary.open}</div>
+            <div className="text-2xl font-medium text-[var(--text-primary)] mt-1">{summary.open}</div>
           </div>
           <div className="bg-[var(--bg-card)]/50 border border-[var(--critical)]/20 rounded-xl p-4">
             <div className="text-xs text-[var(--critical)] uppercase tracking-wider">Critical</div>
-            <div className="text-2xl font-bold text-[var(--critical)] mt-1">{summary.critical}</div>
+            <div className="text-2xl font-medium text-[var(--critical)] mt-1">{summary.critical}</div>
           </div>
           <div className="bg-[var(--bg-card)]/50 border border-[var(--warning)]/20 rounded-xl p-4">
             <div className="text-xs text-[var(--warning)] uppercase tracking-wider">High</div>
-            <div className="text-2xl font-bold text-[var(--warning)] mt-1">{summary.high}</div>
+            <div className="text-2xl font-medium text-[var(--warning)] mt-1">{summary.high}</div>
           </div>
           <div className="bg-[var(--bg-card)]/50 border border-[var(--success)]/20 rounded-xl p-4">
             <div className="text-xs text-[var(--success)] uppercase tracking-wider">Resolved</div>
-            <div className="text-2xl font-bold text-[var(--success)] mt-1">{summary.resolved}</div>
+            <div className="text-2xl font-medium text-[var(--success)] mt-1">{summary.resolved}</div>
           </div>
-          <div className="bg-[var(--bg-card)]/50 border border-white/10 rounded-xl p-4">
+          <div className="bg-[var(--bg-card)]/50 border border-[var(--border-input)] rounded-xl p-4">
             <div className="text-xs text-[var(--text-muted)] uppercase tracking-wider">Total</div>
-            <div className="text-2xl font-bold text-[var(--text-primary)] mt-1">{summary.total}</div>
+            <div className="text-2xl font-medium text-[var(--text-primary)] mt-1">{summary.total}</div>
           </div>
         </div>
 
         {/* Filters - Collapsible on mobile */}
-        <div className="bg-[var(--bg-card)]/50 border border-white/10 rounded-xl overflow-hidden">
+        <div className="bg-[var(--bg-card)]/50 border border-[var(--border-input)] rounded-xl overflow-hidden">
           <button
             onClick={() => setFiltersExpanded(!filtersExpanded)}
             className="w-full flex items-center justify-between p-3 sm:hidden"
@@ -788,7 +789,7 @@ export default function IssuesPage() {
             {filtersExpanded ? <ChevronDown className="w-4 h-4 text-[var(--text-muted)]" /> : <ChevronRight className="w-4 h-4 text-[var(--text-muted)]" />}
           </button>
           
-          <div className={`${filtersExpanded ? 'block' : 'hidden'} sm:block p-3 sm:p-0 border-t sm:border-t-0 border-white/10`}>
+          <div className={`${filtersExpanded ? 'block' : 'hidden'} sm:block p-3 sm:p-0 border-t sm:border-t-0 border-[var(--border-input)]`}>
             <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3">
               <div className="hidden sm:flex items-center gap-2">
                 <Filter className="w-4 h-4 text-[var(--text-muted)]" />
@@ -798,7 +799,7 @@ export default function IssuesPage() {
               <select
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value as IssueStatus | 'all')}
-                className="w-full sm:w-auto bg-white/5 border border-white/10 rounded-lg px-3 py-2 sm:py-1.5 text-sm focus:outline-none focus:border-[var(--accent-blue)] min-h-[44px]"
+                className="w-full sm:w-auto bg-[var(--bg-hover)] border border-[var(--border-input)] rounded-xl px-3 py-2 sm:py-1.5 text-sm focus:outline-none focus:border-[var(--accent-blue)] min-h-[44px]"
               >
                 <option value="all">All Status</option>
                 <option value="open">Open</option>
@@ -808,7 +809,7 @@ export default function IssuesPage() {
               <select
                 value={severityFilter}
                 onChange={(e) => setSeverityFilter(e.target.value as IssueSeverity | 'all')}
-                className="w-full sm:w-auto bg-white/5 border border-white/10 rounded-lg px-3 py-2 sm:py-1.5 text-sm focus:outline-none focus:border-[var(--accent-blue)] min-h-[44px]"
+                className="w-full sm:w-auto bg-[var(--bg-hover)] border border-[var(--border-input)] rounded-xl px-3 py-2 sm:py-1.5 text-sm focus:outline-none focus:border-[var(--accent-blue)] min-h-[44px]"
               >
                 <option value="all">All Severities</option>
                 <option value="critical">Critical</option>
@@ -838,12 +839,12 @@ export default function IssuesPage() {
         <div className="space-y-3">
           {loading && filteredIssues.length === 0 ? (
             <div className="text-center py-12">
-              <RefreshCw className="w-8 h-8 mx-auto mb-4 text-[var(--text-muted)] animate-spin" />
+              <RefreshCw className={`${ICON_EMPTY} mx-auto mb-4 text-[var(--text-muted)] animate-spin`} />
               <p className="text-[var(--text-muted)]">Loading issues...</p>
             </div>
           ) : filteredIssues.length === 0 ? (
             <EmptyState
-              icon={<CheckCircle2 className="w-12 h-12 text-[var(--success)]" />}
+              icon={<CheckCircle2 className={`${ICON_EMPTY} text-[var(--success)]`} />}
               title={statusFilter === 'open' ? 'All systems operational!' : 'No issues match the current filters'}
               description={
                 statusFilter === 'open'
@@ -871,7 +872,7 @@ export default function IssuesPage() {
 
       {/* Toast */}
       {toast && (
-        <div className={`fixed bottom-6 right-6 px-4 py-3 rounded-lg shadow-lg flex items-center gap-3 z-50 ${
+        <div className={`fixed bottom-6 right-6 px-4 py-3 rounded-xl shadow-lg flex items-center gap-3 z-50 ${
           toast.type === 'success' ? 'bg-[var(--success)]/10 border border-[var(--success)]/30 text-[var(--success)]' : 'bg-[var(--critical)]/10 border border-[var(--critical)]/30 text-[var(--critical)]'
         }`}>
           {toast.type === 'success' ? (

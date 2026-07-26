@@ -68,7 +68,7 @@ export const ErrorState: React.FC<ErrorStateProps> = ({
       <ErrorIcon />
 
       <h3
-        className="font-semibold text-[var(--text-primary)]"
+        className="font-medium text-[var(--text-primary)]"
         style={{ fontSize: '1.125rem' }}
       >
         {title}

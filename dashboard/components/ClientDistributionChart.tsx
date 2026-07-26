@@ -188,10 +188,10 @@ export default function ClientDistributionChart({
             key={segment.type}
             className={
               hoveredIndex === index 
-                ? "flex items-center justify-between p-2.5 rounded-lg transition-all duration-200 bg-[rgba(255,255,255,0.08)] scale-[1.02]"
+                ? "flex items-center justify-between p-2.5 rounded-xl transition-all duration-200 bg-[rgba(255,255,255,0.08)] scale-[1.02]"
                 : hoveredIndex !== null && hoveredIndex !== index
-                ? "flex items-center justify-between p-2.5 rounded-lg transition-all duration-200 opacity-50"
-                : "flex items-center justify-between p-2.5 rounded-lg transition-all duration-200 bg-[rgba(255,255,255,0.02)] hover:bg-[rgba(255,255,255,0.05)]"
+                ? "flex items-center justify-between p-2.5 rounded-xl transition-all duration-200 opacity-50"
+                : "flex items-center justify-between p-2.5 rounded-xl transition-all duration-200 bg-[rgba(255,255,255,0.02)] hover:bg-[rgba(255,255,255,0.05)]"
             }
             onMouseEnter={() => setHoveredIndex(index)}
             onMouseLeave={() => setHoveredIndex(null)}
@@ -205,7 +205,7 @@ export default function ClientDistributionChart({
               </span>
             </div>
             <div className="flex items-center gap-4">
-              <span className="text-sm font-bold text-[var(--text-primary)] min-w-[30px] text-right">{segment.count}</span>
+              <span className="text-sm font-medium text-[var(--text-primary)] min-w-[30px] text-right">{segment.count}</span>
               <span className="text-xs text-[var(--text-secondary)] min-w-[45px] text-right font-mono">{segment.percentage.toFixed(1)}%</span>
             </div>
           </div>

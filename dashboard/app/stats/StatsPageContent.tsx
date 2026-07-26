@@ -14,6 +14,7 @@ import { LoadingState } from '@/components/ui/LoadingState';
 import { useWebSocket } from '@/lib/hooks/useWebSocket';
 import type { StatsNodesPayload } from '@/lib/hooks/useWebSocket';
 import { formatAgo } from '@/lib/stats-freshness';
+import { ICON_CARD } from '@/lib/design-tokens';
 
 // Defer echarts (~1.13 MB min / 372 KB gzip) out of the initial /stats
 // bundle — the map renders below the fold and the page is WS-driven anyway.
@@ -180,8 +181,8 @@ export default function StatsPageContent({
         {/* ① Header */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <Activity className="w-5 h-5 text-[var(--accent-blue)]" aria-hidden="true" />
-            <h1 className="text-[24px] font-medium text-[var(--text-primary)]">Stats</h1>
+            <Activity className={`${ICON_CARD} text-[var(--accent-blue)]`} aria-hidden="true" />
+            <h1 className="text-2xl font-medium text-[var(--text-primary)]">Stats</h1>
             <span
               role="status"
               aria-label={connected ? 'Live connection active' : 'Disconnected — reconnecting'}
@@ -195,7 +196,7 @@ export default function StatsPageContent({
               a polite live region would re-announce the time forever. The
               connection dot above (role="status") carries the meaningful
               connectivity changes. */}
-          <span aria-live="off" className="inline-flex items-center gap-1.5 text-[12px] text-[var(--text-secondary)]">
+          <span aria-live="off" className="inline-flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
             {connected && lastNodesAt != null && now != null ? (
               <>
                 {/* key={lastNodesAt} remounts the dot on each arrival so the
@@ -217,26 +218,26 @@ export default function StatsPageContent({
 
         {!nodes ? (
           /* Empty / loading state — no data yet (disconnected or first broadcast pending) */
-          <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-2xl p-6 space-y-4">
+          <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl p-6 space-y-4">
             {error ? (
               <div role="alert" className="text-center space-y-3 py-6">
-                <p className="text-[14px] font-medium text-[var(--critical)]">
+                <p className="text-base font-medium text-[var(--critical)]">
                   Live feed interrupted
                 </p>
-                <p className="text-[13px] text-[var(--text-tertiary)]">
+                <p className="text-sm text-[var(--text-tertiary)]">
                   {error} — reconnecting automatically with backoff.
                 </p>
                 <button
                   type="button"
                   onClick={() => window.location.reload()}
-                  className="px-4 py-2 rounded-lg text-[13px] font-medium text-white bg-[var(--accent-blue)] hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-blue)]"
+                  className="px-4 py-2 rounded-xl text-sm font-medium text-[var(--text-primary)] bg-[var(--accent-blue)] hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-blue)]"
                 >
                   Retry now
                 </button>
               </div>
             ) : (
               <>
-                <p className="text-center text-[13px] text-[var(--text-tertiary)]">
+                <p className="text-center text-sm text-[var(--text-tertiary)]">
                   {connected ? 'Waiting for live stats…' : 'Connecting to live stats feed…'}
                 </p>
                 {/* Skeleton layout approximating the tiles + table, so the WS
@@ -274,12 +275,12 @@ export default function StatsPageContent({
 
             {/* ③ Network selector (chain ids from live data) */}
             <div className="flex items-center justify-between gap-3 flex-wrap">
-              <h2 className="text-[14px] font-medium text-[var(--text-secondary)]">Nodes</h2>
+              <h2 className="text-base font-medium text-[var(--text-secondary)]">Nodes</h2>
               <NetworkSelector chainIds={chainIds} selected={selected} onChange={handleNetworkChange} />
             </div>
 
             {/* ④ Node table */}
-            <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-2xl overflow-hidden">
+            <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl overflow-hidden">
               <StatsNodeTable nodes={filteredNodes} bestBlocks={bestBlocks} />
             </div>
 
@@ -293,8 +294,8 @@ export default function StatsPageContent({
             />
 
             {/* ⑥ World map (T11) */}
-            <section aria-label="Node world map" className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-2xl p-4">
-              <h2 className="text-[14px] font-medium text-[var(--text-primary)] mb-3">Node Map</h2>
+            <section aria-label="Node world map" className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl p-4">
+              <h2 className="text-base font-medium text-[var(--text-primary)] mb-3">Node Map</h2>
               <StatsNodeMap nodes={filteredNodes} />
             </section>
           </>

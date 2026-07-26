@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { EmptyState } from '@/components/ui';
 import { AlertCircle } from 'lucide-react';
+import { ICON_EMPTY } from '@/lib/design-tokens';
 
 interface Issue {
   id: string;
@@ -151,7 +152,7 @@ export default function V2IssuesPage() {
         {filtered.length === 0 ? (
           <div className="glass-card" style={{ animationDelay: '0.2s' }}>
             <EmptyState
-              icon={<AlertCircle className="w-10 h-10" />}
+              icon={<AlertCircle className={ICON_EMPTY} />}
               title="No issues match your filters"
               description="Try adjusting the status, repo, or severity filters to broaden your view, or check back once issues have been detected."
               action={{ label: 'Clear filters', onClick: () => { setSearch(''); setFilterRepo('all'); setFilterSeverity('all'); setFilterStatus('all'); } }}

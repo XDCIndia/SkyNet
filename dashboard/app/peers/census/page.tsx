@@ -18,6 +18,7 @@ import {
   Activity,
 } from 'lucide-react';
 import { EmptyState } from '@/components/ui';
+import { ICON_CARD, ICON_EMPTY } from '@/lib/design-tokens';
 
 interface CensusPeer {
   node_id: string;
@@ -54,14 +55,14 @@ interface CensusData {
 function StatusBadge({ alive }: { alive: boolean }) {
   if (alive) {
     return (
-      <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-[var(--success)]/10 text-[var(--success)] rounded text-xs">
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-[var(--success)]/10 text-[var(--success)] rounded-xl text-xs">
         <CheckCircle2 className="w-3 h-3" />
         Live
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-[var(--critical)]/10 text-[var(--critical)] rounded text-xs">
+    <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-[var(--critical)]/10 text-[var(--critical)] rounded-xl text-xs">
       <XCircle className="w-3 h-3" />
       Unreachable
     </span>
@@ -74,8 +75,8 @@ function SourceBadge({ source }: { source: string }) {
       ? 'bg-[var(--accent-blue)]/10 text-[var(--accent-blue)]'
       : source === 'snapshot'
         ? 'bg-[var(--purple)]/10 text-[var(--purple)]'
-        : 'bg-white/5 text-[var(--text-muted)]';
-  return <span className={`px-2 py-0.5 rounded text-xs ${color}`}>{source}</span>;
+        : 'bg-[var(--bg-hover)] text-[var(--text-muted)]';
+  return <span className={`px-2 py-0.5 rounded-xl text-xs ${color}`}>{source}</span>;
 }
 
 export default function PeersCensusPage() {
@@ -125,7 +126,7 @@ export default function PeersCensusPage() {
       <div className="space-y-8">
         <div className="flex items-center justify-between">
           <div>
-            <h1 className="text-2xl font-semibold text-[var(--text-primary)]">P2P Network Census</h1>
+            <h1 className="text-2xl font-medium text-[var(--text-primary)]">P2P Network Census</h1>
             <p className="text-[var(--text-muted)] mt-1">
               discv4 ping/pong liveness survey of XDC mainnet endpoints
             </p>
@@ -133,14 +134,14 @@ export default function PeersCensusPage() {
           <div className="flex items-center gap-3">
             <button
               onClick={() => router.push('/peers')}
-              className="flex items-center gap-2 px-4 py-2 bg-white/5 hover:bg-white/10 rounded-lg text-sm transition-colors"
+              className="flex items-center gap-2 px-4 py-2 bg-[var(--bg-hover)] hover:bg-[var(--bg-input)] rounded-xl text-sm transition-colors"
             >
               <ArrowLeft className="w-4 h-4" />
               Peers
             </button>
             <button
               onClick={() => fetchData(aliveOnly)}
-              className="p-2 hover:bg-white/5 rounded-lg transition-colors"
+              className="p-2 hover:bg-[var(--bg-hover)] rounded-xl transition-colors"
               title="Refresh"
             >
               <RefreshCw className="w-4 h-4 text-[var(--text-muted)]" />
@@ -152,17 +153,17 @@ export default function PeersCensusPage() {
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="card-xdc">
             <div className="section-header mb-1">Discovered</div>
-            <div className="text-2xl font-bold font-mono-nums">{summary?.total ?? '—'}</div>
+            <div className="text-2xl font-medium font-mono-nums">{summary?.total ?? '—'}</div>
           </div>
           <div className="card-xdc">
             <div className="section-header mb-1 text-[var(--success)]">Live</div>
-            <div className="text-2xl font-bold font-mono-nums text-[var(--success)]">
+            <div className="text-2xl font-medium font-mono-nums text-[var(--success)]">
               {summary?.alive ?? '—'}
             </div>
           </div>
           <div className="card-xdc">
             <div className="section-header mb-1 text-[var(--accent-blue)]">Live Last Hour</div>
-            <div className="text-2xl font-bold font-mono-nums text-[var(--accent-blue)]">
+            <div className="text-2xl font-medium font-mono-nums text-[var(--accent-blue)]">
               {summary?.alive_last_hour ?? '—'}
             </div>
           </div>
@@ -178,10 +179,10 @@ export default function PeersCensusPage() {
           <div className="flex items-center justify-between mb-4 flex-wrap gap-3">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-[rgba(30,144,255,0.1)] flex items-center justify-center text-[var(--accent-blue)]">
-                <Radar className="w-5 h-5" />
+                <Radar className={ICON_CARD} />
               </div>
               <div>
-                <h2 className="text-lg font-semibold text-[var(--text-primary)]">Census Results</h2>
+                <h2 className="text-base font-medium text-[var(--text-primary)]">Census Results</h2>
                 <p className="text-xs text-[var(--text-muted)]">{filteredPeers.length} endpoints</p>
               </div>
             </div>
@@ -194,7 +195,7 @@ export default function PeersCensusPage() {
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Filter by IP, node id, client…"
                   aria-label="Filter census peers"
-                  className="bg-white/5 border border-white/10 rounded-lg pl-9 pr-3 py-2 text-sm w-64 focus:outline-none focus:border-[var(--accent-blue)]"
+                  className="bg-[var(--bg-hover)] border border-[var(--border-input)] rounded-xl pl-9 pr-3 py-2 text-sm w-64 focus:outline-none focus:border-[var(--accent-blue)]"
                 />
               </div>
               <label className="flex items-center gap-2 text-sm text-[var(--text-muted)] cursor-pointer">
@@ -212,7 +213,7 @@ export default function PeersCensusPage() {
           <div className="overflow-x-auto">
             <table className="w-full min-w-[900px]">
               <thead>
-                <tr className="border-b border-white/10">
+                <tr className="border-b border-[var(--border-input)]">
                   <th className="text-left py-3 px-3 text-xs font-medium text-[var(--text-muted)]">Status</th>
                   <th className="text-left py-3 px-3 text-xs font-medium text-[var(--text-muted)]">Endpoint</th>
                   <th className="text-left py-3 px-3 text-xs font-medium text-[var(--text-muted)]">Node ID</th>
@@ -222,14 +223,14 @@ export default function PeersCensusPage() {
                   <th className="text-left py-3 px-3 text-xs font-medium text-[var(--text-muted)]">Last Seen</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-white/5">
+              <tbody className="divide-y divide-[var(--border-subtle)]">
                 {showSkeleton ? (
                   <SkeletonTableRows colSpan={7} rows={8} />
                 ) : loading ? null : filteredPeers.length === 0 ? (
                   <tr>
                     <td colSpan={7}>
                       <EmptyState
-                        icon={<Radar className="w-10 h-10" />}
+                        icon={<Radar className={ICON_EMPTY} />}
                         title="No census data yet"
                         description="The P2P crawler worker (skynet-p2p-crawler) has not recorded any peers. Check that migration 115 is applied and the worker is running."
                       />
@@ -237,7 +238,7 @@ export default function PeersCensusPage() {
                   </tr>
                 ) : (
                   filteredPeers.map((peer) => (
-                    <tr key={`${peer.node_id}-${peer.ip}-${peer.udp_port}`} className="hover:bg-white/[0.02]">
+                    <tr key={`${peer.node_id}-${peer.ip}-${peer.udp_port}`} className="hover:bg-[var(--bg-hover)]">
                       <td className="py-3 px-3">
                         <StatusBadge alive={peer.alive} />
                       </td>
@@ -277,16 +278,16 @@ export default function PeersCensusPage() {
           <div className="card-xdc">
             <div className="flex items-center gap-3 mb-4">
               <div className="w-10 h-10 rounded-xl bg-[rgba(16,185,129,0.1)] flex items-center justify-center text-[var(--success)]">
-                <Activity className="w-5 h-5" />
+                <Activity className={ICON_CARD} />
               </div>
               <div>
-                <h2 className="text-lg font-semibold text-[var(--text-primary)]">Discovery Sources</h2>
+                <h2 className="text-base font-medium text-[var(--text-primary)]">Discovery Sources</h2>
                 <p className="text-xs text-[var(--text-muted)]">Where census endpoints come from</p>
               </div>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               {data.bySource.map((s) => (
-                <div key={s.source} className="flex items-center justify-between p-3 bg-white/5 rounded-lg">
+                <div key={s.source} className="flex items-center justify-between p-3 bg-[var(--bg-hover)] rounded-xl">
                   <span className="flex items-center gap-2 text-sm">
                     <Globe className="w-4 h-4 text-[var(--text-muted)]" />
                     {s.source}

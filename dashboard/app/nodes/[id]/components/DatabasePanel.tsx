@@ -5,6 +5,7 @@ import { Database, TrendingUp, Clock, Server, ChevronDown, ChevronUp } from 'luc
 import { Sparkline } from '@/components/charts/Sparkline';
 import { ErrorState } from '@/components/ui/ErrorState';
 import { fetchJson, errorStateFromException, type ApiErrorState } from '@/lib/api-client';
+import { ICON_CARD } from '@/lib/design-tokens';
 
 interface DBCurrent {
   dbEngine: string | null;
@@ -66,7 +67,7 @@ const ENGINE_STYLES: Record<string, { bg: string; color: string; icon: string }>
 
 function EngineBadge({ engine }: { engine: string | null | undefined }) {
   if (!engine) return <span className="text-[var(--text-tertiary)]">—</span>;
-  const style = ENGINE_STYLES[engine] || { bg: 'bg-white/10', color: 'text-[var(--text-secondary)]', icon: '🗄️' };
+  const style = ENGINE_STYLES[engine] || { bg: 'bg-[var(--bg-input)]', color: 'text-[var(--text-secondary)]', icon: '🗄️' };
   return (
     <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium border ${style.bg} ${style.color} border-current/20`}>
       <span>{style.icon}</span>
@@ -119,7 +120,7 @@ function StackedBar({ chaindata, ancient, state, total }: StackedBarProps) {
       <div className="flex flex-wrap gap-3">
         {segments.map((seg) => (
           <div key={seg.label} className="flex items-center gap-1.5 text-xs">
-            <div className="w-2.5 h-2.5 rounded-sm flex-shrink-0" style={{ backgroundColor: seg.color }} />
+            <div className="w-2.5 h-2.5 rounded-xl flex-shrink-0" style={{ backgroundColor: seg.color }} />
             <span className="text-[var(--text-secondary)]">{seg.label}</span>
             <span className="font-medium text-[var(--text-primary)]">{formatBytes(seg.value)}</span>
           </div>
@@ -178,8 +179,8 @@ export default function DatabasePanel({ nodeId, dbEngine }: DatabasePanelProps) 
   if (loading) {
     return (
       <div className="card-xdc animate-pulse">
-        <div className="h-6 w-48 bg-white/10 rounded mb-4" />
-        <div className="h-24 bg-white/5 rounded" />
+        <div className="h-6 w-48 bg-[var(--bg-input)] rounded-xl mb-4" />
+        <div className="h-24 bg-[var(--bg-hover)] rounded-xl" />
       </div>
     );
   }
@@ -190,9 +191,9 @@ export default function DatabasePanel({ nodeId, dbEngine }: DatabasePanelProps) 
       <div className="card-xdc">
         <div className="flex items-center gap-3 mb-2">
           <div className="w-10 h-10 rounded-xl bg-[var(--accent-blue)]/10 flex items-center justify-center">
-            <Database className="w-5 h-5 text-[var(--accent-blue)]" />
+            <Database className={`${ICON_CARD} text-[var(--accent-blue)]`} />
           </div>
-          <h2 className="text-lg font-semibold text-[var(--text-primary)]">Database Deep-Dive</h2>
+          <h2 className="text-base font-medium text-[var(--text-primary)]">Database Deep-Dive</h2>
         </div>
         <ErrorState
           title="Could not load database metrics"
@@ -209,10 +210,10 @@ export default function DatabasePanel({ nodeId, dbEngine }: DatabasePanelProps) 
       <div className="card-xdc">
         <div className="flex items-center gap-3 mb-2">
           <div className="w-10 h-10 rounded-xl bg-[var(--accent-blue)]/10 flex items-center justify-center">
-            <Database className="w-5 h-5 text-[var(--accent-blue)]" />
+            <Database className={`${ICON_CARD} text-[var(--accent-blue)]`} />
           </div>
           <div>
-            <h2 className="text-lg font-semibold text-[var(--text-primary)] flex items-center gap-2">Database Deep-Dive <span className="ml-2 px-2 py-0.5 text-[10px] font-bold bg-gradient-to-r from-blue-500 to-purple-500 text-white rounded-full uppercase tracking-wide">New</span></h2>
+            <h2 className="text-base font-medium text-[var(--text-primary)] flex items-center gap-2">Database Deep-Dive <span className="ml-2 px-2 py-0.5 text-xs font-medium bg-gradient-to-r from-blue-500 to-purple-500 text-[var(--text-primary)] rounded-full uppercase tracking-wide">New</span></h2>
             <p className="text-sm text-[var(--text-tertiary)]">No DB metrics yet — SkyOne agent collecting on next cycle</p>
           </div>
         </div>
@@ -236,17 +237,17 @@ export default function DatabasePanel({ nodeId, dbEngine }: DatabasePanelProps) 
       {/* Header */}
       <div className="flex items-center gap-3 mb-5">
         <div className="w-10 h-10 rounded-xl bg-[var(--accent-blue)]/10 flex items-center justify-center">
-          <Database className="w-5 h-5 text-[var(--accent-blue)]" />
+          <Database className={`${ICON_CARD} text-[var(--accent-blue)]`} />
         </div>
         <div className="flex-1">
-          <h2 className="text-lg font-semibold text-[var(--text-primary)] flex items-center gap-2">Database Deep-Dive <span className="ml-2 px-2 py-0.5 text-[10px] font-bold bg-gradient-to-r from-blue-500 to-purple-500 text-white rounded-full uppercase tracking-wide">New</span></h2>
+          <h2 className="text-base font-medium text-[var(--text-primary)] flex items-center gap-2">Database Deep-Dive <span className="ml-2 px-2 py-0.5 text-xs font-medium bg-gradient-to-r from-blue-500 to-purple-500 text-[var(--text-primary)] rounded-full uppercase tracking-wide">New</span></h2>
           <div className="text-sm text-[var(--text-tertiary)]">
             On-chain data breakdown &amp; growth tracking
           </div>
         </div>
         <button
           onClick={() => setCollapsed((c) => !c)}
-          className="p-2 rounded-lg hover:bg-white/10 text-[var(--text-tertiary)] transition-colors"
+          className="p-2 rounded-xl hover:bg-[var(--bg-input)] text-[var(--text-tertiary)] transition-colors"
           title={collapsed ? 'Expand' : 'Collapse'}
         >
           {collapsed ? <ChevronDown className="w-5 h-5" /> : <ChevronUp className="w-5 h-5" />}
@@ -262,13 +263,13 @@ export default function DatabasePanel({ nodeId, dbEngine }: DatabasePanelProps) 
               <div className="section-header mb-1 flex items-center gap-1">
                 <Server className="w-3.5 h-3.5" /> Total DB Size
               </div>
-              <div className="text-2xl font-bold font-mono-nums text-[var(--text-primary)]">
+              <div className="text-2xl font-medium font-mono-nums text-[var(--text-primary)]">
                 {formatBytes(totalSize)}
               </div>
             </div>
 
             {/* DB Engine */}
-            <div className="p-4 rounded-xl bg-white/5 border border-white/5">
+            <div className="p-4 rounded-xl bg-[var(--bg-hover)] border border-[var(--border-subtle)]">
               <div className="section-header mb-1 flex items-center gap-1">
                 <Database className="w-3.5 h-3.5" /> Engine
               </div>
@@ -282,7 +283,7 @@ export default function DatabasePanel({ nodeId, dbEngine }: DatabasePanelProps) 
               <div className="section-header mb-1 flex items-center gap-1">
                 <TrendingUp className="w-3.5 h-3.5" /> Growth Rate
               </div>
-              <div className="text-lg font-semibold font-mono-nums text-[var(--success)]">
+              <div className="text-base font-medium font-mono-nums text-[var(--success)]">
                 {formatGrowthRate(data?.growthRatePerDay ?? null)}
               </div>
             </div>
@@ -292,7 +293,7 @@ export default function DatabasePanel({ nodeId, dbEngine }: DatabasePanelProps) 
               <div className="section-header mb-1 flex items-center gap-1">
                 <Clock className="w-3.5 h-3.5" /> Est. Disk Full
               </div>
-              <div className="text-lg font-semibold font-mono-nums text-[var(--warning)]">
+              <div className="text-base font-medium font-mono-nums text-[var(--warning)]">
                 {data?.estDaysToFill
                   ? `~${data.estDaysToFill} days`
                   : '—'}
@@ -302,7 +303,7 @@ export default function DatabasePanel({ nodeId, dbEngine }: DatabasePanelProps) 
 
           {/* Section 2: Size Breakdown Stacked Bar */}
           {totalSize > 0 && (
-            <div className="mb-5 p-4 rounded-xl bg-white/[0.02] border border-white/[0.06]">
+            <div className="mb-5 p-4 rounded-xl bg-[var(--bg-hover)] border border-[var(--border-subtle)]">
               <div className="section-header mb-3">Size Breakdown</div>
               <StackedBar
                 chaindata={chaindataSize}
@@ -315,7 +316,7 @@ export default function DatabasePanel({ nodeId, dbEngine }: DatabasePanelProps) 
 
           {/* Section 3: Growth Chart */}
           {sparkData.length >= 2 && (
-            <div className="p-4 rounded-xl bg-white/[0.02] border border-white/[0.06]">
+            <div className="p-4 rounded-xl bg-[var(--bg-hover)] border border-[var(--border-subtle)]">
               <div className="section-header mb-3">DB Size — Last 7 Days</div>
               <Sparkline
                 data={sparkData}

@@ -244,7 +244,7 @@ export default function PeerMap({ peers }: PeerMapProps) {
             <Globe className="w-5 h-5 text-[var(--success)]" />
           </div>
           <div>
-            <h2 className="text-lg font-semibold text-[var(--text-primary)]">Global Peer Distribution</h2>
+            <h2 className="text-base font-medium text-[var(--text-primary)]">Global Peer Distribution</h2>
             <div className="flex items-center gap-2">
               <span className="status-dot active" />
               <span className="text-sm text-[var(--text-secondary)]">Real-time peer locations</span>
@@ -255,14 +255,14 @@ export default function PeerMap({ peers }: PeerMapProps) {
         <div className="flex items-center gap-4 sm:gap-6">
           <div className="text-center sm:text-right">
             <div className="section-header">Inbound</div>
-            <div className="text-xl font-bold font-mono-nums text-[var(--success)]">{inboundCount}</div>
+            <div className="text-base font-medium font-mono-nums text-[var(--success)]">{inboundCount}</div>
           </div>
           <div className="text-center sm:text-right">
             <div className="section-header">Outbound</div>
-            <div className="text-xl font-bold font-mono-nums text-[var(--accent-blue)]">{outboundCount}</div>
+            <div className="text-base font-medium font-mono-nums text-[var(--accent-blue)]">{outboundCount}</div>
           </div>
           <div className="text-center sm:text-right">
-            <div className="text-2xl sm:text-3xl font-bold font-mono-nums text-[var(--accent-blue)]">{peers.totalPeers || 0}</div>
+            <div className="text-2xl sm:text-2xl font-medium font-mono-nums text-[var(--accent-blue)]">{peers.totalPeers || 0}</div>
             <div className="section-header flex items-center gap-1 justify-center sm:justify-end">
               <Users className="w-3 h-3" /> Total Peers
             </div>
@@ -277,7 +277,7 @@ export default function PeerMap({ peers }: PeerMapProps) {
             <Signal className="w-4 h-4 text-[var(--accent-blue)]" />
             <span className="text-xs text-[var(--text-secondary)]">Avg Latency</span>
           </div>
-          <div className="text-xl font-bold font-mono-nums" style={{ color: getLatencyColor(avgLatency) }}>
+          <div className="text-base font-medium font-mono-nums" style={{ color: getLatencyColor(avgLatency) }}>
             {avgLatency}ms
           </div>
         </div>
@@ -287,7 +287,7 @@ export default function PeerMap({ peers }: PeerMapProps) {
             <Star className="w-4 h-4 text-[var(--warning)]" />
             <span className="text-xs text-[var(--text-secondary)]">Avg Score</span>
           </div>
-          <div className="text-xl font-bold font-mono-nums" style={{ color: getScoreColor(avgScore) }}>
+          <div className="text-base font-medium font-mono-nums" style={{ color: getScoreColor(avgScore) }}>
             {avgScore}/100
           </div>
         </div>
@@ -297,7 +297,7 @@ export default function PeerMap({ peers }: PeerMapProps) {
             <MapPin className="w-4 h-4 text-[var(--success)]" />
             <span className="text-xs text-[var(--text-secondary)]">Geo Diversity</span>
           </div>
-          <div className="text-xl font-bold font-mono-nums text-[var(--success)]">
+          <div className="text-base font-medium font-mono-nums text-[var(--success)]">
             {geoDiversityScore}%
           </div>
         </div>
@@ -321,19 +321,19 @@ export default function PeerMap({ peers }: PeerMapProps) {
       <div className="flex flex-wrap gap-3 mb-6">
         <button 
           onClick={() => setShowAddPeerModal(true)}
-          className="flex items-center gap-2 px-4 py-2 rounded-lg bg-[rgba(30,144,255,0.15)] text-[var(--accent-blue)] hover:bg-[rgba(30,144,255,0.25)] transition-colors"
+          className="flex items-center gap-2 px-4 py-2 rounded-xl bg-[rgba(30,144,255,0.15)] text-[var(--accent-blue)] hover:bg-[rgba(30,144,255,0.25)] transition-colors"
         >
           <Plus className="w-4 h-4" />
           Add Static Peer
         </button>
         <button 
           onClick={() => setShowBannedPeers(!showBannedPeers)}
-          className={`flex items-center gap-2 px-4 py-2 rounded-lg transition-colors ${showBannedPeers ? 'bg-[rgba(239,68,68,0.25)] text-[var(--critical)]' : 'bg-[rgba(239,68,68,0.15)] text-[var(--critical)] hover:bg-[rgba(239,68,68,0.25)]'}`}
+          className={`flex items-center gap-2 px-4 py-2 rounded-xl transition-colors ${showBannedPeers ? 'bg-[rgba(239,68,68,0.25)] text-[var(--critical)]' : 'bg-[rgba(239,68,68,0.15)] text-[var(--critical)] hover:bg-[rgba(239,68,68,0.25)]'}`}
         >
           <Ban className="w-4 h-4" />
           Banned Peers ({mockBannedPeers.length})
         </button>
-        <button className="flex items-center gap-2 px-4 py-2 rounded-lg bg-[rgba(16,185,129,0.15)] text-[var(--success)] hover:bg-[rgba(16,185,129,0.25)] transition-colors">
+        <button className="flex items-center gap-2 px-4 py-2 rounded-xl bg-[rgba(16,185,129,0.15)] text-[var(--success)] hover:bg-[rgba(16,185,129,0.25)] transition-colors">
           <Settings className="w-4 h-4" />
           Optimize Peers
         </button>
@@ -342,8 +342,8 @@ export default function PeerMap({ peers }: PeerMapProps) {
       {/* Add Peer Modal */}
       {showAddPeerModal && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-[var(--bg-card)] rounded-2xl p-6 max-w-lg w-full border border-[rgba(255,255,255,0.1)]">
-            <h3 className="text-lg font-semibold text-[var(--text-primary)] mb-4">Add Static Peer</h3>
+          <div className="bg-[var(--bg-card)] rounded-xl p-6 max-w-lg w-full border border-[rgba(255,255,255,0.1)]">
+            <h3 className="text-base font-medium text-[var(--text-primary)] mb-4">Add Static Peer</h3>
             <div className="space-y-4">
               <div>
                 <label htmlFor="add-peer-enode" className="block text-sm text-[var(--text-secondary)] mb-2">Enode URL</label>
@@ -353,19 +353,19 @@ export default function PeerMap({ peers }: PeerMapProps) {
                   value={newPeerEnode}
                   onChange={(e) => setNewPeerEnode(e.target.value)}
                   placeholder="enode://pubkey@ip:port"
-                  className="w-full px-4 py-2 rounded-lg bg-[var(--bg-body)] border border-[rgba(255,255,255,0.1)] text-[var(--text-primary)] text-sm focus:outline-none focus:border-[var(--accent-blue)]"
+                  className="w-full px-4 py-2 rounded-xl bg-[var(--bg-body)] border border-[rgba(255,255,255,0.1)] text-[var(--text-primary)] text-sm focus:outline-none focus:border-[var(--accent-blue)]"
                 />
               </div>
               <div className="flex gap-3">
                 <button 
                   onClick={handleAddPeer}
-                  className="flex-1 py-2 rounded-lg bg-[var(--accent-blue)] text-white font-medium hover:bg-[var(--blue-hover)] transition-colors"
+                  className="flex-1 py-2 rounded-xl bg-[var(--accent-blue)] text-[var(--text-primary)] font-medium hover:bg-[var(--blue-hover)] transition-colors"
                 >
                   Add Peer
                 </button>
                 <button 
                   onClick={() => setShowAddPeerModal(false)}
-                  className="flex-1 py-2 rounded-lg bg-[rgba(255,255,255,0.1)] text-[var(--text-primary)] hover:bg-[rgba(255,255,255,0.15)] transition-colors"
+                  className="flex-1 py-2 rounded-xl bg-[rgba(255,255,255,0.1)] text-[var(--text-primary)] hover:bg-[rgba(255,255,255,0.15)] transition-colors"
                 >
                   Cancel
                 </button>
@@ -378,7 +378,7 @@ export default function PeerMap({ peers }: PeerMapProps) {
       {/* Banned Peers Section */}
       {showBannedPeers && (
         <div className="mb-6 p-4 rounded-xl bg-[var(--bg-card)] border border-[rgba(239,68,68,0.3)]">
-          <h3 className="text-sm font-semibold text-[var(--critical)] mb-3 flex items-center gap-2">
+          <h3 className="text-sm font-medium text-[var(--critical)] mb-3 flex items-center gap-2">
             <Ban className="w-4 h-4" />
             Banned Peers ({mockBannedPeers.length})
           </h3>
@@ -447,7 +447,7 @@ export default function PeerMap({ peers }: PeerMapProps) {
                 {sortedCountries.map(([code, info], index) => (
                   <div
                     key={code}
-                    className={`flex items-center justify-between p-2 sm:p-3 rounded-lg cursor-pointer transition-all ${
+                    className={`flex items-center justify-between p-2 sm:p-3 rounded-xl cursor-pointer transition-all ${
                       selectedCountry === code
                         ? 'bg-[rgba(30,144,255,0.15)] border border-[rgba(30,144,255,0.3)]'
                         : 'hover:bg-[rgba(255,255,255,0.03)] border border-transparent'
@@ -455,13 +455,13 @@ export default function PeerMap({ peers }: PeerMapProps) {
                     onClick={() => setSelectedCountry(selectedCountry === code ? null : code)}
                   >
                     <div className="flex items-center gap-2 sm:gap-3">
-                      <span className="w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-[var(--bg-card)] flex items-center justify-center text-xs font-bold text-[var(--text-secondary)]">
+                      <span className="w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-[var(--bg-card)] flex items-center justify-center text-xs font-medium text-[var(--text-secondary)]">
                         {index + 1}
                       </span>
                       <span className="inline-flex">{getCountryFlag(code)}</span>
                       <span className="text-xs sm:text-sm text-[var(--text-primary)] truncate max-w-[60px] sm:max-w-[80px]">{info.name}</span>
                     </div>
-                    <span className="text-sm font-bold font-mono-nums text-[var(--accent-blue)]">{info.count}</span>
+                    <span className="text-sm font-medium font-mono-nums text-[var(--accent-blue)]">{info.count}</span>
                   </div>
                 ))}
               </div>
@@ -482,12 +482,12 @@ export default function PeerMap({ peers }: PeerMapProps) {
       {/* Peer List Table with Scoring */}
       <div className="mt-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between mb-4 gap-3">
-          <h3 className="text-lg font-semibold text-[var(--text-primary)]">Connected Peers with Scoring</h3>
+          <h3 className="text-base font-medium text-[var(--text-primary)]">Connected Peers with Scoring</h3>
           <div className="flex items-center gap-2 text-sm flex-wrap">
             <span className="text-[var(--text-secondary)]">Sort by:</span>
             <button
               onClick={() => handleSort('score')}
-              className={`flex items-center gap-1 px-3 py-1 rounded-lg transition-colors ${
+              className={`flex items-center gap-1 px-3 py-1 rounded-xl transition-colors ${
                 sortField === 'score' 
                   ? 'bg-[rgba(30,144,255,0.15)] text-[var(--accent-blue)]' 
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -498,7 +498,7 @@ export default function PeerMap({ peers }: PeerMapProps) {
             </button>
             <button
               onClick={() => handleSort('latency')}
-              className={`flex items-center gap-1 px-3 py-1 rounded-lg transition-colors ${
+              className={`flex items-center gap-1 px-3 py-1 rounded-xl transition-colors ${
                 sortField === 'latency' 
                   ? 'bg-[rgba(30,144,255,0.15)] text-[var(--accent-blue)]' 
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -509,7 +509,7 @@ export default function PeerMap({ peers }: PeerMapProps) {
             </button>
             <button
               onClick={() => handleSort('country')}
-              className={`flex items-center gap-1 px-3 py-1 rounded-lg transition-colors ${
+              className={`flex items-center gap-1 px-3 py-1 rounded-xl transition-colors ${
                 sortField === 'country' 
                   ? 'bg-[rgba(30,144,255,0.15)] text-[var(--accent-blue)]' 
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -520,7 +520,7 @@ export default function PeerMap({ peers }: PeerMapProps) {
             </button>
             <button
               onClick={() => handleSort('version')}
-              className={`flex items-center gap-1 px-3 py-1 rounded-lg transition-colors ${
+              className={`flex items-center gap-1 px-3 py-1 rounded-xl transition-colors ${
                 sortField === 'version' 
                   ? 'bg-[rgba(30,144,255,0.15)] text-[var(--accent-blue)]' 
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -615,14 +615,14 @@ export default function PeerMap({ peers }: PeerMapProps) {
                       <div className="flex items-center justify-end gap-2">
                         <button 
                           onClick={() => handleRemovePeer(peer.id)}
-                          className="p-1 rounded hover:bg-[rgba(239,68,68,0.15)] text-[var(--text-secondary)] hover:text-[var(--critical)] transition-colors"
+                          className="p-1 rounded-xl hover:bg-[rgba(239,68,68,0.15)] text-[var(--text-secondary)] hover:text-[var(--critical)] transition-colors"
                           title="Remove peer"
                         >
                           <Minus className="w-4 h-4" />
                         </button>
                         <button 
                           onClick={() => handleBanPeer(peer.id)}
-                          className="p-1 rounded hover:bg-[rgba(239,68,68,0.15)] text-[var(--text-secondary)] hover:text-[var(--critical)] transition-colors"
+                          className="p-1 rounded-xl hover:bg-[rgba(239,68,68,0.15)] text-[var(--text-secondary)] hover:text-[var(--critical)] transition-colors"
                           title="Ban peer"
                         >
                           <Ban className="w-4 h-4" />
@@ -648,13 +648,13 @@ export default function PeerMap({ peers }: PeerMapProps) {
 function getCountryFlag(countryCode: string): React.ReactNode {
   if (!countryCode) {
     return (
-      <span className="w-5 h-5 rounded-full bg-[var(--accent-blue)]/20 flex items-center justify-center text-[12px] font-bold text-[var(--accent-blue)]">
+      <span className="w-5 h-5 rounded-full bg-[var(--accent-blue)]/20 flex items-center justify-center text-xs font-medium text-[var(--accent-blue)]">
         ?
       </span>
     );
   }
   return (
-    <span className="w-5 h-5 rounded-full bg-[var(--accent-blue)]/20 flex items-center justify-center text-[12px] font-bold text-[var(--accent-blue)]">
+    <span className="w-5 h-5 rounded-full bg-[var(--accent-blue)]/20 flex items-center justify-center text-xs font-medium text-[var(--accent-blue)]">
       {countryCode.toUpperCase()}
     </span>
   );

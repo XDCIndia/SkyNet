@@ -47,7 +47,7 @@ function StatusCell({ status }: { status: LocalnetNodeStatus }) {
 export default function LocalnetNodeTable({ nodes, tip }: LocalnetNodeTableProps) {
   return (
     <div className="overflow-x-auto">
-      <table className="w-full text-[13px] tracking-[-0.15px]">
+      <table className="w-full text-sm tracking-[-0.15px]">
         <caption className="sr-only">
           Local test network nodes — block, peers, sync state and health per node
         </caption>
@@ -57,7 +57,7 @@ export default function LocalnetNodeTable({ nodes, tip }: LocalnetNodeTableProps
               <th
                 key={h}
                 scope="col"
-                className="px-3 py-2 text-left text-[12px] font-semibold text-[var(--text-secondary)] whitespace-nowrap"
+                className="px-3 py-2 text-left text-xs font-medium text-[var(--text-secondary)] whitespace-nowrap"
               >
                 {h}
               </th>
@@ -74,7 +74,7 @@ export default function LocalnetNodeTable({ nodes, tip }: LocalnetNodeTableProps
                   <th
                     scope="colgroup"
                     colSpan={COLUMNS.length}
-                    className="px-3 py-1.5 text-left text-[12px] font-semibold uppercase tracking-wider text-[var(--text-tertiary)]"
+                    className="px-3 py-1.5 text-left text-xs font-medium uppercase tracking-wider text-[var(--text-tertiary)]"
                   >
                     {title}
                   </th>
@@ -86,7 +86,7 @@ export default function LocalnetNodeTable({ nodes, tip }: LocalnetNodeTableProps
                       : null;
                   return (
                     <tr key={node.name} className="hover:bg-[var(--bg-hover)] transition-colors">
-                      <td className="px-3 py-1.5 text-[14px] font-medium text-[var(--text-primary)] whitespace-nowrap">
+                      <td className="px-3 py-1.5 text-base font-medium text-[var(--text-primary)] whitespace-nowrap">
                         {node.name}
                       </td>
                       <td
@@ -97,11 +97,11 @@ export default function LocalnetNodeTable({ nodes, tip }: LocalnetNodeTableProps
                           const c = parseClient(node.clientVersion, node.client);
                           return (
                             <>
-                              <span className="text-[13px] font-medium text-[var(--text-primary)]">
+                              <span className="text-sm font-medium text-[var(--text-primary)]">
                                 {c.name}
                               </span>
                               {c.version && (
-                                <span className="block text-[11px] font-mono text-[var(--text-tertiary)] max-w-[180px] truncate">
+                                <span className="block text-xs font-mono text-[var(--text-tertiary)] max-w-[180px] truncate">
                                   {c.version}
                                 </span>
                               )}
@@ -109,7 +109,7 @@ export default function LocalnetNodeTable({ nodes, tip }: LocalnetNodeTableProps
                           );
                         })()}
                       </td>
-                      <td className="px-3 py-1.5 font-mono text-[13px] text-[var(--text-secondary)] tabular-nums">
+                      <td className="px-3 py-1.5 font-mono text-sm text-[var(--text-secondary)] tabular-nums">
                         {node.port}
                       </td>
                       <td className="px-3 py-1.5 tabular-nums">

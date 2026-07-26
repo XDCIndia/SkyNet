@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useMemo } from 'react';
 import { Users, ChevronDown, ChevronUp, ArrowDownLeft, ArrowUpRight, Network } from 'lucide-react';
+import { ICON_CARD } from '@/lib/design-tokens';
 
 interface PeerData {
   ip: string;
@@ -106,8 +107,8 @@ export default function PeerQuality({ nodeId }: PeerQualityProps) {
   if (loading) {
     return (
       <div className="card-xdc animate-pulse">
-        <div className="h-6 bg-[var(--bg-hover)] rounded w-1/3 mb-4"></div>
-        <div className="h-32 bg-[var(--bg-hover)] rounded"></div>
+        <div className="h-6 bg-[var(--bg-hover)] rounded-xl w-1/3 mb-4"></div>
+        <div className="h-32 bg-[var(--bg-hover)] rounded-xl"></div>
       </div>
     );
   }
@@ -157,10 +158,10 @@ export default function PeerQuality({ nodeId }: PeerQualityProps) {
       >
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[var(--accent-blue)]/20 to-purple-500/10 flex items-center justify-center">
-            <Network className="w-5 h-5 text-[var(--accent-blue)]" />
+            <Network className={`${ICON_CARD} text-[var(--accent-blue)]`} />
           </div>
           <div>
-            <h2 className="text-lg font-semibold text-[var(--text-primary)]">Peer Quality</h2>
+            <h2 className="text-base font-medium text-[var(--text-primary)]">Peer Quality</h2>
             <div className="flex items-center gap-2">
               <span className="status-dot active" aria-hidden="true" />
               <span className="text-sm text-[var(--text-tertiary)]">Client diversity &amp; connections</span>
@@ -169,7 +170,7 @@ export default function PeerQuality({ nodeId }: PeerQualityProps) {
         </div>
         <div className="flex items-center gap-4">
           <div className="text-right">
-            <div className="text-2xl font-bold font-mono-nums text-[var(--accent-blue)]">{data.diversity.total}</div>
+            <div className="text-2xl font-medium font-mono-nums text-[var(--accent-blue)]">{data.diversity.total}</div>
             <div className="section-header">Total Peers</div>
           </div>
           {expanded
@@ -193,7 +194,7 @@ export default function PeerQuality({ nodeId }: PeerQualityProps) {
                 />
                 {/* Inner white circle to make it a donut */}
                 <div className="absolute inset-6 rounded-full bg-[var(--bg-card)] flex items-center justify-center flex-col">
-                  <span className="text-2xl font-bold font-mono-nums text-[var(--text-primary)]">{data.diversity.total}</span>
+                  <span className="text-2xl font-medium font-mono-nums text-[var(--text-primary)]">{data.diversity.total}</span>
                   <span className="text-xs text-[var(--text-tertiary)]">peers</span>
                 </div>
               </div>
@@ -202,7 +203,7 @@ export default function PeerQuality({ nodeId }: PeerQualityProps) {
             {/* Legend */}
             <div className="flex flex-col justify-center space-y-2">
               {donutSegments.map((seg) => (
-                <div key={seg.client} className="flex items-center justify-between px-3 py-2 rounded-lg bg-[var(--bg-hover)]">
+                <div key={seg.client} className="flex items-center justify-between px-3 py-2 rounded-xl bg-[var(--bg-hover)]">
                   <div className="flex items-center gap-2">
                     <span
                       className="w-3 h-3 rounded-full"
@@ -246,18 +247,18 @@ export default function PeerQuality({ nodeId }: PeerQualityProps) {
           {/* Section 2: Peer Table */}
           <div>
             <div className="flex items-center justify-between mb-3">
-              <h3 className="text-sm font-semibold text-[var(--text-primary)]">Connected Peers</h3>
+              <h3 className="text-sm font-medium text-[var(--text-primary)]">Connected Peers</h3>
               <div className="flex items-center gap-2 text-xs">
                 <span className="text-[var(--text-tertiary)]">Sort:</span>
                 <button
                   onClick={() => handleSort('client')}
-                  className={`px-2 py-1 rounded ${sortField === 'client' ? 'bg-[var(--accent-blue-glow)] text-[var(--accent-blue)]' : 'text-[var(--text-tertiary)]'}`}
+                  className={`px-2 py-1 rounded-xl ${sortField === 'client' ? 'bg-[var(--accent-blue-glow)] text-[var(--accent-blue)]' : 'text-[var(--text-tertiary)]'}`}
                 >
                   Client {sortField === 'client' && (sortDir === 'asc' ? '↑' : '↓')}
                 </button>
                 <button
                   onClick={() => handleSort('direction')}
-                  className={`px-2 py-1 rounded ${sortField === 'direction' ? 'bg-[var(--accent-blue-glow)] text-[var(--accent-blue)]' : 'text-[var(--text-tertiary)]'}`}
+                  className={`px-2 py-1 rounded-xl ${sortField === 'direction' ? 'bg-[var(--accent-blue-glow)] text-[var(--accent-blue)]' : 'text-[var(--text-tertiary)]'}`}
                 >
                   Dir {sortField === 'direction' && (sortDir === 'asc' ? '↑' : '↓')}
                 </button>
@@ -290,7 +291,7 @@ export default function PeerQuality({ nodeId }: PeerQualityProps) {
                         </td>
                         <td className="py-2 px-3 truncate max-w-[200px]" title={peer.clientVersion}>
                           <span
-                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs"
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-xl text-xs"
                             style={{
                               backgroundColor: `${CLIENT_COLORS[peer.clientType] || CLIENT_COLORS.unknown}20`,
                               color: CLIENT_COLORS[peer.clientType] || CLIENT_COLORS.unknown,
@@ -302,12 +303,12 @@ export default function PeerQuality({ nodeId }: PeerQualityProps) {
                         <td className="py-2 px-3">
                           <div className="flex flex-wrap gap-1">
                             {(peer.caps || []).slice(0, 3).map((cap, i) => (
-                              <span key={i} className="px-1.5 py-0.5 text-[10px] bg-[var(--bg-card)] text-[var(--text-tertiary)] rounded">
+                              <span key={i} className="px-1.5 py-0.5 text-xs bg-[var(--bg-card)] text-[var(--text-tertiary)] rounded-xl">
                                 {cap}
                               </span>
                             ))}
                             {(peer.caps || []).length > 3 && (
-                              <span className="text-[10px] text-[var(--text-tertiary)]">+{peer.caps.length - 3}</span>
+                              <span className="text-xs text-[var(--text-tertiary)]">+{peer.caps.length - 3}</span>
                             )}
                           </div>
                         </td>
@@ -320,8 +321,8 @@ export default function PeerQuality({ nodeId }: PeerQualityProps) {
                         <td className="py-2 px-3 text-[var(--text-tertiary)]">
                           {peer.country ? (
                             <span className="inline-flex items-center gap-1">
-                              <span className="font-bold text-[10px]">{peer.country}</span>
-                              {peer.city && <span className="text-[10px]">{peer.city}</span>}
+                              <span className="font-medium text-xs">{peer.country}</span>
+                              {peer.city && <span className="text-xs">{peer.city}</span>}
                             </span>
                           ) : (
                             <span className="text-xs">—</span>
@@ -337,7 +338,7 @@ export default function PeerQuality({ nodeId }: PeerQualityProps) {
             {sortedPeers.length > 25 && (
               <button
                 onClick={() => setShowAllPeers(!showAllPeers)}
-                className="mt-3 w-full py-2 text-sm text-[var(--accent-blue)] hover:bg-[var(--bg-hover)] rounded-lg transition-colors"
+                className="mt-3 w-full py-2 text-sm text-[var(--accent-blue)] hover:bg-[var(--bg-hover)] rounded-xl transition-colors"
               >
                 {showAllPeers ? 'Show Less' : `Show All ${sortedPeers.length} Peers`}
               </button>

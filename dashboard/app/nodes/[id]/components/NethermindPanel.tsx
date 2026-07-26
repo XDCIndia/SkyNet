@@ -31,13 +31,13 @@ function Gauge({ label, value, max }: { label: string; value: number; max: numbe
     pct < 50 ? '#4ade80' : pct < 80 ? '#facc15' : '#f87171';
   return (
     <div>
-      <div className="flex justify-between text-xs text-gray-300 mb-1">
+      <div className="flex justify-between text-xs text-[var(--text-secondary)] mb-1">
         <span>{label}</span>
         <span className="font-mono">
           {value.toLocaleString()} / {max.toLocaleString()}
         </span>
       </div>
-      <div className="w-full bg-gray-700 rounded-full h-2">
+      <div className="w-full bg-[var(--bg-card-hover)] rounded-full h-2">
         <div
           className="h-2 rounded-full transition-all duration-500"
           style={{ width: `${pct}%`, background: color }}
@@ -49,9 +49,9 @@ function Gauge({ label, value, max }: { label: string; value: number; max: numbe
 
 function StatRow({ label, value }: { label: string; value: React.ReactNode }) {
   return (
-    <div className="flex justify-between text-sm py-1.5 border-b border-gray-700 last:border-0">
-      <span className="text-gray-400">{label}</span>
-      <span className="text-white font-mono">{value}</span>
+    <div className="flex justify-between text-sm py-1.5 border-b border-[var(--border-card)] last:border-0">
+      <span className="text-[var(--text-secondary)]">{label}</span>
+      <span className="text-[var(--text-primary)] font-mono">{value}</span>
     </div>
   );
 }
@@ -71,15 +71,15 @@ export default function NethermindPanel({ status, metrics }: Props) {
   }
 
   return (
-    <div className="bg-gray-800 rounded-xl p-5">
+    <div className="bg-[var(--bg-card)] rounded-xl p-5">
       <div className="flex items-center gap-2 mb-4">
         <div className="w-2 h-6 rounded-full" style={{ background: '#fb923c' }} />
-        <h2 className="text-lg font-semibold text-white flex items-center gap-2">Nethermind Internals <span className="ml-2 px-2 py-0.5 text-[10px] font-bold bg-gradient-to-r from-blue-500 to-purple-500 text-white rounded-full uppercase tracking-wide">New</span></h2>
+        <h2 className="text-base font-medium text-[var(--text-primary)] flex items-center gap-2">Nethermind Internals <span className="ml-2 px-2 py-0.5 text-xs font-medium bg-gradient-to-r from-blue-500 to-purple-500 text-[var(--text-primary)] rounded-full uppercase tracking-wide">New</span></h2>
       </div>
 
       {/* XdcStateRootCache */}
       <div className="mb-4">
-        <p className="text-xs text-gray-400 uppercase tracking-wide mb-3">
+        <p className="text-xs text-[var(--text-secondary)] uppercase tracking-wide mb-3">
           XdcStateRootCache
         </p>
 
@@ -88,27 +88,27 @@ export default function NethermindPanel({ status, metrics }: Props) {
             <Gauge label="Cache Usage" value={cache.size} max={cache.maxSize || 1} />
 
             <div className="grid grid-cols-2 gap-3">
-              <div className="bg-gray-700 rounded-lg p-3 text-center">
-                <p className="text-xs text-gray-400 mb-1">Hit Rate</p>
-                <p className="text-2xl font-bold text-green-400">
+              <div className="bg-[var(--bg-card-hover)] rounded-xl p-3 text-center">
+                <p className="text-xs text-[var(--text-secondary)] mb-1">Hit Rate</p>
+                <p className="text-2xl font-medium text-green-400">
                   {hitRate != null ? `${hitRate}%` : '—'}
                 </p>
-                <p className="text-xs text-gray-500 mt-0.5">
+                <p className="text-xs text-[var(--text-tertiary)] mt-0.5">
                   {cache.hits.toLocaleString()} hits
                 </p>
               </div>
-              <div className="bg-gray-700 rounded-lg p-3 text-center">
-                <p className="text-xs text-gray-400 mb-1">Miss Rate</p>
-                <p className="text-2xl font-bold text-orange-400">
+              <div className="bg-[var(--bg-card-hover)] rounded-xl p-3 text-center">
+                <p className="text-xs text-[var(--text-secondary)] mb-1">Miss Rate</p>
+                <p className="text-2xl font-medium text-orange-400">
                   {missRate != null ? `${missRate}%` : '—'}
                 </p>
-                <p className="text-xs text-gray-500 mt-0.5">
+                <p className="text-xs text-[var(--text-tertiary)] mt-0.5">
                   {cache.misses.toLocaleString()} misses
                 </p>
               </div>
             </div>
 
-            <div className="bg-gray-700 rounded-lg p-3">
+            <div className="bg-[var(--bg-card-hover)] rounded-xl p-3">
               <StatRow label="Cache Size" value={cache.size.toLocaleString()} />
               <StatRow label="Max Cache Size" value={cache.maxSize.toLocaleString()} />
               <StatRow
@@ -118,9 +118,9 @@ export default function NethermindPanel({ status, metrics }: Props) {
             </div>
           </div>
         ) : (
-          <div className="bg-gray-700 rounded-lg p-4 text-center">
-            <p className="text-gray-400 text-sm">Cache metrics not available.</p>
-            <p className="text-gray-500 text-xs mt-1">
+          <div className="bg-[var(--bg-card-hover)] rounded-xl p-4 text-center">
+            <p className="text-[var(--text-secondary)] text-sm">Cache metrics not available.</p>
+            <p className="text-[var(--text-tertiary)] text-xs mt-1">
               Ensure SkyOne agent is running with Nethermind metrics enabled.
             </p>
           </div>
@@ -132,10 +132,10 @@ export default function NethermindPanel({ status, metrics }: Props) {
         metrics?.dbSize != null ||
         metrics?.chainLevelCacheSize != null) && (
         <div>
-          <p className="text-xs text-gray-400 uppercase tracking-wide mb-2">
+          <p className="text-xs text-[var(--text-secondary)] uppercase tracking-wide mb-2">
             Additional Stats
           </p>
-          <div className="bg-gray-700 rounded-lg p-3">
+          <div className="bg-[var(--bg-card-hover)] rounded-xl p-3">
             {metrics.prunedBlocks != null && (
               <StatRow
                 label="Pruned Blocks"

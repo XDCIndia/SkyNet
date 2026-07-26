@@ -18,6 +18,7 @@ import {
   Check,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { ICON_CARD, ICON_EMPTY } from '@/lib/design-tokens';
 
 // ── Types ────────────────────────────────────────────────────
 
@@ -115,7 +116,7 @@ function FieldError({ id, message }: { id: string; message: string }) {
 // ── Input class helper ────────────────────────────────────────
 
 function inputClass(hasError: boolean, isValid: boolean): string {
-  const base = 'w-full px-4 py-2 bg-[var(--bg-hover)] rounded-lg text-[var(--text-primary)] focus:outline-none transition-colors';
+  const base = 'w-full px-4 py-2 bg-[var(--bg-hover)] rounded-xl text-[var(--text-primary)] focus:outline-none transition-colors';
   if (hasError) return `${base} border border-[var(--critical)]`;
   if (isValid) return `${base} border border-[var(--success)]`;
   return `${base} border border-[var(--border-subtle)] focus:border-[var(--accent-blue)]`;
@@ -314,27 +315,27 @@ export default function RegisterPage() {
         <div className="max-w-2xl mx-auto">
           <div className="text-center mb-8">
             <div className="w-16 h-16 rounded-full bg-[var(--success)]/10 flex items-center justify-center mx-auto mb-4">
-              <CheckCircle className="w-8 h-8 text-[var(--success)]" />
+              <CheckCircle className={`${ICON_EMPTY} text-[var(--success)]`} />
             </div>
-            <h1 className="text-2xl font-bold text-[var(--text-primary)] mb-2">Registration Complete!</h1>
+            <h1 className="text-2xl font-medium text-[var(--text-primary)] mb-2">Registration Complete!</h1>
             <p className="text-[var(--text-secondary)]">Your node has been registered successfully.</p>
           </div>
 
           <div className="bg-[var(--bg-card)] rounded-xl border border-[var(--border-subtle)] p-6 mb-6">
             <div className="flex items-center gap-2 mb-4">
-              <AlertCircle className="w-5 h-5 text-[var(--warning)]" />
-              <h2 className="text-lg font-semibold text-[var(--text-primary)]">Save Your API Key</h2>
+              <AlertCircle className={`${ICON_CARD} text-[var(--warning)]`} />
+              <h2 className="text-base font-medium text-[var(--text-primary)]">Save Your API Key</h2>
             </div>
             <p className="text-sm text-[var(--text-secondary)] mb-4">
               This API key will only be shown once. Store it securely — you will need it to configure your node agent.
             </p>
-            <div className="flex items-center gap-3 p-4 bg-[var(--bg-hover)] rounded-lg border border-[var(--warning)]/20">
+            <div className="flex items-center gap-3 p-4 bg-[var(--bg-hover)] rounded-xl border border-[var(--warning)]/20">
               <code className="flex-1 font-mono text-sm text-[var(--accent-blue)] break-all">
                 {result.data?.apiKey}
               </code>
               <button
                 onClick={() => handleCopy(result.data?.apiKey || '', 'key')}
-                className="p-2 hover:bg-[var(--bg-body)] rounded-lg transition-colors flex-shrink-0"
+                className="p-2 hover:bg-[var(--bg-body)] rounded-xl transition-colors flex-shrink-0"
                 aria-label={copiedKey ? 'API key copied' : 'Copy API key'}
               >
                 {copiedKey ? (
@@ -348,21 +349,21 @@ export default function RegisterPage() {
 
           <div className="bg-[var(--bg-card)] rounded-xl border border-[var(--border-subtle)] p-6 mb-6">
             <div className="flex items-center gap-2 mb-4">
-              <Terminal className="w-5 h-5 text-[var(--accent-blue)]" />
-              <h2 className="text-lg font-semibold text-[var(--text-primary)]">Agent Installation</h2>
+              <Terminal className={`${ICON_CARD} text-[var(--accent-blue)]`} />
+              <h2 className="text-base font-medium text-[var(--text-primary)]">Agent Installation</h2>
             </div>
             <p className="text-sm text-[var(--text-secondary)] mb-4">
               Run this command on your server to install and configure the XDC SkyNet agent:
             </p>
             <div className="relative">
-              <pre className="p-4 bg-[var(--bg-body)] rounded-lg border border-[var(--border-subtle)] overflow-x-auto">
+              <pre className="p-4 bg-[var(--bg-body)] rounded-xl border border-[var(--border-subtle)] overflow-x-auto">
                 <code className="text-sm font-mono text-[var(--text-secondary)]">
                   {result.setupCommand}
                 </code>
               </pre>
               <button
                 onClick={() => handleCopy(result.setupCommand || '', 'command')}
-                className="absolute top-2 right-2 p-2 hover:bg-[var(--bg-hover)] rounded-lg transition-colors"
+                className="absolute top-2 right-2 p-2 hover:bg-[var(--bg-hover)] rounded-xl transition-colors"
                 aria-label={copiedCommand ? 'Command copied' : 'Copy command'}
               >
                 {copiedCommand ? (
@@ -399,10 +400,10 @@ export default function RegisterPage() {
           </div>
 
           <div className="flex flex-col sm:flex-row gap-3">
-            <a href="/" className="flex-1 px-4 py-3 bg-[var(--accent-blue)] text-white rounded-lg text-center font-medium hover:bg-[var(--accent-blue)]/90 transition-colors">
+            <a href="/" className="flex-1 px-4 py-3 bg-[var(--accent-blue)] text-[var(--text-primary)] rounded-xl text-center font-medium hover:bg-[var(--accent-blue)]/90 transition-colors">
               Go to Dashboard
             </a>
-            <a href="/explorer" className="flex-1 px-4 py-3 bg-[var(--bg-hover)] text-[var(--text-primary)] rounded-lg text-center font-medium hover:bg-[var(--bg-hover)]/80 transition-colors">
+            <a href="/explorer" className="flex-1 px-4 py-3 bg-[var(--bg-hover)] text-[var(--text-primary)] rounded-xl text-center font-medium hover:bg-[var(--bg-hover)]/80 transition-colors">
               View Network Explorer
             </a>
           </div>
@@ -442,7 +443,7 @@ export default function RegisterPage() {
             <div className="w-14 h-14 rounded-xl bg-gradient-to-br from-[var(--accent-blue)]/20 to-[var(--success)]/20 flex items-center justify-center mx-auto mb-4 border border-[var(--accent-blue)]/30">
               <Server className="w-7 h-7 text-[var(--accent-blue)]" />
             </div>
-            <h1 className="text-2xl font-bold text-[var(--text-primary)] mb-2">Register Your Node</h1>
+            <h1 className="text-2xl font-medium text-[var(--text-primary)] mb-2">Register Your Node</h1>
             <p className="text-[var(--text-secondary)]">Join the XDC SkyNet monitoring network</p>
           </div>
 
@@ -453,7 +454,7 @@ export default function RegisterPage() {
           <div className="bg-[var(--bg-card)] rounded-xl border border-[var(--border-subtle)] p-6">
             {step === 1 && (
               <>
-                <h2 className="text-lg font-semibold text-[var(--text-primary)] mb-4">Node Configuration</h2>
+                <h2 className="text-base font-medium text-[var(--text-primary)] mb-4">Node Configuration</h2>
 
                 <div className="space-y-4">
                   {/* Node Name */}
@@ -554,7 +555,7 @@ export default function RegisterPage() {
                             setErrors((prev) => ({ ...prev, role: undefined }));
                             setTouched((prev) => ({ ...prev, role: true }));
                           }}
-                          className={`flex items-start gap-3 p-4 rounded-lg border text-left transition-all ${
+                          className={`flex items-start gap-3 p-4 rounded-xl border text-left transition-all ${
                             form.role === role.value
                               ? 'border-[var(--accent-blue)] bg-[var(--accent-blue)]/5'
                               : 'border-[var(--border-subtle)] hover:border-[var(--accent-blue)]/50'
@@ -587,7 +588,7 @@ export default function RegisterPage() {
 
             {step === 2 && (
               <>
-                <h2 className="text-lg font-semibold text-[var(--text-primary)] mb-4">Contact Information</h2>
+                <h2 className="text-base font-medium text-[var(--text-primary)] mb-4">Contact Information</h2>
 
                 <div className="space-y-4">
                   {/* Email */}
@@ -660,7 +661,7 @@ export default function RegisterPage() {
                   <div
                     role="alert"
                     aria-live="assertive"
-                    className="mt-4 p-3 bg-[var(--critical)]/10 border border-[var(--critical)]/20 rounded-lg text-[var(--critical)] text-sm"
+                    className="mt-4 p-3 bg-[var(--critical)]/10 border border-[var(--critical)]/20 rounded-xl text-[var(--critical)] text-sm"
                   >
                     <strong>{result.error}</strong>
                     {result.details && Array.isArray(result.details) && result.details.length > 0 && (

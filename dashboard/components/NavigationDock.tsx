@@ -17,6 +17,7 @@ import {
   Pickaxe,
   Network
 } from 'lucide-react';
+import { ICON_NAV } from '@/lib/design-tokens';
 
 interface NavItem {
   id: string;
@@ -26,24 +27,24 @@ interface NavItem {
 }
 
 const navItems: NavItem[] = [
-  { id: 'dashboard', label: 'Dashboard', icon: <LayoutDashboard className="w-5 h-5" />, path: '/' },
-  { id: 'executive', label: 'Executive', icon: <Building2 className="w-5 h-5" />, path: '/executive' },
-  { id: 'fleet', label: 'Fleet', icon: <Wrench className="w-5 h-5" />, path: '/fleet' },
-  { id: 'stats', label: 'Stats', icon: <Gauge className="w-5 h-5" />, path: '/stats' },
-  { id: 'peers', label: 'Peers', icon: <Globe className="w-5 h-5" />, path: '/peers' },
-  { id: 'masternodes', label: 'Masternodes', icon: <Pickaxe className="w-5 h-5" />, path: '/masternodes' },
-  { id: 'localnet', label: 'Local Net', icon: <Network className="w-5 h-5" />, path: '/localnet' },
+  { id: 'dashboard', label: 'Dashboard', icon: <LayoutDashboard className={ICON_NAV} />, path: '/' },
+  { id: 'executive', label: 'Executive', icon: <Building2 className={ICON_NAV} />, path: '/executive' },
+  { id: 'fleet', label: 'Fleet', icon: <Wrench className={ICON_NAV} />, path: '/fleet' },
+  { id: 'stats', label: 'Stats', icon: <Gauge className={ICON_NAV} />, path: '/stats' },
+  { id: 'peers', label: 'Peers', icon: <Globe className={ICON_NAV} />, path: '/peers' },
+  { id: 'masternodes', label: 'Masternodes', icon: <Pickaxe className={ICON_NAV} />, path: '/masternodes' },
+  { id: 'localnet', label: 'Local Net', icon: <Network className={ICON_NAV} />, path: '/localnet' },
 ];
 
 // Original dock items for home page scrolling
 const dockItems = [
-  { id: 'blockchain', label: 'Blockchain', icon: <Link2 className="w-6 h-6" /> },
-  { id: 'consensus', label: 'Consensus', icon: <Crown className="w-6 h-6" /> },
-  { id: 'sync', label: 'Sync', icon: <RefreshCw className="w-6 h-6" /> },
-  { id: 'transactions', label: 'TxPool', icon: <FileText className="w-6 h-6" /> },
-  { id: 'server', label: 'Server', icon: <Monitor className="w-6 h-6" /> },
-  { id: 'storage', label: 'Storage', icon: <HardDrive className="w-6 h-6" /> },
-  { id: 'map', label: 'Map', icon: <Globe className="w-6 h-6" /> },
+  { id: 'blockchain', label: 'Blockchain', icon: <Link2 className={ICON_NAV} /> },
+  { id: 'consensus', label: 'Consensus', icon: <Crown className={ICON_NAV} /> },
+  { id: 'sync', label: 'Sync', icon: <RefreshCw className={ICON_NAV} /> },
+  { id: 'transactions', label: 'TxPool', icon: <FileText className={ICON_NAV} /> },
+  { id: 'server', label: 'Server', icon: <Monitor className={ICON_NAV} /> },
+  { id: 'storage', label: 'Storage', icon: <HardDrive className={ICON_NAV} /> },
+  { id: 'map', label: 'Map', icon: <Globe className={ICON_NAV} /> },
 ];
 
 export default function NavigationDock() {

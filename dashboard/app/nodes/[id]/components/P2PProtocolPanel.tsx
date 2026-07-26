@@ -8,6 +8,7 @@
 import { useMemo } from 'react';
 import { Network, Users } from 'lucide-react';
 import type { Peer } from './types';
+import { ICON_CARD } from '@/lib/design-tokens';
 
 interface P2PProtocolPanelProps {
   peers: Peer[];
@@ -39,16 +40,16 @@ function getProtocolColor(proto: string): string {
 
 function PeerRow({ peer }: { peer: Peer }) {
   return (
-    <div className="flex items-center gap-3 py-2 border-b border-white/5 last:border-0">
+    <div className="flex items-center gap-3 py-2 border-b border-[var(--border-subtle)] last:border-0">
       <div className="flex-1 min-w-0">
-        <div className="text-sm font-medium text-white truncate">{peer.name || peer.ip}</div>
+        <div className="text-sm font-medium text-[var(--text-primary)] truncate">{peer.name || peer.ip}</div>
         <div className="text-xs text-[var(--text-muted)] font-mono truncate">{peer.ip}:{peer.port}</div>
       </div>
       <div className="flex flex-wrap gap-1 justify-end">
         {(peer.protocols ?? []).map(proto => (
           <span
             key={proto}
-            className="px-2 py-0.5 rounded-full text-[10px] font-mono font-medium border"
+            className="px-2 py-0.5 rounded-full text-xs font-mono font-medium border"
             style={{
               color: getProtocolColor(proto),
               borderColor: `${getProtocolColor(proto)}40`,
@@ -59,11 +60,11 @@ function PeerRow({ peer }: { peer: Peer }) {
           </span>
         ))}
         {(!peer.protocols || peer.protocols.length === 0) && (
-          <span className="text-[10px] text-[var(--text-secondary)]">—</span>
+          <span className="text-xs text-[var(--text-secondary)]">—</span>
         )}
       </div>
       <span
-        className={`text-[10px] px-2 py-0.5 rounded-full font-medium ${
+        className={`text-xs px-2 py-0.5 rounded-full font-medium ${
           peer.direction === 'inbound'
             ? 'bg-[var(--success)]/10 text-[var(--success)]'
             : 'bg-[var(--accent-blue)]/10 text-[var(--accent-blue)]'
@@ -102,10 +103,10 @@ export default function P2PProtocolPanel({ peers }: P2PProtocolPanelProps) {
       <div className="card-xdc">
         <div className="flex items-center gap-3 mb-3">
           <div className="w-10 h-10 rounded-xl bg-[var(--accent-blue)]/10 flex items-center justify-center">
-            <Network className="w-5 h-5 text-[var(--accent-blue)]" />
+            <Network className={`${ICON_CARD} text-[var(--accent-blue)]`} />
           </div>
           <div>
-            <h2 className="text-lg font-semibold flex items-center gap-2">P2P Protocol Versions <span className="ml-2 px-2 py-0.5 text-[10px] font-bold bg-gradient-to-r from-blue-500 to-purple-500 text-white rounded-full uppercase tracking-wide">New</span></h2>
+            <h2 className="text-base font-medium flex items-center gap-2">P2P Protocol Versions <span className="ml-2 px-2 py-0.5 text-xs font-medium bg-gradient-to-r from-blue-500 to-purple-500 text-[var(--text-primary)] rounded-full uppercase tracking-wide">New</span></h2>
             <p className="text-xs text-[var(--text-muted)]">Multi-client protocol negotiation</p>
           </div>
         </div>
@@ -118,10 +119,10 @@ export default function P2PProtocolPanel({ peers }: P2PProtocolPanelProps) {
     <div className="card-xdc">
       <div className="flex items-center gap-3 mb-5">
         <div className="w-10 h-10 rounded-xl bg-[var(--accent-blue)]/10 flex items-center justify-center">
-          <Network className="w-5 h-5 text-[var(--accent-blue)]" />
+          <Network className={`${ICON_CARD} text-[var(--accent-blue)]`} />
         </div>
         <div className="flex-1">
-          <h2 className="text-lg font-semibold flex items-center gap-2">P2P Protocol Versions <span className="ml-2 px-2 py-0.5 text-[10px] font-bold bg-gradient-to-r from-blue-500 to-purple-500 text-white rounded-full uppercase tracking-wide">New</span></h2>
+          <h2 className="text-base font-medium flex items-center gap-2">P2P Protocol Versions <span className="ml-2 px-2 py-0.5 text-xs font-medium bg-gradient-to-r from-blue-500 to-purple-500 text-[var(--text-primary)] rounded-full uppercase tracking-wide">New</span></h2>
           <p className="text-xs text-[var(--text-muted)]">Protocol negotiation across {peers.length} peers</p>
         </div>
         <div className="flex items-center gap-2 text-xs text-[var(--text-muted)]">
@@ -132,7 +133,7 @@ export default function P2PProtocolPanel({ peers }: P2PProtocolPanelProps) {
 
       {/* Protocol distribution */}
       {stats.length > 0 && (
-        <div className="p-4 rounded-xl bg-white/[0.02] border border-white/[0.06] mb-4">
+        <div className="p-4 rounded-xl bg-[var(--bg-hover)] border border-[var(--border-subtle)] mb-4">
           <div className="text-xs uppercase text-[var(--text-muted)] tracking-wider mb-3">Protocol Distribution</div>
           <div className="space-y-2">
             {stats.map(s => (
@@ -143,7 +144,7 @@ export default function P2PProtocolPanel({ peers }: P2PProtocolPanelProps) {
                 >
                   {s.protocol}
                 </span>
-                <div className="flex-1 h-2 bg-white/5 rounded-full overflow-hidden">
+                <div className="flex-1 h-2 bg-[var(--bg-hover)] rounded-full overflow-hidden">
                   <div
                     className="h-full rounded-full transition-all duration-500"
                     style={{ width: `${s.pct}%`, backgroundColor: s.color }}

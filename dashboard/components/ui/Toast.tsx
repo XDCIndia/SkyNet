@@ -29,7 +29,7 @@ export function Toast({ message, type = 'info', onClose, durationMs = 5000 }: To
   return (
     <div
       role="status"
-      className="fixed bottom-24 right-6 z-50 flex items-center gap-3 bg-[var(--bg-card)] border border-white/10 rounded-lg px-4 py-3 shadow-lg animate-fade-in"
+      className="fixed bottom-24 right-6 z-50 flex items-center gap-3 bg-[var(--bg-card)] border border-[var(--border-input)] rounded-xl px-4 py-3 shadow-lg animate-fade-in"
     >
       {type === 'success' && <CheckCircle2 className="w-5 h-5 shrink-0 text-[var(--success)]" aria-hidden="true" />}
       {type === 'error' && <AlertTriangle className="w-5 h-5 shrink-0 text-[var(--critical)]" aria-hidden="true" />}
@@ -38,7 +38,7 @@ export function Toast({ message, type = 'info', onClose, durationMs = 5000 }: To
       <button
         onClick={onClose}
         aria-label="Dismiss notification"
-        className="text-[var(--text-muted)] hover:text-white"
+        className="text-[var(--text-muted)] hover:text-[var(--text-primary)]"
       >
         <X className="w-4 h-4" aria-hidden="true" />
       </button>

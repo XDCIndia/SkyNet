@@ -48,18 +48,18 @@ export default function RecentBlocks({ blocks, chainLabel, stale }: RecentBlocks
   return (
     <section
       aria-label="Recent blocks"
-      className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-2xl p-4"
+      className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl p-4"
     >
-      <h2 className="text-[14px] font-medium text-[var(--text-primary)] mb-2">
+      <h2 className="text-base font-medium text-[var(--text-primary)] mb-2">
         Recent Blocks{chainLabel ? ` — ${chainLabel}` : ''}
       </h2>
       {!blocks || blocks.length === 0 ? (
-        <div className="h-[120px] flex items-center justify-center text-center px-4 text-[12px] text-[var(--text-secondary)]">
+        <div className="h-[120px] flex items-center justify-center text-center px-4 text-xs text-[var(--text-secondary)]">
           {emptyText}
         </div>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full text-[13px] tracking-[-0.15px]">
+          <table className="w-full text-sm tracking-[-0.15px]">
             <caption className="sr-only">
               Last {blocks.length} blocks on {chainLabel ?? 'the selected network'}, newest first
             </caption>
@@ -69,7 +69,7 @@ export default function RecentBlocks({ blocks, chainLabel, stale }: RecentBlocks
                   <th
                     key={h}
                     scope="col"
-                    className="px-3 py-2 text-left text-[12px] font-semibold text-[var(--text-secondary)] whitespace-nowrap"
+                    className="px-3 py-2 text-left text-xs font-medium text-[var(--text-secondary)] whitespace-nowrap"
                   >
                     {h}
                   </th>
@@ -89,13 +89,13 @@ export default function RecentBlocks({ blocks, chainLabel, stale }: RecentBlocks
                       #{b.number.toLocaleString()}
                     </td>
                     <td
-                      className="px-3 py-1.5 font-mono text-[12px] text-[var(--text-secondary)] whitespace-nowrap"
+                      className="px-3 py-1.5 font-mono text-xs text-[var(--text-secondary)] whitespace-nowrap"
                       title={b.hash ?? undefined}
                     >
                       {b.hash ? truncateMiddle(b.hash, 10, 8) : '—'}
                     </td>
                     <td
-                      className="px-3 py-1.5 font-mono text-[12px] text-[var(--text-secondary)] whitespace-nowrap"
+                      className="px-3 py-1.5 font-mono text-xs text-[var(--text-secondary)] whitespace-nowrap"
                       title={b.miner ?? undefined}
                     >
                       {b.miner ? truncateMiddle(b.miner, 8, 6) : '—'}

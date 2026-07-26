@@ -52,7 +52,7 @@ function DonutChart({
         })}
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center">
-        <span className="text-xl font-bold font-mono-nums text-[var(--text-primary)]">
+        <span className="text-base font-medium font-mono-nums text-[var(--text-primary)]">
           {formatNumber(total)}
         </span>
         <span className="text-xs text-[var(--text-secondary)]">Total</span>
@@ -82,7 +82,7 @@ export default function TxPoolPanel({ data }: TxPoolPanelProps) {
           <FileText className="w-5 h-5 text-[var(--accent-blue)]" />
         </div>
         <div>
-          <h2 className="text-lg font-semibold text-[var(--text-primary)]">Transaction Pool</h2>
+          <h2 className="text-base font-medium text-[var(--text-primary)]">Transaction Pool</h2>
           <div className="text-sm text-[var(--text-secondary)]">{formatNumber(total)} total transactions</div>
         </div>
       </div>
@@ -96,7 +96,7 @@ export default function TxPoolPanel({ data }: TxPoolPanelProps) {
         {/* Stats List */}
         <div className="space-y-3">
           {donutData.map((item) => (
-            <div key={item.label} className="flex items-center justify-between p-3 rounded-lg bg-[rgba(255,255,255,0.02)]">
+            <div key={item.label} className="flex items-center justify-between p-3 rounded-xl bg-[rgba(255,255,255,0.02)]">
               <div className="flex items-center gap-2">
                 <div 
                   className="w-3 h-3 rounded-full"
@@ -104,7 +104,7 @@ export default function TxPoolPanel({ data }: TxPoolPanelProps) {
                 />
                 <span className="text-sm text-[var(--text-secondary)]">{item.label}</span>
               </div>
-              <span className="text-lg font-semibold font-mono-nums text-[var(--text-primary)]">
+              <span className="text-base font-medium font-mono-nums text-[var(--text-primary)]">
                 {formatNumber(item.value)}
               </span>
             </div>
@@ -119,7 +119,7 @@ export default function TxPoolPanel({ data }: TxPoolPanelProps) {
             <CheckCircle2 className="w-3 h-3 text-[var(--success)]" />
             <span className="section-header">Valid</span>
           </div>
-          <div className="text-lg font-semibold font-mono-nums text-[var(--success)]">
+          <div className="text-base font-medium font-mono-nums text-[var(--success)]">
             {formatNumber(data.valid)}
           </div>
         </div>
@@ -129,7 +129,7 @@ export default function TxPoolPanel({ data }: TxPoolPanelProps) {
             <XCircle className="w-3 h-3 text-[var(--critical)]" />
             <span className="section-header">Invalid</span>
           </div>
-          <div className="text-lg font-semibold font-mono-nums text-[var(--critical)]">
+          <div className="text-base font-medium font-mono-nums text-[var(--critical)]">
             {formatNumber(data.invalid)}
           </div>
         </div>
@@ -139,7 +139,7 @@ export default function TxPoolPanel({ data }: TxPoolPanelProps) {
             <AlertTriangle className="w-3 h-3 text-[var(--warning)]" />
             <span className="section-header">Underpriced</span>
           </div>
-          <div className="text-lg font-semibold font-mono-nums text-[var(--warning)]">
+          <div className="text-base font-medium font-mono-nums text-[var(--warning)]">
             {formatNumber(data.underpriced)}
           </div>
         </div>

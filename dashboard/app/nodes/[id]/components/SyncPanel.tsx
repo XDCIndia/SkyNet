@@ -6,6 +6,7 @@ import { useAnimatedNumber } from '@/lib/animations';
 import { formatNumber, formatDurationLong, getSyncColor } from '@/lib/formatters';
 import { Sparkline } from '@/components/charts/Sparkline';
 import type { NodeStatus, MetricHistory } from './types';
+import { ICON_CARD } from '@/lib/design-tokens';
 
 interface SyncPanelProps {
   status: NodeStatus;
@@ -31,7 +32,7 @@ function ETACountdown({ eta }: { eta: number }) {
       </div>
       <div>
         <div className="section-header mb-1">Estimated Time to Sync</div>
-        <div className="text-2xl font-bold font-mono-nums text-[var(--accent-blue)]">
+        <div className="text-2xl font-medium font-mono-nums text-[var(--accent-blue)]">
           {formatETA()}
         </div>
       </div>
@@ -81,10 +82,10 @@ export default function SyncPanel({ status, metrics }: SyncPanelProps) {
       {/* Header */}
       <div className="flex items-center gap-3 mb-5">
         <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[var(--accent-blue)]/20 to-[var(--accent-blue)]/10 flex items-center justify-center">
-          <RefreshCw className="w-5 h-5 text-[var(--accent-blue)]" />
+          <RefreshCw className={`${ICON_CARD} text-[var(--accent-blue)]`} />
         </div>
         <div>
-          <h2 className="text-lg font-semibold text-[var(--text-primary)]">Sync & Performance</h2>
+          <h2 className="text-base font-medium text-[var(--text-primary)]">Sync & Performance</h2>
           <div className="text-sm text-[var(--text-tertiary)]">Block synchronization metrics</div>
         </div>
       </div>
@@ -99,7 +100,7 @@ export default function SyncPanel({ status, metrics }: SyncPanelProps) {
           </div>
           <div>
             <div className="section-header mb-1">Status</div>
-            <div className="text-2xl font-bold text-[var(--success)]">Fully Synced</div>
+            <div className="text-2xl font-medium text-[var(--success)]">Fully Synced</div>
           </div>
         </div>
       ) : null}
@@ -121,7 +122,7 @@ export default function SyncPanel({ status, metrics }: SyncPanelProps) {
             <Zap className="w-3 h-3" /> Sync Rate
           </div>
           <div className="flex items-baseline gap-1">
-            <span className="text-2xl font-bold font-mono-nums text-[var(--text-primary)]">
+            <span className="text-2xl font-medium font-mono-nums text-[var(--text-primary)]">
               {syncRatePerMin > 0 ? formatNumber(displaySyncRate) : '—'}
             </span>
             <span className="text-sm text-[var(--text-tertiary)]">b/min</span>
@@ -133,7 +134,7 @@ export default function SyncPanel({ status, metrics }: SyncPanelProps) {
             <GitBranch className="w-3 h-3" /> Block Gap
           </div>
           <div className="flex items-center gap-4">
-            <span className="text-2xl font-bold font-mono-nums text-[var(--text-primary)]">
+            <span className="text-2xl font-medium font-mono-nums text-[var(--text-primary)]">
               {(status.networkHeight || status.highestBlock) && status.blockHeight 
                 ? formatNumber((status.networkHeight || status.highestBlock || 0) - status.blockHeight)
                 : '—'}

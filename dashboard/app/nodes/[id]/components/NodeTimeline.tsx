@@ -14,6 +14,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { EmptyState } from '@/components/ui';
+import { ICON_CARD, ICON_EMPTY } from '@/lib/design-tokens';
 
 type TimelineKind = 'heartbeat' | 'stall' | 'incident' | 'alert' | 'restart';
 type TimelineSeverity = 'critical' | 'warning' | 'info';
@@ -112,10 +113,10 @@ export default function NodeTimeline({ nodeId }: { nodeId: string }) {
       <div className="flex items-center justify-between mb-4">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-[var(--accent-blue)]/10 flex items-center justify-center text-[var(--accent-blue)]">
-            <Activity className="w-5 h-5" />
+            <Activity className={ICON_CARD} />
           </div>
           <div>
-            <h2 className="text-lg font-semibold">Unified Timeline</h2>
+            <h2 className="text-base font-medium">Unified Timeline</h2>
             <p className="text-xs text-[var(--text-muted)]">
               Heartbeats, stalls, incidents, alerts &amp; restarts — last 24h
             </p>
@@ -126,7 +127,7 @@ export default function NodeTimeline({ nodeId }: { nodeId: string }) {
           {expanded && (
             <button
               onClick={() => fetchTimeline(kinds)}
-              className="p-1.5 hover:bg-white/10 rounded-lg text-[var(--text-muted)] hover:text-white transition-colors"
+              className="p-1.5 hover:bg-[var(--bg-input)] rounded-xl text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors"
               title="Refresh"
             >
               <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
@@ -134,7 +135,7 @@ export default function NodeTimeline({ nodeId }: { nodeId: string }) {
           )}
           <button
             onClick={toggleExpanded}
-            className="p-1.5 hover:bg-white/10 rounded-lg text-[var(--text-muted)] hover:text-white transition-colors"
+            className="p-1.5 hover:bg-[var(--bg-input)] rounded-xl text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors"
             aria-expanded={expanded}
             aria-controls="node-timeline-body"
             aria-label={expanded ? 'Collapse unified timeline' : 'Expand unified timeline'}
@@ -157,8 +158,8 @@ export default function NodeTimeline({ nodeId }: { nodeId: string }) {
                   key={kind}
                   onClick={() => toggleKind(kind)}
                   aria-pressed={active}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded text-xs transition-colors ${
-                    active ? 'bg-white/10 text-[var(--text-primary)]' : 'bg-white/5 text-[var(--text-muted)] hover:bg-white/10'
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs transition-colors ${
+                    active ? 'bg-[var(--bg-input)] text-[var(--text-primary)]' : 'bg-[var(--bg-hover)] text-[var(--text-muted)] hover:bg-[var(--bg-input)]'
                   }`}
                 >
                   <Icon className="w-3 h-3" style={{ color: active ? meta.color : undefined }} />
@@ -175,19 +176,19 @@ export default function NodeTimeline({ nodeId }: { nodeId: string }) {
             </div>
           ) : error ? (
             <div className="flex flex-col items-center py-8 text-center">
-              <AlertTriangle className="w-8 h-8 text-[var(--critical)] mb-2" />
+              <AlertTriangle className={`${ICON_EMPTY} text-[var(--critical)] mb-2`} />
               <p className="text-sm text-[var(--text-muted)]">{error}</p>
             </div>
           ) : events.length === 0 ? (
             <EmptyState
-              icon={<Activity className="w-10 h-10 text-[var(--text-muted)]" />}
+              icon={<Activity className={`${ICON_EMPTY} text-[var(--text-muted)]`} />}
               title="No timeline events"
               description="No heartbeats, stalls, incidents, alerts or restarts recorded for this node in the selected window."
             />
           ) : (
             <div className="relative max-h-[480px] overflow-y-auto">
               {/* Timeline line */}
-              <div className="absolute left-4 top-0 bottom-0 w-px bg-white/10" />
+              <div className="absolute left-4 top-0 bottom-0 w-px bg-[var(--bg-input)]" />
 
               <div className="space-y-3 pl-10">
                 {events.map((event) => {
@@ -197,15 +198,15 @@ export default function NodeTimeline({ nodeId }: { nodeId: string }) {
                     <div key={event.id} className="relative">
                       {/* Timeline dot */}
                       <div
-                        className={`absolute -left-[26px] top-2 w-2.5 h-2.5 rounded-full border-2 border-[#0F172A] ${dotColor(event.severity)} ${
+                        className={`absolute -left-[26px] top-2 w-2.5 h-2.5 rounded-full border-2 border-[var(--border-card)] ${dotColor(event.severity)} ${
                           event.severity !== 'info' ? 'animate-pulse' : ''
                         }`}
                       />
 
-                      <div className="bg-white/5 rounded-lg px-4 py-3 border border-white/5 hover:border-white/10 transition-colors">
+                      <div className="bg-[var(--bg-hover)] rounded-xl px-4 py-3 border border-[var(--border-subtle)] hover:border-[var(--border-input)] transition-colors">
                         <div className="flex flex-wrap items-center gap-2">
                           <span
-                            className="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium rounded border"
+                            className="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium rounded-xl border"
                             style={{ color: meta.color, borderColor: `color-mix(in srgb, ${meta.color} 30%, transparent)` }}
                           >
                             <Icon className="w-3 h-3" />

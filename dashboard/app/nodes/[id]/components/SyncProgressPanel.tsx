@@ -48,7 +48,7 @@ function MiniChart({ data }: { data: { t: string; v: number }[] }) {
 
   return (
     <div className="mt-4">
-      <p className="text-xs text-gray-400 mb-1">Sync % — last {data.length} samples</p>
+      <p className="text-xs text-[var(--text-secondary)] mb-1">Sync % — last {data.length} samples</p>
       <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-16" preserveAspectRatio="none">
         <polyline
           fill="none"
@@ -69,9 +69,9 @@ function MiniChart({ data }: { data: { t: string; v: number }[] }) {
 export default function SyncProgressPanel({ status, history }: SyncProgressPanelProps) {
   if (!status) {
     return (
-      <div className="bg-gray-800 rounded-xl p-5">
-        <h2 className="text-lg font-semibold text-white mb-2">Sync Progress</h2>
-        <p className="text-gray-400 text-sm">No data available.</p>
+      <div className="bg-[var(--bg-card)] rounded-xl p-5">
+        <h2 className="text-base font-medium text-[var(--text-primary)] mb-2">Sync Progress</h2>
+        <p className="text-[var(--text-secondary)] text-sm">No data available.</p>
       </div>
     );
   }
@@ -134,15 +134,15 @@ export default function SyncProgressPanel({ status, history }: SyncProgressPanel
       : 'bg-yellow-500';
 
   return (
-    <div className="bg-gray-800 rounded-xl p-5">
-      <h2 className="text-lg font-semibold text-white mb-4">Sync Progress</h2>
+    <div className="bg-[var(--bg-card)] rounded-xl p-5">
+      <h2 className="text-base font-medium text-[var(--text-primary)] mb-4">Sync Progress</h2>
 
       {/* Big progress bar */}
-      <div className="mb-2 flex justify-between text-sm text-gray-300">
+      <div className="mb-2 flex justify-between text-sm text-[var(--text-secondary)]">
         <span>{isSyncing ? 'Syncing…' : syncPercent >= 100 ? 'Synced ✓' : 'Behind'}</span>
         <span className="font-mono">{syncPercent.toFixed(2)}%</span>
       </div>
-      <div className="w-full bg-gray-700 rounded-full h-4 mb-4">
+      <div className="w-full bg-[var(--bg-card-hover)] rounded-full h-4 mb-4">
         <div
           className={`${barColor} h-4 rounded-full transition-all duration-700`}
           style={{ width: `${Math.min(syncPercent, 100)}%` }}
@@ -151,23 +151,23 @@ export default function SyncProgressPanel({ status, history }: SyncProgressPanel
 
       {/* Stats */}
       <div className="grid grid-cols-2 gap-3 text-sm mb-2">
-        <div className="bg-gray-700 rounded-lg p-3">
-          <p className="text-gray-400 text-xs mb-1">Local Block</p>
-          <p className="text-white font-mono">{blockHeight.toLocaleString()}</p>
+        <div className="bg-[var(--bg-card-hover)] rounded-xl p-3">
+          <p className="text-[var(--text-secondary)] text-xs mb-1">Local Block</p>
+          <p className="text-[var(--text-primary)] font-mono">{blockHeight.toLocaleString()}</p>
         </div>
-        <div className="bg-gray-700 rounded-lg p-3">
-          <p className="text-gray-400 text-xs mb-1">Network Block</p>
-          <p className="text-white font-mono">{target.toLocaleString()}</p>
+        <div className="bg-[var(--bg-card-hover)] rounded-xl p-3">
+          <p className="text-[var(--text-secondary)] text-xs mb-1">Network Block</p>
+          <p className="text-[var(--text-primary)] font-mono">{target.toLocaleString()}</p>
         </div>
-        <div className="bg-gray-700 rounded-lg p-3">
-          <p className="text-gray-400 text-xs mb-1">Blocks/sec</p>
-          <p className="text-white font-mono">
+        <div className="bg-[var(--bg-card-hover)] rounded-xl p-3">
+          <p className="text-[var(--text-secondary)] text-xs mb-1">Blocks/sec</p>
+          <p className="text-[var(--text-primary)] font-mono">
             {blocksPerSec != null ? blocksPerSec.toFixed(2) : '—'}
           </p>
         </div>
-        <div className="bg-gray-700 rounded-lg p-3">
-          <p className="text-gray-400 text-xs mb-1">ETA (5-min avg)</p>
-          <p className="text-white font-mono">
+        <div className="bg-[var(--bg-card-hover)] rounded-xl p-3">
+          <p className="text-[var(--text-secondary)] text-xs mb-1">ETA (5-min avg)</p>
+          <p className="text-[var(--text-primary)] font-mono">
             {etaSeconds != null
               ? etaSeconds <= 0
                 ? 'Synced ✓'

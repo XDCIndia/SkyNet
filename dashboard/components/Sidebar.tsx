@@ -33,6 +33,7 @@ import {
   Boxes,
 } from 'lucide-react';
 import { Button } from './ui';
+import { ICON_NAV } from '@/lib/design-tokens';
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
@@ -75,50 +76,50 @@ const navGroups: NavGroup[] = [
     id: 'monitor',
     label: 'Monitor',
     items: [
-      { id: 'dashboard',    label: 'Dashboard',        icon: <LayoutDashboard className="w-5 h-5" />, path: '/' },
-      { id: 'nodes',        label: 'SkyNet Nodes',     icon: <Server className="w-5 h-5" />,         path: '/nodes' },
-      { id: 'fleet',        label: 'Fleet',            icon: <Wrench className="w-5 h-5" />,          path: '/fleet' },
-      { id: 'network',      label: 'Network Stats',    icon: <BarChart3 className="w-5 h-5" />,       path: '/network' },
-      { id: 'stats',        label: 'Stats',            icon: <Gauge className="w-5 h-5" />,           path: '/stats' },
-      { id: 'peers',        label: 'Peers',            icon: <Globe className="w-5 h-5" />,           path: '/peers' },
-      { id: 'masternodes',  label: 'Masternodes',      icon: <Pickaxe className="w-5 h-5" />,         path: '/masternodes' },
-      { id: 'localnet',     label: 'Local Net',        icon: <Network className="w-5 h-5" />,         path: '/localnet' },
+      { id: 'dashboard',    label: 'Dashboard',        icon: <LayoutDashboard className={ICON_NAV} />, path: '/' },
+      { id: 'nodes',        label: 'SkyNet Nodes',     icon: <Server className={ICON_NAV} />,         path: '/nodes' },
+      { id: 'fleet',        label: 'Fleet',            icon: <Wrench className={ICON_NAV} />,          path: '/fleet' },
+      { id: 'network',      label: 'Network Stats',    icon: <BarChart3 className={ICON_NAV} />,       path: '/network' },
+      { id: 'stats',        label: 'Stats',            icon: <Gauge className={ICON_NAV} />,           path: '/stats' },
+      { id: 'peers',        label: 'Peers',            icon: <Globe className={ICON_NAV} />,           path: '/peers' },
+      { id: 'masternodes',  label: 'Masternodes',      icon: <Pickaxe className={ICON_NAV} />,         path: '/masternodes' },
+      { id: 'localnet',     label: 'Local Net',        icon: <Network className={ICON_NAV} />,         path: '/localnet' },
     ],
   },
   {
     id: 'respond',
     label: 'Respond',
     items: [
-      { id: 'alerts', label: 'Alerts', icon: <Bell className="w-5 h-5" />,        path: '/alerts' },
-      { id: 'issues', label: 'Issues', icon: <AlertCircle className="w-5 h-5" />, path: '/issues' },
+      { id: 'alerts', label: 'Alerts', icon: <Bell className={ICON_NAV} />,        path: '/alerts' },
+      { id: 'issues', label: 'Issues', icon: <AlertCircle className={ICON_NAV} />, path: '/issues' },
     ],
   },
   {
     id: 'analyze',
     label: 'Analyze',
     items: [
-      { id: 'executive',    label: 'Executive',         icon: <Building2 className="w-5 h-5" />,   path: '/executive' },
-      { id: 'analytics',   label: 'Analytics',          icon: <TrendingUp className="w-5 h-5" />,  path: '/analytics' },
-      { id: 'consensus',   label: 'Consensus',          icon: <ShieldCheck className="w-5 h-5" />, path: '/dashboard/consensus' },
-      { id: 'multi-client',label: 'Multi-Client',       icon: <Layers className="w-5 h-5" />,      path: '/dashboard/multi-client' },
-      { id: 'clients',     label: 'Client Versions',    icon: <Boxes className="w-5 h-5" />,        path: '/clients' },
-      { id: 'skyone',      label: 'SkyOne Dashboard',   icon: <Monitor className="w-5 h-5" />,     path: '/skyone' },
+      { id: 'executive',    label: 'Executive',         icon: <Building2 className={ICON_NAV} />,   path: '/executive' },
+      { id: 'analytics',   label: 'Analytics',          icon: <TrendingUp className={ICON_NAV} />,  path: '/analytics' },
+      { id: 'consensus',   label: 'Consensus',          icon: <ShieldCheck className={ICON_NAV} />, path: '/dashboard/consensus' },
+      { id: 'multi-client',label: 'Multi-Client',       icon: <Layers className={ICON_NAV} />,      path: '/dashboard/multi-client' },
+      { id: 'clients',     label: 'Client Versions',    icon: <Boxes className={ICON_NAV} />,        path: '/clients' },
+      { id: 'skyone',      label: 'SkyOne Dashboard',   icon: <Monitor className={ICON_NAV} />,     path: '/skyone' },
     ],
   },
   {
     id: 'operate',
     label: 'Operate',
     items: [
-      { id: 'register',     label: 'Register Node',  icon: <ServerCog className="w-5 h-5" />,    path: '/register', isPublic: true },
-      { id: 'security',     label: 'Security Audit', icon: <ShieldAlert className="w-5 h-5" />,  path: '/security' },
-      { id: 'node-scanner', label: 'Node Scanner',   icon: <ScanLine className="w-5 h-5" />,     path: '/node-scanner' },
+      { id: 'register',     label: 'Register Node',  icon: <ServerCog className={ICON_NAV} />,    path: '/register', isPublic: true },
+      { id: 'security',     label: 'Security Audit', icon: <ShieldAlert className={ICON_NAV} />,  path: '/security' },
+      { id: 'node-scanner', label: 'Node Scanner',   icon: <ScanLine className={ICON_NAV} />,     path: '/node-scanner' },
     ],
   },
   {
     id: 'public',
     label: 'Public',
     items: [
-      { id: 'explorer', label: 'Explorer', icon: <Globe className="w-5 h-5" />, path: '/explorer', isPublic: true },
+      { id: 'explorer', label: 'Explorer', icon: <Globe className={ICON_NAV} />, path: '/explorer', isPublic: true },
     ],
   },
 ];
@@ -158,8 +159,8 @@ function ThemeToggle({ collapsed }: { collapsed: boolean }) {
 
   if (!mounted) {
     return (
-      <button className="w-full flex items-center justify-center px-3 py-2.5 rounded-lg text-[var(--text-tertiary)]">
-        <Monitor className="w-5 h-5" />
+      <button className="w-full flex items-center justify-center px-3 py-2.5 rounded-xl text-[var(--text-tertiary)]">
+        <Monitor className={ICON_NAV} />
       </button>
     );
   }
@@ -173,9 +174,9 @@ function ThemeToggle({ collapsed }: { collapsed: boolean }) {
   };
 
   const getIcon = () => {
-    if (theme === 'system') return <Monitor className="w-5 h-5" />;
-    if (currentTheme === 'dark') return <Moon className="w-5 h-5" />;
-    return <Sun className="w-5 h-5" />;
+    if (theme === 'system') return <Monitor className={ICON_NAV} />;
+    if (currentTheme === 'dark') return <Moon className={ICON_NAV} />;
+    return <Sun className={ICON_NAV} />;
   };
 
   const getLabel = () => {
@@ -186,7 +187,7 @@ function ThemeToggle({ collapsed }: { collapsed: boolean }) {
   return (
     <button
       onClick={toggleTheme}
-      className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all text-left text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] border border-transparent"
+      className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl transition-all text-left text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] border border-transparent"
       title={collapsed ? `Theme: ${getLabel()}` : undefined}
     >
       <span className="flex-shrink-0">{getIcon()}</span>
@@ -235,7 +236,7 @@ function OnboardingStrip({ onNavigate }: { onNavigate: (path: string) => void })
     <div
       role="status"
       aria-label="Onboarding: register your first node"
-      className="mx-2 my-2 p-3 rounded-lg border border-[var(--accent-blue)]/30 bg-[var(--bg-active)] text-sm"
+      className="mx-2 my-2 p-3 rounded-xl border border-[var(--accent-blue)]/30 bg-[var(--bg-active)] text-sm"
     >
       <div className="flex items-start justify-between gap-2">
         <p className="text-[var(--text-primary)] font-medium leading-snug">
@@ -244,9 +245,9 @@ function OnboardingStrip({ onNavigate }: { onNavigate: (path: string) => void })
         <button
           onClick={handleDismiss}
           aria-label="Dismiss onboarding"
-          className="flex-shrink-0 p-0.5 rounded text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors"
+          className="flex-shrink-0 p-0.5 rounded-xl text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors"
         >
-          <X className="w-4 h-4" aria-hidden="true" />
+          <X className={ICON_NAV} aria-hidden="true" />
         </button>
       </div>
       <Button
@@ -278,7 +279,7 @@ function SidebarSearch({ query, onChange, inputRef }: SidebarSearchProps) {
     >
       <div className="relative">
         <Search
-          className="absolute left-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--text-tertiary)] pointer-events-none"
+          className={`${ICON_NAV} absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--text-tertiary)] pointer-events-none`}
           aria-hidden="true"
         />
         <input
@@ -288,7 +289,7 @@ function SidebarSearch({ query, onChange, inputRef }: SidebarSearchProps) {
           value={query}
           onChange={e => onChange(e.target.value)}
           onKeyDown={e => { if (e.key === 'Escape') onChange(''); }}
-          className="w-full bg-[var(--bg-input)] border border-[var(--border-input)] rounded-lg pl-8 pr-3 py-2 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:border-[var(--accent-blue)] focus:shadow-[0_0_0_3px_var(--accent-blue-glow)] outline-none transition-all"
+          className="w-full bg-[var(--bg-input)] border border-[var(--border-input)] rounded-xl pl-8 pr-3 py-2 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:border-[var(--accent-blue)] focus:shadow-[0_0_0_3px_var(--accent-blue-glow)] outline-none transition-all"
           aria-label="Search dashboard navigation"
           autoComplete="off"
         />
@@ -350,7 +351,7 @@ function CollapsibleGroup({
               key={item.id}
               onClick={() => onNavClick(item.path)}
               title={item.label}
-              className={`w-full flex items-center justify-center px-3 py-2.5 rounded-lg mb-0.5 transition-all ${
+              className={`w-full flex items-center justify-center px-3 py-2.5 rounded-xl mb-0.5 transition-all ${
                 isActive
                   ? 'bg-[var(--bg-active)] text-[var(--accent-blue)] border border-[var(--accent-blue)]/20'
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] border border-transparent'
@@ -380,14 +381,14 @@ function CollapsibleGroup({
         onClick={toggleOpen}
         aria-expanded={itemsVisible}
         aria-controls={`sidebar-group-${group.id}`}
-        className="w-full flex items-center justify-between px-3 py-1.5 mb-0.5 rounded text-[var(--text-tertiary)] hover:text-[var(--text-secondary)] transition-colors group"
+        className="w-full flex items-center justify-between px-3 py-1.5 mb-0.5 rounded-xl text-[var(--text-tertiary)] hover:text-[var(--text-secondary)] transition-colors group"
       >
-        <span className="text-[11px] font-semibold uppercase tracking-wider">
+        <span className="text-xs font-medium uppercase tracking-wider">
           {group.label}
         </span>
         {!searchQuery && (
           <ChevronDown
-            className={`w-3 h-3 transition-transform duration-200 ${itemsVisible ? '' : '-rotate-90'}`}
+            className={`${ICON_NAV} transition-transform duration-200 ${itemsVisible ? '' : '-rotate-90'}`}
             aria-hidden="true"
           />
         )}
@@ -404,7 +405,7 @@ function CollapsibleGroup({
             <button
               key={item.id}
               onClick={() => onNavClick(item.path)}
-              className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg mb-0.5 transition-all text-left ${
+              className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl mb-0.5 transition-all text-left ${
                 isActive
                   ? 'bg-[var(--bg-active)] text-[var(--accent-blue)] border border-[var(--accent-blue)]/20'
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] border border-transparent'
@@ -415,22 +416,22 @@ function CollapsibleGroup({
 
               {/* Badges */}
               {item.id === 'issues' && openIssueCount > 0 && (
-                <span className="ml-auto text-[12px] font-bold px-1.5 py-0.5 rounded-full bg-[var(--critical)]/20 text-[var(--critical)]">
+                <span className="ml-auto text-xs font-medium px-1.5 py-0.5 rounded-full bg-[var(--critical)]/20 text-[var(--critical)]">
                   {openIssueCount > 99 ? '99+' : openIssueCount}
                 </span>
               )}
               {item.id === 'alerts' && activeAlertCount > 0 && (
-                <span className="ml-auto text-[12px] font-bold px-1.5 py-0.5 rounded-full bg-[var(--critical)]/20 text-[var(--critical)]">
+                <span className="ml-auto text-xs font-medium px-1.5 py-0.5 rounded-full bg-[var(--critical)]/20 text-[var(--critical)]">
                   {activeAlertCount > 99 ? '99+' : activeAlertCount}
                 </span>
               )}
               {item.badge && (
-                <span className="ml-auto text-[12px] font-bold px-1.5 py-0.5 rounded-full bg-[var(--critical)]/20 text-[var(--critical)]">
+                <span className="ml-auto text-xs font-medium px-1.5 py-0.5 rounded-full bg-[var(--critical)]/20 text-[var(--critical)]">
                   {item.badge}
                 </span>
               )}
               {item.isPublic && !item.badge && item.id !== 'issues' && item.id !== 'alerts' && (
-                <span className="ml-auto text-[12px] px-1.5 py-0.5 rounded bg-[var(--bg-hover)] text-[var(--text-muted)]">
+                <span className="ml-auto text-xs px-1.5 py-0.5 rounded-xl bg-[var(--bg-hover)] text-[var(--text-muted)]">
                   Public
                 </span>
               )}
@@ -593,22 +594,22 @@ export default function Sidebar() {
       <>
         {/* Logo */}
         <div className="flex items-center gap-3 px-4 py-5 border-b border-[var(--border-subtle)]">
-          <div className="w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0 overflow-hidden">
-            <img src="/xdc-logo.png" alt="XDC" width={36} height={36} className="rounded-lg" />
+          <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 overflow-hidden">
+            <img src="/xdc-logo.png" alt="XDC" width={36} height={36} className="rounded-xl" />
           </div>
           {isExpanded && (
             <div className="overflow-hidden">
-              <h1 className="text-sm font-bold text-[var(--text-primary)] whitespace-nowrap">XDC SkyNet</h1>
-              <p className="text-[12px] text-[var(--text-tertiary)] whitespace-nowrap">Network Dashboard</p>
+              <h1 className="text-sm font-medium text-[var(--text-primary)] whitespace-nowrap">XDC SkyNet</h1>
+              <p className="text-xs text-[var(--text-tertiary)] whitespace-nowrap">Network Dashboard</p>
             </div>
           )}
           {isMobile && (
             <button
               onClick={() => setMobileOpen(false)}
-              className="ml-auto p-2 min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-[var(--bg-hover)] rounded-lg"
+              className="ml-auto p-2 min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-[var(--bg-hover)] rounded-xl"
               aria-label="Close menu"
             >
-              <X className="w-5 h-5 text-[var(--text-secondary)]" aria-hidden="true" />
+              <X className={`${ICON_NAV} text-[var(--text-secondary)]`} aria-hidden="true" />
             </button>
           )}
         </div>
@@ -634,7 +635,7 @@ export default function Sidebar() {
               </span>
             </div>
             {statsError && (
-              <div className="mt-1.5 text-[11px] text-[var(--warning)] leading-tight">
+              <div className="mt-1.5 text-xs text-[var(--warning)] leading-tight">
                 Stats unavailable — retrying
               </div>
             )}
@@ -645,7 +646,7 @@ export default function Sidebar() {
                   : networkHealth.status === 'yellow' ? 'bg-[var(--warning)]'
                   : 'bg-[var(--critical)]'
                 }`} />
-                <span className="text-[12px] text-[var(--text-tertiary)]">Health {networkHealth.healthScore}%</span>
+                <span className="text-xs text-[var(--text-tertiary)]">Health {networkHealth.healthScore}%</span>
               </div>
             )}
           </div>
@@ -656,7 +657,7 @@ export default function Sidebar() {
               <span className="w-2 h-2 rounded-full bg-[var(--warning)]" />
               <span className="text-[var(--warning)]">Stats unavailable</span>
             </div>
-            <div className="text-[11px] text-[var(--text-tertiary)] mt-1">Retrying automatically</div>
+            <div className="text-xs text-[var(--text-tertiary)] mt-1">Retrying automatically</div>
           </div>
         )}
         {!isMobile && collapsed && networkStatus && (
@@ -714,7 +715,7 @@ export default function Sidebar() {
         {/* Last Updated */}
         {isExpanded && lastFetched > 0 && (
           <div className="px-4 py-2 border-t border-[var(--border-subtle)]">
-            <p className="text-[12px] text-[var(--text-tertiary)]">
+            <p className="text-xs text-[var(--text-tertiary)]">
               Last updated: {formatTimeAgoShort(lastFetched)}
             </p>
           </div>
@@ -728,8 +729,8 @@ export default function Sidebar() {
             aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
           >
             {collapsed
-              ? <ChevronRight className="w-4 h-4" aria-hidden="true" />
-              : <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+              ? <ChevronRight className={ICON_NAV} aria-hidden="true" />
+              : <ChevronLeft className={ICON_NAV} aria-hidden="true" />
             }
           </button>
         )}
@@ -746,17 +747,17 @@ export default function Sidebar() {
             <button
               ref={mobileMenuButtonRef}
               onClick={() => setMobileOpen(true)}
-              className="p-2 -ml-2 min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-[var(--bg-hover)] rounded-lg"
+              className="p-2 -ml-2 min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-[var(--bg-hover)] rounded-xl"
               aria-label="Open menu"
               aria-expanded={mobileOpen}
             >
-              <Menu className="w-6 h-6 text-[var(--text-secondary)]" aria-hidden="true" />
+              <Menu className={`${ICON_NAV} text-[var(--text-secondary)]`} aria-hidden="true" />
             </button>
             <div className="flex items-center gap-2">
-              <div className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 overflow-hidden">
-                <img src="/xdc-logo.png" alt="XDC" width={32} height={32} className="rounded-lg" />
+              <div className="w-8 h-8 rounded-xl flex items-center justify-center flex-shrink-0 overflow-hidden">
+                <img src="/xdc-logo.png" alt="XDC" width={32} height={32} className="rounded-xl" />
               </div>
-              <span className="text-sm font-bold text-[var(--text-primary)]">XDC SkyNet</span>
+              <span className="text-sm font-medium text-[var(--text-primary)]">XDC SkyNet</span>
             </div>
           </div>
 
@@ -769,15 +770,15 @@ export default function Sidebar() {
                 const nextTheme = themes[(currentIndex + 1) % themes.length] ?? 'system';
                 setTheme(nextTheme);
               }}
-              className="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-[var(--bg-hover)] rounded-lg transition-colors"
+              className="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-[var(--bg-hover)] rounded-xl transition-colors"
               aria-label={`Current theme: ${theme}. Click to change.`}
             >
               {theme === 'dark' ? (
-                <Moon className="w-5 h-5 text-[var(--text-secondary)]" aria-hidden="true" />
+                <Moon className={`${ICON_NAV} text-[var(--text-secondary)]`} aria-hidden="true" />
               ) : theme === 'light' ? (
-                <Sun className="w-5 h-5 text-[var(--warning)]" aria-hidden="true" />
+                <Sun className={`${ICON_NAV} text-[var(--warning)]`} aria-hidden="true" />
               ) : (
-                <Monitor className="w-5 h-5 text-[var(--text-secondary)]" aria-hidden="true" />
+                <Monitor className={`${ICON_NAV} text-[var(--text-secondary)]`} aria-hidden="true" />
               )}
             </button>
 

@@ -1,6 +1,5 @@
 import type { Metadata, Viewport } from "next";
 import { headers } from "next/headers";
-import { Fira_Sans, Fira_Code, DM_Sans, JetBrains_Mono } from "next/font/google";
 import { ThemeProvider } from "next-themes";
 import "./globals.css";
 import { ServiceWorkerRegistration } from "@/components/ServiceWorkerRegistration";
@@ -9,35 +8,8 @@ import { WebVitalsReporter } from "@/components/WebVitalsReporter";
 // Import server initialization (only runs on server)
 import "@/lib/server-init";
 
-// Legacy fonts (keep during transition)
-const firaSans = Fira_Sans({
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
-  variable: "--font-fira-sans",
-  display: "swap",
-});
-
-const firaCode = Fira_Code({
-  subsets: ["latin"],
-  weight: ["400", "500"],
-  variable: "--font-fira-code",
-  display: "swap",
-});
-
-// Precision Darkness fonts (Issue #76)
-const dmSans = DM_Sans({
-  subsets: ["latin"],
-  weight: ["400", "500", "700", "900"],
-  variable: "--font-dm-sans",
-  display: "swap",
-});
-
-const jetbrainsMono = JetBrains_Mono({
-  subsets: ["latin"],
-  weight: ["400", "500"],
-  variable: "--font-jetbrains-mono",
-  display: "swap",
-});
+// #635: system-font stack — no Google webfonts, faster FCP, native feel.
+// CSS variables --font-sans / --font-mono are defined in globals.css.
 
 export const metadata: Metadata = {
   title: "XDC SkyNet | Network Ownership Dashboard",
@@ -82,7 +54,7 @@ export default async function RootLayout({
         <meta name="format-detection" content="telephone=no" />
         <link rel="apple-touch-icon" href="/xdc-logo.png" />
       </head>
-      <body className={`${firaSans.variable} ${firaCode.variable} ${dmSans.variable} ${jetbrainsMono.variable} antialiased`}>
+      <body className="antialiased">
         <ThemeProvider
           attribute="data-theme"
           defaultTheme="dark"

@@ -69,37 +69,37 @@ export default function VersionDistribution({ data: propData }: Props) {
 
   if (loading) {
     return (
-      <div className="bg-gray-800 rounded-xl p-5">
-        <h2 className="text-lg font-semibold text-white mb-3">Client Version Distribution</h2>
-        <p className="text-gray-400 text-sm">Loading…</p>
+      <div className="bg-[var(--bg-card)] rounded-xl p-5">
+        <h2 className="text-base font-medium text-[var(--text-primary)] mb-3">Client Version Distribution</h2>
+        <p className="text-[var(--text-secondary)] text-sm">Loading…</p>
       </div>
     );
   }
 
   if (data.length === 0) {
     return (
-      <div className="bg-gray-800 rounded-xl p-5">
-        <h2 className="text-lg font-semibold text-white mb-3">Client Version Distribution</h2>
-        <p className="text-gray-400 text-sm">No data available.</p>
+      <div className="bg-[var(--bg-card)] rounded-xl p-5">
+        <h2 className="text-base font-medium text-[var(--text-primary)] mb-3">Client Version Distribution</h2>
+        <p className="text-[var(--text-secondary)] text-sm">No data available.</p>
       </div>
     );
   }
 
   return (
-    <div className="bg-gray-800 rounded-xl p-5">
+    <div className="bg-[var(--bg-card)] rounded-xl p-5">
       {/* Header */}
       <div className="flex items-center justify-between mb-4">
-        <h2 className="text-lg font-semibold text-white">Client Version Distribution</h2>
+        <h2 className="text-base font-medium text-[var(--text-primary)]">Client Version Distribution</h2>
         <div className="flex gap-2">
           <button
             onClick={() => setView('bar')}
-            className={`px-3 py-1 rounded text-xs ${view === 'bar' ? 'bg-cyan-600 text-white' : 'bg-gray-700 text-gray-300'}`}
+            className={`px-3 py-1 rounded-xl text-xs ${view === 'bar' ? 'bg-cyan-600 text-[var(--text-primary)]' : 'bg-[var(--bg-card-hover)] text-[var(--text-secondary)]'}`}
           >
             Bar
           </button>
           <button
             onClick={() => setView('pie')}
-            className={`px-3 py-1 rounded text-xs ${view === 'pie' ? 'bg-cyan-600 text-white' : 'bg-gray-700 text-gray-300'}`}
+            className={`px-3 py-1 rounded-xl text-xs ${view === 'pie' ? 'bg-cyan-600 text-[var(--text-primary)]' : 'bg-[var(--bg-card-hover)] text-[var(--text-secondary)]'}`}
           >
             Pie
           </button>
@@ -114,7 +114,7 @@ export default function VersionDistribution({ data: propData }: Props) {
 
       {/* Version breakdown table */}
       <div className="mt-4">
-        <p className="text-xs text-gray-400 mb-2 uppercase tracking-wide">Version Breakdown</p>
+        <p className="text-xs text-[var(--text-secondary)] mb-2 uppercase tracking-wide">Version Breakdown</p>
         <div className="space-y-1 max-h-40 overflow-y-auto">
           {data
             .sort((a, b) => b.count - a.count)
@@ -128,11 +128,11 @@ export default function VersionDistribution({ data: propData }: Props) {
                     className="w-2 h-2 rounded-full flex-shrink-0"
                     style={{ background: clientColor(b.clientType) }}
                   />
-                  <span className="text-gray-300 font-mono">
+                  <span className="text-[var(--text-secondary)] font-mono">
                     {b.clientType}@{b.clientVersion}
                   </span>
                 </div>
-                <span className="text-white font-mono">
+                <span className="text-[var(--text-primary)] font-mono">
                   {b.count} ({((b.count / total) * 100).toFixed(0)}%)
                 </span>
               </div>
@@ -155,16 +155,16 @@ function BarView({ data, total }: { data: VersionBucket[]; total: number }) {
         const pct = (b.count / total) * 100;
         return (
           <div key={`${b.clientType}-${b.clientVersion}`}>
-            <div className="flex justify-between text-xs text-gray-300 mb-0.5">
+            <div className="flex justify-between text-xs text-[var(--text-secondary)] mb-0.5">
               <span>
                 <span style={{ color: clientColor(b.clientType) }}>{b.clientType}</span>{' '}
-                <span className="text-gray-500">v{b.clientVersion}</span>
+                <span className="text-[var(--text-tertiary)]">v{b.clientVersion}</span>
               </span>
               <span className="font-mono">
                 {b.count} node{b.count !== 1 ? 's' : ''}
               </span>
             </div>
-            <div className="w-full bg-gray-700 rounded-full h-3">
+            <div className="w-full bg-[var(--bg-card-hover)] rounded-full h-3">
               <div
                 className="h-3 rounded-full transition-all duration-500"
                 style={{ width: `${pct}%`, background: clientColor(b.clientType) }}
@@ -213,11 +213,11 @@ function PieView({ byType, total }: { byType: Map<string, number>; total: number
         {entries.map(([type, count]) => (
           <div key={type} className="flex items-center gap-2 text-xs">
             <span
-              className="w-3 h-3 rounded-sm flex-shrink-0"
+              className="w-3 h-3 rounded-xl flex-shrink-0"
               style={{ background: clientColor(type) }}
             />
-            <span className="text-gray-300 capitalize">{type}</span>
-            <span className="text-white font-mono ml-1">
+            <span className="text-[var(--text-secondary)] capitalize">{type}</span>
+            <span className="text-[var(--text-primary)] font-mono ml-1">
               {count} ({((count / total) * 100).toFixed(0)}%)
             </span>
           </div>

@@ -35,6 +35,7 @@ import {
   MissingAdminTokenError,
 } from '@/lib/admin-token';
 import { validateNodeName } from '@/lib/onboarding';
+import { ICON_EMPTY } from '@/lib/design-tokens';
 
 // ── Types ────────────────────────────────────────────────────
 
@@ -102,7 +103,7 @@ function CodeBlock({ title, code, copyKey }: { title: string; code: string; copy
             setCopied(true);
             setTimeout(() => setCopied(false), 2000);
           }}
-          className="flex items-center gap-1 px-2 py-1 text-xs text-[var(--text-secondary)] hover:text-[var(--accent-blue)] hover:bg-[var(--bg-hover)] rounded transition-colors"
+          className="flex items-center gap-1 px-2 py-1 text-xs text-[var(--text-secondary)] hover:text-[var(--accent-blue)] hover:bg-[var(--bg-hover)] rounded-xl transition-colors"
           aria-label={copied ? `${title} copied` : `Copy ${title}`}
         >
           {copied ? (
@@ -115,7 +116,7 @@ function CodeBlock({ title, code, copyKey }: { title: string; code: string; copy
       </div>
       <pre
         key={copyKey}
-        className="p-4 bg-[var(--bg-body)] rounded-lg border border-[var(--border-subtle)] overflow-x-auto max-h-96 overflow-y-auto"
+        className="p-4 bg-[var(--bg-body)] rounded-xl border border-[var(--border-subtle)] overflow-x-auto max-h-96 overflow-y-auto"
       >
         <code className="text-xs font-mono text-[var(--text-secondary)] whitespace-pre">
           {code}
@@ -275,7 +276,7 @@ export default function OnboardingPage() {
             <div className="w-14 h-14 rounded-xl bg-gradient-to-br from-[var(--accent-blue)]/20 to-[var(--success)]/20 flex items-center justify-center mx-auto mb-4 border border-[var(--accent-blue)]/30">
               <Server className="w-7 h-7 text-[var(--accent-blue)]" />
             </div>
-            <h1 className="text-2xl font-bold text-[var(--text-primary)] mb-2">Masternode Onboarding</h1>
+            <h1 className="text-2xl font-medium text-[var(--text-primary)] mb-2">Masternode Onboarding</h1>
             <p className="text-[var(--text-secondary)]">
               One-click setup: instructions, ethstats join, and live verification
             </p>
@@ -286,7 +287,7 @@ export default function OnboardingPage() {
           {/* ── Step 1: Configure ── */}
           {step === 1 && (
             <div className="bg-[var(--bg-card)] rounded-xl border border-[var(--border-subtle)] p-6">
-              <h2 className="text-lg font-semibold text-[var(--text-primary)] mb-4">Node Configuration</h2>
+              <h2 className="text-base font-medium text-[var(--text-primary)] mb-4">Node Configuration</h2>
 
               <div className="space-y-4">
                 <div>
@@ -308,7 +309,7 @@ export default function OnboardingPage() {
                     aria-required="true"
                     aria-invalid={name && !!nameError ? 'true' : 'false'}
                     aria-describedby={name && nameError ? 'ob-name-error ob-name-hint' : 'ob-name-hint'}
-                    className={`w-full px-4 py-2 bg-[var(--bg-hover)] rounded-lg text-[var(--text-primary)] focus:outline-none transition-colors border ${
+                    className={`w-full px-4 py-2 bg-[var(--bg-hover)] rounded-xl text-[var(--text-primary)] focus:outline-none transition-colors border ${
                       name && nameError
                         ? 'border-[var(--critical)]'
                         : name
@@ -334,7 +335,7 @@ export default function OnboardingPage() {
                         role="radio"
                         aria-checked={network === net}
                         onClick={() => setNetwork(net)}
-                        className={`p-4 rounded-lg border text-left transition-all ${
+                        className={`p-4 rounded-xl border text-left transition-all ${
                           network === net
                             ? 'border-[var(--accent-blue)] bg-[var(--accent-blue)]/5'
                             : 'border-[var(--border-subtle)] hover:border-[var(--accent-blue)]/50'
@@ -372,7 +373,7 @@ export default function OnboardingPage() {
                       onChange={(e) => setTokenDraft(e.target.value)}
                       placeholder={hasToken ? '••••••••  (paste to replace)' : 'Paste admin API key'}
                       autoComplete="off"
-                      className="flex-1 px-4 py-2 bg-[var(--bg-hover)] rounded-lg text-[var(--text-primary)] border border-[var(--border-subtle)] focus:border-[var(--accent-blue)] focus:outline-none transition-colors"
+                      className="flex-1 px-4 py-2 bg-[var(--bg-hover)] rounded-xl text-[var(--text-primary)] border border-[var(--border-subtle)] focus:border-[var(--accent-blue)] focus:outline-none transition-colors"
                     />
                     <Button
                       variant="secondary"
@@ -393,7 +394,7 @@ export default function OnboardingPage() {
                   <div
                     role="alert"
                     aria-live="assertive"
-                    className="p-3 bg-[var(--critical)]/10 border border-[var(--critical)]/20 rounded-lg text-[var(--critical)] text-sm"
+                    className="p-3 bg-[var(--critical)]/10 border border-[var(--critical)]/20 rounded-xl text-[var(--critical)] text-sm"
                   >
                     <strong>{generateError}</strong>
                   </div>
@@ -417,7 +418,7 @@ export default function OnboardingPage() {
           {/* ── Step 2: Instructions ── */}
           {step === 2 && plan && (
             <div className="bg-[var(--bg-card)] rounded-xl border border-[var(--border-subtle)] p-6">
-              <h2 className="text-lg font-semibold text-[var(--text-primary)] mb-1">Setup Instructions</h2>
+              <h2 className="text-base font-medium text-[var(--text-primary)] mb-1">Setup Instructions</h2>
               <p className="text-sm text-[var(--text-secondary)] mb-4">
                 For node <code className="font-mono text-[var(--accent-blue)]">{plan.name}</code> on {plan.network}.
                 Pick the path that matches how you run your node.
@@ -430,7 +431,7 @@ export default function OnboardingPage() {
                     role="tab"
                     aria-selected={tab === t.id}
                     onClick={() => setTab(t.id)}
-                    className={`flex items-center gap-2 px-3 py-2 rounded-lg text-sm transition-colors ${
+                    className={`flex items-center gap-2 px-3 py-2 rounded-xl text-sm transition-colors ${
                       tab === t.id
                         ? 'bg-[var(--accent-blue)]/10 text-[var(--accent-blue)] border border-[var(--accent-blue)]/40'
                         : 'text-[var(--text-secondary)] border border-[var(--border-subtle)] hover:border-[var(--accent-blue)]/50'
@@ -458,7 +459,7 @@ export default function OnboardingPage() {
                 </div>
               )}
 
-              <div className="flex items-start gap-2 mt-4 p-3 bg-[var(--warning)]/10 border border-[var(--warning)]/20 rounded-lg">
+              <div className="flex items-start gap-2 mt-4 p-3 bg-[var(--warning)]/10 border border-[var(--warning)]/20 rounded-xl">
                 <AlertCircle className="w-4 h-4 text-[var(--warning)] shrink-0 mt-0.5" />
                 <p className="text-xs text-[var(--text-secondary)]">
                   These artifacts contain the ethstats shared secret. Store them like a credential —
@@ -476,11 +477,11 @@ export default function OnboardingPage() {
           {/* ── Step 3: Verify ── */}
           {step === 3 && plan && (
             <div className="bg-[var(--bg-card)] rounded-xl border border-[var(--border-subtle)] p-6">
-              <h2 className="text-lg font-semibold text-[var(--text-primary)] mb-4">Live Verification</h2>
+              <h2 className="text-base font-medium text-[var(--text-primary)] mb-4">Live Verification</h2>
 
               {verifyState === 'polling' && (
                 <div className="text-center py-8">
-                  <Loader2 className="w-10 h-10 text-[var(--accent-blue)] animate-spin mx-auto mb-4" />
+                  <Loader2 className={`${ICON_EMPTY} text-[var(--accent-blue)] animate-spin mx-auto mb-4`} />
                   <p className="text-[var(--text-primary)] font-medium mb-1">
                     Waiting for <code className="font-mono text-[var(--accent-blue)]">{plan.name}</code> to check in…
                   </p>
@@ -494,22 +495,22 @@ export default function OnboardingPage() {
               {verifyState === 'found' && (
                 <div className="text-center py-8">
                   <div className="w-16 h-16 rounded-full bg-[var(--success)]/10 flex items-center justify-center mx-auto mb-4">
-                    <CheckCircle className="w-8 h-8 text-[var(--success)]" />
+                    <CheckCircle className={`${ICON_EMPTY} text-[var(--success)]`} />
                   </div>
-                  <h3 className="text-xl font-bold text-[var(--text-primary)] mb-2">Node is live!</h3>
+                  <h3 className="text-base font-medium text-[var(--text-primary)] mb-2">Node is live!</h3>
                   <p className="text-sm text-[var(--text-secondary)] mb-6">
                     <code className="font-mono text-[var(--accent-blue)]">{plan.name}</code> is reporting to SkyNet.
                   </p>
                   <div className="flex flex-col sm:flex-row gap-3 max-w-md mx-auto">
                     <a
                       href="/nodes"
-                      className="flex-1 px-4 py-3 bg-[var(--accent-blue)] text-white rounded-lg text-center font-medium hover:opacity-90 transition-opacity"
+                      className="flex-1 px-4 py-3 bg-[var(--accent-blue)] text-[var(--text-primary)] rounded-xl text-center font-medium hover:opacity-90 transition-opacity"
                     >
                       View in Nodes
                     </a>
                     <a
                       href="/"
-                      className="flex-1 px-4 py-3 bg-[var(--bg-hover)] text-[var(--text-primary)] rounded-lg text-center font-medium hover:opacity-80 transition-opacity"
+                      className="flex-1 px-4 py-3 bg-[var(--bg-hover)] text-[var(--text-primary)] rounded-xl text-center font-medium hover:opacity-80 transition-opacity"
                     >
                       Go to Dashboard
                     </a>
@@ -520,9 +521,9 @@ export default function OnboardingPage() {
               {verifyState === 'timeout' && (
                 <div className="text-center py-8">
                   <div className="w-16 h-16 rounded-full bg-[var(--warning)]/10 flex items-center justify-center mx-auto mb-4">
-                    <Search className="w-8 h-8 text-[var(--warning)]" />
+                    <Search className={`${ICON_EMPTY} text-[var(--warning)]`} />
                   </div>
-                  <h3 className="text-xl font-bold text-[var(--text-primary)] mb-2">Not detected yet</h3>
+                  <h3 className="text-base font-medium text-[var(--text-primary)] mb-2">Not detected yet</h3>
                   <p className="text-sm text-[var(--text-secondary)] mb-4">
                     No node named <code className="font-mono text-[var(--accent-blue)]">{plan.name}</code> after{' '}
                     {Math.round(plan.verify.timeoutMs / 60000)} minutes. Check that the node is running with the

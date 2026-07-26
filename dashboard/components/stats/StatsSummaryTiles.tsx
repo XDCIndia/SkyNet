@@ -114,18 +114,18 @@ export default function StatsSummaryTiles({ nodes, selected, networkCount }: Sta
         <div
           key={label}
           title={title}
-          className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-2xl p-4"
+          className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl p-4"
         >
           <div className="flex items-center gap-2 mb-2 text-[var(--text-secondary)]">
             {icon}
-            <span className="text-[12px]">{label}</span>
+            <span className="text-xs">{label}</span>
             {badge && (
-              <span className="ml-auto text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded bg-[var(--warning)]/15 text-[var(--warning)]">
+              <span className="ml-auto text-xs uppercase tracking-wide px-1.5 py-0.5 rounded-xl bg-[var(--warning)]/15 text-[var(--warning)]">
                 {badge}
               </span>
             )}
           </div>
-          <div className="text-[24px] font-medium tabular-nums text-[var(--text-primary)]">
+          <div className="text-2xl font-medium tabular-nums text-[var(--text-primary)]">
             {value}
           </div>
         </div>

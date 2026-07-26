@@ -23,6 +23,7 @@ import {
   ArrowUpCircle,
   Users
 } from 'lucide-react';
+import { ICON_CARD } from '@/lib/design-tokens';
 
 // Exponential-backoff constants for the network/stats retry loop
 const BACKOFF_BASE_MS = 5_000;
@@ -125,21 +126,21 @@ function StatCard({
 }) {
   return (
     <div
-      className="bg-gradient-to-br from-[var(--bg-card)] to-[var(--bg-deep-alt)] rounded-xl p-5 border border-white/5 relative overflow-hidden transition-opacity"
+      className="bg-gradient-to-br from-[var(--bg-card)] to-[var(--bg-deep-alt)] rounded-xl p-5 border border-[var(--border-subtle)] relative overflow-hidden transition-opacity"
       style={{ opacity: stale ? 0.55 : 1 }}
       title={stale ? 'Value may be stale — stats are being retried' : undefined}
     >
       <div className="flex items-start justify-between">
         <div className="flex items-center gap-3">
           <div
-            className="p-2.5 rounded-lg"
+            className="p-2.5 rounded-xl"
             style={{ backgroundColor: `${color}15` }}
           >
             <Icon className="w-5 h-5" style={{ color: stale ? 'var(--text-secondary)' : color }} />
           </div>
           <div>
             <p className="text-xs text-[var(--text-muted)] uppercase tracking-wider mb-0.5">{label}</p>
-            <p className="text-2xl font-bold text-[var(--text-primary)] font-mono-nums">{value}</p>
+            <p className="text-2xl font-medium text-[var(--text-primary)] font-mono-nums">{value}</p>
             {subValue && (
               <p className="text-xs text-[var(--text-muted)] mt-0.5">{subValue}</p>
             )}
@@ -163,8 +164,8 @@ function BlockTimeChart({ data }: { data: number[] }) {
   return (
     <div className="card-xdc">
       <div className="flex items-center gap-2 mb-4">
-        <Clock className="w-4 h-4 text-[var(--accent-blue)]" />
-        <h3 className="text-sm font-semibold text-[var(--text-primary)]">Block Time (last 25 blocks)</h3>
+        <Clock className={`${ICON_CARD} text-[var(--accent-blue)]`} />
+        <h3 className="text-sm font-medium text-[var(--text-primary)]">Block Time (last 25 blocks)</h3>
       </div>
       
       <div className="relative h-[140px]">
@@ -211,17 +212,17 @@ function BlockTimeChart({ data }: { data: number[] }) {
         </svg>
       </div>
       
-      <div className="flex items-center justify-between text-[12px] text-[var(--text-muted)] mt-2">
+      <div className="flex items-center justify-between text-xs text-[var(--text-muted)] mt-2">
         <span>Latest &rarr;</span>
         <div className="flex items-center gap-3">
           <span className="flex items-center gap-1">
-            <span className="w-2 h-2 rounded-sm bg-[var(--success)]"></span> Fast (&lt;2.5s)
+            <span className="w-2 h-2 rounded-xl bg-[var(--success)]"></span> Fast (&lt;2.5s)
           </span>
           <span className="flex items-center gap-1">
-            <span className="w-2 h-2 rounded-sm bg-[var(--warning)]"></span> Slow (&gt;2.5s)
+            <span className="w-2 h-2 rounded-xl bg-[var(--warning)]"></span> Slow (&gt;2.5s)
           </span>
           <span className="flex items-center gap-1">
-            <span className="w-2 h-2 rounded-sm bg-[var(--critical)]"></span> Slow (&gt;5s)
+            <span className="w-2 h-2 rounded-xl bg-[var(--critical)]"></span> Slow (&gt;5s)
           </span>
         </div>
       </div>
@@ -236,8 +237,8 @@ function TransactionsChart({ data }: { data: number[] }) {
   return (
     <div className="card-xdc">
       <div className="flex items-center gap-2 mb-4">
-        <Layers className="w-4 h-4 text-[var(--accent-blue)]" />
-        <h3 className="text-sm font-semibold text-[var(--text-primary)]">Transactions Per Block</h3>
+        <Layers className={`${ICON_CARD} text-[var(--accent-blue)]`} />
+        <h3 className="text-sm font-medium text-[var(--text-primary)]">Transactions Per Block</h3>
       </div>
       
       <div className="relative h-[140px]">
@@ -283,7 +284,7 @@ function TransactionsChart({ data }: { data: number[] }) {
         </svg>
       </div>
       
-      <div className="flex items-center justify-between text-[12px] text-[var(--text-muted)] mt-2">
+      <div className="flex items-center justify-between text-xs text-[var(--text-muted)] mt-2">
         <span>Latest &rarr;</span>
         <span>Max: {maxValue} txns</span>
       </div>
@@ -299,8 +300,8 @@ function GasUsageChart({ data, gasLimit }: { data: number[]; gasLimit: number })
   return (
     <div className="card-xdc">
       <div className="flex items-center gap-2 mb-4">
-        <Flame className="w-4 h-4 text-[var(--warning)]" />
-        <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+        <Flame className={`${ICON_CARD} text-[var(--warning)]`} />
+        <h3 className="text-sm font-medium text-[var(--text-primary)]">
           <Term name="gas">Gas</Term> Usage (% of limit)
         </h3>
       </div>
@@ -349,7 +350,7 @@ function GasUsageChart({ data, gasLimit }: { data: number[]; gasLimit: number })
         </svg>
       </div>
       
-      <div className="flex items-center justify-between text-[12px] text-[var(--text-muted)] mt-2">
+      <div className="flex items-center justify-between text-xs text-[var(--text-muted)] mt-2">
         <span>Latest &rarr;</span>
         <span>Gas Limit: {(gasLimit / 1e6).toFixed(0)}M</span>
       </div>
@@ -367,8 +368,8 @@ function EpochProgress({ epoch }: { epoch: NetworkStats['epoch'] }) {
   return (
     <div className="card-xdc">
       <div className="flex items-center gap-2 mb-4">
-        <Timer className="w-4 h-4 text-[var(--accent-blue)]" />
-        <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+        <Timer className={`${ICON_CARD} text-[var(--accent-blue)]`} />
+        <h3 className="text-sm font-medium text-[var(--text-primary)]">
           <Term name="epoch">Epoch</Term> Progress
         </h3>
       </div>
@@ -400,25 +401,25 @@ function EpochProgress({ epoch }: { epoch: NetworkStats['epoch'] }) {
           </svg>
           
           <div className="absolute inset-0 flex flex-col items-center justify-center">
-            <span className="text-2xl font-bold text-[var(--text-primary)] font-mono-nums">{epoch.number}</span>
-            <span className="text-[12px] text-[var(--text-muted)]"><Term name="epoch">Epoch</Term></span>
+            <span className="text-2xl font-medium text-[var(--text-primary)] font-mono-nums">{epoch.number}</span>
+            <span className="text-xs text-[var(--text-muted)]"><Term name="epoch">Epoch</Term></span>
           </div>
         </div>
       </div>
       
       <div className="mt-4 grid grid-cols-2 gap-3">
         <div className="text-center">
-          <p className="text-lg font-bold text-[var(--accent-blue)] font-mono-nums">{epoch.progress}%</p>
-          <p className="text-[12px] text-[var(--text-muted)]">Progress</p>
+          <p className="text-base font-medium text-[var(--accent-blue)] font-mono-nums">{epoch.progress}%</p>
+          <p className="text-xs text-[var(--text-muted)]">Progress</p>
         </div>
         <div className="text-center">
-          <p className="text-lg font-bold text-[var(--text-primary)] font-mono-nums">{epoch.blocksRemaining}</p>
-          <p className="text-[12px] text-[var(--text-muted)]">Blocks Left</p>
+          <p className="text-base font-medium text-[var(--text-primary)] font-mono-nums">{epoch.blocksRemaining}</p>
+          <p className="text-xs text-[var(--text-muted)]">Blocks Left</p>
         </div>
       </div>      
       
-      <div className="mt-3 pt-3 border-t border-white/5 text-center">
-        <p className="text-[12px] text-[var(--text-muted)]">
+      <div className="mt-3 pt-3 border-t border-[var(--border-subtle)] text-center">
+        <p className="text-xs text-[var(--text-muted)]">
           Next epoch in ~{formatTimeRemaining(epoch.secondsToNextEpoch)}
         </p>
       </div>
@@ -431,8 +432,8 @@ function LastBlocksTable({ blocks }: { blocks: NetworkStats['lastBlocks'] }) {
     <div className="card-xdc overflow-hidden">
       <div className="flex items-center justify-between mb-4">
         <div className="flex items-center gap-2">
-          <Box className="w-4 h-4 text-[var(--accent-blue)]" />
-          <h3 className="text-sm font-semibold text-[var(--text-primary)]">Last 25 Blocks</h3>
+          <Box className={`${ICON_CARD} text-[var(--accent-blue)]`} />
+          <h3 className="text-sm font-medium text-[var(--text-primary)]">Last 25 Blocks</h3>
         </div>
         <span className="text-xs text-[var(--text-muted)]">Auto-refreshing</span>
       </div>
@@ -440,20 +441,20 @@ function LastBlocksTable({ blocks }: { blocks: NetworkStats['lastBlocks'] }) {
       <div className="overflow-x-auto">
         <table className="w-full">
           <thead>
-            <tr className="border-b border-white/5">
-              <th className="text-left py-2 px-2 text-[12px] font-medium text-[var(--text-muted)] uppercase">#</th>
-              <th className="text-left py-2 px-2 text-[12px] font-medium text-[var(--text-muted)] uppercase">Block</th>
-              <th className="text-left py-2 px-2 text-[12px] font-medium text-[var(--text-muted)] uppercase">Txns</th>
-              <th className="text-left py-2 px-2 text-[12px] font-medium text-[var(--text-muted)] uppercase">Gas Used</th>
-              <th className="text-left py-2 px-2 text-[12px] font-medium text-[var(--text-muted)] uppercase">Miner</th>
-              <th className="text-left py-2 px-2 text-[12px] font-medium text-[var(--text-muted)] uppercase">Time</th>
+            <tr className="border-b border-[var(--border-subtle)]">
+              <th className="text-left py-2 px-2 text-xs font-medium text-[var(--text-muted)] uppercase">#</th>
+              <th className="text-left py-2 px-2 text-xs font-medium text-[var(--text-muted)] uppercase">Block</th>
+              <th className="text-left py-2 px-2 text-xs font-medium text-[var(--text-muted)] uppercase">Txns</th>
+              <th className="text-left py-2 px-2 text-xs font-medium text-[var(--text-muted)] uppercase">Gas Used</th>
+              <th className="text-left py-2 px-2 text-xs font-medium text-[var(--text-muted)] uppercase">Miner</th>
+              <th className="text-left py-2 px-2 text-xs font-medium text-[var(--text-muted)] uppercase">Time</th>
             </tr>
           </thead>
           <tbody>
             {blocks.map((block, index) => (
               <tr 
                 key={block.number} 
-                className="border-b border-white/5 hover:bg-white/[0.02] transition-colors"
+                className="border-b border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] transition-colors"
               >
                 <td className="py-2.5 px-2 text-xs text-[var(--text-muted)]">{index + 1}</td>
                 <td className="py-2.5 px-2">
@@ -492,26 +493,26 @@ function NodePerformanceTable({ nodes }: { nodes: NodeInfo[] }) {
   return (
     <div className="card-xdc overflow-hidden">
       <div className="flex items-center gap-2 mb-4">
-        <Server className="w-4 h-4 text-[var(--accent-blue)]" />
-        <h3 className="text-sm font-semibold text-[var(--text-primary)]">Node Performance</h3>
+        <Server className={`${ICON_CARD} text-[var(--accent-blue)]`} />
+        <h3 className="text-sm font-medium text-[var(--text-primary)]">Node Performance</h3>
       </div>
       
       <div className="overflow-x-auto">
         <table className="w-full">
           <thead>
-            <tr className="border-b border-white/5">
-              <th className="text-left py-2 px-2 text-[12px] font-medium text-[var(--text-muted)] uppercase">Node</th>
-              <th className="text-left py-2 px-2 text-[12px] font-medium text-[var(--text-muted)] uppercase">Location</th>
-              <th className="text-left py-2 px-2 text-[12px] font-medium text-[var(--text-muted)] uppercase">Peers</th>
-              <th className="text-left py-2 px-2 text-[12px] font-medium text-[var(--text-muted)] uppercase">Block</th>
-              <th className="text-left py-2 px-2 text-[12px] font-medium text-[var(--text-muted)] uppercase">Status</th>
+            <tr className="border-b border-[var(--border-subtle)]">
+              <th className="text-left py-2 px-2 text-xs font-medium text-[var(--text-muted)] uppercase">Node</th>
+              <th className="text-left py-2 px-2 text-xs font-medium text-[var(--text-muted)] uppercase">Location</th>
+              <th className="text-left py-2 px-2 text-xs font-medium text-[var(--text-muted)] uppercase">Peers</th>
+              <th className="text-left py-2 px-2 text-xs font-medium text-[var(--text-muted)] uppercase">Block</th>
+              <th className="text-left py-2 px-2 text-xs font-medium text-[var(--text-muted)] uppercase">Status</th>
             </tr>
           </thead>
           <tbody>
             {nodes.map((node) => (
               <tr 
                 key={node.id} 
-                className="border-b border-white/5 hover:bg-white/[0.02] transition-colors"
+                className="border-b border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] transition-colors"
               >
                 <td className="py-2.5 px-2">
                   <div className="flex items-center gap-2">
@@ -555,8 +556,8 @@ function RpcHealthTable({ endpoints, storageReady }: { endpoints: RpcEndpointHea
     <div className="card-xdc overflow-hidden mt-4">
       <div className="flex items-center justify-between mb-4">
         <div className="flex items-center gap-2">
-          <Globe className="w-4 h-4 text-[var(--accent-blue)]" />
-          <h3 className="text-sm font-semibold text-[var(--text-primary)]">Public RPC Health (synthetic probes, 24h)</h3>
+          <Globe className={`${ICON_CARD} text-[var(--accent-blue)]`} />
+          <h3 className="text-sm font-medium text-[var(--text-primary)]">Public RPC Health (synthetic probes, 24h)</h3>
         </div>
         <span className="text-xs text-[var(--text-muted)]">Probed from this host</span>
       </div>
@@ -570,21 +571,21 @@ function RpcHealthTable({ endpoints, storageReady }: { endpoints: RpcEndpointHea
       <div className="overflow-x-auto">
         <table className="w-full">
           <thead>
-            <tr className="border-b border-white/5">
-              <th className="text-left py-2 px-2 text-[12px] font-medium text-[var(--text-muted)] uppercase">Endpoint</th>
-              <th className="text-left py-2 px-2 text-[12px] font-medium text-[var(--text-muted)] uppercase">Status</th>
-              <th className="text-left py-2 px-2 text-[12px] font-medium text-[var(--text-muted)] uppercase">Uptime</th>
-              <th className="text-left py-2 px-2 text-[12px] font-medium text-[var(--text-muted)] uppercase">Avg</th>
-              <th className="text-left py-2 px-2 text-[12px] font-medium text-[var(--text-muted)] uppercase">P95</th>
-              <th className="text-left py-2 px-2 text-[12px] font-medium text-[var(--text-muted)] uppercase">Block</th>
-              <th className="text-left py-2 px-2 text-[12px] font-medium text-[var(--text-muted)] uppercase">Last Error</th>
+            <tr className="border-b border-[var(--border-subtle)]">
+              <th className="text-left py-2 px-2 text-xs font-medium text-[var(--text-muted)] uppercase">Endpoint</th>
+              <th className="text-left py-2 px-2 text-xs font-medium text-[var(--text-muted)] uppercase">Status</th>
+              <th className="text-left py-2 px-2 text-xs font-medium text-[var(--text-muted)] uppercase">Uptime</th>
+              <th className="text-left py-2 px-2 text-xs font-medium text-[var(--text-muted)] uppercase">Avg</th>
+              <th className="text-left py-2 px-2 text-xs font-medium text-[var(--text-muted)] uppercase">P95</th>
+              <th className="text-left py-2 px-2 text-xs font-medium text-[var(--text-muted)] uppercase">Block</th>
+              <th className="text-left py-2 px-2 text-xs font-medium text-[var(--text-muted)] uppercase">Last Error</th>
             </tr>
           </thead>
           <tbody>
             {endpoints.map((ep) => (
               <tr
                 key={`${ep.endpointUrl}-${ep.region}`}
-                className="border-b border-white/5 hover:bg-white/[0.02] transition-colors"
+                className="border-b border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] transition-colors"
               >
                 <td className="py-2.5 px-2">
                   <span className="text-xs font-mono text-[var(--accent-blue)] break-all">{ep.endpointUrl}</span>
@@ -696,8 +697,8 @@ function UpgradeEventsSection() {
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-6">
       <div className="card-xdc">
         <div className="flex items-center gap-2 mb-4">
-          <ArrowUpCircle className="w-4 h-4 text-[var(--accent-blue)]" />
-          <h3 className="text-sm font-semibold text-[var(--text-primary)]">Protocol Upgrades</h3>
+          <ArrowUpCircle className={`${ICON_CARD} text-[var(--accent-blue)]`} />
+          <h3 className="text-sm font-medium text-[var(--text-primary)]">Protocol Upgrades</h3>
         </div>
 
         {data.upgrades.length === 0 ? (
@@ -705,11 +706,11 @@ function UpgradeEventsSection() {
         ) : (
           <div className="space-y-4">
             {data.upgrades.map((u) => (
-              <div key={u.id} className="border-b border-white/5 pb-3 last:border-0 last:pb-0">
+              <div key={u.id} className="border-b border-[var(--border-subtle)] pb-3 last:border-0 last:pb-0">
                 <div className="flex items-center justify-between mb-1">
                   <span className="text-sm font-medium text-[var(--text-primary)]">{u.name}</span>
                   <span
-                    className="text-[11px] font-medium px-2 py-0.5 rounded-full capitalize"
+                    className="text-xs font-medium px-2 py-0.5 rounded-full capitalize"
                     style={{ color: statusColor(u.status), backgroundColor: `color-mix(in srgb, ${statusColor(u.status)} 12%, transparent)` }}
                   >
                     {u.status}
@@ -724,7 +725,7 @@ function UpgradeEventsSection() {
                   </p>
                 )}
                 <div className="flex items-center gap-2">
-                  <div className="flex-1 h-2 rounded-full bg-white/5 overflow-hidden">
+                  <div className="flex-1 h-2 rounded-full bg-[var(--bg-hover)] overflow-hidden">
                     <div
                       className="h-full rounded-full transition-all duration-500"
                       style={{
@@ -737,7 +738,7 @@ function UpgradeEventsSection() {
                     {u.adoption.adoptionPercent}%
                   </span>
                 </div>
-                <p className="text-[11px] text-[var(--text-muted)] mt-1">
+                <p className="text-xs text-[var(--text-muted)] mt-1">
                   {u.adoption.readyNodes}/{u.adoption.totalNodes} nodes on required version
                 </p>
               </div>
@@ -748,15 +749,15 @@ function UpgradeEventsSection() {
 
       <div className="card-xdc">
         <div className="flex items-center gap-2 mb-4">
-          <Users className="w-4 h-4 text-[var(--accent-blue)]" />
-          <h3 className="text-sm font-semibold text-[var(--text-primary)]">Epoch Events</h3>
+          <Users className={`${ICON_CARD} text-[var(--accent-blue)]`} />
+          <h3 className="text-sm font-medium text-[var(--text-primary)]">Epoch Events</h3>
         </div>
 
         <div className="flex flex-wrap gap-1.5 mb-4">
           {data.epochBoundaries.map((b) => (
             <span
               key={b.epoch}
-              className="text-[11px] font-mono px-2 py-1 rounded-md border border-white/5"
+              className="text-xs font-mono px-2 py-1 rounded-xl border border-[var(--border-subtle)]"
               style={b.isCurrent
                 ? { color: 'var(--accent-blue)', backgroundColor: 'rgba(59,130,246,0.08)' }
                 : { color: 'var(--text-muted)' }}
@@ -772,7 +773,7 @@ function UpgradeEventsSection() {
         ) : (
           <div className="space-y-2">
             {data.validatorSetChanges.map((d) => (
-              <div key={d.epoch} className="flex items-center justify-between text-xs border-b border-white/5 pb-2 last:border-0 last:pb-0">
+              <div key={d.epoch} className="flex items-center justify-between text-xs border-b border-[var(--border-subtle)] pb-2 last:border-0 last:pb-0">
                 <span className="text-[var(--text-primary)] font-medium">Epoch {d.epoch}</span>
                 <span className="text-[var(--text-muted)]">
                   {d.previousCount} → {d.count} validators
@@ -794,10 +795,10 @@ function UpgradeEventsSection() {
 function LoadingState() {
   return (
     <DashboardLayout>
-      <div className="h-8 w-48 bg-white/5 rounded animate-pulse mb-6"></div>
+      <div className="h-8 w-48 bg-[var(--bg-hover)] rounded-xl animate-pulse mb-6"></div>
       <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-4 mb-6">
         {[...Array(6)].map((_, i) => (
-          <div key={i} className="h-24 bg-white/5 rounded-xl animate-pulse"></div>
+          <div key={i} className="h-24 bg-[var(--bg-hover)] rounded-xl animate-pulse"></div>
         ))}
       </div>
     </DashboardLayout>
@@ -899,12 +900,12 @@ export default function NetworkPage() {
         <div className="mb-4 flex items-start gap-3 p-4 rounded-xl bg-[var(--warning)]/10 border border-[var(--warning)]/30 text-[var(--warning)]">
           <span className="mt-0.5 text-base">&#9888;</span>
           <div>
-            <p className="font-semibold text-sm">Network stats temporarily unavailable</p>
+            <p className="font-medium text-sm">Network stats temporarily unavailable</p>
             <p className="text-xs opacity-80 mt-0.5">Retrying automatically with exponential backoff — no action needed.</p>
           </div>
           <button
             onClick={fetchData}
-            className="ml-auto flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-[var(--warning)]/10 hover:bg-[var(--warning)]/20 border border-[var(--warning)]/30 transition-colors"
+            className="ml-auto flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-xl bg-[var(--warning)]/10 hover:bg-[var(--warning)]/20 border border-[var(--warning)]/30 transition-colors"
           >
             <RefreshCw className="w-3 h-3" />
             Retry now
@@ -918,8 +919,8 @@ export default function NetworkPage() {
     <DashboardLayout>
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
             <div>
-              <h1 className="text-2xl font-bold text-[var(--text-primary)] flex items-center gap-3">
-                <Activity className="w-6 h-6 text-[var(--accent-blue)]" />
+              <h1 className="text-2xl font-medium text-[var(--text-primary)] flex items-center gap-3">
+                <Activity className={`${ICON_CARD} text-[var(--accent-blue)]`} />
                 Network Stats
               </h1>
               <p className="text-sm text-[var(--text-muted)] mt-1">
@@ -947,7 +948,7 @@ export default function NetworkPage() {
 
             <button
               onClick={fetchData}
-              className="flex items-center gap-2 px-4 py-2 bg-white/5 hover:bg-white/10 border border-white/10 rounded-lg text-sm text-[var(--text-primary)] transition-colors"
+              className="flex items-center gap-2 px-4 py-2 bg-[var(--bg-hover)] hover:bg-[var(--bg-input)] border border-[var(--border-input)] rounded-xl text-sm text-[var(--text-primary)] transition-colors"
             >
               <RefreshCw className="w-4 h-4" />
               Refresh
@@ -962,7 +963,7 @@ export default function NetworkPage() {
               </p>
               <button
                 onClick={fetchData}
-                className="ml-auto flex-shrink-0 flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-lg bg-[var(--warning)]/10 hover:bg-[var(--warning)]/20 border border-[var(--warning)]/30 text-[var(--warning)] transition-colors"
+                className="ml-auto flex-shrink-0 flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-xl bg-[var(--warning)]/10 hover:bg-[var(--warning)]/20 border border-[var(--warning)]/30 text-[var(--warning)] transition-colors"
               >
                 <RefreshCw className="w-3 h-3" />
                 Retry

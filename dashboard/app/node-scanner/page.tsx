@@ -7,6 +7,7 @@ import {
   Server, Shield, RefreshCw, Clock, XCircle, CheckCircle,
   AlertTriangle, Globe, ExternalLink, Copy, Check, Download,
 } from 'lucide-react';
+import { ICON_CARD, ICON_EMPTY } from '@/lib/design-tokens';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface NodeScanEntry {
@@ -82,7 +83,7 @@ function CopyBtn({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <button onClick={() => { navigator.clipboard.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 1500); }}
-      className="p-1 hover:bg-white/10 rounded transition-colors">
+      className="p-1 hover:bg-[var(--bg-input)] rounded-xl transition-colors">
       {copied ? <Check className="w-3 h-3 text-[var(--success)]" /> : <Copy className="w-3 h-3 text-[var(--text-tertiary)]" />}
     </button>
   );
@@ -183,18 +184,18 @@ export default function NodeScannerPage() {
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <div className="flex items-center gap-2.5 mb-1">
-              <Server className="w-5 h-5 text-[var(--accent-blue)]" />
-              <h1 className="text-xl font-bold">Node Security Scanner</h1>
+              <Server className={`${ICON_CARD} text-[var(--accent-blue)]`} />
+              <h1 className="text-base font-medium">Node Security Scanner</h1>
             </div>
             <p className="text-sm text-[var(--text-secondary)]">
               Live network node discovery via ethstats WebSocket + P2P peer probing · TCP port scan · geolocation
             </p>
           </div>
           <div className="flex items-center gap-2">
-            <div className="flex bg-[var(--bg-card)] border border-[var(--border-card)] rounded-lg p-0.5 gap-0.5">
+            <div className="flex bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl p-0.5 gap-0.5">
               {(['mainnet', 'apothem'] as const).map(n => (
                 <button key={n} onClick={() => { setNetwork(n); setData(null); }}
-                  className={`px-3 py-1.5 text-xs font-semibold rounded transition-colors ${network === n ? 'bg-[var(--accent-blue)] text-white' : 'text-[var(--text-secondary)] hover:bg-white/5'}`}>
+                  className={`px-3 py-1.5 text-xs font-medium rounded-xl transition-colors ${network === n ? 'bg-[var(--accent-blue)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'}`}>
                   {n === 'mainnet' ? 'Mainnet' : 'Apothem'}
                 </button>
               ))}
@@ -207,7 +208,7 @@ export default function NodeScannerPage() {
               </span>
             )}
             <button onClick={() => runScan(true)} disabled={loading}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-[var(--accent-blue)]/10 text-[var(--accent-blue)] border border-[var(--accent-blue)]/20 rounded-lg hover:bg-[var(--accent-blue)]/20 transition-colors disabled:opacity-50">
+              className="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-[var(--accent-blue)]/10 text-[var(--accent-blue)] border border-[var(--accent-blue)]/20 rounded-xl hover:bg-[var(--accent-blue)]/20 transition-colors disabled:opacity-50">
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
               {loading ? 'Scanning…' : 'Rescan'}
             </button>
@@ -221,8 +222,8 @@ export default function NodeScannerPage() {
         )}
 
         {loading && !data && (
-          <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-2xl flex flex-col items-center justify-center py-20 gap-3 text-[var(--text-tertiary)]">
-            <RefreshCw className="w-8 h-8 animate-spin" />
+          <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl flex flex-col items-center justify-center py-20 gap-3 text-[var(--text-tertiary)]">
+            <RefreshCw className={`${ICON_EMPTY} animate-spin`} />
             <div className="text-sm">Connecting to ethstats + discovering peers…</div>
             <div className="text-xs">First scan takes ~30 seconds</div>
           </div>
@@ -244,22 +245,22 @@ export default function NodeScannerPage() {
               ].map(({ label, value, color, sub }) => (
                 <div key={label} className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl p-3 text-center">
                   <div className="text-xs text-[var(--text-tertiary)] mb-1">{label}</div>
-                  <div className={`text-lg font-bold tabular-nums ${color}`}>{value}</div>
+                  <div className={`text-base font-medium tabular-nums ${color}`}>{value}</div>
                 </div>
               ))}
             </div>
 
             {/* ═══ Ethstats Network Nodes ═══ */}
-            <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-2xl overflow-hidden">
+            <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl overflow-hidden">
               <div className="flex flex-wrap items-center justify-between px-4 py-3 border-b border-[var(--border-subtle)] bg-[var(--bg-header)] gap-3">
                 <div className="flex items-center gap-2">
                   <Globe className="w-4 h-4 text-[var(--accent-blue)]" />
-                  <span className="font-semibold text-sm">Network Nodes — stats.xinfin.network</span>
+                  <span className="font-medium text-sm">Network Nodes — stats.xinfin.network</span>
                 </div>
                 <div className="flex items-center gap-1">
                   {(['all', 'active', 'syncing', 'stale'] as const).map(f => (
                     <button key={f} onClick={() => setEthFilter(f)}
-                      className={`px-2.5 py-1 text-xs rounded transition-colors ${ethFilter === f ? 'bg-[var(--accent-blue)] text-white' : 'text-[var(--text-secondary)] hover:bg-white/5'}`}>
+                      className={`px-2.5 py-1 text-xs rounded-xl transition-colors ${ethFilter === f ? 'bg-[var(--accent-blue)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'}`}>
                       {f === 'all' ? `All (${data.ethstats?.totalNodes || 0})` : f === 'active' ? `Active (${data.ethstats?.activeNodes || 0})` : f === 'syncing' ? `Syncing (${data.ethstats?.syncingNodes || 0})` : 'Stale'}
                     </button>
                   ))}
@@ -270,7 +271,7 @@ export default function NodeScannerPage() {
                   <thead className="sticky top-0 bg-[var(--bg-header)] z-10">
                     <tr className="border-b border-[var(--border-subtle)]">
                       {['#', 'Node Name', 'Block', 'Behind', 'Peers', 'Status', 'Latency', 'Uptime'].map(h => (
-                        <th key={h} className="px-3 py-2 text-left font-semibold text-[var(--text-tertiary)] whitespace-nowrap">{h}</th>
+                        <th key={h} className="px-3 py-2 text-left font-medium text-[var(--text-tertiary)] whitespace-nowrap">{h}</th>
                       ))}
                     </tr>
                   </thead>
@@ -282,7 +283,7 @@ export default function NodeScannerPage() {
                       const behind = maxBlock - node.blockNumber;
                       const isStale = behind > 100;
                       return (
-                        <tr key={node.name} className={`hover:bg-white/3 transition-colors ${isStale ? 'bg-[var(--warning)]/5' : ''}`}>
+                        <tr key={node.name} className={`hover:bg-[var(--bg-hover)] transition-colors ${isStale ? 'bg-[var(--warning)]/5' : ''}`}>
                           <td className="px-3 py-1.5 text-[var(--text-tertiary)] tabular-nums">{idx + 1}</td>
                           <td className="px-3 py-1.5 font-mono text-[var(--text-primary)] max-w-[220px] truncate" title={node.name}>{node.name}</td>
                           <td className="px-3 py-1.5 tabular-nums">{node.blockNumber.toLocaleString()}</td>
@@ -307,11 +308,11 @@ export default function NodeScannerPage() {
 
             {/* ═══ Masternode Validation ═══ */}
             {data.masternodeList && data.masternodeList.length > 0 && (
-              <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-2xl overflow-hidden">
+              <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl overflow-hidden">
                 <div className="flex flex-wrap items-center justify-between px-4 py-3 border-b border-[var(--border-subtle)] bg-[var(--bg-header)] gap-3">
                   <div className="flex items-center gap-2">
                     <Shield className="w-4 h-4 text-[var(--accent-blue)]" />
-                    <span className="font-semibold text-sm">Masternode Validation — On-Chain Data</span>
+                    <span className="font-medium text-sm">Masternode Validation — On-Chain Data</span>
                   </div>
                   <div className="flex items-center gap-3 text-xs text-[var(--text-tertiary)]">
                     <span className="text-[var(--success)]">● {data.masternodeList.filter(m => m.role === 'active').length} active</span>
@@ -325,20 +326,20 @@ export default function NodeScannerPage() {
                     <thead className="sticky top-0 bg-[var(--bg-header)] z-10">
                       <tr className="border-b border-[var(--border-subtle)]">
                         {['#', 'Role', 'Candidate Address', 'Owner Address', 'Stake (XDC)'].map(h => (
-                          <th key={h} className="px-3 py-2 text-left font-semibold text-[var(--text-tertiary)] whitespace-nowrap">{h}</th>
+                          <th key={h} className="px-3 py-2 text-left font-medium text-[var(--text-tertiary)] whitespace-nowrap">{h}</th>
                         ))}
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[var(--border-subtle)]">
                       {data.masternodeList.map((mn, idx) => (
-                        <tr key={mn.address} className={`hover:bg-white/3 transition-colors ${mn.role === 'penalized' ? 'bg-[var(--critical)]/5' : ''}`}>
+                        <tr key={mn.address} className={`hover:bg-[var(--bg-hover)] transition-colors ${mn.role === 'penalized' ? 'bg-[var(--critical)]/5' : ''}`}>
                           <td className="px-3 py-1.5 text-[var(--text-tertiary)] tabular-nums">{idx + 1}</td>
                           <td className="px-3 py-1.5">
-                            <span className={`px-2 py-0.5 rounded border text-xs font-medium ${
+                            <span className={`px-2 py-0.5 rounded-xl border text-xs font-medium ${
                               mn.role === 'active' ? 'bg-[var(--success)]/15 text-[var(--success)] border-[var(--success)]/25' :
                               mn.role === 'standby' ? 'bg-[var(--warning)]/15 text-[var(--warning)] border-[var(--warning)]/25' :
                               mn.role === 'penalized' ? 'bg-[var(--critical)]/15 text-[var(--critical)] border-[var(--critical)]/25' :
-                              'bg-white/5 text-[var(--text-tertiary)] border-[var(--border-subtle)]'
+                              'bg-[var(--bg-hover)] text-[var(--text-tertiary)] border-[var(--border-subtle)]'
                             }`}>{mn.role}</span>
                           </td>
                           <td className="px-3 py-1.5">
@@ -363,14 +364,14 @@ export default function NodeScannerPage() {
             )}
 
             {/* ═══ Port Security Scan ═══ */}
-            <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-2xl overflow-hidden">
+            <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl overflow-hidden">
               <div className="flex flex-wrap items-center justify-between px-4 py-3 border-b border-[var(--border-subtle)] bg-[var(--bg-header)] gap-3">
                 <div className="flex items-center gap-2">
                   <Shield className="w-4 h-4 text-[var(--critical)]" />
-                  <span className="font-semibold text-sm">Port Security Scan — {data.totalIPs} IPs Probed</span>
+                  <span className="font-medium text-sm">Port Security Scan — {data.totalIPs} IPs Probed</span>
                   {data.nodes.filter(n => n.securityLabel !== 'secure').length > 0 && (
                     <button onClick={downloadCSV}
-                      className="flex items-center gap-1 px-2.5 py-1 text-xs bg-[var(--critical)]/10 text-[var(--critical)] border border-[var(--critical)]/25 rounded-lg hover:bg-[var(--critical)]/20 transition-colors ml-2">
+                      className="flex items-center gap-1 px-2.5 py-1 text-xs bg-[var(--critical)]/10 text-[var(--critical)] border border-[var(--critical)]/25 rounded-xl hover:bg-[var(--critical)]/20 transition-colors ml-2">
                       <Download className="w-3.5 h-3.5" />
                       CSV ({data.nodes.filter(n => n.securityLabel !== 'secure').length} at risk)
                     </button>
@@ -379,14 +380,14 @@ export default function NodeScannerPage() {
                 <div className="flex items-center gap-1">
                   {(['all', 'risk', 'open', 'masternode', 'fullnode'] as const).map(f => (
                     <button key={f} onClick={() => setFilter(f)}
-                      className={`px-2.5 py-1 text-xs rounded transition-colors ${filter === f ? 'bg-[var(--accent-blue)] text-white' : 'text-[var(--text-secondary)] hover:bg-white/5'}`}>
+                      className={`px-2.5 py-1 text-xs rounded-xl transition-colors ${filter === f ? 'bg-[var(--accent-blue)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'}`}>
                       {f === 'all' ? 'All' : f === 'risk' ? '⚠️ At Risk' : f === 'open' ? '🔓 Open' : f === 'masternode' ? '🏛️ MasterNode' : '🖥️ FullNode'}
                     </button>
                   ))}
                   <span className="text-xs text-[var(--text-tertiary)] ml-2">Sort:</span>
                   {(['score', 'ip', 'provider'] as const).map(s => (
                     <button key={s} onClick={() => setSortBy(s)}
-                      className={`px-2 py-1 text-xs rounded transition-colors ${sortBy === s ? 'text-[var(--accent-blue)] font-semibold' : 'hover:bg-white/5 text-[var(--text-tertiary)]'}`}>
+                      className={`px-2 py-1 text-xs rounded-xl transition-colors ${sortBy === s ? 'text-[var(--accent-blue)] font-medium' : 'hover:bg-[var(--bg-hover)] text-[var(--text-tertiary)]'}`}>
                       {s === 'score' ? 'Score' : s === 'ip' ? 'IP' : 'Provider'}
                     </button>
                   ))}
@@ -397,7 +398,7 @@ export default function NodeScannerPage() {
                   <thead>
                     <tr className="border-b border-[var(--border-subtle)] bg-[var(--bg-header)]">
                       {['Score', 'IP Address', 'Validator', 'Role', 'Provider', 'Location', 'RPC', 'WS', 'Modules', 'Findings'].map(h => (
-                        <th key={h} className="px-3 py-2.5 text-left font-semibold text-[var(--text-tertiary)] whitespace-nowrap">{h}</th>
+                        <th key={h} className="px-3 py-2.5 text-left font-medium text-[var(--text-tertiary)] whitespace-nowrap">{h}</th>
                       ))}
                     </tr>
                   </thead>
@@ -406,10 +407,10 @@ export default function NodeScannerPage() {
                       <tr><td colSpan={10} className="px-4 py-8 text-center text-[var(--text-tertiary)]">No nodes match filter</td></tr>
                     )}
                     {filteredNodes.map(node => (
-                      <tr key={node.ip} className={`hover:bg-white/3 transition-colors ${node.securityLabel === 'risk' ? 'bg-[var(--critical)]/3' : ''}`} title={node.validatorName || ''}>
+                      <tr key={node.ip} className={`hover:bg-[var(--bg-hover)] transition-colors ${node.securityLabel === 'risk' ? 'bg-[var(--critical)]/3' : ''}`} title={node.validatorName || ''}>
                         <td className="px-3 py-2.5 whitespace-nowrap">
-                          <span className={`font-bold text-sm tabular-nums ${scoreColor(node.securityScore)}`}>{node.securityScore}</span>
-                          <span className={`ml-1.5 text-xs px-1.5 py-0.5 rounded border ${scoreBg(node.securityLabel)}`}>
+                          <span className={`font-medium text-sm tabular-nums ${scoreColor(node.securityScore)}`}>{node.securityScore}</span>
+                          <span className={`ml-1.5 text-xs px-1.5 py-0.5 rounded-xl border ${scoreBg(node.securityLabel)}`}>
                             {node.securityLabel === 'secure' ? '✓' : node.securityLabel === 'caution' ? '⚠' : '✗'}
                           </span>
                         </td>
@@ -420,23 +421,23 @@ export default function NodeScannerPage() {
                           ) : <span className="text-[var(--text-tertiary)]">—</span>}
                         </td>
                         <td className="px-3 py-2.5">
-                          <span className={`px-1.5 py-0.5 rounded border text-xs font-medium ${
+                          <span className={`px-1.5 py-0.5 rounded-xl border text-xs font-medium ${
                             node.validatorRole === 'active' ? 'bg-[var(--success)]/15 text-[var(--success)] border-[var(--success)]/25' :
                             node.validatorRole === 'standby' ? 'bg-[var(--warning)]/15 text-[var(--warning)] border-[var(--warning)]/25' :
                             node.validatorRole === 'penalized' ? 'bg-[var(--critical)]/15 text-[var(--critical)] border-[var(--critical)]/25' :
                             node.validatorRole === 'fullnode' ? 'bg-blue-500/15 text-blue-400 border-blue-500/25' :
-                            'bg-white/5 text-[var(--text-tertiary)] border-[var(--border-subtle)]'
+                            'bg-[var(--bg-hover)] text-[var(--text-tertiary)] border-[var(--border-subtle)]'
                           }`}>{node.validatorRole === 'active' ? 'MN' : node.validatorRole === 'standby' ? 'Standby' : node.validatorRole === 'penalized' ? 'Pen' : node.validatorRole === 'fullnode' ? 'Full' : '?'}</span>
                         </td>
                         <td className="px-3 py-2.5 max-w-[160px] truncate text-[var(--text-secondary)]" title={node.org || node.isp}>{node.org || node.isp || '—'}</td>
                         <td className="px-3 py-2.5 whitespace-nowrap">{flagEmoji(node.countryCode)} {node.city || node.country || '—'}</td>
-                        <td className="px-3 py-2.5 text-center">{node.rpcOpen ? <span className="text-[var(--critical)] font-bold">OPEN</span> : <span className="text-[var(--success)]">✓</span>}</td>
-                        <td className="px-3 py-2.5 text-center">{node.wsOpen ? <span className="text-[var(--warning)] font-bold">OPEN</span> : <span className="text-[var(--success)]">✓</span>}</td>
+                        <td className="px-3 py-2.5 text-center">{node.rpcOpen ? <span className="text-[var(--critical)] font-medium">OPEN</span> : <span className="text-[var(--success)]">✓</span>}</td>
+                        <td className="px-3 py-2.5 text-center">{node.wsOpen ? <span className="text-[var(--warning)] font-medium">OPEN</span> : <span className="text-[var(--success)]">✓</span>}</td>
                         <td className="px-3 py-2.5">
                           <div className="flex flex-wrap gap-1">
                             {node.exposedModules.length === 0 && <span className="text-[var(--text-tertiary)]">—</span>}
                             {node.exposedModules.map(m => (
-                              <span key={m} className={`px-1.5 py-0.5 rounded font-mono border ${node.dangerousModules.includes(m) ? 'bg-[var(--critical)]/15 text-[var(--critical)] border-[var(--critical)]/30' : 'bg-white/5 text-[var(--text-tertiary)] border-[var(--border-subtle)]'}`}>{m}</span>
+                              <span key={m} className={`px-1.5 py-0.5 rounded-xl font-mono border ${node.dangerousModules.includes(m) ? 'bg-[var(--critical)]/15 text-[var(--critical)] border-[var(--critical)]/30' : 'bg-[var(--bg-hover)] text-[var(--text-tertiary)] border-[var(--border-subtle)]'}`}>{m}</span>
                             ))}
                           </div>
                         </td>
@@ -452,7 +453,7 @@ export default function NodeScannerPage() {
 
             {/* Source note */}
             <div className="text-xs text-[var(--text-tertiary)] bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-xl p-3">
-              <span className="font-semibold">Data sources:</span> Ethstats WS (ws://45.82.64.150:3000) for {data.ethstats?.totalNodes || 0} node names + block data.
+              <span className="font-medium">Data sources:</span> Ethstats WS (ws://45.82.64.150:3000) for {data.ethstats?.totalNodes || 0} node names + block data.
               P2P peer lists from local XDC clients for {data.totalIPs} IP addresses. Geolocation via ip-api.com.
               Results cached for 10 minutes.
             </div>

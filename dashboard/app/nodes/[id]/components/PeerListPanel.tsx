@@ -53,11 +53,11 @@ export default function PeerListPanel({ peers }: PeerListPanelProps) {
     });
 
   return (
-    <div className="bg-gray-800 rounded-xl p-5">
+    <div className="bg-[var(--bg-card)] rounded-xl p-5">
       <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
-        <h2 className="text-lg font-semibold text-white">
+        <h2 className="text-base font-medium text-[var(--text-primary)]">
           Connected Peers{' '}
-          <span className="text-gray-400 text-sm font-normal">({peers.length})</span>
+          <span className="text-[var(--text-secondary)] text-sm font-normal">({peers.length})</span>
         </h2>
         <div className="flex gap-2">
           <input
@@ -65,12 +65,12 @@ export default function PeerListPanel({ peers }: PeerListPanelProps) {
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
             placeholder="Filter peers…"
-            className="text-sm bg-gray-700 text-white rounded-lg px-3 py-1.5 outline-none focus:ring-2 focus:ring-cyan-500 w-44"
+            className="text-sm bg-[var(--bg-card-hover)] text-[var(--text-primary)] rounded-xl px-3 py-1.5 outline-none focus:ring-2 focus:ring-cyan-500 w-44"
           />
           <select
             value={sortKey}
             onChange={(e) => setSortKey(e.target.value as typeof sortKey)}
-            className="text-sm bg-gray-700 text-white rounded-lg px-2 py-1.5 outline-none"
+            className="text-sm bg-[var(--bg-card-hover)] text-[var(--text-primary)] rounded-xl px-2 py-1.5 outline-none"
           >
             <option value="ip">Sort: IP</option>
             <option value="client">Sort: Client</option>
@@ -80,12 +80,12 @@ export default function PeerListPanel({ peers }: PeerListPanelProps) {
       </div>
 
       {filtered.length === 0 ? (
-        <p className="text-gray-400 text-sm">No peers match your filter.</p>
+        <p className="text-[var(--text-secondary)] text-sm">No peers match your filter.</p>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="text-gray-400 text-xs border-b border-gray-700">
+              <tr className="text-[var(--text-secondary)] text-xs border-b border-[var(--border-card)]">
                 <th className="text-left pb-2 pr-4">Dir</th>
                 <th className="text-left pb-2 pr-4">IP / Location</th>
                 <th className="text-left pb-2 pr-4">Client</th>
@@ -95,12 +95,12 @@ export default function PeerListPanel({ peers }: PeerListPanelProps) {
             </thead>
             <tbody>
               {filtered.map((peer) => (
-                <tr key={peer.id} className="border-b border-gray-700/50 hover:bg-gray-700/40">
+                <tr key={peer.id} className="border-b border-[var(--border-card)]/50 hover:bg-[var(--bg-card-hover)]/40">
                   <td className="py-2 pr-4">{directionBadge(peer.direction)}</td>
                   <td className="py-2 pr-4">
-                    <span className="text-white font-mono">{peer.ip}:{peer.port}</span>
+                    <span className="text-[var(--text-primary)] font-mono">{peer.ip}:{peer.port}</span>
                     {peer.city && (
-                      <span className="block text-xs text-gray-400">
+                      <span className="block text-xs text-[var(--text-secondary)]">
                         {peer.city}, {peer.country}
                       </span>
                     )}
@@ -115,11 +115,11 @@ export default function PeerListPanel({ peers }: PeerListPanelProps) {
                     </span>
                   </td>
                   <td className="py-2 pr-4">
-                    <span className="text-gray-300 text-xs">{peer.protocols.join(', ')}</span>
+                    <span className="text-[var(--text-secondary)] text-xs">{peer.protocols.join(', ')}</span>
                   </td>
                   <td className="py-2">
                     <span
-                      className="text-gray-400 text-xs font-mono cursor-copy"
+                      className="text-[var(--text-secondary)] text-xs font-mono cursor-copy"
                       title={peer.enode}
                       onClick={() => navigator.clipboard.writeText(peer.enode)}
                     >

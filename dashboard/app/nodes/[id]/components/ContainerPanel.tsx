@@ -3,6 +3,7 @@
 import { useMemo } from 'react';
 import { Container, Globe, Clock, Layers, Terminal, Monitor } from 'lucide-react';
 import type { NodeDetail, NodeStatus } from './types';
+import { ICON_CARD } from '@/lib/design-tokens';
 
 interface ContainerPanelProps {
   node: NodeDetail;
@@ -13,7 +14,7 @@ type ClientFamily = 'geth' | 'erigon' | 'nethermind' | 'reth' | 'unknown';
 
 const CLIENT_STYLES: Record<ClientFamily, { color: string; bg: string; label: string; prefix: string }> = {
   geth:       { color: 'var(--accent-blue)', bg: 'bg-[var(--accent-blue)]/10',  label: 'Geth/GP5',   prefix: 'xdcgeth' },
-  erigon:     { color: '#F97316', bg: 'bg-[#F97316]/10',  label: 'Erigon',     prefix: 'xdcerigon' },
+  erigon:     { color: '#F97316', bg: 'bg-[var(--warning)]/10',  label: 'Erigon',     prefix: 'xdcerigon' },
   nethermind: { color: 'var(--purple)', bg: 'bg-[var(--purple)]/10',  label: 'Nethermind', prefix: 'xdcnethermind' },
   reth:       { color: 'var(--success)', bg: 'bg-[var(--success)]/10',  label: 'Reth',       prefix: 'xdcreth' },
   unknown:    { color: 'var(--text-muted)', bg: 'bg-[var(--text-muted)]/10',  label: 'Unknown',    prefix: 'xdcnode' },
@@ -60,7 +61,7 @@ function formatUptime(createdAt: string): string {
 function InfoRow({ label, value }: { label: string; value: React.ReactNode }) {
   return (
     <div className="flex flex-col gap-0.5">
-      <span className="text-[10px] uppercase tracking-wider text-[var(--text-secondary)] font-medium">{label}</span>
+      <span className="text-xs uppercase tracking-wider text-[var(--text-secondary)] font-medium">{label}</span>
       <div className="text-sm text-[var(--text-primary)]">{value}</div>
     </div>
   );
@@ -82,15 +83,15 @@ export default function ContainerPanel({ node, status }: ContainerPanelProps) {
       {/* Header */}
       <div className="flex items-center gap-3 mb-5">
         <div className={`w-10 h-10 rounded-xl ${style.bg} flex items-center justify-center`} style={{ color: style.color }}>
-          <Container className="w-5 h-5" />
+          <Container className={ICON_CARD} />
         </div>
         <div>
-          <h2 className="text-lg font-semibold">Container Info</h2>
+          <h2 className="text-base font-medium">Container Info</h2>
           <p className="text-xs text-[var(--text-muted)]">{style.label} deployment details</p>
         </div>
         {/* Uptime badge */}
         {node.createdAt && (
-          <div className="ml-auto flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--success)]/10 border border-[var(--success)]/20 text-[var(--success)] text-xs font-medium">
+          <div className="ml-auto flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--success)]/10 border border-[var(--success)]/20 text-[var(--success)] text-xs font-medium">
             <Clock className="w-3.5 h-3.5" />
             {formatUptime(node.createdAt)}
           </div>
@@ -102,11 +103,11 @@ export default function ContainerPanel({ node, status }: ContainerPanelProps) {
         {/* Left column */}
         <div className="space-y-4">
           {/* Container Name */}
-          <div className="bg-white/5 rounded-xl p-4 border border-white/5">
-            <span className="text-[10px] uppercase tracking-wider text-[var(--text-secondary)] font-medium">Container Name</span>
+          <div className="bg-[var(--bg-hover)] rounded-xl p-4 border border-[var(--border-subtle)]">
+            <span className="text-xs uppercase tracking-wider text-[var(--text-secondary)] font-medium">Container Name</span>
             <div className="mt-1.5 flex items-center gap-2">
               <code
-                className="text-base font-mono font-bold px-2 py-1 rounded-lg"
+                className="text-base font-mono font-medium px-2 py-1 rounded-xl"
                 style={{ color: style.color, background: `${style.color}15` }}
               >
                 {containerName}
@@ -116,22 +117,22 @@ export default function ContainerPanel({ node, status }: ContainerPanelProps) {
 
           {/* Docker Image */}
           {dockerImage && (
-            <div className="bg-white/5 rounded-xl p-4 border border-white/5 hover:border-[var(--cyan)]/20 transition-colors">
-              <span className="text-[10px] uppercase tracking-wider text-[var(--text-secondary)] font-medium">🐳 Docker Image</span>
-              <div className="mt-1.5 text-sm font-mono text-[var(--cyan)] bg-[var(--cyan)]/5 px-3 py-2 rounded-lg break-all">
+            <div className="bg-[var(--bg-hover)] rounded-xl p-4 border border-[var(--border-subtle)] hover:border-[var(--cyan)]/20 transition-colors">
+              <span className="text-xs uppercase tracking-wider text-[var(--text-secondary)] font-medium">🐳 Docker Image</span>
+              <div className="mt-1.5 text-sm font-mono text-[var(--cyan)] bg-[var(--cyan)]/5 px-3 py-2 rounded-xl break-all">
                 {dockerImage}
               </div>
             </div>
           )}
 
           {/* Network */}
-          <div className="bg-white/5 rounded-xl p-4 border border-white/5">
+          <div className="bg-[var(--bg-hover)] rounded-xl p-4 border border-[var(--border-subtle)]">
             <div className="flex items-center gap-2 mb-2">
               <Globe className="w-3.5 h-3.5 text-[var(--text-muted)]" />
-              <span className="text-[10px] uppercase tracking-wider text-[var(--text-secondary)] font-medium">Network</span>
+              <span className="text-xs uppercase tracking-wider text-[var(--text-secondary)] font-medium">Network</span>
             </div>
             <span
-              className="text-sm font-semibold px-2 py-1 rounded-lg"
+              className="text-sm font-medium px-2 py-1 rounded-xl"
               style={{ color: network.color, background: `${network.color}15` }}
             >
               {network.label}
@@ -143,13 +144,13 @@ export default function ContainerPanel({ node, status }: ContainerPanelProps) {
         <div className="space-y-4">
           {/* State Scheme */}
           {stateScheme && (
-            <div className="bg-white/5 rounded-xl p-4 border border-white/5">
+            <div className="bg-[var(--bg-hover)] rounded-xl p-4 border border-[var(--border-subtle)]">
               <div className="flex items-center gap-2 mb-2">
                 <Layers className="w-3.5 h-3.5 text-[var(--text-muted)]" />
-                <span className="text-[10px] uppercase tracking-wider text-[var(--text-secondary)] font-medium">State Scheme</span>
+                <span className="text-xs uppercase tracking-wider text-[var(--text-secondary)] font-medium">State Scheme</span>
               </div>
               <span
-                className={`text-sm font-bold px-2 py-1 rounded-lg ${
+                className={`text-sm font-medium px-2 py-1 rounded-xl ${
                   isPBSS
                     ? 'bg-[var(--purple)]/15 text-[var(--purple)]'
                     : 'bg-[var(--success)]/15 text-[var(--success)]'
@@ -165,10 +166,10 @@ export default function ContainerPanel({ node, status }: ContainerPanelProps) {
 
           {/* OS Info */}
           {osInfo && (
-            <div className="bg-white/5 rounded-xl p-4 border border-white/5">
+            <div className="bg-[var(--bg-hover)] rounded-xl p-4 border border-[var(--border-subtle)]">
               <div className="flex items-center gap-2 mb-2">
                 <Monitor className="w-3.5 h-3.5 text-[var(--text-muted)]" />
-                <span className="text-[10px] uppercase tracking-wider text-[var(--text-secondary)] font-medium">Operating System</span>
+                <span className="text-xs uppercase tracking-wider text-[var(--text-secondary)] font-medium">Operating System</span>
               </div>
               <div className="space-y-1.5">
                 {osInfo.release && (
@@ -176,18 +177,18 @@ export default function ContainerPanel({ node, status }: ContainerPanelProps) {
                 )}
                 <div className="flex flex-wrap gap-1.5">
                   {osInfo.type && (
-                    <span className="text-[10px] px-1.5 py-0.5 bg-[var(--warning)]/10 text-[var(--warning)] rounded font-medium capitalize">
+                    <span className="text-xs px-1.5 py-0.5 bg-[var(--warning)]/10 text-[var(--warning)] rounded-xl font-medium capitalize">
                       {osInfo.type}
                     </span>
                   )}
                   {osInfo.arch && (
-                    <span className="text-[10px] px-1.5 py-0.5 bg-white/5 text-[var(--text-secondary)] rounded font-mono">
+                    <span className="text-xs px-1.5 py-0.5 bg-[var(--bg-hover)] text-[var(--text-secondary)] rounded-xl font-mono">
                       {osInfo.arch}
                     </span>
                   )}
                 </div>
                 {osInfo.kernel && (
-                  <div className="text-[10px] text-[var(--text-secondary)] font-mono">
+                  <div className="text-xs text-[var(--text-secondary)] font-mono">
                     kernel: {osInfo.kernel}
                   </div>
                 )}
@@ -197,12 +198,12 @@ export default function ContainerPanel({ node, status }: ContainerPanelProps) {
 
           {/* Startup Params (code block) */}
           {startupParams && (
-            <div className="bg-white/5 rounded-xl p-4 border border-white/5 hover:border-[var(--warning)]/20 transition-colors">
+            <div className="bg-[var(--bg-hover)] rounded-xl p-4 border border-[var(--border-subtle)] hover:border-[var(--warning)]/20 transition-colors">
               <div className="flex items-center gap-2 mb-2">
                 <Terminal className="w-3.5 h-3.5 text-[var(--warning)]" />
-                <span className="text-[10px] uppercase tracking-wider text-[var(--text-secondary)] font-medium">Startup Parameters</span>
+                <span className="text-xs uppercase tracking-wider text-[var(--text-secondary)] font-medium">Startup Parameters</span>
               </div>
-              <pre className="text-[10px] font-mono text-[var(--text-secondary)] bg-black/20 px-3 py-2 rounded-lg overflow-x-auto whitespace-pre-wrap break-all leading-relaxed max-h-[120px] overflow-y-auto">
+              <pre className="text-xs font-mono text-[var(--text-secondary)] bg-black/20 px-3 py-2 rounded-xl overflow-x-auto whitespace-pre-wrap break-all leading-relaxed max-h-[120px] overflow-y-auto">
                 {startupParams}
               </pre>
             </div>

@@ -56,7 +56,7 @@ export default function SkyOnePage() {
       <div className="space-y-6">
         {/* Header */}
         <div className="mb-8">
-          <h1 className="text-3xl font-bold text-[var(--text-primary)] mb-2">
+          <h1 className="text-2xl font-medium text-[var(--text-primary)] mb-2">
             SkyOne Dashboard
           </h1>
           <p className="text-[var(--text-secondary)]">
@@ -86,7 +86,7 @@ export default function SkyOnePage() {
                     {client.icon}
                   </div>
                   <div>
-                    <h3 className="text-xl font-semibold text-[var(--text-primary)] mb-1">
+                    <h3 className="text-base font-medium text-[var(--text-primary)] mb-1">
                       {client.name}
                     </h3>
                     <p className="text-sm text-[var(--text-tertiary)]">
@@ -114,11 +114,11 @@ export default function SkyOnePage() {
         {/* Info Box */}
         <div className="card-xdc bg-[var(--accent-blue)]/5 border-[var(--accent-blue)]/20">
           <div className="flex items-start gap-3">
-            <div className="p-2 rounded-lg bg-[var(--accent-blue)]/10">
+            <div className="p-2 rounded-xl bg-[var(--accent-blue)]/10">
               <Server className="w-5 h-5 text-[var(--accent-blue)]" />
             </div>
             <div>
-              <h4 className="font-semibold text-[var(--text-primary)] mb-1">
+              <h4 className="font-medium text-[var(--text-primary)] mb-1">
                 About SkyOne
               </h4>
               <p className="text-sm text-[var(--text-secondary)]">

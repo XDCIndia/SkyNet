@@ -14,6 +14,7 @@ import {
   Terminal,
   Pickaxe,
 } from 'lucide-react';
+import { ICON_NAV } from '@/lib/design-tokens';
 import { formatTimeAgo, getClientDisplayName } from '@/lib/formatters';
 
 // ---- shared types ----
@@ -81,7 +82,7 @@ function RoleBadge({ role }: { role: string }) {
     rpc: 'bg-[var(--warning)]/10 text-[var(--warning)] border-[var(--warning)]/20',
   };
   return (
-    <span className={`px-2 py-0.5 text-[12px] font-medium rounded border ${colors[role] || colors.fullnode}`}>
+    <span className={`px-2 py-0.5 text-xs font-medium rounded-xl border ${colors[role] || colors.fullnode}`}>
       {role?.toUpperCase()}
     </span>
   );
@@ -90,13 +91,13 @@ function RoleBadge({ role }: { role: string }) {
 function NodeTypeBadge({ nodeType }: { nodeType?: string }) {
   if (!nodeType) return null;
   const styles: Record<string, { bg: string; icon: React.ReactNode }> = {
-    masternode: { bg: 'bg-[var(--success)]/10 text-[var(--success)] border-[var(--success)]/20', icon: <Pickaxe className="w-3 h-3" /> },
-    standby: { bg: 'bg-[var(--warning)]/10 text-[var(--warning)] border-[var(--warning)]/20', icon: <Clock className="w-3 h-3" /> },
-    fullnode: { bg: 'bg-[var(--accent-blue)]/10 text-[var(--accent-blue)] border-[var(--accent-blue)]/20', icon: <Link2 className="w-3 h-3" /> },
+    masternode: { bg: 'bg-[var(--success)]/10 text-[var(--success)] border-[var(--success)]/20', icon: <Pickaxe className={ICON_NAV} /> },
+    standby: { bg: 'bg-[var(--warning)]/10 text-[var(--warning)] border-[var(--warning)]/20', icon: <Clock className={ICON_NAV} /> },
+    fullnode: { bg: 'bg-[var(--accent-blue)]/10 text-[var(--accent-blue)] border-[var(--accent-blue)]/20', icon: <Link2 className={ICON_NAV} /> },
   };
   const style = styles[nodeType.toLowerCase()] ?? styles.fullnode ?? { bg: '', icon: null };
   return (
-    <span className={`inline-flex items-center gap-1 px-2 py-0.5 text-[12px] font-medium rounded border ${style.bg}`}>
+    <span className={`inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium rounded-xl border ${style.bg}`}>
       {style.icon}
       {nodeType?.charAt(0).toUpperCase() + nodeType.slice(1)}
     </span>
@@ -108,13 +109,13 @@ function ClientTypeBadge({ clientType, clientVersion }: { clientType?: string; c
   const displayName = getClientDisplayName(clientType, clientVersion);
   const ct = clientType.toLowerCase();
   const styles: Record<string, { bg: string; icon: React.ReactNode }> = {
-    geth: { bg: 'bg-[var(--accent-blue)]/10 text-[var(--accent-blue)] border-[var(--accent-blue)]/20', icon: <Globe className="w-3 h-3" /> },
-    erigon: { bg: 'bg-[var(--purple)]/10 text-[var(--purple)] border-[var(--purple)]/20', icon: <Layers className="w-3 h-3" /> },
-    nethermind: { bg: 'bg-[var(--success)]/10 text-[var(--success)] border-[var(--success)]/20', icon: <Terminal className="w-3 h-3" /> },
+    geth: { bg: 'bg-[var(--accent-blue)]/10 text-[var(--accent-blue)] border-[var(--accent-blue)]/20', icon: <Globe className={ICON_NAV} /> },
+    erigon: { bg: 'bg-[var(--purple)]/10 text-[var(--purple)] border-[var(--purple)]/20', icon: <Layers className={ICON_NAV} /> },
+    nethermind: { bg: 'bg-[var(--success)]/10 text-[var(--success)] border-[var(--success)]/20', icon: <Terminal className={ICON_NAV} /> },
   };
-  const style = styles[ct] || { bg: 'bg-[var(--bg-hover)] text-[var(--text-tertiary)] border-[var(--border-subtle)]', icon: <Terminal className="w-3 h-3" /> };
+  const style = styles[ct] || { bg: 'bg-[var(--bg-hover)] text-[var(--text-tertiary)] border-[var(--border-subtle)]', icon: <Terminal className={ICON_NAV} /> };
   return (
-    <span className={`inline-flex items-center gap-1 px-2 py-0.5 text-[12px] font-medium rounded border ${style.bg}`}>
+    <span className={`inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium rounded-xl border ${style.bg}`}>
       {style.icon}
       {displayName}
     </span>
@@ -152,7 +153,7 @@ function SecurityBadge({ score }: { score?: number }) {
   const color = score >= 90 ? 'var(--success)' : score >= 70 ? 'var(--accent-blue)' : score >= 50 ? 'var(--warning)' : 'var(--critical)';
   return (
     <span
-      className="inline-flex items-center justify-center w-8 h-5 rounded text-[12px] font-bold font-mono"
+      className="inline-flex items-center justify-center w-8 h-5 rounded-xl text-xs font-medium font-mono"
       style={{ backgroundColor: `${color}20`, color }}
     >
       {score}
@@ -239,7 +240,7 @@ export default function NodeCard({ node, onClick }: { node: NodeShape; onClick: 
             />
           </div>
           <div>
-            <h3 className="font-semibold text-[var(--text-primary)] text-sm truncate max-w-[140px]">{node.name}</h3>
+            <h3 className="font-medium text-[var(--text-primary)] text-sm truncate max-w-[140px]">{node.name}</h3>
             <p className="text-xs text-[var(--text-tertiary)] truncate max-w-[140px]">{node.host}</p>
           </div>
         </div>
@@ -248,7 +249,7 @@ export default function NodeCard({ node, onClick }: { node: NodeShape; onClick: 
 
       {(node.ipv4 || node.host) && (
         <div className="mb-2 flex items-center gap-1.5">
-          <Globe className="w-3 h-3 text-[var(--text-tertiary)]" />
+          <Globe className={`${ICON_NAV} text-[var(--text-tertiary)]`} />
           <span className="text-xs font-mono text-[var(--accent-blue)]">{node.ipv4 || node.host}</span>
         </div>
       )}
@@ -259,14 +260,14 @@ export default function NodeCard({ node, onClick }: { node: NodeShape; onClick: 
       </div>
 
       {node.os_info && (
-        <div className="text-[12px] text-[var(--text-tertiary)] mb-2 flex items-center gap-1">
+        <div className="text-xs text-[var(--text-tertiary)] mb-2 flex items-center gap-1">
           <span>{OSIcon({ osType: node.os_info.type })}</span>
           <span className="truncate">{formatOSInfo(node.os_info, node.clientVersion)}</span>
         </div>
       )}
 
       {(node.email || node.telegram) && (
-        <div className="text-[12px] text-[var(--text-tertiary)] mb-2 flex flex-wrap gap-2">
+        <div className="text-xs text-[var(--text-tertiary)] mb-2 flex flex-wrap gap-2">
           {node.email && <span>📧 {node.email}</span>}
           {node.telegram && <span>✈️ {node.telegram}</span>}
         </div>
@@ -318,8 +319,8 @@ export default function NodeCard({ node, onClick }: { node: NodeShape; onClick: 
         )}
 
         {node.blockDiff !== undefined && node.blockDiff > 0 && (
-          <div className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-[var(--success)]/10 border border-[var(--success)]/20">
-            <TrendingUp className="h-3 w-3 text-[var(--success)]" />
+          <div className="flex items-center gap-1.5 px-2 py-1 rounded-xl bg-[var(--success)]/10 border border-[var(--success)]/20">
+            <TrendingUp className={`${ICON_NAV} text-[var(--success)]`} />
             <span className="text-xs text-[var(--success)] font-medium">
               ↑{node.blockDiff.toLocaleString()} blocks since last update
             </span>
@@ -327,8 +328,8 @@ export default function NodeCard({ node, onClick }: { node: NodeShape; onClick: 
         )}
 
         {node.stallHours && node.stallHours > 0 && (
-          <div className="flex items-center gap-2 px-2 py-1.5 rounded-lg bg-[var(--warning)]/10 border border-[var(--warning)]/20">
-            <Clock className="h-3.5 w-3.5 text-[var(--warning)]" />
+          <div className="flex items-center gap-2 px-2 py-1.5 rounded-xl bg-[var(--warning)]/10 border border-[var(--warning)]/20">
+            <Clock className={`${ICON_NAV} text-[var(--warning)]`} />
             <span className="text-xs text-[var(--warning)] font-medium">
               Stuck {node.stallHours.toFixed(1)}h at #{node.stalledAtBlock?.toLocaleString()}
             </span>
@@ -370,7 +371,7 @@ export default function NodeCard({ node, onClick }: { node: NodeShape; onClick: 
           <div className="space-y-1.5 pt-2 border-t border-[var(--border-subtle)]">
             {node.cpuPercent !== null && (
               <div className="flex items-center gap-2">
-                <Cpu className="w-3 h-3 text-[var(--text-tertiary)]" />
+                <Cpu className={`${ICON_NAV} text-[var(--text-tertiary)]`} />
                 <div className="flex-1">
                   <ProgressBar
                     value={node.cpuPercent}
@@ -378,12 +379,12 @@ export default function NodeCard({ node, onClick }: { node: NodeShape; onClick: 
                     height={3}
                   />
                 </div>
-                <span className="text-[12px] font-mono-nums w-7 text-right">{node.cpuPercent}%</span>
+                <span className="text-xs font-mono-nums w-7 text-right">{node.cpuPercent}%</span>
               </div>
             )}
             {node.memoryPercent !== null && (
               <div className="flex items-center gap-2">
-                <Wifi className="w-3 h-3 text-[var(--text-tertiary)]" />
+                <Wifi className={`${ICON_NAV} text-[var(--text-tertiary)]`} />
                 <div className="flex-1">
                   <ProgressBar
                     value={node.memoryPercent}
@@ -391,12 +392,12 @@ export default function NodeCard({ node, onClick }: { node: NodeShape; onClick: 
                     height={3}
                   />
                 </div>
-                <span className="text-[12px] font-mono-nums w-7 text-right">{node.memoryPercent}%</span>
+                <span className="text-xs font-mono-nums w-7 text-right">{node.memoryPercent}%</span>
               </div>
             )}
             {node.diskPercent !== null && (
               <div className="flex items-center gap-2">
-                <HardDrive className="w-3 h-3 text-[var(--text-tertiary)]" />
+                <HardDrive className={`${ICON_NAV} text-[var(--text-tertiary)]`} />
                 <div className="flex-1">
                   <ProgressBar
                     value={node.diskPercent}
@@ -404,14 +405,14 @@ export default function NodeCard({ node, onClick }: { node: NodeShape; onClick: 
                     height={3}
                   />
                 </div>
-                <span className="text-[12px] font-mono-nums w-7 text-right">{node.diskPercent}%</span>
+                <span className="text-xs font-mono-nums w-7 text-right">{node.diskPercent}%</span>
               </div>
             )}
           </div>
         )}
 
         <div className="flex items-center justify-between pt-2 border-t border-[var(--border-subtle)]">
-          <div className="flex items-center gap-1.5 text-[12px] text-[var(--text-tertiary)]">
+          <div className="flex items-center gap-1.5 text-xs text-[var(--text-tertiary)]">
             <span
               className={`w-1.5 h-1.5 rounded-full ${
                 node.status === 'healthy'
@@ -421,11 +422,11 @@ export default function NodeCard({ node, onClick }: { node: NodeShape; onClick: 
                     : 'bg-[var(--critical)]'
               }`}
             />
-            <Clock className="w-3 h-3" />
+            <Clock className={ICON_NAV} />
             <span>Last update</span>
           </div>
           <span
-            className={`text-[12px] font-medium ${
+            className={`text-xs font-medium ${
               node.status === 'healthy'
                 ? 'text-[var(--success)]'
                 : node.status === 'syncing' || node.status === 'degraded'
@@ -440,7 +441,7 @@ export default function NodeCard({ node, onClick }: { node: NodeShape; onClick: 
 
       <div className="mt-3 pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between">
         <span className="text-xs text-[var(--text-tertiary)]">{statusLabels[node.status]}</span>
-        <ArrowRight className="w-4 h-4 text-[var(--text-tertiary)] group-hover:text-[var(--accent-blue)] transition-colors" />
+        <ArrowRight className={`${ICON_NAV} text-[var(--text-tertiary)] group-hover:text-[var(--accent-blue)] transition-colors`} />
       </div>
     </div>
   );

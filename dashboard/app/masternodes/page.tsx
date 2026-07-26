@@ -27,6 +27,7 @@ import {
 import { EmptyState } from '@/components/ui';
 import { Term } from '@/components/ui/Glossary';
 import PromotionRacePanel from '@/components/PromotionRacePanel';
+import { ICON_CARD, ICON_EMPTY } from '@/lib/design-tokens';
 
 interface MasternodeInfo {
   address: string;
@@ -92,7 +93,7 @@ function PenaltyEventBadge({ eventType }: { eventType: PenaltyEvent['eventType']
   };
 
   return (
-    <span className={`px-2 py-0.5 text-xs font-medium rounded border ${styles[eventType]}`}>
+    <span className={`px-2 py-0.5 text-xs font-medium rounded-xl border ${styles[eventType]}`}>
       {eventType === 'penalized' ? 'Penalized' : 'Released'}
     </span>
   );
@@ -106,7 +107,7 @@ function StatusBadge({ status }: { status: 'active' | 'standby' | 'penalized' })
   };
   
   return (
-    <span className={`px-2 py-0.5 text-xs font-medium rounded border ${styles[status]}`}>
+    <span className={`px-2 py-0.5 text-xs font-medium rounded-xl border ${styles[status]}`}>
       {status?.charAt(0).toUpperCase() + status.slice(1)}
     </span>
   );
@@ -124,7 +125,7 @@ function CopyButton({ text, label }: { text: string; label?: string }) {
   return (
     <button
       onClick={handleCopy}
-      className="p-1 hover:bg-white/5 rounded transition-colors"
+      className="p-1 hover:bg-[var(--bg-hover)] rounded-xl transition-colors"
       title={copied ? 'Copied!' : `Copy ${label || 'address'}`}
     >
       <Copy className={`w-3.5 h-3.5 ${copied ? 'text-[var(--success)]' : 'text-[var(--text-tertiary)]'}`} />
@@ -238,7 +239,7 @@ function Pagination({
       <button
         onClick={() => onPageChange(1)}
         disabled={page === 1}
-        className="p-2 hover:bg-white/5 rounded-lg disabled:opacity-30 disabled:cursor-not-allowed"
+        className="p-2 hover:bg-[var(--bg-hover)] rounded-xl disabled:opacity-30 disabled:cursor-not-allowed"
         title="First page"
       >
         <ChevronFirst className="w-4 h-4" />
@@ -246,7 +247,7 @@ function Pagination({
       <button
         onClick={() => onPageChange(page - 1)}
         disabled={page === 1}
-        className="p-2 hover:bg-white/5 rounded-lg disabled:opacity-30 disabled:cursor-not-allowed"
+        className="p-2 hover:bg-[var(--bg-hover)] rounded-xl disabled:opacity-30 disabled:cursor-not-allowed"
         title="Previous page"
       >
         <ChevronLeft className="w-4 h-4" />
@@ -260,10 +261,10 @@ function Pagination({
             <button
               key={p}
               onClick={() => onPageChange(p as number)}
-              className={`min-w-[36px] h-9 px-3 rounded-lg text-sm font-medium transition-colors ${
+              className={`min-w-[36px] h-9 px-3 rounded-xl text-sm font-medium transition-colors ${
                 page === p 
-                  ? 'bg-[var(--accent-blue)] text-white' 
-                  : 'hover:bg-white/5 text-[var(--text-secondary)]'
+                  ? 'bg-[var(--accent-blue)] text-[var(--text-primary)]' 
+                  : 'hover:bg-[var(--bg-hover)] text-[var(--text-secondary)]'
               }`}
             >
               {p}
@@ -275,7 +276,7 @@ function Pagination({
       <button
         onClick={() => onPageChange(page + 1)}
         disabled={page === totalPages}
-        className="p-2 hover:bg-white/5 rounded-lg disabled:opacity-30 disabled:cursor-not-allowed"
+        className="p-2 hover:bg-[var(--bg-hover)] rounded-xl disabled:opacity-30 disabled:cursor-not-allowed"
         title="Next page"
       >
         <ChevronRight className="w-4 h-4" />
@@ -283,7 +284,7 @@ function Pagination({
       <button
         onClick={() => onPageChange(totalPages)}
         disabled={page === totalPages}
-        className="p-2 hover:bg-white/5 rounded-lg disabled:opacity-30 disabled:cursor-not-allowed"
+        className="p-2 hover:bg-[var(--bg-hover)] rounded-xl disabled:opacity-30 disabled:cursor-not-allowed"
         title="Last page"
       >
         <ChevronLast className="w-4 h-4" />
@@ -478,7 +479,7 @@ export default function MasternodesPage() {
         {/* Header */}
         <div className="flex items-center justify-between">
           <div>
-            <h1 className="text-2xl font-semibold text-[var(--text-primary)]">
+            <h1 className="text-2xl font-medium text-[var(--text-primary)]">
               <Term name="masternode">Masternodes</Term>
             </h1>
             <p className="text-[var(--text-tertiary)] mt-1">XDC <Term name="validator">Validator</Term> network overview — Live from XDCValidator Contract</p>
@@ -487,7 +488,7 @@ export default function MasternodesPage() {
             <button
               onClick={handleRefresh}
               disabled={loading}
-              className="flex items-center gap-2 px-3 py-2 bg-white/5 hover:bg-white/10 rounded-lg text-sm transition-colors disabled:opacity-50"
+              className="flex items-center gap-2 px-3 py-2 bg-[var(--bg-hover)] hover:bg-[var(--bg-input)] rounded-xl text-sm transition-colors disabled:opacity-50"
             >
               <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
               Refresh
@@ -504,33 +505,33 @@ export default function MasternodesPage() {
         <div className="grid grid-cols-2 lg:grid-cols-6 gap-4">
           <div className="card-xdc">
             <div className="section-header mb-1 text-[var(--success)]">Active</div>
-            <div className="text-2xl font-bold font-mono-nums text-[var(--success)]">{stats?.totalActive || '--'}</div>
+            <div className="text-2xl font-medium font-mono-nums text-[var(--success)]">{stats?.totalActive || '--'}</div>
           </div>
           <div className="card-xdc">
             <div className="section-header mb-1 text-[var(--warning)]">Standby</div>
-            <div className="text-2xl font-bold font-mono-nums text-[var(--warning)]">{stats?.totalStandby || '--'}</div>
+            <div className="text-2xl font-medium font-mono-nums text-[var(--warning)]">{stats?.totalStandby || '--'}</div>
           </div>
           <div className="card-xdc">
             <div className="section-header mb-1 text-[var(--critical)]">
               <Term name="slashing">Penalized</Term>
             </div>
-            <div className="text-2xl font-bold font-mono-nums text-[var(--critical)]">{stats?.totalPenalized || '--'}</div>
+            <div className="text-2xl font-medium font-mono-nums text-[var(--critical)]">{stats?.totalPenalized || '--'}</div>
           </div>
           <div className="card-xdc">
             <div className="section-header mb-1">Total Staked</div>
-            <div className="text-xl font-bold font-mono-nums">{stats ? `${parseFloat(stats.totalStaked.replace(/,/g, '')).toLocaleString('en-US', { maximumFractionDigits: 0 })}` : '--'}</div>
+            <div className="text-base font-medium font-mono-nums">{stats ? `${parseFloat(stats.totalStaked.replace(/,/g, '')).toLocaleString('en-US', { maximumFractionDigits: 0 })}` : '--'}</div>
             <div className="text-xs text-[var(--text-tertiary)]">XDC</div>
           </div>
           <div className="card-xdc">
             <div className="section-header mb-1">Avg Stake</div>
-            <div className="text-xl font-bold font-mono-nums">{stats ? `${parseFloat(stats.averageStake.replace(/,/g, '')).toLocaleString('en-US', { maximumFractionDigits: 0 })}` : '--'}</div>
+            <div className="text-base font-medium font-mono-nums">{stats ? `${parseFloat(stats.averageStake.replace(/,/g, '')).toLocaleString('en-US', { maximumFractionDigits: 0 })}` : '--'}</div>
             <div className="text-xs text-[var(--text-tertiary)]">XDC</div>
           </div>
           <div className="card-xdc">
             <div className="section-header mb-1">
               <Term name="nakamoto">Nakamoto Coeff</Term>
             </div>
-            <div className="text-2xl font-bold font-mono-nums">{stats?.nakamotoCoefficient || '--'}</div>
+            <div className="text-2xl font-medium font-mono-nums">{stats?.nakamotoCoefficient || '--'}</div>
           </div>
         </div>
         
@@ -539,7 +540,7 @@ export default function MasternodesPage() {
           {/* Masternode Lists */}
           <div className="card-xdc lg:col-span-2">
             {/* Tabs */}
-            <div className="flex items-center gap-2 mb-6 border-b border-white/10">
+            <div className="flex items-center gap-2 mb-6 border-b border-[var(--border-input)]">
               {(['active', 'standby', 'penalized', 'all'] as const).map(tab => (
                 <button
                   key={tab}
@@ -570,7 +571,7 @@ export default function MasternodesPage() {
                 placeholder="Search by address (xdc... or 0x...)..."
                 value={searchTerm}
                 onChange={(e) => handleSearchChange(e.target.value)}
-                className="w-full pl-10 pr-4 py-2 bg-white/5 border border-white/10 rounded-lg text-sm focus:outline-none focus:border-[var(--accent-blue)]"
+                className="w-full pl-10 pr-4 py-2 bg-[var(--bg-hover)] border border-[var(--border-input)] rounded-xl text-sm focus:outline-none focus:border-[var(--accent-blue)]"
               />
             </div>
             
@@ -584,7 +585,7 @@ export default function MasternodesPage() {
                   setSortDirection(dir as 'asc' | 'desc');
                 }}
                 aria-label="Sort masternodes"
-                className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[var(--accent-blue)]"
+                className="w-full bg-[var(--bg-hover)] border border-[var(--border-input)] rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-[var(--accent-blue)]"
               >
                 <option value="rank-asc">Rank (ascending)</option>
                 <option value="rank-desc">Rank (descending)</option>
@@ -599,15 +600,15 @@ export default function MasternodesPage() {
               {showSkeleton ? (
                 <div className="space-y-3">
                   {[...Array(3)].map((_, i) => (
-                    <div key={i} className="border border-white/10 rounded-lg p-4 space-y-2 animate-pulse">
-                      <div className="h-4 bg-white/10 rounded w-1/2" />
-                      <div className="h-3 bg-white/5 rounded w-3/4" />
+                    <div key={i} className="border border-[var(--border-input)] rounded-xl p-4 space-y-2 animate-pulse">
+                      <div className="h-4 bg-[var(--bg-input)] rounded-xl w-1/2" />
+                      <div className="h-3 bg-[var(--bg-hover)] rounded-xl w-3/4" />
                     </div>
                   ))}
                 </div>
               ) : currentNodes.length === 0 ? (
                 <EmptyState
-                  icon={<Pickaxe className="w-10 h-10" />}
+                  icon={<Pickaxe className={ICON_EMPTY} />}
                   title="No masternodes found"
                   description={searchTerm ? 'No masternodes match your search. Try a different address fragment.' : 'No masternodes are registered under the current filter.'}
                   action={searchTerm ? { label: 'Clear search', onClick: () => handleSearchChange('') } : undefined}
@@ -618,7 +619,7 @@ export default function MasternodesPage() {
                     key={node.address}
                     role="group"
                     aria-label={node.xdcAddress}
-                    className="border border-white/10 rounded-lg p-4 space-y-2 bg-white/[0.02]"
+                    className="border border-[var(--border-input)] rounded-xl p-4 space-y-2 bg-[var(--bg-hover)]"
                   >
                     {/* Primary identifier */}
                     <div className="flex items-center justify-between">
@@ -651,11 +652,11 @@ export default function MasternodesPage() {
                       </div>
                     )}
                     {/* Action — 44×44px touch target */}
-                    <div className="pt-2 border-t border-white/10">
+                    <div className="pt-2 border-t border-[var(--border-input)]">
                       <button
                         onClick={() => handleNavigateToDetail(node.xdcAddress)}
                         aria-label={`View details for ${truncateAddress(node.xdcAddress)}`}
-                        className="w-full min-h-[44px] flex items-center justify-center gap-2 rounded-lg bg-white/5 hover:bg-white/10 text-sm transition-colors"
+                        className="w-full min-h-[44px] flex items-center justify-center gap-2 rounded-xl bg-[var(--bg-hover)] hover:bg-[var(--bg-input)] text-sm transition-colors"
                       >
                         <ExternalLink className="w-4 h-4 text-[var(--accent-blue)]" />
                         View Details
@@ -670,7 +671,7 @@ export default function MasternodesPage() {
             <div className="hidden md:block overflow-x-auto">
               <table className="w-full min-w-[800px]">
                 <thead>
-                  <tr className="border-b border-white/10">
+                  <tr className="border-b border-[var(--border-input)]">
                     <th className="text-left py-3 px-3 text-xs font-medium text-[var(--text-tertiary)] w-8"></th>
                     <th
                       className="text-left py-3 px-3 text-xs font-medium text-[var(--text-tertiary)] cursor-pointer hover:text-[var(--text-primary)]"
@@ -696,14 +697,14 @@ export default function MasternodesPage() {
                     <th className="text-left py-3 px-3 text-xs font-medium text-[var(--text-tertiary)]">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-white/5">
+                <tbody className="divide-y divide-[var(--border-subtle)]">
                   {showSkeleton ? (
                     <SkeletonTableRows colSpan={7} rows={5} />
                   ) : loading ? null : currentNodes.length === 0 ? (
                     <tr>
                       <td colSpan={7}>
                         <EmptyState
-                          icon={<Pickaxe className="w-10 h-10" />}
+                          icon={<Pickaxe className={ICON_EMPTY} />}
                           title="No masternodes found"
                           description={searchTerm ? 'No masternodes match your search. Try a different address fragment.' : 'No masternodes are registered under the current filter.'}
                           action={searchTerm ? { label: 'Clear search', onClick: () => handleSearchChange('') } : undefined}
@@ -715,7 +716,7 @@ export default function MasternodesPage() {
                       <>
                         <tr
                           key={node.address}
-                          className="hover:bg-white/[0.02] cursor-pointer"
+                          className="hover:bg-[var(--bg-hover)] cursor-pointer"
                           onClick={() => handleRowClick(node.address)}
                         >
                           <td className="py-3 px-3">
@@ -756,7 +757,7 @@ export default function MasternodesPage() {
                                 e.stopPropagation();
                                 handleNavigateToDetail(node.xdcAddress);
                               }}
-                              className="p-1.5 hover:bg-white/5 rounded transition-colors"
+                              className="p-1.5 hover:bg-[var(--bg-hover)] rounded-xl transition-colors"
                               title="View details"
                             >
                               <ExternalLink className="w-4 h-4 text-[var(--accent-blue)]" />
@@ -820,23 +821,23 @@ export default function MasternodesPage() {
             <div className="card-xdc">
               <div className="flex items-center gap-3 mb-4">
                 <div className="w-10 h-10 rounded-xl bg-[rgba(30,144,255,0.1)] flex items-center justify-center text-[var(--accent-blue)]">
-                  <Shield className="w-5 h-5" />
+                  <Shield className={ICON_CARD} />
                 </div>
                 <div>
-                  <h2 className="text-lg font-semibold text-[var(--text-primary)]">Decentralization</h2>
+                  <h2 className="text-base font-medium text-[var(--text-primary)]">Decentralization</h2>
                   <p className="text-xs text-[var(--text-tertiary)]">Network security metrics</p>
                 </div>
               </div>
               
               <div className="text-center mb-4">
-                <div className="text-4xl font-bold font-mono-nums text-[var(--accent-blue)]">{stats?.nakamotoCoefficient || '--'}</div>
+                <div className="text-2xl font-medium font-mono-nums text-[var(--accent-blue)]">{stats?.nakamotoCoefficient || '--'}</div>
                 <div className="text-sm text-[var(--text-tertiary)]">
                   <Term name="nakamoto">Nakamoto Coefficient</Term>
                 </div>
                 <p className="text-xs text-[var(--text-tertiary)] mt-1">Min validators for 33% control</p>
               </div>
               
-              <div className="pt-4 border-t border-white/10">
+              <div className="pt-4 border-t border-[var(--border-input)]">
                 <div className="text-sm font-medium mb-3">Top 10 <Term name="validator">Validators</Term></div>
                 <div className="space-y-2">
                   {stats?.topValidators.slice(0, 5).map((v, i) => (
@@ -856,10 +857,10 @@ export default function MasternodesPage() {
             <div className="card-xdc">
               <div className="flex items-center gap-3 mb-4">
                 <div className="w-10 h-10 rounded-xl bg-[rgba(16,185,129,0.1)] flex items-center justify-center text-[var(--success)]">
-                  <Activity className="w-5 h-5" />
+                  <Activity className={ICON_CARD} />
                 </div>
                 <div>
-                  <h2 className="text-lg font-semibold text-[var(--text-primary)]">Stake Distribution</h2>
+                  <h2 className="text-base font-medium text-[var(--text-primary)]">Stake Distribution</h2>
                   <p className="text-xs text-[var(--text-tertiary)]">Top validators by stake</p>
                 </div>
               </div>
@@ -877,10 +878,10 @@ export default function MasternodesPage() {
           <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-[var(--critical)]/10 flex items-center justify-center text-[var(--critical)]">
-                <ShieldAlert className="w-5 h-5" />
+                <ShieldAlert className={ICON_CARD} />
               </div>
               <div>
-                <h2 className="text-lg font-semibold text-[var(--text-primary)]">
+                <h2 className="text-base font-medium text-[var(--text-primary)]">
                   <Term name="slashing">Penalty</Term> Radar
                 </h2>
                 <p className="text-xs text-[var(--text-tertiary)]">XDPoS penalty transitions observed from chain data (epoch granularity)</p>
@@ -888,13 +889,13 @@ export default function MasternodesPage() {
             </div>
             {penalties && (
               <div className="flex items-center gap-2 text-xs">
-                <span className="px-2 py-1 rounded border bg-[var(--critical)]/10 text-[var(--critical)] border-[var(--critical)]/20">
+                <span className="px-2 py-1 rounded-xl border bg-[var(--critical)]/10 text-[var(--critical)] border-[var(--critical)]/20">
                   {penalties.summary.penalizedNow} penalized now
                 </span>
-                <span className="px-2 py-1 rounded border bg-[var(--warning)]/10 text-[var(--warning)] border-[var(--warning)]/20">
+                <span className="px-2 py-1 rounded-xl border bg-[var(--warning)]/10 text-[var(--warning)] border-[var(--warning)]/20">
                   +{penalties.summary.penalizedLast24h} / 24h
                 </span>
-                <span className="px-2 py-1 rounded border bg-[var(--success)]/10 text-[var(--success)] border-[var(--success)]/20">
+                <span className="px-2 py-1 rounded-xl border bg-[var(--success)]/10 text-[var(--success)] border-[var(--success)]/20">
                   {penalties.summary.releasedLast24h} released / 24h
                 </span>
               </div>
@@ -909,7 +910,7 @@ export default function MasternodesPage() {
             </table>
           ) : !penalties || penalties.events.length === 0 ? (
             <EmptyState
-              icon={<ShieldAlert className="w-10 h-10" />}
+              icon={<ShieldAlert className={ICON_EMPTY} />}
               title="No penalty events recorded"
               description={
                 penalties && !penalties.chainAvailable
@@ -921,7 +922,7 @@ export default function MasternodesPage() {
             <div className="overflow-x-auto">
               <table className="w-full min-w-[640px]">
                 <thead>
-                  <tr className="border-b border-white/10">
+                  <tr className="border-b border-[var(--border-input)]">
                     <th className="text-left py-2 px-3 text-xs font-medium text-[var(--text-tertiary)]">Address</th>
                     <th className="text-left py-2 px-3 text-xs font-medium text-[var(--text-tertiary)]">Event</th>
                     <th className="text-left py-2 px-3 text-xs font-medium text-[var(--text-tertiary)]">Epoch</th>
@@ -929,9 +930,9 @@ export default function MasternodesPage() {
                     <th className="text-left py-2 px-3 text-xs font-medium text-[var(--text-tertiary)]">Detected</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-white/5">
+                <tbody className="divide-y divide-[var(--border-subtle)]">
                   {penalties.events.map((event) => (
-                    <tr key={`${event.address}-${event.epoch}-${event.eventType}`} className="hover:bg-white/[0.02]">
+                    <tr key={`${event.address}-${event.epoch}-${event.eventType}`} className="hover:bg-[var(--bg-hover)]">
                       <td className="py-2.5 px-3">
                         <div className="flex items-center gap-2">
                           <span className="font-mono text-sm">{truncateAddress(toXdcAddress(event.address))}</span>

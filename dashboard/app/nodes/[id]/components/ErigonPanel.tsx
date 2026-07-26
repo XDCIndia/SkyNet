@@ -46,11 +46,11 @@ function SentryCard({ info, label }: { info: SentryInfo; label: string }) {
       : 'bg-yellow-400';
 
   return (
-    <div className="bg-gray-700 rounded-lg p-4">
+    <div className="bg-[var(--bg-card-hover)] rounded-xl p-4">
       <div className="flex items-center justify-between mb-3">
         <div>
-          <p className="text-white font-medium text-sm">{label}</p>
-          <p className="text-gray-400 text-xs font-mono">:{info.port}</p>
+          <p className="text-[var(--text-primary)] font-medium text-sm">{label}</p>
+          <p className="text-[var(--text-secondary)] text-xs font-mono">:{info.port}</p>
         </div>
         <div className="flex items-center gap-1.5">
           <span className={`w-2 h-2 rounded-full ${dotColor}`} />
@@ -60,23 +60,23 @@ function SentryCard({ info, label }: { info: SentryInfo; label: string }) {
 
       <div className="space-y-2">
         <div className="flex justify-between text-xs">
-          <span className="text-gray-400">Protocol</span>
+          <span className="text-[var(--text-secondary)]">Protocol</span>
           <span className="text-cyan-300 font-mono">{info.protocol}</span>
         </div>
         <div className="flex justify-between text-xs">
-          <span className="text-gray-400">Total Peers</span>
-          <span className="text-white font-mono font-bold">{info.peerCount}</span>
+          <span className="text-[var(--text-secondary)]">Total Peers</span>
+          <span className="text-[var(--text-primary)] font-mono font-medium">{info.peerCount}</span>
         </div>
         {info.inboundPeers != null && (
           <div className="flex justify-between text-xs">
-            <span className="text-gray-400">↓ Inbound</span>
-            <span className="text-white font-mono">{info.inboundPeers}</span>
+            <span className="text-[var(--text-secondary)]">↓ Inbound</span>
+            <span className="text-[var(--text-primary)] font-mono">{info.inboundPeers}</span>
           </div>
         )}
         {info.outboundPeers != null && (
           <div className="flex justify-between text-xs">
-            <span className="text-gray-400">↑ Outbound</span>
-            <span className="text-white font-mono">{info.outboundPeers}</span>
+            <span className="text-[var(--text-secondary)]">↑ Outbound</span>
+            <span className="text-[var(--text-primary)] font-mono">{info.outboundPeers}</span>
           </div>
         )}
       </div>
@@ -84,13 +84,13 @@ function SentryCard({ info, label }: { info: SentryInfo; label: string }) {
       {/* Mini peer bar */}
       {info.peerCount > 0 && (
         <div className="mt-3">
-          <div className="w-full bg-gray-600 rounded-full h-1.5">
+          <div className="w-full bg-[var(--bg-card-hover)] rounded-full h-1.5">
             <div
               className="h-1.5 rounded-full bg-purple-400 transition-all duration-500"
               style={{ width: `${Math.min(100, (info.peerCount / 50) * 100)}%` }}
             />
           </div>
-          <p className="text-[10px] text-gray-500 mt-0.5 text-right">
+          <p className="text-xs text-[var(--text-tertiary)] mt-0.5 text-right">
             {info.peerCount}/50 max
           </p>
         </div>
@@ -125,11 +125,11 @@ export default function ErigonPanel({ status, metrics }: Props) {
   const totalPeers = sentry63.peerCount + sentry68.peerCount;
 
   return (
-    <div className="bg-gray-800 rounded-xl p-5">
+    <div className="bg-[var(--bg-card)] rounded-xl p-5">
       <div className="flex items-center gap-2 mb-4">
         <div className="w-2 h-6 rounded-full bg-purple-500" />
-        <h2 className="text-lg font-semibold text-white flex items-center gap-2">Erigon Dual-Sentry <span className="ml-2 px-2 py-0.5 text-[10px] font-bold bg-gradient-to-r from-blue-500 to-purple-500 text-white rounded-full uppercase tracking-wide">New</span></h2>
-        <span className="ml-auto text-xs bg-gray-700 rounded-full px-3 py-1 text-gray-300">
+        <h2 className="text-base font-medium text-[var(--text-primary)] flex items-center gap-2">Erigon Dual-Sentry <span className="ml-2 px-2 py-0.5 text-xs font-medium bg-gradient-to-r from-blue-500 to-purple-500 text-[var(--text-primary)] rounded-full uppercase tracking-wide">New</span></h2>
+        <span className="ml-auto text-xs bg-[var(--bg-card-hover)] rounded-full px-3 py-1 text-[var(--text-secondary)]">
           {totalPeers} total peers
         </span>
       </div>
@@ -142,21 +142,21 @@ export default function ErigonPanel({ status, metrics }: Props) {
 
       {/* Stage sync */}
       {(metrics?.stageSyncStage != null || metrics?.stageSyncProgress != null) && (
-        <div className="bg-gray-700 rounded-lg p-3 mb-3">
-          <p className="text-xs text-gray-400 uppercase tracking-wide mb-2">Stage Sync</p>
+        <div className="bg-[var(--bg-card-hover)] rounded-xl p-3 mb-3">
+          <p className="text-xs text-[var(--text-secondary)] uppercase tracking-wide mb-2">Stage Sync</p>
           {metrics?.stageSyncStage && (
             <div className="flex justify-between text-sm mb-2">
-              <span className="text-gray-400">Current Stage</span>
+              <span className="text-[var(--text-secondary)]">Current Stage</span>
               <span className="text-purple-300 font-mono">{metrics.stageSyncStage}</span>
             </div>
           )}
           {metrics?.stageSyncProgress != null && (
             <>
-              <div className="flex justify-between text-xs text-gray-300 mb-1">
+              <div className="flex justify-between text-xs text-[var(--text-secondary)] mb-1">
                 <span>Progress</span>
                 <span className="font-mono">{metrics.stageSyncProgress.toFixed(1)}%</span>
               </div>
-              <div className="w-full bg-gray-600 rounded-full h-2">
+              <div className="w-full bg-[var(--bg-card-hover)] rounded-full h-2">
                 <div
                   className="h-2 rounded-full bg-purple-500 transition-all duration-500"
                   style={{ width: `${metrics.stageSyncProgress}%` }}
@@ -169,18 +169,18 @@ export default function ErigonPanel({ status, metrics }: Props) {
 
       {/* Erigon settings */}
       {(metrics?.batchSize || metrics?.cacheSize) && (
-        <div className="bg-gray-700 rounded-lg p-3">
-          <p className="text-xs text-gray-400 uppercase tracking-wide mb-2">Configuration</p>
+        <div className="bg-[var(--bg-card-hover)] rounded-xl p-3">
+          <p className="text-xs text-[var(--text-secondary)] uppercase tracking-wide mb-2">Configuration</p>
           {metrics.batchSize && (
             <div className="flex justify-between text-sm">
-              <span className="text-gray-400">Batch Size</span>
-              <span className="text-white font-mono">{metrics.batchSize}</span>
+              <span className="text-[var(--text-secondary)]">Batch Size</span>
+              <span className="text-[var(--text-primary)] font-mono">{metrics.batchSize}</span>
             </div>
           )}
           {metrics.cacheSize && (
             <div className="flex justify-between text-sm">
-              <span className="text-gray-400">Cache Size</span>
-              <span className="text-white font-mono">{metrics.cacheSize}</span>
+              <span className="text-[var(--text-secondary)]">Cache Size</span>
+              <span className="text-[var(--text-primary)] font-mono">{metrics.cacheSize}</span>
             </div>
           )}
         </div>

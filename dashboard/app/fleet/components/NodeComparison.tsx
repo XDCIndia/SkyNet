@@ -45,15 +45,15 @@ function StatCell({
   const maxVal = Math.max(...numericVals.filter((v) => v != null) as number[]);
 
   return (
-    <tr className="border-b border-gray-700">
-      <td className="text-gray-400 text-xs py-2 pr-4 whitespace-nowrap">{label}</td>
+    <tr className="border-b border-[var(--border-card)]">
+      <td className="text-[var(--text-secondary)] text-xs py-2 pr-4 whitespace-nowrap">{label}</td>
       {values.map((v, i) => {
         const isMax = highlight && numericVals[i] === maxVal && maxVal > 0;
         return (
           <td
             key={i}
             className={`text-xs py-2 px-2 font-mono text-center ${
-              isMax ? 'text-green-400 font-bold' : 'text-white'
+              isMax ? 'text-green-400 font-medium' : 'text-[var(--text-primary)]'
             }`}
           >
             {format(v)}
@@ -91,17 +91,17 @@ export default function NodeComparison({ nodes: propNodes }: Props) {
 
   if (loading) {
     return (
-      <div className="bg-gray-800 rounded-xl p-5">
-        <h2 className="text-lg font-semibold text-white mb-3">Node Comparison</h2>
-        <p className="text-gray-400 text-sm">Loading…</p>
+      <div className="bg-[var(--bg-card)] rounded-xl p-5">
+        <h2 className="text-base font-medium text-[var(--text-primary)] mb-3">Node Comparison</h2>
+        <p className="text-[var(--text-secondary)] text-sm">Loading…</p>
       </div>
     );
   }
 
   return (
-    <div className="bg-gray-800 rounded-xl p-5">
-      <h2 className="text-lg font-semibold text-white mb-4">Node Comparison</h2>
-      <p className="text-xs text-gray-400 mb-3">
+    <div className="bg-[var(--bg-card)] rounded-xl p-5">
+      <h2 className="text-base font-medium text-[var(--text-primary)] mb-4">Node Comparison</h2>
+      <p className="text-xs text-[var(--text-secondary)] mb-3">
         Select up to {MAX_SELECT} nodes to compare side-by-side.
       </p>
 
@@ -116,10 +116,10 @@ export default function NodeComparison({ nodes: propNodes }: Props) {
               onClick={() => !disabled && toggleSelect(n.id)}
               className={`px-3 py-1 rounded-full text-xs border transition-colors ${
                 isSelected
-                  ? 'bg-cyan-600 border-cyan-500 text-white'
+                  ? 'bg-cyan-600 border-cyan-500 text-[var(--text-primary)]'
                   : disabled
-                  ? 'bg-gray-700 border-gray-600 text-gray-500 cursor-not-allowed'
-                  : 'bg-gray-700 border-gray-600 text-gray-300 hover:border-cyan-600'
+                  ? 'bg-[var(--bg-card-hover)] border-[var(--border-card)] text-[var(--text-tertiary)] cursor-not-allowed'
+                  : 'bg-[var(--bg-card-hover)] border-[var(--border-card)] text-[var(--text-secondary)] hover:border-cyan-600'
               }`}
             >
               {n.name}
@@ -133,8 +133,8 @@ export default function NodeComparison({ nodes: propNodes }: Props) {
         <div className="overflow-x-auto">
           <table className="w-full">
             <thead>
-              <tr className="border-b border-gray-600">
-                <th className="text-left text-xs text-gray-400 py-2 pr-4">Metric</th>
+              <tr className="border-b border-[var(--border-card)]">
+                <th className="text-left text-xs text-[var(--text-secondary)] py-2 pr-4">Metric</th>
                 {comparedNodes.map((n) => (
                   <th
                     key={n.id}
@@ -142,7 +142,7 @@ export default function NodeComparison({ nodes: propNodes }: Props) {
                   >
                     {n.name}
                     <br />
-                    <span className="text-gray-500 font-normal text-[10px]">
+                    <span className="text-[var(--text-tertiary)] font-normal text-xs">
                       {n.client_type ?? 'unknown'}
                     </span>
                   </th>
@@ -202,8 +202,8 @@ export default function NodeComparison({ nodes: propNodes }: Props) {
           </table>
         </div>
       ) : (
-        <div className="bg-gray-700 rounded-lg p-4 text-center">
-          <p className="text-gray-400 text-sm">
+        <div className="bg-[var(--bg-card-hover)] rounded-xl p-4 text-center">
+          <p className="text-[var(--text-secondary)] text-sm">
             {selected.length === 0
               ? 'Select at least 2 nodes above to compare.'
               : 'Select one more node to start comparison.'}

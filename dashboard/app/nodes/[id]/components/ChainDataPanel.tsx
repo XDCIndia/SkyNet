@@ -9,6 +9,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { Layers, Archive, FileText, Database, HardDrive } from 'lucide-react';
 import { ErrorState } from '@/components/ui/ErrorState';
 import { fetchJson, errorStateFromException, type ApiErrorState } from '@/lib/api-client';
+import { ICON_CARD, ICON_EMPTY } from '@/lib/design-tokens';
 
 interface ChainStats {
   headers?: number | null;
@@ -70,14 +71,14 @@ function StatCard({
   color: string;
 }) {
   return (
-    <div className={`p-4 rounded-xl bg-white/5 border border-white/5 hover:border-white/10 transition-colors`}>
+    <div className={`p-4 rounded-xl bg-[var(--bg-hover)] border border-[var(--border-subtle)] hover:border-[var(--border-input)] transition-colors`}>
       <div className="flex items-center gap-2 mb-2">
-        <div className={`w-6 h-6 rounded-lg flex items-center justify-center`} style={{ background: `${color}20` }}>
+        <div className={`w-6 h-6 rounded-xl flex items-center justify-center`} style={{ background: `${color}20` }}>
           <Icon className="w-3 h-3" style={{ color }} />
         </div>
-        <span className="text-[11px] uppercase tracking-wider font-medium text-[var(--text-muted)]">{label}</span>
+        <span className="text-xs uppercase tracking-wider font-medium text-[var(--text-muted)]">{label}</span>
       </div>
-      <div className="text-xl font-bold font-mono" style={{ color }}>
+      <div className="text-base font-medium font-mono" style={{ color }}>
         {value}
       </div>
       {sub && <div className="text-xs text-[var(--text-muted)] mt-0.5">{sub}</div>}
@@ -142,10 +143,10 @@ export default function ChainDataPanel({ nodeId, status }: ChainDataPanelProps) 
   if (loading) {
     return (
       <div className="card-xdc animate-pulse">
-        <div className="h-6 w-48 bg-white/10 rounded mb-4" />
+        <div className="h-6 w-48 bg-[var(--bg-input)] rounded-xl mb-4" />
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
           {[...Array(5)].map((_, i) => (
-            <div key={i} className="h-24 bg-white/5 rounded-xl" />
+            <div key={i} className="h-24 bg-[var(--bg-hover)] rounded-xl" />
           ))}
         </div>
       </div>
@@ -160,9 +161,9 @@ export default function ChainDataPanel({ nodeId, status }: ChainDataPanelProps) 
       <div className="card-xdc">
         <div className="flex items-center gap-3 mb-2">
           <div className="w-10 h-10 rounded-xl bg-[var(--accent-blue)]/10 flex items-center justify-center">
-            <Layers className="w-5 h-5 text-[var(--accent-blue)]" />
+            <Layers className={`${ICON_CARD} text-[var(--accent-blue)]`} />
           </div>
-          <h2 className="text-lg font-semibold text-white">Chain Data Breakdown</h2>
+          <h2 className="text-base font-medium text-[var(--text-primary)]">Chain Data Breakdown</h2>
         </div>
         <ErrorState
           title="Could not load chain data"
@@ -177,10 +178,10 @@ export default function ChainDataPanel({ nodeId, status }: ChainDataPanelProps) 
     <div className="card-xdc">
       <div className="flex items-center gap-3 mb-5">
         <div className="w-10 h-10 rounded-xl bg-[var(--accent-blue)]/10 flex items-center justify-center">
-          <Layers className="w-5 h-5 text-[var(--accent-blue)]" />
+          <Layers className={`${ICON_CARD} text-[var(--accent-blue)]`} />
         </div>
         <div>
-          <h2 className="text-lg font-semibold text-white flex items-center gap-2">Chain Data Breakdown <span className="ml-2 px-2 py-0.5 text-[10px] font-bold bg-gradient-to-r from-blue-500 to-purple-500 text-white rounded-full uppercase tracking-wide">New</span></h2>
+          <h2 className="text-base font-medium text-[var(--text-primary)] flex items-center gap-2">Chain Data Breakdown <span className="ml-2 px-2 py-0.5 text-xs font-medium bg-gradient-to-r from-blue-500 to-purple-500 text-[var(--text-primary)] rounded-full uppercase tracking-wide">New</span></h2>
           <p className="text-sm text-[var(--text-muted)]">
             Headers / bodies / receipts / state / freezer
           </p>
@@ -194,7 +195,7 @@ export default function ChainDataPanel({ nodeId, status }: ChainDataPanelProps) 
 
       {noData ? (
         <div className="py-8 text-center text-[var(--text-muted)] text-sm">
-          <Database className="w-8 h-8 mx-auto mb-2 opacity-40" />
+          <Database className={`${ICON_EMPTY} mx-auto mb-2 opacity-40`} />
           <p>No chain data stats available.</p>
           <p className="text-xs mt-1">SkyOne agent will collect on next cycle.</p>
         </div>
@@ -244,7 +245,7 @@ export default function ChainDataPanel({ nodeId, status }: ChainDataPanelProps) 
 
           {/* Visual breakdown bar */}
           {chaindata != null && chaindata > 0 && (
-            <div className="p-4 rounded-xl bg-white/[0.02] border border-white/[0.06]">
+            <div className="p-4 rounded-xl bg-[var(--bg-hover)] border border-[var(--border-subtle)]">
               <div className="text-xs text-[var(--text-muted)] mb-2 uppercase tracking-wider">Size breakdown</div>
               <div className="flex h-3 rounded-full overflow-hidden gap-0.5">
                 {liveChaindata != null && liveChaindata > 0 && (
@@ -276,9 +277,9 @@ export default function ChainDataPanel({ nodeId, status }: ChainDataPanelProps) 
                   { label: 'State', color: 'var(--purple)', value: formatBytes(stateSize) },
                 ].filter(s => s.value !== '—').map(s => (
                   <div key={s.label} className="flex items-center gap-1.5 text-xs">
-                    <div className="w-2.5 h-2.5 rounded-sm" style={{ backgroundColor: s.color }} />
+                    <div className="w-2.5 h-2.5 rounded-xl" style={{ backgroundColor: s.color }} />
                     <span className="text-[var(--text-secondary)]">{s.label}</span>
-                    <span className="font-medium text-white">{s.value}</span>
+                    <span className="font-medium text-[var(--text-primary)]">{s.value}</span>
                   </div>
                 ))}
               </div>

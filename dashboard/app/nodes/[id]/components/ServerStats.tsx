@@ -4,6 +4,7 @@ import { Monitor, Cpu, MemoryStick, HardDrive } from 'lucide-react';
 import { useAnimatedNumber } from '@/lib/animations';
 import { formatBytes, formatNumber, getUsageColor } from '@/lib/formatters';
 import type { NodeStatus } from './types';
+import { ICON_CARD } from '@/lib/design-tokens';
 
 interface ServerStatsProps {
   status: NodeStatus;
@@ -55,7 +56,7 @@ function CircularGauge({
           />
         </svg>
         <div className="absolute inset-0 flex flex-col items-center justify-center">
-          <span className="text-lg font-bold font-mono-nums" style={{ color }}>
+          <span className="text-base font-medium font-mono-nums" style={{ color }}>
             {Math.round(value)}%
           </span>
         </div>
@@ -118,10 +119,10 @@ export default function ServerStats({ status }: ServerStatsProps) {
       {/* Header */}
       <div className="flex items-center gap-3 mb-5">
         <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[var(--critical)]/20 to-[var(--warning)]/10 flex items-center justify-center">
-          <Monitor className="w-5 h-5 text-[var(--critical)]" />
+          <Monitor className={`${ICON_CARD} text-[var(--critical)]`} />
         </div>
         <div>
-          <h2 className="text-lg font-semibold text-[var(--text-primary)]">Server Resources</h2>
+          <h2 className="text-base font-medium text-[var(--text-primary)]">Server Resources</h2>
           <div className="text-sm text-[var(--text-tertiary)]">System performance metrics</div>
         </div>
       </div>

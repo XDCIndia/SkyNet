@@ -85,10 +85,10 @@ export default function TopologyMap({
   const activeNode = selected ?? hovered;
 
   return (
-    <div className="bg-gray-800 rounded-xl p-5">
+    <div className="bg-[var(--bg-card)] rounded-xl p-5">
       <div className="flex items-center justify-between mb-4">
-        <h2 className="text-lg font-semibold text-white">Network Topology</h2>
-        <div className="flex gap-4 text-xs text-gray-400">
+        <h2 className="text-base font-medium text-[var(--text-primary)]">Network Topology</h2>
+        <div className="flex gap-4 text-xs text-[var(--text-secondary)]">
           {Object.entries(STATUS_COLORS).map(([s, c]) => (
             <span key={s} className="flex items-center gap-1">
               <span className="w-2 h-2 rounded-full inline-block" style={{ background: c }} />
@@ -193,11 +193,11 @@ export default function TopologyMap({
         const n = nodes.find((x) => x.id === activeNode);
         if (!n) return null;
         return (
-          <div className="mt-4 bg-gray-700 rounded-lg p-4 text-sm">
+          <div className="mt-4 bg-[var(--bg-card-hover)] rounded-xl p-4 text-sm">
             <div className="flex justify-between items-start flex-wrap gap-2">
               <div>
-                <p className="text-white font-semibold">{n.name}</p>
-                <p className="text-gray-400 text-xs mt-0.5">
+                <p className="text-[var(--text-primary)] font-medium">{n.name}</p>
+                <p className="text-[var(--text-secondary)] text-xs mt-0.5">
                   {n.clientType} · {n.status} · {n.location ?? 'unknown location'}
                 </p>
               </div>
@@ -211,20 +211,20 @@ export default function TopologyMap({
             </div>
             <div className="grid grid-cols-3 gap-3 mt-3">
               <div>
-                <p className="text-gray-400 text-xs">Block</p>
-                <p className="text-white font-mono text-xs">{n.blockHeight.toLocaleString()}</p>
+                <p className="text-[var(--text-secondary)] text-xs">Block</p>
+                <p className="text-[var(--text-primary)] font-mono text-xs">{n.blockHeight.toLocaleString()}</p>
               </div>
               <div>
-                <p className="text-gray-400 text-xs">Peers</p>
-                <p className="text-white font-mono text-xs">{n.peerCount}</p>
+                <p className="text-[var(--text-secondary)] text-xs">Peers</p>
+                <p className="text-[var(--text-primary)] font-mono text-xs">{n.peerCount}</p>
               </div>
               <div>
-                <p className="text-gray-400 text-xs">Sync</p>
-                <p className="text-white font-mono text-xs">{n.syncPercent.toFixed(1)}%</p>
+                <p className="text-[var(--text-secondary)] text-xs">Sync</p>
+                <p className="text-[var(--text-primary)] font-mono text-xs">{n.syncPercent.toFixed(1)}%</p>
               </div>
             </div>
             {n.connectedTo.length > 0 && (
-              <p className="text-gray-400 text-xs mt-2">
+              <p className="text-[var(--text-secondary)] text-xs mt-2">
                 Connected to:{' '}
                 {n.connectedTo
                   .map((id) => nodes.find((x) => x.id === id)?.name ?? id)

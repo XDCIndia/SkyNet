@@ -98,7 +98,7 @@ export default function ClientDiversityChart({ data, total, className = '' }: Cl
         
         {/* Center text */}
         <div className="absolute inset-0 flex flex-col items-center justify-center">
-          <span className="text-2xl font-bold text-[var(--text-primary)]">{chartData.centerText}</span>
+          <span className="text-2xl font-medium text-[var(--text-primary)]">{chartData.centerText}</span>
           <span className="text-xs text-[var(--text-secondary)]">nodes</span>
         </div>
       </div>
@@ -108,10 +108,10 @@ export default function ClientDiversityChart({ data, total, className = '' }: Cl
         {chartData.segments.map((segment) => (
           <div 
             key={segment.type}
-            className="flex items-center justify-between p-2 rounded-lg bg-[rgba(255,255,255,0.03)] hover:bg-[rgba(255,255,255,0.06)] transition-colors"
+            className="flex items-center justify-between p-2 rounded-xl bg-[rgba(255,255,255,0.03)] hover:bg-[rgba(255,255,255,0.06)] transition-colors"
           >
             <div className="flex items-center gap-2">
-              <span className="text-lg">{segment.icon}</span>
+              <span className="text-base">{segment.icon}</span>
               <div className="flex items-center gap-2">
                 <div 
                   className="w-3 h-3 rounded-full"

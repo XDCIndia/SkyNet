@@ -56,7 +56,7 @@ export default async function StatsPage() {
   return (
     <>
       <noscript>
-        <div className="p-8 text-center text-[14px] text-[var(--text-secondary)]">
+        <div className="p-8 text-center text-base text-[var(--text-secondary)]">
           Showing a static snapshot of the network — the tiles and table below
           are rendered server-side, but live updates require JavaScript.
         </div>

@@ -18,6 +18,7 @@ import {
   Timer,
   Award
 } from 'lucide-react';
+import { ICON_CARD } from '@/lib/design-tokens';
 
 interface EpochStatus {
   currentEpoch: number;
@@ -327,8 +328,8 @@ export default function ConsensusDashboard() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between mb-6 gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-[var(--text-primary)] flex items-center gap-2">
-            <ShieldCheck className="w-6 h-6 text-[var(--accent-blue)]" />
+          <h1 className="text-2xl font-medium text-[var(--text-primary)] flex items-center gap-2">
+            <ShieldCheck className={`${ICON_CARD} text-[var(--accent-blue)]`} />
             XDPoS 2.0 Consensus
           </h1>
           <p className="text-[var(--text-secondary)] mt-1">
@@ -342,7 +343,7 @@ export default function ConsensusDashboard() {
           <button
             onClick={() => fetchData()}
             disabled={loading}
-            className="flex items-center gap-2 px-4 py-2 bg-[var(--accent-blue)] text-white rounded-lg hover:bg-[var(--accent-blue)]/90 disabled:opacity-50 transition-colors"
+            className="flex items-center gap-2 px-4 py-2 bg-[var(--accent-blue)] text-[var(--text-primary)] rounded-xl hover:bg-[var(--accent-blue)]/90 disabled:opacity-50 transition-colors"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
             Refresh
@@ -352,7 +353,7 @@ export default function ConsensusDashboard() {
 
       {/* Error Message */}
       {error && (
-        <div className="mb-6 p-4 bg-red-500/10 border border-red-500/30 rounded-lg text-red-500">
+        <div className="mb-6 p-4 bg-red-500/10 border border-red-500/30 rounded-xl text-red-500">
           {error}
         </div>
       )}
@@ -385,13 +386,13 @@ export default function ConsensusDashboard() {
             <div className={`card-xdc ${getScoreBg(healthScore.overallScore)}`}>
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div className="flex items-center gap-4">
-                  <div className={`w-16 h-16 rounded-2xl flex items-center justify-center ${getScoreBg(healthScore.overallScore)}`}>
+                  <div className={`w-16 h-16 rounded-xl flex items-center justify-center ${getScoreBg(healthScore.overallScore)}`}>
                     <Gauge className={`w-8 h-8 ${getScoreColor(healthScore.overallScore)}`} />
                   </div>
                   <div>
                     <p className="text-sm text-[var(--text-secondary)]">Consensus Health Score</p>
                     <div className="flex items-baseline gap-2">
-                      <span className={`text-4xl font-bold ${getScoreColor(healthScore.overallScore)}`}>
+                      <span className={`text-2xl font-medium ${getScoreColor(healthScore.overallScore)}`}>
                         {healthScore.overallScore}
                       </span>
                       <span className="text-sm text-[var(--text-muted)]">/ 100</span>
@@ -481,7 +482,7 @@ export default function ConsensusDashboard() {
               </div>
               {epochStatus ? (
                 <>
-                  <p className="text-3xl font-bold text-[var(--text-primary)]">
+                  <p className="text-2xl font-medium text-[var(--text-primary)]">
                     #{formatNumber(epochStatus.currentEpoch)}
                   </p>
                   <div className="mt-3">
@@ -501,7 +502,7 @@ export default function ConsensusDashboard() {
                   </div>
                 </>
               ) : (
-                <div className="skeleton h-16 rounded" />
+                <div className="skeleton h-16 rounded-xl" />
               )}
             </div>
 
@@ -513,7 +514,7 @@ export default function ConsensusDashboard() {
               </div>
               {epochStatus ? (
                 <>
-                  <p className="text-3xl font-bold text-[var(--text-primary)]">
+                  <p className="text-2xl font-medium text-[var(--text-primary)]">
                     {formatNumber(epochStatus.currentBlock)}
                   </p>
                   <p className="text-sm text-[var(--text-muted)] mt-2">
@@ -524,7 +525,7 @@ export default function ConsensusDashboard() {
                   </p>
                 </>
               ) : (
-                <div className="skeleton h-16 rounded" />
+                <div className="skeleton h-16 rounded-xl" />
               )}
             </div>
 
@@ -542,7 +543,7 @@ export default function ConsensusDashboard() {
                     ) : (
                       <XCircle className="w-6 h-6 text-red-500" />
                     )}
-                    <span className="text-2xl font-bold text-[var(--text-primary)]">
+                    <span className="text-2xl font-medium text-[var(--text-primary)]">
                       {qcStats.signatureCount} / {qcStats.thresholdRequired}
                     </span>
                   </div>
@@ -554,7 +555,7 @@ export default function ConsensusDashboard() {
                   </p>
                 </>
               ) : (
-                <div className="skeleton h-16 rounded" />
+                <div className="skeleton h-16 rounded-xl" />
               )}
             </div>
 
@@ -567,7 +568,7 @@ export default function ConsensusDashboard() {
               {validatorSummary ? (
                 <>
                   <div className="flex items-baseline gap-2">
-                    <span className="text-3xl font-bold text-[var(--text-primary)]">
+                    <span className="text-2xl font-medium text-[var(--text-primary)]">
                       {validatorSummary.active}
                     </span>
                     <span className="text-sm text-[var(--text-muted)]">/ {validatorSummary.total}</span>
@@ -583,7 +584,7 @@ export default function ConsensusDashboard() {
                   </p>
                 </>
               ) : (
-                <div className="skeleton h-16 rounded" />
+                <div className="skeleton h-16 rounded-xl" />
               )}
             </div>
           </div>
@@ -592,8 +593,8 @@ export default function ConsensusDashboard() {
           {qcStats && qcStats.recentQCs.length > 0 && (
             <div className="card-xdc">
               <div className="flex items-center justify-between mb-4">
-                <h3 className="text-lg font-semibold text-[var(--text-primary)] flex items-center gap-2">
-                  <Timer className="w-5 h-5 text-[var(--accent-blue)]" />
+                <h3 className="text-base font-medium text-[var(--text-primary)] flex items-center gap-2">
+                  <Timer className={`${ICON_CARD} text-[var(--accent-blue)]`} />
                   Recent QC Formation
                 </h3>
                 <span className="text-sm text-[var(--text-muted)]">
@@ -604,7 +605,7 @@ export default function ConsensusDashboard() {
                 {qcStats.recentQCs.slice(0, 10).map((qc, i) => (
                   <div 
                     key={i}
-                    className={`p-2 rounded-lg text-center ${
+                    className={`p-2 rounded-xl text-center ${
                       qc.valid 
                         ? 'bg-green-500/10 border border-green-500/30' 
                         : 'bg-red-500/10 border border-red-500/30'
@@ -612,7 +613,7 @@ export default function ConsensusDashboard() {
                     title={`Block ${qc.blockNumber}: ${qc.signatures} signatures, ${qc.timeToQC}ms`}
                   >
                     <div className={`w-3 h-3 rounded-full mx-auto mb-1 ${qc.valid ? 'bg-green-500' : 'bg-red-500'}`} />
-                    <p className="text-[10px] text-[var(--text-muted)]">{qc.signatures}</p>
+                    <p className="text-xs text-[var(--text-muted)]">{qc.signatures}</p>
                   </div>
                 ))}
               </div>
@@ -630,19 +631,19 @@ export default function ConsensusDashboard() {
           {/* Validator Summary */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
             <div className="card-xdc text-center">
-              <p className="text-3xl font-bold text-[var(--text-primary)]">{validatorSummary?.total || 0}</p>
+              <p className="text-2xl font-medium text-[var(--text-primary)]">{validatorSummary?.total || 0}</p>
               <p className="text-sm text-[var(--text-secondary)]">Total Validators</p>
             </div>
             <div className="card-xdc text-center">
-              <p className="text-3xl font-bold text-green-500">{validatorSummary?.active || 0}</p>
+              <p className="text-2xl font-medium text-green-500">{validatorSummary?.active || 0}</p>
               <p className="text-sm text-[var(--text-secondary)]">Active</p>
             </div>
             <div className="card-xdc text-center">
-              <p className="text-3xl font-bold text-[var(--warning)]">{highPerformers.length}</p>
+              <p className="text-2xl font-medium text-[var(--warning)]">{highPerformers.length}</p>
               <p className="text-sm text-[var(--text-secondary)]">High Performers (≥80)</p>
             </div>
             <div className="card-xdc text-center">
-              <p className="text-3xl font-bold text-[var(--accent-blue)]">{validatorSummary?.averageScore || 0}</p>
+              <p className="text-2xl font-medium text-[var(--accent-blue)]">{validatorSummary?.averageScore || 0}</p>
               <p className="text-sm text-[var(--text-secondary)]">Average Score</p>
             </div>
           </div>
@@ -650,8 +651,8 @@ export default function ConsensusDashboard() {
           {/* Validators Table */}
           <div className="card-xdc overflow-hidden">
             <div className="flex items-center justify-between mb-4">
-              <h3 className="text-lg font-semibold text-[var(--text-primary)] flex items-center gap-2">
-                <Award className="w-5 h-5 text-[var(--accent-blue)]" />
+              <h3 className="text-base font-medium text-[var(--text-primary)] flex items-center gap-2">
+                <Award className={`${ICON_CARD} text-[var(--accent-blue)]`} />
                 Validator Performance
               </h3>
             </div>
@@ -697,7 +698,7 @@ export default function ConsensusDashboard() {
                         </span>
                       </td>
                       <td className="px-4 py-3 text-center">
-                        <span className={`text-sm font-bold ${getScoreColor(validator.overallScore)}`}>
+                        <span className={`text-sm font-medium ${getScoreColor(validator.overallScore)}`}>
                           {validator.overallScore}
                         </span>
                       </td>
@@ -735,23 +736,23 @@ export default function ConsensusDashboard() {
           {/* Gap Stats */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
             <div className="card-xdc text-center">
-              <p className="text-3xl font-bold text-red-500">{gapStats?.totalGapBlocks || 0}</p>
+              <p className="text-2xl font-medium text-red-500">{gapStats?.totalGapBlocks || 0}</p>
               <p className="text-sm text-[var(--text-secondary)]">Total Gap Blocks (24h)</p>
             </div>
             <div className="card-xdc text-center">
-              <p className="text-3xl font-bold text-[var(--warning)]">
+              <p className="text-2xl font-medium text-[var(--warning)]">
                 {gapStats?.gapRate?.toFixed(2) || 0}%
               </p>
               <p className="text-sm text-[var(--text-secondary)]">Gap Rate</p>
             </div>
             <div className="card-xdc text-center">
-              <p className="text-3xl font-bold text-[var(--text-primary)]">
+              <p className="text-2xl font-medium text-[var(--text-primary)]">
                 {gapStats?.topOffenders?.length || 0}
               </p>
               <p className="text-sm text-[var(--text-secondary)]">Validators with Gaps</p>
             </div>
             <div className="card-xdc text-center">
-              <p className="text-3xl font-bold text-[var(--accent-blue)]">
+              <p className="text-2xl font-medium text-[var(--accent-blue)]">
                 {gapStats?.recentGapBlocks?.[0]?.blockNumber ? 
                   `#${gapStats.recentGapBlocks[0].blockNumber.toLocaleString()}` : 
                   '-'
@@ -764,13 +765,13 @@ export default function ConsensusDashboard() {
           {/* Top Offenders */}
           {gapStats?.topOffenders && gapStats.topOffenders.length > 0 && (
             <div className="card-xdc">
-              <h3 className="text-lg font-semibold text-[var(--text-primary)] flex items-center gap-2 mb-4">
-                <AlertTriangle className="w-5 h-5 text-red-500" />
+              <h3 className="text-base font-medium text-[var(--text-primary)] flex items-center gap-2 mb-4">
+                <AlertTriangle className={`${ICON_CARD} text-red-500`} />
                 Top Offenders
               </h3>
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                 {gapStats.topOffenders.slice(0, 6).map((offender, i) => (
-                  <div key={offender.address} className="flex items-center justify-between p-3 bg-[var(--bg-hover)] rounded-lg">
+                  <div key={offender.address} className="flex items-center justify-between p-3 bg-[var(--bg-hover)] rounded-xl">
                     <div className="flex items-center gap-3">
                       <span className="text-sm text-[var(--text-muted)]">#{i + 1}</span>
                       <div>
@@ -779,7 +780,7 @@ export default function ConsensusDashboard() {
                         </p>
                       </div>
                     </div>
-                    <span className="text-sm font-bold text-red-500">{offender.missedCount} missed</span>
+                    <span className="text-sm font-medium text-red-500">{offender.missedCount} missed</span>
                   </div>
                 ))}
               </div>
@@ -788,8 +789,8 @@ export default function ConsensusDashboard() {
 
           {/* Recent Gap Blocks */}
           <div className="card-xdc overflow-hidden">
-            <h3 className="text-lg font-semibold text-[var(--text-primary)] flex items-center gap-2 mb-4">
-              <Clock className="w-5 h-5 text-[var(--accent-blue)]" />
+            <h3 className="text-base font-medium text-[var(--text-primary)] flex items-center gap-2 mb-4">
+              <Clock className={`${ICON_CARD} text-[var(--accent-blue)]`} />
               Recent Gap Blocks
             </h3>
             <div className="overflow-x-auto">
@@ -857,32 +858,32 @@ export default function ConsensusDashboard() {
           {/* Epoch summary cards */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
             <div className="card-xdc text-center">
-              <p className="text-3xl font-bold text-[var(--text-primary)]">
+              <p className="text-2xl font-medium text-[var(--text-primary)]">
                 {sealing ? `#${sealing.epoch.toLocaleString()}` : '-'}
               </p>
               <p className="text-sm text-[var(--text-secondary)]">Epoch</p>
             </div>
             <div className="card-xdc text-center">
-              <p className={`text-3xl font-bold ${getScoreColor(sealing?.summary.sealRate ?? 0)}`}>
+              <p className={`text-2xl font-medium ${getScoreColor(sealing?.summary.sealRate ?? 0)}`}>
                 {sealing?.summary.sealRate != null ? `${sealing.summary.sealRate.toFixed(1)}%` : '-'}
               </p>
               <p className="text-sm text-[var(--text-secondary)]">Network Seal Rate</p>
             </div>
             <div className="card-xdc text-center">
-              <p className="text-3xl font-bold text-green-500">
+              <p className="text-2xl font-medium text-green-500">
                 {sealing ? `${sealing.summary.sealedSlots}/${sealing.summary.assignedSlots}` : '-'}
               </p>
               <p className="text-sm text-[var(--text-secondary)]">Slots Sealed</p>
             </div>
             <div className="card-xdc text-center">
-              <p className="text-3xl font-bold text-red-500">{sealing?.summary.missedSlots ?? '-'}</p>
+              <p className="text-2xl font-medium text-red-500">{sealing?.summary.missedSlots ?? '-'}</p>
               <p className="text-sm text-[var(--text-secondary)]">Slots Missed</p>
             </div>
           </div>
 
           {/* Degraded states */}
           {sealingStatus && sealingStatus !== 'ok' && (
-            <div className="p-4 bg-yellow-500/10 border border-yellow-500/30 rounded-lg text-yellow-500">
+            <div className="p-4 bg-yellow-500/10 border border-yellow-500/30 rounded-xl text-yellow-500">
               {sealingStatus === 'unavailable'
                 ? `Sealing data unavailable — ${sealingError || 'RPC unreachable'}. Showing cached data when present.`
                 : sealingError || 'No sealing data for this epoch yet.'}
@@ -892,8 +893,8 @@ export default function ConsensusDashboard() {
           {/* Epoch selector */}
           {sealingEpochs && sealingEpochs.length > 0 && (
             <div className="card-xdc">
-              <h3 className="text-lg font-semibold text-[var(--text-primary)] flex items-center gap-2 mb-4">
-                <Clock className="w-5 h-5 text-[var(--accent-blue)]" />
+              <h3 className="text-base font-medium text-[var(--text-primary)] flex items-center gap-2 mb-4">
+                <Clock className={`${ICON_CARD} text-[var(--accent-blue)]`} />
                 Recent Epochs
               </h3>
               <div className="flex flex-wrap gap-2">
@@ -902,7 +903,7 @@ export default function ConsensusDashboard() {
                     key={e.epoch}
                     onClick={() => fetchSealing(e.epoch)}
                     title={`Epoch ${e.epoch}: ${e.sealedSlots}/${e.assignedSlots} slots sealed`}
-                    className={`px-3 py-2 rounded-lg text-sm border transition-colors ${
+                    className={`px-3 py-2 rounded-xl text-sm border transition-colors ${
                       sealingEpoch === e.epoch
                         ? 'border-[var(--accent-blue)] bg-[var(--accent-blue)]/10 text-[var(--accent-blue)]'
                         : 'border-[var(--border-subtle)] bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -921,8 +922,8 @@ export default function ConsensusDashboard() {
           {/* Per-masternode table */}
           <div className="card-xdc overflow-hidden">
             <div className="flex items-center justify-between mb-4">
-              <h3 className="text-lg font-semibold text-[var(--text-primary)] flex items-center gap-2">
-                <Award className="w-5 h-5 text-[var(--accent-blue)]" />
+              <h3 className="text-base font-medium text-[var(--text-primary)] flex items-center gap-2">
+                <Award className={`${ICON_CARD} text-[var(--accent-blue)]`} />
                 Masternode Sealing{sealing ? ` — Epoch #${sealing.epoch.toLocaleString()}` : ''}
               </h3>
               {sealing?.source && (

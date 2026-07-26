@@ -4,6 +4,7 @@ import { HardDrive, Database, TrendingUp, Gauge, ArrowUpDown, Server, MapPin, Al
 import { formatBytes } from '@/lib/formatters';
 import { Sparkline } from '@/components/charts/Sparkline';
 import type { NodeStatus, MetricHistory } from './types';
+import { ICON_CARD } from '@/lib/design-tokens';
 
 interface StoragePanelProps {
   status: NodeStatus;
@@ -23,16 +24,16 @@ function IOPSGauge({ iops }: { iops: number }) {
   const color = iops > 50000 ? 'var(--success)' : iops > 5000 ? 'var(--accent-blue)' : 'var(--warning)';
 
   return (
-    <div className="p-4 rounded-xl bg-white/5 border border-white/5">
+    <div className="p-4 rounded-xl bg-[var(--bg-hover)] border border-[var(--border-subtle)]">
       <div className="flex items-center gap-2 mb-3">
         <Gauge className="w-4 h-4 text-[var(--warning)]" />
         <span className="text-xs uppercase tracking-wide text-[var(--text-tertiary)] font-medium">IOPS Estimate</span>
       </div>
-      <div className="text-2xl font-bold font-mono-nums mb-2" style={{ color }}>
+      <div className="text-2xl font-medium font-mono-nums mb-2" style={{ color }}>
         {iops >= 1000 ? `${(iops / 1000).toFixed(1)}K` : iops}
         <span className="text-sm font-normal text-[var(--text-tertiary)] ml-1">IOPS</span>
       </div>
-      <div className="w-full h-2 bg-white/5 rounded-full overflow-hidden">
+      <div className="w-full h-2 bg-[var(--bg-hover)] rounded-full overflow-hidden">
         <div
           className="h-full rounded-full transition-all duration-500"
           style={{ width: `${pct}%`, backgroundColor: color }}
@@ -47,14 +48,14 @@ function DiskUsageBar({ usedGb, totalGb }: { usedGb: number; totalGb: number }) 
   const color = pct > 90 ? 'var(--critical)' : pct > 75 ? 'var(--warning)' : 'var(--success)';
 
   return (
-    <div className="p-4 rounded-xl bg-white/5 border border-white/5">
+    <div className="p-4 rounded-xl bg-[var(--bg-hover)] border border-[var(--border-subtle)]">
       <div className="flex items-center justify-between mb-2">
         <span className="text-xs uppercase tracking-wide text-[var(--text-tertiary)] font-medium">Disk Usage</span>
-        <span className="text-sm font-semibold font-mono-nums" style={{ color }}>
+        <span className="text-sm font-medium font-mono-nums" style={{ color }}>
           {pct.toFixed(1)}%
         </span>
       </div>
-      <div className="w-full h-3 bg-white/5 rounded-full overflow-hidden mb-2">
+      <div className="w-full h-3 bg-[var(--bg-hover)] rounded-full overflow-hidden mb-2">
         <div
           className="h-full rounded-full transition-all duration-500"
           style={{ width: `${pct}%`, backgroundColor: color }}
@@ -81,7 +82,7 @@ function ChainVsDbBar({ chainDataBytes, databaseBytes }: { chainDataBytes: numbe
       <div className="text-xs uppercase tracking-wide text-[var(--text-tertiary)] font-medium">Storage Distribution</div>
 
       {/* Stacked bar */}
-      <div className="w-full h-4 bg-white/5 rounded-full overflow-hidden flex">
+      <div className="w-full h-4 bg-[var(--bg-hover)] rounded-full overflow-hidden flex">
         <div
           className="h-full transition-all duration-500 bg-purple-500"
           style={{ width: `${chainPct}%` }}
@@ -98,18 +99,18 @@ function ChainVsDbBar({ chainDataBytes, databaseBytes }: { chainDataBytes: numbe
 
       <div className="grid grid-cols-2 gap-2 text-xs">
         <div className="flex items-center gap-2">
-          <div className="w-3 h-3 rounded-sm bg-purple-500 shrink-0" />
+          <div className="w-3 h-3 rounded-xl bg-purple-500 shrink-0" />
           <div>
             <div className="text-[var(--text-tertiary)]">Chain Data</div>
-            <div className="font-semibold font-mono-nums text-[var(--text-primary)]">{formatBytes(chainDataBytes)}</div>
+            <div className="font-medium font-mono-nums text-[var(--text-primary)]">{formatBytes(chainDataBytes)}</div>
           </div>
         </div>
         {databaseBytes > 0 && (
           <div className="flex items-center gap-2">
-            <div className="w-3 h-3 rounded-sm bg-blue-400/60 shrink-0" />
+            <div className="w-3 h-3 rounded-xl bg-blue-400/60 shrink-0" />
             <div>
               <div className="text-[var(--text-tertiary)]">Total DB</div>
-              <div className="font-semibold font-mono-nums text-[var(--text-primary)]">{formatBytes(databaseBytes)}</div>
+              <div className="font-medium font-mono-nums text-[var(--text-primary)]">{formatBytes(databaseBytes)}</div>
             </div>
           </div>
         )}
@@ -153,10 +154,10 @@ export default function StoragePanel({ status, metrics }: StoragePanelProps) {
       {/* Header */}
       <div className="flex items-center gap-3 mb-5">
         <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[var(--purple)]/20 to-[var(--pink)]/10 flex items-center justify-center">
-          <HardDrive className="w-5 h-5 text-[var(--purple)]" />
+          <HardDrive className={`${ICON_CARD} text-[var(--purple)]`} />
         </div>
         <div className="flex-1">
-          <h2 className="text-lg font-semibold text-[var(--text-primary)]">Storage &amp; Database</h2>
+          <h2 className="text-base font-medium text-[var(--text-primary)]">Storage &amp; Database</h2>
           <div className="text-sm text-[var(--text-tertiary)] flex items-center gap-2 flex-wrap">
             <span>Chain data metrics</span>
             {storageType && storageType !== 'unknown' && (
@@ -188,11 +189,11 @@ export default function StoragePanel({ status, metrics }: StoragePanelProps) {
           {/* Storage Type prominent display */}
           {storageType && storageType !== 'unknown' && (
             <div className={`flex items-center gap-3 p-4 rounded-xl border ${storageTypeStyle.bg} ${storageTypeStyle.border}`}>
-              <div className={`w-10 h-10 rounded-xl flex items-center justify-center bg-white/5`}>
+              <div className={`w-10 h-10 rounded-xl flex items-center justify-center bg-[var(--bg-hover)]`}>
                 <StorageTypeIcon type={storageType} />
               </div>
               <div>
-                <div className={`text-lg font-bold ${storageTypeStyle.text}`}>{storageType}</div>
+                <div className={`text-base font-medium ${storageTypeStyle.text}`}>{storageType}</div>
                 <div className="text-xs text-[var(--text-tertiary)]">
                   {storageType.includes('NVMe') ? 'High-performance NVMe — optimal for blockchain workloads' :
                    storageType.includes('SSD') ? 'SSD storage — good performance for sync and state access' :
@@ -210,7 +211,7 @@ export default function StoragePanel({ status, metrics }: StoragePanelProps) {
 
           {/* Mount Point */}
           {mountPoint && (
-            <div className="flex items-center gap-3 p-3 rounded-xl bg-white/5 border border-white/5">
+            <div className="flex items-center gap-3 p-3 rounded-xl bg-[var(--bg-hover)] border border-[var(--border-subtle)]">
               <MapPin className="w-4 h-4 text-[var(--accent-blue)] shrink-0" />
               <div>
                 <div className="text-xs text-[var(--text-tertiary)]">Mount Point</div>
@@ -221,14 +222,14 @@ export default function StoragePanel({ status, metrics }: StoragePanelProps) {
 
           {/* Chain Data vs Database bar chart */}
           {(chainDataBytes > 0 || databaseBytes > 0) && (
-            <div className="p-4 rounded-xl bg-white/5 border border-white/5">
+            <div className="p-4 rounded-xl bg-[var(--bg-hover)] border border-[var(--border-subtle)]">
               <ChainVsDbBar chainDataBytes={chainDataBytes} databaseBytes={databaseBytes} />
             </div>
           )}
 
           {/* Storage Growth Sparkline */}
           {storageHistory.length >= 2 && (
-            <div className="p-4 rounded-xl bg-white/5 border border-white/5">
+            <div className="p-4 rounded-xl bg-[var(--bg-hover)] border border-[var(--border-subtle)]">
               <div className="flex items-center gap-2 mb-2">
                 <TrendingUp className="w-4 h-4 text-[var(--warning)]" />
                 <span className="text-xs uppercase tracking-wide text-[var(--text-tertiary)] font-medium">Storage Growth</span>

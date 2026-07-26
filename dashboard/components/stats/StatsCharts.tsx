@@ -102,8 +102,8 @@ function ChartCard({
   const { data, labels: xLabels } = cleanSeries(values, labels);
 
   return (
-    <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-2xl p-4">
-      <h3 className="text-[14px] font-medium text-[var(--text-primary)] mb-2">{title}</h3>
+    <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl p-4">
+      <h3 className="text-base font-medium text-[var(--text-primary)] mb-2">{title}</h3>
       <div ref={ref} className="w-full overflow-hidden">
         {width > 0 && data.length >= 2 ? (
           <LineChart
@@ -117,7 +117,7 @@ function ChartCard({
             ariaLabel={`${title}, last ${data.length} blocks: min ${Math.min(...data)}${unit ?? ''}, max ${Math.max(...data)}${unit ?? ''}, latest ${data[data.length - 1]}${unit ?? ''}`}
           />
         ) : (
-          <div className="h-[150px] flex items-center justify-center text-center px-4 text-[12px] text-[var(--text-secondary)]">
+          <div className="h-[150px] flex items-center justify-center text-center px-4 text-xs text-[var(--text-secondary)]">
             {emptyText}
           </div>
         )}
@@ -146,7 +146,7 @@ export default function StatsCharts({ series, histogram, topMiners, chainLabel, 
   return (
     <section aria-label="Block charts" className="space-y-4">
       <div className="flex items-center gap-2">
-        <h2 className="text-[14px] font-medium text-[var(--text-secondary)]">
+        <h2 className="text-base font-medium text-[var(--text-secondary)]">
           Block Charts{chainLabel ? ` — ${chainLabel}` : ''}
         </h2>
       </div>
@@ -186,12 +186,12 @@ export default function StatsCharts({ series, histogram, topMiners, chainLabel, 
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {/* Propagation histogram */}
-        <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-2xl p-4">
-          <h3 className="text-[14px] font-medium text-[var(--text-primary)] mb-2">
+        <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl p-4">
+          <h3 className="text-base font-medium text-[var(--text-primary)] mb-2">
             Block Propagation
           </h3>
           {buckets.length === 0 ? (
-            <div className="h-[150px] flex items-center justify-center text-center px-4 text-[12px] text-[var(--text-secondary)]">
+            <div className="h-[150px] flex items-center justify-center text-center px-4 text-xs text-[var(--text-secondary)]">
               {emptyText}
             </div>
           ) : (
@@ -202,7 +202,7 @@ export default function StatsCharts({ series, histogram, topMiners, chainLabel, 
             >
               {buckets.map(b => (
                 <div key={b.bucketMs} className="flex-1 flex flex-col items-center gap-1 min-w-0">
-                  <span className="text-[12px] tabular-nums text-[var(--text-secondary)]">
+                  <span className="text-xs tabular-nums text-[var(--text-secondary)]">
                     {b.count}
                   </span>
                   {/* Fixed-height track: percentage bar heights need a definite
@@ -214,7 +214,7 @@ export default function StatsCharts({ series, histogram, topMiners, chainLabel, 
                       style={{ height: `${Math.max(2, (b.count / maxBucketCount) * 100)}%` }}
                     />
                   </div>
-                  <span className="text-[12px] tabular-nums text-[var(--text-secondary)] whitespace-nowrap">
+                  <span className="text-xs tabular-nums text-[var(--text-secondary)] whitespace-nowrap">
                     {bucketLabel(b.bucketMs)}
                   </span>
                 </div>
@@ -224,16 +224,16 @@ export default function StatsCharts({ series, histogram, topMiners, chainLabel, 
         </div>
 
         {/* Top miners */}
-        <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-2xl p-4">
-          <h3 className="text-[14px] font-medium text-[var(--text-primary)] mb-2">Top Miners</h3>
+        <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl p-4">
+          <h3 className="text-base font-medium text-[var(--text-primary)] mb-2">Top Miners</h3>
           {miners.length === 0 ? (
-            <div className="h-[150px] flex items-center justify-center text-center px-4 text-[12px] text-[var(--text-secondary)]">
+            <div className="h-[150px] flex items-center justify-center text-center px-4 text-xs text-[var(--text-secondary)]">
               {emptyText}
             </div>
           ) : (
             <ol className="space-y-1.5">
               {miners.map((m, idx) => (
-                <li key={m.miner} className="flex items-center gap-2 text-[13px]">
+                <li key={m.miner} className="flex items-center gap-2 text-sm">
                   <span className="w-5 text-right tabular-nums text-[var(--text-tertiary)]">
                     {idx + 1}
                   </span>

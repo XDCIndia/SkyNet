@@ -107,13 +107,13 @@ export default function DivergenceWatchdog() {
         <div className="flex items-center justify-between mb-4">
           <div className="flex items-center gap-2">
             <GitFork className="w-4 h-4 text-[var(--accent-blue)]" />
-            <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+            <h3 className="text-sm font-medium text-[var(--text-primary)]">
               Multi-Client Divergence Watchdog
             </h3>
           </div>
           <div className="flex items-center gap-3">
             <span
-              className="flex items-center gap-1.5 text-[11px] font-medium px-2 py-0.5 rounded-full"
+              className="flex items-center gap-1.5 text-xs font-medium px-2 py-0.5 rounded-full"
               style={{ color: meta.color, backgroundColor: `color-mix(in srgb, ${meta.color} 12%, transparent)` }}
             >
               <meta.Icon className="w-3 h-3" />
@@ -146,20 +146,20 @@ export default function DivergenceWatchdog() {
             {data.chains.map((chain) => (
               <div
                 key={chain.clientType}
-                className="rounded-lg border border-white/5 p-3 bg-white/[0.02]"
+                className="rounded-xl border border-[var(--border-subtle)] p-3 bg-[var(--bg-hover)]"
               >
                 <div className="flex items-center justify-between mb-1">
-                  <span className="text-xs font-semibold text-[var(--text-primary)] capitalize">
+                  <span className="text-xs font-medium text-[var(--text-primary)] capitalize">
                     {chain.clientType}
                   </span>
-                  <span className="text-[11px] text-[var(--text-muted)]">
+                  <span className="text-xs text-[var(--text-muted)]">
                     {chain.nodeCount} node{chain.nodeCount === 1 ? '' : 's'}
                   </span>
                 </div>
                 <p className="text-xs font-mono text-[var(--accent-blue)]">
                   #{formatNumber(chain.latestBlockHeight)}
                 </p>
-                <p className="text-[11px] font-mono text-[var(--text-muted)] break-all">
+                <p className="text-xs font-mono text-[var(--text-muted)] break-all">
                   {chain.headHashPrefix ?? '—'}
                 </p>
               </div>
@@ -173,7 +173,7 @@ export default function DivergenceWatchdog() {
             {data.pairSummary.map((p) => (
               <span
                 key={`${p.clientA}↔${p.clientB}`}
-                className="text-[11px] px-2 py-1 rounded-md border border-white/5"
+                className="text-xs px-2 py-1 rounded-xl border border-[var(--border-subtle)]"
                 style={p.active > 0
                   ? { color: 'var(--critical)', backgroundColor: 'rgba(239,68,68,0.08)' }
                   : { color: 'var(--text-muted)' }}
@@ -189,14 +189,14 @@ export default function DivergenceWatchdog() {
         <div className="overflow-x-auto">
           <table className="w-full">
             <thead>
-              <tr className="border-b border-white/5">
-                <th className="text-left py-2 px-2 text-[12px] font-medium text-[var(--text-muted)] uppercase">Block</th>
-                <th className="text-left py-2 px-2 text-[12px] font-medium text-[var(--text-muted)] uppercase">Node A</th>
-                <th className="text-left py-2 px-2 text-[12px] font-medium text-[var(--text-muted)] uppercase">Hash A</th>
-                <th className="text-left py-2 px-2 text-[12px] font-medium text-[var(--text-muted)] uppercase">Node B</th>
-                <th className="text-left py-2 px-2 text-[12px] font-medium text-[var(--text-muted)] uppercase">Hash B</th>
-                <th className="text-left py-2 px-2 text-[12px] font-medium text-[var(--text-muted)] uppercase">Detected</th>
-                <th className="text-left py-2 px-2 text-[12px] font-medium text-[var(--text-muted)] uppercase">State</th>
+              <tr className="border-b border-[var(--border-subtle)]">
+                <th className="text-left py-2 px-2 text-xs font-medium text-[var(--text-muted)] uppercase">Block</th>
+                <th className="text-left py-2 px-2 text-xs font-medium text-[var(--text-muted)] uppercase">Node A</th>
+                <th className="text-left py-2 px-2 text-xs font-medium text-[var(--text-muted)] uppercase">Hash A</th>
+                <th className="text-left py-2 px-2 text-xs font-medium text-[var(--text-muted)] uppercase">Node B</th>
+                <th className="text-left py-2 px-2 text-xs font-medium text-[var(--text-muted)] uppercase">Hash B</th>
+                <th className="text-left py-2 px-2 text-xs font-medium text-[var(--text-muted)] uppercase">Detected</th>
+                <th className="text-left py-2 px-2 text-xs font-medium text-[var(--text-muted)] uppercase">State</th>
               </tr>
             </thead>
             <tbody>
@@ -208,7 +208,7 @@ export default function DivergenceWatchdog() {
                 </tr>
               ) : (
                 data.events.map((ev) => (
-                  <tr key={ev.id} className="border-b border-white/5 hover:bg-white/[0.02] transition-colors">
+                  <tr key={ev.id} className="border-b border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] transition-colors">
                     <td className="py-2.5 px-2">
                       <span className="text-xs font-mono text-[var(--accent-blue)]">
                         {formatNumber(ev.blockHeight)}
@@ -216,29 +216,29 @@ export default function DivergenceWatchdog() {
                     </td>
                     <td className="py-2.5 px-2">
                       <span className="text-xs text-[var(--text-primary)]">{ev.nodeA.name ?? ev.nodeA.id}</span>
-                      <span className="text-[11px] text-[var(--text-muted)] ml-1 capitalize">({ev.nodeA.clientType})</span>
+                      <span className="text-xs text-[var(--text-muted)] ml-1 capitalize">({ev.nodeA.clientType})</span>
                     </td>
                     <td className="py-2.5 px-2">
-                      <span className="text-[11px] font-mono text-[var(--text-secondary)]">{ev.nodeA.hashPrefix ?? '—'}</span>
+                      <span className="text-xs font-mono text-[var(--text-secondary)]">{ev.nodeA.hashPrefix ?? '—'}</span>
                     </td>
                     <td className="py-2.5 px-2">
                       <span className="text-xs text-[var(--text-primary)]">{ev.nodeB.name ?? ev.nodeB.id}</span>
-                      <span className="text-[11px] text-[var(--text-muted)] ml-1 capitalize">({ev.nodeB.clientType})</span>
+                      <span className="text-xs text-[var(--text-muted)] ml-1 capitalize">({ev.nodeB.clientType})</span>
                     </td>
                     <td className="py-2.5 px-2">
-                      <span className="text-[11px] font-mono text-[var(--text-secondary)]">{ev.nodeB.hashPrefix ?? '—'}</span>
+                      <span className="text-xs font-mono text-[var(--text-secondary)]">{ev.nodeB.hashPrefix ?? '—'}</span>
                     </td>
                     <td className="py-2.5 px-2">
                       <span className="text-xs text-[var(--text-muted)]">{formatTime(ev.detectedAt)}</span>
                     </td>
                     <td className="py-2.5 px-2">
                       {ev.state === 'active' ? (
-                        <span className="text-[11px] font-medium px-2 py-0.5 rounded-full text-[var(--critical)] bg-[var(--critical)]/10">
+                        <span className="text-xs font-medium px-2 py-0.5 rounded-full text-[var(--critical)] bg-[var(--critical)]/10">
                           active
                         </span>
                       ) : (
                         <span
-                          className="text-[11px] font-medium px-2 py-0.5 rounded-full text-[var(--success)] bg-[var(--success)]/10"
+                          className="text-xs font-medium px-2 py-0.5 rounded-full text-[var(--success)] bg-[var(--success)]/10"
                           title={`Resolved: ${formatTime(ev.resolvedAt)}`}
                         >
                           resolved

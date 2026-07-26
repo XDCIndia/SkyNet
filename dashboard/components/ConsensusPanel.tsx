@@ -66,7 +66,7 @@ function ParticipationRing({ rate }: { rate: number }) {
         />
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center">
-        <span className="text-lg font-bold font-mono-nums" style={{ color }}>
+        <span className="text-base font-medium font-mono-nums" style={{ color }}>
           {rate.toFixed(1)}%
         </span>
       </div>
@@ -116,14 +116,14 @@ export default function ConsensusPanel({ data }: ConsensusPanelProps) {
             <Crown className="w-5 h-5 text-[var(--warning)]" />
           </div>
           <div>
-            <h2 className="text-lg font-semibold text-[var(--text-primary)]">XDPoS Consensus</h2>
+            <h2 className="text-base font-medium text-[var(--text-primary)]">XDPoS Consensus</h2>
             <div className="text-sm font-mono-nums text-[var(--text-tertiary)]">
               Epoch #{formatNumber(displayEpoch)}
             </div>
           </div>
         </div>
         
-        <div className={`flex items-center gap-2 px-3 py-1.5 rounded-lg border ${status.bg} ${status.border} ${status.color}`}>
+        <div className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border ${status.bg} ${status.border} ${status.color}`}>
           {status.icon}
           <span className="text-sm font-medium">{data.masternodeStatus}</span>
         </div>
@@ -140,7 +140,7 @@ export default function ConsensusPanel({ data }: ConsensusPanelProps) {
         <div className="p-4 rounded-xl bg-[rgba(255,255,255,0.02)]">
           <div className="section-header mb-2">Signing Rate</div>
           <div className="flex items-center gap-2">
-            <span className="text-2xl font-bold font-mono-nums text-[var(--success)]">
+            <span className="text-2xl font-medium font-mono-nums text-[var(--success)]">
               {data.signingRate.toFixed(1)}%
             </span>
             <TrendingUp className="w-4 h-4 text-[var(--success)]" />
@@ -159,7 +159,7 @@ export default function ConsensusPanel({ data }: ConsensusPanelProps) {
         {/* Stake Amount */}
         <div className="p-4 rounded-xl bg-[rgba(255,255,255,0.02)]">
           <div className="section-header mb-2">Stake Amount</div>
-          <div className="text-lg font-semibold text-[var(--text-primary)]">
+          <div className="text-base font-medium text-[var(--text-primary)]">
             {formatXDC(data.stakeAmount)}
           </div>
         </div>
@@ -168,7 +168,7 @@ export default function ConsensusPanel({ data }: ConsensusPanelProps) {
         <div className="p-4 rounded-xl bg-[rgba(255,255,255,0.02)]">
           <div className="section-header mb-2">Total Rewards</div>
           <div className="flex items-center justify-between">
-            <span className="text-lg font-semibold text-[var(--success)]">
+            <span className="text-base font-medium text-[var(--success)]">
               +{formatXDC(data.totalRewards)}
             </span>
             {data.penalties > 0 && (

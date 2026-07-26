@@ -14,9 +14,9 @@ interface SystemInfoPanelProps {
 
 function Row({ label, value }: { label: string; value: React.ReactNode }) {
   return (
-    <div className="flex justify-between items-center py-2 border-b border-gray-700 last:border-0">
-      <span className="text-gray-400 text-sm">{label}</span>
-      <span className="text-white text-sm font-mono">{value ?? '—'}</span>
+    <div className="flex justify-between items-center py-2 border-b border-[var(--border-card)] last:border-0">
+      <span className="text-[var(--text-secondary)] text-sm">{label}</span>
+      <span className="text-[var(--text-primary)] text-sm font-mono">{value ?? '—'}</span>
     </div>
   );
 }
@@ -26,11 +26,11 @@ function UsageBar({ percent, label }: { percent: number; label: string }) {
     percent >= 90 ? 'bg-red-500' : percent >= 70 ? 'bg-yellow-500' : 'bg-green-500';
   return (
     <div className="mb-3">
-      <div className="flex justify-between text-xs text-gray-400 mb-1">
+      <div className="flex justify-between text-xs text-[var(--text-secondary)] mb-1">
         <span>{label}</span>
         <span>{percent.toFixed(1)}%</span>
       </div>
-      <div className="w-full bg-gray-700 rounded-full h-2">
+      <div className="w-full bg-[var(--bg-card-hover)] rounded-full h-2">
         <div
           className={`${color} h-2 rounded-full transition-all duration-500`}
           style={{ width: `${Math.min(percent, 100)}%` }}
@@ -51,8 +51,8 @@ export default function SystemInfoPanel({ node, status }: SystemInfoPanelProps) 
     : null;
 
   return (
-    <div className="bg-gray-800 rounded-xl p-5 space-y-5">
-      <h2 className="text-lg font-semibold text-white">System Info</h2>
+    <div className="bg-[var(--bg-card)] rounded-xl p-5 space-y-5">
+      <h2 className="text-base font-medium text-[var(--text-primary)]">System Info</h2>
 
       {/* Usage bars */}
       {sys && (

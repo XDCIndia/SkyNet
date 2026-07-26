@@ -44,7 +44,7 @@ export function LineChart({
   if (!data || data.length === 0) {
     return (
       <div
-        className={`flex items-center justify-center bg-[var(--bg-card)] rounded-lg ${className}`}
+        className={`flex items-center justify-center bg-[var(--bg-card)] rounded-xl ${className}`}
         style={{ height, width }}
       >
         <span className="text-[var(--text-secondary)] text-sm">No data available</span>

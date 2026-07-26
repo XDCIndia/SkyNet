@@ -15,11 +15,13 @@ export const tokens = {
     500: '#1873CC',
     600: '#125699',
   },
+  // #638: 3-level text hierarchy (theme-driven via CSS vars)
   text: {
-    primary: '#F0F4F8',
-    secondary: '#94A3B8',
-    muted: '#64748B',
-    dimmed: '#475569',
+    primary: 'var(--text-primary)',
+    secondary: 'var(--text-secondary)',
+    tertiary: 'var(--text-tertiary)',
+    muted: 'var(--text-muted)',
+    dimmed: 'var(--text-muted)',
   },
   border: {
     subtle: 'rgba(30, 144, 255, 0.06)',
@@ -35,10 +37,44 @@ export const tokens = {
     inset: 'inset 0 1px 2px rgba(0,0,0,0.40)',
     blueGlow: 'rgba(77,178,255,0.15)',
   },
+  // #635: SF Pro / system font stacks
   font: {
-    heading: 'var(--font-dm-sans)',
-    body: 'var(--font-dm-sans)',
-    mono: 'var(--font-jetbrains-mono)',
-    section: 'var(--font-jetbrains-mono)',
+    sans: 'var(--font-sans)',
+    mono: 'var(--font-mono)',
+    heading: 'var(--font-sans)',
+    section: 'var(--font-mono)',
+  },
+  fontSize: {
+    xs: '12px',
+    sm: '13px',
+    base: '14px',
+    lg: '14px',
+    xl: '14px',
+    '2xl': '24px',
+    '3xl': '24px',
+    '4xl': '24px',
+  },
+  fontWeight: {
+    normal: '400',
+    medium: '500',
+  },
+  letterSpacing: {
+    body: '-0.15px',
+  },
+  // #630: 8px nav, 16px cards, pill CTAs
+  borderRadius: {
+    nav: '8px',
+    card: '16px',
+    pill: '9999px',
+  },
+  // #629: 14px nav, 20px cards, 24px empty state
+  icon: {
+    nav: 'w-3.5 h-3.5',
+    card: 'w-5 h-5',
+    empty: 'w-6 h-6',
   },
 } as const;
+
+export const ICON_NAV = tokens.icon.nav;
+export const ICON_CARD = tokens.icon.card;
+export const ICON_EMPTY = tokens.icon.empty;

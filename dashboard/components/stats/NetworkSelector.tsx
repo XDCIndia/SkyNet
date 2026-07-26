@@ -56,7 +56,7 @@ export default function NetworkSelector({ chainIds, selected, onChange, classNam
           }}
           className="
             appearance-none rounded-full px-4 py-1.5 pr-8
-            text-[13px] leading-5 tracking-[-0.15px]
+            text-sm leading-5 tracking-[-0.15px]
             bg-[var(--bg-card)] border border-[var(--border-input)]
             text-[var(--text-primary)]
             hover:border-[var(--accent-blue)]
@@ -86,11 +86,11 @@ export default function NetworkSelector({ chainIds, selected, onChange, classNam
         onClick={() => onChange(value)}
         className={`
           inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5
-          text-[13px] leading-5 tracking-[-0.15px]
+          text-sm leading-5 tracking-[-0.15px]
           transition-colors
           focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-blue)]
           ${isSelected
-            ? 'bg-[var(--accent-blue)] text-white font-semibold shadow-sm'
+            ? 'bg-[var(--accent-blue)] text-[var(--text-primary)] font-medium shadow-sm'
             : 'bg-transparent text-[var(--text-secondary)] font-medium hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
           }
         `}

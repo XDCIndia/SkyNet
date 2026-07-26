@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { RefreshCw, Users } from 'lucide-react';
+import { ICON_NAV } from '@/lib/design-tokens';
 
 interface HeaderProps {
   lastUpdated: string | null;
@@ -44,7 +45,7 @@ export default function Header({
             <img src="/xdc-logo.png" alt="XDC" width={40} height={40} className="rounded-full" />
           </div>
           <div>
-            <h1 className="text-lg lg:text-xl font-semibold text-[var(--text-primary)]" style={{ fontFamily: 'var(--font-fira-sans)' }}>
+            <h1 className="text-base lg:text-base font-medium text-[var(--text-primary)]" style={{ fontFamily: 'var(--font-fira-sans)' }}>
               Node Dashboard
             </h1>
             <div className="hidden sm:flex items-center gap-2 text-xs flex-wrap">
@@ -58,7 +59,7 @@ export default function Header({
               {coinbase && (
                 <>
                   <span className="text-[var(--text-tertiary)]">·</span>
-                  <span className="text-[var(--text-secondary)] font-mono text-[12px]" title={coinbase}>
+                  <span className="text-[var(--text-secondary)] font-mono text-xs" title={coinbase}>
                     {coinbase.slice(0, 8)}...{coinbase.slice(-6)}
                   </span>
                 </>
@@ -91,11 +92,11 @@ export default function Header({
           <div className="flex items-center gap-2">
             <button
               onClick={handleRefreshClick}
-              className="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg hover:bg-[rgba(30,144,255,0.1)] transition-colors"
+              className="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl hover:bg-[rgba(30,144,255,0.1)] transition-colors"
               aria-label="Refresh dashboard"
             >
               <RefreshCw 
-                className={`w-4 h-4 text-[var(--accent-blue)] ${isSpinning ? 'animate-spin' : ''}`}
+                className={`${ICON_NAV} text-[var(--accent-blue)] ${isSpinning ? 'animate-spin' : ''}`}
                 style={{ animationDuration: isSpinning ? '1s' : '10s' }}
               />
             </button>
@@ -105,8 +106,8 @@ export default function Header({
           </div>
 
           {/* Peers badge */}
-          <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[var(--bg-card)] border border-[rgba(255,255,255,0.06)]">
-            <Users className="w-4 h-4 text-[var(--accent-blue)]" />
+          <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[var(--bg-card)] border border-[rgba(255,255,255,0.06)]">
+            <Users className={`${ICON_NAV} text-[var(--accent-blue)]`} />
             <span className="text-sm font-medium text-[var(--text-primary)]">{peers || '—'}</span>
           </div>
 

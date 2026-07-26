@@ -31,6 +31,7 @@ import {
   ChevronRight,
   Trash2,
 } from 'lucide-react';
+import { ICON_CARD, ICON_EMPTY } from '@/lib/design-tokens';
 
 // ---- dynamic imports (below-the-fold heavy components, #139) ----
 
@@ -46,7 +47,7 @@ const NodeTable = dynamic(() => import('@/components/home/NodeTable'), {
 
 const ClientDistributionChart = dynamic(() => import('@/components/ClientDistributionChart'), {
   ssr: false,
-  loading: () => <div className="h-48 animate-pulse bg-[var(--bg-hover)] rounded-lg" />,
+  loading: () => <div className="h-48 animate-pulse bg-[var(--bg-hover)] rounded-xl" />,
 });
 
 const IncidentsPanel = dynamic(() => import('@/components/IncidentsPanel'), {
@@ -212,15 +213,15 @@ function NetworkHealthBanner({
               />
             </svg>
             <div className="absolute inset-0 flex flex-col items-center justify-center">
-              <span className="text-2xl font-bold font-mono-nums" style={{ color: healthColor }}>
+              <span className="text-2xl font-medium font-mono-nums" style={{ color: healthColor }}>
                 {fleet.healthScore}
               </span>
-              <span className="text-[12px] text-[var(--text-tertiary)]">HEALTH</span>
+              <span className="text-xs text-[var(--text-tertiary)]">HEALTH</span>
             </div>
           </div>
           
           <div>
-            <h1 className="text-xl font-semibold text-[var(--text-primary)]">Network Health</h1>
+            <h1 className="text-base font-medium text-[var(--text-primary)]">Network Health</h1>
             <p className="text-sm text-[var(--text-tertiary)]">
               Last updated {lastUpdated}s ago
               {lastUpdated < 3 && (
@@ -290,12 +291,12 @@ function NetworkStatsBar({
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4 mb-4">
         {/* Best Block */}
         <div className="flex items-center gap-3">
-          <div className="p-2 rounded-lg bg-[var(--accent-blue)]/10">
+          <div className="p-2 rounded-xl bg-[var(--accent-blue)]/10">
             <Hash className="w-4 h-4 text-[var(--accent-blue)]" />
           </div>
           <div>
-            <p className="text-[12px] text-[var(--text-tertiary)] uppercase tracking-wider">Best Block</p>
-            <p className="text-lg font-bold text-[var(--text-primary)] font-mono-nums">
+            <p className="text-xs text-[var(--text-tertiary)] uppercase tracking-wider">Best Block</p>
+            <p className="text-base font-medium text-[var(--text-primary)] font-mono-nums">
               {stats.bestBlock.toLocaleString()}
             </p>
           </div>
@@ -307,12 +308,12 @@ function NetworkStatsBar({
 
         {/* Avg Block Time */}
         <div className="flex items-center gap-3">
-          <div className="p-2 rounded-lg bg-[var(--success)]/10">
+          <div className="p-2 rounded-xl bg-[var(--success)]/10">
             <Clock className="w-4 h-4 text-[var(--success)]" />
           </div>
           <div>
-            <p className="text-[12px] text-[var(--text-tertiary)] uppercase tracking-wider">Avg Block Time</p>
-            <p className="text-lg font-bold text-[var(--text-primary)] font-mono-nums">
+            <p className="text-xs text-[var(--text-tertiary)] uppercase tracking-wider">Avg Block Time</p>
+            <p className="text-base font-medium text-[var(--text-primary)] font-mono-nums">
               {stats.avgBlockTime.toFixed(1)}s
             </p>
           </div>
@@ -320,14 +321,14 @@ function NetworkStatsBar({
 
         {/* Gas Price */}
         <div className="flex items-center gap-3">
-          <div className="p-2 rounded-lg bg-[var(--warning)]/10">
+          <div className="p-2 rounded-xl bg-[var(--warning)]/10">
             <Zap className="w-4 h-4 text-[var(--warning)]" />
           </div>
           <div>
-            <p className="text-[12px] text-[var(--text-tertiary)] uppercase tracking-wider">
+            <p className="text-xs text-[var(--text-tertiary)] uppercase tracking-wider">
               <Term name="gas">Gas</Term> Price
             </p>
-            <p className="text-lg font-bold text-[var(--text-primary)] font-mono-nums">
+            <p className="text-base font-medium text-[var(--text-primary)] font-mono-nums">
               {stats.gasPrice}
             </p>
           </div>
@@ -335,12 +336,12 @@ function NetworkStatsBar({
 
         {/* Active Nodes */}
         <div className="flex items-center gap-3">
-          <div className="p-2 rounded-lg bg-[var(--purple)]/10">
+          <div className="p-2 rounded-xl bg-[var(--purple)]/10">
             <Server className="w-4 h-4 text-[var(--purple)]" />
           </div>
           <div>
-            <p className="text-[12px] text-[var(--text-tertiary)] uppercase tracking-wider">Active Nodes</p>
-            <p className="text-lg font-bold text-[var(--text-primary)] font-mono-nums">
+            <p className="text-xs text-[var(--text-tertiary)] uppercase tracking-wider">Active Nodes</p>
+            <p className="text-base font-medium text-[var(--text-primary)] font-mono-nums">
               {stats.activeNodes}
             </p>
           </div>
@@ -348,12 +349,12 @@ function NetworkStatsBar({
 
         {/* TPS */}
         <div className="flex items-center gap-3">
-          <div className="p-2 rounded-lg bg-[var(--pink)]/10">
+          <div className="p-2 rounded-xl bg-[var(--pink)]/10">
             <TrendingUp className="w-4 h-4 text-[var(--pink)]" />
           </div>
           <div>
-            <p className="text-[12px] text-[var(--text-tertiary)] uppercase tracking-wider">TPS</p>
-            <p className="text-lg font-bold text-[var(--text-primary)] font-mono-nums">
+            <p className="text-xs text-[var(--text-tertiary)] uppercase tracking-wider">TPS</p>
+            <p className="text-base font-medium text-[var(--text-primary)] font-mono-nums">
               {stats.tps.toFixed(1)}
             </p>
           </div>
@@ -361,12 +362,12 @@ function NetworkStatsBar({
 
         {/* Pending Txs */}
         <div className="flex items-center gap-3">
-          <div className="p-2 rounded-lg bg-[var(--bg-hover)]">
+          <div className="p-2 rounded-xl bg-[var(--bg-hover)]">
             <Flame className="w-4 h-4 text-[var(--text-tertiary)]" />
           </div>
           <div>
-            <p className="text-[12px] text-[var(--text-tertiary)] uppercase tracking-wider">Pending</p>
-            <p className="text-lg font-bold text-[var(--text-primary)] font-mono-nums">
+            <p className="text-xs text-[var(--text-tertiary)] uppercase tracking-wider">Pending</p>
+            <p className="text-base font-medium text-[var(--text-primary)] font-mono-nums">
               {stats.pendingTxs}
             </p>
           </div>
@@ -377,7 +378,7 @@ function NetworkStatsBar({
       <div className="flex flex-wrap items-center gap-4 pt-3 border-t border-[var(--border-subtle)]">
         <div className="flex items-center gap-2">
           <span className="text-xs text-[var(--text-tertiary)]"><Term name="epoch">Epoch</Term></span>
-          <span className="text-sm font-bold text-[var(--accent-blue)] font-mono-nums">{stats.epoch.number.toLocaleString()}</span>
+          <span className="text-sm font-medium text-[var(--accent-blue)] font-mono-nums">{stats.epoch.number.toLocaleString()}</span>
         </div>
         
         <div className="flex items-center gap-2 flex-1 max-w-[200px]">
@@ -393,12 +394,12 @@ function NetworkStatsBar({
 
         <div className="flex items-center gap-2">
           <span className="text-xs text-[var(--text-tertiary)]">Remaining</span>
-          <span className="text-sm font-bold text-[var(--text-primary)] font-mono-nums">{stats.epoch.blocksRemaining} blocks</span>
+          <span className="text-sm font-medium text-[var(--text-primary)] font-mono-nums">{stats.epoch.blocksRemaining} blocks</span>
         </div>
 
         <div className="flex items-center gap-2 ml-auto">
           <span className="text-xs text-[var(--text-tertiary)]">Difficulty</span>
-          <span className="text-sm font-bold text-[var(--text-primary)] font-mono-nums">{stats.difficulty}</span>
+          <span className="text-sm font-medium text-[var(--text-primary)] font-mono-nums">{stats.difficulty}</span>
         </div>
 
         {lastUpdated < 3 && !stale && (
@@ -427,11 +428,11 @@ function StatBox({
   icon?: React.ReactNode;
 }) {
   return (
-    <div className="bg-[var(--bg-hover)] rounded-lg p-3 text-center">
-      <div className={`text-lg font-bold font-mono-nums ${color ? '' : 'text-[var(--text-primary)]'}`} style={{ color }}>
+    <div className="bg-[var(--bg-hover)] rounded-xl p-3 text-center">
+      <div className={`text-base font-medium font-mono-nums ${color ? '' : 'text-[var(--text-primary)]'}`} style={{ color }}>
         {value}
       </div>
-      <div className="text-[12px] text-[var(--text-tertiary)] uppercase tracking-wider flex items-center justify-center gap-1">
+      <div className="text-xs text-[var(--text-tertiary)] uppercase tracking-wider flex items-center justify-center gap-1">
         {icon}
         {label}
       </div>
@@ -446,7 +447,7 @@ function SeverityBadge({ severity }: { severity: 'critical' | 'warning' | 'info'
     info: 'bg-[var(--accent-blue)]/10 text-[var(--accent-blue)] border-[var(--accent-blue)]/20',
   };
   return (
-    <span className={`px-2 py-0.5 text-xs font-medium rounded border ${styles[severity]}`}>
+    <span className={`px-2 py-0.5 text-xs font-medium rounded-xl border ${styles[severity]}`}>
       {severity?.toUpperCase()}
     </span>
   );
@@ -460,15 +461,15 @@ function IncidentsStrip({ incidents, isCollapsed, onToggle }: { incidents: Incid
     <div className="card-xdc mb-6">
       <div className="flex items-center justify-between mb-4">
         <div className="flex items-center gap-2">
-          <ShieldAlert className="w-5 h-5 text-[var(--critical)]" />
-          <h2 className="text-lg font-semibold text-[var(--text-primary)]">Active Incidents</h2>
-          <span className="px-2 py-0.5 bg-[var(--critical)]/10 text-[var(--critical)] rounded text-xs font-medium">
+          <ShieldAlert className={`${ICON_CARD} text-[var(--critical)]`} />
+          <h2 className="text-base font-medium text-[var(--text-primary)]">Active Incidents</h2>
+          <span className="px-2 py-0.5 bg-[var(--critical)]/10 text-[var(--critical)] rounded-xl text-xs font-medium">
             {incidents.length}
           </span>
         </div>
         <button
           onClick={onToggle}
-          className="p-2 hover:bg-[var(--bg-hover)] rounded-lg transition-colors"
+          className="p-2 hover:bg-[var(--bg-hover)] rounded-xl transition-colors"
           title={isCollapsed ? "Expand" : "Collapse"}
         >
           {isCollapsed ? (
@@ -521,7 +522,7 @@ function DropdownFilter({ label, value, options, onChange }: {
     <select
       value={value}
       onChange={(e) => onChange(e.target.value)}
-      className="px-2 py-1.5 rounded-lg text-sm bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)]"
+      className="px-2 py-1.5 rounded-xl text-sm bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)]"
     >
       <option value="all">{label}: All</option>
       {options.map(opt => (
@@ -571,14 +572,14 @@ function FilterBar({
         <button
           key={key}
           onClick={() => onFilterChange(key)}
-          className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-colors whitespace-nowrap ${
+          className={`px-3 py-1.5 rounded-xl text-sm font-medium transition-colors whitespace-nowrap ${
             activeFilter === key
               ? 'bg-[var(--accent-blue)]/20 text-[var(--accent-blue)] border border-[var(--accent-blue)]/30'
               : 'bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] border border-transparent'
           }`}
         >
           {label}
-          <span className={`ml-2 px-1.5 py-0.5 rounded text-[12px] ${
+          <span className={`ml-2 px-1.5 py-0.5 rounded-xl text-xs ${
             activeFilter === key ? 'bg-[var(--accent-blue)]/20' : 'bg-[var(--bg-hover)]'
           }`}>
             {counts[key]}
@@ -592,7 +593,7 @@ function FilterBar({
       {/* Zero Block Nodes Toggle */}
       <button
         onClick={onToggleZeroBlockNodes}
-        className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-colors flex items-center gap-1.5 ${
+        className={`px-3 py-1.5 rounded-xl text-sm font-medium transition-colors flex items-center gap-1.5 ${
           showZeroBlockNodes
             ? 'bg-[var(--warning)]/20 text-[var(--warning)] border border-[var(--warning)]/30'
             : 'bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] border border-transparent'
@@ -619,7 +620,7 @@ function BulkActionsBar({
   if (selectedCount === 0) return null;
   
   return (
-    <div className="flex items-center justify-between px-4 py-3 mb-4 bg-[var(--accent-blue)]/10 border border-[var(--accent-blue)]/30 rounded-lg">
+    <div className="flex items-center justify-between px-4 py-3 mb-4 bg-[var(--accent-blue)]/10 border border-[var(--accent-blue)]/30 rounded-xl">
       <div className="flex items-center gap-3">
         <span className="text-sm font-medium text-[var(--accent-blue)]">
           {selectedCount} node{selectedCount !== 1 ? 's' : ''} selected
@@ -636,7 +637,7 @@ function BulkActionsBar({
         <button
           disabled
           title="Coming soon"
-          className="px-3 py-1.5 text-xs bg-[var(--bg-hover)] text-[var(--text-tertiary)] rounded cursor-not-allowed flex items-center gap-1"
+          className="px-3 py-1.5 text-xs bg-[var(--bg-hover)] text-[var(--text-tertiary)] rounded-xl cursor-not-allowed flex items-center gap-1"
         >
           <RefreshCw className="w-3 h-3" />
           Restart
@@ -644,14 +645,14 @@ function BulkActionsBar({
         <button
           disabled
           title="Coming soon"
-          className="px-3 py-1.5 text-xs bg-[var(--bg-hover)] text-[var(--text-tertiary)] rounded cursor-not-allowed flex items-center gap-1"
+          className="px-3 py-1.5 text-xs bg-[var(--bg-hover)] text-[var(--text-tertiary)] rounded-xl cursor-not-allowed flex items-center gap-1"
         >
           <Settings className="w-3 h-3" />
           Update
         </button>
         <button
           onClick={onDeleteSelected}
-          className="px-3 py-1.5 text-xs bg-red-500/10 hover:bg-red-500/20 text-red-500 rounded transition-colors flex items-center gap-1"
+          className="px-3 py-1.5 text-xs bg-red-500/10 hover:bg-red-500/20 text-red-500 rounded-xl transition-colors flex items-center gap-1"
         >
           <Trash2 className="w-3 h-3" />
           Delete
@@ -669,8 +670,8 @@ function LoadingState() {
         <div className="flex items-center gap-4">
           <div className="w-20 h-20 rounded-full bg-[var(--bg-hover)]"></div>
           <div className="space-y-2">
-            <div className="w-32 h-6 bg-[var(--bg-hover)] rounded"></div>
-            <div className="w-48 h-4 bg-[var(--bg-hover)] rounded"></div>
+            <div className="w-32 h-6 bg-[var(--bg-hover)] rounded-xl"></div>
+            <div className="w-48 h-4 bg-[var(--bg-hover)] rounded-xl"></div>
           </div>
         </div>
       </div>
@@ -678,7 +679,7 @@ function LoadingState() {
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         {[1, 2, 3, 4].map(i => (
           <div key={i} className="card-xdc h-48 animate-pulse">
-            <div className="w-full h-full bg-[var(--bg-hover)] rounded"></div>
+            <div className="w-full h-full bg-[var(--bg-hover)] rounded-xl"></div>
           </div>
         ))}
       </div>
@@ -1208,7 +1209,7 @@ function HomeContent() {
             <div className="grid grid-cols-1 lg:grid-cols-4 gap-4 mb-6">
               {/* Client Distribution with 3D styling */}
               <div className="card-xdc [perspective:1000px] hover:[transform:translateY(-2px)_rotateX(2deg)] transition-all duration-300">
-                <h3 className="text-lg font-semibold text-[var(--text-primary)] mb-4 flex items-center gap-2">
+                <h3 className="text-base font-medium text-[var(--text-primary)] mb-4 flex items-center gap-2">
                   <span className="w-2 h-2 rounded-full bg-[var(--accent-blue)]" />
                   Client Distribution
                 </h3>
@@ -1221,7 +1222,7 @@ function HomeContent() {
 
               {/* OS Distribution with 3D styling */}
               <div className="card-xdc [perspective:1000px] hover:[transform:translateY(-2px)_rotateX(2deg)] transition-all duration-300">
-                <h3 className="text-lg font-semibold text-[var(--text-primary)] mb-4 flex items-center gap-2">
+                <h3 className="text-base font-medium text-[var(--text-primary)] mb-4 flex items-center gap-2">
                   <span className="w-2 h-2 rounded-full bg-[var(--warning)]" />
                   OS Distribution
                 </h3>
@@ -1234,7 +1235,7 @@ function HomeContent() {
 
               {/* Fleet by Network with 3D bar chart style */}
               <div className="card-xdc lg:col-span-2">
-                <h3 className="text-lg font-semibold text-[var(--text-primary)] mb-4 flex items-center gap-2">
+                <h3 className="text-base font-medium text-[var(--text-primary)] mb-4 flex items-center gap-2">
                   <span className="w-2 h-2 rounded-full bg-[var(--success)]" />
                   Fleet by Network
                 </h3>
@@ -1260,7 +1261,7 @@ function HomeContent() {
                         {/* 3D Bar effect */}
                         <div className="relative h-16 mb-3 flex items-end justify-center">
                           <div 
-                            className="w-12 rounded-t-lg transition-all duration-500 relative"
+                            className="w-12 rounded-t-xl transition-all duration-500 relative"
                             style={{ 
                               height: `${barHeight}px`,
                               background: isActive 
@@ -1273,17 +1274,17 @@ function HomeContent() {
                           >
                             {/* Top highlight */}
                             <div 
-                              className="absolute top-0 left-0 right-0 h-1 rounded-t-lg"
+                              className="absolute top-0 left-0 right-0 h-1 rounded-t-xl"
                               style={{
                                 background: 'linear-gradient(90deg, rgba(255,255,255,0.4) 0%, transparent 50%, rgba(255,255,255,0.2) 100%)'
                               }}
                             />
                           </div>
                         </div>
-                        <div className={`text-2xl font-bold font-mono-nums ${isActive ? 'text-[var(--accent-blue)]' : 'text-[var(--text-primary)]'}`}>{count}</div>
+                        <div className={`text-2xl font-medium font-mono-nums ${isActive ? 'text-[var(--accent-blue)]' : 'text-[var(--text-primary)]'}`}>{count}</div>
                         <div className="text-xs text-[var(--text-tertiary)] capitalize font-medium">{net}</div>
                         {netHeight > 0 && (
-                          <div className="text-[12px] font-mono-nums text-[var(--text-tertiary)] mt-1">
+                          <div className="text-xs font-mono-nums text-[var(--text-tertiary)] mt-1">
                             #{netHeight.toLocaleString()}
                           </div>
                         )}
@@ -1299,7 +1300,7 @@ function HomeContent() {
                     const avgSync = netNodes.reduce((s, n) => s + (n.syncPercent || 0), 0) / netNodes.length;
                     const syncColor = avgSync >= 90 ? 'var(--success)' : avgSync >= 50 ? 'var(--warning)' : 'var(--critical)';
                     return (
-                      <div key={net} className="p-3 rounded-lg bg-[var(--bg-hover)]">
+                      <div key={net} className="p-3 rounded-xl bg-[var(--bg-hover)]">
                         <div className="flex items-center justify-between mb-1">
                           <span className="text-sm text-[var(--text-primary)] capitalize font-medium">{net}</span>
                           <span className="text-sm font-mono-nums font-medium" style={{ color: syncColor }}>{avgSync.toFixed(1)}%</span>
@@ -1307,7 +1308,7 @@ function HomeContent() {
                         <div className="w-full h-1.5 bg-[rgba(255,255,255,0.06)] rounded-full overflow-hidden">
                           <div className="h-full rounded-full transition-all" style={{ width: `${Math.min(100, avgSync)}%`, backgroundColor: syncColor }} />
                         </div>
-                        <div className="flex justify-between mt-1 text-[12px] text-[var(--text-tertiary)]">
+                        <div className="flex justify-between mt-1 text-xs text-[var(--text-tertiary)]">
                           <span>{netNodes.length} node{netNodes.length !== 1 ? 's' : ''}</span>
                           <span>{netNodes.filter(n => n.status === 'healthy').length} healthy</span>
                         </div>
@@ -1336,14 +1337,14 @@ function HomeContent() {
             {/* Header Row */}
             <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 mb-4">
               <div className="flex items-center gap-3">
-                <Server className="w-5 h-5 text-[var(--accent-blue)]" />
-                <h2 className="text-lg font-semibold text-[var(--text-primary)]">Nodes</h2>
-                <span className="px-2 py-0.5 bg-[var(--bg-hover)] text-[var(--text-tertiary)] rounded text-xs">
+                <Server className={`${ICON_CARD} text-[var(--accent-blue)]`} />
+                <h2 className="text-base font-medium text-[var(--text-primary)]">Nodes</h2>
+                <span className="px-2 py-0.5 bg-[var(--bg-hover)] text-[var(--text-tertiary)] rounded-xl text-xs">
                   {filteredNodes.length} of {globalFilteredNodes.length}
                   {networkFilter !== 'all' && ` (${networkFilter})`}
                 </span>
                 {!showZeroBlockNodes && globalFilteredNodes.some(n => n.blockHeight === 0) && (
-                  <span className="px-2 py-0.5 bg-[var(--warning)]/10 text-[var(--warning)] rounded text-xs">
+                  <span className="px-2 py-0.5 bg-[var(--warning)]/10 text-[var(--warning)] rounded-xl text-xs">
                     {globalFilteredNodes.filter(n => n.blockHeight === 0).length} hidden (0 blocks)
                   </span>
                 )}
@@ -1358,22 +1359,22 @@ function HomeContent() {
                     placeholder="Search nodes..."
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    className="pl-9 pr-4 py-2 bg-[var(--bg-hover)] border border-[var(--border-subtle)] rounded-lg text-sm text-[var(--text-primary)] placeholder-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-blue)] w-64"
+                    className="pl-9 pr-4 py-2 bg-[var(--bg-hover)] border border-[var(--border-subtle)] rounded-xl text-sm text-[var(--text-primary)] placeholder-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-blue)] w-64"
                   />
                 </div>
                 
                 {/* View Toggle */}
-                <div className="flex items-center bg-[var(--bg-hover)] rounded-lg p-1">
+                <div className="flex items-center bg-[var(--bg-hover)] rounded-xl p-1">
                   <button
                     onClick={() => setViewMode('grid')}
-                    className={`p-2 rounded transition-colors ${viewMode === 'grid' ? 'bg-[var(--accent-blue)]/20 text-[var(--accent-blue)]' : 'text-[var(--text-tertiary)] hover:text-[var(--text-primary)]'}`}
+                    className={`p-2 rounded-xl transition-colors ${viewMode === 'grid' ? 'bg-[var(--accent-blue)]/20 text-[var(--accent-blue)]' : 'text-[var(--text-tertiary)] hover:text-[var(--text-primary)]'}`}
                     title="Grid view"
                   >
                     <Grid3X3 className="w-4 h-4" />
                   </button>
                   <button
                     onClick={() => setViewMode('table')}
-                    className={`p-2 rounded transition-colors ${viewMode === 'table' ? 'bg-[var(--accent-blue)]/20 text-[var(--accent-blue)]' : 'text-[var(--text-tertiary)] hover:text-[var(--text-primary)]'}`}
+                    className={`p-2 rounded-xl transition-colors ${viewMode === 'table' ? 'bg-[var(--accent-blue)]/20 text-[var(--accent-blue)]' : 'text-[var(--text-tertiary)] hover:text-[var(--text-primary)]'}`}
                     title="Table view"
                   >
                     <List className="w-4 h-4" />
@@ -1382,7 +1383,7 @@ function HomeContent() {
                 
                 <button
                   onClick={fetchData}
-                  className="p-2 hover:bg-[var(--bg-hover)] rounded-lg transition-colors"
+                  className="p-2 hover:bg-[var(--bg-hover)] rounded-xl transition-colors"
                   title="Refresh now"
                 >
                   <RefreshCw className="w-4 h-4 text-[var(--text-tertiary)]" />
@@ -1412,7 +1413,7 @@ function HomeContent() {
 
             {filteredNodes.length === 0 ? (
               <div className="text-center py-12 text-[var(--text-tertiary)]">
-                <Server className="w-12 h-12 mx-auto mb-4 opacity-50" />
+                <Server className={`${ICON_EMPTY} mx-auto mb-4 opacity-50`} />
                 <p>No nodes match the selected filter</p>
                 {filter === 'active' && (
                   <p className="text-sm mt-2">Try switching to &quot;All&quot; to see all nodes including offline ones</p>
@@ -1449,10 +1450,10 @@ function HomeContent() {
           <div className="bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-xl p-6 max-w-md w-full mx-4 shadow-xl">
             <div className="flex items-start gap-3 mb-4">
               <div className="w-10 h-10 rounded-xl bg-red-500/10 flex items-center justify-center text-red-500">
-                <AlertTriangle className="w-5 h-5" />
+                <AlertTriangle className={ICON_CARD} />
               </div>
               <div className="flex-1">
-                <h3 className="text-lg font-semibold text-[var(--text-primary)] mb-1">
+                <h3 className="text-base font-medium text-[var(--text-primary)] mb-1">
                   Delete {selectedNodes.size} Node{selectedNodes.size !== 1 ? 's' : ''}?
                 </h3>
                 <p className="text-sm text-[var(--text-secondary)]">
@@ -1465,14 +1466,14 @@ function HomeContent() {
               <button
                 onClick={() => setShowDeleteConfirm(false)}
                 disabled={deleting}
-                className="px-4 py-2 text-sm bg-[var(--bg-hover)] hover:bg-[var(--bg-hover)] text-[var(--text-primary)] rounded-lg transition-colors disabled:opacity-50"
+                className="px-4 py-2 text-sm bg-[var(--bg-hover)] hover:bg-[var(--bg-hover)] text-[var(--text-primary)] rounded-xl transition-colors disabled:opacity-50"
               >
                 Cancel
               </button>
               <button
                 onClick={handleBulkDelete}
                 disabled={deleting}
-                className="px-4 py-2 text-sm bg-red-500 hover:bg-red-600 text-white rounded-lg transition-colors disabled:opacity-50 flex items-center gap-2"
+                className="px-4 py-2 text-sm bg-red-500 hover:bg-red-600 text-[var(--text-primary)] rounded-xl transition-colors disabled:opacity-50 flex items-center gap-2"
               >
                 {deleting ? (
                   <>

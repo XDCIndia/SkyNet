@@ -93,11 +93,11 @@ export default function BroadcastBanner() {
         return (
           <div
             key={b.id}
-            className="flex items-start gap-3 rounded-lg border px-4 py-3 bg-[var(--bg-card)]"
+            className="flex items-start gap-3 rounded-xl border px-4 py-3 bg-[var(--bg-card)]"
             style={{ borderColor: style.color, borderLeftWidth: '4px' }}
           >
             <div className="flex-1 min-w-0">
-              <p className="text-sm font-semibold text-[var(--text-primary)]">
+              <p className="text-sm font-medium text-[var(--text-primary)]">
                 <span className="mr-2 uppercase text-xs" style={{ color: style.color }}>
                   {style.label}
                 </span>
@@ -120,7 +120,7 @@ export default function BroadcastBanner() {
             <button
               type="button"
               aria-label={`Dismiss announcement: ${b.title}`}
-              className="shrink-0 px-2 py-1 rounded text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+              className="shrink-0 px-2 py-1 rounded-xl text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
               onClick={() => {
                 dismissId(b.id);
                 setDismissed((prev) => [...prev, b.id]);

@@ -27,12 +27,13 @@ const config: Config = {
           600: "#125699",
         },
         
-        // Text Hierarchy (4 levels)
+        // #638: 3-level text hierarchy (theme-driven via CSS vars)
         text: {
-          primary: "#F0F4F8",
-          secondary: "#94A3B8",
-          muted: "#64748B",
-          dimmed: "#475569",
+          primary: "var(--text-primary)",
+          secondary: "var(--text-secondary)",
+          tertiary: "var(--text-tertiary)",
+          muted: "var(--text-muted)",
+          dimmed: "var(--text-muted)",
         },
         
         // Legacy tokens (keep for compatibility during transition)
@@ -58,9 +59,34 @@ const config: Config = {
         },
       },
       fontFamily: {
-        sans: ["var(--font-dm-sans)", "var(--font-fira-sans)", "system-ui", "sans-serif"],
-        mono: ["var(--font-jetbrains-mono)", "var(--font-fira-code)", "monospace"],
-        heading: ["var(--font-dm-sans)", "system-ui", "sans-serif"],
+        // #635: SF Pro / system stack
+        sans: ["var(--font-sans)"],
+        mono: ["var(--font-mono)"],
+        heading: ["var(--font-sans)"],
+      },
+      fontSize: {
+        // #635: 12/13/14/24 scale
+        xs: "12px",
+        sm: "13px",
+        base: "14px",
+        lg: "14px",
+        xl: "14px",
+        "2xl": "24px",
+        "3xl": "24px",
+        "4xl": "24px",
+      },
+      fontWeight: {
+        // #635: 400/500 only
+        normal: "400",
+        medium: "500",
+      },
+      borderRadius: {
+        // #630: 8px nav, 16px cards, pill CTAs
+        nav: "8px",
+        card: "16px",
+        pill: "9999px",
+        xl: "16px",
+        "2xl": "16px",
       },
       animation: {
         "spin-slow": "spin 3s linear infinite",

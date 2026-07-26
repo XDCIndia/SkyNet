@@ -18,6 +18,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import type { NodeStatus } from './types';
+import { ICON_CARD } from '@/lib/design-tokens';
 
 interface DiagnosticResult {
   name: string;
@@ -207,10 +208,10 @@ export default function TroubleshootPanel({ nodeId, status }: TroubleshootPanelP
       <div className="flex items-center justify-between mb-6">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[var(--warning)]/20 to-[var(--critical)]/10 flex items-center justify-center">
-            <Wrench className="w-5 h-5 text-[var(--warning)]" />
+            <Wrench className={`${ICON_CARD} text-[var(--warning)]`} />
           </div>
           <div>
-            <h2 className="text-lg font-semibold text-[var(--text-primary)]">Diagnostics</h2>
+            <h2 className="text-base font-medium text-[var(--text-primary)]">Diagnostics</h2>
             <p className="text-sm text-[var(--text-tertiary)]">
               {lastRun 
                 ? `Last run: ${lastRun.toLocaleTimeString()}` 
@@ -222,7 +223,7 @@ export default function TroubleshootPanel({ nodeId, status }: TroubleshootPanelP
         <button
           onClick={runDiagnostics}
           disabled={loading}
-          className="flex items-center gap-2 px-4 py-2 rounded-lg bg-[var(--bg-hover)] hover:bg-[var(--bg-card-hover)] text-[var(--text-primary)] text-sm transition-colors disabled:opacity-50"
+          className="flex items-center gap-2 px-4 py-2 rounded-xl bg-[var(--bg-hover)] hover:bg-[var(--bg-card-hover)] text-[var(--text-primary)] text-sm transition-colors disabled:opacity-50"
         >
           {loading ? (
             <>
@@ -241,16 +242,16 @@ export default function TroubleshootPanel({ nodeId, status }: TroubleshootPanelP
       {/* Summary Cards */}
       {data?.summary && (
         <div className="grid grid-cols-3 gap-3 mb-6">
-          <div className="p-3 rounded-lg bg-[var(--success)]/10 border border-[var(--success)]/20 text-center">
-            <div className="text-2xl font-bold text-[var(--success)]">{data.summary.pass}</div>
+          <div className="p-3 rounded-xl bg-[var(--success)]/10 border border-[var(--success)]/20 text-center">
+            <div className="text-2xl font-medium text-[var(--success)]">{data.summary.pass}</div>
             <div className="text-xs text-[var(--success)]/70">Passing</div>
           </div>
-          <div className="p-3 rounded-lg bg-[var(--warning)]/10 border border-[var(--warning)]/20 text-center">
-            <div className="text-2xl font-bold text-[var(--warning)]">{data.summary.warn}</div>
+          <div className="p-3 rounded-xl bg-[var(--warning)]/10 border border-[var(--warning)]/20 text-center">
+            <div className="text-2xl font-medium text-[var(--warning)]">{data.summary.warn}</div>
             <div className="text-xs text-[var(--warning)]/70">Warnings</div>
           </div>
-          <div className="p-3 rounded-lg bg-[var(--critical)]/10 border border-[var(--critical)]/20 text-center">
-            <div className="text-2xl font-bold text-[var(--critical)]">{data.summary.fail}</div>
+          <div className="p-3 rounded-xl bg-[var(--critical)]/10 border border-[var(--critical)]/20 text-center">
+            <div className="text-2xl font-medium text-[var(--critical)]">{data.summary.fail}</div>
             <div className="text-xs text-[var(--critical)]/70">Failed</div>
           </div>
         </div>
@@ -258,7 +259,7 @@ export default function TroubleshootPanel({ nodeId, status }: TroubleshootPanelP
 
       {/* Overall Status */}
       {overallStatus && (
-        <div className={`p-4 rounded-lg mb-6 flex items-center gap-3 ${getStatusColor(overallStatus)}`}>
+        <div className={`p-4 rounded-xl mb-6 flex items-center gap-3 ${getStatusColor(overallStatus)}`}>
           {getStatusIcon(overallStatus)}
           <div>
             <div className="font-medium">
@@ -279,7 +280,7 @@ export default function TroubleshootPanel({ nodeId, status }: TroubleshootPanelP
 
       {/* Error State */}
       {error && (
-        <div className="p-4 rounded-lg bg-[var(--critical)]/10 border border-[var(--critical)]/20 text-[var(--critical)] mb-4">
+        <div className="p-4 rounded-xl bg-[var(--critical)]/10 border border-[var(--critical)]/20 text-[var(--critical)] mb-4">
           <div className="flex items-center gap-2">
             <AlertCircle className="w-5 h-5" />
             <span>Failed to run diagnostics: {error}</span>
@@ -294,7 +295,7 @@ export default function TroubleshootPanel({ nodeId, status }: TroubleshootPanelP
           const hasIssues = results.some(r => r.status === 'fail' || r.status === 'warn');
           
           return (
-            <div key={category} className="border border-[var(--border-subtle)] rounded-lg overflow-hidden">
+            <div key={category} className="border border-[var(--border-subtle)] rounded-xl overflow-hidden">
               <div className={`flex items-center gap-2 px-4 py-3 bg-[var(--bg-hover)] ${hasIssues ? 'border-l-2 border-l-[var(--warning)]' : ''}`}>
                 <Icon className="w-4 h-4 text-[var(--accent-blue)]" />
                 <span className="font-medium text-[var(--text-primary)] capitalize">
@@ -335,7 +336,7 @@ export default function TroubleshootPanel({ nodeId, status }: TroubleshootPanelP
                     
                     {expandedChecks.has(result.name) && result.details && (
                       <div className="px-4 pb-3">
-                        <div className="p-3 rounded bg-[var(--bg-card)] text-xs text-[var(--text-secondary)] font-mono">
+                        <div className="p-3 rounded-xl bg-[var(--bg-card)] text-xs text-[var(--text-secondary)] font-mono">
                           {result.details}
                         </div>
                       </div>

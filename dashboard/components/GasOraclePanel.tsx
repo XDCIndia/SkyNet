@@ -66,7 +66,7 @@ export default function GasOraclePanel() {
       <div className="flex items-center justify-between mb-4">
         <div className="flex items-center gap-2">
           <Fuel className="w-4 h-4 text-[var(--accent-blue)]" />
-          <h3 className="text-sm font-semibold text-[var(--text-primary)]">Gas Oracle</h3>
+          <h3 className="text-sm font-medium text-[var(--text-primary)]">Gas Oracle</h3>
         </div>
         <span className="text-xs text-[var(--text-muted)]">
           {oracle?.fallback ? 'Fallback defaults' : `${oracle?.sampleSize ?? 0} samples · 30s cache`}
@@ -78,7 +78,7 @@ export default function GasOraclePanel() {
           <span>Gas oracle temporarily unavailable</span>
           <button
             onClick={fetchOracle}
-            className="flex items-center gap-1 px-2 py-1 rounded-md bg-white/5 hover:bg-white/10 border border-white/10 transition-colors"
+            className="flex items-center gap-1 px-2 py-1 rounded-xl bg-[var(--bg-hover)] hover:bg-[var(--bg-input)] border border-[var(--border-input)] transition-colors"
           >
             <RefreshCw className="w-3 h-3" />
             Retry
@@ -92,24 +92,24 @@ export default function GasOraclePanel() {
               return (
                 <div
                   key={key}
-                  className="rounded-lg p-3 bg-white/[0.02] border border-white/5"
+                  className="rounded-xl p-3 bg-[var(--bg-hover)] border border-[var(--border-subtle)]"
                   title={`${hint}. 90% CI: ${formatGwei(tier.ci90.low)}–${formatGwei(tier.ci90.high)} Gwei`}
                 >
-                  <p className="text-[11px] uppercase tracking-wider mb-1" style={{ color }}>
+                  <p className="text-xs uppercase tracking-wider mb-1" style={{ color }}>
                     {label}
                   </p>
-                  <p className="text-xl font-bold text-[var(--text-primary)] font-mono-nums">
+                  <p className="text-base font-medium text-[var(--text-primary)] font-mono-nums">
                     {formatGwei(tier.price)}
-                    <span className="text-[11px] font-normal text-[var(--text-muted)] ml-1">Gwei</span>
+                    <span className="text-xs font-normal text-[var(--text-muted)] ml-1">Gwei</span>
                   </p>
-                  <p className="text-[11px] text-[var(--text-muted)] mt-1 font-mono-nums">
+                  <p className="text-xs text-[var(--text-muted)] mt-1 font-mono-nums">
                     {formatGwei(tier.ci90.low)}–{formatGwei(tier.ci90.high)}
                   </p>
                 </div>
               );
             })}
           </div>
-          <div className="flex items-center justify-between text-[12px] text-[var(--text-muted)] mt-3">
+          <div className="flex items-center justify-between text-xs text-[var(--text-muted)] mt-3">
             <span>90% confidence interval shown under each tier</span>
             <span>
               Block utilization:{' '}

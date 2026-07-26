@@ -7,6 +7,7 @@
 
 import { Shield, ShieldAlert, ShieldCheck, ShieldX, AlertTriangle } from 'lucide-react';
 import type { NodeDetail, NodeStatus } from './types';
+import { ICON_CARD, ICON_EMPTY } from '@/lib/design-tokens';
 
 interface SecurityPanelProps {
   node: NodeDetail;
@@ -82,7 +83,7 @@ function ScoreArc({ score }: { score: number }) {
         />
       </svg>
       <div className="absolute bottom-0 flex flex-col items-center" aria-hidden="true">
-        <div className="text-3xl font-bold" style={{ color }}>
+        <div className="text-2xl font-medium" style={{ color }}>
           {score}
         </div>
         <div className="text-xs text-[var(--text-muted)]">/ 100</div>
@@ -126,15 +127,15 @@ export default function SecurityPanel({ node, status }: SecurityPanelProps) {
       <div className="card-xdc">
         <div className="flex items-center gap-3 mb-3">
           <div className="w-10 h-10 rounded-xl bg-[var(--success)]/10 flex items-center justify-center">
-            <Shield className="w-5 h-5 text-[var(--success)]" />
+            <Shield className={`${ICON_CARD} text-[var(--success)]`} />
           </div>
           <div>
-            <h2 className="text-lg font-semibold flex items-center gap-2">Security Score <span className="ml-2 px-2 py-0.5 text-[10px] font-bold bg-gradient-to-r from-blue-500 to-purple-500 text-white rounded-full uppercase tracking-wide">New</span></h2>
+            <h2 className="text-base font-medium flex items-center gap-2">Security Score <span className="ml-2 px-2 py-0.5 text-xs font-medium bg-gradient-to-r from-blue-500 to-purple-500 text-[var(--text-primary)] rounded-full uppercase tracking-wide">New</span></h2>
             <p className="text-xs text-[var(--text-muted)]">From SkyOne agent security scan</p>
           </div>
         </div>
         <div className="text-center py-6 text-[var(--text-muted)] text-sm">
-          <Shield className="w-8 h-8 mx-auto mb-2 opacity-30" />
+          <Shield className={`${ICON_EMPTY} mx-auto mb-2 opacity-30`} />
           <p>Security score not yet reported.</p>
           <p className="text-xs mt-1">SkyOne agent will include it on next heartbeat.</p>
         </div>
@@ -148,14 +149,14 @@ export default function SecurityPanel({ node, status }: SecurityPanelProps) {
     <div className="card-xdc">
       <div className="flex items-center gap-3 mb-5">
         <div className="w-10 h-10 rounded-xl flex items-center justify-center" style={{ background: `${color}20` }}>
-          <Icon className="w-5 h-5" style={{ color }} />
+          <Icon className={ICON_CARD} style={{ color }} />
         </div>
         <div className="flex-1">
-          <h2 className="text-lg font-semibold flex items-center gap-2">Security Score <span className="ml-2 px-2 py-0.5 text-[10px] font-bold bg-gradient-to-r from-blue-500 to-purple-500 text-white rounded-full uppercase tracking-wide">New</span></h2>
+          <h2 className="text-base font-medium flex items-center gap-2">Security Score <span className="ml-2 px-2 py-0.5 text-xs font-medium bg-gradient-to-r from-blue-500 to-purple-500 text-[var(--text-primary)] rounded-full uppercase tracking-wide">New</span></h2>
           <p className="text-xs text-[var(--text-muted)]">From SkyOne agent security scan</p>
         </div>
         <span
-          className="px-3 py-1.5 rounded-lg text-sm font-semibold border"
+          className="px-3 py-1.5 rounded-xl text-sm font-medium border"
           style={{ color, borderColor: `${color}40`, background: `${color}10` }}
         >
           {label}
@@ -189,7 +190,7 @@ export default function SecurityPanel({ node, status }: SecurityPanelProps) {
           )}
 
           {/* Score meaning */}
-          <div className="mt-4 pt-3 border-t border-white/5 grid grid-cols-4 gap-1 text-center">
+          <div className="mt-4 pt-3 border-t border-[var(--border-subtle)] grid grid-cols-4 gap-1 text-center">
             {[
               { range: '80-100', label: 'Secure', color: 'var(--success)' },
               { range: '60-79', label: 'Fair', color: 'var(--warning)' },
@@ -198,15 +199,15 @@ export default function SecurityPanel({ node, status }: SecurityPanelProps) {
             ].map(r => (
               <div
                 key={r.range}
-                className="text-[10px] px-1 py-1 rounded"
+                className="text-xs px-1 py-1 rounded-xl"
                 style={{
                   background: score >= parseInt(r.range) ? `${r.color}20` : 'transparent',
                   color: r.color,
                   opacity: score >= parseInt(r.range.split('-')[0] ?? '0') ? 1 : 0.4,
                 }}
               >
-                <div className="font-bold">{r.label}</div>
-                <div className="text-[9px] opacity-70">{r.range}</div>
+                <div className="font-medium">{r.label}</div>
+                <div className="text-xs opacity-70">{r.range}</div>
               </div>
             ))}
           </div>

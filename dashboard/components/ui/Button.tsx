@@ -58,9 +58,9 @@ const VARIANT_STYLES: Record<ButtonVariant, string> = {
 };
 
 const SIZE_STYLES: Record<ButtonSize, string> = {
-  sm: 'px-3 py-1.5 text-xs rounded gap-1.5',
-  md: 'px-4 py-2 text-sm rounded-md gap-2 min-h-[44px] min-w-[44px]',
-  lg: 'px-6 py-3 text-base rounded-lg gap-2 min-h-[44px] min-w-[44px]',
+  sm: 'px-3 py-1.5 text-xs rounded-full gap-1.5',
+  md: 'px-4 py-2 text-sm rounded-full gap-2 min-h-[44px] min-w-[44px]',
+  lg: 'px-6 py-3 text-base rounded-full gap-2 min-h-[44px] min-w-[44px]',
 };
 
 const Spinner: React.FC = () => (

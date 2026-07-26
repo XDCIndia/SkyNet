@@ -9,6 +9,7 @@
 import { useMemo } from 'react';
 import { TrendingUp, Clock } from 'lucide-react';
 import type { MetricHistory } from './types';
+import { ICON_CARD } from '@/lib/design-tokens';
 
 interface SyncTimelineProps {
   metrics: MetricHistory[];
@@ -40,10 +41,10 @@ export default function SyncTimeline({ metrics, networkHeight }: SyncTimelinePro
       <div className="card-xdc">
         <div className="flex items-center gap-3 mb-3">
           <div className="w-10 h-10 rounded-xl bg-[var(--accent-blue)]/10 flex items-center justify-center">
-            <TrendingUp className="w-5 h-5 text-[var(--accent-blue)]" />
+            <TrendingUp className={`${ICON_CARD} text-[var(--accent-blue)]`} />
           </div>
           <div>
-            <h2 className="text-lg font-semibold flex items-center gap-2">Sync Timeline <span className="ml-2 px-2 py-0.5 text-[10px] font-bold bg-gradient-to-r from-blue-500 to-purple-500 text-white rounded-full uppercase tracking-wide">New</span></h2>
+            <h2 className="text-base font-medium flex items-center gap-2">Sync Timeline <span className="ml-2 px-2 py-0.5 text-xs font-medium bg-gradient-to-r from-blue-500 to-purple-500 text-[var(--text-primary)] rounded-full uppercase tracking-wide">New</span></h2>
             <p className="text-xs text-[var(--text-muted)]">Block height over time</p>
           </div>
         </div>
@@ -91,10 +92,10 @@ export default function SyncTimeline({ metrics, networkHeight }: SyncTimelinePro
     <div className="card-xdc">
       <div className="flex items-center gap-3 mb-4">
         <div className="w-10 h-10 rounded-xl bg-[var(--accent-blue)]/10 flex items-center justify-center">
-          <TrendingUp className="w-5 h-5 text-[var(--accent-blue)]" />
+          <TrendingUp className={`${ICON_CARD} text-[var(--accent-blue)]`} />
         </div>
         <div className="flex-1">
-          <h2 className="text-lg font-semibold flex items-center gap-2">Sync Timeline <span className="ml-2 px-2 py-0.5 text-[10px] font-bold bg-gradient-to-r from-blue-500 to-purple-500 text-white rounded-full uppercase tracking-wide">New</span></h2>
+          <h2 className="text-base font-medium flex items-center gap-2">Sync Timeline <span className="ml-2 px-2 py-0.5 text-xs font-medium bg-gradient-to-r from-blue-500 to-purple-500 text-[var(--text-primary)] rounded-full uppercase tracking-wide">New</span></h2>
           <p className="text-xs text-[var(--text-muted)]">Block height over time — last {data.length} samples</p>
         </div>
         <div className="flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
@@ -105,22 +106,22 @@ export default function SyncTimeline({ metrics, networkHeight }: SyncTimelinePro
 
       {/* Stats row */}
       <div className="grid grid-cols-3 gap-3 mb-4">
-        <div className="p-3 rounded-lg bg-white/5 border border-white/5 text-center">
-          <div className="text-[10px] uppercase text-[var(--text-muted)] mb-1">Current Block</div>
-          <div className="font-bold font-mono text-[var(--accent-blue)]">{formatBlockNum(latest.block_height)}</div>
+        <div className="p-3 rounded-xl bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-center">
+          <div className="text-xs uppercase text-[var(--text-muted)] mb-1">Current Block</div>
+          <div className="font-medium font-mono text-[var(--accent-blue)]">{formatBlockNum(latest.block_height)}</div>
         </div>
-        <div className="p-3 rounded-lg bg-white/5 border border-white/5 text-center">
-          <div className="text-[10px] uppercase text-[var(--text-muted)] mb-1">Gain (window)</div>
-          <div className="font-bold font-mono text-[var(--success)]">+{formatBlockNum(blockGain)}</div>
+        <div className="p-3 rounded-xl bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-center">
+          <div className="text-xs uppercase text-[var(--text-muted)] mb-1">Gain (window)</div>
+          <div className="font-medium font-mono text-[var(--success)]">+{formatBlockNum(blockGain)}</div>
         </div>
-        <div className="p-3 rounded-lg bg-white/5 border border-white/5 text-center">
-          <div className="text-[10px] uppercase text-[var(--text-muted)] mb-1">Avg Speed</div>
-          <div className="font-bold font-mono text-[var(--warning)]">{bps ? `${bps} b/s` : '—'}</div>
+        <div className="p-3 rounded-xl bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-center">
+          <div className="text-xs uppercase text-[var(--text-muted)] mb-1">Avg Speed</div>
+          <div className="font-medium font-mono text-[var(--warning)]">{bps ? `${bps} b/s` : '—'}</div>
         </div>
       </div>
 
       {/* SVG Chart */}
-      <div className="w-full overflow-hidden rounded-lg bg-white/[0.02] border border-white/[0.06] p-3">
+      <div className="w-full overflow-hidden rounded-xl bg-[var(--bg-hover)] border border-[var(--border-subtle)] p-3">
         <svg
           viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
           className="w-full"
@@ -173,7 +174,7 @@ export default function SyncTimeline({ metrics, networkHeight }: SyncTimelinePro
         </svg>
 
         {/* X-axis labels */}
-        <div className="flex justify-between text-[10px] text-[var(--text-secondary)] mt-1 px-1">
+        <div className="flex justify-between text-xs text-[var(--text-secondary)] mt-1 px-1">
           {labelIndices.filter((idx, i, arr) => arr.indexOf(idx) === i).map(idx => (
             <span key={idx}>{formatTime(data[idx]?.timestamp ?? '')}</span>
           ))}
@@ -181,7 +182,7 @@ export default function SyncTimeline({ metrics, networkHeight }: SyncTimelinePro
       </div>
 
       {/* Y-axis range */}
-      <div className="flex justify-between text-[10px] text-[var(--text-secondary)] mt-1 px-1">
+      <div className="flex justify-between text-xs text-[var(--text-secondary)] mt-1 px-1">
         <span>Min: {formatBlockNum(minH)}</span>
         {networkHeight != null && (
           <span className="text-[var(--critical)]">Network: {formatBlockNum(networkHeight)}</span>

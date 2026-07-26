@@ -205,7 +205,7 @@ export default function DiversityTrendChart({ series, height = 320 }: DiversityT
         }
       />
       {dates.length === 0 && (
-        <div className="absolute inset-0 flex items-center justify-center text-[13px] text-[var(--text-tertiary)] text-center px-4">
+        <div className="absolute inset-0 flex items-center justify-center text-sm text-[var(--text-tertiary)] text-center px-4">
           No snapshot history yet — the trend fills in as daily snapshots accrue.
         </div>
       )}

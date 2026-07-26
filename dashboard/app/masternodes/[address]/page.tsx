@@ -22,6 +22,7 @@ import {
   Download,
   Landmark
 } from 'lucide-react';
+import { ICON_CARD, ICON_EMPTY } from '@/lib/design-tokens';
 
 interface NodeHealth {
   id: string;
@@ -132,17 +133,17 @@ function RewardsSection({ address }: { address: string }) {
       <div className="flex items-center justify-between mb-6">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-[var(--success)]/10 flex items-center justify-center text-[var(--success)]">
-            <Landmark className="w-5 h-5" />
+            <Landmark className={ICON_CARD} />
           </div>
           <div>
-            <h2 className="text-lg font-semibold text-[var(--text-primary)]">Reward Ledger</h2>
+            <h2 className="text-base font-medium text-[var(--text-primary)]">Reward Ledger</h2>
             <p className="text-xs text-[var(--text-secondary)]">Per-epoch rewards from chain data (tax export ready)</p>
           </div>
         </div>
         {data && (
           <a
             href={data.exportCsv}
-            className="flex items-center gap-2 px-3 py-1.5 text-sm bg-[var(--success)]/10 text-[var(--success)] rounded-lg hover:bg-[var(--success)]/20 transition-colors"
+            className="flex items-center gap-2 px-3 py-1.5 text-sm bg-[var(--success)]/10 text-[var(--success)] rounded-xl hover:bg-[var(--success)]/20 transition-colors"
           >
             <Download className="w-4 h-4" />
             Export CSV
@@ -158,7 +159,7 @@ function RewardsSection({ address }: { address: string }) {
         <>
           {/* Degradation banners */}
           {(!data.chainAvailable || !data.persisted) && (
-            <div className="mb-4 px-3 py-2 rounded-lg bg-[var(--warning)]/10 border border-[var(--warning)]/20 text-xs text-[var(--warning)]">
+            <div className="mb-4 px-3 py-2 rounded-xl bg-[var(--warning)]/10 border border-[var(--warning)]/20 text-xs text-[var(--warning)]">
               {!data.chainAvailable && 'Chain RPC unavailable — showing last recorded ledger data. '}
               {!data.persisted && 'Reward ledger storage not migrated yet — showing live chain data only.'}
             </div>
@@ -166,23 +167,23 @@ function RewardsSection({ address }: { address: string }) {
 
           {/* Totals */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
-            <div className="bg-white/5 rounded-lg p-3">
-              <div className="text-[12px] uppercase text-[var(--text-secondary)] mb-1">Total Earned</div>
-              <div className="text-lg font-bold font-mono-nums text-[var(--success)]">{data.totals.totalRewardXdc} XDC</div>
+            <div className="bg-[var(--bg-hover)] rounded-xl p-3">
+              <div className="text-xs uppercase text-[var(--text-secondary)] mb-1">Total Earned</div>
+              <div className="text-base font-medium font-mono-nums text-[var(--success)]">{data.totals.totalRewardXdc} XDC</div>
             </div>
-            <div className="bg-white/5 rounded-lg p-3">
-              <div className="text-[12px] uppercase text-[var(--text-secondary)] mb-1">USD Value</div>
-              <div className="text-lg font-bold font-mono-nums text-[var(--text-primary)]">
+            <div className="bg-[var(--bg-hover)] rounded-xl p-3">
+              <div className="text-xs uppercase text-[var(--text-secondary)] mb-1">USD Value</div>
+              <div className="text-base font-medium font-mono-nums text-[var(--text-primary)]">
                 {data.usdAvailable && data.totals.totalRewardUsd != null ? `$${data.totals.totalRewardUsd}` : '—'}
               </div>
             </div>
-            <div className="bg-white/5 rounded-lg p-3">
-              <div className="text-[12px] uppercase text-[var(--text-secondary)] mb-1">Epochs Recorded</div>
-              <div className="text-lg font-bold font-mono-nums text-[var(--text-primary)]">{data.totals.epochCount}</div>
+            <div className="bg-[var(--bg-hover)] rounded-xl p-3">
+              <div className="text-xs uppercase text-[var(--text-secondary)] mb-1">Epochs Recorded</div>
+              <div className="text-base font-medium font-mono-nums text-[var(--text-primary)]">{data.totals.epochCount}</div>
             </div>
-            <div className="bg-white/5 rounded-lg p-3">
-              <div className="text-[12px] uppercase text-[var(--text-secondary)] mb-1">Epoch Range</div>
-              <div className="text-lg font-bold font-mono-nums text-[var(--text-primary)]">
+            <div className="bg-[var(--bg-hover)] rounded-xl p-3">
+              <div className="text-xs uppercase text-[var(--text-secondary)] mb-1">Epoch Range</div>
+              <div className="text-base font-medium font-mono-nums text-[var(--text-primary)]">
                 {data.totals.firstEpoch != null ? `${data.totals.firstEpoch} – ${data.totals.lastEpoch}` : '—'}
               </div>
             </div>
@@ -192,7 +193,7 @@ function RewardsSection({ address }: { address: string }) {
           <div className="overflow-x-auto">
             <table className="w-full">
               <thead>
-                <tr className="border-b border-white/10">
+                <tr className="border-b border-[var(--border-input)]">
                   <th className="text-left py-2 px-4 text-xs font-medium text-[var(--text-secondary)]">Epoch</th>
                   <th className="text-left py-2 px-4 text-xs font-medium text-[var(--text-secondary)]">Checkpoint Block</th>
                   <th className="text-right py-2 px-4 text-xs font-medium text-[var(--text-secondary)]">Reward (XDC)</th>
@@ -202,7 +203,7 @@ function RewardsSection({ address }: { address: string }) {
                   <th className="text-right py-2 px-4 text-xs font-medium text-[var(--text-secondary)]">Source</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-white/5">
+              <tbody className="divide-y divide-[var(--border-subtle)]">
                 {data.rewards.length === 0 ? (
                   <tr>
                     <td colSpan={5} className="py-8 text-center text-[var(--text-secondary)]">
@@ -211,7 +212,7 @@ function RewardsSection({ address }: { address: string }) {
                   </tr>
                 ) : (
                   data.rewards.map((row) => (
-                    <tr key={row.epoch} className="hover:bg-white/[0.02]">
+                    <tr key={row.epoch} className="hover:bg-[var(--bg-hover)]">
                       <td className="py-2 px-4 font-mono-nums">{row.epoch}</td>
                       <td className="py-2 px-4 font-mono-nums text-[var(--text-secondary)]">
                         {row.checkpointBlock.toLocaleString()}
@@ -251,7 +252,7 @@ function StatusBadge({ status }: { status: 'active' | 'standby' | 'penalized' })
   return (
     <div className="flex items-center gap-2">
       <span className={`w-2.5 h-2.5 rounded-full ${pulses[status]}`} />
-      <span className={`px-3 py-1 text-sm font-medium rounded border ${styles[status]}`}>
+      <span className={`px-3 py-1 text-sm font-medium rounded-xl border ${styles[status]}`}>
         {status?.charAt(0).toUpperCase() + status.slice(1)}
       </span>
     </div>
@@ -270,7 +271,7 @@ function CopyButton({ text, label }: { text: string; label?: string }) {
   return (
     <button
       onClick={handleCopy}
-      className="p-2 hover:bg-white/5 rounded-lg transition-colors"
+      className="p-2 hover:bg-[var(--bg-hover)] rounded-xl transition-colors"
       title={copied ? 'Copied!' : `Copy ${label || 'address'}`}
     >
       <Copy className={`w-4 h-4 ${copied ? 'text-[var(--success)]' : 'text-[var(--text-secondary)]'}`} />
@@ -312,7 +313,7 @@ function NodeTypeBadge({ nodeType, confirmed = false }: { nodeType?: string; con
   const style = styles[nodeType.toLowerCase()] ?? styles.fullnode ?? { bg: '', icon: null, label: nodeType };
 
   return (
-    <span className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-lg border ${style.bg}`}>
+    <span className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-xl border ${style.bg}`}>
       {style.icon}
       {style.label}
     </span>
@@ -346,7 +347,7 @@ function ClientTypeBadge({ clientType }: { clientType?: string }) {
       icon: <Terminal className="w-3 h-3" />
     },
     GP5: {
-      bg: 'bg-[#0EA5E9]/10 text-[#0EA5E9] border-[#0EA5E9]/20',
+      bg: 'bg-[var(--accent-blue)]/10 text-[var(--accent-blue)] border-[var(--accent-blue)]/20',
       icon: <Globe className="w-3 h-3" />
     },
     Geth: {
@@ -355,10 +356,10 @@ function ClientTypeBadge({ clientType }: { clientType?: string }) {
     },
   };
 
-  const style = styles[displayName] || { bg: 'bg-white/5 text-[var(--text-secondary)] border-white/10', icon: <Terminal className="w-3 h-3" /> };
+  const style = styles[displayName] || { bg: 'bg-[var(--bg-hover)] text-[var(--text-secondary)] border-[var(--border-input)]', icon: <Terminal className="w-3 h-3" /> };
 
   return (
-    <span className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-lg border ${style.bg}`}>
+    <span className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-xl border ${style.bg}`}>
       {style.icon}
       {displayName}
     </span>
@@ -424,7 +425,7 @@ function VoterPieChart({ voters, totalStake }: { voters: Voter[]; totalStake: nu
           <div key={v.address} className="flex items-center justify-between text-sm">
             <div className="flex items-center gap-2">
               <div 
-                className="w-3 h-3 rounded" 
+                className="w-3 h-3 rounded-xl" 
                 style={{ backgroundColor: colors[i % colors.length] }}
               />
               <span className="font-mono text-xs">{truncateAddress(v.xdcAddress, 6, 4)}</span>
@@ -494,7 +495,7 @@ export default function MasternodeDetailPage() {
       <DashboardLayout>
         <div className="flex items-center justify-center h-[60vh]">
           <div className="text-center">
-            <Pickaxe className="w-12 h-12 mx-auto mb-4 text-[var(--accent-blue)] animate-pulse" />
+            <Pickaxe className={`${ICON_EMPTY} mx-auto mb-4 text-[var(--accent-blue)] animate-pulse`} />
             <p className="text-[var(--text-secondary)]">Loading masternode details...</p>
           </div>
         </div>
@@ -510,7 +511,7 @@ export default function MasternodeDetailPage() {
             <p className="text-[var(--critical)] mb-4">{error || 'Masternode not found'}</p>
             <button
               onClick={() => router.push('/masternodes')}
-              className="px-4 py-2 bg-[var(--accent-blue)]/10 text-[var(--accent-blue)] rounded-lg hover:bg-[var(--accent-blue)]/20 transition-colors"
+              className="px-4 py-2 bg-[var(--accent-blue)]/10 text-[var(--accent-blue)] rounded-xl hover:bg-[var(--accent-blue)]/20 transition-colors"
             >
               ← Back to Masternodes
             </button>
@@ -536,12 +537,12 @@ export default function MasternodeDetailPage() {
         <div className="card-xdc">
           <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
             <div className="flex items-center gap-4">
-              <div className="w-16 h-16 rounded-2xl bg-[var(--accent-blue-glow)] flex items-center justify-center text-[var(--accent-blue)]">
-                <Pickaxe className="w-8 h-8" />
+              <div className="w-16 h-16 rounded-xl bg-[var(--accent-blue-glow)] flex items-center justify-center text-[var(--accent-blue)]">
+                <Pickaxe className={ICON_EMPTY} />
               </div>
               <div>
                 <div className="flex items-center gap-3">
-                  <h1 className="text-xl font-semibold text-[var(--text-primary)]">Masternode</h1>
+                  <h1 className="text-base font-medium text-[var(--text-primary)]">Masternode</h1>
                   <StatusBadge status={detail.status} />
                 </div>
                 <p className="text-sm text-[var(--text-secondary)] mt-1">Validator on XDC Network</p>
@@ -549,16 +550,16 @@ export default function MasternodeDetailPage() {
             </div>
             
             <div className="text-right">
-              <div className="text-3xl font-bold font-mono-nums text-[var(--accent-blue)]">{detail.stake || '0'}</div>
+              <div className="text-2xl font-medium font-mono-nums text-[var(--accent-blue)]">{detail.stake || '0'}</div>
               <div className="text-sm text-[var(--text-secondary)]">Total Stake (XDC)</div>
             </div>
           </div>
           
-          <div className="mt-6 pt-6 border-t border-white/10 grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div className="mt-6 pt-6 border-t border-[var(--border-input)] grid grid-cols-1 md:grid-cols-2 gap-6">
             {/* XDC Address */}
             <div>
               <div className="text-sm text-[var(--text-secondary)] mb-2">XDC Address</div>
-              <div className="flex items-center gap-2 bg-white/5 p-3 rounded-lg">
+              <div className="flex items-center gap-2 bg-[var(--bg-hover)] p-3 rounded-xl">
                 <span className="font-mono text-sm flex-1 break-all">{detail.xdcAddress}</span>
                 <CopyButton text={detail.xdcAddress} />
               </div>
@@ -567,7 +568,7 @@ export default function MasternodeDetailPage() {
             {/* 0x Address */}
             <div>
               <div className="text-sm text-[var(--text-secondary)] mb-2">Ethereum Address (0x)</div>
-              <div className="flex items-center gap-2 bg-white/5 p-3 rounded-lg">
+              <div className="flex items-center gap-2 bg-[var(--bg-hover)] p-3 rounded-xl">
                 <span className="font-mono text-sm flex-1 break-all">{detail.address}</span>
                 <CopyButton text={detail.address} />
               </div>
@@ -577,14 +578,14 @@ export default function MasternodeDetailPage() {
             {detail.owner && (
               <div className="md:col-span-2">
                 <div className="text-sm text-[var(--text-secondary)] mb-2">Owner</div>
-                <div className="flex items-center gap-2 bg-white/5 p-3 rounded-lg">
+                <div className="flex items-center gap-2 bg-[var(--bg-hover)] p-3 rounded-xl">
                   <span className="font-mono text-sm flex-1">{toXdcAddress(detail.owner)}</span>
                   <CopyButton text={toXdcAddress(detail.owner)} label="owner address" />
                   <a
                     href={`https://explorer.xinfin.network/addr/${toXdcAddress(detail.owner)}`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="p-2 hover:bg-white/5 rounded-lg transition-colors"
+                    className="p-2 hover:bg-[var(--bg-hover)] rounded-xl transition-colors"
                   >
                     <ExternalLink className="w-4 h-4 text-[var(--accent-blue)]" />
                   </a>
@@ -604,10 +605,10 @@ export default function MasternodeDetailPage() {
                   nodeHealth.status === 'degraded' ? 'bg-[var(--warning)]/10 text-[var(--warning)]' :
                   'bg-[var(--critical)]/10 text-[var(--critical)]'
                 }`}>
-                  <Activity className="w-5 h-5" />
+                  <Activity className={ICON_CARD} />
                 </div>
                 <div>
-                  <h2 className="text-lg font-semibold text-[var(--text-primary)]">Monitored Node</h2>
+                  <h2 className="text-base font-medium text-[var(--text-primary)]">Monitored Node</h2>
                   <p className="text-xs text-[var(--text-secondary)]">
                     This masternode is running on <span className="text-[var(--accent-blue)] font-medium">{nodeHealth.name}</span> ({nodeHealth.host})
                   </p>
@@ -628,7 +629,7 @@ export default function MasternodeDetailPage() {
                 </span>
                 <button
                   onClick={() => router.push(`/nodes/${nodeHealth.id}`)}
-                  className="px-3 py-1.5 text-sm bg-[var(--accent-blue)]/10 text-[var(--accent-blue)] rounded-lg hover:bg-[var(--accent-blue)]/20 transition-colors"
+                  className="px-3 py-1.5 text-sm bg-[var(--accent-blue)]/10 text-[var(--accent-blue)] rounded-xl hover:bg-[var(--accent-blue)]/20 transition-colors"
                 >
                   War Room →
                 </button>
@@ -655,42 +656,42 @@ export default function MasternodeDetailPage() {
 
             {/* Metrics Grid */}
             <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-3">
-              <div className="bg-white/5 rounded-lg p-3">
-                <div className="text-[12px] uppercase text-[var(--text-secondary)] mb-1">Block Height</div>
-                <div className="text-lg font-bold font-mono-nums text-[var(--text-primary)]">
+              <div className="bg-[var(--bg-hover)] rounded-xl p-3">
+                <div className="text-xs uppercase text-[var(--text-secondary)] mb-1">Block Height</div>
+                <div className="text-base font-medium font-mono-nums text-[var(--text-primary)]">
                   {Number(nodeHealth.metrics.blockHeight).toLocaleString()}
                 </div>
               </div>
-              <div className="bg-white/5 rounded-lg p-3">
-                <div className="text-[12px] uppercase text-[var(--text-secondary)] mb-1">Peers</div>
-                <div className="text-lg font-bold font-mono-nums text-[var(--text-primary)]">{nodeHealth.metrics.peerCount}</div>
+              <div className="bg-[var(--bg-hover)] rounded-xl p-3">
+                <div className="text-xs uppercase text-[var(--text-secondary)] mb-1">Peers</div>
+                <div className="text-base font-medium font-mono-nums text-[var(--text-primary)]">{nodeHealth.metrics.peerCount}</div>
               </div>
-              <div className="bg-white/5 rounded-lg p-3">
-                <div className="text-[12px] uppercase text-[var(--text-secondary)] mb-1">CPU</div>
-                <div className={`text-lg font-bold font-mono-nums ${
+              <div className="bg-[var(--bg-hover)] rounded-xl p-3">
+                <div className="text-xs uppercase text-[var(--text-secondary)] mb-1">CPU</div>
+                <div className={`text-base font-medium font-mono-nums ${
                   nodeHealth.metrics.cpuPercent > 80 ? 'text-[var(--critical)]' : 
                   nodeHealth.metrics.cpuPercent > 60 ? 'text-[var(--warning)]' : 'text-[var(--success)]'
                 }`}>{nodeHealth.metrics.cpuPercent?.toFixed(1) ?? '—'}%</div>
               </div>
-              <div className="bg-white/5 rounded-lg p-3">
-                <div className="text-[12px] uppercase text-[var(--text-secondary)] mb-1">Memory</div>
-                <div className={`text-lg font-bold font-mono-nums ${
+              <div className="bg-[var(--bg-hover)] rounded-xl p-3">
+                <div className="text-xs uppercase text-[var(--text-secondary)] mb-1">Memory</div>
+                <div className={`text-base font-medium font-mono-nums ${
                   nodeHealth.metrics.memoryPercent > 85 ? 'text-[var(--critical)]' : 
                   nodeHealth.metrics.memoryPercent > 70 ? 'text-[var(--warning)]' : 'text-[var(--success)]'
                 }`}>{nodeHealth.metrics.memoryPercent?.toFixed(1) ?? '—'}%</div>
               </div>
-              <div className="bg-white/5 rounded-lg p-3">
-                <div className="text-[12px] uppercase text-[var(--text-secondary)] mb-1">Disk</div>
-                <div className="text-lg font-bold font-mono-nums text-[var(--text-primary)]">
+              <div className="bg-[var(--bg-hover)] rounded-xl p-3">
+                <div className="text-xs uppercase text-[var(--text-secondary)] mb-1">Disk</div>
+                <div className="text-base font-medium font-mono-nums text-[var(--text-primary)]">
                   {nodeHealth.metrics.diskPercent?.toFixed(1) ?? '—'}%
                 </div>
-                <div className="text-[12px] text-[var(--text-secondary)]">
+                <div className="text-xs text-[var(--text-secondary)]">
                   {nodeHealth.metrics.diskUsedGb?.toFixed(0) ?? '?'}/{nodeHealth.metrics.diskTotalGb?.toFixed(0) ?? '?'} GB
                 </div>
               </div>
-              <div className="bg-white/5 rounded-lg p-3">
-                <div className="text-[12px] uppercase text-[var(--text-secondary)] mb-1">RPC Latency</div>
-                <div className={`text-lg font-bold font-mono-nums ${
+              <div className="bg-[var(--bg-hover)] rounded-xl p-3">
+                <div className="text-xs uppercase text-[var(--text-secondary)] mb-1">RPC Latency</div>
+                <div className={`text-base font-medium font-mono-nums ${
                   nodeHealth.metrics.rpcLatencyMs > 500 ? 'text-[var(--critical)]' : 
                   nodeHealth.metrics.rpcLatencyMs > 100 ? 'text-[var(--warning)]' : 'text-[var(--success)]'
                 }`}>{nodeHealth.metrics.rpcLatencyMs ?? '—'}ms</div>
@@ -706,12 +707,12 @@ export default function MasternodeDetailPage() {
 
             {/* Active Incidents */}
             {nodeHealth.incidents.filter(i => i.status === 'active').length > 0 && (
-              <div className="mt-4 pt-3 border-t border-white/10">
-                <div className="text-xs font-semibold text-[var(--critical)] mb-2">⚠ Active Incidents</div>
+              <div className="mt-4 pt-3 border-t border-[var(--border-input)]">
+                <div className="text-xs font-medium text-[var(--critical)] mb-2">⚠ Active Incidents</div>
                 <div className="space-y-1">
                   {nodeHealth.incidents.filter(i => i.status === 'active').map((inc, i) => (
                     <div key={i} className="flex items-center gap-2 text-xs">
-                      <span className={`px-1.5 py-0.5 rounded text-[12px] font-bold ${
+                      <span className={`px-1.5 py-0.5 rounded-xl text-xs font-medium ${
                         inc.severity === 'critical' ? 'bg-[var(--critical)]/20 text-[var(--critical)]' :
                         inc.severity === 'warning' ? 'bg-[var(--warning)]/20 text-[var(--warning)]' :
                         'bg-[var(--text-secondary)]/20 text-[var(--text-secondary)]'
@@ -730,10 +731,10 @@ export default function MasternodeDetailPage() {
           <div className="card-xdc border border-[var(--warning)]/20 bg-gradient-to-r from-[var(--warning)]/5 to-transparent">
             <div className="flex items-center gap-3 mb-4">
               <div className="w-10 h-10 rounded-xl bg-[var(--warning)]/10 text-[var(--warning)] flex items-center justify-center">
-                <AlertTriangle className="w-5 h-5" />
+                <AlertTriangle className={ICON_CARD} />
               </div>
               <div>
-                <h2 className="text-lg font-semibold text-[var(--text-primary)]">Unmonitored Node</h2>
+                <h2 className="text-base font-medium text-[var(--text-primary)]">Unmonitored Node</h2>
                 <p className="text-xs text-[var(--text-secondary)]">
                   This masternode is not registered in XDCNetOwn monitoring
                 </p>
@@ -742,17 +743,17 @@ export default function MasternodeDetailPage() {
 
             <div className="flex flex-wrap gap-2 mb-4">
               {detail.status === 'active' ? (
-                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-lg border bg-[var(--success)]/10 text-[var(--success)] border-[var(--success)]/20">
+                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-xl border bg-[var(--success)]/10 text-[var(--success)] border-[var(--success)]/20">
                   <Pickaxe className="w-3 h-3" />
                   ⛏ Masternode (Active)
                 </span>
               ) : detail.status === 'standby' ? (
-                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-lg border bg-[var(--warning)]/10 text-[var(--warning)] border-[var(--warning)]/20">
+                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-xl border bg-[var(--warning)]/10 text-[var(--warning)] border-[var(--warning)]/20">
                   <Clock className="w-3 h-3" />
                   ⏳ Standby
                 </span>
               ) : (
-                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-lg border bg-[var(--critical)]/10 text-[var(--critical)] border-[var(--critical)]/20">
+                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-xl border bg-[var(--critical)]/10 text-[var(--critical)] border-[var(--critical)]/20">
                   <AlertTriangle className="w-3 h-3" />
                   Penalized
                 </span>
@@ -774,7 +775,7 @@ export default function MasternodeDetailPage() {
               <Users className="w-5 h-5 text-[var(--accent-blue)]" />
               <span className="text-sm text-[var(--text-secondary)]">Voters</span>
             </div>
-            <div className="text-2xl font-bold font-mono-nums">{detail.voters.length}</div>
+            <div className="text-2xl font-medium font-mono-nums">{detail.voters.length}</div>
           </div>
           
           <div className="card-xdc">
@@ -782,7 +783,7 @@ export default function MasternodeDetailPage() {
               <Coins className="w-5 h-5 text-[var(--success)]" />
               <span className="text-sm text-[var(--text-secondary)]">Voter Stake</span>
             </div>
-            <div className="text-2xl font-bold font-mono-nums">{totalVoterStake.toLocaleString('en-US', { maximumFractionDigits: 0 })}</div>
+            <div className="text-2xl font-medium font-mono-nums">{totalVoterStake.toLocaleString('en-US', { maximumFractionDigits: 0 })}</div>
           </div>
           
           <div className="card-xdc">
@@ -790,7 +791,7 @@ export default function MasternodeDetailPage() {
               <Activity className="w-5 h-5 text-[var(--warning)]" />
               <span className="text-sm text-[var(--text-secondary)]">Self Stake %</span>
             </div>
-            <div className="text-2xl font-bold font-mono-nums">
+            <div className="text-2xl font-medium font-mono-nums">
               {totalStake > 0 ? (((totalStake - totalVoterStake) / totalStake) * 100).toFixed(1) : '0'}%
             </div>
           </div>
@@ -800,7 +801,7 @@ export default function MasternodeDetailPage() {
               <PieChart className="w-5 h-5 text-[var(--purple)]" />
               <span className="text-sm text-[var(--text-secondary)]">Avg Voter Stake</span>
             </div>
-            <div className="text-2xl font-bold font-mono-nums">
+            <div className="text-2xl font-medium font-mono-nums">
               {detail.voters.length > 0 
                 ? (totalVoterStake / detail.voters.length).toLocaleString('en-US', { maximumFractionDigits: 0 })
                 : '0'}
@@ -814,10 +815,10 @@ export default function MasternodeDetailPage() {
           <div className="card-xdc lg:col-span-2">
             <div className="flex items-center gap-3 mb-6">
               <div className="w-10 h-10 rounded-xl bg-[var(--accent-blue-glow)] flex items-center justify-center text-[var(--accent-blue)]">
-                <Users className="w-5 h-5" />
+                <Users className={ICON_CARD} />
               </div>
               <div>
-                <h2 className="text-lg font-semibold text-[var(--text-primary)]">Voters</h2>
+                <h2 className="text-base font-medium text-[var(--text-primary)]">Voters</h2>
                 <p className="text-xs text-[var(--text-secondary)]">All delegators to this masternode</p>
               </div>
             </div>
@@ -825,14 +826,14 @@ export default function MasternodeDetailPage() {
             <div className="overflow-x-auto">
               <table className="w-full">
                 <thead>
-                  <tr className="border-b border-white/10">
+                  <tr className="border-b border-[var(--border-input)]">
                     <th className="text-left py-3 px-4 text-xs font-medium text-[var(--text-secondary)]">Rank</th>
                     <th className="text-left py-3 px-4 text-xs font-medium text-[var(--text-secondary)]">Address</th>
                     <th className="text-right py-3 px-4 text-xs font-medium text-[var(--text-secondary)]">Stake (XDC)</th>
                     <th className="text-right py-3 px-4 text-xs font-medium text-[var(--text-secondary)]">Share</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-white/5">
+                <tbody className="divide-y divide-[var(--border-subtle)]">
                   {detail.voters.length === 0 ? (
                     <tr>
                       <td colSpan={4} className="py-8 text-center text-[var(--text-secondary)]">No voters found</td>
@@ -843,10 +844,10 @@ export default function MasternodeDetailPage() {
                       const share = totalStake > 0 ? (voterStake / totalStake) * 100 : 0;
                       
                       return (
-                        <tr key={voter.address} className="hover:bg-white/[0.02]">
+                        <tr key={voter.address} className="hover:bg-[var(--bg-hover)]">
                           <td className="py-3 px-4">
-                            <span className={`inline-flex items-center justify-center w-6 h-6 rounded-full text-xs font-bold ${
-                              index < 3 ? 'bg-[var(--accent-blue)]/20 text-[var(--accent-blue)]' : 'bg-white/5 text-[var(--text-secondary)]'
+                            <span className={`inline-flex items-center justify-center w-6 h-6 rounded-full text-xs font-medium ${
+                              index < 3 ? 'bg-[var(--accent-blue)]/20 text-[var(--accent-blue)]' : 'bg-[var(--bg-hover)] text-[var(--text-secondary)]'
                             }`}>
                               {index + 1}
                             </span>
@@ -876,10 +877,10 @@ export default function MasternodeDetailPage() {
           <div className="card-xdc">
             <div className="flex items-center gap-3 mb-6">
               <div className="w-10 h-10 rounded-xl bg-[rgba(16,185,129,0.1)] flex items-center justify-center text-[var(--success)]">
-                <PieChart className="w-5 h-5" />
+                <PieChart className={ICON_CARD} />
               </div>
               <div>
-                <h2 className="text-lg font-semibold text-[var(--text-primary)]">Stake Distribution</h2>
+                <h2 className="text-base font-medium text-[var(--text-primary)]">Stake Distribution</h2>
                 <p className="text-xs text-[var(--text-secondary)]">Top voters by stake</p>
               </div>
             </div>

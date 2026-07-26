@@ -15,6 +15,7 @@ import {
   ChevronDown
 } from 'lucide-react';
 import DashboardLayout from '@/components/DashboardLayout';
+import { ICON_CARD, ICON_EMPTY } from '@/lib/design-tokens';
 
 interface AnalyticsData {
   metric: string;
@@ -392,11 +393,11 @@ export default function AnalyticsPage() {
         {/* Header */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-lg bg-gradient-to-br from-[var(--purple)]/20 to-[var(--accent-blue)]/20 flex items-center justify-center border border-[var(--purple)]/30">
-              <BarChart3 className="w-5 h-5 text-[var(--purple)]" />
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[var(--purple)]/20 to-[var(--accent-blue)]/20 flex items-center justify-center border border-[var(--purple)]/30">
+              <BarChart3 className={`${ICON_CARD} text-[var(--purple)]`} />
             </div>
             <div>
-              <h1 className="text-xl font-bold text-[var(--text-primary)]">Analytics</h1>
+              <h1 className="text-base font-medium text-[var(--text-primary)]">Analytics</h1>
               <p className="text-sm text-[var(--text-tertiary)]">Historical metrics and trends</p>
             </div>
           </div>
@@ -407,7 +408,7 @@ export default function AnalyticsPage() {
               <select
                 value={timeRange}
                 onChange={(e) => setTimeRange(e.target.value as TimeRange)}
-                className="appearance-none px-4 py-2 pr-10 bg-[var(--bg-hover)] border border-[var(--border-subtle)] rounded-lg text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)]"
+                className="appearance-none px-4 py-2 pr-10 bg-[var(--bg-hover)] border border-[var(--border-subtle)] rounded-xl text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)]"
               >
                 {TIME_RANGES.map(range => (
                   <option key={range.value} value={range.value}>{range.label}</option>
@@ -419,7 +420,7 @@ export default function AnalyticsPage() {
             <button
               onClick={fetchData}
               disabled={loading}
-              className="p-2 hover:bg-[var(--bg-hover)] rounded-lg transition-colors disabled:opacity-50"
+              className="p-2 hover:bg-[var(--bg-hover)] rounded-xl transition-colors disabled:opacity-50"
             >
               <RefreshCw className={`w-5 h-5 text-[var(--text-tertiary)] ${loading ? 'animate-spin' : ''}`} />
             </button>
@@ -432,7 +433,7 @@ export default function AnalyticsPage() {
             <button
               key={metric.id}
               onClick={() => setSelectedMetric(metric.id)}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg border text-sm font-medium transition-all ${
+              className={`flex items-center gap-2 px-4 py-2 rounded-xl border text-sm font-medium transition-all ${
                 selectedMetric === metric.id
                   ? 'border-[var(--accent-blue)] bg-[var(--accent-blue)]/10 text-[var(--accent-blue)]'
                   : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:border-[var(--accent-blue)]/50'
@@ -449,7 +450,7 @@ export default function AnalyticsPage() {
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
             <div className="bg-[var(--bg-card)] rounded-xl border border-[var(--border-subtle)] p-4">
               <p className="text-xs text-[var(--text-tertiary)] uppercase tracking-wider">Average</p>
-              <p className="text-2xl font-bold text-[var(--text-primary)] font-mono-nums">
+              <p className="text-2xl font-medium text-[var(--text-primary)] font-mono-nums">
                 {stats.avg.toFixed(2)}
                 <span className="text-sm text-[var(--text-tertiary)] ml-1">{metricConfig.unit}</span>
               </p>
@@ -457,7 +458,7 @@ export default function AnalyticsPage() {
 
             <div className="bg-[var(--bg-card)] rounded-xl border border-[var(--border-subtle)] p-4">
               <p className="text-xs text-[var(--text-tertiary)] uppercase tracking-wider">Minimum</p>
-              <p className="text-2xl font-bold text-[var(--text-primary)] font-mono-nums">
+              <p className="text-2xl font-medium text-[var(--text-primary)] font-mono-nums">
                 {stats.min.toFixed(2)}
                 <span className="text-sm text-[var(--text-tertiary)] ml-1">{metricConfig.unit}</span>
               </p>
@@ -465,7 +466,7 @@ export default function AnalyticsPage() {
 
             <div className="bg-[var(--bg-card)] rounded-xl border border-[var(--border-subtle)] p-4">
               <p className="text-xs text-[var(--text-tertiary)] uppercase tracking-wider">Maximum</p>
-              <p className="text-2xl font-bold text-[var(--text-primary)] font-mono-nums">
+              <p className="text-2xl font-medium text-[var(--text-primary)] font-mono-nums">
                 {stats.max.toFixed(2)}
                 <span className="text-sm text-[var(--text-tertiary)] ml-1">{metricConfig.unit}</span>
               </p>
@@ -473,7 +474,7 @@ export default function AnalyticsPage() {
 
             <div className="bg-[var(--bg-card)] rounded-xl border border-[var(--border-subtle)] p-4">
               <p className="text-xs text-[var(--text-tertiary)] uppercase tracking-wider">Data Points</p>
-              <p className="text-2xl font-bold text-[var(--text-primary)] font-mono-nums">
+              <p className="text-2xl font-medium text-[var(--text-primary)] font-mono-nums">
                 {stats.count.toLocaleString()}
               </p>
             </div>
@@ -484,8 +485,8 @@ export default function AnalyticsPage() {
         <div className="bg-[var(--bg-card)] rounded-xl border border-[var(--border-subtle)] p-6">
           <div className="flex items-center justify-between mb-6">
             <div className="flex items-center gap-2">
-              <TrendingUp className="w-5 h-5" style={{ color: metricConfig.color }} />
-              <h2 className="text-lg font-semibold text-[var(--text-primary)]">{metricConfig.label} Over Time</h2>
+              <TrendingUp className={ICON_CARD} style={{ color: metricConfig.color }} />
+              <h2 className="text-base font-medium text-[var(--text-primary)]">{metricConfig.label} Over Time</h2>
             </div>
             <div className="flex items-center gap-2 text-sm text-[var(--text-tertiary)]">
               <Calendar className="w-4 h-4" />
@@ -510,7 +511,7 @@ export default function AnalyticsPage() {
             </div>
           ) : (
             <div className="h-64 flex items-center justify-center text-[var(--text-tertiary)]">
-              <Activity className="w-12 h-12 mb-4 opacity-50" />
+              <Activity className={`${ICON_EMPTY} mb-4 opacity-50`} />
               <p>No data available for this time range</p>
             </div>
           )}

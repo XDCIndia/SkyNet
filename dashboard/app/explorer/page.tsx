@@ -18,6 +18,7 @@ import {
   Globe,
   Zap
 } from 'lucide-react';
+import { ICON_CARD, ICON_EMPTY } from '@/lib/design-tokens';
 
 interface Masternode {
   address: string;
@@ -83,7 +84,7 @@ function StatusBadge({ status }: { status: string }) {
   };
   
   return (
-    <span className={`px-2 py-0.5 text-xs font-medium rounded border ${styles[status as keyof typeof styles] || styles.active}`}>
+    <span className={`px-2 py-0.5 text-xs font-medium rounded-xl border ${styles[status as keyof typeof styles] || styles.active}`}>
       {labels[status as keyof typeof labels] || status}
     </span>
   );
@@ -115,7 +116,7 @@ function StatCard({
         {icon}
         <span className="text-xs text-[var(--text-tertiary)] uppercase tracking-wider">{label}</span>
       </div>
-      <div className="text-2xl font-bold text-[var(--text-primary)] font-mono-nums">
+      <div className="text-2xl font-medium text-[var(--text-primary)] font-mono-nums">
         {value}
       </div>
       {subtext && (
@@ -320,7 +321,7 @@ export default function ExplorerPage() {
       <div className="min-h-screen bg-[var(--bg-body)] p-6">
         <div className="max-w-7xl mx-auto">
           <div className="animate-pulse space-y-6">
-            <div className="h-8 bg-[var(--bg-hover)] rounded w-64"></div>
+            <div className="h-8 bg-[var(--bg-hover)] rounded-xl w-64"></div>
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
               {[1,2,3,4].map(i => (
                 <div key={i} className="h-24 bg-[var(--bg-hover)] rounded-xl"></div>
@@ -353,24 +354,24 @@ export default function ExplorerPage() {
         <div className="max-w-7xl mx-auto px-4 py-4">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-lg bg-gradient-to-br from-[var(--accent-blue)]/20 to-[var(--success)]/20 flex items-center justify-center border border-[var(--accent-blue)]/30">
-                <Globe className="w-5 h-5 text-[var(--accent-blue)]" />
+              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[var(--accent-blue)]/20 to-[var(--success)]/20 flex items-center justify-center border border-[var(--accent-blue)]/30">
+                <Globe className={`${ICON_CARD} text-[var(--accent-blue)]`} />
               </div>
               <div>
-                <h1 className="text-xl font-bold text-[var(--text-primary)]">Network Explorer</h1>
+                <h1 className="text-base font-medium text-[var(--text-primary)]">Network Explorer</h1>
                 <p className="text-xs text-[var(--text-tertiary)]">XDC Mainnet Validator Leaderboard</p>
               </div>
             </div>
             
             <div className="flex items-center gap-3">
-              <div className="hidden md:flex items-center gap-2 px-3 py-1.5 bg-[var(--bg-hover)] rounded-lg">
+              <div className="hidden md:flex items-center gap-2 px-3 py-1.5 bg-[var(--bg-hover)] rounded-xl">
                 <div className="w-2 h-2 rounded-full bg-[var(--success)] animate-pulse"></div>
                 <span className="text-sm text-[var(--text-secondary)]">Live</span>
               </div>
               
               <a 
                 href="/register" 
-                className="px-4 py-2 bg-[var(--accent-blue)] text-white rounded-lg text-sm font-medium hover:bg-[var(--accent-blue)]/90 transition-colors"
+                className="px-4 py-2 bg-[var(--accent-blue)] text-[var(--text-primary)] rounded-xl text-sm font-medium hover:bg-[var(--accent-blue)]/90 transition-colors"
               >
                 Register Node
               </a>
@@ -449,9 +450,9 @@ export default function ExplorerPage() {
         {/* Search and Filter */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-4">
           <div className="flex items-center gap-2">
-            <Pickaxe className="w-5 h-5 text-[var(--accent-blue)]" />
-            <h2 className="text-lg font-semibold text-[var(--text-primary)]">Validator Leaderboard</h2>
-            <span className="px-2 py-0.5 bg-[var(--bg-hover)] text-[var(--text-tertiary)] rounded text-xs">
+            <Pickaxe className={`${ICON_CARD} text-[var(--accent-blue)]`} />
+            <h2 className="text-base font-medium text-[var(--text-primary)]">Validator Leaderboard</h2>
+            <span className="px-2 py-0.5 bg-[var(--bg-hover)] text-[var(--text-tertiary)] rounded-xl text-xs">
               {filteredValidators.length} validators
             </span>
           </div>
@@ -463,7 +464,7 @@ export default function ExplorerPage() {
               placeholder="Search by address..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-9 pr-4 py-2 bg-[var(--bg-hover)] border border-[var(--border-subtle)] rounded-lg text-sm text-[var(--text-primary)] placeholder-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-blue)]"
+              className="w-full pl-9 pr-4 py-2 bg-[var(--bg-hover)] border border-[var(--border-subtle)] rounded-xl text-sm text-[var(--text-primary)] placeholder-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-blue)]"
             />
           </div>
         </div>
@@ -486,14 +487,14 @@ export default function ExplorerPage() {
               {filteredValidators.map((validator) => (
                 <tr 
                   key={validator.address}
-                  className="border-b border-[var(--border-subtle)] hover:bg-white/[0.02] transition-colors"
+                  className="border-b border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] transition-colors"
                 >
                   <td className="py-3 px-4">
                     <div className="flex items-center gap-2">
                       {validator.rank <= 3 && (
                         <Award className={`w-4 h-4 ${
                           validator.rank === 1 ? 'text-yellow-500' :
-                          validator.rank === 2 ? 'text-gray-400' :
+                          validator.rank === 2 ? 'text-[var(--text-secondary)]' :
                           'text-amber-600'
                         }`} />
                       )}
@@ -580,7 +581,7 @@ export default function ExplorerPage() {
           
           {filteredValidators.length === 0 && (
             <div className="text-center py-12 text-[var(--text-tertiary)]">
-              <Search className="w-12 h-12 mx-auto mb-4 opacity-50" />
+              <Search className={`${ICON_EMPTY} mx-auto mb-4 opacity-50`} />
               <p>No validators found matching your search</p>
             </div>
           )}

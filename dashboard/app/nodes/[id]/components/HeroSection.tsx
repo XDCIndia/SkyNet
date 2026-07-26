@@ -75,7 +75,7 @@ function CircularProgress({
         />
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center">
-        <span className="text-2xl font-bold font-mono-nums" style={{ color }}>
+        <span className="text-2xl font-medium font-mono-nums" style={{ color }}>
           {percentage.toFixed(1)}%
         </span>
         <span className="text-xs text-[var(--text-secondary)]">{label}</span>
@@ -141,7 +141,7 @@ function ProtocolBadges({ clientType }: { clientType?: string }) {
           key={p.name}
           title={p.tooltip}
           className={[
-            'text-[10px] font-semibold px-2 py-0.5 rounded-full border',
+            'text-xs font-medium px-2 py-0.5 rounded-full border',
             p.compatible
               ? 'bg-[var(--success)]/10 text-[var(--success)] border-[var(--success)]/20'
               : 'bg-[var(--warning)]/10 text-[var(--warning)] border-[var(--warning)]/20',
@@ -234,8 +234,8 @@ export default function HeroSection({ node, status, metrics }: HeroSectionProps)
       <div className="mb-4 flex flex-col gap-2">
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-2 px-4 py-2 rounded-xl bg-[var(--accent-blue-glow)] border border-[var(--border-blue-glow)]">
-            <span className="text-xl">{getClientIcon(status.clientType || node.client_type)}</span>
-            <span className="text-sm font-semibold text-[var(--accent-blue)]">{getClientName(status.clientType || node.client_type, status.clientVersion || node.client_version)}</span>
+            <span className="text-base">{getClientIcon(status.clientType || node.client_type)}</span>
+            <span className="text-sm font-medium text-[var(--accent-blue)]">{getClientName(status.clientType || node.client_type, status.clientVersion || node.client_version)}</span>
           </div>
           <div className="px-4 py-2 rounded-xl bg-[var(--bg-hover)] border border-[var(--border-subtle)]">
             <span className="text-sm font-medium text-[var(--text-secondary)]">
@@ -268,7 +268,7 @@ export default function HeroSection({ node, status, metrics }: HeroSectionProps)
                 }}
               >
                 <div
-                  className="w-5 h-5 rounded-full flex items-center justify-center text-[9px] font-bold"
+                  className="w-5 h-5 rounded-full flex items-center justify-center text-xs font-medium"
                   style={{ backgroundColor: healthColor, color: '#fff' }}
                 >
                   {score}
@@ -294,7 +294,7 @@ export default function HeroSection({ node, status, metrics }: HeroSectionProps)
             )}
           </div>
           <div className="flex items-baseline gap-3">
-            <div className="text-4xl lg:text-5xl font-bold font-mono-nums text-[var(--text-primary)]">
+            <div className="text-2xl lg:text-2xl font-medium font-mono-nums text-[var(--text-primary)]">
               {status.blockHeight > 0 ? formatNumber(displayBlockHeight) : '—'}
             </div>
             {trend && (
@@ -319,7 +319,7 @@ export default function HeroSection({ node, status, metrics }: HeroSectionProps)
           {/* Block Increase */}
           {blockIncrease > 0 && (
             <div className="flex items-center gap-3 text-sm mb-1">
-              <span className="text-[var(--success)] font-semibold">+{blockIncrease} blocks</span>
+              <span className="text-[var(--success)] font-medium">+{blockIncrease} blocks</span>
               <span className="text-[var(--text-tertiary)]">in last {Math.min(metrics.length, 10)} updates</span>
             </div>
           )}
@@ -327,16 +327,16 @@ export default function HeroSection({ node, status, metrics }: HeroSectionProps)
           {/* Blocks Per Minute */}
           {blocksPerMinute > 0 && (
             <div className="flex items-center gap-2 text-sm mb-2">
-              <span className="text-[var(--accent-blue)] font-semibold">~{blocksPerMinute} blocks/min</span>
+              <span className="text-[var(--accent-blue)] font-medium">~{blocksPerMinute} blocks/min</span>
               <span className="text-[var(--text-tertiary)]">sync speed</span>
             </div>
           )}
           
           {/* Sync ETA */}
           {showETA && (
-            <div className="mt-3 px-3 py-2 rounded-lg bg-[var(--accent-blue-glow)] border border-[var(--border-blue-glow)]">
+            <div className="mt-3 px-3 py-2 rounded-xl bg-[var(--accent-blue-glow)] border border-[var(--border-blue-glow)]">
               <div className="text-xs text-[var(--text-tertiary)] mb-1">Estimated time remaining</div>
-              <div className="text-lg font-bold text-[var(--accent-blue)]">{formatSyncETA(estimatedMinutes)}</div>
+              <div className="text-base font-medium text-[var(--accent-blue)]">{formatSyncETA(estimatedMinutes)}</div>
               <div className="text-xs text-[var(--text-secondary)] mt-1">
                 {status.syncMode === 'archive' ? 'Archive sync — all historical states preserved' :
                  status.syncMode === 'fast' || status.syncMode === 'snap' ? 'Fast sync — downloading state' :
@@ -369,7 +369,7 @@ export default function HeroSection({ node, status, metrics }: HeroSectionProps)
           <div className="flex items-center justify-between p-4 rounded-xl bg-[var(--accent-blue-glow)] border border-[var(--border-blue-glow)]">
             <div>
               <div className="section-header mb-1">Peers Connected</div>
-              <div className="text-3xl font-bold font-mono-nums text-[var(--accent-blue)]">
+              <div className="text-2xl font-medium font-mono-nums text-[var(--accent-blue)]">
                 {status.peerCount > 0 ? formatNumber(displayPeers) : '—'}
               </div>
             </div>
@@ -382,14 +382,14 @@ export default function HeroSection({ node, status, metrics }: HeroSectionProps)
           <div className="grid grid-cols-2 gap-4">
             <div className="p-4 rounded-xl bg-[var(--bg-hover)]">
               <div className="section-header mb-1">Uptime</div>
-              <div className="text-lg font-semibold text-[var(--text-primary)]">
+              <div className="text-base font-medium text-[var(--text-primary)]">
                 {formatDurationLong(status.uptime || 0)}
               </div>
             </div>
             
             <div className="p-4 rounded-xl bg-[var(--bg-hover)]">
               <div className="section-header mb-1">Network</div>
-              <div className="text-lg font-semibold font-mono-nums text-[var(--text-primary)]">
+              <div className="text-base font-medium font-mono-nums text-[var(--text-primary)]">
                 {status.chainId || '50'}
               </div>
             </div>
@@ -398,14 +398,14 @@ export default function HeroSection({ node, status, metrics }: HeroSectionProps)
           <div className="grid grid-cols-2 gap-4">
             <div className="p-4 rounded-xl bg-[var(--bg-hover)]">
               <div className="section-header mb-1">RPC Latency</div>
-              <div className="text-lg font-semibold font-mono-nums text-[var(--text-primary)]">
+              <div className="text-base font-medium font-mono-nums text-[var(--text-primary)]">
                 {status.rpcLatencyMs ? `${status.rpcLatencyMs}ms` : '—'}
               </div>
             </div>
             
             <div className="p-4 rounded-xl bg-[var(--bg-hover)]">
               <div className="section-header mb-1">Gas Price</div>
-              <div className="text-lg font-semibold font-mono-nums text-[var(--text-primary)]">
+              <div className="text-base font-medium font-mono-nums text-[var(--text-primary)]">
                 {status.gasPrice ? `${(BigInt(status.gasPrice) / BigInt(1e9)).toString()} Gwei` : '—'}
               </div>
             </div>

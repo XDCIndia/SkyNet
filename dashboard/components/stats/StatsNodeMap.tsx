@@ -196,7 +196,7 @@ export default function StatsNodeMap({ nodes }: StatsNodeMapProps) {
         aria-label={`Node world map: ${counts.active} active, ${counts.syncing} syncing, ${counts.offline} offline nodes`}
       />
       {/* Legend — status conveyed by text + color (a11y) */}
-      <div className="flex flex-wrap items-center gap-4 mt-2 text-[12px] text-[var(--text-secondary)]">
+      <div className="flex flex-wrap items-center gap-4 mt-2 text-xs text-[var(--text-secondary)]">
         <span className="flex items-center gap-1.5">
           <span aria-hidden="true" className="w-2 h-2 rounded-full bg-[var(--success)]" />
           Active ({counts.active})

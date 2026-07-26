@@ -8,6 +8,7 @@ import LocalnetNodeTable from '@/components/localnet/LocalnetNodeTable';
 import ClientDiversity from '@/components/stats/ClientDiversity';
 import type { LocalnetStatusPayload } from '@/components/localnet/types';
 import { LoadingState } from '@/components/ui/LoadingState';
+import { ICON_CARD } from '@/lib/design-tokens';
 
 const POLL_INTERVAL_MS = 3000;
 
@@ -49,8 +50,8 @@ export default function LocalnetContent() {
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <Network className="w-5 h-5 text-[var(--accent-blue)]" aria-hidden="true" />
-            <h1 className="text-[24px] font-medium text-[var(--text-primary)]">Local Network</h1>
+            <Network className={`${ICON_CARD} text-[var(--accent-blue)]`} aria-hidden="true" />
+            <h1 className="text-2xl font-medium text-[var(--text-primary)]">Local Network</h1>
             <span
               role="status"
               aria-label={live ? 'Live polling active' : 'Disconnected — retrying'}
@@ -60,7 +61,7 @@ export default function LocalnetContent() {
               }`}
             />
           </div>
-          <span aria-live="polite" className="text-[12px] text-[var(--text-secondary)]">
+          <span aria-live="polite" className="text-xs text-[var(--text-secondary)]">
             {lastUpdated
               ? `Updated ${lastUpdated.toLocaleTimeString()}`
               : error
@@ -69,39 +70,39 @@ export default function LocalnetContent() {
           </span>
         </div>
 
-        <p className="text-[13px] text-[var(--text-secondary)]">
+        <p className="text-sm text-[var(--text-secondary)]">
           Live view of a local XDC test network started with{' '}
-          <code className="font-mono text-[12px]">ItWorksinMyLocal</code> — 4 sealers, a mixed
+          <code className="font-mono text-xs">ItWorksinMyLocal</code> — 4 sealers, a mixed
           follower and the multi-client join.sh fleet, probed directly over localhost JSON-RPC.
         </p>
 
         {!data ? (
-          <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-2xl py-8">
+          <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl py-8">
             <LoadingState variant="spinner" />
-            <p className="text-center text-[13px] text-[var(--text-tertiary)] -mt-4 pb-4">
+            <p className="text-center text-sm text-[var(--text-tertiary)] -mt-4 pb-4">
               {error ? 'Status endpoint unreachable — retrying…' : 'Probing local nodes…'}
             </p>
           </div>
         ) : allDown ? (
           /* Empty state — no local network detected */
-          <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-2xl p-6 sm:p-8">
+          <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl p-6 sm:p-8">
             <div className="flex items-center gap-2.5 mb-3">
-              <Terminal className="w-5 h-5 text-[var(--warning)]" aria-hidden="true" />
-              <h2 className="text-[14px] font-medium text-[var(--text-primary)]">
+              <Terminal className={`${ICON_CARD} text-[var(--warning)]`} aria-hidden="true" />
+              <h2 className="text-base font-medium text-[var(--text-primary)]">
                 No local network detected
               </h2>
             </div>
-            <p className="text-[13px] text-[var(--text-secondary)] mb-4">
+            <p className="text-sm text-[var(--text-secondary)] mb-4">
               None of the 12 well-known localhost RPC ports are answering. Start a local test
               network with ItWorksinMyLocal:
             </p>
-            <pre className="bg-[var(--bg-input)] border border-[var(--border-input)] rounded-lg p-3 text-[12px] font-mono text-[var(--text-primary)] overflow-x-auto mb-2">
+            <pre className="bg-[var(--bg-input)] border border-[var(--border-input)] rounded-xl p-3 text-xs font-mono text-[var(--text-primary)] overflow-x-auto mb-2">
               cd ItWorksinMyLocal && ./setup.sh --new 4 --localStats --chainid 5151
             </pre>
-            <pre className="bg-[var(--bg-input)] border border-[var(--border-input)] rounded-lg p-3 text-[12px] font-mono text-[var(--text-primary)] overflow-x-auto">
+            <pre className="bg-[var(--bg-input)] border border-[var(--border-input)] rounded-xl p-3 text-xs font-mono text-[var(--text-primary)] overflow-x-auto">
               ./join.sh --client all --localStats --genesis genesis/genesis.json --ip &lt;your-ip&gt;
             </pre>
-            <p className="text-[12px] text-[var(--text-tertiary)] mt-4">
+            <p className="text-xs text-[var(--text-tertiary)] mt-4">
               This page keeps polling every 3s and will light up as soon as the sealers come online.
             </p>
           </div>
@@ -119,7 +120,7 @@ export default function LocalnetContent() {
             />
 
             {/* Node table */}
-            <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-2xl overflow-hidden">
+            <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl overflow-hidden">
               <LocalnetNodeTable nodes={data.nodes} tip={data.tip} />
             </div>
           </>

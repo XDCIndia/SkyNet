@@ -3,6 +3,7 @@
 import { useState, useMemo } from 'react';
 import { Globe, ArrowDownLeft, ArrowUpRight, Users, ChevronUp, ChevronDown } from 'lucide-react';
 import type { Peer } from './types';
+import { ICON_CARD, ICON_EMPTY } from '@/lib/design-tokens';
 
 interface PeerMapProps {
   peers: Peer[];
@@ -87,10 +88,10 @@ export default function PeerMap({ peers }: PeerMapProps) {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between mb-5 gap-4">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[var(--success)]/20 to-[var(--accent-blue)]/10 flex items-center justify-center">
-            <Globe className="w-5 h-5 text-[var(--success)]" />
+            <Globe className={`${ICON_CARD} text-[var(--success)]`} />
           </div>
           <div>
-            <h2 className="text-lg font-semibold text-[var(--text-primary)]">Global Peer Distribution</h2>
+            <h2 className="text-base font-medium text-[var(--text-primary)]">Global Peer Distribution</h2>
             <div className="flex items-center gap-2">
               <span className="status-dot active" />
               <span className="text-sm text-[var(--text-tertiary)]">Real-time peer locations</span>
@@ -101,14 +102,14 @@ export default function PeerMap({ peers }: PeerMapProps) {
         <div className="flex items-center gap-4 sm:gap-6">
           <div className="text-center sm:text-right">
             <div className="section-header">Inbound</div>
-            <div className="text-xl font-bold font-mono-nums text-[var(--success)]">{inboundCount}</div>
+            <div className="text-base font-medium font-mono-nums text-[var(--success)]">{inboundCount}</div>
           </div>
           <div className="text-center sm:text-right">
             <div className="section-header">Outbound</div>
-            <div className="text-xl font-bold font-mono-nums text-[var(--accent-blue)]">{outboundCount}</div>
+            <div className="text-base font-medium font-mono-nums text-[var(--accent-blue)]">{outboundCount}</div>
           </div>
           <div className="text-center sm:text-right">
-            <div className="text-2xl sm:text-3xl font-bold font-mono-nums text-[var(--accent-blue)]">{peers.length}</div>
+            <div className="text-2xl sm:text-2xl font-medium font-mono-nums text-[var(--accent-blue)]">{peers.length}</div>
             <div className="section-header flex items-center gap-1 justify-center sm:justify-end">
               <Users className="w-3 h-3" /> Total Peers
             </div>
@@ -202,7 +203,7 @@ export default function PeerMap({ peers }: PeerMapProps) {
             
             <div className="absolute inset-0 flex items-center justify-center">
               <div className="text-center">
-                <Globe className="w-16 h-16 text-[var(--accent-blue)]/20 mx-auto mb-2" />
+                <Globe className={`${ICON_EMPTY} text-[var(--accent-blue)]/20 mx-auto mb-2`} />
                 <p className="text-[var(--text-tertiary)]">{peers.length} peers globally distributed</p>
               </div>
             </div>
@@ -223,7 +224,7 @@ export default function PeerMap({ peers }: PeerMapProps) {
                 {countryStats.map(([code, info], index) => (
                   <div
                     key={code}
-                    className={`flex items-center justify-between p-2 sm:p-3 rounded-lg cursor-pointer transition-all ${
+                    className={`flex items-center justify-between p-2 sm:p-3 rounded-xl cursor-pointer transition-all ${
                       selectedCountry === code
                         ? 'bg-[var(--accent-blue-glow)] border border-[var(--border-blue-glow)]'
                         : 'hover:bg-[var(--bg-hover)] border border-transparent'
@@ -231,15 +232,15 @@ export default function PeerMap({ peers }: PeerMapProps) {
                     onClick={() => setSelectedCountry(selectedCountry === code ? null : code)}
                   >
                     <div className="flex items-center gap-2 sm:gap-3">
-                      <span className="w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-[var(--bg-card)] flex items-center justify-center text-xs font-bold text-[var(--text-tertiary)]">
+                      <span className="w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-[var(--bg-card)] flex items-center justify-center text-xs font-medium text-[var(--text-tertiary)]">
                         {index + 1}
                       </span>
-                      <span className="inline-flex w-5 h-5 rounded-full bg-[var(--accent-blue)]/20 flex items-center justify-center text-[12px] font-bold text-[var(--accent-blue)]">
+                      <span className="inline-flex w-5 h-5 rounded-full bg-[var(--accent-blue)]/20 flex items-center justify-center text-xs font-medium text-[var(--accent-blue)]">
                         {info.code}
                       </span>
                       <span className="text-xs sm:text-sm text-[var(--text-primary)] truncate max-w-[60px] sm:max-w-[80px]">{info.name}</span>
                     </div>
-                    <span className="text-sm font-bold font-mono-nums text-[var(--accent-blue)]">{info.count}</span>
+                    <span className="text-sm font-medium font-mono-nums text-[var(--accent-blue)]">{info.count}</span>
                   </div>
                 ))}
               </div>
@@ -260,12 +261,12 @@ export default function PeerMap({ peers }: PeerMapProps) {
       {/* Peer List Table */}
       <div className="mt-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between mb-4 gap-3">
-          <h3 className="text-lg font-semibold text-[var(--text-primary)]">Connected Peers</h3>
+          <h3 className="text-base font-medium text-[var(--text-primary)]">Connected Peers</h3>
           <div className="flex items-center gap-2 text-sm">
             <span className="text-[var(--text-tertiary)]">Sort by:</span>
             <button
               onClick={() => handleSort('country')}
-              className={`flex items-center gap-1 px-3 py-1 rounded-lg transition-colors ${
+              className={`flex items-center gap-1 px-3 py-1 rounded-xl transition-colors ${
                 sortField === 'country' 
                   ? 'bg-[var(--accent-blue-glow)] text-[var(--accent-blue)]' 
                   : 'text-[var(--text-tertiary)] hover:text-[var(--text-primary)]'
@@ -276,7 +277,7 @@ export default function PeerMap({ peers }: PeerMapProps) {
             </button>
             <button
               onClick={() => handleSort('direction')}
-              className={`flex items-center gap-1 px-3 py-1 rounded-lg transition-colors ${
+              className={`flex items-center gap-1 px-3 py-1 rounded-xl transition-colors ${
                 sortField === 'direction' 
                   ? 'bg-[var(--accent-blue-glow)] text-[var(--accent-blue)]' 
                   : 'text-[var(--text-tertiary)] hover:text-[var(--text-primary)]'
@@ -318,7 +319,7 @@ export default function PeerMap({ peers }: PeerMapProps) {
                       {peer.ip}:{peer.port}
                     </td>
                     <td className="py-2 sm:py-3 px-4 text-xs sm:text-sm text-[var(--text-primary)]">
-                      <span className="w-5 h-5 rounded-full bg-[var(--accent-blue)]/20 flex items-center justify-center text-[12px] font-bold text-[var(--accent-blue)] inline-flex mr-2">
+                      <span className="w-5 h-5 rounded-full bg-[var(--accent-blue)]/20 flex items-center justify-center text-xs font-medium text-[var(--accent-blue)] inline-flex mr-2">
                         {(peer.country || '??').slice(0, 2).toUpperCase()}
                       </span>
                       <span className="hidden sm:inline">{peer.country || 'Unknown'}</span>

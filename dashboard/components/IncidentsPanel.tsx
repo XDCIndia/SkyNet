@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import { ChevronDown, ChevronUp, ExternalLink, AlertCircle, AlertTriangle, Info, CheckCircle, Minimize2, Maximize2 } from 'lucide-react';
 import { getAdminToken } from '@/lib/admin-token';
+import { ICON_NAV, ICON_CARD, ICON_EMPTY } from '@/lib/design-tokens';
 
 interface Incident {
   id: number;
@@ -113,11 +114,11 @@ export default function IncidentsPanel({ refreshInterval = 30000, defaultCollaps
   const getSeverityIcon = (severity: string) => {
     switch (severity) {
       case 'critical':
-        return <AlertCircle className="w-5 h-5 text-red-500" />;
+        return <AlertCircle className={`${ICON_CARD} text-red-500`} />;
       case 'warning':
-        return <AlertTriangle className="w-5 h-5 text-yellow-500" />;
+        return <AlertTriangle className={`${ICON_CARD} text-yellow-500`} />;
       default:
-        return <Info className="w-5 h-5 text-blue-500" />;
+        return <Info className={`${ICON_CARD} text-blue-500`} />;
     }
   };
 
@@ -134,13 +135,13 @@ export default function IncidentsPanel({ refreshInterval = 30000, defaultCollaps
 
   const getHealStatusIcon = (healAction?: string, healSuccess?: boolean) => {
     if (!healAction || healAction === 'none') {
-      return <span className="text-gray-400 text-sm">—</span>;
+      return <span className="text-[var(--text-secondary)] text-sm">—</span>;
     }
     
     if (healSuccess) {
-      return <span className="text-green-400 text-lg">✅</span>;
+      return <span className="text-green-400 text-base">✅</span>;
     } else {
-      return <span className="text-red-400 text-lg">❌</span>;
+      return <span className="text-red-400 text-base">❌</span>;
     }
   };
 
@@ -162,7 +163,7 @@ export default function IncidentsPanel({ refreshInterval = 30000, defaultCollaps
 
   if (loading) {
     return (
-      <div className="bg-[var(--bg-card)] rounded-lg p-6 border border-gray-700">
+      <div className="bg-[var(--bg-card)] rounded-xl p-6 border border-[var(--border-card)]">
         <div className="flex items-center justify-center h-40">
           <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-[var(--accent-blue)]"></div>
         </div>
@@ -171,17 +172,17 @@ export default function IncidentsPanel({ refreshInterval = 30000, defaultCollaps
   }
 
   return (
-    <div className="bg-[var(--bg-card)] rounded-lg border border-gray-700 overflow-hidden">
+    <div className="bg-[var(--bg-card)] rounded-xl border border-[var(--border-card)] overflow-hidden">
       {/* Header with Collapse Toggle */}
       <div 
-        className="flex items-center justify-between p-4 cursor-pointer hover:bg-white/5 transition-colors border-b border-gray-700"
+        className="flex items-center justify-between p-4 cursor-pointer hover:bg-[var(--bg-hover)] transition-colors border-b border-[var(--border-card)]"
         onClick={() => setIsCollapsed(!isCollapsed)}
       >
-        <h2 className="text-xl font-semibold text-white flex items-center gap-2">
-          <AlertCircle className="w-6 h-6 text-[var(--accent-blue)]" />
+        <h2 className="text-base font-medium text-[var(--text-primary)] flex items-center gap-2">
+          <AlertCircle className={`${ICON_CARD} text-[var(--accent-blue)]`} />
           Active Incidents
           {incidents.length > 0 && (
-            <span className="px-2 py-0.5 bg-red-500 text-white text-sm rounded-full">
+            <span className="px-2 py-0.5 bg-red-500 text-[var(--text-primary)] text-sm rounded-full">
               {incidents.length}
             </span>
           )}
@@ -195,10 +196,10 @@ export default function IncidentsPanel({ refreshInterval = 30000, defaultCollaps
                 <button
                   key={f}
                   onClick={() => setFilter(f as any)}
-                  className={`px-3 py-1 rounded text-sm font-medium transition-colors ${
+                  className={`px-3 py-1 rounded-xl text-sm font-medium transition-colors ${
                     filter === f
-                      ? 'bg-[var(--accent-blue)] text-white'
-                      : 'bg-gray-700 text-gray-300 hover:bg-gray-600'
+                      ? 'bg-[var(--accent-blue)] text-[var(--text-primary)]'
+                      : 'bg-[var(--bg-card-hover)] text-[var(--text-secondary)] hover:bg-[var(--bg-card-hover)]'
                   }`}
                 >
                   {f.charAt(0).toUpperCase() + f.slice(1)}
@@ -209,16 +210,16 @@ export default function IncidentsPanel({ refreshInterval = 30000, defaultCollaps
           
           {/* Collapse Toggle Icon */}
           <button 
-            className="p-2 hover:bg-gray-700 rounded-lg transition-colors"
+            className="p-2 hover:bg-[var(--bg-card-hover)] rounded-xl transition-colors"
             onClick={(e) => {
               e.stopPropagation();
               setIsCollapsed(!isCollapsed);
             }}
           >
             {isCollapsed ? (
-              <Maximize2 className="w-5 h-5 text-gray-400" />
+              <Maximize2 className={`${ICON_NAV} text-[var(--text-secondary)]`} />
             ) : (
-              <Minimize2 className="w-5 h-5 text-gray-400" />
+              <Minimize2 className={`${ICON_NAV} text-[var(--text-secondary)]`} />
             )}
           </button>
         </div>
@@ -229,8 +230,8 @@ export default function IncidentsPanel({ refreshInterval = 30000, defaultCollaps
         <div className="p-4">
           {/* Incidents List */}
           {incidents.length === 0 ? (
-            <div className="text-center py-8 text-gray-400">
-              <Info className="w-12 h-12 mx-auto mb-3 opacity-50" />
+            <div className="text-center py-8 text-[var(--text-secondary)]">
+              <Info className={`${ICON_EMPTY} mx-auto mb-3 opacity-50`} />
               <p>No active incidents</p>
             </div>
           ) : (
@@ -238,11 +239,11 @@ export default function IncidentsPanel({ refreshInterval = 30000, defaultCollaps
               {incidents.map((incident) => (
                 <div
                   key={incident.id}
-                  className={`border rounded-lg overflow-hidden ${getSeverityColor(incident.severity)}`}
+                  className={`border rounded-xl overflow-hidden ${getSeverityColor(incident.severity)}`}
                 >
                   {/* Incident Header */}
                   <div
-                    className="p-4 cursor-pointer hover:bg-white/5 transition-colors"
+                    className="p-4 cursor-pointer hover:bg-[var(--bg-hover)] transition-colors"
                     onClick={() => toggleExpand(incident.id)}
                   >
                     <div className="flex items-start gap-3">
@@ -252,12 +253,12 @@ export default function IncidentsPanel({ refreshInterval = 30000, defaultCollaps
                       {/* Main Info */}
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2 mb-1">
-                          <h3 className="font-medium text-white truncate">
+                          <h3 className="font-medium text-[var(--text-primary)] truncate">
                             {incident.type.replace(/_/g, ' ')}
                           </h3>
                           
                           {/* Occurrence Badge */}
-                          <span className="px-2 py-0.5 bg-gray-700 text-gray-200 text-xs rounded-full">
+                          <span className="px-2 py-0.5 bg-[var(--bg-card-hover)] text-[var(--text-primary)] text-xs rounded-full">
                             {incident.occurrence_count}x
                           </span>
                           
@@ -273,16 +274,16 @@ export default function IncidentsPanel({ refreshInterval = 30000, defaultCollaps
                               className="text-[var(--accent-blue)] hover:text-blue-400 transition-colors"
                               onClick={(e) => e.stopPropagation()}
                             >
-                              <ExternalLink className="w-4 h-4" />
+                              <ExternalLink className={ICON_NAV} />
                             </a>
                           )}
                         </div>
                         
-                        <p className="text-sm text-gray-300 truncate mb-2">
+                        <p className="text-sm text-[var(--text-secondary)] truncate mb-2">
                           {incident.message}
                         </p>
                         
-                        <div className="flex items-center gap-4 text-xs text-gray-400">
+                        <div className="flex items-center gap-4 text-xs text-[var(--text-secondary)]">
                           <span>{incident.node_name || 'Unknown Node'}</span>
                           <span>•</span>
                           <span>{incident.client_type || 'unknown'}</span>
@@ -300,9 +301,9 @@ export default function IncidentsPanel({ refreshInterval = 30000, defaultCollaps
                       {/* Expand Icon */}
                       <div className="flex-shrink-0">
                         {expandedIncident === incident.id ? (
-                          <ChevronUp className="w-5 h-5 text-gray-400" />
+                          <ChevronUp className={`${ICON_NAV} text-[var(--text-secondary)]`} />
                         ) : (
-                          <ChevronDown className="w-5 h-5 text-gray-400" />
+                          <ChevronDown className={`${ICON_NAV} text-[var(--text-secondary)]`} />
                         )}
                       </div>
                     </div>
@@ -310,26 +311,26 @@ export default function IncidentsPanel({ refreshInterval = 30000, defaultCollaps
 
                   {/* Expanded Details */}
                   {expandedIncident === incident.id && (
-                    <div className="px-4 pb-4 space-y-4 border-t border-gray-600/50">
+                    <div className="px-4 pb-4 space-y-4 border-t border-[var(--border-card)]/50">
                       {/* Context */}
                       <div className="mt-4">
-                        <h4 className="text-sm font-medium text-gray-300 mb-2">Context</h4>
+                        <h4 className="text-sm font-medium text-[var(--text-secondary)] mb-2">Context</h4>
                         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-sm">
                           <div>
-                            <span className="text-gray-400">Block:</span>
-                            <span className="ml-2 text-white">{incident.context?.block || '—'}</span>
+                            <span className="text-[var(--text-secondary)]">Block:</span>
+                            <span className="ml-2 text-[var(--text-primary)]">{incident.context?.block || '—'}</span>
                           </div>
                           <div>
-                            <span className="text-gray-400">Peers:</span>
-                            <span className="ml-2 text-white">{incident.context?.peers || '—'}</span>
+                            <span className="text-[var(--text-secondary)]">Peers:</span>
+                            <span className="ml-2 text-[var(--text-primary)]">{incident.context?.peers || '—'}</span>
                           </div>
                           <div>
-                            <span className="text-gray-400">CPU:</span>
-                            <span className="ml-2 text-white">{incident.context?.cpu_percent || '—'}%</span>
+                            <span className="text-[var(--text-secondary)]">CPU:</span>
+                            <span className="ml-2 text-[var(--text-primary)]">{incident.context?.cpu_percent || '—'}%</span>
                           </div>
                           <div>
-                            <span className="text-gray-400">Disk:</span>
-                            <span className="ml-2 text-white">{incident.context?.disk_percent || '—'}%</span>
+                            <span className="text-[var(--text-secondary)]">Disk:</span>
+                            <span className="ml-2 text-[var(--text-primary)]">{incident.context?.disk_percent || '—'}%</span>
                           </div>
                         </div>
                       </div>
@@ -337,9 +338,9 @@ export default function IncidentsPanel({ refreshInterval = 30000, defaultCollaps
                       {/* Recent Logs */}
                       {incident.context?.last_logs && incident.context.last_logs.length > 0 && (
                         <div>
-                          <h4 className="text-sm font-medium text-gray-300 mb-2">Recent Logs</h4>
-                          <div className="bg-black/30 rounded p-3 max-h-48 overflow-y-auto">
-                            <pre className="text-xs text-gray-300 font-mono whitespace-pre-wrap">
+                          <h4 className="text-sm font-medium text-[var(--text-secondary)] mb-2">Recent Logs</h4>
+                          <div className="bg-black/30 rounded-xl p-3 max-h-48 overflow-y-auto">
+                            <pre className="text-xs text-[var(--text-secondary)] font-mono whitespace-pre-wrap">
                               {incident.context.last_logs.slice(-10).join('\n')}
                             </pre>
                           </div>
@@ -348,11 +349,11 @@ export default function IncidentsPanel({ refreshInterval = 30000, defaultCollaps
 
                       {/* Timeline */}
                       <div>
-                        <h4 className="text-sm font-medium text-gray-300 mb-2">Timeline</h4>
-                        <div className="space-y-2 text-xs text-gray-400">
+                        <h4 className="text-sm font-medium text-[var(--text-secondary)] mb-2">Timeline</h4>
+                        <div className="space-y-2 text-xs text-[var(--text-secondary)]">
                           <div>First seen: {new Date(incident.first_seen).toLocaleString()}</div>
                           <div>Last seen: {new Date(incident.last_seen).toLocaleString()}</div>
-                          <div>Fingerprint: <code className="text-gray-300">{incident.fingerprint.substring(0, 16)}...</code></div>
+                          <div>Fingerprint: <code className="text-[var(--text-secondary)]">{incident.fingerprint.substring(0, 16)}...</code></div>
                         </div>
                       </div>
 
@@ -361,7 +362,7 @@ export default function IncidentsPanel({ refreshInterval = 30000, defaultCollaps
                         <button
                           onClick={() => handleResolve(incident.id)}
                           disabled={resolvingId === incident.id}
-                          className="flex items-center gap-2 px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded-lg font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                          className="flex items-center gap-2 px-4 py-2 bg-green-600 hover:bg-green-700 text-[var(--text-primary)] rounded-xl font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                         >
                           {resolvingId === incident.id ? (
                             <>
@@ -370,7 +371,7 @@ export default function IncidentsPanel({ refreshInterval = 30000, defaultCollaps
                             </>
                           ) : (
                             <>
-                              <CheckCircle className="w-4 h-4" />
+                              <CheckCircle className={ICON_NAV} />
                               Mark as Solved
                             </>
                           )}

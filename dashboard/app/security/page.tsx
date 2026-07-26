@@ -11,6 +11,7 @@ import {
   Scan, ShieldOff, Wifi, WifiOff, AlertOctagon, Filter,
   ChevronUp,
 } from 'lucide-react';
+import { ICON_CARD, ICON_EMPTY } from '@/lib/design-tokens';
 
 const ChevronDownIcon = ChevronDown;
 
@@ -140,14 +141,14 @@ function SeverityBadge({ s }: { s: Finding['severity'] }) {
     low:      'bg-blue-500/20 text-blue-400 border-blue-500/30',
     pass:     'bg-[var(--success)]/20 text-[var(--success)] border-[var(--success)]/30',
   }[s];
-  return <span className={`text-xs font-bold px-2 py-0.5 rounded border ${map}`}>{s?.toUpperCase()}</span>;
+  return <span className={`text-xs font-medium px-2 py-0.5 rounded-xl border ${map}`}>{s?.toUpperCase()}</span>;
 }
 
 function CopyButton({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
   const copy = () => { navigator.clipboard.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 1500); };
   return (
-    <button onClick={copy} className="p-1 hover:bg-white/10 rounded transition-colors">
+    <button onClick={copy} className="p-1 hover:bg-[var(--bg-input)] rounded-xl transition-colors">
       {copied ? <Check className="w-3.5 h-3.5 text-[var(--success)]" /> : <Copy className="w-3.5 h-3.5 text-[var(--text-tertiary)]" />}
     </button>
   );
@@ -159,7 +160,7 @@ function FindingRow({ f }: { f: Finding }) {
   const border = { critical: 'border-[var(--critical)]/25 bg-[var(--critical)]/5', high: 'border-[var(--warning)]/25 bg-[var(--warning)]/5', medium: 'border-yellow-500/20 bg-yellow-500/5', low: 'border-blue-500/20 bg-blue-500/5', pass: 'border-[var(--success)]/20 bg-[var(--success)]/5' }[f.severity];
   return (
     <div className={`rounded-xl border ${border} overflow-hidden`}>
-      <button onClick={() => setOpen(o => !o)} className="w-full flex items-center gap-3 p-3.5 text-left hover:bg-white/3 transition-colors">
+      <button onClick={() => setOpen(o => !o)} className="w-full flex items-center gap-3 p-3.5 text-left hover:bg-[var(--bg-hover)] transition-colors">
         {icon}
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 flex-wrap">
@@ -171,11 +172,11 @@ function FindingRow({ f }: { f: Finding }) {
         {open ? <ChevronDown className="w-4 h-4 text-[var(--text-tertiary)] flex-shrink-0" /> : <ChevronRight className="w-4 h-4 text-[var(--text-tertiary)] flex-shrink-0" />}
       </button>
       {open && (
-        <div className="px-4 pb-4 pt-3 border-t border-white/5 space-y-3">
+        <div className="px-4 pb-4 pt-3 border-t border-[var(--border-subtle)] space-y-3">
           {([['Description', f.description, false], ['Evidence', f.evidence, true], f.fix ? ['Fix', f.fix, false] : null] as ([string, string, boolean] | null)[]).filter((x): x is [string, string, boolean] => x !== null).map(([label, val, mono]) => (
             <div key={label as string}>
-              <div className="text-xs font-semibold text-[var(--text-tertiary)] uppercase tracking-wide mb-1">{label as string}</div>
-              <p className={`text-sm ${mono ? 'font-mono bg-black/30 rounded-lg p-2.5 text-xs text-[var(--text-secondary)]' : label === 'Fix' ? 'text-[var(--success)]' : 'text-[var(--text-secondary)]'}`}>{val as string}</p>
+              <div className="text-xs font-medium text-[var(--text-tertiary)] uppercase tracking-wide mb-1">{label as string}</div>
+              <p className={`text-sm ${mono ? 'font-mono bg-black/30 rounded-xl p-2.5 text-xs text-[var(--text-secondary)]' : label === 'Fix' ? 'text-[var(--success)]' : 'text-[var(--text-secondary)]'}`}>{val as string}</p>
             </div>
           ))}
         </div>
@@ -192,18 +193,18 @@ function KycGovernanceSection({ data }: { data: AuditData }) {
   const pctAchievable = Math.min(100, Math.round((kyc.maxPossibleVotes / kyc.threshold75pct) * 100));
 
   return (
-    <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-2xl overflow-hidden">
+    <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl overflow-hidden">
       {/* Header */}
       <div className="flex items-center gap-3 px-5 py-4 border-b border-[var(--border-subtle)] bg-[var(--bg-header)]">
         <Shield className="w-5 h-5 text-[var(--accent-blue)]" />
         <div>
-          <div className="font-semibold">KYC Governance Flow</div>
+          <div className="font-medium">KYC Governance Flow</div>
           <div className="text-xs text-[var(--text-tertiary)]">{data.network}</div>
         </div>
         <div className="ml-auto">
           {kyc.governanceBroken
-            ? <span className="flex items-center gap-1 text-xs font-bold text-[var(--critical)] bg-[var(--critical)]/10 border border-[var(--critical)]/25 px-2.5 py-1 rounded-full"><XCircle className="w-3.5 h-3.5" /> GOVERNANCE BROKEN</span>
-            : <span className="flex items-center gap-1 text-xs font-bold text-[var(--success)] bg-[var(--success)]/10 border border-[var(--success)]/25 px-2.5 py-1 rounded-full"><CheckCircle className="w-3.5 h-3.5" /> GOVERNANCE OK</span>
+            ? <span className="flex items-center gap-1 text-xs font-medium text-[var(--critical)] bg-[var(--critical)]/10 border border-[var(--critical)]/25 px-2.5 py-1 rounded-full"><XCircle className="w-3.5 h-3.5" /> GOVERNANCE BROKEN</span>
+            : <span className="flex items-center gap-1 text-xs font-medium text-[var(--success)] bg-[var(--success)]/10 border border-[var(--success)]/25 px-2.5 py-1 rounded-full"><CheckCircle className="w-3.5 h-3.5" /> GOVERNANCE OK</span>
           }
         </div>
       </div>
@@ -213,12 +214,12 @@ function KycGovernanceSection({ data }: { data: AuditData }) {
         {/* Quorum visualization */}
         <div className="bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-xl p-4">
           <div className="flex items-center justify-between mb-3">
-            <span className="text-sm font-semibold">voteInvalidKYC Quorum Status</span>
+            <span className="text-sm font-medium">voteInvalidKYC Quorum Status</span>
             <span className="text-xs text-[var(--text-tertiary)]">75% of ownerCount required</span>
           </div>
           <div className="flex items-end gap-4 mb-3">
             <div className="text-center">
-              <div className="text-3xl font-bold tabular-nums text-[var(--accent-blue)]">{kyc.candidateCount}</div>
+              <div className="text-2xl font-medium tabular-nums text-[var(--accent-blue)]">{kyc.candidateCount}</div>
               <div className="text-xs text-[var(--text-tertiary)] mt-0.5">Max possible votes</div>
             </div>
             <div className="flex-1 pb-2">
@@ -230,7 +231,7 @@ function KycGovernanceSection({ data }: { data: AuditData }) {
                 />
                 {/* 75% marker */}
                 <div className="absolute top-0 h-full w-0.5 bg-white/50" style={{ left: '75%' }} />
-                <div className="absolute top-1/2 -translate-y-1/2 text-xs font-bold text-white px-2" style={{ left: '1%' }}>
+                <div className="absolute top-1/2 -translate-y-1/2 text-xs font-medium text-[var(--text-primary)] px-2" style={{ left: '1%' }}>
                   {pctAchievable}% of needed
                 </div>
               </div>
@@ -241,20 +242,20 @@ function KycGovernanceSection({ data }: { data: AuditData }) {
               </div>
             </div>
             <div className="text-center">
-              <div className="text-3xl font-bold tabular-nums text-[var(--critical)]">{kyc.threshold75pct.toLocaleString()}</div>
+              <div className="text-2xl font-medium tabular-nums text-[var(--critical)]">{kyc.threshold75pct.toLocaleString()}</div>
               <div className="text-xs text-[var(--text-tertiary)] mt-0.5">Votes needed</div>
             </div>
           </div>
           {kyc.governanceBroken && (
-            <div className="text-xs text-center text-[var(--critical)] bg-[var(--critical)]/10 rounded-lg py-2">
-              Deficit: <span className="font-bold">{kyc.deficitVotes.toLocaleString()}</span> votes short — governance cannot be reached with the current active validator set
+            <div className="text-xs text-center text-[var(--critical)] bg-[var(--critical)]/10 rounded-xl py-2">
+              Deficit: <span className="font-medium">{kyc.deficitVotes.toLocaleString()}</span> votes short — governance cannot be reached with the current active validator set
             </div>
           )}
         </div>
 
         {/* Step-by-step flow */}
         <div>
-          <div className="text-sm font-semibold mb-3 flex items-center gap-2">
+          <div className="text-sm font-medium mb-3 flex items-center gap-2">
             <Code2 className="w-4 h-4 text-[var(--accent-blue)]" />
             KYC Governance Contract Flow
           </div>
@@ -263,7 +264,7 @@ function KycGovernanceSection({ data }: { data: AuditData }) {
               <div key={step.step} className="flex gap-3">
                 {/* Connector */}
                 <div className="flex flex-col items-center">
-                  <div className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold flex-shrink-0 ${
+                  <div className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-medium flex-shrink-0 ${
                     step.status === 'broken' ? 'bg-[var(--critical)]/20 text-[var(--critical)] border border-[var(--critical)]/30' : 'bg-[var(--success)]/20 text-[var(--success)] border border-[var(--success)]/30'
                   }`}>{step.step}</div>
                   {idx < kyc.flowSteps.length - 1 && (
@@ -273,12 +274,12 @@ function KycGovernanceSection({ data }: { data: AuditData }) {
                 {/* Content */}
                 <div className={`flex-1 rounded-xl border p-3 mb-2 ${step.status === 'broken' ? 'border-[var(--critical)]/20 bg-[var(--critical)]/5' : 'border-[var(--border-subtle)] bg-[var(--bg-card)]'}`}>
                   <div className="flex items-start justify-between gap-2 flex-wrap">
-                    <code className="font-mono text-xs text-[var(--accent-blue)] font-semibold">{step.fn}</code>
+                    <code className="font-mono text-xs text-[var(--accent-blue)] font-medium">{step.fn}</code>
                     <div className="flex items-center gap-2">
                       {step.selector !== 'internal' && (
-                        <span className="font-mono text-xs text-[var(--text-tertiary)] bg-black/20 px-1.5 py-0.5 rounded">{step.selector}</span>
+                        <span className="font-mono text-xs text-[var(--text-tertiary)] bg-black/20 px-1.5 py-0.5 rounded-xl">{step.selector}</span>
                       )}
-                      <span className={`text-xs font-bold px-2 py-0.5 rounded border ${
+                      <span className={`text-xs font-medium px-2 py-0.5 rounded-xl border ${
                         step.status === 'broken'
                           ? 'text-[var(--critical)] bg-[var(--critical)]/15 border-[var(--critical)]/30'
                           : 'text-[var(--success)] bg-[var(--success)]/15 border-[var(--success)]/30'
@@ -296,12 +297,12 @@ function KycGovernanceSection({ data }: { data: AuditData }) {
         <div className="rounded-xl border border-[var(--critical)]/25 bg-[var(--critical)]/5 p-4">
           <div className="flex items-center gap-2 mb-3">
             <AlertCircle className="w-4 h-4 text-[var(--critical)]" />
-            <span className="font-semibold text-sm text-[var(--critical)]">Root Cause — resign() Never Decrements ownerCount</span>
+            <span className="font-medium text-sm text-[var(--critical)]">Root Cause — resign() Never Decrements ownerCount</span>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <div>
-              <div className="text-xs text-[var(--text-tertiary)] mb-1.5 font-semibold">BROKEN (current on-chain)</div>
-              <pre className="text-xs font-mono bg-black/40 rounded-lg p-3 text-[var(--critical)] overflow-x-auto">{`function resign(address _candidate) public {
+              <div className="text-xs text-[var(--text-tertiary)] mb-1.5 font-medium">BROKEN (current on-chain)</div>
+              <pre className="text-xs font-mono bg-black/40 rounded-xl p-3 text-[var(--critical)] overflow-x-auto">{`function resign(address _candidate) public {
   validatorsState[_candidate].isCandidate = false;
   candidateCount = candidateCount.sub(1);
   // ...withdrawal scheduling...
@@ -311,8 +312,8 @@ function KycGovernanceSection({ data }: { data: AuditData }) {
 }`}</pre>
             </div>
             <div>
-              <div className="text-xs text-[var(--text-tertiary)] mb-1.5 font-semibold">FIXED (V2 Contract)</div>
-              <pre className="text-xs font-mono bg-black/40 rounded-lg p-3 text-[var(--success)] overflow-x-auto">{`function resign(address _candidate) public {
+              <div className="text-xs text-[var(--text-tertiary)] mb-1.5 font-medium">FIXED (V2 Contract)</div>
+              <pre className="text-xs font-mono bg-black/40 rounded-xl p-3 text-[var(--success)] overflow-x-auto">{`function resign(address _candidate) public {
   validatorsState[_candidate].isCandidate = false;
   candidateCount = candidateCount.sub(1);
   deleteCandidate(_candidate);  // swap-and-pop
@@ -328,11 +329,11 @@ function KycGovernanceSection({ data }: { data: AuditData }) {
         <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] overflow-hidden">
           <button
             onClick={() => setShowValidation(v => !v)}
-            className="w-full flex items-center justify-between px-4 py-3 hover:bg-white/3 transition-colors text-left"
+            className="w-full flex items-center justify-between px-4 py-3 hover:bg-[var(--bg-hover)] transition-colors text-left"
           >
             <div className="flex items-center gap-2">
               <Database className="w-4 h-4 text-[var(--accent-blue)]" />
-              <span className="font-semibold text-sm">Validate Yourself — Live RPC Queries</span>
+              <span className="font-medium text-sm">Validate Yourself — Live RPC Queries</span>
             </div>
             {showValidation ? <ChevronDown className="w-4 h-4 text-[var(--text-tertiary)]" /> : <ChevronRight className="w-4 h-4 text-[var(--text-tertiary)]" />}
           </button>
@@ -367,7 +368,7 @@ function KycGovernanceSection({ data }: { data: AuditData }) {
                 },
               ].map((q, i) => (
                 <div key={i} className="rounded-xl border border-[var(--border-subtle)] overflow-hidden">
-                  <div className="px-3 py-2 bg-[var(--bg-header)] border-b border-[var(--border-subtle)] text-xs font-semibold text-[var(--text-secondary)] flex items-center justify-between">
+                  <div className="px-3 py-2 bg-[var(--bg-header)] border-b border-[var(--border-subtle)] text-xs font-medium text-[var(--text-secondary)] flex items-center justify-between">
                     <span>{q.label}</span>
                     {q.rpc && <span className="font-mono text-[var(--text-tertiary)] text-xs">{q.rpc}</span>}
                   </div>
@@ -383,13 +384,13 @@ function KycGovernanceSection({ data }: { data: AuditData }) {
                       <div className="p-3">
                         <div className="text-xs text-[var(--text-tertiary)] mb-1.5">LIVE RESULT</div>
                         <pre className="text-xs font-mono text-[var(--success)] overflow-x-auto">{q.expected}</pre>
-                        <div className="mt-2 text-xs text-[var(--warning)] font-semibold">{q.verdict}</div>
+                        <div className="mt-2 text-xs text-[var(--warning)] font-medium">{q.verdict}</div>
                       </div>
                     )}
                     {!q.expected && (
                       <div className="p-3">
                         <div className="text-xs text-[var(--text-tertiary)] mb-1.5">ANALYSIS</div>
-                        <div className="text-xs text-[var(--critical)] font-bold">{q.verdict}</div>
+                        <div className="text-xs text-[var(--critical)] font-medium">{q.verdict}</div>
                       </div>
                     )}
                   </div>
@@ -398,7 +399,7 @@ function KycGovernanceSection({ data }: { data: AuditData }) {
 
               {/* curl command */}
               <div className="rounded-xl border border-[var(--border-subtle)] overflow-hidden">
-                <div className="px-3 py-2 bg-[var(--bg-header)] border-b border-[var(--border-subtle)] text-xs font-semibold text-[var(--text-secondary)] flex items-center justify-between">
+                <div className="px-3 py-2 bg-[var(--bg-header)] border-b border-[var(--border-subtle)] text-xs font-medium text-[var(--text-secondary)] flex items-center justify-between">
                   <span>Run in terminal — curl one-liner</span>
                   <CopyButton text={`curl -s -X POST https://rpc.xinfin.network -H "Content-Type: application/json" -d '{"jsonrpc":"2.0","method":"eth_call","params":[{"to":"0x0000000000000000000000000000000000000088","data":"0xef18374a"},"latest"],"id":1}' | python3 -c "import json,sys; r=json.load(sys.stdin); print('ownerCount:', int(r['result'],16))"`} />
                 </div>
@@ -413,12 +414,12 @@ function KycGovernanceSection({ data }: { data: AuditData }) {
               {/* Sample active candidates */}
               {kyc.activeCandidatesSample.length > 0 && (
                 <div>
-                  <div className="text-xs font-semibold text-[var(--text-tertiary)] mb-2 flex items-center gap-1">
+                  <div className="text-xs font-medium text-[var(--text-tertiary)] mb-2 flex items-center gap-1">
                     <Users className="w-3.5 h-3.5" /> Sample Active Candidates (from candidates[] array)
                   </div>
                   <div className="space-y-1">
                     {kyc.activeCandidatesSample.map(addr => (
-                      <div key={addr} className="flex items-center justify-between bg-black/20 rounded-lg px-3 py-1.5">
+                      <div key={addr} className="flex items-center justify-between bg-black/20 rounded-xl px-3 py-1.5">
                         <code className="font-mono text-xs text-[var(--text-secondary)]">{addr}</code>
                         <div className="flex items-center gap-1">
                           <CopyButton text={addr} />
@@ -426,7 +427,7 @@ function KycGovernanceSection({ data }: { data: AuditData }) {
                             href={`https://xdcscan.com/address/${addr}`}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="p-1 hover:bg-white/10 rounded transition-colors"
+                            className="p-1 hover:bg-[var(--bg-input)] rounded-xl transition-colors"
                           >
                             <ExternalLink className="w-3.5 h-3.5 text-[var(--text-tertiary)]" />
                           </a>
@@ -449,7 +450,7 @@ function KycGovernanceSection({ data }: { data: AuditData }) {
           ].map(m => (
             <div key={m.label} className="bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-xl p-3 text-center">
               <div className="text-xs text-[var(--text-tertiary)] mb-1">{m.label}</div>
-              <div className={`text-2xl font-bold tabular-nums ${m.color}`}>{m.value}</div>
+              <div className={`text-2xl font-medium tabular-nums ${m.color}`}>{m.value}</div>
               <div className="text-xs text-[var(--text-tertiary)] mt-0.5">{m.sub}</div>
             </div>
           ))}
@@ -493,12 +494,12 @@ function NetworkPanel({ networkKey, label }: { networkKey: string; label: string
     : { icon: <ShieldCheck className="w-5 h-5 text-[var(--success)]" />, label: 'HEALTHY', color: 'text-[var(--success)]' };
 
   return (
-    <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-2xl overflow-hidden">
+    <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl overflow-hidden">
       <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--border-subtle)] bg-[var(--bg-header)]">
         <div className="flex items-center gap-3">
           {data && !data.error ? health.icon : <Shield className="w-5 h-5 text-[var(--text-tertiary)]" />}
           <div>
-            <div className="font-semibold text-sm">{label}</div>
+            <div className="font-medium text-sm">{label}</div>
             {data && !data.error && (
               <div className="text-xs text-[var(--text-tertiary)]">
                 Block #{data.blockNumber.toLocaleString()} · {data.rpc.split('/')[2]}
@@ -506,12 +507,12 @@ function NetworkPanel({ networkKey, label }: { networkKey: string; label: string
             )}
           </div>
           {data && !data.error && (
-            <span className={`text-xs font-bold ${health.color}`}>{health.label}</span>
+            <span className={`text-xs font-medium ${health.color}`}>{health.label}</span>
           )}
         </div>
         <div className="flex items-center gap-2">
           {lastRun && <span className="text-xs text-[var(--text-tertiary)] flex items-center gap-1"><Clock className="w-3 h-3" />{lastRun}</span>}
-          <button onClick={run} disabled={loading} className="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-[var(--accent-blue)]/10 text-[var(--accent-blue)] border border-[var(--accent-blue)]/20 rounded-lg hover:bg-[var(--accent-blue)]/20 transition-colors disabled:opacity-50">
+          <button onClick={run} disabled={loading} className="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-[var(--accent-blue)]/10 text-[var(--accent-blue)] border border-[var(--accent-blue)]/20 rounded-xl hover:bg-[var(--accent-blue)]/20 transition-colors disabled:opacity-50">
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             {loading ? 'Running…' : 'Refresh'}
           </button>
@@ -526,7 +527,7 @@ function NetworkPanel({ networkKey, label }: { networkKey: string; label: string
           {/* Score row */}
           <div className="grid grid-cols-3 divide-x divide-[var(--border-subtle)] border-b border-[var(--border-subtle)]">
             {[{ l: 'Critical', v: nCritical, c: nCritical > 0 ? 'text-[var(--critical)]' : 'text-[var(--text-tertiary)]' }, { l: 'High', v: nHigh, c: nHigh > 0 ? 'text-[var(--warning)]' : 'text-[var(--text-tertiary)]' }, { l: 'Passed', v: nPass, c: nPass > 0 ? 'text-[var(--success)]' : 'text-[var(--text-tertiary)]' }].map(({ l, v, c }) => (
-              <div key={l} className="flex flex-col items-center py-3"><span className={`text-2xl font-bold ${c}`}>{v}</span><span className="text-xs text-[var(--text-tertiary)]">{l}</span></div>
+              <div key={l} className="flex flex-col items-center py-3"><span className={`text-2xl font-medium ${c}`}>{v}</span><span className="text-xs text-[var(--text-tertiary)]">{l}</span></div>
             ))}
           </div>
 
@@ -535,14 +536,14 @@ function NetworkPanel({ networkKey, label }: { networkKey: string; label: string
             <div className="px-4 py-2 flex items-center gap-2 flex-wrap border-b border-[var(--border-subtle)]">
               <span className="text-xs text-[var(--text-tertiary)]">RPC:</span>
               {data.exposedModules.map(m => (
-                <span key={m} className={`text-xs px-2 py-0.5 rounded font-mono border ${data.dangerousModules.includes(m) ? 'bg-[var(--critical)]/15 text-[var(--critical)] border-[var(--critical)]/30' : 'bg-white/5 text-[var(--text-secondary)] border-[var(--border-subtle)]'}`}>{m}</span>
+                <span key={m} className={`text-xs px-2 py-0.5 rounded-xl font-mono border ${data.dangerousModules.includes(m) ? 'bg-[var(--critical)]/15 text-[var(--critical)] border-[var(--critical)]/30' : 'bg-[var(--bg-hover)] text-[var(--text-secondary)] border-[var(--border-subtle)]'}`}>{m}</span>
               ))}
             </div>
           )}
 
           {/* Findings */}
           <div className="p-4 space-y-2">
-            <div className="text-xs font-semibold text-[var(--text-tertiary)] uppercase tracking-wide mb-2">Security Findings</div>
+            <div className="text-xs font-medium text-[var(--text-tertiary)] uppercase tracking-wide mb-2">Security Findings</div>
             {findings.map(f => <FindingRow key={f.id} f={f} />)}
           </div>
         </>
@@ -623,7 +624,7 @@ function ScoreBadge({ score, severity }: { score: number; severity: NodeSecurity
     : 'bg-[var(--critical)]/20 text-[var(--critical)] border-[var(--critical)]/30';
   const emoji = severity === 'secure' ? '🟢' : severity === 'caution' ? '🟡' : '🔴';
   return (
-    <span className={`inline-flex items-center gap-1 text-xs font-bold px-2 py-0.5 rounded border ${cls}`}>
+    <span className={`inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-xl border ${cls}`}>
       {emoji} {score}
     </span>
   );
@@ -633,10 +634,10 @@ function ModuleBadge({ name }: { name: string }) {
   const dangerous = ['debug', 'admin', 'personal'];
   const isDangerous = dangerous.includes(name);
   return (
-    <span className={`text-xs px-1.5 py-0.5 rounded font-mono border ${
+    <span className={`text-xs px-1.5 py-0.5 rounded-xl font-mono border ${
       isDangerous
         ? 'bg-[var(--critical)]/15 text-[var(--critical)] border-[var(--critical)]/30'
-        : 'bg-white/5 text-[var(--text-secondary)] border-[var(--border-subtle)]'
+        : 'bg-[var(--bg-hover)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
     }`}>{name}</span>
   );
 }
@@ -707,8 +708,8 @@ function NodeScannerTab() {
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <div className="flex items-center gap-2.5 mb-1">
-            <Scan className="w-5 h-5 text-[var(--accent-blue)]" />
-            <h2 className="text-xl font-bold">Node Security Scanner</h2>
+            <Scan className={`${ICON_CARD} text-[var(--accent-blue)]`} />
+            <h2 className="text-base font-medium">Node Security Scanner</h2>
           </div>
           <p className="text-sm text-[var(--text-secondary)]">
             Probes XDC masternodes for exposed RPC/WS ports and dangerous modules. Results cached 10 min.
@@ -718,7 +719,7 @@ function NodeScannerTab() {
           {!scanData && !loading && (
             <button
               onClick={() => fetchScan(false)}
-              className="flex items-center gap-1.5 px-4 py-2 text-sm font-semibold bg-[var(--accent-blue)] text-white rounded-xl hover:bg-[var(--accent-blue)]/80 transition-colors"
+              className="flex items-center gap-1.5 px-4 py-2 text-sm font-medium bg-[var(--accent-blue)] text-[var(--text-primary)] rounded-xl hover:bg-[var(--accent-blue)]/80 transition-colors"
             >
               <Scan className="w-4 h-4" /> Start Scan
             </button>
@@ -727,7 +728,7 @@ function NodeScannerTab() {
             <button
               onClick={() => fetchScan(true)}
               disabled={loading}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-[var(--accent-blue)]/10 text-[var(--accent-blue)] border border-[var(--accent-blue)]/20 rounded-lg hover:bg-[var(--accent-blue)]/20 transition-colors disabled:opacity-50"
+              className="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-[var(--accent-blue)]/10 text-[var(--accent-blue)] border border-[var(--accent-blue)]/20 rounded-xl hover:bg-[var(--accent-blue)]/20 transition-colors disabled:opacity-50"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
               {loading ? 'Scanning…' : 'Rescan'}
@@ -738,10 +739,10 @@ function NodeScannerTab() {
 
       {/* Empty / prompt */}
       {!scanData && !loading && (
-        <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-2xl flex flex-col items-center justify-center py-20 gap-4 text-[var(--text-tertiary)]">
-          <ShieldOff className="w-12 h-12 opacity-30" />
+        <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl flex flex-col items-center justify-center py-20 gap-4 text-[var(--text-tertiary)]">
+          <ShieldOff className={`${ICON_EMPTY} opacity-30`} />
           <div className="text-center">
-            <div className="text-base font-semibold mb-1">No scan data</div>
+            <div className="text-base font-medium mb-1">No scan data</div>
             <div className="text-sm">Click "Start Scan" to probe all masternodes for security issues.</div>
             <div className="text-xs mt-1 opacity-70">Scan takes 30–60 seconds. Results cached for 10 minutes.</div>
           </div>
@@ -750,10 +751,10 @@ function NodeScannerTab() {
 
       {/* Loading */}
       {loading && (
-        <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-2xl flex flex-col items-center justify-center py-20 gap-4 text-[var(--text-tertiary)]">
-          <RefreshCw className="w-10 h-10 animate-spin opacity-60" />
+        <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl flex flex-col items-center justify-center py-20 gap-4 text-[var(--text-tertiary)]">
+          <RefreshCw className={`${ICON_EMPTY} animate-spin opacity-60`} />
           <div className="text-center">
-            <div className="text-base font-semibold">Scanning nodes…</div>
+            <div className="text-base font-medium">Scanning nodes…</div>
             <div className="text-sm mt-1">Probing RPC/WS ports + geolocating IPs. This takes 30–60 seconds.</div>
           </div>
         </div>
@@ -764,7 +765,7 @@ function NodeScannerTab() {
         <div className="bg-[var(--critical)]/10 border border-[var(--critical)]/25 rounded-xl p-4 flex gap-3">
           <XCircle className="w-5 h-5 text-[var(--critical)] flex-shrink-0 mt-0.5" />
           <div>
-            <div className="font-semibold text-[var(--critical)] text-sm">Scan error</div>
+            <div className="font-medium text-[var(--critical)] text-sm">Scan error</div>
             <div className="text-xs text-[var(--text-secondary)] mt-1">{scanData.error}</div>
           </div>
         </div>
@@ -783,7 +784,7 @@ function NodeScannerTab() {
           ].map(m => (
             <div key={m.label} className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl p-3 text-center">
               <div className={`flex items-center justify-center gap-1 mb-1 ${m.color} opacity-70`}>{m.icon}</div>
-              <div className={`text-xl font-bold tabular-nums ${m.color}`}>{m.value}</div>
+              <div className={`text-base font-medium tabular-nums ${m.color}`}>{m.value}</div>
               <div className="text-xs text-[var(--text-tertiary)] mt-0.5">{m.label}</div>
             </div>
           ))}
@@ -792,7 +793,7 @@ function NodeScannerTab() {
 
       {/* Filter + table */}
       {scanData && !loading && s && s.totalNodes > 0 && (
-        <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-2xl overflow-hidden">
+        <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl overflow-hidden">
           {/* Filter bar */}
           <div className="flex items-center gap-3 px-4 py-3 border-b border-[var(--border-subtle)] bg-[var(--bg-header)] flex-wrap">
             <Filter className="w-4 h-4 text-[var(--text-tertiary)]" />
@@ -800,10 +801,10 @@ function NodeScannerTab() {
               <button
                 key={f}
                 onClick={() => setFilter(f)}
-                className={`px-3 py-1 text-xs font-semibold rounded-lg transition-colors ${
+                className={`px-3 py-1 text-xs font-medium rounded-xl transition-colors ${
                   filter === f
-                    ? 'bg-[var(--accent-blue)] text-white'
-                    : 'text-[var(--text-secondary)] hover:bg-white/5'
+                    ? 'bg-[var(--accent-blue)] text-[var(--text-primary)]'
+                    : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
                 }`}
               >
                 {f === 'all' ? `All (${scanData.nodes.length})` : f === 'risk' ? `🔴 At Risk (${scanData.nodes.filter(n => n.severity === 'risk').length})` : `Active Only (${scanData.nodes.filter(n => n.role === 'active').length})`}
@@ -833,7 +834,7 @@ function NodeScannerTab() {
                   ] as [SortKey | null, string][]).map(([key, label]) => (
                     <th
                       key={label}
-                      className={`px-3 py-2.5 text-left font-semibold ${key ? 'cursor-pointer hover:text-[var(--text-primary)] select-none' : ''}`}
+                      className={`px-3 py-2.5 text-left font-medium ${key ? 'cursor-pointer hover:text-[var(--text-primary)] select-none' : ''}`}
                       onClick={key ? () => toggleSort(key) : undefined}
                     >
                       <span className="inline-flex items-center gap-1">
@@ -846,7 +847,7 @@ function NodeScannerTab() {
               </thead>
               <tbody className="divide-y divide-[var(--border-subtle)]">
                 {filteredNodes.map(node => (
-                  <tr key={node.address} className="hover:bg-white/2 transition-colors">
+                  <tr key={node.address} className="hover:bg-[var(--bg-hover)] transition-colors">
                     <td className="px-3 py-2.5">
                       <ScoreBadge score={node.securityScore} severity={node.severity} />
                     </td>
@@ -857,7 +858,7 @@ function NodeScannerTab() {
                         </code>
                         <button
                           onClick={() => copyAddr(node.address)}
-                          className="p-0.5 hover:bg-white/10 rounded transition-colors"
+                          className="p-0.5 hover:bg-[var(--bg-input)] rounded-xl transition-colors"
                         >
                           {copiedAddr === node.address
                             ? <Check className="w-3 h-3 text-[var(--success)]" />
@@ -867,18 +868,18 @@ function NodeScannerTab() {
                           href={`https://xdcscan.com/address/${node.address}`}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="p-0.5 hover:bg-white/10 rounded transition-colors"
+                          className="p-0.5 hover:bg-[var(--bg-input)] rounded-xl transition-colors"
                         >
                           <ExternalLink className="w-3 h-3 text-[var(--text-tertiary)]" />
                         </a>
                       </div>
                     </td>
                     <td className="px-3 py-2.5">
-                      <span className={`text-xs font-semibold px-2 py-0.5 rounded border ${
+                      <span className={`text-xs font-medium px-2 py-0.5 rounded-xl border ${
                         node.role === 'active' ? 'bg-[var(--success)]/15 text-[var(--success)] border-[var(--success)]/30'
                         : node.role === 'standby' ? 'bg-[var(--accent-blue)]/15 text-[var(--accent-blue)] border-[var(--accent-blue)]/30'
                         : node.role === 'penalized' ? 'bg-[var(--critical)]/15 text-[var(--critical)] border-[var(--critical)]/30'
-                        : 'bg-white/5 text-[var(--text-tertiary)] border-[var(--border-subtle)]'
+                        : 'bg-[var(--bg-hover)] text-[var(--text-tertiary)] border-[var(--border-subtle)]'
                       }`}>
                         {node.role}
                       </span>
@@ -921,7 +922,7 @@ function NodeScannerTab() {
                     </td>
                     <td className="px-3 py-2.5">
                       {node.findings.length > 0
-                        ? <span className="text-xs font-bold text-[var(--critical)] bg-[var(--critical)]/10 border border-[var(--critical)]/25 px-2 py-0.5 rounded">{node.findings.length}</span>
+                        ? <span className="text-xs font-medium text-[var(--critical)] bg-[var(--critical)]/10 border border-[var(--critical)]/25 px-2 py-0.5 rounded-xl">{node.findings.length}</span>
                         : <span className="text-xs text-[var(--success)] opacity-70">0</span>
                       }
                     </td>
@@ -965,15 +966,15 @@ export default function SecurityPage() {
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <div className="flex items-center gap-2.5 mb-1">
-              <Shield className="w-5 h-5 text-[var(--critical)]" />
-              <h1 className="text-xl font-bold">Security Audit</h1>
+              <Shield className={`${ICON_CARD} text-[var(--critical)]`} />
+              <h1 className="text-base font-medium">Security Audit</h1>
             </div>
             <p className="text-sm text-[var(--text-secondary)]">
               Live on-chain validation of XDC Network security findings — XDCValidator contract 0x88
             </p>
           </div>
           <div className="flex items-center gap-2">
-            <a href="https://github.com/AnilChinchawale/AllForOne/blob/main/XINFIN-SECURITY-AUDIT.md" target="_blank" rel="noopener noreferrer" className="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-[var(--bg-card)] border border-[var(--border-card)] rounded-lg hover:bg-white/5 transition-colors">
+            <a href="https://github.com/AnilChinchawale/AllForOne/blob/main/XINFIN-SECURITY-AUDIT.md" target="_blank" rel="noopener noreferrer" className="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl hover:bg-[var(--bg-hover)] transition-colors">
               <ExternalLink className="w-3.5 h-3.5" /> Audit Report
             </a>
           </div>
@@ -986,10 +987,10 @@ export default function SecurityPage() {
             <div className="bg-[var(--warning)]/8 border border-[var(--warning)]/25 rounded-xl p-4 flex gap-3">
               <AlertTriangle className="w-5 h-5 text-[var(--warning)] flex-shrink-0 mt-0.5" />
               <div className="text-sm">
-                <span className="font-semibold text-[var(--warning)]">Root Cause: </span>
+                <span className="font-medium text-[var(--warning)]">Root Cause: </span>
                 <span className="text-[var(--text-secondary)]">
-                  <code className="font-mono text-xs bg-black/30 px-1 rounded">resign()</code> never decrements{' '}
-                  <code className="font-mono text-xs bg-black/30 px-1 rounded">ownerCount</code>. On mainnet
+                  <code className="font-mono text-xs bg-black/30 px-1 rounded-xl">resign()</code> never decrements{' '}
+                  <code className="font-mono text-xs bg-black/30 px-1 rounded-xl">ownerCount</code>. On mainnet
                   confirmed at 219 owners. The delete bug (276 ghost entries) means invalidated validators&apos; state was never cleaned up — they can still resign() and withdraw stake.
                 </span>
               </div>
@@ -1007,7 +1008,7 @@ export default function SecurityPage() {
                 <div className="flex bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl p-1 gap-1">
                   {(['mainnet', 'apothem'] as const).map(n => (
                     <button key={n} onClick={() => setSelectedNetwork(n)}
-                      className={`px-4 py-1.5 text-xs font-semibold rounded-lg transition-colors ${selectedNetwork === n ? 'bg-[var(--accent-blue)] text-white' : 'text-[var(--text-secondary)] hover:bg-white/5'}`}>
+                      className={`px-4 py-1.5 text-xs font-medium rounded-xl transition-colors ${selectedNetwork === n ? 'bg-[var(--accent-blue)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'}`}>
                       {n === 'mainnet' ? 'XDC Mainnet' : 'Apothem'}
                     </button>
                   ))}
@@ -1017,7 +1018,7 @@ export default function SecurityPage() {
               {kycData && !kycData.error ? (
                 <KycGovernanceSection data={kycData} />
               ) : (
-                <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-2xl flex items-center justify-center py-16 text-[var(--text-tertiary)]">
+                <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl flex items-center justify-center py-16 text-[var(--text-tertiary)]">
                   <RefreshCw className="w-5 h-5 animate-spin mr-2" /> Loading KYC governance data…
                 </div>
               )}

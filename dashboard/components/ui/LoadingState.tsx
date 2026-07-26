@@ -54,7 +54,7 @@ const SpinnerSVG: React.FC = () => (
 
 const SkeletonRow: React.FC<{ height: number }> = ({ height }) => (
   <div
-    className="rounded overflow-hidden"
+    className="rounded-xl overflow-hidden"
     style={{
       height,
       background: `linear-gradient(

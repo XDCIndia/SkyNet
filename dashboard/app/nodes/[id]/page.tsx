@@ -65,6 +65,7 @@ import {
   type Peer,
   type SentryInfo,
 } from './components';
+import { ICON_CARD, ICON_EMPTY } from '@/lib/design-tokens';
 
 function StatusIndicator({ status }: { status: 'healthy' | 'degraded' | 'offline' }) {
   const colors = {
@@ -94,7 +95,7 @@ function RoleBadge({ role }: { role: string }) {
   };
   
   return (
-    <span className={`px-2 py-0.5 text-xs font-medium rounded border ${colors[role] || colors.fullnode}`}>
+    <span className={`px-2 py-0.5 text-xs font-medium rounded-xl border ${colors[role] || colors.fullnode}`}>
       {(role || 'fullnode').toUpperCase()}
     </span>
   );
@@ -105,14 +106,14 @@ function ClientLogo({ clientType, clientVersion, size = 'md' }: { clientType?: s
   const sizeClasses = {
     sm: 'w-6 h-6 text-xs',
     md: 'w-8 h-8 text-sm',
-    lg: 'w-12 h-12 text-lg',
+    lg: 'w-12 h-12 text-base',
   };
   
   const styles: Record<string, { bg: string; color: string; letter: string }> = {
     XDC:        { bg: 'bg-[var(--accent-blue)]/20', color: 'text-[var(--accent-blue)]',   letter: 'X' },
     Nethermind: { bg: 'bg-purple-500/20', color: 'text-purple-400',  letter: 'N' },
     Erigon:     { bg: 'bg-orange-500/20', color: 'text-orange-400',  letter: 'E' },
-    Geth:       { bg: 'bg-gray-500/20',   color: 'text-gray-400',    letter: 'G' },
+    Geth:       { bg: 'bg-[var(--bg-card-hover)]/20',   color: 'text-[var(--text-secondary)]',    letter: 'G' },
     GP5:        { bg: 'bg-sky-500/20',    color: 'text-sky-400',     letter: 'G' },
     Reth:       { bg: 'bg-green-500/20',  color: 'text-green-400',   letter: 'R' },
   };
@@ -135,10 +136,10 @@ function ClientLogo({ clientType, clientVersion, size = 'md' }: { clientType?: s
     displayType = 'Geth';
   }
   
-  const style = styles[displayType] || { bg: 'bg-white/10', color: 'text-[var(--text-muted)]', letter: '?' };
+  const style = styles[displayType] || { bg: 'bg-[var(--bg-input)]', color: 'text-[var(--text-muted)]', letter: '?' };
   
   return (
-    <div className={`${sizeClasses[size]} ${style.bg} ${style.color} rounded-lg flex items-center justify-center font-bold border border-white/10`}>
+    <div className={`${sizeClasses[size]} ${style.bg} ${style.color} rounded-xl flex items-center justify-center font-medium border border-[var(--border-input)]`}>
       {style.letter}
     </div>
   );
@@ -152,7 +153,7 @@ function SeverityBadge({ severity }: { severity: 'critical' | 'warning' | 'info'
   };
   
   return (
-    <span className={`px-2 py-0.5 text-xs font-medium rounded border ${styles[severity]}`}>
+    <span className={`px-2 py-0.5 text-xs font-medium rounded-xl border ${styles[severity]}`}>
       {(severity || 'info').toUpperCase()}
     </span>
   );
@@ -221,8 +222,8 @@ function SecurityGauge({ score = 0 }: { score?: number }) {
           />
         </svg>
         <div className="absolute inset-0 flex flex-col items-center justify-center">
-          <span className="text-2xl font-bold font-mono-nums" style={{ color }}>{score}</span>
-          <span className="text-[12px] text-[var(--text-muted)] uppercase">Score</span>
+          <span className="text-2xl font-medium font-mono-nums" style={{ color }}>{score}</span>
+          <span className="text-xs text-[var(--text-muted)] uppercase">Score</span>
         </div>
       </div>
       <span className="text-sm font-medium mt-2" style={{ color }}>{getLabel()}</span>
@@ -290,14 +291,14 @@ function SentryMonitor({ sentries, clientType }: { sentries?: SentryInfo[]; clie
     <div className="card-xdc">
       <div className="flex items-center gap-3 mb-4">
         <div className="w-10 h-10 rounded-xl bg-orange-500/10 flex items-center justify-center text-orange-400">
-          <Layers className="w-5 h-5" />
+          <Layers className={ICON_CARD} />
         </div>
         <div>
-          <h2 className="text-lg font-semibold">Erigon Sentry Monitoring</h2>
+          <h2 className="text-base font-medium">Erigon Sentry Monitoring</h2>
           <p className="text-xs text-[var(--text-muted)]">Dual sentry P2P status</p>
         </div>
         {hasIssues && (
-          <span className="ml-auto px-2 py-1 bg-[var(--critical)]/10 text-[var(--critical)] text-xs rounded-lg flex items-center gap-1">
+          <span className="ml-auto px-2 py-1 bg-[var(--critical)]/10 text-[var(--critical)] text-xs rounded-xl flex items-center gap-1">
             <AlertCircle className="w-3 h-3" />
             Sentry Issue
           </span>
@@ -306,7 +307,7 @@ function SentryMonitor({ sentries, clientType }: { sentries?: SentryInfo[]; clie
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {sentries.map((sentry, i) => (
-          <div key={i} className={`bg-white/5 rounded-lg p-4 border ${sentry.peers > 0 ? 'border-[var(--success)]/20' : 'border-[var(--critical)]/20'}`}>
+          <div key={i} className={`bg-[var(--bg-hover)] rounded-xl p-4 border ${sentry.peers > 0 ? 'border-[var(--success)]/20' : 'border-[var(--critical)]/20'}`}>
             <div className="flex items-center justify-between mb-3">
               <div className="flex items-center gap-2">
                 <Network className={`w-4 h-4 ${sentry.peers > 0 ? 'text-[var(--success)]' : 'text-[var(--critical)]'}`} />
@@ -325,13 +326,13 @@ function SentryMonitor({ sentries, clientType }: { sentries?: SentryInfo[]; clie
               </div>
               <div className="flex items-center justify-between text-sm">
                 <span className="text-[var(--text-muted)]">Protocol</span>
-                <span className={`font-mono px-2 py-0.5 rounded text-xs ${sentry.protocol.includes('68') ? 'bg-[var(--accent-blue)]/10 text-[var(--accent-blue)]' : 'bg-[var(--purple)]/10 text-[var(--purple)]'}`}>
+                <span className={`font-mono px-2 py-0.5 rounded-xl text-xs ${sentry.protocol.includes('68') ? 'bg-[var(--accent-blue)]/10 text-[var(--accent-blue)]' : 'bg-[var(--purple)]/10 text-[var(--purple)]'}`}>
                   {sentry.protocol}
                 </span>
               </div>
               <div className="flex items-center justify-between text-sm">
                 <span className="text-[var(--text-muted)]">Peers</span>
-                <span className={`font-mono font-bold ${sentry.peers > 0 ? 'text-[var(--success)]' : 'text-[var(--critical)]'}`}>
+                <span className={`font-mono font-medium ${sentry.peers > 0 ? 'text-[var(--success)]' : 'text-[var(--critical)]'}`}>
                   {sentry.peers}
                 </span>
               </div>
@@ -340,10 +341,10 @@ function SentryMonitor({ sentries, clientType }: { sentries?: SentryInfo[]; clie
         ))}
       </div>
 
-      <div className="mt-4 pt-4 border-t border-white/10">
+      <div className="mt-4 pt-4 border-t border-[var(--border-input)]">
         <div className="flex items-center justify-between">
           <div className="text-sm text-[var(--text-muted)]">Total P2P Peers</div>
-          <div className="text-lg font-bold font-mono-nums">{totalPeers}</div>
+          <div className="text-base font-medium font-mono-nums">{totalPeers}</div>
         </div>
       </div>
     </div>
@@ -360,10 +361,10 @@ function CoinbaseDisplay({ coinbase }: { coinbase?: string }) {
   
   return (
     <div className="flex items-center gap-2">
-      <code className="text-sm font-mono text-[var(--accent-blue)] bg-[var(--accent-blue)]/10 px-2 py-1 rounded">
+      <code className="text-sm font-mono text-[var(--accent-blue)] bg-[var(--accent-blue)]/10 px-2 py-1 rounded-xl">
         {xdcAddress.slice(0, 20)}...{xdcAddress.slice(-8)}
       </code>
-      <button onClick={() => copy(xdcAddress)} className="p-1.5 hover:bg-white/10 rounded transition-colors" title="Copy full address">
+      <button onClick={() => copy(xdcAddress)} className="p-1.5 hover:bg-[var(--bg-input)] rounded-xl transition-colors" title="Copy full address">
         {copied ? <Check className="w-4 h-4 text-[var(--success)]" /> : <Copy className="w-4 h-4 text-[var(--text-muted)]" />}
       </button>
     </div>
@@ -379,7 +380,7 @@ function OSIcon({ osType }: { osType?: string }) {
     if (type.includes('windows')) return '🪟';
     return '🖥️';
   };
-  return <span className="text-xl">{getIcon()}</span>;
+  return <span className="text-base">{getIcon()}</span>;
 }
 
 // Parse client version string - extracts OS and architecture info
@@ -412,10 +413,10 @@ function Toast({ message, type = 'success', onClose }: { message: string; type?:
   }, [onClose]);
 
   return (
-    <div className="fixed bottom-24 right-6 bg-[var(--bg-card)] border border-white/10 rounded-lg px-4 py-3 shadow-lg z-50 flex items-center gap-3 animate-fade-in">
+    <div className="fixed bottom-24 right-6 bg-[var(--bg-card)] border border-[var(--border-input)] rounded-xl px-4 py-3 shadow-lg z-50 flex items-center gap-3 animate-fade-in">
       {type === 'success' ? <CheckCircle2 className="w-5 h-5 text-[var(--success)]" /> : <AlertTriangle className="w-5 h-5 text-[var(--critical)]" />}
       <span className="text-sm">{message}</span>
-      <button onClick={onClose} className="text-[var(--text-muted)] hover:text-white"><X className="w-4 h-4" /></button>
+      <button onClick={onClose} className="text-[var(--text-muted)] hover:text-[var(--text-primary)]"><X className="w-4 h-4" /></button>
     </div>
   );
 }
@@ -480,7 +481,7 @@ function MetricsChart({ data, series }: { data: MetricHistory[]; series: string[
       <div className="flex items-center justify-center gap-6 mt-2 flex-wrap">
         {series.map(s => (
           <div key={s} className="flex items-center gap-2">
-            <div className="w-4 h-1 rounded" style={{ backgroundColor: colors[s] }} />
+            <div className="w-4 h-1 rounded-xl" style={{ backgroundColor: colors[s] }} />
             <span className="text-xs text-[var(--text-muted)]">{s.replace('_', ' ').toUpperCase()}</span>
           </div>
         ))}
@@ -761,7 +762,7 @@ export default function NodeDetailPage() {
     return (
       <DashboardLayout>
         <div className="flex items-center justify-center h-[60vh]">
-          <RefreshCw className="w-8 h-8 animate-spin text-[var(--accent-blue)]" />
+          <RefreshCw className={`${ICON_EMPTY} animate-spin text-[var(--accent-blue)]`} />
         </div>
       </DashboardLayout>
     );
@@ -771,9 +772,9 @@ export default function NodeDetailPage() {
     return (
       <DashboardLayout>
         <div className="flex flex-col items-center justify-center h-[60vh]">
-          <AlertTriangle className="w-12 h-12 text-[var(--critical)] mb-4" />
-          <h2 className="text-xl font-semibold mb-2">{error}</h2>
-          <button onClick={() => router.push('/fleet')} className="mt-4 px-4 py-2 bg-[var(--accent-blue)] text-white rounded-lg hover:bg-[var(--accent-blue)]/90">
+          <AlertTriangle className={`${ICON_EMPTY} text-[var(--critical)] mb-4`} />
+          <h2 className="text-base font-medium mb-2">{error}</h2>
+          <button onClick={() => router.push('/fleet')} className="mt-4 px-4 py-2 bg-[var(--accent-blue)] text-[var(--text-primary)] rounded-xl hover:bg-[var(--accent-blue)]/90">
             Back to Fleet
           </button>
         </div>
@@ -785,8 +786,8 @@ export default function NodeDetailPage() {
     return (
       <DashboardLayout>
         <div className="flex flex-col items-center justify-center h-[60vh]">
-          <Server className="w-12 h-12 text-[var(--text-muted)] mb-4" />
-          <h2 className="text-xl font-semibold">Node not found</h2>
+          <Server className={`${ICON_EMPTY} text-[var(--text-muted)] mb-4`} />
+          <h2 className="text-base font-medium">Node not found</h2>
         </div>
       </DashboardLayout>
     );
@@ -828,7 +829,7 @@ export default function NodeDetailPage() {
             <ClientLogo clientType={status.clientType || node.client_type} clientVersion={status.clientVersion || node.client_version} size="lg" />
             <div>
               <div className="flex items-center gap-3 flex-wrap">
-                <h1 className="text-2xl font-semibold text-[var(--text-primary)]">{node.name}</h1>
+                <h1 className="text-2xl font-medium text-[var(--text-primary)]">{node.name}</h1>
                 <RoleBadge role={node.role} />
                 <StatusIndicator status={nodeStatus} />
               </div>
@@ -842,7 +843,7 @@ export default function NodeDetailPage() {
           </div>
           
           <div className="flex items-center gap-3 flex-wrap">
-            <button onClick={() => router.push('/')} className="flex items-center gap-2 px-3 py-2 bg-white/5 hover:bg-white/10 rounded-lg text-sm transition-colors">
+            <button onClick={() => router.push('/')} className="flex items-center gap-2 px-3 py-2 bg-[var(--bg-hover)] hover:bg-[var(--bg-input)] rounded-xl text-sm transition-colors">
               <ChevronLeft className="w-4 h-4" />Back
             </button>
 
@@ -855,22 +856,22 @@ export default function NodeDetailPage() {
                 {formatTimeAgo(status.lastSeen)}
               </div>
             </div>
-            <button onClick={handleRestart} className="flex items-center gap-2 px-4 py-2 bg-white/5 hover:bg-white/10 rounded-lg text-sm transition-colors">
+            <button onClick={handleRestart} className="flex items-center gap-2 px-4 py-2 bg-[var(--bg-hover)] hover:bg-[var(--bg-input)] rounded-xl text-sm transition-colors">
               <RotateCcw className="w-4 h-4" />Restart
             </button>
-            <button onClick={handleForceSync} className="flex items-center gap-2 px-4 py-2 bg-[var(--accent-blue)]/10 hover:bg-[var(--accent-blue)]/20 text-[var(--accent-blue)] rounded-lg text-sm transition-colors">
+            <button onClick={handleForceSync} className="flex items-center gap-2 px-4 py-2 bg-[var(--accent-blue)]/10 hover:bg-[var(--accent-blue)]/20 text-[var(--accent-blue)] rounded-xl text-sm transition-colors">
               <RefreshCw className="w-4 h-4" />Force Sync
             </button>
-            <button onClick={() => router.push(`/alerts?createRule=1&node_id=${nodeId}&node_name=${encodeURIComponent(node?.name || '')}`)} className="flex items-center gap-2 px-4 py-2 bg-[var(--warning)]/10 hover:bg-[var(--warning)]/20 text-[var(--warning)] rounded-lg text-sm transition-colors" title="Set up alert for this node">
+            <button onClick={() => router.push(`/alerts?createRule=1&node_id=${nodeId}&node_name=${encodeURIComponent(node?.name || '')}`)} className="flex items-center gap-2 px-4 py-2 bg-[var(--warning)]/10 hover:bg-[var(--warning)]/20 text-[var(--warning)] rounded-xl text-sm transition-colors" title="Set up alert for this node">
               <AlertTriangle className="w-4 h-4" />Set Alert
             </button>
-            <button onClick={() => setToast({ message: 'Add peers dialog not implemented', type: 'error' })} className="flex items-center gap-2 px-4 py-2 bg-[var(--success)]/10 hover:bg-[var(--success)]/20 text-[var(--success)] rounded-lg text-sm transition-colors">
+            <button onClick={() => setToast({ message: 'Add peers dialog not implemented', type: 'error' })} className="flex items-center gap-2 px-4 py-2 bg-[var(--success)]/10 hover:bg-[var(--success)]/20 text-[var(--success)] rounded-xl text-sm transition-colors">
               <UserPlus className="w-4 h-4" /><Term name="peer">Add Peers</Term>
             </button>
             <button
               ref={removeNodeBtnRef}
               onClick={() => setShowRemoveConfirm(true)}
-              className="flex items-center gap-2 px-4 py-2 bg-[var(--critical)]/10 hover:bg-[var(--critical)]/20 text-[var(--critical)] rounded-lg text-sm transition-colors"
+              className="flex items-center gap-2 px-4 py-2 bg-[var(--critical)]/10 hover:bg-[var(--critical)]/20 text-[var(--critical)] rounded-xl text-sm transition-colors"
               title="Remove this node from fleet"
               aria-haspopup="dialog"
             >
@@ -896,22 +897,22 @@ export default function NodeDetailPage() {
         <div className="card-xdc [perspective:1000px]">
           <div className="flex items-center gap-3 mb-4">
             <div className="w-10 h-10 rounded-xl bg-[var(--accent-blue)]/10 flex items-center justify-center">
-              <Monitor className="w-5 h-5 text-[var(--accent-blue)]" />
+              <Monitor className={`${ICON_CARD} text-[var(--accent-blue)]`} />
             </div>
-            <h2 className="text-lg font-semibold">System Information</h2>
+            <h2 className="text-base font-medium">System Information</h2>
           </div>
           
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {/* Docker Image Card */}
             {(status.dockerImage || node.docker_image) && (
-              <div className="bg-white/5 rounded-xl p-4 border border-white/5 hover:border-[var(--cyan)]/20 transition-all duration-300 md:col-span-2 lg:col-span-1">
+              <div className="bg-[var(--bg-hover)] rounded-xl p-4 border border-[var(--border-subtle)] hover:border-[var(--cyan)]/20 transition-all duration-300 md:col-span-2 lg:col-span-1">
                 <div className="flex items-center gap-2 mb-3">
-                  <div className="w-6 h-6 rounded-lg bg-[var(--cyan)]/10 flex items-center justify-center">
+                  <div className="w-6 h-6 rounded-xl bg-[var(--cyan)]/10 flex items-center justify-center">
                     <span className="text-sm">🐳</span>
                   </div>
-                  <div className="text-[12px] uppercase text-[var(--text-muted)] font-medium tracking-wider">Docker Image</div>
+                  <div className="text-xs uppercase text-[var(--text-muted)] font-medium tracking-wider">Docker Image</div>
                 </div>
-                <div className="text-sm font-mono text-[var(--cyan)] bg-[var(--cyan)]/5 px-3 py-2 rounded-lg break-all">
+                <div className="text-sm font-mono text-[var(--cyan)] bg-[var(--cyan)]/5 px-3 py-2 rounded-xl break-all">
                   {(status.dockerImage || node.docker_image || '').split('/').pop()}
                 </div>
               </div>
@@ -931,16 +932,16 @@ export default function NodeDetailPage() {
                   : 'Stores state by hash — traditional Merkle Patricia Trie';
               const color = isPBSS ? 'var(--purple)' : 'var(--success)';
               return (
-                <div className="bg-white/5 rounded-xl p-4 border border-white/5 transition-all duration-300" style={{ borderColor: `${color}20` }}>
+                <div className="bg-[var(--bg-hover)] rounded-xl p-4 border border-[var(--border-subtle)] transition-all duration-300" style={{ borderColor: `${color}20` }}>
                   <div className="flex items-center gap-2 mb-3">
-                    <div className="w-6 h-6 rounded-lg flex items-center justify-center" style={{ background: `${color}15` }}>
+                    <div className="w-6 h-6 rounded-xl flex items-center justify-center" style={{ background: `${color}15` }}>
                       <Layers className="w-3 h-3" style={{ color }} />
                     </div>
-                    <div className="text-[12px] uppercase text-[var(--text-muted)] font-medium tracking-wider">State Scheme</div>
+                    <div className="text-xs uppercase text-[var(--text-muted)] font-medium tracking-wider">State Scheme</div>
                   </div>
-                  <div className="text-lg font-bold font-mono" style={{ color }}>{label}</div>
-                  <div className="text-[11px] text-[var(--text-muted)] mt-1">{fullLabel}</div>
-                  <div className="text-[10px] text-[var(--text-secondary)] mt-0.5">{description}</div>
+                  <div className="text-base font-medium font-mono" style={{ color }}>{label}</div>
+                  <div className="text-xs text-[var(--text-muted)] mt-1">{fullLabel}</div>
+                  <div className="text-xs text-[var(--text-secondary)] mt-0.5">{description}</div>
                 </div>
               );
             })()}
@@ -956,50 +957,50 @@ export default function NodeDetailPage() {
               if (!dbType) return null;
               const dbColor = dbType === 'MDBX' ? 'var(--warning)' : dbType === 'RocksDB' ? 'var(--purple)' : 'var(--success)';
               return (
-                <div className="bg-white/5 rounded-xl p-4 border border-white/5 transition-all duration-300" style={{ borderColor: `${dbColor}20` }}>
+                <div className="bg-[var(--bg-hover)] rounded-xl p-4 border border-[var(--border-subtle)] transition-all duration-300" style={{ borderColor: `${dbColor}20` }}>
                   <div className="flex items-center gap-2 mb-3">
-                    <div className="w-6 h-6 rounded-lg flex items-center justify-center" style={{ background: `${dbColor}15` }}>
+                    <div className="w-6 h-6 rounded-xl flex items-center justify-center" style={{ background: `${dbColor}15` }}>
                       <HardDrive className="w-3 h-3" style={{ color: dbColor }} />
                     </div>
-                    <div className="text-[12px] uppercase text-[var(--text-muted)] font-medium tracking-wider">Database Type</div>
+                    <div className="text-xs uppercase text-[var(--text-muted)] font-medium tracking-wider">Database Type</div>
                   </div>
-                  <div className="text-lg font-bold font-mono" style={{ color: dbColor }}>{dbType}</div>
+                  <div className="text-base font-medium font-mono" style={{ color: dbColor }}>{dbType}</div>
                 </div>
               );
             })()}
 
             {/* Startup Parameters Card */}
             {node.startup_params && (
-              <div className="bg-white/5 rounded-xl p-4 border border-white/5 hover:border-[var(--warning)]/20 transition-all duration-300 md:col-span-2">
+              <div className="bg-[var(--bg-hover)] rounded-xl p-4 border border-[var(--border-subtle)] hover:border-[var(--warning)]/20 transition-all duration-300 md:col-span-2">
                 <div className="flex items-center gap-2 mb-3">
-                  <div className="w-6 h-6 rounded-lg bg-[var(--warning)]/10 flex items-center justify-center">
+                  <div className="w-6 h-6 rounded-xl bg-[var(--warning)]/10 flex items-center justify-center">
                     <Terminal className="w-3 h-3 text-[var(--warning)]" />
                   </div>
-                  <div className="text-[12px] uppercase text-[var(--text-muted)] font-medium tracking-wider">Startup Parameters</div>
+                  <div className="text-xs uppercase text-[var(--text-muted)] font-medium tracking-wider">Startup Parameters</div>
                 </div>
-                <div className="text-[11px] font-mono text-[var(--text-secondary)] bg-black/20 px-3 py-2 rounded-lg overflow-x-auto whitespace-pre-wrap break-all">
+                <div className="text-xs font-mono text-[var(--text-secondary)] bg-black/20 px-3 py-2 rounded-xl overflow-x-auto whitespace-pre-wrap break-all">
                   {node.startup_params}
                 </div>
               </div>
             )}
 
             {parsedVersion && (
-              <div className="bg-white/5 rounded-xl p-4 border border-white/5 hover:border-[var(--accent-blue)]/20 transition-all duration-300 hover:[transform:translateZ(10px)]">
+              <div className="bg-[var(--bg-hover)] rounded-xl p-4 border border-[var(--border-subtle)] hover:border-[var(--accent-blue)]/20 transition-all duration-300 hover:[transform:translateZ(10px)]">
                 <div className="flex items-center gap-2 mb-3">
                   <ClientLogo clientType={parsedVersion.client} size="sm" />
-                  <div className="text-[12px] uppercase text-[var(--text-muted)] font-medium tracking-wider">Client Version</div>
+                  <div className="text-xs uppercase text-[var(--text-muted)] font-medium tracking-wider">Client Version</div>
                 </div>
                 <div className="space-y-1">
-                  <div className="text-sm font-bold text-[var(--text-primary)]">{parsedVersion.client} <span className="text-[var(--accent-blue)]">{parsedVersion.version}</span></div>
+                  <div className="text-sm font-medium text-[var(--text-primary)]">{parsedVersion.client} <span className="text-[var(--accent-blue)]">{parsedVersion.version}</span></div>
                   {parsedVersion.platform !== 'Unknown' && (
                     <div className="flex items-center gap-2 text-xs text-[var(--text-muted)] font-mono">
-                      <span className="px-1.5 py-0.5 bg-white/5 rounded text-[10px]">OS</span>
+                      <span className="px-1.5 py-0.5 bg-[var(--bg-hover)] rounded-xl text-xs">OS</span>
                       {parsedVersion.platform}
                     </div>
                   )}
                   {parsedVersion.goVersion !== 'Unknown' && (
                     <div className="flex items-center gap-2 text-xs text-[var(--text-muted)] font-mono">
-                      <span className="px-1.5 py-0.5 bg-white/5 rounded text-[10px]">Runtime</span>
+                      <span className="px-1.5 py-0.5 bg-[var(--bg-hover)] rounded-xl text-xs">Runtime</span>
                       {parsedVersion.goVersion}
                     </div>
                   )}
@@ -1007,12 +1008,12 @@ export default function NodeDetailPage() {
               </div>
             )}
             
-            <div className="bg-white/5 rounded-xl p-4 border border-white/5 hover:border-[var(--success)]/20 transition-all duration-300">
+            <div className="bg-[var(--bg-hover)] rounded-xl p-4 border border-[var(--border-subtle)] hover:border-[var(--success)]/20 transition-all duration-300">
               <div className="flex items-center gap-2 mb-3">
-                <div className="w-6 h-6 rounded-lg bg-[var(--success)]/10 flex items-center justify-center">
+                <div className="w-6 h-6 rounded-xl bg-[var(--success)]/10 flex items-center justify-center">
                   <span className="text-xs">💰</span>
                 </div>
-                <div className="text-[12px] uppercase text-[var(--text-muted)] font-medium tracking-wider">
+                <div className="text-xs uppercase text-[var(--text-muted)] font-medium tracking-wider">
                   <Term name="coinbase">Coinbase Address</Term>
                 </div>
               </div>
@@ -1020,14 +1021,14 @@ export default function NodeDetailPage() {
             </div>
             
             {status.ipv4 && (
-              <div className="bg-white/5 rounded-xl p-4 border border-white/5 hover:border-[var(--accent-blue)]/20 transition-all duration-300">
+              <div className="bg-[var(--bg-hover)] rounded-xl p-4 border border-[var(--border-subtle)] hover:border-[var(--accent-blue)]/20 transition-all duration-300">
                 <div className="flex items-center gap-2 mb-3">
-                  <div className="w-6 h-6 rounded-lg bg-[var(--accent-blue)]/10 flex items-center justify-center">
+                  <div className="w-6 h-6 rounded-xl bg-[var(--accent-blue)]/10 flex items-center justify-center">
                     <Globe className="w-3 h-3 text-[var(--accent-blue)]" />
                   </div>
-                  <div className="text-[12px] uppercase text-[var(--text-muted)] font-medium tracking-wider">Public IPv4</div>
+                  <div className="text-xs uppercase text-[var(--text-muted)] font-medium tracking-wider">Public IPv4</div>
                 </div>
-                <div className="text-sm font-mono text-[var(--accent-blue)] bg-[var(--accent-blue)]/5 px-3 py-1.5 rounded-lg inline-block">
+                <div className="text-sm font-mono text-[var(--accent-blue)] bg-[var(--accent-blue)]/5 px-3 py-1.5 rounded-xl inline-block">
                   {status.ipv4}
                 </div>
               </div>
@@ -1035,20 +1036,20 @@ export default function NodeDetailPage() {
             
             {/* OS Information Card */}
             {(status?.os || node?.os_info) && (
-              <div className="bg-white/5 rounded-xl p-4 border border-white/5 hover:border-[var(--warning)]/20 transition-all duration-300">
+              <div className="bg-[var(--bg-hover)] rounded-xl p-4 border border-[var(--border-subtle)] hover:border-[var(--warning)]/20 transition-all duration-300">
                 <div className="flex items-center gap-2 mb-3">
                   <OSIcon osType={status?.os?.type || node?.os_info?.type} />
-                  <div className="text-[12px] uppercase text-[var(--text-muted)] font-medium tracking-wider">Operating System</div>
+                  <div className="text-xs uppercase text-[var(--text-muted)] font-medium tracking-wider">Operating System</div>
                 </div>
                 <div className="space-y-2">
                   <div className="flex flex-wrap gap-2">
                     {(status?.os?.type || node?.os_info?.type) && (
-                      <span className="px-2 py-1 bg-[var(--warning)]/10 text-[var(--warning)] rounded text-xs font-medium capitalize">
+                      <span className="px-2 py-1 bg-[var(--warning)]/10 text-[var(--warning)] rounded-xl text-xs font-medium capitalize">
                         {status?.os?.type || node?.os_info?.type}
                       </span>
                     )}
                     {(status?.os?.arch || node?.os_info?.arch) && (
-                      <span className="px-2 py-1 bg-white/5 text-[var(--text-secondary)] rounded text-xs font-mono">
+                      <span className="px-2 py-1 bg-[var(--bg-hover)] text-[var(--text-secondary)] rounded-xl text-xs font-mono">
                         {status?.os?.arch || node?.os_info?.arch}
                       </span>
                     )}
@@ -1060,7 +1061,7 @@ export default function NodeDetailPage() {
                   )}
                   {(status?.os?.kernel || node?.os_info?.kernel) && (
                     <div className="flex items-center gap-2 text-xs text-[var(--text-muted)] font-mono">
-                      <span className="px-1.5 py-0.5 bg-white/5 rounded text-[10px]">Kernel</span>
+                      <span className="px-1.5 py-0.5 bg-[var(--bg-hover)] rounded-xl text-xs">Kernel</span>
                       {status?.os?.kernel || node?.os_info?.kernel}
                     </div>
                   )}
@@ -1070,14 +1071,14 @@ export default function NodeDetailPage() {
             
             {/* Chain ID */}
             {status.chainId && (
-              <div className="bg-white/5 rounded-xl p-4 border border-white/5 hover:border-[var(--purple)]/20 transition-all duration-300">
+              <div className="bg-[var(--bg-hover)] rounded-xl p-4 border border-[var(--border-subtle)] hover:border-[var(--purple)]/20 transition-all duration-300">
                 <div className="flex items-center gap-2 mb-3">
-                  <div className="w-6 h-6 rounded-lg bg-[var(--purple)]/10 flex items-center justify-center">
+                  <div className="w-6 h-6 rounded-xl bg-[var(--purple)]/10 flex items-center justify-center">
                     <Link2 className="w-3 h-3 text-[var(--purple)]" />
                   </div>
-                  <div className="text-[12px] uppercase text-[var(--text-muted)] font-medium tracking-wider">Chain ID</div>
+                  <div className="text-xs uppercase text-[var(--text-muted)] font-medium tracking-wider">Chain ID</div>
                 </div>
-                <div className="text-lg font-mono font-bold text-[var(--purple)]">
+                <div className="text-base font-mono font-medium text-[var(--purple)]">
                   {status.chainId}
                 </div>
               </div>
@@ -1085,14 +1086,14 @@ export default function NodeDetailPage() {
             
             {/* Uptime */}
             {status.uptime !== undefined && (
-              <div className="bg-white/5 rounded-xl p-4 border border-white/5 hover:border-[var(--success)]/20 transition-all duration-300">
+              <div className="bg-[var(--bg-hover)] rounded-xl p-4 border border-[var(--border-subtle)] hover:border-[var(--success)]/20 transition-all duration-300">
                 <div className="flex items-center gap-2 mb-3">
-                  <div className="w-6 h-6 rounded-lg bg-[var(--success)]/10 flex items-center justify-center">
+                  <div className="w-6 h-6 rounded-xl bg-[var(--success)]/10 flex items-center justify-center">
                     <Clock className="w-3 h-3 text-[var(--success)]" />
                   </div>
-                  <div className="text-[12px] uppercase text-[var(--text-muted)] font-medium tracking-wider">Uptime</div>
+                  <div className="text-xs uppercase text-[var(--text-muted)] font-medium tracking-wider">Uptime</div>
                 </div>
-                <div className="text-lg font-mono font-bold text-[var(--success)]">
+                <div className="text-base font-mono font-medium text-[var(--success)]">
                   {Math.floor(status.uptime / 3600)}h {Math.floor((status.uptime % 3600) / 60)}m
                 </div>
               </div>
@@ -1103,8 +1104,8 @@ export default function NodeDetailPage() {
         {/* Security Score Card */}
         <div className="card-xdc">
           <div className="flex items-center gap-3 mb-4">
-            <Shield className="w-5 h-5 text-[var(--accent-blue)]" />
-            <h2 className="text-lg font-semibold">Security Assessment</h2>
+            <Shield className={`${ICON_CARD} text-[var(--accent-blue)]`} />
+            <h2 className="text-base font-medium">Security Assessment</h2>
           </div>
           
           {securityScore > 0 ? (
@@ -1119,9 +1120,9 @@ export default function NodeDetailPage() {
             </div>
           ) : (
             <div className="flex flex-col items-center py-8 text-center">
-              <Shield className="w-10 h-10 text-[var(--text-muted)] mb-3" />
+              <Shield className={`${ICON_EMPTY} text-[var(--text-muted)] mb-3`} />
               <p className="text-sm text-[var(--text-muted)]">Security audit not yet performed</p>
-              <p className="text-xs text-[var(--text-secondary)] mt-1">Run <code className="bg-white/5 px-1.5 py-0.5 rounded">xdc security</code> on the node to generate a report</p>
+              <p className="text-xs text-[var(--text-secondary)] mt-1">Run <code className="bg-[var(--bg-hover)] px-1.5 py-0.5 rounded-xl">xdc security</code> on the node to generate a report</p>
             </div>
           )}
         </div>
@@ -1177,10 +1178,10 @@ export default function NodeDetailPage() {
         <div className="card-xdc">
           <div className="flex items-center justify-between mb-4">
             <div className="flex items-center gap-3">
-              <Shield className="w-5 h-5 text-[var(--critical)]" />
-              <h2 className="text-lg font-semibold">Incidents</h2>
+              <Shield className={`${ICON_CARD} text-[var(--critical)]`} />
+              <h2 className="text-base font-medium">Incidents</h2>
               {activeIncidents.length > 0 && (
-                <span className="px-2 py-0.5 bg-[var(--critical)]/10 text-[var(--critical)] rounded text-xs">{activeIncidents.length} active</span>
+                <span className="px-2 py-0.5 bg-[var(--critical)]/10 text-[var(--critical)] rounded-xl text-xs">{activeIncidents.length} active</span>
               )}
             </div>
           </div>
@@ -1188,12 +1189,12 @@ export default function NodeDetailPage() {
           <div className="space-y-3 max-h-[300px] overflow-y-auto">
             {incidents.length === 0 ? (
               <div className="text-center py-6 text-[var(--text-muted)]">
-                <CheckCircle2 className="w-8 h-8 mx-auto mb-2 text-[var(--success)]" />
+                <CheckCircle2 className={`${ICON_EMPTY} mx-auto mb-2 text-[var(--success)]`} />
                 <p>No incidents recorded</p>
               </div>
             ) : (
               incidents.map((incident) => (
-                <div key={incident.id} className={`p-3 rounded-lg border ${incident.status === 'active' ? 'bg-[var(--critical)]/5 border-[var(--critical)]/20' : 'bg-white/5 border-white/5'}`}>
+                <div key={incident.id} className={`p-3 rounded-xl border ${incident.status === 'active' ? 'bg-[var(--critical)]/5 border-[var(--critical)]/20' : 'bg-[var(--bg-hover)] border-[var(--border-subtle)]'}`}>
                   <div className="flex items-start justify-between">
                     <div className="flex items-center gap-2">
                       <SeverityBadge severity={incident.severity} />
@@ -1202,7 +1203,7 @@ export default function NodeDetailPage() {
                     <div className="flex items-center gap-2">
                       <span className="text-xs text-[var(--text-muted)]">{formatTimeAgo(incident.detected_at)}</span>
                       {incident.status === 'active' && (
-                        <button onClick={() => handleResolveIncident(incident.id)} className="px-2 py-1 bg-[var(--success)]/10 text-[var(--success)] rounded text-xs hover:bg-[var(--success)]/20">
+                        <button onClick={() => handleResolveIncident(incident.id)} className="px-2 py-1 bg-[var(--success)]/10 text-[var(--success)] rounded-xl text-xs hover:bg-[var(--success)]/20">
                           Resolve
                         </button>
                       )}
@@ -1220,15 +1221,15 @@ export default function NodeDetailPage() {
         <div className="card-xdc">
           <div className="flex items-center justify-between mb-4">
             <div className="flex items-center gap-3">
-              <Terminal className="w-5 h-5 text-[var(--text-muted)]" />
-              <h2 className="text-lg font-semibold">Node Logs</h2>
+              <Terminal className={`${ICON_CARD} text-[var(--text-muted)]`} />
+              <h2 className="text-base font-medium">Node Logs</h2>
             </div>
             <div className="flex items-center gap-2">
-              <button onClick={() => fetchLogs(100)} disabled={logsLoading} className="flex items-center gap-2 px-3 py-1.5 bg-white/5 hover:bg-white/10 rounded text-sm transition-colors disabled:opacity-50">
+              <button onClick={() => fetchLogs(100)} disabled={logsLoading} className="flex items-center gap-2 px-3 py-1.5 bg-[var(--bg-hover)] hover:bg-[var(--bg-input)] rounded-xl text-sm transition-colors disabled:opacity-50">
                 {logsLoading ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
                 Fetch Latest 100
               </button>
-              <button onClick={() => setExpandedLogs(!expandedLogs)} className="text-[var(--text-muted)] hover:text-white">
+              <button onClick={() => setExpandedLogs(!expandedLogs)} className="text-[var(--text-muted)] hover:text-[var(--text-primary)]">
                 {expandedLogs ? <ChevronUp className="w-5 h-5" /> : <ChevronDown className="w-5 h-5" />}
               </button>
             </div>
@@ -1240,18 +1241,18 @@ export default function NodeDetailPage() {
                 <div className="relative flex-1">
                   <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--text-muted)]" />
                   <input type="text" placeholder="Filter logs..." value={logFilter} onChange={(e) => setLogFilter(e.target.value)}
-                    className="w-full pl-9 pr-4 py-2 bg-white/5 border border-white/10 rounded-lg text-sm focus:outline-none focus:border-[var(--accent-blue)]" />
+                    className="w-full pl-9 pr-4 py-2 bg-[var(--bg-hover)] border border-[var(--border-input)] rounded-xl text-sm focus:outline-none focus:border-[var(--accent-blue)]" />
                 </div>
-                <button onClick={() => fetchLogs(100, 'error')} className="px-3 py-2 bg-[var(--critical)]/10 text-[var(--critical)] rounded-lg text-sm hover:bg-[var(--critical)]/20">
+                <button onClick={() => fetchLogs(100, 'error')} className="px-3 py-2 bg-[var(--critical)]/10 text-[var(--critical)] rounded-xl text-sm hover:bg-[var(--critical)]/20">
                   Errors Only
                 </button>
               </div>
               
-              <div className="bg-[var(--bg-body)] rounded-lg p-3 font-mono text-xs h-[300px] overflow-y-auto">
+              <div className="bg-[var(--bg-body)] rounded-xl p-3 font-mono text-xs h-[300px] overflow-y-auto">
                 {logs.length === 0 ? (
                   <div className="text-center text-[var(--text-muted)] py-8">
                     <p>Log streaming requires a log aggregation agent on the node.</p>
-                    <p className="mt-2 text-[12px]">Use <code className="bg-white/10 px-1 rounded">xdc logs -f</code> on the node directly, or configure Loki/ELK for remote log access.</p>
+                    <p className="mt-2 text-xs">Use <code className="bg-[var(--bg-input)] px-1 rounded-xl">xdc logs -f</code> on the node directly, or configure Loki/ELK for remote log access.</p>
                   </div>
                 ) : (
                   filteredLogs.map((log, i) => (
@@ -1269,14 +1270,14 @@ export default function NodeDetailPage() {
         <div className="card-xdc">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between mb-4 gap-4">
             <div className="flex items-center gap-3">
-              <Activity className="w-5 h-5 text-[var(--accent-blue)]" />
-              <h2 className="text-lg font-semibold">Metrics History</h2>
+              <Activity className={`${ICON_CARD} text-[var(--accent-blue)]`} />
+              <h2 className="text-base font-medium">Metrics History</h2>
             </div>            
             <div className="flex flex-col sm:flex-row gap-3 sm:items-center">
               <div className="flex gap-1">
                 {[1, 6, 24].map((hours) => (
                   <button key={hours} onClick={() => setTimeRange(hours)}
-                    className={`px-3 py-1.5 rounded text-xs transition-colors min-h-[44px] sm:min-h-0 ${timeRange === hours ? 'bg-[var(--accent-blue)]/20 text-[var(--accent-blue)]' : 'bg-white/5 text-[var(--text-muted)] hover:bg-white/10'}`}>
+                    className={`px-3 py-1.5 rounded-xl text-xs transition-colors min-h-[44px] sm:min-h-0 ${timeRange === hours ? 'bg-[var(--accent-blue)]/20 text-[var(--accent-blue)]' : 'bg-[var(--bg-hover)] text-[var(--text-muted)] hover:bg-[var(--bg-input)]'}`}>
                     {hours}h
                   </button>
                 ))}
@@ -1285,7 +1286,7 @@ export default function NodeDetailPage() {
               <div className="flex gap-1 overflow-x-auto pb-1 sm:pb-0 -mx-4 px-4 sm:mx-0 sm:px-0 scrollbar-hide">
                 {['block_height', 'peer_count', 'cpu_percent', 'memory_percent', 'disk_percent', 'sync_percent'].map((series) => (
                   <button key={series} onClick={() => setSelectedSeries(prev => prev.includes(series) ? prev.filter(s => s !== series) : [...prev, series])}
-                    className={`px-3 py-1.5 rounded text-xs transition-colors whitespace-nowrap flex-shrink-0 min-h-[44px] sm:min-h-0 ${selectedSeries.includes(series) ? 'bg-[var(--accent-blue)]/20 text-[var(--accent-blue)]' : 'bg-white/5 text-[var(--text-muted)]'}`}>
+                    className={`px-3 py-1.5 rounded-xl text-xs transition-colors whitespace-nowrap flex-shrink-0 min-h-[44px] sm:min-h-0 ${selectedSeries.includes(series) ? 'bg-[var(--accent-blue)]/20 text-[var(--accent-blue)]' : 'bg-[var(--bg-hover)] text-[var(--text-muted)]'}`}>
                     {series.replace('_', ' ')}
                   </button>
                 ))}
@@ -1330,13 +1331,13 @@ export default function NodeDetailPage() {
             aria-modal="true"
             aria-labelledby="remove-node-title"
             aria-describedby="remove-node-desc"
-            className="bg-[var(--bg-card)] border border-white/10 rounded-xl p-6 max-w-md w-full mx-4 shadow-2xl"
+            className="bg-[var(--bg-card)] border border-[var(--border-input)] rounded-xl p-6 max-w-md w-full mx-4 shadow-2xl"
           >
             <div className="flex items-center gap-3 mb-4">
               <div className="w-10 h-10 rounded-xl bg-[var(--critical)]/10 flex items-center justify-center">
-                <AlertCircle className="w-5 h-5 text-[var(--critical)]" />
+                <AlertCircle className={`${ICON_CARD} text-[var(--critical)]`} />
               </div>
-              <h3 id="remove-node-title" className="text-lg font-semibold text-[var(--text-primary)]">Remove Node</h3>
+              <h3 id="remove-node-title" className="text-base font-medium text-[var(--text-primary)]">Remove Node</h3>
             </div>
             <p id="remove-node-desc" className="text-[var(--text-secondary)] mb-6 leading-relaxed">
               Are you sure you want to remove <strong className="text-[var(--text-primary)]">{node?.name}</strong>?
@@ -1348,7 +1349,7 @@ export default function NodeDetailPage() {
                 ref={cancelBtnRef}
                 onClick={() => setShowRemoveConfirm(false)}
                 disabled={isRemovingNode}
-                className="px-4 py-2 bg-white/5 hover:bg-white/10 rounded-lg text-sm font-medium transition-colors disabled:opacity-50"
+                className="px-4 py-2 bg-[var(--bg-hover)] hover:bg-[var(--bg-input)] rounded-xl text-sm font-medium transition-colors disabled:opacity-50"
               >
                 Cancel
               </button>
@@ -1356,7 +1357,7 @@ export default function NodeDetailPage() {
                 id="remove-node-confirm-btn"
                 onClick={handleRemoveNode}
                 disabled={isRemovingNode}
-                className="px-4 py-2 bg-[var(--critical)] hover:bg-[var(--critical)]/90 rounded-lg text-sm font-medium text-white transition-colors disabled:opacity-50 flex items-center gap-2"
+                className="px-4 py-2 bg-[var(--critical)] hover:bg-[var(--critical)]/90 rounded-xl text-sm font-medium text-[var(--text-primary)] transition-colors disabled:opacity-50 flex items-center gap-2"
               >
                 {isRemovingNode && <RefreshCw className="w-4 h-4 animate-spin" />}
                 Remove Node

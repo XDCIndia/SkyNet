@@ -47,7 +47,7 @@ function CacheHitGauge({ rate }: { rate: number }) {
           />
         </svg>
         <div className="absolute inset-0 flex flex-col items-center justify-center">
-          <span className="text-xl font-bold font-mono-nums" style={{ color }}>
+          <span className="text-base font-medium font-mono-nums" style={{ color }}>
             {rate.toFixed(0)}%
           </span>
         </div>
@@ -93,7 +93,7 @@ export default function StoragePanel({ data }: StoragePanelProps) {
           <HardDrive className="w-5 h-5 text-[var(--purple)]" />
         </div>
         <div>
-          <h2 className="text-lg font-semibold text-[var(--text-primary)]">Storage & Database</h2>
+          <h2 className="text-base font-medium text-[var(--text-primary)]">Storage & Database</h2>
           <div className="text-sm text-[var(--text-secondary)]">Chain data metrics</div>
         </div>
       </div>
@@ -106,7 +106,7 @@ export default function StoragePanel({ data }: StoragePanelProps) {
               <Database className="w-5 h-5 text-[var(--purple)]" />
               <div>
                 <div className="section-header">Chain Data Size</div>
-                <div className="text-2xl font-bold font-mono-nums text-[var(--text-primary)]">
+                <div className="text-2xl font-medium font-mono-nums text-[var(--text-primary)]">
                   {formatBytes(data.chainDataSize)}
                 </div>
               </div>
@@ -142,7 +142,7 @@ export default function StoragePanel({ data }: StoragePanelProps) {
                 <ArrowUpDown className="w-4 h-4 text-[var(--accent-blue)]" />
                 <span className="section-header">Read Rate</span>
               </div>
-              <div className="text-lg font-semibold font-mono-nums text-[var(--text-primary)]">
+              <div className="text-base font-medium font-mono-nums text-[var(--text-primary)]">
                 {formatBytes(data.diskReadRate)}/s
               </div>
             </div>
@@ -152,7 +152,7 @@ export default function StoragePanel({ data }: StoragePanelProps) {
                 <ArrowUpDown className="w-4 h-4 text-[var(--success)]" />
                 <span className="section-header">Write Rate</span>
               </div>
-              <div className="text-lg font-semibold font-mono-nums text-[var(--text-primary)]">
+              <div className="text-base font-medium font-mono-nums text-[var(--text-primary)]">
                 {formatBytes(data.diskWriteRate)}/s
               </div>
             </div>
@@ -170,14 +170,14 @@ export default function StoragePanel({ data }: StoragePanelProps) {
               <Gauge className="w-4 h-4 text-[var(--warning)]" />
               <span className="section-header">Cache Misses</span>
             </div>
-            <div className="text-2xl font-bold font-mono-nums text-[var(--warning)]">
+            <div className="text-2xl font-medium font-mono-nums text-[var(--warning)]">
               {formatNumber(displayCacheMiss)}
             </div>
           </div>
           
           <div className="p-4 rounded-xl bg-[rgba(255,255,255,0.02)]">
             <div className="section-header mb-2">Compaction Time</div>
-            <div className="text-2xl font-bold font-mono-nums text-[var(--text-primary)]">
+            <div className="text-2xl font-medium font-mono-nums text-[var(--text-primary)]">
               {data.compactTime.toFixed(2)}s
             </div>
           </div>

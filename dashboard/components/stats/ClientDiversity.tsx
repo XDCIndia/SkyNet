@@ -66,14 +66,14 @@ export default function ClientDiversity({ entries, groups: groupsProp, context, 
   return (
     <section
       aria-label="Client diversity"
-      className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-2xl p-4"
+      className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl p-4"
     >
       <div className="flex items-center justify-between gap-3 mb-3 flex-wrap">
         <div className="flex items-center gap-2">
           <Boxes className="w-4 h-4 text-[var(--accent-blue)]" aria-hidden="true" />
-          <h2 className="text-[14px] font-medium text-[var(--text-primary)]">Client Diversity</h2>
+          <h2 className="text-base font-medium text-[var(--text-primary)]">Client Diversity</h2>
         </div>
-        <span className="flex items-center gap-3 text-[12px] text-[var(--text-secondary)]">
+        <span className="flex items-center gap-3 text-xs text-[var(--text-secondary)]">
           <span>
             {total} node{total === 1 ? '' : 's'}
             {context ? ` · ${context}` : ''}
@@ -97,7 +97,7 @@ export default function ClientDiversity({ entries, groups: groupsProp, context, 
           className="mb-3 flex items-start gap-2 rounded-xl border border-[var(--warning)] bg-[var(--bg-input)] px-3 py-2.5"
         >
           <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0 text-[var(--warning)]" aria-hidden="true" />
-          <p className="text-[12px] leading-snug text-[var(--text-primary)]">
+          <p className="text-xs leading-snug text-[var(--text-primary)]">
             <span className="font-medium">Superminority risk:</span> {superminority.name} runs{' '}
             {superminority.pct}% of {total} node{total === 1 ? '' : 's'} (&gt;
             {SUPERMINORITY_THRESHOLD_PCT}%). A bug in this client alone could halt the network —
@@ -128,17 +128,17 @@ export default function ClientDiversity({ entries, groups: groupsProp, context, 
             <div className="flex items-center gap-2">
               <span
                 aria-hidden="true"
-                className="inline-block w-2.5 h-2.5 rounded-sm shrink-0"
+                className="inline-block w-2.5 h-2.5 rounded-xl shrink-0"
                 style={{ backgroundColor: groupColor(g, i) }}
               />
-              <span className="text-[13px] font-medium text-[var(--text-primary)] truncate">
+              <span className="text-sm font-medium text-[var(--text-primary)] truncate">
                 {g.name}
               </span>
-              <span className="ml-auto text-[12px] tabular-nums text-[var(--text-secondary)] whitespace-nowrap">
+              <span className="ml-auto text-xs tabular-nums text-[var(--text-secondary)] whitespace-nowrap">
                 {g.count} · {g.pct}%
               </span>
             </div>
-            <p className="mt-0.5 pl-[18px] text-[11px] font-mono text-[var(--text-tertiary)] truncate">
+            <p className="mt-0.5 pl-[18px] text-xs font-mono text-[var(--text-tertiary)] truncate">
               {versionSummary(g)}
             </p>
           </li>

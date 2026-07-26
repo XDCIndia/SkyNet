@@ -35,9 +35,9 @@ function statusDot(status: FleetNode['status']) {
     online: 'bg-green-500',
     syncing: 'bg-yellow-500',
     offline: 'bg-red-500',
-    unknown: 'bg-gray-500',
+    unknown: 'bg-[var(--bg-card-hover)]',
   };
-  return <span className={`inline-block w-2 h-2 rounded-full ${map[status] ?? 'bg-gray-500'}`} />;
+  return <span className={`inline-block w-2 h-2 rounded-full ${map[status] ?? 'bg-[var(--bg-card-hover)]'}`} />;
 }
 
 function scoreColor(score: number) {
@@ -50,7 +50,7 @@ function diskBar(pct: number) {
   const color = pct >= 90 ? 'bg-red-500' : pct >= 70 ? 'bg-yellow-500' : 'bg-cyan-500';
   return (
     <div className="flex items-center gap-2">
-      <div className="w-16 bg-gray-700 rounded-full h-1.5">
+      <div className="w-16 bg-[var(--bg-card-hover)] rounded-full h-1.5">
         <div className={`${color} h-1.5 rounded-full`} style={{ width: `${Math.min(pct, 100)}%` }} />
       </div>
       <span className="text-xs">{pct.toFixed(0)}%</span>
@@ -62,7 +62,7 @@ function syncBar(pct: number) {
   const color = pct >= 100 ? 'bg-green-500' : pct >= 90 ? 'bg-cyan-500' : 'bg-yellow-500';
   return (
     <div className="flex items-center gap-2">
-      <div className="w-16 bg-gray-700 rounded-full h-1.5">
+      <div className="w-16 bg-[var(--bg-card-hover)] rounded-full h-1.5">
         <div className={`${color} h-1.5 rounded-full`} style={{ width: `${Math.min(pct, 100)}%` }} />
       </div>
       <span className="text-xs">{pct.toFixed(1)}%</span>
@@ -89,7 +89,7 @@ export default function ComparisonTable({ nodes, networkHeight }: ComparisonTabl
   };
 
   const sortArrow = (key: SortKey) => {
-    if (sortKey !== key) return <span className="text-gray-600">⇅</span>;
+    if (sortKey !== key) return <span className="text-[var(--text-tertiary)]">⇅</span>;
     return sortDir === 'asc' ? '▲' : '▼';
   };
 
@@ -104,7 +104,7 @@ export default function ComparisonTable({ nodes, networkHeight }: ComparisonTabl
 
   const th = (label: string, key: SortKey) => (
     <th
-      className="text-left py-2 pr-4 text-xs text-gray-400 cursor-pointer select-none hover:text-white whitespace-nowrap"
+      className="text-left py-2 pr-4 text-xs text-[var(--text-secondary)] cursor-pointer select-none hover:text-[var(--text-primary)] whitespace-nowrap"
       onClick={() => toggleSort(key)}
     >
       {label} {sortArrow(key)}
@@ -112,15 +112,15 @@ export default function ComparisonTable({ nodes, networkHeight }: ComparisonTabl
   );
 
   return (
-    <div className="bg-gray-800 rounded-xl p-5">
+    <div className="bg-[var(--bg-card)] rounded-xl p-5">
       <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
-        <h2 className="text-lg font-semibold text-white">Fleet Comparison</h2>
+        <h2 className="text-base font-medium text-[var(--text-primary)]">Fleet Comparison</h2>
         <input
           type="text"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Filter nodes…"
-          className="text-sm bg-gray-700 text-white rounded-lg px-3 py-1.5 outline-none focus:ring-2 focus:ring-cyan-500 w-44"
+          className="text-sm bg-[var(--bg-card-hover)] text-[var(--text-primary)] rounded-xl px-3 py-1.5 outline-none focus:ring-2 focus:ring-cyan-500 w-44"
         />
       </div>
 
@@ -132,9 +132,9 @@ export default function ComparisonTable({ nodes, networkHeight }: ComparisonTabl
           { label: 'Syncing', value: nodes.filter((n) => n.status === 'syncing').length },
           { label: 'Offline', value: nodes.filter((n) => n.status === 'offline').length },
         ].map(({ label, value }) => (
-          <div key={label} className="bg-gray-700 rounded-lg p-3 text-center">
-            <p className="text-2xl font-bold text-white">{value}</p>
-            <p className="text-xs text-gray-400">{label}</p>
+          <div key={label} className="bg-[var(--bg-card-hover)] rounded-xl p-3 text-center">
+            <p className="text-2xl font-medium text-[var(--text-primary)]">{value}</p>
+            <p className="text-xs text-[var(--text-secondary)]">{label}</p>
           </div>
         ))}
       </div>
@@ -142,11 +142,11 @@ export default function ComparisonTable({ nodes, networkHeight }: ComparisonTabl
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
-            <tr className="border-b border-gray-700">
-              <th className="text-left py-2 pr-4 text-xs text-gray-400 w-4">#</th>
+            <tr className="border-b border-[var(--border-card)]">
+              <th className="text-left py-2 pr-4 text-xs text-[var(--text-secondary)] w-4">#</th>
               {th('Node', 'name')}
-              <th className="text-left py-2 pr-4 text-xs text-gray-400">Client</th>
-              <th className="text-left py-2 pr-4 text-xs text-gray-400">Status</th>
+              <th className="text-left py-2 pr-4 text-xs text-[var(--text-secondary)]">Client</th>
+              <th className="text-left py-2 pr-4 text-xs text-[var(--text-secondary)]">Status</th>
               {th('Block', 'blockHeight')}
               {th('Peers', 'peerCount')}
               {th('Sync', 'syncPercent')}
@@ -158,20 +158,20 @@ export default function ComparisonTable({ nodes, networkHeight }: ComparisonTabl
             {filtered.map((node, idx) => (
               <tr
                 key={node.id}
-                className="border-b border-gray-700/50 hover:bg-gray-700/40 cursor-pointer"
+                className="border-b border-[var(--border-card)]/50 hover:bg-[var(--bg-card-hover)]/40 cursor-pointer"
                 onClick={() => (window.location.href = `/nodes/${node.id}`)}
               >
-                <td className="py-2 pr-4 text-gray-500 text-xs">{idx + 1}</td>
+                <td className="py-2 pr-4 text-[var(--text-tertiary)] text-xs">{idx + 1}</td>
                 <td className="py-2 pr-4">
                   <a href={`/nodes/${node.id}`} className="text-cyan-300 hover:underline font-medium">
                     {node.name}
                   </a>
                   {node.location && (
-                    <span className="block text-xs text-gray-500">{node.location}</span>
+                    <span className="block text-xs text-[var(--text-tertiary)]">{node.location}</span>
                   )}
                 </td>
                 <td className="py-2 pr-4">
-                  <span className="text-xs bg-gray-700 px-2 py-0.5 rounded-full text-gray-300">
+                  <span className="text-xs bg-[var(--bg-card-hover)] px-2 py-0.5 rounded-full text-[var(--text-secondary)]">
                     {node.clientType}
                   </span>
                 </td>
@@ -193,7 +193,7 @@ export default function ComparisonTable({ nodes, networkHeight }: ComparisonTabl
                 <td className="py-2 pr-4">{syncBar(node.syncPercent)}</td>
                 <td className="py-2 pr-4">{diskBar(node.diskPercent)}</td>
                 <td className="py-2">
-                  <span className={`font-bold text-sm ${scoreColor(node.healthScore)}`}>
+                  <span className={`font-medium text-sm ${scoreColor(node.healthScore)}`}>
                     {node.healthScore}
                   </span>
                 </td>
@@ -202,7 +202,7 @@ export default function ComparisonTable({ nodes, networkHeight }: ComparisonTabl
           </tbody>
         </table>
         {filtered.length === 0 && (
-          <p className="text-center text-gray-500 py-6 text-sm">No nodes match your filter.</p>
+          <p className="text-center text-[var(--text-tertiary)] py-6 text-sm">No nodes match your filter.</p>
         )}
       </div>
     </div>
