@@ -51,16 +51,16 @@ const NETWORK_ROW = {
 describe('buildNodesMessageData', () => {
   it('unmasked variant passes IPs and operator strings through', () => {
     const out = buildNodesMessageData([NODE_ROW], [NETWORK_ROW], false);
-    expect(out.nodes[0].ip).toBe('167.235.13.113');
-    expect(out.nodes[0].name).toBe('geth-apothem-167.235.13.113');
-    expect(out.nodes[0].clientVersion).toBe('Geth/v1.13.14 stable 45.67.89.10');
+    expect(out.nodes[0]!.ip).toBe('167.235.13.113');
+    expect(out.nodes[0]!.name).toBe('geth-apothem-167.235.13.113');
+    expect(out.nodes[0]!.clientVersion).toBe('Geth/v1.13.14 stable 45.67.89.10');
   });
 
   it('masked (anon) variant redacts the ip field AND IPs embedded in operator strings', () => {
     const out = buildNodesMessageData([NODE_ROW], [NETWORK_ROW], true);
-    expect(out.nodes[0].ip).toBe('167.235.13.x');
-    expect(out.nodes[0].name).toBe('geth-apothem-167.235.13.x');
-    expect(out.nodes[0].clientVersion).toBe('Geth/v1.13.14 stable 45.67.89.x');
+    expect(out.nodes[0]!.ip).toBe('167.235.13.x');
+    expect(out.nodes[0]!.name).toBe('geth-apothem-167.235.13.x');
+    expect(out.nodes[0]!.clientVersion).toBe('Geth/v1.13.14 stable 45.67.89.x');
     // The SSR/HTML path must never contain a raw IPv4 anywhere in the frame.
     expect(JSON.stringify(out)).not.toMatch(/\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b/);
   });
@@ -79,15 +79,15 @@ describe('buildNodesMessageData', () => {
       blocksFresh: true,
     });
     const stale = buildNodesMessageData([], [{ ...NETWORK_ROW, blocks_fresh: false }], true);
-    expect(stale.network[0].blocksFresh).toBe(false);
+    expect(stale.network[0]!.blocksFresh).toBe(false);
   });
 
   it('tolerates NULL metric columns (unsynced/offline nodes)', () => {
     const nullRow = { ...NODE_ROW, block_height: null, propagation_ms: null, peer_count: null, last_committed_number: null };
     const out = buildNodesMessageData([nullRow], [], true);
-    expect(out.nodes[0].blockNumber).toBeNull();
-    expect(out.nodes[0].propagationMs).toBeNull();
-    expect(out.nodes[0].lastCommitted).toBeNull();
+    expect(out.nodes[0]!.blockNumber).toBeNull();
+    expect(out.nodes[0]!.propagationMs).toBeNull();
+    expect(out.nodes[0]!.lastCommitted).toBeNull();
   });
 });
 

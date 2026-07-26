@@ -267,7 +267,7 @@ export async function POST(request: NextRequest) {
       
       // Extract issue number from URL
       const match = issueUrl.match(/\/issues\/(\d+)/);
-      issueNumber = match ? parseInt(match[1]) : 0;
+      issueNumber = match ? parseInt(match[1]!) : 0;
 
       action = 'created';
 

@@ -249,13 +249,13 @@ export function validateQuery<T>(
  * Wrap an API route handler with error handling
  */
 export function withErrorHandling<R extends Request = Request, T = unknown>(
-  handler: (req: R, context: T) => Promise<NextResponse>
-): (req: R, context: T) => Promise<NextResponse> {
-  return async (req: R, context: T) => {
+  handler: (req: R, context: T) => Promise<Response>
+): (req: R, context?: T) => Promise<Response> {
+  return async (req: R, context?: T) => {
     const requestId = crypto.randomUUID();
 
     try {
-      const response = await handler(req, context);
+      const response = await handler(req, context as T);
       
       // Add request ID to successful responses
       response.headers.set('x-request-id', requestId);

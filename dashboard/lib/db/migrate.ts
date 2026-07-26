@@ -145,10 +145,10 @@ async function loadMigrations(): Promise<Migration[]> {
       if (!match) continue;
 
       const [, idStr, name, direction] = match;
-      const id = parseInt(idStr, 10);
+      const id = parseInt(idStr!, 10);
 
       if (!grouped.has(id)) {
-        grouped.set(id, { name });
+        grouped.set(id, { name: name! });
       }
 
       const content = await fs.readFile(path.join(MIGRATIONS_DIR, file), 'utf-8');

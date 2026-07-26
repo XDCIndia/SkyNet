@@ -58,7 +58,7 @@ describe('rate-limiter observation buffer (#168)', () => {
 
     const obs = getRateLimitObservations();
     expect(obs).toHaveLength(2);
-    expect(obs[0].minute).not.toBe(obs[1].minute);
+    expect(obs[0]!.minute).not.toBe(obs[1]!.minute);
   });
 
   it('counts limited decisions separately when ceiling is exceeded', () => {
@@ -90,6 +90,6 @@ describe('rate-limiter observation buffer (#168)', () => {
 
     const obs = getRateLimitObservations();
     expect(obs).toHaveLength(1);
-    expect(obs[0].count).toBe(1);
+    expect(obs[0]!.count).toBe(1);
   });
 });

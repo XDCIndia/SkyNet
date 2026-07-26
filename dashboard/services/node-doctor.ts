@@ -58,6 +58,6 @@ export async function diagnoseNode(nodeId: string): Promise<Diagnosis> {
   else if (alerts.rows?.some((a: any) => a.type === 'sync_stall')) { templateKey = 'sync_stall'; status = 'warning'; }
   else if ((n.peer_count ?? 0) < 2) { templateKey = 'peer_drop'; status = 'warning'; }
 
-  const { narrative, recommendations } = TEMPLATES[templateKey](ctx);
+  const { narrative, recommendations } = TEMPLATES[templateKey]!(ctx);
   return { nodeId, status, narrative, recommendations, timestamp: new Date().toISOString() };
 }
