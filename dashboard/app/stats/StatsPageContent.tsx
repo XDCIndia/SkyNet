@@ -230,6 +230,7 @@ export default function StatsPageContent({
                 clientVersion: n.clientVersion,
               }))}
               context={selected === 'all' ? 'All networks' : networkLabel(selected)}
+              trendLink
             />
 
             {/* ③ Network selector (chain ids from live data) */}
