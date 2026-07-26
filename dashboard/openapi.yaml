@@ -303,6 +303,15 @@ paths:
       responses:
         '200':
           description: Success
+  /api/cron/mempool:
+    post:
+      summary: Submit cron mempool
+      description: Deprecated unversioned route. No public successor.
+      deprecated: true
+      tags: [legacy]
+      responses:
+        '200':
+          description: Success
   /api/diagnostics:
     get:
       summary: Get diagnostics snapshot
@@ -346,63 +355,6 @@ paths:
       deprecated: true
       tags: [legacy]
       security: []
-      responses:
-        '200':
-          description: Success
-  /api/gateway/{path}:
-    delete:
-      summary: Proxy a request to the RPC gateway upstream
-      description: Deprecated unversioned route. Internal RPC gateway proxy — no public successor.
-      deprecated: true
-      tags: [legacy]
-      parameters:
-        - name: path
-          in: path
-          required: true
-          schema:
-            type: string
-      responses:
-        '200':
-          description: Success
-    get:
-      summary: Proxy a request to the RPC gateway upstream
-      description: Deprecated unversioned route. Internal RPC gateway proxy — no public successor.
-      deprecated: true
-      tags: [legacy]
-      parameters:
-        - name: path
-          in: path
-          required: true
-          schema:
-            type: string
-      responses:
-        '200':
-          description: Success
-    post:
-      summary: Proxy a request to the RPC gateway upstream
-      description: Deprecated unversioned route. Internal RPC gateway proxy — no public successor.
-      deprecated: true
-      tags: [legacy]
-      parameters:
-        - name: path
-          in: path
-          required: true
-          schema:
-            type: string
-      responses:
-        '200':
-          description: Success
-    put:
-      summary: Proxy a request to the RPC gateway upstream
-      description: Deprecated unversioned route. Internal RPC gateway proxy — no public successor.
-      deprecated: true
-      tags: [legacy]
-      parameters:
-        - name: path
-          in: path
-          required: true
-          schema:
-            type: string
       responses:
         '200':
           description: Success
@@ -798,6 +750,14 @@ paths:
       responses:
         '200':
           description: Success
+  /api/v1/consensus/sealing-accountability:
+    get:
+      summary: List consensus sealing accountability
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
   /api/v1/consensus/validators:
     get:
       summary: List validator performance
@@ -1093,6 +1053,14 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/MasternodeStats'
+  /api/v1/mempool/summary:
+    get:
+      summary: List mempool summary
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
   /api/v1/metrics:
     get:
       summary: Get aggregated dashboard metrics
@@ -1155,6 +1123,14 @@ paths:
                     type: boolean
                   data:
                     $ref: '#/components/schemas/NetworkHealth'
+  /api/v1/network/rpc-health:
+    get:
+      summary: List network rpc health
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
   /api/v1/network/stats:
     get:
       summary: Get network statistics
@@ -1164,6 +1140,14 @@ paths:
       responses:
         '200':
           description: Network statistics
+  /api/v1/network/upgrades:
+    get:
+      summary: List network upgrades
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
   /api/v1/nodes:
     get:
       summary: List registered nodes
@@ -1357,6 +1341,20 @@ paths:
           description: Success
     post:
       summary: Record a node restart
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+  /api/v1/nodes/{id}/stall-risk:
+    get:
+      summary: List nodes stall risk
+      description: Auto-generated scaffold — hand-fill request/response details.
       tags: [v1]
       parameters:
         - name: id
@@ -1574,6 +1572,61 @@ paths:
       tags: [v1]
       parameters:
         - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+  /api/v1/upgrades:
+    get:
+      summary: List upgrades
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Submit upgrades
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+  /api/v1/upgrades/{id}:
+    delete:
+      summary: Delete upgrades
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+    get:
+      summary: Get upgrades
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+    patch:
+      summary: Update upgrades
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      parameters:
+        - name: id
           in: path
           required: true
           schema:
