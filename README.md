@@ -762,7 +762,7 @@ docker compose up -d
 | `WEBSOCKET_URL` | No | WebSocket server URL |
 | `REDIS_URL` | No | Redis URL for distributed rate limiting |
 | `LOG_LEVEL` | No | Logging level (debug/info/warn/error) |
-| `CORS_ALLOWED_ORIGINS` | No | Comma-separated allowed origins |
+| `CORS_ALLOWED_ORIGINS` | No | Comma-separated CORS allowlist. Default: same-origin only (no `Access-Control-Allow-Origin` for absent/mismatched `Origin`); credentials are never allowed |
 
 ### Production Deployment
 

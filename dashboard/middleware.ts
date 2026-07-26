@@ -17,6 +17,7 @@ import {
   maybeWarnNoRedis,
 } from './lib/rate-limiter';
 import { csrfMiddleware } from './lib/csrf';
+import { handleCORS } from './lib/cors';
 import { logApiRequest } from './lib/request-logger';
 
 // =============================================================================
@@ -26,19 +27,6 @@ import { logApiRequest } from './lib/request-logger';
 const API_VERSIONS = ['v1', 'v2'];
 const DEPRECATED_VERSIONS: string[] = [];
 const SUNSET_DATES: Record<string, string> = {};
-
-const CORS_CONFIG = {
-  allowedOrigins: process.env.CORS_ALLOWED_ORIGINS?.split(',') || ['*'],
-  allowedMethods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
-  allowedHeaders: [
-    'Content-Type',
-    'Authorization',
-    'X-API-Version',
-    'X-Request-ID',
-    'X-Node-ID',
-  ],
-  maxAge: 86400,
-};
 
 // =============================================================================
 // Security Headers
@@ -103,32 +91,9 @@ function addVersionHeaders(response: NextResponse, version: string): void {
 }
 
 // =============================================================================
-// CORS Handling
+// CORS Handling — owned by lib/cors.ts (Issue #459: same-origin default,
+// no ACAO on absent/mismatched Origin, no first-origin fallback).
 // =============================================================================
-
-function handleCORS(req: NextRequest, response: NextResponse): NextResponse {
-  const origin = req.headers.get('origin');
-
-  // Check if origin is allowed
-  const allowedOrigin = CORS_CONFIG.allowedOrigins.includes('*')
-    ? '*'
-    : CORS_CONFIG.allowedOrigins.find((o) => o === origin) || CORS_CONFIG.allowedOrigins[0];
-
-  response.headers.set('Access-Control-Allow-Origin', allowedOrigin || '');
-  response.headers.set('Access-Control-Allow-Methods', CORS_CONFIG.allowedMethods.join(', '));
-  response.headers.set('Access-Control-Allow-Headers', CORS_CONFIG.allowedHeaders.join(', '));
-  response.headers.set('Access-Control-Max-Age', String(CORS_CONFIG.maxAge));
-
-  // Handle preflight requests
-  if (req.method === 'OPTIONS') {
-    return new NextResponse(null, {
-      status: 204,
-      headers: response.headers,
-    });
-  }
-
-  return response;
-}
 
 // =============================================================================
 // Rate Limiting

@@ -40,16 +40,8 @@ const nextConfig = {
     // Falls back to env var if already set (e.g. CI), else "unknown".
     NEXT_PUBLIC_BUILD_SHA: process.env.NEXT_PUBLIC_BUILD_SHA || 'unknown',
   },
-  // CORS Configuration - Issue #337 fix
   // Security Headers - Issue #552 fix
   async headers() {
-    const allowedOrigins = process.env.ALLOWED_ORIGINS?.split(',') || [
-      'https://net.xdc.network',
-      'https://dashboard.xdc.network',
-      'http://localhost:3000',
-    ];
-    
-    // Security headers for all routes
     const securityHeaders = [
       {
         key: 'X-DNS-Prefetch-Control',
@@ -87,31 +79,8 @@ const nextConfig = {
         source: '/:path*',
         headers: securityHeaders,
       },
-      {
-        source: '/api/:path*',
-        headers: [
-          ...securityHeaders,
-          {
-            key: 'Access-Control-Allow-Origin',
-            value: allowedOrigins.join(', '),
-          },
-          {
-            key: 'Access-Control-Allow-Methods',
-            value: 'GET, POST, PUT, DELETE, PATCH, OPTIONS',
-          },
-          {
-            key: 'Access-Control-Allow-Headers',
-            value: 'Content-Type, Authorization',
-          },
-          // No Access-Control-Allow-Credentials: auth is Authorization-header
-          // based (no cookie flow), and ACAC:true combined with the
-          // middleware's Allow-Origin:* is spec-invalid.
-          {
-            key: 'Access-Control-Max-Age',
-            value: '86400',
-          },
-        ],
-      },
+      // No CORS headers here — middleware (lib/cors.ts) is the single owner
+      // of Access-Control-* headers (Issue #459).
     ];
   },
 };

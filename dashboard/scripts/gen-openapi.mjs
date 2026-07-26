@@ -76,7 +76,6 @@ const LEGACY_SUCCESSORS = {
   '/api/export/social-card': 'Internal rendering endpoint — no public successor.',
   '/api/fleet': 'Use `/api/v1/fleet/status` instead.',
   '/api/fleet/health': 'Use `/api/v2/network/health` instead.',
-  '/api/gateway/{path}': 'Internal RPC gateway proxy — no public successor.',
   '/api/internal/metrics': 'Internal Prometheus scrape endpoint — no public successor.',
   '/api/localnet/status': 'Localnet development helper — no public successor.',
   '/api/nodes': 'Use `/api/v1/nodes` instead.',
