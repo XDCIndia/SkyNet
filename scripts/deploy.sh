@@ -30,6 +30,7 @@
 #   DRY_RUN         Set to 1 to skip pm2/git       (default: unset)
 
 set -euo pipefail
+umask 077
 
 # ---------------------------------------------------------------------------
 # Configuration (all overridable via environment)
@@ -47,9 +48,13 @@ DRY_RUN="${DRY_RUN:-0}"
 # Internal state
 TIMESTAMP=$(date -u '+%Y%m%dT%H%M%SZ')
 LOG_FILE="${LOG_DIR}/${TIMESTAMP}.log"
-PRE_DEPLOY_SHA_FILE="/tmp/skynet-pre-deploy.sha"
-PRE_DEPLOY_ENV_BACKUP="/tmp/skynet-pre-deploy-env.${TIMESTAMP}"
-PRE_DEPLOY_PM2_FILE="/tmp/skynet-pre-deploy-pm2.json"
+# Pre-deploy state (including the .env backup) lives in a private, 0700
+# directory — never directly in world-readable /tmp.
+PRE_DEPLOY_DIR=$(mktemp -d "${TMPDIR:-/tmp}/skynet-pre-deploy.XXXXXXXX")
+chmod 700 "${PRE_DEPLOY_DIR}"
+PRE_DEPLOY_SHA_FILE="${PRE_DEPLOY_DIR}/pre-deploy.sha"
+PRE_DEPLOY_ENV_BACKUP="${PRE_DEPLOY_DIR}/env.${TIMESTAMP}"
+PRE_DEPLOY_PM2_FILE="${PRE_DEPLOY_DIR}/pm2.json"
 
 DEPLOY_START_EPOCH=$(date +%s)
 ROLLED_BACK=false
@@ -92,7 +97,7 @@ check_idempotent() {
 
   if [[ "${local_sha}" == "${origin_sha}" && -n "${origin_sha}" && "${origin_sha}" != "none" ]]; then
     log "Already at origin/main (${local_sha:0:8}) — nothing to deploy."
-    log "To force a redeploy, push a new commit or delete /tmp/skynet-pre-deploy.sha."
+    log "To force a redeploy, push a new commit."
     exit 0
   fi
 }
@@ -110,12 +115,15 @@ capture_pre_deploy_state() {
   echo "${PRE_SHA}" > "${PRE_DEPLOY_SHA_FILE}"
   log "Pre-deploy SHA: ${PRE_SHA:0:12} → saved to ${PRE_DEPLOY_SHA_FILE}"
 
-  # .env backup (if it exists)
+  # .env backup (if it exists) — contains secrets, keep it 0600 in the
+  # private pre-deploy directory.
   if [[ -f "${DASHBOARD_DIR}/.env" ]]; then
     cp "${DASHBOARD_DIR}/.env" "${PRE_DEPLOY_ENV_BACKUP}"
+    chmod 600 "${PRE_DEPLOY_ENV_BACKUP}"
     log ".env backed up to ${PRE_DEPLOY_ENV_BACKUP}"
   elif [[ -f "${DASHBOARD_DIR}/.env.local" ]]; then
     cp "${DASHBOARD_DIR}/.env.local" "${PRE_DEPLOY_ENV_BACKUP}.local"
+    chmod 600 "${PRE_DEPLOY_ENV_BACKUP}.local"
     log ".env.local backed up to ${PRE_DEPLOY_ENV_BACKUP}.local"
   else
     warn "No .env or .env.local found — skipping env backup"

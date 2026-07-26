@@ -39,7 +39,7 @@ create_backup() {
     local backup_path="${BACKUP_DIR}/${BACKUP_NAME}.tar.gz"
     
     log "Creating archive..."
-    tar -czf "${backup_path}" -C "$(dirname ${NODE_DATA_DIR})" "$(basename ${NODE_DATA_DIR})" 2>/dev/null || {
+    tar -czf "${backup_path}" -C "$(dirname "${NODE_DATA_DIR}")" "$(basename "${NODE_DATA_DIR}")" || {
         log "ERROR: Failed to create backup archive"
         exit 1
     }
@@ -61,7 +61,7 @@ create_backup() {
     fi
     
     # Create metadata
-    cat > "${BACKUP_DIR}/${BACKUP_NAME}.meta.json" <> EOF
+    cat > "${BACKUP_DIR}/${BACKUP_NAME}.meta.json" << EOF
 {
     "backup_name": "${BACKUP_NAME}",
     "timestamp": "$(date -Iseconds)",
@@ -69,10 +69,13 @@ create_backup() {
     "encrypted": $([ -n "${ENCRYPTION_KEY}" ] && echo "true" || echo "false"),
     "s3_uploaded": $([ -n "${S3_BUCKET}" ] && echo "true" || echo "false"),
     "node_data_dir": "${NODE_DATA_DIR}",
-    "checksum": "$(md5sum ${backup_path} | awk '{print $1}')"
+    "checksum": "$(md5sum "${backup_path}" | awk '{print $1}')"
 }
 EOF
-    
+
+    # Never trust a backup that has not been verified
+    verify_backup "${BACKUP_NAME}"
+
     log "Backup completed: ${backup_path}"
     echo "${backup_path}"
 }
@@ -93,45 +96,87 @@ list_backups() {
 restore_backup() {
     local backup_name="$1"
     local target_dir="${2:-${NODE_DATA_DIR}}"
-    
+
     log "Starting restore: ${backup_name}"
-    
+
     local backup_file="${BACKUP_DIR}/${backup_name}.tar.gz"
     local encrypted_file="${backup_file}.enc"
-    
-    # Check if backup exists
+    local meta_file="${BACKUP_DIR}/${backup_name}.meta.json"
+    local artifact=""
+
+    # Locate the backup artifact
     if [ -f "${encrypted_file}" ]; then
+        artifact="${encrypted_file}"
+    elif [ -f "${backup_file}" ]; then
+        artifact="${backup_file}"
+    else
+        log "ERROR: Backup not found: ${backup_name}"
+        exit 1
+    fi
+
+    # Verify the archive against the checksum recorded at backup time,
+    # BEFORE touching any live data.
+    if [ -f "${meta_file}" ]; then
+        local expected_checksum actual_checksum
+        expected_checksum=$(grep -o '"checksum": *"[0-9a-f]\{32\}"' "${meta_file}" | grep -o '[0-9a-f]\{32\}' | head -1)
+        if [ -z "${expected_checksum}" ]; then
+            log "ERROR: No checksum recorded in metadata: ${meta_file}"
+            exit 1
+        fi
+        actual_checksum=$(md5sum "${artifact}" | awk '{print $1}')
+        if [ "${actual_checksum}" != "${expected_checksum}" ]; then
+            log "ERROR: Checksum mismatch for ${artifact}"
+            log "  expected: ${expected_checksum}"
+            log "  actual:   ${actual_checksum}"
+            log "Refusing to restore from a corrupted or tampered archive."
+            exit 1
+        fi
+        log "✓ Checksum verified"
+    else
+        log "WARNING: No metadata file for ${backup_name} — cannot verify checksum"
+    fi
+
+    # Destructive operation: require explicit typed confirmation unless FORCE=1
+    if [ "${FORCE:-0}" != "1" ]; then
+        echo "WARNING: This will REPLACE the contents of ${target_dir} with backup '${backup_name}'."
+        echo "         The current data will be moved aside to ${target_dir}.backup.<timestamp>."
+        read -r -p "Type 'yes' to continue: " confirm
+        if [ "${confirm}" != "yes" ]; then
+            log "Restore aborted."
+            exit 1
+        fi
+    fi
+
+    # Decrypt if needed
+    if [ "${artifact}" = "${encrypted_file}" ]; then
         if [ -z "${ENCRYPTION_KEY}" ]; then
             log "ERROR: Backup is encrypted but ENCRYPTION_KEY not set"
             exit 1
         fi
-        
+
         log "Decrypting backup..."
         openssl enc -aes-256-cbc -d -in "${encrypted_file}" -out "${backup_file}" -k "${ENCRYPTION_KEY}"
-    elif [ ! -f "${backup_file}" ]; then
-        log "ERROR: Backup not found: ${backup_name}"
-        exit 1
     fi
-    
+
     # Stop node
     log "Stopping XDC node..."
     docker-compose stop xdc 2>/dev/null || docker stop xdc-node 2>/dev/null || true
-    
+
     # Backup current data
     if [ -d "${target_dir}" ]; then
         log "Backing up current data..."
         mv "${target_dir}" "${target_dir}.backup.$(date +%s)"
     fi
-    
+
     # Extract backup
     log "Restoring from backup..."
-    mkdir -p "$(dirname ${target_dir})"
-    tar -xzf "${backup_file}" -C "$(dirname ${target_dir})"
-    
+    mkdir -p "$(dirname "${target_dir}")"
+    tar -xzf "${backup_file}" -C "$(dirname "${target_dir}")"
+
     # Start node
     log "Starting XDC node..."
     docker-compose start xdc 2>/dev/null || docker start xdc-node 2>/dev/null || true
-    
+
     log "Restore completed"
 }
 
@@ -142,24 +187,31 @@ verify_backup() {
     local encrypted_file="${backup_file}.enc"
     
     log "Verifying backup: ${backup_name}"
-    
+
     if [ -f "${encrypted_file}" ]; then
         if [ -z "${ENCRYPTION_KEY}" ]; then
             log "ERROR: Cannot verify - backup encrypted and no key provided"
             exit 1
         fi
-        
+
         log "Decrypting for verification..."
-        openssl enc -aes-256-cbc -d -in "${encrypted_file}" | tar -tzf - > /dev/null
+        if openssl enc -aes-256-cbc -d -in "${encrypted_file}" -k "${ENCRYPTION_KEY}" | tar -tzf - > /dev/null; then
+            log "✓ Backup verification successful"
+        else
+            log "✗ Backup verification failed"
+            exit 1
+        fi
     else
-        tar -tzf "${backup_file}" > /dev/null
-    fi
-    
-    if [ $? -eq 0 ]; then
-        log "✓ Backup verification successful"
-    else
-        log "✗ Backup verification failed"
-        exit 1
+        if [ ! -f "${backup_file}" ]; then
+            log "ERROR: Backup not found: ${backup_name}"
+            exit 1
+        fi
+        if tar -tzf "${backup_file}" > /dev/null; then
+            log "✓ Backup verification successful"
+        else
+            log "✗ Backup verification failed"
+            exit 1
+        fi
     fi
 }
 
@@ -204,9 +256,9 @@ case "${1:-}" in
         echo "Usage: $0 <command> [options]"
         echo ""
         echo "Commands:"
-        echo "  create              Create a new backup"
+        echo "  create              Create a new backup (verified before completion)"
         echo "  list                List all backups"
-        echo "  restore <name>     Restore from backup"
+        echo "  restore <name>     Restore from backup (asks for confirmation; set FORCE=1 to skip)"
         echo "  verify <name>      Verify backup integrity"
         echo "  cleanup             Remove old backups"
         echo ""
