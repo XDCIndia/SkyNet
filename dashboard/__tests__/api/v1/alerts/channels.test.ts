@@ -152,6 +152,72 @@ describe('PUT /api/v1/alerts/channels — auth required (#180)', () => {
   });
 });
 
+describe('POST/PUT /api/v1/alerts/channels — webhook SSRF guard (#460)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('POST rejects webhook configs targeting private/loopback hosts', async () => {
+    const req = createAuthenticatedRequest('POST', '/api/v1/alerts/channels', {
+      body: {
+        name: 'evil-webhook',
+        channelType: 'webhook',
+        config: { url: 'http://169.254.169.254/latest/meta-data' },
+        isActive: true,
+      },
+    });
+    const res = await POST(req, {} as never);
+    expect(res.status).toBe(400);
+    const body = await res.json();
+    expect(JSON.stringify(body)).toContain('Webhook URL rejected');
+    // Nothing must be persisted
+    expect(mockQuery).not.toHaveBeenCalled();
+  });
+
+  it('POST rejects webhook URLs with embedded credentials', async () => {
+    const req = createAuthenticatedRequest('POST', '/api/v1/alerts/channels', {
+      body: {
+        name: 'cred-webhook',
+        channelType: 'webhook',
+        config: { url: 'https://user:pass@hooks.example.com/incident' },
+        isActive: true,
+      },
+    });
+    const res = await POST(req, {} as never);
+    expect(res.status).toBe(400);
+    expect(mockQuery).not.toHaveBeenCalled();
+  });
+
+  it('POST still accepts a public https webhook URL', async () => {
+    mockQuery.mockResolvedValue({
+      id: 'new-id',
+      name: 'ops-webhook',
+      channelType: 'webhook',
+      config: validWebhook.config,
+      isActive: true,
+      createdAt: new Date(),
+    });
+
+    const req = createAuthenticatedRequest('POST', '/api/v1/alerts/channels', {
+      body: validWebhook,
+    });
+    const res = await POST(req, {} as never);
+    expect(res.status).toBe(201);
+  });
+
+  it('PUT rejects config updates pointing at loopback', async () => {
+    const req = createAuthenticatedRequest('PUT', '/api/v1/alerts/channels', {
+      body: {
+        id: 'some-id',
+        config: { url: 'http://127.0.0.1:3005/hook', method: 'POST' },
+      },
+    });
+    const res = await PUT(req, {} as never);
+    expect(res.status).toBe(400);
+    expect(mockQuery).not.toHaveBeenCalled();
+  });
+});
+
 describe('DELETE /api/v1/alerts/channels — auth required (#180)', () => {
   beforeEach(() => {
     vi.clearAllMocks();

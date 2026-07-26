@@ -114,3 +114,61 @@ describe('resolveTimeHostError (#605)', () => {
     expect(await resolveTimeHostError('localhost')).toBeNull();
   });
 });
+
+// #460: save-time SSRF validation for alert-channel webhook URLs.
+import { webhookUrlValidationError } from '@/lib/public-host';
+
+describe('webhookUrlValidationError (#460)', () => {
+  afterEach(() => {
+    delete process.env.REGISTRATION_ALLOW_PRIVATE_HOSTS;
+  });
+
+  it('accepts ordinary public http(s) webhook URLs', () => {
+    expect(webhookUrlValidationError('https://hooks.example.com/alert')).toBeNull();
+    expect(webhookUrlValidationError('http://alerts.example.org:8080/ingest')).toBeNull();
+    expect(webhookUrlValidationError('https://65.21.71.4/hook')).toBeNull();
+  });
+
+  it('rejects non-http(s) schemes and unparseable URLs', () => {
+    for (const u of [
+      'file:///etc/passwd',
+      'gopher://127.0.0.1/',
+      'ftp://example.com/x',
+      'not a url',
+      '',
+    ]) {
+      expect(webhookUrlValidationError(u), u).not.toBeNull();
+    }
+  });
+
+  it('rejects credentials embedded in the URL', () => {
+    expect(webhookUrlValidationError('https://user:pass@hooks.example.com/alert')).not.toBeNull();
+    expect(webhookUrlValidationError('http://token@example.com/hook')).not.toBeNull();
+  });
+
+  it('rejects loopback, private, link-local and reserved targets', () => {
+    for (const u of [
+      'http://127.0.0.1:3005/hook',
+      'https://localhost/hook',
+      'http://10.0.0.5/alert',
+      'http://192.168.1.1/alert',
+      'http://172.16.0.1/alert',
+      'http://169.254.169.254/latest/meta-data',
+      'http://100.64.0.1/hook',
+      'http://[::1]/hook',
+      'http://[fe80::1]/hook',
+      // WHATWG-normalised bypass forms of 127.0.0.1
+      'http://2130706433/',
+      'http://0x7f.1:3005/hook',
+    ]) {
+      expect(webhookUrlValidationError(u), u).not.toBeNull();
+    }
+  });
+
+  it('honours the REGISTRATION_ALLOW_PRIVATE_HOSTS escape hatch (dev fleets)', () => {
+    process.env.REGISTRATION_ALLOW_PRIVATE_HOSTS = '1';
+    expect(webhookUrlValidationError('http://127.0.0.1:3005/hook')).toBeNull();
+    // credentials are still rejected even with the escape hatch on
+    expect(webhookUrlValidationError('https://user:pass@127.0.0.1/hook')).not.toBeNull();
+  });
+});

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
-import { sendTelegramAlert, shouldTriggerAlert } from '@/lib/notifications';
+import { sendTelegramAlert, sendWebhookAlert, shouldTriggerAlert } from '@/lib/notifications';
 
 // Mock global fetch
 const mockFetch = vi.fn();
@@ -35,6 +35,16 @@ describe('Telegram Notifications', () => {
     );
   });
 
+  it('passes a 10s AbortSignal timeout so delivery cannot hang (#460)', async () => {
+    mockFetch.mockResolvedValueOnce({ ok: true });
+
+    await sendTelegramAlert('test-bot-token', 'test-chat-id', 'Test');
+
+    const options = mockFetch.mock.calls[0][1];
+    expect(options.signal).toBeInstanceOf(AbortSignal);
+    expect(options.signal.aborted).toBe(false);
+  });
+
   it('should throw on Telegram API error', async () => {
     mockFetch.mockResolvedValueOnce({
       ok: false,
@@ -63,6 +73,41 @@ describe('Telegram Notifications', () => {
     // Should throw because empty strings after fallback check
     // Actually the function checks: const token = botToken || process.env.TELEGRAM_BOT_TOKEN
     // So empty string is falsy, it'll use env var
+  });
+});
+
+describe('Webhook Notifications (#460)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('sends the payload with a 10s AbortSignal timeout', async () => {
+    mockFetch.mockResolvedValueOnce({ ok: true });
+
+    await sendWebhookAlert('https://hooks.example.com/alert', { foo: 'bar' });
+
+    expect(mockFetch).toHaveBeenCalledOnce();
+    const [url, options] = mockFetch.mock.calls[0];
+    expect(url).toBe('https://hooks.example.com/alert');
+    expect(options.method).toBe('POST');
+    expect(options.signal).toBeInstanceOf(AbortSignal);
+    expect(JSON.parse(options.body)).toEqual({ foo: 'bar' });
+  });
+
+  it('throws on non-OK webhook responses', async () => {
+    mockFetch.mockResolvedValueOnce({ ok: false, text: async () => 'nope' });
+
+    await expect(
+      sendWebhookAlert('https://hooks.example.com/alert', {})
+    ).rejects.toThrow('Webhook error');
+  });
+
+  it('propagates abort/timeout errors from fetch', async () => {
+    mockFetch.mockRejectedValueOnce(new DOMException('The operation timed out', 'TimeoutError'));
+
+    await expect(
+      sendWebhookAlert('https://hooks.example.com/alert', {})
+    ).rejects.toThrow('timed out');
   });
 });
 

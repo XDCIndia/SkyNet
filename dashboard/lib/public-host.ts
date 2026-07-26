@@ -159,6 +159,34 @@ export function hostValidationError(raw: string): string | null {
 }
 
 /**
+ * Save-time SSRF validation for alert-channel webhook URLs (#460).
+ *
+ * Stricter than hostValidationError() above: the URL must be a fully-formed
+ * http(s) URL (no bare hosts — alert delivery always fetches the string
+ * as-is), and embedded credentials (https://user:pass@host/) are rejected
+ * because they leak into logs, error messages, and outbound Host/Auth
+ * handling. Private/loopback targets are rejected via hostValidationError().
+ *
+ * Returns a human-readable rejection reason, or null when acceptable.
+ */
+export function webhookUrlValidationError(raw: string): string | null {
+  const trimmed = raw.trim();
+  let url: URL;
+  try {
+    url = new URL(trimmed);
+  } catch {
+    return 'webhook URL is not valid';
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    return `unsupported protocol "${url.protocol}" — only http/https allowed`;
+  }
+  if (url.username || url.password) {
+    return 'webhook URL must not contain embedded credentials';
+  }
+  return hostValidationError(trimmed);
+}
+
+/**
  * Resolve-time companion to hostValidationError (#605), for use at FETCH time
  * on node-supplied hosts (lib/collector.ts). `hostname` must be an
  * already-normalised URL hostname (v6 brackets are stripped here).

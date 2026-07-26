@@ -34,6 +34,8 @@ export async function sendTelegramAlert(
   const response = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
+    // #460 — never let an alert delivery hang the alert loop indefinitely
+    signal: AbortSignal.timeout(10_000),
     body: JSON.stringify({
       chat_id: chat,
       text: message,
@@ -61,6 +63,8 @@ export async function sendWebhookAlert(
       'Content-Type': 'application/json',
       'User-Agent': 'XDC-NetOwn-Alert/1.0',
     },
+    // #460 — never let an alert delivery hang the alert loop indefinitely
+    signal: AbortSignal.timeout(10_000),
     body: JSON.stringify(payload),
   });
 

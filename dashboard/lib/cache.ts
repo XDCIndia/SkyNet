@@ -72,12 +72,15 @@ export async function getMemCached<T>(
 
 // Prune expired entries periodically to prevent memory leaks
 if (typeof setInterval !== 'undefined') {
-  setInterval(() => {
+  const pruneTimer = setInterval(() => {
     const now = Date.now();
     for (const [key, entry] of memStore.entries()) {
       if (now > entry.expiresAt) memStore.delete(key);
     }
   }, 60_000);
+  // #460 — the prune timer must not keep the Node process alive on its own
+  // (blocks clean shutdown / keeps test runners hanging).
+  pruneTimer.unref?.();
 }
 
 // ──────────────────────────────────────────────────────────────
@@ -227,14 +230,22 @@ export async function deleteCache(key: string): Promise<void> {
 
 /**
  * Delete cached values by pattern
+ *
+ * #460 — uses SCAN instead of KEYS: KEYS blocks the Redis event loop for the
+ * full keyspace scan (O(N) stop-the-world), which stalls every other client
+ * on a busy instance. SCAN iterates incrementally and deletes per batch.
  */
 export async function invalidateCache(pattern: string): Promise<void> {
   try {
     const client = getRedisClient();
-    const keys = await client.keys(pattern);
-    if (keys.length > 0) {
-      await client.del(...keys);
-    }
+    let cursor = '0';
+    do {
+      const [nextCursor, keys] = await client.scan(cursor, 'MATCH', pattern, 'COUNT', 100);
+      cursor = nextCursor;
+      if (keys.length > 0) {
+        await client.del(...keys);
+      }
+    } while (cursor !== '0');
   } catch (error) {
     console.warn('Redis invalidate failed:', error);
   }
