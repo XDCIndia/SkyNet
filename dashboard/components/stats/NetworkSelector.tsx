@@ -1,5 +1,7 @@
 'use client';
 
+import { chainLabel } from '@/lib/chains';
+
 export interface NetworkSelectorProps {
   chainIds: number[];
   selected: number | 'all';
@@ -8,22 +10,22 @@ export interface NetworkSelectorProps {
 }
 
 /**
- * Presentation-only metadata for known networks.
- * Unknown chain ids fall back to `Network <id>` and work identically —
- * there is no allowlist gating.
+ * Presentation-only dot colors for known networks.
+ * Labels come from the chain registry (#495); unknown chain ids fall back to
+ * `Network <id>` and work identically — there is no allowlist gating.
  */
-const KNOWN_NETWORKS: Record<number, { label: string; dotClass: string }> = {
-  50: { label: 'XDC Mainnet', dotClass: 'bg-[var(--accent-blue)]' },
-  51: { label: 'XDC Apothem', dotClass: 'bg-[var(--success)]' },
-  5151: { label: 'XDC Devnet', dotClass: 'bg-[var(--warning)]' },
+const KNOWN_DOT_CLASSES: Record<number, string> = {
+  50: 'bg-[var(--accent-blue)]',
+  51: 'bg-[var(--success)]',
+  5151: 'bg-[var(--warning)]',
 };
 
 function labelFor(chainId: number): string {
-  return KNOWN_NETWORKS[chainId]?.label ?? `Network ${chainId}`;
+  return chainLabel(chainId);
 }
 
 function dotClassFor(chainId: number): string {
-  return KNOWN_NETWORKS[chainId]?.dotClass ?? 'bg-[var(--text-muted)]';
+  return KNOWN_DOT_CLASSES[chainId] ?? 'bg-[var(--text-muted)]';
 }
 
 /**
