@@ -220,6 +220,13 @@ export default function PeersPage() {
               <CheckCircle2 className="w-4 h-4" />
               Healthy Peers
             </button>
+            <button
+              onClick={() => router.push('/peers/census')}
+              className="flex items-center gap-2 px-4 py-2 bg-[var(--accent-blue)]/10 hover:bg-[var(--accent-blue)]/20 text-[var(--accent-blue)] rounded-lg text-sm transition-colors"
+            >
+              <Network className="w-4 h-4" />
+              Census
+            </button>
             {wsConnected && (
               <div className="flex items-center gap-2">
                 <Wifi className="w-4 h-4 text-[var(--success)]" />

@@ -1,11 +1,12 @@
 /**
  * PM2 ecosystem for XDC SkyNet.
  *
- * Four long-running processes:
+ * Five long-running processes:
  *   - skynet-dashboard : Next.js server (port from PORT, default 3005)
  *   - skynet-ws       : WebSocket server (port from WS_PORT, default 3006)
  *   - skynet-ethstats : Ethstats ingestion server (port from ETHSTATS_PORT, default 3007)
  *   - skynet-geo-enrich : Node IP geolocation worker (interval GEO_ENRICH_INTERVAL_MS, default 15 min)
+ *   - skynet-p2p-crawler : discv4 P2P census worker (interval P2P_CRAWL_INTERVAL_MS, default 5 min)
  *
  * Secrets are NEVER hardcoded here. PM2 inherits the shell's env, so set
  * variables in `dashboard/.env.local` (gitignored) and run:
@@ -106,6 +107,30 @@ module.exports = {
       },
       out_file: path.join(cwd, 'logs', 'geo-enrich.out.log'),
       error_file: path.join(cwd, 'logs', 'geo-enrich.err.log'),
+      log_date_format: 'YYYY-MM-DD HH:mm:ss Z',
+      merge_logs: true,
+    },
+    {
+      name: 'skynet-p2p-crawler',
+      script: 'node_modules/.bin/tsx',
+      args: ['p2p-crawler-worker.ts'],
+      cwd,
+      instances: 1,
+      exec_mode: 'fork',
+      autorestart: true,
+      max_restarts: 10,
+      min_uptime: '30s',
+      max_memory_restart: '256M',
+      kill_timeout: 5000,
+      env: {
+        ...baseEnv,
+        P2P_CRAWL_INTERVAL_MS: process.env.P2P_CRAWL_INTERVAL_MS || '300000',
+        P2P_CRAWL_MAX_CANDIDATES: process.env.P2P_CRAWL_MAX_CANDIDATES || '250',
+        P2P_CRAWL_SEND_INTERVAL_MS: process.env.P2P_CRAWL_SEND_INTERVAL_MS || '50',
+        P2P_CRAWL_PONG_WAIT_MS: process.env.P2P_CRAWL_PONG_WAIT_MS || '5000',
+      },
+      out_file: path.join(cwd, 'logs', 'p2p-crawler.out.log'),
+      error_file: path.join(cwd, 'logs', 'p2p-crawler.err.log'),
       log_date_format: 'YYYY-MM-DD HH:mm:ss Z',
       merge_logs: true,
     },
