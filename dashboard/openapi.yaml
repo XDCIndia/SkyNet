@@ -1,8 +1,23 @@
 openapi: 3.0.3
 info:
   title: XDC SkyNet Dashboard API
-  description: Fleet management and monitoring API for XDC Network nodes
-  version: 0.2.0
+  description: |-
+    Fleet management and monitoring API for XDC Network nodes.
+
+    ## API generations
+
+    Three generations of the API coexist:
+
+    - **v2** (`/api/v2/*`) — current generation, canonical for new consumers.
+    - **v1** (`/api/v1/*`) — stable generation, still fully supported.
+    - **legacy** (unversioned `/api/*`) — deprecated. Operations are marked
+      `deprecated: true`; see `docs/API.md` for the sunset policy and the
+      canonical replacement for each route.
+
+    This spec is kept in sync with the route handlers by
+    `scripts/gen-openapi.mjs` (scaffolder) and `scripts/openapi-check.mjs`
+    (coverage gate that fails when a handler lacks a spec entry).
+  version: 1.0.0
   contact:
     name: XDC NetOwn
     url: https://github.com/AnilChinchawale/XDCNetOwn
@@ -10,13 +25,21 @@ info:
     name: MIT
 
 servers:
-  - url: http://localhost:3005/api/v1
+  - url: http://localhost:3005
     description: Local development
-  - url: https://net.xdc.network/api/v1
+  - url: https://net.xdc.network
     description: Production
 
 security:
   - BearerAuth: []
+
+tags:
+  - name: v2
+    description: Current API generation (/api/v2/*) — canonical for new consumers
+  - name: v1
+    description: Stable API generation (/api/v1/*)
+  - name: legacy
+    description: Unversioned /api/* routes — deprecated, see docs/API.md for the sunset policy
 
 components:
   securitySchemes:
@@ -217,175 +240,588 @@ components:
           type: integer
         averageUptime:
           type: number
-
 paths:
-  /nodes/register:
+  /api/admin/retention:
     get:
-      summary: Get registration form schema
-      operationId: getRegistrationSchema
+      summary: List retention policy status
+      description: Deprecated unversioned route. Use `/api/v1/admin/retention` instead.
+      deprecated: true
+      tags: [legacy]
       security: []
       responses:
         '200':
-          description: Registration schema and role options
+          description: Success
     post:
-      summary: Register a new node
-      operationId: registerNode
+      summary: Run retention enforcement
+      description: Deprecated unversioned route. Use `/api/v1/admin/retention` instead.
+      deprecated: true
+      tags: [legacy]
       security: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/NodeRegistration'
       responses:
-        '201':
-          description: Node registered successfully
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  success:
-                    type: boolean
-                  data:
-                    type: object
-                    properties:
-                      nodeId:
-                        type: string
-                        format: uuid
-                      name:
-                        type: string
-                      apiKey:
-                        type: string
-                  setupCommand:
-                    type: string
-        '400':
-          description: Validation error
-
-  /nodes/{id}:
+        '200':
+          description: Success
+  /api/collector:
+    get:
+      summary: Collector ingest status
+      description: Deprecated unversioned route. Agent ingest endpoint — use `/api/v2/telemetry/push` instead.
+      deprecated: true
+      tags: [legacy]
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Ingest an agent payload
+      description: Deprecated unversioned route. Agent ingest endpoint — use `/api/v2/telemetry/push` instead.
+      deprecated: true
+      tags: [legacy]
+      responses:
+        '200':
+          description: Success
+  /api/cron/cleanup:
+    get:
+      summary: Cleanup job status
+      description: Deprecated unversioned route. Use `/api/v1/maintenance/cleanup` instead.
+      deprecated: true
+      tags: [legacy]
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Run scheduled cleanup
+      description: Deprecated unversioned route. Use `/api/v1/maintenance/cleanup` instead.
+      deprecated: true
+      tags: [legacy]
+      responses:
+        '200':
+          description: Success
+  /api/cron/client-version-snapshot:
+    post:
+      summary: Submit cron client version snapshot
+      description: Deprecated unversioned route. No public successor.
+      deprecated: true
+      tags: [legacy]
+      responses:
+        '200':
+          description: Success
+  /api/diagnostics:
+    get:
+      summary: Get diagnostics snapshot
+      description: Deprecated unversioned route. Internal diagnostics — use `/api/v1/health` for liveness.
+      deprecated: true
+      tags: [legacy]
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Run diagnostics
+      description: Deprecated unversioned route. Internal diagnostics — use `/api/v1/health` for liveness.
+      deprecated: true
+      tags: [legacy]
+      responses:
+        '200':
+          description: Success
+  /api/export/social-card:
+    get:
+      summary: Render a social card image
+      description: Deprecated unversioned route. Internal rendering endpoint — no public successor.
+      deprecated: true
+      tags: [legacy]
+      security: []
+      responses:
+        '200':
+          description: Success
+  /api/fleet:
+    get:
+      summary: Get fleet status
+      description: Deprecated unversioned route. Use `/api/v1/fleet/status` instead.
+      deprecated: true
+      tags: [legacy]
+      responses:
+        '200':
+          description: Success
+  /api/fleet/health:
+    get:
+      summary: Get fleet health
+      description: Deprecated unversioned route. Use `/api/v2/network/health` instead.
+      deprecated: true
+      tags: [legacy]
+      security: []
+      responses:
+        '200':
+          description: Success
+  /api/gateway/{path}:
+    delete:
+      summary: Proxy a request to the RPC gateway upstream
+      description: Deprecated unversioned route. Internal RPC gateway proxy — no public successor.
+      deprecated: true
+      tags: [legacy]
+      parameters:
+        - name: path
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+    get:
+      summary: Proxy a request to the RPC gateway upstream
+      description: Deprecated unversioned route. Internal RPC gateway proxy — no public successor.
+      deprecated: true
+      tags: [legacy]
+      parameters:
+        - name: path
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Proxy a request to the RPC gateway upstream
+      description: Deprecated unversioned route. Internal RPC gateway proxy — no public successor.
+      deprecated: true
+      tags: [legacy]
+      parameters:
+        - name: path
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+    put:
+      summary: Proxy a request to the RPC gateway upstream
+      description: Deprecated unversioned route. Internal RPC gateway proxy — no public successor.
+      deprecated: true
+      tags: [legacy]
+      parameters:
+        - name: path
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+  /api/internal/metrics:
+    get:
+      summary: Prometheus metrics scrape endpoint
+      description: Deprecated unversioned route. Internal Prometheus scrape endpoint — no public successor.
+      deprecated: true
+      tags: [legacy]
+      responses:
+        '200':
+          description: Success
+  /api/localnet/status:
+    get:
+      summary: Get localnet status
+      description: Deprecated unversioned route. Localnet development helper — no public successor.
+      deprecated: true
+      tags: [legacy]
+      security: []
+      responses:
+        '200':
+          description: Success
+  /api/nodes:
     delete:
       summary: Deactivate a node
-      operationId: deleteNode
+      description: Deprecated unversioned route. Use `/api/v1/nodes` instead.
+      deprecated: true
+      tags: [legacy]
+      responses:
+        '200':
+          description: Success
+    get:
+      summary: List nodes
+      description: Deprecated unversioned route. Use `/api/v1/nodes` instead.
+      deprecated: true
+      tags: [legacy]
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Register a node
+      description: Deprecated unversioned route. Use `/api/v1/nodes` instead.
+      deprecated: true
+      tags: [legacy]
+      responses:
+        '200':
+          description: Success
+  /api/nodes/{id}/metrics:
+    get:
+      summary: Get metrics for a node
+      description: Deprecated unversioned route. Use `/api/v1/nodes/{id}/metrics/history` instead.
+      deprecated: true
+      tags: [legacy]
+      security: []
       parameters:
         - name: id
           in: path
           required: true
           schema:
             type: string
+      responses:
+        '200':
+          description: Success
+  /api/peers:
+    get:
+      summary: List peers
+      description: Deprecated unversioned route. Use `/api/v2/fleet/peers` instead.
+      deprecated: true
+      tags: [legacy]
+      security: []
+      responses:
+        '200':
+          description: Success
+  /api/peers/ban:
+    delete:
+      summary: Unban a peer
+      description: Deprecated unversioned route. Operator/admin function — no public successor.
+      deprecated: true
+      tags: [legacy]
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Ban a peer
+      description: Deprecated unversioned route. Operator/admin function — no public successor.
+      deprecated: true
+      tags: [legacy]
+      responses:
+        '200':
+          description: Success
+  /api/security/audit:
+    get:
+      summary: Get security audit report
+      description: Deprecated unversioned route. Use `/api/v2/audit` instead.
+      deprecated: true
+      tags: [legacy]
+      security: []
+      responses:
+        '200':
+          description: Success
+  /api/security/nodes:
+    get:
+      summary: Get per-node security posture
+      description: Deprecated unversioned route. Internal security view — no public successor.
+      deprecated: true
+      tags: [legacy]
+      responses:
+        '200':
+          description: Success
+  /api/upgrades:
+    get:
+      summary: List upgrade status
+      description: Deprecated unversioned route. Use `/api/v1/upgrades/check` instead.
+      deprecated: true
+      tags: [legacy]
+      responses:
+        '200':
+          description: Success
+    patch:
+      summary: Update upgrade state
+      description: Deprecated unversioned route. Use `/api/v1/upgrades/check` instead.
+      deprecated: true
+      tags: [legacy]
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Trigger an upgrade
+      description: Deprecated unversioned route. Use `/api/v1/upgrades/check` instead.
+      deprecated: true
+      tags: [legacy]
+      responses:
+        '200':
+          description: Success
+  /api/v1/admin/retention:
+    get:
+      summary: Get data retention status
+      tags: [v1]
+      security: []
+      responses:
+        '200':
+          description: Success
+  /api/v1/alerts:
+    get:
+      summary: List alerts/incidents
+      operationId: listAlerts
+      tags: [v1, alerts]
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [active, acknowledged, resolved]
+        - name: severity
+          in: query
+          schema:
+            type: string
+            enum: [critical, warning, info]
+        - name: nodeId
+          in: query
+          schema:
+            type: string
             format: uuid
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
       responses:
         '200':
-          description: Node deactivated
+          description: List of alerts
+    post:
+      summary: Create an alert/incident
+      operationId: createAlert
+      tags: [v1, alerts]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Incident'
+      responses:
+        '201':
+          description: Alert created
+        '400':
+          description: Validation error
+  /api/v1/alerts/active:
+    get:
+      summary: List active alerts
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+    patch:
+      summary: Acknowledge or resolve an active alert
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+  /api/v1/alerts/channels:
+    get:
+      summary: List alert channels
+      operationId: listAlertChannels
+      tags: [v1, alerts]
+      responses:
+        '200':
+          description: Alert channels
+    post:
+      summary: Create alert channel
+      operationId: createAlertChannel
+      tags: [v1, alerts]
+      responses:
+        '201':
+          description: Channel created
+    put:
+      summary: Update alert channel
+      operationId: updateAlertChannel
+      tags: [v1, alerts]
+      responses:
+        '200':
+          description: Channel updated
         '404':
-          description: Node not found
-
-  /nodes/heartbeat:
+          description: Channel not found
+    delete:
+      summary: Delete alert channel
+      operationId: deleteAlertChannel
+      tags: [v1, alerts]
+      responses:
+        '200':
+          description: Channel deleted
+        '404':
+          description: Channel not found
+  /api/v1/alerts/channels/test:
     post:
-      summary: Submit node heartbeat and metrics
-      operationId: submitHeartbeat
+      summary: Send a test notification to a channel
+      operationId: testAlertChannel
+      tags: [v1, alerts]
+      responses:
+        '200':
+          description: Test notification sent
+        '404':
+          description: Channel not found
+  /api/v1/alerts/evaluate:
+    get:
+      summary: Preview alert rule evaluation
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Trigger alert rule evaluation
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+  /api/v1/alerts/history:
+    get:
+      summary: Get alert history
+      operationId: getAlertHistory
+      tags: [v1, alerts]
+      security: []
+      responses:
+        '200':
+          description: Alert history
+  /api/v1/alerts/notify:
+    post:
+      summary: Send notification for an alert
+      operationId: notifyAlert
+      tags: [v1, alerts]
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/Heartbeat'
+              $ref: '#/components/schemas/AlertNotify'
       responses:
         '200':
-          description: Heartbeat accepted
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  success:
-                    type: boolean
-                  data:
-                    type: object
-                    properties:
-                      ok:
-                        type: boolean
-                      commands:
-                        type: array
-                        items:
-                          type: object
-                  incidentsDetected:
-                    type: integer
-        '400':
-          description: Validation error
-        '401':
-          description: Unauthorized
-        '403':
-          description: Forbidden
-
-  /nodes/metrics:
+          description: Notification sent
+        '404':
+          description: Alert not found
+  /api/v1/alerts/rules:
+    get:
+      summary: List alert rules
+      operationId: listAlertRules
+      tags: [v1, alerts]
+      responses:
+        '200':
+          description: Alert rules
     post:
-      summary: Push batch metrics (Prometheus-style)
-      operationId: pushMetrics
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [nodeId, metrics]
-              properties:
-                nodeId:
-                  type: string
-                  format: uuid
-                metrics:
-                  type: array
-                  items:
-                    type: object
-                    required: [name, value]
-                    properties:
-                      name:
-                        type: string
-                      value:
-                        type: number
-                      labels:
-                        type: object
-                        additionalProperties:
-                          type: string
+      summary: Create alert rule
+      operationId: createAlertRule
+      tags: [v1, alerts]
+      responses:
+        '201':
+          description: Rule created
+    put:
+      summary: Update alert rule
+      operationId: updateAlertRule
+      tags: [v1, alerts]
       responses:
         '200':
-          description: Metrics accepted
-        '400':
-          description: Validation error
-
-  /network/health:
+          description: Rule updated
+        '404':
+          description: Rule not found
+    delete:
+      summary: Delete alert rule
+      operationId: deleteAlertRule
+      tags: [v1, alerts]
+      responses:
+        '200':
+          description: Rule deleted
+        '404':
+          description: Rule not found
+  /api/v1/alerts/silences:
+    delete:
+      summary: Delete alerts silences
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
     get:
-      summary: Get aggregated network health
-      operationId: getNetworkHealth
+      summary: List alerts silences
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
       responses:
         '200':
-          description: Network health data
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  success:
-                    type: boolean
-                  data:
-                    $ref: '#/components/schemas/NetworkHealth'
-
-  /network/stats:
+          description: Success
+    post:
+      summary: Submit alerts silences
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+  /api/v1/analytics:
     get:
-      summary: Get network statistics
-      operationId: getNetworkStats
+      summary: Get analytics data
+      operationId: getAnalytics
+      tags: [v1, analytics]
+      security: []
       responses:
         '200':
-          description: Network statistics
-
-  /network/epoch:
+          description: Analytics data
+  /api/v1/clients/adoption:
     get:
-      summary: Get current epoch information
-      operationId: getNetworkEpoch
+      summary: List clients adoption
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
       responses:
         '200':
-          description: Epoch data
-
-  /gas/oracle:
+          description: Success
+  /api/v1/clients/diversity:
+    get:
+      summary: List clients diversity
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
+      responses:
+        '200':
+          description: Success
+  /api/v1/consensus/epoch-status:
+    get:
+      summary: Get XDPoS epoch status
+      tags: [v1]
+      security: []
+      responses:
+        '200':
+          description: Success
+  /api/v1/consensus/gap-blocks:
+    get:
+      summary: List gap blocks in the current epoch
+      tags: [v1]
+      security: []
+      responses:
+        '200':
+          description: Success
+  /api/v1/consensus/health-score:
+    get:
+      summary: Get consensus health score
+      tags: [v1]
+      security: []
+      responses:
+        '200':
+          description: Success
+  /api/v1/consensus/qc-stats:
+    get:
+      summary: Get quorum certificate statistics
+      tags: [v1]
+      security: []
+      responses:
+        '200':
+          description: Success
+  /api/v1/consensus/validators:
+    get:
+      summary: List validator performance
+      tags: [v1]
+      security: []
+      responses:
+        '200':
+          description: Success
+  /api/v1/fleet/overview:
+    get:
+      summary: Get fleet overview
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+  /api/v1/fleet/status:
+    get:
+      summary: Get fleet status overview
+      operationId: getFleetStatus
+      tags: [v1, fleet]
+      responses:
+        '200':
+          description: Fleet status
+  /api/v1/gas/oracle:
     get:
       summary: Gas price oracle with confidence intervals
       description: >-
@@ -396,6 +832,8 @@ paths:
         Falls back to static defaults (fallback: true) when no data is
         available. Issue #494.
       operationId: getGasOracle
+      tags: [v1, gas]
+      security: []
       parameters:
         - name: network
           in: query
@@ -457,102 +895,150 @@ paths:
                   fallback:
                     type: boolean
                     description: Present and true when static defaults were returned
-
-  /alerts:
+  /api/v1/gas/price:
     get:
-      summary: List alerts/incidents
-      operationId: listAlerts
+      summary: Get current gas price
+      tags: [v1]
+      security: []
+      responses:
+        '200':
+          description: Success
+  /api/v1/health:
+    get:
+      summary: Service liveness check
+      tags: [v1]
+      security: []
+      responses:
+        '200':
+          description: Success
+  /api/v1/incidents:
+    get:
+      summary: List incidents
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+    patch:
+      summary: Update an incident
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Create an incident
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+  /api/v1/incidents/{id}:
+    delete:
+      summary: Delete an incident
+      tags: [v1]
       parameters:
-        - name: status
-          in: query
+        - name: id
+          in: path
+          required: true
           schema:
             type: string
-            enum: [active, acknowledged, resolved]
-        - name: severity
-          in: query
-          schema:
-            type: string
-            enum: [critical, warning, info]
-        - name: nodeId
-          in: query
-          schema:
-            type: string
-            format: uuid
-        - name: limit
-          in: query
-          schema:
-            type: integer
-            minimum: 1
-            maximum: 100
-            default: 50
       responses:
         '200':
-          description: List of alerts
-
-  /alerts/notify:
+          description: Success
+    patch:
+      summary: Update an incident
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+  /api/v1/incidents/github:
     post:
-      summary: Send notification for an alert
-      operationId: notifyAlert
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/AlertNotify'
+      summary: Create a GitHub issue for an incident
+      tags: [v1]
       responses:
         '200':
-          description: Notification sent
-        '404':
-          description: Alert not found
-
-  /alerts/rules:
+          description: Success
+  /api/v1/issues:
     get:
-      summary: List alert rules
-      operationId: listAlertRules
+      summary: List issues
+      operationId: listIssues
+      tags: [v1, issues]
       responses:
         '200':
-          description: Alert rules
+          description: Issues list
+  /api/v1/issues/{id}/resolve:
     post:
-      summary: Create alert rule
-      operationId: createAlertRule
+      summary: Mark an issue resolved
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+  /api/v1/issues/report:
+    post:
+      summary: Report a new issue
+      operationId: reportIssue
+      tags: [v1, issues]
       responses:
         '201':
-          description: Rule created
-
-  /alerts/channels:
+          description: Issue reported
+  /api/v1/issues/resolution-stats:
     get:
-      summary: List alert channels
-      operationId: listAlertChannels
+      summary: Get resolution statistics
+      operationId: getResolutionStats
+      tags: [v1, issues]
+      security: []
       responses:
         '200':
-          description: Alert channels
+          description: Resolution statistics
+  /api/v1/issues/trends:
+    get:
+      summary: Get issue trends
+      operationId: getIssueTrends
+      tags: [v1, issues]
+      security: []
+      responses:
+        '200':
+          description: Issue trends
+  /api/v1/maintenance/cleanup:
+    get:
+      summary: Get data cleanup status
+      tags: [v1]
+      security: []
+      responses:
+        '200':
+          description: Success
     post:
-      summary: Create alert channel
-      operationId: createAlertChannel
-      responses:
-        '201':
-          description: Channel created
-
-  /alerts/history:
-    get:
-      summary: Get alert history
-      operationId: getAlertHistory
+      summary: Run data cleanup
+      tags: [v1]
+      security: []
       responses:
         '200':
-          description: Alert history
-
-  /masternodes:
+          description: Success
+  /api/v1/masternodes:
     get:
       summary: List masternodes
       operationId: listMasternodes
+      tags: [v1, masternodes]
+      security: []
       responses:
         '200':
           description: List of masternodes
-
-  /masternodes/{address}:
+  /api/v1/masternodes/{address}:
     get:
       summary: Get masternode by address
       operationId: getMasternode
+      tags: [v1, masternodes]
+      security: []
       parameters:
         - name: address
           in: path
@@ -564,95 +1050,862 @@ paths:
           description: Masternode details
         '404':
           description: Not found
-
-  /masternodes/stats:
+  /api/v1/masternodes/{address}/node:
+    get:
+      summary: Get the dashboard node linked to a masternode
+      tags: [v1]
+      parameters:
+        - name: address
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+  /api/v1/masternodes/penalties:
+    get:
+      summary: List masternodes penalties
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+  /api/v1/masternodes/promotion-tracker:
+    get:
+      summary: List masternodes promotion tracker
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
+      responses:
+        '200':
+          description: Success
+  /api/v1/masternodes/stats:
     get:
       summary: Get masternode statistics
       operationId: getMasternodeStats
+      tags: [v1, masternodes]
+      security: []
       responses:
         '200':
           description: Masternode statistics
-
-  /analytics:
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MasternodeStats'
+  /api/v1/metrics:
     get:
-      summary: Get analytics data
-      operationId: getAnalytics
+      summary: Get aggregated dashboard metrics
+      tags: [v1]
       responses:
         '200':
-          description: Analytics data
-
-  /issues:
+          description: Success
+  /api/v1/network/block-comparison:
     get:
-      summary: List issues
-      operationId: listIssues
+      summary: Compare blocks across nodes
+      tags: [v1]
+      security: []
       responses:
         '200':
-          description: Issues list
+          description: Success
+  /api/v1/network/bootnodes:
+    get:
+      summary: List bootnodes
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
     post:
-      summary: Create issue
-      operationId: createIssue
+      summary: Register a bootnode
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+  /api/v1/network/epoch:
+    get:
+      summary: Get current epoch information
+      operationId: getNetworkEpoch
+      tags: [v1, network]
+      security: []
+      responses:
+        '200':
+          description: Epoch data
+  /api/v1/network/fork-status:
+    get:
+      summary: Get fork detection status
+      tags: [v1]
+      security: []
+      responses:
+        '200':
+          description: Success
+  /api/v1/network/health:
+    get:
+      summary: Get aggregated network health
+      operationId: getNetworkHealth
+      tags: [v1, network]
+      responses:
+        '200':
+          description: Network health data
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    $ref: '#/components/schemas/NetworkHealth'
+  /api/v1/network/stats:
+    get:
+      summary: Get network statistics
+      operationId: getNetworkStats
+      tags: [v1, network]
+      security: []
+      responses:
+        '200':
+          description: Network statistics
+  /api/v1/nodes:
+    get:
+      summary: List registered nodes
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+  /api/v1/nodes/{id}:
+    delete:
+      summary: Deactivate a node
+      operationId: deleteNode
+      tags: [v1, nodes]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Node deactivated
+        '404':
+          description: Node not found
+  /api/v1/nodes/{id}/commands:
+    get:
+      summary: List pending commands for a node
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Queue a command for a node
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+  /api/v1/nodes/{id}/database:
+    get:
+      summary: Get node database statistics
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+  /api/v1/nodes/{id}/errors:
+    get:
+      summary: List node errors
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Report a node error
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+  /api/v1/nodes/{id}/heartbeat:
+    get:
+      summary: Get latest heartbeat for a node
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Submit heartbeat for a node
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+  /api/v1/nodes/{id}/logs:
+    post:
+      summary: Upload node logs
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+  /api/v1/nodes/{id}/metrics/history:
+    get:
+      summary: Get node metrics history
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+  /api/v1/nodes/{id}/peer-injection:
+    get:
+      summary: Get peer injection status for a node
+      tags: [v1]
+      security: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+  /api/v1/nodes/{id}/peers:
+    get:
+      summary: List peers of a node
+      tags: [v1]
+      security: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+  /api/v1/nodes/{id}/restarts:
+    get:
+      summary: List node restarts
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+    patch:
+      summary: Update a restart record
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Record a node restart
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+  /api/v1/nodes/{id}/status:
+    get:
+      summary: Get node status
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+  /api/v1/nodes/{id}/timeline:
+    get:
+      summary: List nodes timeline
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+  /api/v1/nodes/bulk-delete:
+    post:
+      summary: Deactivate multiple nodes
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+  /api/v1/nodes/heartbeat:
+    post:
+      summary: Submit node heartbeat and metrics
+      operationId: submitHeartbeat
+      tags: [v1, nodes]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Heartbeat'
+      responses:
+        '200':
+          description: Heartbeat accepted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      ok:
+                        type: boolean
+                      commands:
+                        type: array
+                        items:
+                          type: object
+                  incidentsDetected:
+                    type: integer
+        '400':
+          description: Validation error
+        '401':
+          description: Unauthorized
+        '403':
+          description: Forbidden
+  /api/v1/nodes/identify:
+    get:
+      summary: Get node identity options
+      tags: [v1]
+      security: []
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Identify a node by API key
+      tags: [v1]
+      security: []
+      responses:
+        '200':
+          description: Success
+  /api/v1/nodes/metrics:
+    post:
+      summary: Push batch metrics (Prometheus-style)
+      operationId: pushMetrics
+      tags: [v1, nodes]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [nodeId, metrics]
+              properties:
+                nodeId:
+                  type: string
+                  format: uuid
+                metrics:
+                  type: array
+                  items:
+                    type: object
+                    required: [name, value]
+                    properties:
+                      name:
+                        type: string
+                      value:
+                        type: number
+                      labels:
+                        type: object
+                        additionalProperties:
+                          type: string
+      responses:
+        '200':
+          description: Metrics accepted
+        '400':
+          description: Validation error
+  /api/v1/nodes/register:
+    get:
+      summary: Get registration form schema
+      operationId: getRegistrationSchema
+      tags: [v1, nodes]
+      security: []
+      responses:
+        '200':
+          description: Registration schema and role options
+    post:
+      summary: Register a new node
+      operationId: registerNode
+      description: Open for first-time registration. Re-registering an existing node name requires that node's API key (409 NAME_TAKEN otherwise).
+      tags: [v1, nodes]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NodeRegistration'
       responses:
         '201':
-          description: Issue created
-
-  /issues/report:
-    post:
-      summary: Report a new issue
-      operationId: reportIssue
-      responses:
-        '201':
-          description: Issue reported
-
-  /issues/trends:
-    get:
-      summary: Get issue trends
-      operationId: getIssueTrends
-      responses:
-        '200':
-          description: Issue trends
-
-  /issues/resolution-stats:
-    get:
-      summary: Get resolution statistics
-      operationId: getResolutionStats
-      responses:
-        '200':
-          description: Resolution statistics
-
-  /fleet/status:
-    get:
-      summary: Get fleet status overview
-      operationId: getFleetStatus
-      responses:
-        '200':
-          description: Fleet status
-
-  /notifications:
-    get:
-      summary: List notifications
-      operationId: listNotifications
-      responses:
-        '200':
-          description: Notifications list
+          description: Node registered successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      nodeId:
+                        type: string
+                        format: uuid
+                      name:
+                        type: string
+                      apiKey:
+                        type: string
+                  setupCommand:
+                    type: string
+        '400':
+          description: Validation error
+  /api/v1/notifications:
     post:
       summary: Create notification
       operationId: createNotification
+      tags: [v1, notifications]
       responses:
         '201':
           description: Notification created
-
-  /peers/healthy:
+  /api/v1/peers/healthy:
     get:
       summary: List healthy peers
       operationId: getHealthyPeers
+      tags: [v1, peers]
+      security: []
       responses:
         '200':
           description: Healthy peers
-
-  /upgrades/check:
+  /api/v1/rum:
+    post:
+      summary: Submit a real-user-monitoring beacon
+      tags: [v1]
+      security: []
+      responses:
+        '200':
+          description: Success
+  /api/v1/shares:
+    post:
+      summary: Submit shares
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+  /api/v1/shares/{token}:
+    delete:
+      summary: Delete shares
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+  /api/v1/upgrades/check:
     get:
       summary: Check for available upgrades
       operationId: checkUpgrades
+      tags: [v1, upgrades]
       responses:
         '200':
           description: Upgrade information
+  /api/v1/ws:
+    get:
+      summary: WebSocket upgrade endpoint for realtime updates
+      tags: [v1]
+      security: []
+      responses:
+        '200':
+          description: Success
+  /api/v2/audit:
+    get:
+      summary: Query the audit log
+      operationId: listAuditLog
+      description: Paginated audit log with optional filters (actor, action, target, date range).
+      tags: [v2, audit]
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+      responses:
+        '200':
+          description: Paginated audit entries
+        '401':
+          description: Unauthorized
+  /api/v2/chatops/webhook:
+    post:
+      summary: Receive chat-ops webhook events
+      operationId: chatopsWebhook
+      description: Inbound webhook for chat-ops integrations (e.g. Telegram). When a webhook secret is configured, requests must echo it in the secret-token header.
+      tags: [v2, chatops]
+      security: []
+      responses:
+        '200':
+          description: Webhook processed
+        '401':
+          description: Invalid webhook secret
+  /api/v2/costs:
+    get:
+      summary: Get fleet cost breakdown
+      operationId: getCosts
+      description: Cost tracking across the fleet (per-node and aggregated infrastructure costs).
+      tags: [v2, costs]
+      security: []
+      responses:
+        '200':
+          description: Cost breakdown
+  /api/v2/fleet/peers:
+    get:
+      summary: Get fleet-wide peer view
+      operationId: getFleetPeers
+      description: Peer fleet view — peer counts and connectivity for every node in the fleet.
+      tags: [v2, fleet]
+      responses:
+        '200':
+          description: Fleet peer data
+        '401':
+          description: Unauthorized
+  /api/v2/leaderboard:
+    get:
+      summary: Get node leaderboard
+      operationId: getLeaderboard
+      description: Ranked list of nodes by uptime/performance score.
+      tags: [v2, leaderboard]
+      security: []
+      responses:
+        '200':
+          description: Leaderboard entries
+  /api/v2/mesh/optimize:
+    post:
+      summary: Suggest optimal peer sets
+      operationId: optimizeMesh
+      description: Suggests optimal peer sets for each fleet node based on the current mesh topology.
+      tags: [v2, mesh]
+      responses:
+        '200':
+          description: Optimization suggestions
+        '401':
+          description: Unauthorized
+  /api/v2/mesh/topology:
+    get:
+      summary: Get P2P mesh topology
+      operationId: getMeshTopology
+      description: Current peer-to-peer mesh topology across the fleet.
+      tags: [v2, mesh]
+      security: []
+      responses:
+        '200':
+          description: Mesh topology graph
+  /api/v2/network/health:
+    get:
+      summary: Get network health summary
+      operationId: getNetworkHealthV2
+      description: Unified gateway endpoint — fleet health summary.
+      tags: [v2, network]
+      security: []
+      responses:
+        '200':
+          description: Network health summary
+    options:
+      summary: CORS preflight for network health
+      tags: [v2, network]
+      security: []
+      responses:
+        '200':
+          description: Preflight response
+  /api/v2/network/height:
+    get:
+      summary: Get current network block height
+      operationId: getNetworkHeight
+      description: Unified gateway endpoint — returns just the current network block height.
+      tags: [v2, network]
+      security: []
+      responses:
+        '200':
+          description: Current block height
+    options:
+      summary: CORS preflight for network height
+      tags: [v2, network]
+      security: []
+      responses:
+        '200':
+          description: Preflight response
+  /api/v2/nodes/{id}/actions:
+    post:
+      summary: Execute a node action
+      operationId: executeNodeAction
+      description: Rollback/resync via dashboard. Supported actions — `restart` (restart the node via the SkyOne agent), `rollback` (call debug_setHead on the node RPC to roll back to a block), `resync` (clear state and restart from genesis/checkpoint).
+      tags: [v2, nodes]
+      security: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action:
+                  type: string
+                  enum: [restart, rollback, resync]
+                blockNumber:
+                  type: integer
+                  description: Target block for the rollback action
+      responses:
+        '200':
+          description: Action dispatched
+        '400':
+          description: Unsupported action or invalid parameters
+    options:
+      summary: CORS preflight for node actions
+      tags: [v2, nodes]
+      security: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Preflight response
+  /api/v2/nodes/{id}/diagnosis:
+    get:
+      summary: Diagnose a node
+      operationId: getNodeDiagnosis
+      description: Automated diagnosis of a node's current health issues.
+      tags: [v2, nodes]
+      security: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Diagnosis report
+        '404':
+          description: Node not found
+  /api/v2/nodes/{id}/score:
+    get:
+      summary: Get node health score
+      operationId: getNodeScore
+      description: Composite health/performance score for a single node.
+      tags: [v2, nodes]
+      security: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Node score
+        '404':
+          description: Node not found
+  /api/v2/optimize/history/{nodeId}:
+    get:
+      summary: Get optimization history for a node
+      operationId: getOptimizeHistory
+      description: Historical optimization scores recorded for a node.
+      tags: [v2, optimize]
+      security: []
+      parameters:
+        - name: nodeId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Optimization history
+  /api/v2/optimize/score:
+    post:
+      summary: Record an optimization score
+      operationId: recordOptimizeScore
+      description: Record an optimization score for a node.
+      tags: [v2, optimize]
+      responses:
+        '201':
+          description: Score recorded
+        '400':
+          description: Validation error
+        '401':
+          description: Unauthorized
+  /api/v2/peers/inject:
+    post:
+      summary: Inject peers into stuck nodes
+      operationId: injectPeers
+      description: Batch peer injection for Nethermind/Erigon nodes with stuck peer counts.
+      tags: [v2, peers]
+      responses:
+        '200':
+          description: Injection results per node
+        '401':
+          description: Unauthorized
+  /api/v2/telemetry:
+    get:
+      summary: Telemetry index
+      operationId: getTelemetryIndex
+      description: Redirects to the telemetry report or nodes view.
+      tags: [v2, telemetry]
+      security: []
+      responses:
+        '200':
+          description: Telemetry index
+  /api/v2/telemetry/nodes:
+    get:
+      summary: List community telemetry nodes
+      operationId: listTelemetryNodes
+      description: Public list of nodes reporting community telemetry.
+      tags: [v2, telemetry]
+      security: []
+      responses:
+        '200':
+          description: Telemetry node list
+  /api/v2/telemetry/push:
+    post:
+      summary: Push unified telemetry
+      operationId: pushTelemetry
+      description: Unified telemetry push endpoint for agents.
+      tags: [v2, telemetry]
+      responses:
+        '200':
+          description: Telemetry accepted
+        '400':
+          description: Validation error
+        '401':
+          description: Unauthorized
+  /api/v2/telemetry/report:
+    post:
+      summary: Submit a community node report
+      operationId: reportTelemetry
+      description: Public telemetry — accepts community node reports. Rate limited to 1 report/minute per IP.
+      tags: [v2, telemetry]
+      security: []
+      responses:
+        '200':
+          description: Report accepted
+        '429':
+          description: Rate limit exceeded
+  /api/v2/watchdog:
+    get:
+      summary: List watchdog entries and health status
+      operationId: listWatchdog
+      description: Watchdog monitor — all watchdog entries with their health status.
+      tags: [v2, watchdog]
+      responses:
+        '200':
+          description: Watchdog entries
+        '401':
+          description: Unauthorized
+    post:
+      summary: Create a watchdog entry
+      operationId: createWatchdog
+      description: Watchdog monitor — register a new watchdog entry.
+      tags: [v2, watchdog]
+      responses:
+        '201':
+          description: Watchdog entry created
+        '400':
+          description: Validation error
+        '401':
+          description: Unauthorized
