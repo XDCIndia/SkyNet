@@ -1,7 +1,22 @@
 # XDC SkyNet - Docker Compose Configuration
 # Run with: docker-compose up -d
+#
+# Security notes:
+# - All credentials are REQUIRED via `.env` (see .env.example). Compose refuses
+#   to start with an explicit error if any of them is unset — there are no
+#   insecure defaults.
+# - Postgres, Redis, Prometheus and Grafana bind to 127.0.0.1 only. Expose them
+#   through a reverse proxy (see deploy/nginx) if remote access is needed.
+# - Images are pinned to specific versions, and every service has CPU/memory
+#   limits.
 
-version: '3.8'
+x-default-deploy: &default-deploy
+  resources:
+    limits:
+      cpus: '1.0'
+      memory: 512M
+    reservations:
+      memory: 128M
 
 services:
   dashboard:
@@ -13,9 +28,9 @@ services:
       - "3005:3005"
     environment:
       - NODE_ENV=production
-      - DATABASE_URL=postgresql://skynet:${DB_PASSWORD:-skynet}@postgres:5432/skynet
-      - REDIS_URL=redis://redis:6379
-      - API_KEYS=${API_KEYS:-dev_key_change_in_production}
+      - DATABASE_URL=postgresql://skynet:${DB_PASSWORD:?DB_PASSWORD must be set in .env}@postgres:5432/skynet
+      - REDIS_URL=redis://:${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env}@redis:6379
+      - API_KEYS=${API_KEYS:?API_KEYS must be set in .env}
       - WS_PORT=3006
     depends_on:
       postgres:
@@ -31,6 +46,12 @@ services:
       timeout: 10s
       retries: 3
       start_period: 10s
+    deploy:
+      <<: *default-deploy
+      resources:
+        limits:
+          cpus: '2.0'
+          memory: 1G
 
   websocket:
     build:
@@ -43,7 +64,7 @@ services:
       - "3006:3006"
     environment:
       - NODE_ENV=production
-      - DATABASE_URL=postgresql://skynet:${DB_PASSWORD:-skynet}@postgres:5432/skynet
+      - DATABASE_URL=postgresql://skynet:${DB_PASSWORD:?DB_PASSWORD must be set in .env}@postgres:5432/skynet
       - WS_PORT=3006
     depends_on:
       postgres:
@@ -51,6 +72,7 @@ services:
     networks:
       - skynet-network
     restart: unless-stopped
+    deploy: *default-deploy
 
   # Ethstats-compatible WebSocket ingestion server.
   # XDC/geth nodes connect with: --ethstats nodename:SECRET@host:3007
@@ -66,7 +88,7 @@ services:
       - "3007:3007"
     environment:
       - NODE_ENV=production
-      - DATABASE_URL=postgresql://skynet:${DB_PASSWORD:-skynet}@postgres:5432/skynet
+      - DATABASE_URL=postgresql://skynet:${DB_PASSWORD:?DB_PASSWORD must be set in .env}@postgres:5432/skynet
       - ETHSTATS_PORT=3007
       # Pipe-delimited list of accepted node secrets (fail-closed when empty)
       - ETHSTATS_WS_SECRET=${ETHSTATS_WS_SECRET:-}
@@ -78,19 +100,21 @@ services:
     networks:
       - skynet-network
     restart: unless-stopped
+    deploy: *default-deploy
 
   postgres:
-    image: postgres:16-alpine
+    image: postgres:16.4-alpine
     container_name: skynet-postgres
     environment:
       - POSTGRES_USER=skynet
-      - POSTGRES_PASSWORD=${DB_PASSWORD:-skynet}
+      - POSTGRES_PASSWORD=${DB_PASSWORD:?DB_PASSWORD must be set in .env}
       - POSTGRES_DB=skynet
     volumes:
       - postgres-data:/var/lib/postgresql/data
       - ./dashboard/migrations:/docker-entrypoint-initdb.d:ro
     ports:
-      - "5432:5432"
+      # Loopback only — do not publish Postgres on all interfaces.
+      - "127.0.0.1:5432:5432"
     networks:
       - skynet-network
     restart: unless-stopped
@@ -99,51 +123,76 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+    deploy: *default-deploy
 
   redis:
-    image: redis:7-alpine
+    image: redis:7.4-alpine
     container_name: skynet-redis
-    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+    command:
+      - "redis-server"
+      - "--appendonly"
+      - "yes"
+      - "--maxmemory"
+      - "256mb"
+      - "--maxmemory-policy"
+      - "allkeys-lru"
+      - "--requirepass"
+      - "${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env}"
     volumes:
       - redis-data:/data
     ports:
-      - "6379:6379"
+      # Loopback only — do not publish Redis on all interfaces.
+      - "127.0.0.1:6379:6379"
     networks:
       - skynet-network
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD-SHELL", "redis-cli -a \"$${REDIS_PASSWORD}\" ping | grep -q PONG"]
       interval: 10s
       timeout: 5s
       retries: 5
+    environment:
+      - REDIS_PASSWORD=${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env}
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 384M
+        reservations:
+          memory: 64M
 
   # Optional: Prometheus for metrics
   prometheus:
-    image: prom/prometheus:latest
+    image: prom/prometheus:v2.54.1
     container_name: skynet-prometheus
     volumes:
       - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - prometheus-data:/prometheus
     ports:
-      - "9090:9090"
+      # Loopback only; Prometheus has no built-in auth — put it behind an
+      # authenticated reverse proxy if remote access is required.
+      - "127.0.0.1:9090:9090"
     networks:
       - skynet-network
     profiles:
       - monitoring
     restart: unless-stopped
+    deploy: *default-deploy
 
   # Optional: Grafana for dashboards
   grafana:
-    image: grafana/grafana:latest
+    image: grafana/grafana:11.2.0
     container_name: skynet-grafana
     environment:
-      - GF_SECURITY_ADMIN_USER=admin
-      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_PASSWORD:-admin}
+      - GF_SECURITY_ADMIN_USER=${GRAFANA_USER:-admin}
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_PASSWORD:?GRAFANA_PASSWORD must be set in .env}
+      - GF_USERS_ALLOW_SIGN_UP=false
     volumes:
       - grafana-data:/var/lib/grafana
       - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
     ports:
-      - "3001:3000"
+      # Loopback only; front with an authenticated reverse proxy for remote access.
+      - "127.0.0.1:3001:3000"
     networks:
       - skynet-network
     profiles:
@@ -151,6 +200,7 @@ services:
     depends_on:
       - prometheus
     restart: unless-stopped
+    deploy: *default-deploy
 
 volumes:
   postgres-data:

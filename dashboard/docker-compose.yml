@@ -10,7 +10,7 @@ services:
       - RPC_URL=http://xdc-node:8545
       - NEXT_PUBLIC_REFRESH_INTERVAL=30
       - GEO_CACHE_TTL=300000
-      - DATABASE_URL=postgresql://skynet:${DB_PASSWORD:-skynet}@postgres:5432/skynet
+      - DATABASE_URL=postgresql://skynet:${DB_PASSWORD:?DB_PASSWORD must be set in .env}@postgres:5432/skynet
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://localhost:3005/api/health"]
