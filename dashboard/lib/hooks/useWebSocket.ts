@@ -120,7 +120,7 @@ function resolveWsUrl(): string {
 const RECONNECT_BASE_DELAY = 1000;
 const RECONNECT_MAX_DELAY = 30000;
 
-export function useWebSocket(): UseWebSocketReturn {
+export function useWebSocket(initialNodes: StatsNodesPayload | null = null): UseWebSocketReturn {
   const ws = useRef<WebSocket | null>(null);
   const reconnectAttempts = useRef(0);
   const reconnectTimeout = useRef<NodeJS.Timeout | null>(null);
@@ -134,7 +134,9 @@ export function useWebSocket(): UseWebSocketReturn {
   const [incidents, setIncidents] = useState<unknown | null>(null);
   const [peers, setPeers] = useState<unknown | null>(null);
   const [health, setHealth] = useState<unknown | null>(null);
-  const [nodes, setNodes] = useState<StatsNodesPayload | null>(null);
+  // Seeded from the SSR snapshot (app/stats/page.tsx) when present — the
+  // first WS broadcast replaces it. Other channels stay WS-only.
+  const [nodes, setNodes] = useState<StatsNodesPayload | null>(initialNodes);
   const [blocks, setBlocks] = useState<StatsBlocksPayload | null>(null);
 
   const connect = useCallback(() => {

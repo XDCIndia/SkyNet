@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import dynamic from 'next/dynamic';
 import { Activity } from 'lucide-react';
 import DashboardLayout from '@/components/DashboardLayout';
@@ -12,6 +11,7 @@ import ClientDiversity from '@/components/stats/ClientDiversity';
 import StatsCharts from '@/components/stats/StatsCharts';
 import { LoadingState } from '@/components/ui/LoadingState';
 import { useWebSocket } from '@/lib/hooks/useWebSocket';
+import type { StatsNodesPayload } from '@/lib/hooks/useWebSocket';
 
 // Defer echarts (~1.13 MB min / 372 KB gzip) out of the initial /stats
 // bundle — the map renders below the fold and the page is WS-driven anyway.
@@ -44,26 +44,38 @@ function parseNetParam(raw: string | null): number | 'all' {
 /**
  * /stats page content (issue #479, T8 + T11).
  *
- * Live ethstats-style dashboard fed by the `nodes` and `blocks` WebSocket
- * channels (~10s broadcast). The selected network is two-way bound to the
- * `?net=` query param: deep links like `/stats?net=51` preselect a network
- * and changing the selector rewrites the URL without a scroll/navigation.
+ * Live ethstats-style dashboard. The initial render comes from the SSR
+ * snapshot (app/stats/page.tsx passes the masked anon `nodes` payload as
+ * initialData); the `nodes`/`blocks` WebSocket channels (~10s broadcast)
+ * replace it from the first frame on.
+ *
+ * The selected network is client state initialised from the `?net=` query
+ * param at mount (deep links like `/stats?net=51` preselect a network) and
+ * mirrored back to the URL via history.replaceState. Deliberately NOT
+ * useSearchParams: that hook forces a CSR bailout that would defeat the SSR
+ * snapshot (round 12).
  */
-export default function StatsPageContent() {
-  const { nodes, blocks, connected, error } = useWebSocket();
-  const searchParams = useSearchParams();
-  const router = useRouter();
-  const pathname = usePathname();
+export default function StatsPageContent({
+  initialData = null,
+}: {
+  initialData?: StatsNodesPayload | null;
+}) {
+  const { nodes, blocks, connected, error } = useWebSocket(initialData);
 
-  // ?net= is the single source of truth for the selection.
-  const selected: number | 'all' = parseNetParam(searchParams.get('net'));
+  // SSR and the first client render both start at 'all' (hydration-safe);
+  // the mount effect then applies any ?net= deep link.
+  const [selected, setSelected] = useState<number | 'all'>('all');
+  useEffect(() => {
+    setSelected(parseNetParam(new URLSearchParams(window.location.search).get('net')));
+  }, []);
 
   const handleNetworkChange = (value: number | 'all') => {
-    const params = new URLSearchParams(searchParams.toString());
+    setSelected(value);
+    const params = new URLSearchParams(window.location.search);
     if (value === 'all') params.delete('net');
     else params.set('net', String(value));
     const qs = params.toString();
-    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+    window.history.replaceState(null, '', qs ? `${window.location.pathname}?${qs}` : window.location.pathname);
   };
 
   // Last-update timestamp — bumps whenever a fresh nodes payload arrives.
