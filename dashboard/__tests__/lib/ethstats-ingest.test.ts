@@ -16,6 +16,7 @@ import {
   mapLatency,
   makeNodePong,
   upsertEthstatsNode,
+  shouldNotifyNodeUpdate,
   metricsSignature,
   shouldRecordStatsBlock,
   isLoopbackIp,
@@ -1210,5 +1211,129 @@ describe('upsertEthstatsNode — stats_blocks guard', () => {
     expect(sqlCallsMatching(queryMock, 'skynet.stats_blocks')).toHaveLength(1);
     // mock reports rowCount 1 (genuinely new block) → realtime broadcast fires
     expect(sqlCallsMatching(queryMock, 'pg_notify')).toHaveLength(1);
+  });
+});
+
+// =============================================================================
+// stats_node_update notify — RT-SERVER-1
+// =============================================================================
+
+describe('shouldNotifyNodeUpdate (RT-SERVER-1 throttle)', () => {
+  it('allows the first notify for a node and throttles repeats inside 5s', () => {
+    expect(shouldNotifyNodeUpdate('rt-throttle-a', 1_000_000)).toBe(true);
+    expect(shouldNotifyNodeUpdate('rt-throttle-a', 1_000_001)).toBe(false);
+    expect(shouldNotifyNodeUpdate('rt-throttle-a', 1_004_999)).toBe(false);
+  });
+
+  it('allows a new notify once the 5s window has passed', () => {
+    expect(shouldNotifyNodeUpdate('rt-throttle-b', 2_000_000)).toBe(true);
+    expect(shouldNotifyNodeUpdate('rt-throttle-b', 2_005_000)).toBe(true);
+  });
+
+  it('throttles per node — other nodes are unaffected', () => {
+    expect(shouldNotifyNodeUpdate('rt-throttle-c1', 3_000_000)).toBe(true);
+    expect(shouldNotifyNodeUpdate('rt-throttle-c2', 3_000_000)).toBe(true);
+    expect(shouldNotifyNodeUpdate('rt-throttle-c1', 3_000_001)).toBe(false);
+    expect(shouldNotifyNodeUpdate('rt-throttle-c2', 3_000_001)).toBe(false);
+  });
+
+  it('stays bounded under forged-name churn (hostile node names)', () => {
+    // A rogue fleet node can hello with unlimited distinct names; the map is
+    // hard-capped so this must neither throw nor grow without limit.
+    expect(shouldNotifyNodeUpdate('rt-cap-anchor', 4_000_000)).toBe(true);
+    for (let i = 0; i < 6000; i++) {
+      expect(shouldNotifyNodeUpdate(`rt-cap-${i}`, 4_000_000)).toBe(true);
+    }
+    // The hard cap pruned/cleared the map — the anchor may notify again
+    // instead of the map holding 6001 entries forever.
+    expect(shouldNotifyNodeUpdate('rt-cap-anchor', 4_000_001)).toBe(true);
+  });
+});
+
+describe('upsertEthstatsNode — stats_node_update notify (RT-SERVER-1)', () => {
+  const NOW_MS = 1_800_000_000_000;
+
+  function makeNotifyPool() {
+    const queryMock = vi.fn().mockImplementation((sql: string) => {
+      const s = String(sql);
+      if (s.includes('SELECT id FROM skynet.nodes')) {
+        return Promise.resolve({ rows: [{ id: 'u1' }] });
+      }
+      return Promise.resolve({ rows: [], rowCount: 0 });
+    });
+    return { pool: { query: queryMock } as unknown as Pool, queryMock };
+  }
+
+  const notifyCalls = (queryMock: ReturnType<typeof vi.fn>) =>
+    queryMock.mock.calls.filter((c) => String(c[0]).includes('stats_node_update'));
+
+  it('fires pg_notify(stats_node_update, name) for node-level events', async () => {
+    const { pool, queryMock } = makeNotifyPool();
+
+    await upsertEthstatsNode(
+      pool,
+      { name: 'rt-notify-1', chainId: 50, clientType: 'geth', peerCount: 7 },
+      NOW_MS,
+      { nodeUpdate: true }
+    );
+
+    const calls = notifyCalls(queryMock);
+    expect(calls).toHaveLength(1);
+    expect(String(calls[0]![0])).toContain('pg_notify');
+    expect((calls[0]![1] as unknown[])[0]).toBe('rt-notify-1');
+  });
+
+  it('does NOT fire when nodeUpdate is not set (block/history/plain path)', async () => {
+    const { pool, queryMock } = makeNotifyPool();
+
+    await upsertEthstatsNode(
+      pool,
+      { name: 'rt-notify-2', chainId: 50, clientType: 'geth', peerCount: 7 },
+      NOW_MS
+    );
+
+    expect(notifyCalls(queryMock)).toHaveLength(0);
+  });
+
+  it('throttles to 1 notify per node per 5s, re-arming after the window', async () => {
+    const { pool, queryMock } = makeNotifyPool();
+    const rec = { name: 'rt-notify-3', chainId: 50, clientType: 'geth', peerCount: 7 };
+
+    await upsertEthstatsNode(pool, rec, NOW_MS, { nodeUpdate: true });
+    await upsertEthstatsNode(pool, rec, NOW_MS + 1000, { nodeUpdate: true });
+    await upsertEthstatsNode(pool, rec, NOW_MS + 4999, { nodeUpdate: true });
+    expect(notifyCalls(queryMock)).toHaveLength(1);
+
+    await upsertEthstatsNode(pool, rec, NOW_MS + 5000, { nodeUpdate: true });
+    expect(notifyCalls(queryMock)).toHaveLength(2);
+  });
+
+  it('still fires when the metrics row is skipped (skipMetrics dedupe path)', async () => {
+    const { pool, queryMock } = makeNotifyPool();
+
+    await upsertEthstatsNode(
+      pool,
+      { name: 'rt-notify-4', chainId: 50, clientType: 'geth' },
+      NOW_MS,
+      { skipMetrics: true, nodeUpdate: true }
+    );
+
+    expect(notifyCalls(queryMock)).toHaveLength(1);
+  });
+
+  it('caps the payload — node names are hostile input (pg_notify 8000-byte limit)', async () => {
+    const { pool, queryMock } = makeNotifyPool();
+    const longName = `rt-notify-5-${'x'.repeat(500)}`;
+
+    await upsertEthstatsNode(
+      pool,
+      { name: longName, chainId: 50, clientType: 'geth' },
+      NOW_MS,
+      { nodeUpdate: true }
+    );
+
+    const calls = notifyCalls(queryMock);
+    expect(calls).toHaveLength(1);
+    expect(((calls[0]![1] as unknown[])[0] as string).length).toBe(200);
   });
 });

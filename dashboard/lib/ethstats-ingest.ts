@@ -446,6 +446,62 @@ export function shouldRecordStatsBlock(
 }
 
 // =============================================================================
+// stats_node_update realtime notify throttle (RT-SERVER-1)
+// =============================================================================
+
+/**
+ * Node-level updates (stats: peers/uptime/mining/gasPrice; pending: tx count;
+ * latency) arrive continuously and should reach browsers faster than the
+ * 10s ws-server broadcast tick. upsertEthstatsNode fires
+ * pg_notify('stats_node_update', <node name>) for those events (the caller
+ * marks them via opts.nodeUpdate; block events already have the stats_block
+ * path), throttled to at most one notify per node per
+ * NODE_UPDATE_NOTIFY_THROTTLE_MS so a chatty fleet cannot turn the notify
+ * channel into a query storm (the ws-server re-queries v_stats_nodes on
+ * every wake).
+ */
+export const NODE_UPDATE_NOTIFY_THROTTLE_MS = 5000;
+
+/**
+ * The throttle map is keyed by node name — node-reported, therefore hostile
+ * input: a rogue fleet node (shared ETHSTATS_WS_SECRET) could hello with an
+ * unbounded stream of forged names to grow the map forever, so it is
+ * hard-capped and pruned.
+ */
+const NODE_UPDATE_NOTIFY_MAP_CAP = 5000;
+
+const lastNodeUpdateNotifyAt = new Map<string, number>();
+
+/**
+ * Returns true (and records the fire time) when a stats_node_update notify
+ * may be sent for this node now; false while inside the throttle window.
+ */
+export function shouldNotifyNodeUpdate(
+  nodeName: string,
+  nowMs: number = Date.now()
+): boolean {
+  const last = lastNodeUpdateNotifyAt.get(nodeName);
+  if (last !== undefined && nowMs - last < NODE_UPDATE_NOTIFY_THROTTLE_MS) {
+    return false;
+  }
+  lastNodeUpdateNotifyAt.set(nodeName, nowMs);
+  if (lastNodeUpdateNotifyAt.size > NODE_UPDATE_NOTIFY_MAP_CAP) {
+    for (const [key, at] of lastNodeUpdateNotifyAt) {
+      if (nowMs - at >= NODE_UPDATE_NOTIFY_THROTTLE_MS) {
+        lastNodeUpdateNotifyAt.delete(key);
+      }
+    }
+    if (lastNodeUpdateNotifyAt.size > NODE_UPDATE_NOTIFY_MAP_CAP) {
+      // Hard bound: still over cap after pruning expired entries (forged-name
+      // churn) — drop everything rather than grow without limit.
+      lastNodeUpdateNotifyAt.clear();
+      lastNodeUpdateNotifyAt.set(nodeName, nowMs);
+    }
+  }
+  return true;
+}
+
+// =============================================================================
 // DB upsert
 // =============================================================================
 
@@ -496,8 +552,15 @@ export async function upsertEthstatsNode(
   rec: Partial<EthstatsNodeRecord> & { name: string },
   /** injectable clock (ms) — tests pass a fixed value for determinism */
   nowMs: number = Date.now(),
-  /** skipMetrics: upsert nodes (presence/last_seen) but write no metrics row */
-  opts: { skipMetrics?: boolean } = {}
+  /**
+   * skipMetrics: upsert nodes (presence/last_seen) but write no metrics row.
+   * nodeUpdate: this upsert carries a node-level stats/pending/latency event
+   * (RT-SERVER-1) — fire a throttled pg_notify('stats_node_update', name) so
+   * the ws-server pushes the nodes channel immediately instead of waiting
+   * for the 10s tick. Block events must NOT set this (the stats_block
+   * notify below already covers them).
+   */
+  opts: { skipMetrics?: boolean; nodeUpdate?: boolean } = {}
 ): Promise<void> {
   // ─── 1. Upsert node ────────────────────────────────────────────────────────
   // Conflict target (#544, migration 035): (name, chain_id) — one row per
@@ -655,5 +718,18 @@ export async function upsertEthstatsNode(
     if (inserted.rowCount && inserted.rowCount > 0) {
       await pool.query(`SELECT pg_notify('stats_block', $1)`, [String(rec.chainId)]);
     }
+  }
+
+  // ─── 5. Realtime node-update notify (RT-SERVER-1) ────────────────────────────
+  // Node-level stats/pending/latency events only (the caller marks them via
+  // opts.nodeUpdate). Throttled per node by shouldNotifyNodeUpdate so a chatty
+  // fleet cannot storm the channel. The payload is the node name — the
+  // ws-server ignores it (it rebroadcasts the whole nodes channel), but it
+  // is parameterized ($1) and capped because node names are node-reported
+  // input and pg_notify payloads are limited to 8000 bytes.
+  if (opts.nodeUpdate && shouldNotifyNodeUpdate(rec.name, nowMs)) {
+    await pool.query(`SELECT pg_notify('stats_node_update', $1)`, [
+      rec.name.slice(0, 200),
+    ]);
   }
 }
