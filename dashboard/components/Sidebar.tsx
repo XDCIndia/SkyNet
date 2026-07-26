@@ -31,6 +31,7 @@ import {
   ScanLine,
   Network,
   Boxes,
+  Zap,
 } from 'lucide-react';
 import { Button } from './ui';
 import { ICON_NAV } from '@/lib/design-tokens';
@@ -120,6 +121,7 @@ const navGroups: NavGroup[] = [
     label: 'Public',
     items: [
       { id: 'explorer', label: 'Explorer', icon: <Globe className={ICON_NAV} />, path: '/explorer', isPublic: true },
+      { id: 'benchmarks', label: 'Benchmarks', icon: <Zap className={ICON_NAV} />, path: '/benchmarks', isPublic: true },
     ],
   },
 ];

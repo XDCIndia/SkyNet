@@ -15,7 +15,8 @@ import {
   Monitor, 
   HardDrive,
   Pickaxe,
-  Network
+  Network,
+  Zap
 } from 'lucide-react';
 import { ICON_NAV } from '@/lib/design-tokens';
 
@@ -31,6 +32,7 @@ const navItems: NavItem[] = [
   { id: 'executive', label: 'Executive', icon: <Building2 className={ICON_NAV} />, path: '/executive' },
   { id: 'fleet', label: 'Fleet', icon: <Wrench className={ICON_NAV} />, path: '/fleet' },
   { id: 'stats', label: 'Stats', icon: <Gauge className={ICON_NAV} />, path: '/stats' },
+  { id: 'benchmarks', label: 'Benchmarks', icon: <Zap className={ICON_NAV} />, path: '/benchmarks' },
   { id: 'peers', label: 'Peers', icon: <Globe className={ICON_NAV} />, path: '/peers' },
   { id: 'masternodes', label: 'Masternodes', icon: <Pickaxe className={ICON_NAV} />, path: '/masternodes' },
   { id: 'localnet', label: 'Local Net', icon: <Network className={ICON_NAV} />, path: '/localnet' },

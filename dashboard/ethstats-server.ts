@@ -170,14 +170,26 @@ const METRICS_DEDUPE_MS = 5 * 60 * 1000;
 /**
  * Upsert the accumulated node record, suppressing full-duplicate metrics
  * rows. The nodes upsert (presence/last_seen) always runs.
+ *
+ * opts.recordPropagation (#750): set only for live 'block' events so the
+ * seal→import delay lands in skynet.block_propagation with now ≈ receive
+ * time. Independent of the metrics dedupe — a suppressed metrics row must
+ * not suppress the propagation row.
  */
-async function persistNodeRecord(ws: EthstatsSocket, event: string): Promise<void> {
+async function persistNodeRecord(
+  ws: EthstatsSocket,
+  event: string,
+  opts: { recordPropagation?: boolean } = {}
+): Promise<void> {
   const sig = metricsSignature(ws.nodeRecord);
   const now = Date.now();
   const skipMetrics =
     sig === ws.lastMetricsSig && now - (ws.lastMetricsAt ?? 0) < METRICS_DEDUPE_MS;
   try {
-    await upsertEthstatsNode(pool, ws.nodeRecord, now, { skipMetrics });
+    await upsertEthstatsNode(pool, ws.nodeRecord, now, {
+      skipMetrics,
+      recordPropagation: opts.recordPropagation,
+    });
     if (!skipMetrics) {
       ws.lastMetricsSig = sig;
       ws.lastMetricsAt = now;
@@ -352,7 +364,8 @@ async function handleMessage(ws: EthstatsSocket, raw: string): Promise<void> {
       // Merge: newer block data overwrites existing fields
       Object.assign(ws.nodeRecord, blockRec);
       ws.nodeRecord.isActive = true;
-      await persistNodeRecord(ws, event);
+      // #750: live block report — record per-node seal→import latency.
+      await persistNodeRecord(ws, event, { recordPropagation: true });
       break;
     }
 

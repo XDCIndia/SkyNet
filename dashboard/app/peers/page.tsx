@@ -25,7 +25,8 @@ import {
   RefreshCw,
   Zap,
   LayoutGrid,
-  Star
+  Star,
+  GitFork
 } from 'lucide-react';
 import { EmptyState } from '@/components/ui';
 import { ICON_CARD, ICON_EMPTY } from '@/lib/design-tokens';
@@ -466,6 +467,13 @@ export default function PeersPage() {
             >
               <Network className="w-4 h-4" />
               Census
+            </button>
+            <button
+              onClick={() => router.push('/peers/intelligence')}
+              className="flex items-center gap-2 px-4 py-2 bg-[var(--purple)]/10 hover:bg-[var(--purple)]/20 text-[var(--purple)] rounded-xl text-sm transition-colors"
+            >
+              <GitFork className="w-4 h-4" />
+              Intelligence
             </button>
             {wsConnected && (
               <div className="flex items-center gap-2">

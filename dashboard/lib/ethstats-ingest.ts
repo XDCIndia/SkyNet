@@ -446,6 +446,37 @@ export function shouldRecordStatsBlock(
 }
 
 // =============================================================================
+// Per-node block propagation latency (#750)
+// =============================================================================
+
+/**
+ * Upper bound for a plausible seal→import delay. Matches the stats_blocks
+ * write guard: shouldRecordStatsBlock already rejects blocks older than
+ * MAX_BLOCK_AGE_SECONDS, so anything above this is a sync-flood replay that
+ * never reaches the insert — the check is defence-in-depth.
+ */
+export const MAX_PROPAGATION_MS = MAX_BLOCK_AGE_SECONDS * 1000;
+
+/**
+ * Seal→import delay in ms for a block a node just reported.
+ *
+ * blockTimeSec is the block's sealed timestamp (unix seconds, node-reported);
+ * nowMs is the server wall-clock receive time. Returns null when the delay is
+ * not recordable (missing timestamp, or older than MAX_PROPAGATION_MS — a
+ * replay, not propagation). Small negative values (NTP drift / the 30s
+ * future-skew tolerance in the stats-block guard) clamp to 0.
+ */
+export function computePropagationMs(
+  blockTimeSec: number | undefined,
+  nowMs: number = Date.now()
+): number | null {
+  if (!blockTimeSec) return null;
+  const ms = nowMs - blockTimeSec * 1000;
+  if (ms > MAX_PROPAGATION_MS) return null;
+  return Math.max(0, Math.round(ms));
+}
+
+// =============================================================================
 // stats_node_update realtime notify throttle (RT-SERVER-1)
 // =============================================================================
 
@@ -559,8 +590,12 @@ export async function upsertEthstatsNode(
    * the ws-server pushes the nodes channel immediately instead of waiting
    * for the 10s tick. Block events must NOT set this (the stats_block
    * notify below already covers them).
+   * recordPropagation (#750): this upsert carries a live 'block' event —
+   * record the seal→import delay in skynet.block_propagation using nowMs as
+   * the receive time. Only the block-event path may set this: for merged
+   * stats/pending/latency upserts nowMs is NOT the block import time.
    */
-  opts: { skipMetrics?: boolean; nodeUpdate?: boolean } = {}
+  opts: { skipMetrics?: boolean; nodeUpdate?: boolean; recordPropagation?: boolean } = {}
 ): Promise<void> {
   // ─── 1. Upsert node ────────────────────────────────────────────────────────
   // Conflict target (#544, migration 035): (name, chain_id) — one row per
@@ -717,6 +752,34 @@ export async function upsertEthstatsNode(
     );
     if (inserted.rowCount && inserted.rowCount > 0) {
       await pool.query(`SELECT pg_notify('stats_block', $1)`, [String(rec.chainId)]);
+    }
+  }
+
+  // ─── 4b. Per-node propagation latency (#750) ────────────────────────────────
+  // Live block events only (opts.recordPropagation — see the opts doc). One
+  // row per (node, chain, block); ON CONFLICT DO NOTHING so the FIRST report
+  // keeps the earliest import time and replays/duplicates are cheap no-ops.
+  // Reuses the stats_blocks guard so sync-flood replays, forged hashes and
+  // loopback test nodes never reach the table.
+  if (opts.recordPropagation && shouldRecordStatsBlock(rec, nowMs)) {
+    const propagationMs = computePropagationMs(rec.blockTime, nowMs);
+    if (propagationMs !== null) {
+      await pool.query(
+        `INSERT INTO skynet.block_propagation
+           (node_id, chain_id, block_number, block_hash, sealed_at,
+            received_at, propagation_ms)
+         VALUES ($1, $2, $3, $4, to_timestamp($5), to_timestamp($6), $7)
+         ON CONFLICT (node_id, chain_id, block_number) DO NOTHING`,
+        [
+          nodeId,
+          rec.chainId,
+          rec.blockHeight ?? null,
+          rec.blockHash,
+          rec.blockTime ?? null,
+          nowMs / 1000,
+          propagationMs,
+        ]
+      );
     }
   }
 

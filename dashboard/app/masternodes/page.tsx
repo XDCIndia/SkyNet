@@ -29,6 +29,7 @@ import {
 import { EmptyState } from '@/components/ui';
 import { Term } from '@/components/ui/Glossary';
 import PromotionRacePanel from '@/components/PromotionRacePanel';
+import SigningGridPanel from '@/components/SigningGrid';
 import { ICON_CARD, ICON_EMPTY } from '@/lib/design-tokens';
 
 interface MasternodeInfo {
@@ -1071,6 +1072,13 @@ export default function MasternodesPage() {
             <PromotionRacePanel />
           </div>
         </div>
+
+        {/* Signing Grid (Issue #672) — last-N blocks signed/missed per masternode */}
+        <SigningGridPanel
+          blocks={100}
+          title="Signing Grid"
+          description="Last 100 blocks signed vs missed per masternode — hover a cell for block details"
+        />
 
         {/* Performance Ranking (Issue #106) — uptime / blocks produced / penalties */}
         <div className="card-xdc">

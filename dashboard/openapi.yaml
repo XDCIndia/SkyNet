@@ -377,6 +377,15 @@ paths:
       responses:
         '200':
           description: Success
+  /api/metrics:
+    get:
+      summary: List metrics
+      description: Deprecated unversioned route. No public successor.
+      deprecated: true
+      tags: [legacy]
+      responses:
+        '200':
+          description: Success
   /api/nodes:
     delete:
       summary: Deactivate a node
@@ -841,6 +850,14 @@ paths:
       responses:
         '200':
           description: Success
+  /api/v1/consensus/signing-grid:
+    get:
+      summary: List consensus signing grid
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
   /api/v1/consensus/validators:
     get:
       summary: List validator performance
@@ -1217,6 +1234,90 @@ paths:
       responses:
         '200':
           description: Success
+  /api/v1/network/benchmarks:
+    get:
+      summary: Public XDC performance benchmarks
+      description: >-
+        Performance benchmarks computed from the recent ethstats block feed
+        (skynet.stats_blocks) and fleet best/committed heights (skynet.nodes):
+        realtime TPS, max observed TPS, theoretical TPS (gas limit / 21,000 gas /
+        mean block time), block time (mean + p95) and time-to-finality
+        ((best − committed) × mean block time). Public, no auth; cached 15s.
+        Issue #647.
+      operationId: getNetworkBenchmarks
+      tags: [v1, network]
+      security: []
+      parameters:
+        - name: network
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [mainnet, apothem]
+            default: mainnet
+          description: Network to compute benchmarks for (chainId=50|51 also accepted).
+        - name: chainId
+          in: query
+          required: false
+          schema:
+            type: integer
+            enum: [50, 51]
+          description: Alternative to the network parameter (51 maps to apothem).
+      responses:
+        '200':
+          description: Network performance benchmarks
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      network:
+                        type: string
+                        enum: [mainnet, apothem]
+                      chainId:
+                        type: integer
+                      sampleSize:
+                        type: integer
+                        description: Number of distinct blocks the computation is based on
+                      realtimeTps:
+                        type: number
+                        nullable: true
+                        description: Total txs in the sample window divided by the window span
+                      maxObservedTps:
+                        type: number
+                        nullable: true
+                        description: Highest single-interval tx rate in the sample
+                      theoreticalTps:
+                        type: number
+                        nullable: true
+                        description: Gas limit / 21,000 gas / mean block time
+                      blockTimeMeanSec:
+                        type: number
+                        nullable: true
+                      blockTimeP95Sec:
+                        type: number
+                        nullable: true
+                      finalityLagBlocks:
+                        type: integer
+                        nullable: true
+                        description: bestBlock − lastCommittedBlock, clamped at 0
+                      timeToFinalitySec:
+                        type: number
+                        nullable: true
+                      modelVersion:
+                        type: string
+                      computedAt:
+                        type: string
+                        format: date-time
+                      cacheTtlSeconds:
+                        type: integer
+        '500':
+          description: Failed to compute network benchmarks
   /api/v1/network/block-comparison:
     get:
       summary: Compare blocks across nodes
@@ -1294,6 +1395,14 @@ paths:
                     type: boolean
                   data:
                     $ref: '#/components/schemas/NetworkHealth'
+  /api/v1/network/propagation:
+    get:
+      summary: List network propagation
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
   /api/v1/network/rpc-health:
     get:
       summary: List network rpc health
@@ -1812,6 +1921,22 @@ paths:
       responses:
         '200':
           description: Healthy peers
+  /api/v1/peers/intelligence:
+    get:
+      summary: List peers intelligence
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+  /api/v1/peers/matrix:
+    get:
+      summary: List peers matrix
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
   /api/v1/rum:
     post:
       summary: Submit a real-user-monitoring beacon
@@ -1905,6 +2030,15 @@ paths:
       responses:
         '200':
           description: Upgrade information
+  /api/v1/validators/leaderboard:
+    get:
+      summary: List validators leaderboard
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
+      responses:
+        '200':
+          description: Success
   /api/v1/watches:
     get:
       summary: List contract event watches (#505)

@@ -5,6 +5,7 @@ import DashboardLayout from '@/components/DashboardLayout';
 import GasOraclePanel from '@/components/GasOraclePanel';
 import MempoolPanel from '@/components/MempoolPanel';
 import DivergenceWatchdog from '@/components/DivergenceWatchdog';
+import PropagationHeatmap from '@/components/PropagationHeatmap';
 import { Term } from '@/components/ui/Glossary';
 import {
   Activity,
@@ -1346,9 +1347,15 @@ export default function NetworkPage() {
           <DivergenceWatchdog />
 
           <SectionLabel>nodes</SectionLabel>
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-6">
             <LastBlocksTable blocks={stats.lastBlocks} />
             <NodePerformanceTable nodes={nodes} />
+          </div>
+
+          {/* #750 — per-node seal→import latency, nodes × recent blocks */}
+          <SectionLabel>block propagation</SectionLabel>
+          <div className="mb-6">
+            <PropagationHeatmap />
           </div>
 
           <RpcHealthTable endpoints={rpcEndpoints} storageReady={rpcStorageReady} />

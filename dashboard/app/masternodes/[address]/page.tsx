@@ -23,6 +23,7 @@ import {
   Landmark
 } from 'lucide-react';
 import { ICON_CARD, ICON_EMPTY } from '@/lib/design-tokens';
+import SigningGridPanel from '@/components/SigningGrid';
 
 interface NodeHealth {
   id: string;
@@ -892,6 +893,14 @@ export default function MasternodeDetailPage() {
             )}
           </div>
         </div>
+
+        {/* Signing Grid (Issue #672) — last-N blocks signed/missed for this masternode */}
+        <SigningGridPanel
+          blocks={100}
+          masternode={detail.address}
+          title="Signing History"
+          description="Last 100 blocks — signed vs missed slots for this masternode"
+        />
 
         {/* Operator Reward Ledger (Epic #477) */}
         <RewardsSection address={detail.address} />

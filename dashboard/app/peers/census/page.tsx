@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import DashboardLayout from '@/components/DashboardLayout';
+import PropagationHeatmap from '@/components/PropagationHeatmap';
 import { SkeletonTableRows } from '@/components/Skeleton';
 import { useDelayedLoading } from '@/lib/hooks/useDelayedLoading';
 import { formatTimeAgo } from '@/lib/formatters';
@@ -301,6 +302,9 @@ export default function PeersCensusPage() {
             </div>
           </div>
         )}
+
+        {/* #750 — per-node seal→import latency, nodes × recent blocks */}
+        <PropagationHeatmap />
       </div>
     </DashboardLayout>
   );
