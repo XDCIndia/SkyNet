@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { maskPublicIp } from '@/lib/mask-ip';
+import { maskEmbeddedIps, maskPublicIp } from '@/lib/mask-ip';
 
 describe('maskPublicIp (R9)', () => {
   it('blanks the last IPv4 octet', () => {
@@ -30,5 +30,23 @@ describe('maskPublicIp (R9)', () => {
 
   it('leaves non-IP hostnames untouched (nothing meaningful to mask)', () => {
     expect(maskPublicIp('local-geth-mc')).toBe('local-geth-mc');
+  });
+});
+
+describe('maskEmbeddedIps (R10)', () => {
+  it('masks IPv4 literals embedded in node names', () => {
+    expect(maskEmbeddedIps('geth-apothem-167.235.13.113')).toBe('geth-apothem-167.235.13.x');
+  });
+
+  it('masks multiple occurrences and preserves surrounding text', () => {
+    expect(maskEmbeddedIps('node 10.0.0.1 backup 10.0.0.2')).toBe('node 10.0.0.x backup 10.0.0.x');
+  });
+
+  it('leaves IP-free names untouched', () => {
+    expect(maskEmbeddedIps('xdclabs-v12-reth-follow')).toBe('xdclabs-v12-reth-follow');
+  });
+
+  it('does not mangle version-like numbers', () => {
+    expect(maskEmbeddedIps('Geth/v1.13.14-stable/linux')).toBe('Geth/v1.13.14-stable/linux');
   });
 });

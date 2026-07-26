@@ -22,3 +22,14 @@ export function maskPublicIp(ip: string | null): string | null {
   }
   return ip; // not an IP literal (hostname) — nothing meaningful to mask
 }
+
+/**
+ * Mask IPv4 literals embedded in operator-controlled strings (R10). Node
+ * names like "geth-apothem-203.0.113.10" republish the very target list the
+ * `ip` field masking removes — the anon feed must not reassemble it through
+ * a side channel. The surrounding text is preserved (names stay usable as
+ * display identities); only dotted quads are masked.
+ */
+export function maskEmbeddedIps(value: string): string {
+  return value.replace(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g, (m) => maskPublicIp(m) ?? m);
+}
