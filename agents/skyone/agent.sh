@@ -1,17 +1,14 @@
 #!/usr/bin/env bash
 
-# Source common utilities
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-source "${SCRIPT_DIR}/../scripts/lib/common.sh" 2>/dev/null || source "/opt/xdc-node/scripts/lib/common.sh" || true
-
 #==============================================================================
 # XDC SkyNet Agent — Auto-register + push heartbeats to XDC SkyNet Platform
-# 
+# (self-contained: no external sourced files required)
+#
 # Usage:
-#   ./skynet-agent.sh                    # Run once (heartbeat)
-#   ./skynet-agent.sh --register         # Force re-registration
-#   ./skynet-agent.sh --daemon           # Run as daemon (every 30s)
-#   ./skynet-agent.sh --install          # Install as systemd service + cron
+#   ./agent.sh                    # Run once (heartbeat)
+#   ./agent.sh --register         # Force re-registration
+#   ./agent.sh --daemon           # Run as daemon (every 30s)
+#   ./agent.sh --install          # Install as systemd service + cron
 #
 # Config: /etc/xdc-node/skynet.conf
 # State:  ${XDC_STATE_DIR}/skynet.json (default: /root/xdcchain/.state/skynet.json)
@@ -19,6 +16,49 @@ source "${SCRIPT_DIR}/../scripts/lib/common.sh" 2>/dev/null || source "/opt/xdc-
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+#==============================================================================
+# Logging + RPC helpers
+# (previously expected from the nonexistent scripts/lib/common.sh — issue #450)
+#==============================================================================
+log()  { echo "[$(date -u +%Y-%m-%dT%H:%M:%SZ)] $*"; }
+warn() { echo "[$(date -u +%Y-%m-%dT%H:%M:%SZ)] WARN:  $*" >&2; }
+err()  { echo "[$(date -u +%Y-%m-%dT%H:%M:%SZ)] ERROR: $*" >&2; }
+
+# Convert a hex quantity (0x-prefixed) to decimal; null/empty/invalid -> 0
+hex_to_dec() {
+    local hex="${1:-0x0}"
+    hex="${hex#0x}"
+    hex="${hex#0X}"
+    if [[ -z "$hex" || "$hex" == "null" || ! "$hex" =~ ^[0-9a-fA-F]+$ ]]; then
+        echo "0"
+    else
+        echo $((16#${hex}))
+    fi
+}
+
+# JSON-RPC call against the local node. Params must be a JSON array (default []).
+rpc_call() {
+    local method="$1"
+    local params="${2:-[]}"
+    local payload
+    payload=$(jq -nc --arg m "$method" --argjson p "$params" \
+        '{jsonrpc:"2.0",method:$m,params:$p,id:1}' 2>/dev/null) \
+        || payload=$(jq -nc --arg m "$method" '{jsonrpc:"2.0",method:$m,params:[],id:1}')
+    curl -s -m 10 -X POST "$RPC_URL" \
+        -H "Content-Type: application/json" \
+        -d "$payload" 2>/dev/null || echo '{"error":"connection_failed"}'
+}
+
+# Print a valid JSON number, falling back to a default (0) for non-numeric input
+json_num() {
+    local v="${1:-}" d="${2:-0}"
+    if [[ "$v" =~ ^-?[0-9]+(\.[0-9]+)?$ ]]; then
+        echo "$v"
+    else
+        echo "$d"
+    fi
+}
 
 # Initialize DETECT_* globals (populated by detect_environment)
 DETECT_ENODE=""
@@ -86,16 +126,16 @@ load_state() {
 
 save_state() {
     mkdir -p "$(dirname "$STATE_FILE")"
-    cat > "$STATE_FILE" <<EOF
-{
-    "nodeId": "$NODE_ID",
-    "apiKey": "$API_KEY",
-    "nodeName": "$NODE_NAME",
-    "registeredAt": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
-    "rpcUrl": "$RPC_URL",
-    "apiUrl": "$SKYNET_API"
-}
-EOF
+    jq -n \
+        --arg nodeId "$NODE_ID" \
+        --arg apiKey "$API_KEY" \
+        --arg nodeName "$NODE_NAME" \
+        --arg registeredAt "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+        --arg rpcUrl "$RPC_URL" \
+        --arg apiUrl "$SKYNET_API" \
+        '{nodeId: $nodeId, apiKey: $apiKey, nodeName: $nodeName,
+          registeredAt: $registeredAt, rpcUrl: $rpcUrl, apiUrl: $apiUrl}' \
+        > "$STATE_FILE"
     chmod 600 "$STATE_FILE"
 }
 
@@ -297,7 +337,11 @@ detect_security() {
     # Trim trailing comma from issues
     issues="${issues%,}"
     
-    echo "{\"score\": $score, \"issues\": \"$issues\", \"warnings\": \"$(echo -n "$warnings" | base64 -w 0)\"}"
+    jq -nc \
+        --argjson score "$score" \
+        --arg issues "$issues" \
+        --arg warnings "$(printf '%s' "$warnings" | base64 -w 0)" \
+        '{score: $score, issues: $issues, warnings: $warnings}'
 }
 
 #==============================================================================
@@ -317,36 +361,45 @@ register_node() {
     reg_chain_id=$(hex_to_dec "$reg_chain_id_hex" 2>/dev/null || echo "0")
     [[ -z "$reg_chain_id" || "$reg_chain_id" == "0" ]] && reg_chain_id=""
     
+    # Build registration payload safely with jq (no raw string interpolation)
     local payload
-    payload=$(cat <<EOF
-{
-    "name": "$NODE_NAME",
-    "host": "$host",
-    "role": "$NODE_ROLE",
-    "chainId": $( [[ -n "$reg_chain_id" ]] && echo "$reg_chain_id" || echo "null" ),
-    "rpcUrl": "$RPC_URL",
-    "location": {
-        "city": "$DETECT_CITY",
-        "country": "$DETECT_COUNTRY",
-        "lat": $DETECT_LAT,
-        "lng": $DETECT_LNG
-    },
-    "tags": ["$DETECT_RUNTIME", "auto-registered"],
-    "version": "$DETECT_VERSION",
-    "clientType": "$DETECT_CLIENT_TYPE",
-    "nodeType": "$DETECT_NODE_TYPE",
-    "ipv4": "$DETECT_IPV4",
-    "ipv6": "$DETECT_IPV6",
-    "os": {
-        "type": "$DETECT_OS_TYPE",
-        "release": "$DETECT_OS_RELEASE",
-        "arch": "$DETECT_OS_ARCH",
-        "kernel": "$DETECT_KERNEL"
-    },
-    "coinbase": "$DETECT_COINBASE"
-}
-EOF
-)
+    payload=$(jq -n \
+        --arg name "$NODE_NAME" \
+        --arg host "$host" \
+        --arg role "$NODE_ROLE" \
+        --argjson chainId "${reg_chain_id:-null}" \
+        --arg rpcUrl "$RPC_URL" \
+        --arg city "$DETECT_CITY" \
+        --arg country "$DETECT_COUNTRY" \
+        --argjson lat "$(json_num "$DETECT_LAT")" \
+        --argjson lng "$(json_num "$DETECT_LNG")" \
+        --arg runtime "$DETECT_RUNTIME" \
+        --arg version "$DETECT_VERSION" \
+        --arg clientType "$DETECT_CLIENT_TYPE" \
+        --arg nodeType "$DETECT_NODE_TYPE" \
+        --arg ipv4 "$DETECT_IPV4" \
+        --arg ipv6 "$DETECT_IPV6" \
+        --arg osType "$DETECT_OS_TYPE" \
+        --arg osRelease "$DETECT_OS_RELEASE" \
+        --arg osArch "$DETECT_OS_ARCH" \
+        --arg osKernel "$DETECT_KERNEL" \
+        --arg coinbase "$DETECT_COINBASE" \
+        '{
+            name: $name,
+            host: $host,
+            role: $role,
+            chainId: $chainId,
+            rpcUrl: $rpcUrl,
+            location: {city: $city, country: $country, lat: $lat, lng: $lng},
+            tags: [$runtime, "auto-registered"],
+            version: $version,
+            clientType: $clientType,
+            nodeType: $nodeType,
+            ipv4: $ipv4,
+            ipv6: $ipv6,
+            os: {type: $osType, release: $osRelease, arch: $osArch, kernel: $osKernel},
+            coinbase: $coinbase
+        }')
     
     local response
     response=$(api_call POST "/nodes/register" "$payload")
@@ -581,53 +634,80 @@ collect_metrics() {
     local security_json
     security_json=$(detect_security)
     
-    # Build heartbeat payload
-    cat <<EOF
-{
-    "nodeId": "$NODE_ID",
-    "chainId": $( [[ -n "$chain_id" ]] && echo "$chain_id" || echo "null" ),
-    "network": "${genesis_network}",
-    "blockHeight": $block_height,
-    "syncing": $is_syncing,
-    $( [[ -n "$sync_progress" ]] && echo "\"syncProgress\": $sync_progress," || true )
-    "peerCount": $peer_count,
-    "peers": $peers_json,
-    "txPool": {"pending": $tx_pending, "queued": $tx_queued},
-    "gasPrice": "$gas_price",
-    "coinbase": "$coinbase",
-    "clientVersion": "$client_version",
-    "clientType": "$client_type",
-    "isMasternode": $is_masternode,
-    "nodeType": "$node_type",
-    "ipv4": "$ipv4",
-    "ipv6": "$ipv6",
-    "os": {
-        "type": "$os_type",
-        "release": "$os_release",
-        "arch": "$os_arch",
-        "kernel": "$kernel"
-    },
-    "system": {
-        "cpuPercent": $cpu_percent,
-        "memoryPercent": $mem_percent,
-        "diskPercent": $disk_percent,
-        "diskUsedGb": $disk_used,
-        "diskTotalGb": $disk_total
-    },
-    "security": $security_json,
-    "rpcLatencyMs": $rpc_latency,
-    "enode": "$DETECT_ENODE",
-    "stateScheme": "$(detect_state_scheme)",
-    "dockerImage": "${DOCKER_IMAGE:-}",
-    "startupParams": "$(detect_startup_params)",
-    "genesis": {
-        "hash": "$genesis_hash",
-        "network": "$genesis_network",
-        "mismatch": $genesis_mismatch
-    },
-    "timestamp": "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-}
-EOF
+    # Build heartbeat payload safely with jq (no raw string interpolation)
+    jq -n \
+        --arg nodeId "$NODE_ID" \
+        --argjson chainId "${chain_id:-null}" \
+        --arg network "$genesis_network" \
+        --argjson blockHeight "$(json_num "$block_height")" \
+        --argjson syncing "$is_syncing" \
+        --argjson syncProgress "$( [[ -n "$sync_progress" ]] && json_num "$sync_progress" || echo null)" \
+        --argjson peerCount "$(json_num "$peer_count")" \
+        --argjson peers "${peers_json:-[]}" \
+        --argjson txPending "$(json_num "$tx_pending")" \
+        --argjson txQueued "$(json_num "$tx_queued")" \
+        --arg gasPrice "$gas_price" \
+        --arg coinbase "$coinbase" \
+        --arg clientVersion "$client_version" \
+        --arg clientType "$client_type" \
+        --argjson isMasternode "$is_masternode" \
+        --arg nodeType "$node_type" \
+        --arg ipv4 "$ipv4" \
+        --arg ipv6 "$ipv6" \
+        --arg osType "$os_type" \
+        --arg osRelease "$os_release" \
+        --arg osArch "$os_arch" \
+        --arg osKernel "$kernel" \
+        --argjson cpuPercent "$(json_num "$cpu_percent")" \
+        --argjson memPercent "$(json_num "$mem_percent")" \
+        --argjson diskPercent "$(json_num "$disk_percent")" \
+        --argjson diskUsedGb "$(json_num "$disk_used")" \
+        --argjson diskTotalGb "$(json_num "$disk_total")" \
+        --argjson security "${security_json:-"{}"}" \
+        --argjson rpcLatencyMs "$(json_num "$rpc_latency")" \
+        --arg enode "$DETECT_ENODE" \
+        --arg stateScheme "$(detect_state_scheme)" \
+        --arg dockerImage "${DOCKER_IMAGE:-}" \
+        --arg startupParams "$(detect_startup_params)" \
+        --arg genesisHash "$genesis_hash" \
+        --arg genesisNetwork "$genesis_network" \
+        --argjson genesisMismatch "$genesis_mismatch" \
+        --arg timestamp "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+        '{
+            nodeId: $nodeId,
+            chainId: $chainId,
+            network: $network,
+            blockHeight: $blockHeight,
+            syncing: $syncing,
+            syncProgress: $syncProgress,
+            peerCount: $peerCount,
+            peers: $peers,
+            txPool: {pending: $txPending, queued: $txQueued},
+            gasPrice: $gasPrice,
+            coinbase: $coinbase,
+            clientVersion: $clientVersion,
+            clientType: $clientType,
+            isMasternode: $isMasternode,
+            nodeType: $nodeType,
+            ipv4: $ipv4,
+            ipv6: $ipv6,
+            os: {type: $osType, release: $osRelease, arch: $osArch, kernel: $osKernel},
+            system: {
+                cpuPercent: $cpuPercent,
+                memoryPercent: $memPercent,
+                diskPercent: $diskPercent,
+                diskUsedGb: $diskUsedGb,
+                diskTotalGb: $diskTotalGb
+            },
+            security: $security,
+            rpcLatencyMs: $rpcLatencyMs,
+            enode: $enode,
+            stateScheme: $stateScheme,
+            dockerImage: $dockerImage,
+            startupParams: $startupParams,
+            genesis: {hash: $genesisHash, network: $genesisNetwork, mismatch: $genesisMismatch},
+            timestamp: $timestamp
+        } | if .syncProgress == null then del(.syncProgress) else . end'
 }
 
 #==============================================================================
@@ -636,7 +716,7 @@ EOF
 detect_state_scheme() {
     local scheme="hash"  # default HBSS
     # Check container args for --state.scheme path
-    if [[ -n "$XDC_CONTAINER_NAME" ]]; then
+    if [[ -n "${XDC_CONTAINER_NAME:-}" ]]; then
         local args
         args=$(docker inspect "$XDC_CONTAINER_NAME" --format '{{join .Config.Cmd " "}}' 2>/dev/null || true)
         if echo "$args" | grep -q "state.scheme.*path\|state\.scheme=path"; then
@@ -658,7 +738,7 @@ detect_state_scheme() {
 # Detect Docker Image
 #==============================================================================
 detect_startup_params() {
-    if [[ -n "$XDC_CONTAINER_NAME" ]]; then
+    if [[ -n "${XDC_CONTAINER_NAME:-}" ]]; then
         docker inspect "$XDC_CONTAINER_NAME" --format '{{join .Config.Cmd " "}}' 2>/dev/null | head -c 500 || true
     fi
 }
@@ -671,22 +751,25 @@ write_heartbeat_status() {
     local error="${2:-}"
     
     # Write status to shared file for dashboard
-    cat > /tmp/skynet-heartbeat.json <<EOF
-{
-    "lastHeartbeat": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
-    "status": "$status",
-    "skynetUrl": "$SKYNET_API",
-    "nodeId": "$NODE_ID",
-    "nodeName": "$NODE_NAME",
-    "error": "$error"
-}
-EOF
+    jq -n \
+        --arg lastHeartbeat "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+        --arg status "$status" \
+        --arg skynetUrl "$SKYNET_API" \
+        --arg nodeId "$NODE_ID" \
+        --arg nodeName "$NODE_NAME" \
+        --arg error "$error" \
+        '{lastHeartbeat: $lastHeartbeat, status: $status, skynetUrl: $skynetUrl,
+          nodeId: $nodeId, nodeName: $nodeName, error: $error}' \
+        > /tmp/skynet-heartbeat.json
 }
 
 #==============================================================================
 # Push Heartbeat
 #==============================================================================
 push_heartbeat() {
+    # $1: "retried" — internal guard so the re-register-and-retry path runs at
+    # most once (fixes unbounded recursion on repeated NOT_FOUND failures).
+    local retried="${1:-}"
     local payload
     payload=$(collect_metrics)
     
@@ -708,10 +791,13 @@ push_heartbeat() {
         err "Heartbeat failed: $error_msg"
         write_heartbeat_status "failed" "$error_msg"
         
-        # If node not found, re-register
-        if [[ "$error_msg" == *"not found"* || "$error_msg" == *"NOT_FOUND"* ]]; then
+        # If node not found, re-register and retry exactly once (bounded)
+        if [[ "$error_msg" == *"not found"* || "$error_msg" == *"NOT_FOUND"* ]] && [[ "$retried" != "retried" ]]; then
             warn "Node not found, re-registering..."
-            register_node && push_heartbeat
+            if register_node; then
+                push_heartbeat "retried"
+                return $?
+            fi
         fi
         return 1
     fi
@@ -733,10 +819,12 @@ execute_commands() {
                 fi
                 ;;
             update)
-                log "📦 Executing update..."
-                if [[ -x "${SCRIPT_DIR}/version-check.sh" ]]; then
-                    "${SCRIPT_DIR}/version-check.sh" --auto-update &
-                fi
+                # Remote auto-update disabled (issue #450): executing a
+                # server-supplied, unsigned script as root is a remote code
+                # execution vector. Log the request; updates must be applied
+                # manually after verifying the release signature.
+                warn "⬆️ Update command received — remote auto-update is disabled."
+                warn "   Apply updates manually after verifying the release signature."
                 ;;
         esac
     done <<< "$commands"
@@ -773,7 +861,9 @@ inject_peers() {
         local result
         result=$(curl -s -X POST "$rpc_url" \
             -H "Content-Type: application/json" \
-            -d "{\"jsonrpc\":\"2.0\",\"method\":\"admin_addPeer\",\"params\":[\"$enode\"],\"id\":1}" 2>/dev/null | jq -r '.result // false')
+            -d "$(jq -nc --arg enode "$enode" \
+                '{"jsonrpc":"2.0","method":"admin_addPeer","params":[$enode],"id":1}')" \
+            2>/dev/null | jq -r '.result // false')
         
         if [[ "$result" == "true" ]]; then
             ((added++)) || true
@@ -861,7 +951,7 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-ExecStart=${SCRIPT_DIR}/skynet-agent.sh --daemon
+ExecStart=${SCRIPT_DIR}/agent.sh --daemon
 Restart=always
 RestartSec=10
 EnvironmentFile=-/etc/xdc-node/skynet.conf

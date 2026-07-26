@@ -20,8 +20,8 @@ CURL_ARGS_FILE=""
 pass() { echo "PASS: $1"; }
 fail() { echo "FAIL: $1"; failures=$((failures + 1)); }
 
-# Logging helpers normally come from scripts/lib/common.sh on the node;
-# stub them so agent.sh can be sourced standalone.
+# agent.sh is self-contained and defines its own log/warn/err helpers;
+# stub them anyway so this test stays quiet if that ever changes.
 log()  { :; }
 warn() { :; }
 err()  { :; }
