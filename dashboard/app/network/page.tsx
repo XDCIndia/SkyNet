@@ -69,6 +69,24 @@ interface NodeInfo {
   lastSeen: string;
 }
 
+// Issue #491 — synthetic RPC probe health per public endpoint
+interface RpcEndpointHealth {
+  endpointUrl: string;
+  region: string;
+  available: boolean;
+  total: number;
+  okCount: number;
+  uptimePct: number | null;
+  avgLatencyMs: number | null;
+  p50LatencyMs: number | null;
+  p95LatencyMs: number | null;
+  p99LatencyMs: number | null;
+  lastProbeAt: string | null;
+  lastOk: boolean | null;
+  lastError: string | null;
+  lastBlockNumber: number | null;
+}
+
 const REFRESH_INTERVAL = 5000;
 
 function formatNumber(num: number): string {
@@ -529,6 +547,92 @@ function NodePerformanceTable({ nodes }: { nodes: NodeInfo[] }) {
   );
 }
 
+function RpcHealthTable({ endpoints, storageReady }: { endpoints: RpcEndpointHealth[]; storageReady: boolean }) {
+  return (
+    <div className="card-xdc overflow-hidden mt-4">
+      <div className="flex items-center justify-between mb-4">
+        <div className="flex items-center gap-2">
+          <Globe className="w-4 h-4 text-[var(--accent-blue)]" />
+          <h3 className="text-sm font-semibold text-[var(--text-primary)]">Public RPC Health (synthetic probes, 24h)</h3>
+        </div>
+        <span className="text-xs text-[var(--text-muted)]">Probed from this host</span>
+      </div>
+
+      {!storageReady && (
+        <p className="text-xs text-[var(--warning)] mb-3">
+          Probe storage not initialized yet — apply migration 108 to start collecting data.
+        </p>
+      )}
+
+      <div className="overflow-x-auto">
+        <table className="w-full">
+          <thead>
+            <tr className="border-b border-white/5">
+              <th className="text-left py-2 px-2 text-[12px] font-medium text-[var(--text-muted)] uppercase">Endpoint</th>
+              <th className="text-left py-2 px-2 text-[12px] font-medium text-[var(--text-muted)] uppercase">Status</th>
+              <th className="text-left py-2 px-2 text-[12px] font-medium text-[var(--text-muted)] uppercase">Uptime</th>
+              <th className="text-left py-2 px-2 text-[12px] font-medium text-[var(--text-muted)] uppercase">Avg</th>
+              <th className="text-left py-2 px-2 text-[12px] font-medium text-[var(--text-muted)] uppercase">P95</th>
+              <th className="text-left py-2 px-2 text-[12px] font-medium text-[var(--text-muted)] uppercase">Block</th>
+              <th className="text-left py-2 px-2 text-[12px] font-medium text-[var(--text-muted)] uppercase">Last Error</th>
+            </tr>
+          </thead>
+          <tbody>
+            {endpoints.map((ep) => (
+              <tr
+                key={`${ep.endpointUrl}-${ep.region}`}
+                className="border-b border-white/5 hover:bg-white/[0.02] transition-colors"
+              >
+                <td className="py-2.5 px-2">
+                  <span className="text-xs font-mono text-[var(--accent-blue)] break-all">{ep.endpointUrl}</span>
+                </td>
+                <td className="py-2.5 px-2">
+                  <div className="flex items-center gap-2">
+                    <span className={`w-2 h-2 rounded-full ${
+                      !ep.available ? 'bg-[var(--text-muted)]' :
+                      ep.lastOk ? 'bg-[var(--success)]' : 'bg-[var(--critical)]'
+                    }`}></span>
+                    <span className="text-xs text-[var(--text-secondary)]">
+                      {!ep.available ? 'no data' : ep.lastOk ? 'up' : 'down'}
+                    </span>
+                  </div>
+                </td>
+                <td className="py-2.5 px-2">
+                  <span className={`text-xs font-mono ${
+                    ep.uptimePct === null ? 'text-[var(--text-muted)]' :
+                    ep.uptimePct >= 99 ? 'text-[var(--success)]' :
+                    ep.uptimePct >= 90 ? 'text-[var(--warning)]' : 'text-[var(--critical)]'
+                  }`}>
+                    {ep.uptimePct === null ? '—' : `${ep.uptimePct}%`}
+                  </span>
+                </td>
+                <td className="py-2.5 px-2">
+                  <span className="text-xs font-mono text-[var(--text-primary)]">
+                    {ep.avgLatencyMs === null ? '—' : `${ep.avgLatencyMs}ms`}
+                  </span>
+                </td>
+                <td className="py-2.5 px-2">
+                  <span className="text-xs font-mono text-[var(--text-primary)]">
+                    {ep.p95LatencyMs === null ? '—' : `${ep.p95LatencyMs}ms`}
+                  </span>
+                </td>
+                <td className="py-2.5 px-2">
+                  <span className="text-xs font-mono text-[var(--text-secondary)]">
+                    {ep.lastBlockNumber === null ? '—' : formatNumber(ep.lastBlockNumber)}
+                  </span>
+                </td>
+                <td className="py-2.5 px-2">
+                  <span className="text-xs text-[var(--text-muted)]">{ep.lastError ?? '—'}</span>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
 function LoadingState() {
   return (
     <DashboardLayout>
@@ -545,6 +649,8 @@ function LoadingState() {
 export default function NetworkPage() {
   const [stats, setStats] = useState<NetworkStats | null>(null);
   const [nodes, setNodes] = useState<NodeInfo[]>([]);
+  const [rpcEndpoints, setRpcEndpoints] = useState<RpcEndpointHealth[]>([]);
+  const [rpcStorageReady, setRpcStorageReady] = useState(true);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [statsStale, setStatsStale] = useState(false);
@@ -582,6 +688,19 @@ export default function NetworkPage() {
       if (fleetRes.ok) {
         const fleetData = await fleetRes.json();
         setNodes(fleetData.nodes?.slice(0, 10) || []);
+      }
+
+      // Issue #491 — synthetic RPC probe health; failure here must not
+      // break the rest of the page.
+      try {
+        const rpcRes = await fetch('/api/v1/network/rpc-health', { cache: 'no-store' });
+        if (rpcRes.ok) {
+          const rpcData = await rpcRes.json();
+          setRpcEndpoints(rpcData.data?.endpoints || []);
+          setRpcStorageReady(rpcData.data?.storageReady !== false);
+        }
+      } catch {
+        // keep last known RPC health
       }
 
       setLastUpdated(0);
@@ -772,6 +891,8 @@ export default function NetworkPage() {
             <LastBlocksTable blocks={stats.lastBlocks} />
             <NodePerformanceTable nodes={nodes} />
           </div>
+
+          <RpcHealthTable endpoints={rpcEndpoints} storageReady={rpcStorageReady} />
     </DashboardLayout>
   );
 }

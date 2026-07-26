@@ -7,6 +7,7 @@
  * Issue: #498 - Single canonical alert engine (lib/alert-engine.ts)
  * Issue: #33  - Cross-Client Block Hash Divergence (60-second job)
  * Issue: #34  - 'Invalid Ancestor' Sync Error Detection
+ * Issue: #491 - Synthetic RPC Probe Runner (60-second job)
  */
 
 import { startAlertEngine } from '@/lib/alert-engine';
@@ -24,6 +25,7 @@ import {
   type StallRiskAssessment,
 } from '@/lib/stall-predictor';
 import { backfillRecentEpochs } from '@/lib/sealing-accountability';
+import { startRpcProbeRunner } from './rpc-probe-runner';
 
 interface JobConfig {
   name: string;
@@ -659,6 +661,13 @@ const jobs: JobConfig[] = [
     enabled: process.env.ENABLE_SEALING_BACKFILL !== 'false',
     intervalMs: 5 * 60_000,
     startFunction: startSealingBackfill,
+  },
+  // Issue #491: Synthetic RPC Probe Runner (multi-region ready)
+  {
+    name: 'RpcProbeRunner',
+    enabled: process.env.ENABLE_RPC_PROBES !== 'false',
+    intervalMs: parseInt(process.env.RPC_PROBE_INTERVAL_MS || '60000', 10),
+    startFunction: startRpcProbeRunner,
   },
 ];
 
