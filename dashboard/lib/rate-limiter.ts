@@ -61,6 +61,13 @@ export const RATE_LIMIT_TIERS = {
     windowMs: 60_000,
     maxRequests: parseInt(process.env.RATE_LIMIT_IDENTIFY || '10', 10),
   },
+  // Inbound WS client messages (auth/subscribe/action frames) — per IP
+  // (#503). Generous enough for reconnect + subscribe churn, tight enough to
+  // blunt script floods against the standalone ws-server.
+  wsMessage: {
+    windowMs: 60_000,
+    maxRequests: parseInt(process.env.WS_RATE_LIMIT_MESSAGES || '120', 10),
+  },
 } as const;
 
 export type RateLimitTier = keyof typeof RATE_LIMIT_TIERS;
