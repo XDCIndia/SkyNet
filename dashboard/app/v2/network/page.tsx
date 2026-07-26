@@ -211,8 +211,8 @@ export default function V2NetworkPage() {
                 </tr>
               </thead>
               <tbody>
-                {lastBlocks.slice(0, 10).map((b, i) => (
-                  <tr key={i} style={{ borderBottom: '1px solid rgba(255,255,255,0.03)' }}>
+                {lastBlocks.slice(0, 10).map((b) => (
+                  <tr key={b.hash || b.number} style={{ borderBottom: '1px solid rgba(255,255,255,0.03)' }}>
                     <td style={{ padding: '8px 10px', color: '#0AD4FF', fontFamily: "'JetBrains Mono',monospace", fontWeight: 700 }}>#{b.number?.toLocaleString()}</td>
                     <td style={{ padding: '8px 10px', color: 'rgba(255,255,255,0.4)', fontFamily: "'JetBrains Mono',monospace", fontSize: 10 }}>{b.hash?.slice(0, 14)}…</td>
                     <td style={{ padding: '8px 10px', color: '#30D158', fontWeight: 600 }}>{b.txCount}</td>
@@ -237,8 +237,8 @@ export default function V2NetworkPage() {
             { label: 'Active Masternodes', ok: (masternodeCount?.active || 0) >= 100, detail: `${masternodeCount?.active || 0}/108 required` },
             { label: 'TPS', ok: (stats?.tps || 0) >= 0, detail: `${(stats?.tps || 0).toFixed(2)} tx/s` },
             { label: 'Pending Txs', ok: (stats?.pendingTxs || 0) < 10000, detail: `${(stats?.pendingTxs || 0).toLocaleString()} pending` },
-          ].map((ind, i) => (
-            <div key={i} style={{ padding: '10px 12px', borderRadius: 10, background: ind.ok ? 'rgba(48,209,88,0.06)' : 'rgba(255,69,58,0.06)', border: `1px solid ${ind.ok ? 'rgba(48,209,88,0.15)' : 'rgba(255,69,58,0.15)'}` }}>
+          ].map((ind) => (
+            <div key={ind.label} style={{ padding: '10px 12px', borderRadius: 10, background: ind.ok ? 'rgba(48,209,88,0.06)' : 'rgba(255,69,58,0.06)', border: `1px solid ${ind.ok ? 'rgba(48,209,88,0.15)' : 'rgba(255,69,58,0.15)'}` }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
                 <div style={{ width: 6, height: 6, borderRadius: '50%', background: ind.ok ? '#30D158' : '#FF453A' }} />
                 <span style={{ fontSize: 11, fontWeight: 600, color: 'rgba(255,255,255,0.7)' }}>{ind.label}</span>

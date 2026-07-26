@@ -10,6 +10,7 @@ interface Peer {
   port: number;
   clientType: string;
   blockHeight: number;
+  id?: string;
   name?: string;
   country?: string;
   city?: string;
@@ -87,6 +88,15 @@ export default function V2PeersPage() {
     downloadStaticNodesJson(enodes);
   };
 
+  const clientDist = useMemo(() => {
+    const map: Record<string, number> = {};
+    peers.forEach(p => {
+      const k = p.clientType || 'unknown';
+      map[k] = (map[k] || 0) + 1;
+    });
+    return map;
+  }, [peers]);
+
   if (loading) {
     return (
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '60vh' }}>
@@ -108,15 +118,6 @@ export default function V2PeersPage() {
       </div>
     );
   }
-
-  const clientDist = useMemo(() => {
-    const map: Record<string, number> = {};
-    peers.forEach(p => {
-      const k = p.clientType || 'unknown';
-      map[k] = (map[k] || 0) + 1;
-    });
-    return map;
-  }, [peers]);
 
   return (
     <div>
@@ -156,7 +157,7 @@ export default function V2PeersPage() {
             label: k?.toUpperCase(), value: v, color: clientColor(k), sub: `${((v / peers.length) * 100).toFixed(0)}% of peers`,
           })),
         ].map((c, i) => (
-          <div key={i} className="glass-card" style={{ padding: 20, animationDelay: `${i * 0.05}s` }}>
+          <div key={c.label} className="glass-card" style={{ padding: 20, animationDelay: `${i * 0.05}s` }}>
             <div style={{ fontSize: 9, fontWeight: 600, color: 'rgba(255,255,255,0.3)', letterSpacing: '.1em', marginBottom: 8 }}>{c.label}</div>
             <div style={{ fontSize: 28, fontWeight: 800, letterSpacing: '-0.04em', color: c.color }}>{c.value}</div>
             <div style={{ fontSize: 11, color: 'rgba(255,255,255,0.3)', marginTop: 4 }}>{c.sub}</div>
@@ -202,10 +203,10 @@ export default function V2PeersPage() {
               </tr>
             </thead>
             <tbody>
-              {filtered.slice(0, 100).map((p, i) => {
+              {filtered.slice(0, 100).map((p) => {
                 const cc = clientColor(p.clientType);
                 return (
-                  <tr key={i} style={{ borderBottom: '1px solid rgba(255,255,255,0.03)', transition: 'background 0.15s' }}
+                  <tr key={p.enode || p.ip || p.id} style={{ borderBottom: '1px solid rgba(255,255,255,0.03)', transition: 'background 0.15s' }}
                     onMouseEnter={e => (e.currentTarget.style.background = 'rgba(255,255,255,0.02)')}
                     onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}>
                     <td style={{ padding: '10px 14px', fontFamily: "'JetBrains Mono',monospace", color: 'rgba(255,255,255,0.7)', fontWeight: 600 }}>{p.ip || '—'}</td>
