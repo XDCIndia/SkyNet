@@ -37,12 +37,23 @@ const RESOLVED_EVENT_ROW = {
   resolved_at: '2026-07-26T01:05:00.000Z',
 };
 
-function mockQueries({ chains = [], active = [], recent = [] }: { chains?: any[]; active?: any[]; recent?: any[] }) {
+function mockQueries({ chains = [], active = [], recent = [], heads = [] }: { chains?: any[]; active?: any[]; recent?: any[]; heads?: any[] }) {
   mockQuery
     .mockResolvedValueOnce(chains)   // chain comparison
     .mockResolvedValueOnce(active)   // active events
-    .mockResolvedValueOnce(recent);  // recent events
+    .mockResolvedValueOnce(recent)   // recent events
+    .mockResolvedValueOnce(heads);   // per-(node, client) heads (migration 155)
 }
+
+const CLIENT_HEAD_ROWS = [
+  { node_id: 'n1', node_name: 'dual-1', client_type: 'geth', client_version: 'v2.4.0', block_height: '100', block_hash: '0xaaaa000000000000000000000000000000000000000000000000000000000001', is_syncing: false, reported_at: '2026-07-26T04:00:00.000Z' },
+  { node_id: 'n1', node_name: 'dual-1', client_type: 'reth', client_version: 'v1.1.0', block_height: '100', block_hash: '0xaaaa000000000000000000000000000000000000000000000000000000000001', is_syncing: false, reported_at: '2026-07-26T04:00:00.000Z' },
+];
+
+const CLIENT_HEAD_ROWS_DIVERGED = [
+  CLIENT_HEAD_ROWS[0],
+  { ...CLIENT_HEAD_ROWS[1], block_hash: '0xbbbb000000000000000000000000000000000000000000000000000000000002' },
+];
 
 describe('/api/v1/network/divergence (#474)', () => {
   beforeEach(() => {
@@ -137,7 +148,8 @@ describe('/api/v1/network/divergence (#474)', () => {
   it('degrades to available:false when the events table is missing', async () => {
     mockQuery
       .mockResolvedValueOnce(CHAIN_ROWS_AGREE)
-      .mockRejectedValueOnce(Object.assign(new Error('relation "skynet.block_divergence_events" does not exist'), { code: '42P01' }));
+      .mockRejectedValueOnce(Object.assign(new Error('relation "skynet.block_divergence_events" does not exist'), { code: '42P01' }))
+      .mockResolvedValueOnce([]); // client heads
 
     const res = await GET(createMockRequest('GET', '/api/v1/network/divergence'));
     const body = await res.json();
@@ -148,6 +160,50 @@ describe('/api/v1/network/divergence (#474)', () => {
     expect(body.data.pairSummary).toEqual([]);
     // live chain comparison still works
     expect(body.data.chains).toHaveLength(2);
+    expect(body.data.status).toBe('in_sync');
+  });
+
+  it('returns per-node client heads with in-sync flags (migration 155)', async () => {
+    mockQueries({ chains: CHAIN_ROWS_AGREE, active: [], recent: [], heads: CLIENT_HEAD_ROWS });
+
+    const res = await GET(createMockRequest('GET', '/api/v1/network/divergence'));
+    const body = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(body.data.clientHeads.available).toBe(true);
+    expect(body.data.clientHeads.nodes).toHaveLength(1);
+    const node = body.data.clientHeads.nodes[0];
+    expect(node.nodeName).toBe('dual-1');
+    expect(node.clients.map((c: any) => c.clientType)).toEqual(['geth', 'reth']);
+    expect(node.clients[0].hashPrefix).toHaveLength(12);
+    expect(node.inSync).toBe(true);
+    expect(body.data.status).toBe('in_sync');
+  });
+
+  it('reports diverged when a multi-client node disagrees with itself', async () => {
+    mockQueries({ chains: CHAIN_ROWS_AGREE, active: [], recent: [], heads: CLIENT_HEAD_ROWS_DIVERGED });
+
+    const res = await GET(createMockRequest('GET', '/api/v1/network/divergence'));
+    const body = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(body.data.clientHeads.nodes[0].inSync).toBe(false);
+    expect(body.data.status).toBe('diverged');
+  });
+
+  it('degrades clientHeads when the heads table is missing', async () => {
+    mockQuery
+      .mockResolvedValueOnce(CHAIN_ROWS_AGREE)
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockRejectedValueOnce(Object.assign(new Error('relation "skynet.node_client_heads" does not exist'), { code: '42P01' }));
+
+    const res = await GET(createMockRequest('GET', '/api/v1/network/divergence'));
+    const body = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(body.data.available).toBe(true);
+    expect(body.data.clientHeads).toEqual({ available: false, nodes: [] });
     expect(body.data.status).toBe('in_sync');
   });
 

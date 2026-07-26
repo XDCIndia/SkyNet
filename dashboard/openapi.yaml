@@ -303,6 +303,15 @@ paths:
       responses:
         '200':
           description: Success
+  /api/cron/decentralization-snapshot:
+    post:
+      summary: Submit cron decentralization snapshot
+      description: Deprecated unversioned route. No public successor.
+      deprecated: true
+      tags: [legacy]
+      responses:
+        '200':
+          description: Success
   /api/cron/heartbeat-check:
     post:
       summary: Evaluate heartbeat dead-man's-switch monitors
@@ -324,6 +333,18 @@ paths:
       responses:
         '200':
           description: Success
+  /api/cron/sla-check:
+    post:
+      summary: Evaluate SLA definitions and generate due scheduled reports
+      description: Records SLA breaches and raises/resolves deduped breach alerts, then generates due daily/weekly/monthly compliance reports (#435). Call every few minutes with the CRON_SECRET bearer token.
+      tags: [legacy, cron]
+      responses:
+        '200':
+          description: Evaluation completed
+        '401':
+          description: Unauthorized
+        '503':
+          description: Cron not configured
   /api/diagnostics:
     get:
       summary: Get diagnostics snapshot
@@ -1192,6 +1213,45 @@ paths:
       responses:
         '200':
           description: Success
+  /api/v1/fleet/rewards:
+    get:
+      summary: Fleet-level consolidated reward statement
+      description: >-
+        Consolidated reward statement across an operator's fleet (Epic
+        #477): per-node subtotals plus a grand total, served from the
+        persisted reward ledger (migration 117/151) — no live chain sync.
+        Select the fleet either with an explicit comma-separated addresses
+        list (max 50) or with entity=<name> matching the curated
+        entity-labels registry. format=csv produces one CSV with per-node
+        SUBTOTAL rows and a grand TOTAL row; format=pdf produces a
+        multi-node PDF statement with a FLEET TOTAL.
+      operationId: getFleetRewards
+      tags: [v1, fleet, masternodes]
+      security: []
+      parameters:
+        - name: addresses
+          in: query
+          description: Comma-separated 0x/xdc masternode addresses (max 50)
+          schema:
+            type: string
+        - name: entity
+          in: query
+          description: Entity name in the curated entity-labels registry (case-insensitive)
+          schema:
+            type: string
+        - name: format
+          in: query
+          schema:
+            type: string
+            enum: [json, csv, pdf]
+            default: json
+      responses:
+        '200':
+          description: Consolidated per-node totals + grand total (JSON), or CSV/PDF export
+        '400':
+          description: Missing/invalid fleet selector, invalid format, or fleet too large
+        '404':
+          description: No labeled addresses found for the given entity
   /api/v1/fleet/status:
     get:
       summary: Get fleet status overview
@@ -1649,17 +1709,23 @@ paths:
           description: Success
   /api/v1/masternodes/{address}/rewards:
     get:
-      summary: Masternode reward ledger + CSV/tax export
+      summary: Masternode reward ledger + CSV/PDF/tax export
       description: >-
         Per-epoch reward rows for a masternode coinbase address (Epic #477).
         A best-effort chain sync (XDPoS_getRewardByHash at recent epoch
         checkpoints) refreshes skynet.reward_ledger (migration 117); the
-        response is served from the persisted ledger. Degrades gracefully:
-        chainAvailable=false when the RPC is unreachable, persisted=false
-        when migration 117 is not applied, rewardUsd=null when the optional
-        price feed is unavailable. Use format=csv for a streamed RFC 4180
-        CSV export of all recorded rows (trailing TOTAL row for tax
-        reconciliation).
+        response is served from the persisted ledger. Each row carries the
+        uniform-share expected reward (expected_wei, migration 151) and the
+        below-expectation percentage; epochs more than
+        REWARD_SHORTFALL_THRESHOLD_PCT (default 25%) below expectation are
+        recorded as shortfalls and paged as reward_shortfall alerts.
+        Degrades gracefully: chainAvailable=false when the RPC is
+        unreachable, persisted=false when migration 117/151 is not applied,
+        rewardUsd=null when the optional price feed is unavailable
+        (priceSource reports fiat provenance: env or coingecko). Use
+        format=csv for a streamed RFC 4180 CSV export of all recorded rows
+        (trailing TOTAL row for tax reconciliation) or format=pdf for a PDF
+        reward statement.
       operationId: getMasternodeRewards
       tags: [v1, masternodes]
       security: []
@@ -1704,13 +1770,15 @@ paths:
             maximum: 30
         - name: format
           in: query
-          description: csv streams a full-ledger CSV export (no pagination)
+          description: >-
+            csv streams a full-ledger CSV export (no pagination); pdf
+            returns a PDF reward statement with fiat provenance
           schema:
             type: string
-            enum: [csv]
+            enum: [csv, pdf]
       responses:
         '200':
-          description: Reward ledger rows, totals and degradation flags (JSON) or CSV export
+          description: Reward ledger rows, totals, shortfalls and degradation flags (JSON), or CSV/PDF export
         '400':
           description: Invalid address or epoch filter
   /api/v1/masternodes/equivocations:
@@ -1867,6 +1935,14 @@ paths:
           description: Success
     post:
       summary: Register a bootnode
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+  /api/v1/network/decentralization:
+    get:
+      summary: List network decentralization
+      description: Auto-generated scaffold — hand-fill request/response details.
       tags: [v1]
       responses:
         '200':
@@ -2035,6 +2111,34 @@ paths:
       responses:
         '200':
           description: Success
+  /api/v1/nodes/{id}/divergence:
+    get:
+      summary: Per-node divergence history
+      description: >-
+        Epic #474 — per-node multi-client divergence state. Returns the latest
+        reported head per client running on the node (skynet.node_client_heads,
+        migration 155) with an inSync flag, plus divergence events involving
+        the node from skynet.block_divergence_events (migrations 006/116).
+        Degrades to 200 with available:false per section when the backing
+        table is missing.
+      tags: [v1, network]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - in: query
+          name: limit
+          schema: { type: integer, default: 50, maximum: 200 }
+          description: Max divergence events to return.
+      responses:
+        '200':
+          description: Client heads and divergence event history for the node
+        '401':
+          description: Unauthorized (when an Authorization header is supplied)
+        '404':
+          description: Node not found
   /api/v1/nodes/{id}/errors:
     get:
       summary: List node errors
@@ -2637,6 +2741,136 @@ paths:
       responses:
         '200':
           description: Success
+  /api/v1/sla:
+    get:
+      summary: List SLA definitions with current-window evaluation
+      description: Custom SLA definitions (#435). Evaluates every enabled definition first, raising/resolving breach alerts, then returns definitions with their trailing-window attainment.
+      tags: [v1, sla]
+      responses:
+        '200':
+          description: SLA definitions with evaluations
+        '401':
+          description: Unauthorized
+    post:
+      summary: Create an SLA definition
+      description: Creates a custom SLA (metric, comparator + threshold, target attainment %, rolling window, optional report schedule) (#435). The action is appended to the compliance audit trail.
+      tags: [v1, sla]
+      responses:
+        '201':
+          description: SLA created
+        '400':
+          description: Validation error
+        '401':
+          description: Unauthorized
+        '409':
+          description: SLA name already exists
+  /api/v1/sla/{id}:
+    get:
+      summary: Get an SLA definition with breach history and reports
+      description: Single SLA definition plus its recent breach windows and generated reports (#435).
+      tags: [v1, sla]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: SLA detail
+        '404':
+          description: SLA not found
+    patch:
+      summary: Update an SLA definition
+      description: Partial update of an SLA definition (#435). The action is appended to the compliance audit trail.
+      tags: [v1, sla]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: SLA updated
+        '400':
+          description: Validation error
+        '401':
+          description: Unauthorized
+        '404':
+          description: SLA not found
+    delete:
+      summary: Delete an SLA definition
+      description: Deletes an SLA definition; breach history and reports cascade (#435). The action is appended to the compliance audit trail.
+      tags: [v1, sla]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: SLA deleted
+        '401':
+          description: Unauthorized
+        '404':
+          description: SLA not found
+  /api/v1/sla/{id}/report:
+    get:
+      summary: Single-SLA compliance report
+      description: Generates an ad-hoc compliance report for one SLA over a trailing period, persists it, and serves JSON or a white-label CSV/PDF download (#435).
+      tags: [v1, sla]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: period_days
+          in: query
+          schema:
+            type: integer
+            default: 30
+        - name: format
+          in: query
+          schema:
+            type: string
+            enum: [json, csv, pdf]
+            default: json
+      responses:
+        '200':
+          description: Report generated
+        '400':
+          description: Validation error
+        '401':
+          description: Unauthorized
+        '404':
+          description: SLA not found
+  /api/v1/sla/report:
+    get:
+      summary: Consolidated fleet SLA report
+      description: Generates an ad-hoc compliance report covering every enabled SLA definition over a trailing period, persists it, and serves JSON or a white-label CSV/PDF download (#435). Branding via SLA_REPORT_ORG_NAME / SLA_REPORT_ACCENT / SLA_REPORT_FOOTER.
+      tags: [v1, sla]
+      parameters:
+        - name: period_days
+          in: query
+          schema:
+            type: integer
+            default: 30
+        - name: format
+          in: query
+          schema:
+            type: string
+            enum: [json, csv, pdf]
+            default: json
+      responses:
+        '200':
+          description: Report generated
+        '400':
+          description: Validation error
+        '401':
+          description: Unauthorized
   /api/v1/snapshots:
     get:
       summary: Snapshot freshness for official XDC snapshot endpoints (#728)

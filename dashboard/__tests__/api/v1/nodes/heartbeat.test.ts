@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { POST } from '@/app/api/v1/nodes/heartbeat/route';
-import { createAuthenticatedRequest, mockQuery, mockWithTransaction } from '@/lib/test-utils';
+import { createAuthenticatedRequest, mockQuery, mockWithTransaction, mockPgClient } from '@/lib/test-utils';
 
 describe('POST /api/v1/nodes/heartbeat', () => {
   beforeEach(() => {
@@ -145,5 +145,77 @@ describe('POST /api/v1/nodes/heartbeat', () => {
 
     expect(res.status).toBe(200);
     expect(data.success).toBe(true);
+  });
+
+  // #474: multi-client nodes report each client's head via clients[]; the
+  // route upserts them into skynet.node_client_heads (migration 155).
+  it('persists per-client heads from the clients[] payload (#474)', async () => {
+    const req = createAuthenticatedRequest('POST', '/api/v1/nodes/heartbeat', {
+      body: {
+        nodeId: '550e8400-e29b-41d4-a716-446655440000',
+        blockHeight: 1000,
+        clients: [
+          { clientType: 'Geth', clientVersion: 'v2.4.0', blockHeight: 1000, blockHash: '0xaaaa' },
+          { clientType: 'reth', blockHeight: 998, blockHash: '0xbbbb', syncing: true },
+        ],
+      },
+    });
+
+    const res = await POST(req);
+    const data = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(data.success).toBe(true);
+
+    const upsertCalls = mockPgClient.query.mock.calls.filter(([sql]: [string]) =>
+      typeof sql === 'string' && sql.includes('skynet.node_client_heads')
+    );
+    expect(upsertCalls).toHaveLength(2);
+    // client types are normalised to lowercase for stable (node, client) keys
+    expect(upsertCalls[0][1]).toEqual([
+      '550e8400-e29b-41d4-a716-446655440000', 'geth', 'v2.4.0', 1000, '0xaaaa', false,
+    ]);
+    expect(upsertCalls[1][1]).toEqual([
+      '550e8400-e29b-41d4-a716-446655440000', 'reth', null, 998, '0xbbbb', true,
+    ]);
+  });
+
+  it('rejects a clients[] payload with an invalid entry (#474)', async () => {
+    const req = createAuthenticatedRequest('POST', '/api/v1/nodes/heartbeat', {
+      body: {
+        nodeId: '550e8400-e29b-41d4-a716-446655440000',
+        blockHeight: 1000,
+        clients: [{ clientType: '', blockHeight: -1 }],
+      },
+    });
+
+    const res = await POST(req);
+    expect(res.status).toBe(400);
+  });
+
+  it('still returns 200 when the node_client_heads table is missing (#474)', async () => {
+    mockPgClient.query.mockImplementation(async (sql: string) => {
+      if (typeof sql === 'string' && sql.includes('skynet.node_client_heads')) {
+        throw new Error('relation "skynet.node_client_heads" does not exist');
+      }
+      return { rows: [] };
+    });
+
+    const req = createAuthenticatedRequest('POST', '/api/v1/nodes/heartbeat', {
+      body: {
+        nodeId: '550e8400-e29b-41d4-a716-446655440000',
+        blockHeight: 1000,
+        clients: [{ clientType: 'geth', blockHeight: 1000, blockHash: '0xaaaa' }],
+      },
+    });
+
+    const res = await POST(req);
+    const data = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(data.success).toBe(true);
+
+    // Restore the default implementation for subsequent tests.
+    mockPgClient.query.mockResolvedValue({ rows: [] });
   });
 });

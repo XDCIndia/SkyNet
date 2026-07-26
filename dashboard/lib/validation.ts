@@ -74,6 +74,17 @@ export const SystemMetricsSchema = z.object({
   iopsEstimate: z.coerce.number().int().min(0).optional(),
 });
 
+// #474: per-client head reported by nodes running multiple XDC clients
+// side-by-side. Rows are upserted into skynet.node_client_heads (migration
+// 153) and compared by the ClientHeadDivergenceDetector job.
+export const ClientHeadSchema = z.object({
+  clientType: z.string().min(1).max(50),
+  clientVersion: z.string().max(200).optional(),
+  blockHeight: z.coerce.number().int().min(0),
+  blockHash: z.string().max(66).optional(),
+  syncing: z.boolean().optional(),
+});
+
 export const HeartbeatSchema = z.object({
   nodeId: UUIDSchema,
   blockHeight: z.coerce.number().int().min(0),
@@ -87,6 +98,7 @@ export const HeartbeatSchema = z.object({
   protocolVersion: z.string().max(20).optional(),
   coinbase: z.string().max(50).optional(),
   system: SystemMetricsSchema.optional(),
+  clients: z.array(ClientHeadSchema).max(8).optional(),
 });
 
 // =============================================================================
@@ -293,6 +305,7 @@ export const ApiSuccessSchema = z.object({
 export type NodeRegistration = z.infer<typeof NodeRegistrationSchema>;
 export type NodeUpdate = z.infer<typeof NodeUpdateSchema>;
 export type Heartbeat = z.infer<typeof HeartbeatSchema>;
+export type ClientHead = z.infer<typeof ClientHeadSchema>;
 export type MetricsBatch = z.infer<typeof MetricsBatchSchema>;
 export type Alert = z.infer<typeof AlertSchema>;
 export type Notification = z.infer<typeof NotificationSchema>;

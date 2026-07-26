@@ -1,11 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticateRequest, unauthorizedResponse, isDashboardReadRequest } from '@/lib/auth';
 import {
+  buildRewardsPdf,
   computeRewardTotals,
+  computeShortfallPct,
   csvEscapeField,
-  getXdcPriceUsd,
+  getXdcPriceQuote,
   iterateEpochRewards,
   listEpochRewards,
+  listRewardShortfalls,
   normalizeAddress,
   rewardRowToCsvLine,
   rewardWeiToUsd,
@@ -14,6 +17,7 @@ import {
   syncRewardsFromChain,
   weiToXdcString,
   EpochReward,
+  RewardShortfall,
 } from '@/lib/reward-ledger';
 import { toXdcAddress } from '@/lib/ui-utils';
 
@@ -35,10 +39,11 @@ const ADDRESS_RE = /^(0x|xdc)[0-9a-fA-F]{40}$/;
  *   live=0      — skip the chain sync (serve ledger only)
  *   epochs=N    — how many recent epochs to sync (default 10, max 30)
  *   format=csv  — streamed CSV export of ALL recorded rows (no pagination)
+ *   format=pdf  — PDF reward statement (epoch rows + totals + fiat provenance)
  *
  * Degrades gracefully: when the RPC is unreachable the response serves the
- * recorded ledger with `chainAvailable: false`; when migration 117 has not
- * been applied it serves chain-only data with `persisted: false`. USD
+ * recorded ledger with `chainAvailable: false`; when migration 117/151 has
+ * not been applied it serves chain-only data with `persisted: false`. USD
  * values are null when the optional price feed is unavailable
  * (`usdAvailable: false`).
  */
@@ -87,11 +92,31 @@ export async function GET(
     }
 
     // Optional USD price feed — never fails the request.
-    const priceUsd = await getXdcPriceUsd();
+    const quote = await getXdcPriceQuote();
+    const priceUsd = quote.priceUsd;
 
     // CSV export: stream every recorded row (no pagination) — tax export.
     if (format === 'csv') {
       return streamRewardsCsv(address, priceUsd);
+    }
+
+    // PDF export: full-ledger statement with fiat provenance.
+    if (format === 'pdf') {
+      const rows: EpochReward[] = [];
+      for await (const row of iterateEpochRewards(address)) rows.push(row);
+      const pdf = buildRewardsPdf(new Map([[address, rows]]), {
+        subject: `Masternode ${address}`,
+        priceUsd,
+        priceSource: quote.source,
+      });
+      return new Response(new Uint8Array(pdf), {
+        headers: {
+          'Content-Type': 'application/pdf',
+          'Content-Disposition': `attachment; filename="xdc-rewards-${address.slice(0, 10)}.pdf"`,
+          'Cache-Control': 'no-store',
+          'X-Content-Type-Options': 'nosniff',
+        },
+      });
     }
 
     const page = Math.max(parseInt(searchParams.get('page') || '1', 10) || 1, 1);
@@ -102,6 +127,7 @@ export async function GET(
     let chainPersisted = true;
     let currentEpoch: number | null = null;
     let chainRewards: EpochReward[] = [];
+    let syncShortfalls: RewardShortfall[] = [];
     if (!skipLive) {
       try {
         const sync = await syncRewardsFromChain(address, epochsBack);
@@ -109,6 +135,7 @@ export async function GET(
         chainPersisted = sync.persisted;
         currentEpoch = sync.currentEpoch;
         chainRewards = sync.rewards;
+        syncShortfalls = sync.shortfalls;
       } catch (error) {
         console.warn('Reward ledger: chain sync unavailable:', (error as Error).message);
       }
@@ -121,11 +148,16 @@ export async function GET(
       untilEpoch: untilEpoch ?? undefined,
     });
 
-    // null => migration 117 not applied yet: degrade to chain-only payload.
+    // null => migration 117/151 not applied yet: degrade to chain-only payload.
     const persisted = result !== null;
     const rewards = result?.rewards ?? (chainAvailable ? chainRewards : []);
     const total = result?.total ?? rewards.length;
     const totals = computeRewardTotals(rewards, priceUsd);
+
+    // Shortfall history: persisted table when migrated, else this sync's
+    // in-memory detections. Degrades to [] without failing the request.
+    const recordedShortfalls = persisted ? await listRewardShortfalls(address).catch(() => null) : null;
+    const shortfalls = recordedShortfalls ?? syncShortfalls;
 
     return NextResponse.json(
       {
@@ -137,14 +169,22 @@ export async function GET(
             ...r,
             rewardXdc: weiToXdcString(r.rewardWei),
             rewardUsd: rewardWeiToUsd(r.rewardWei, priceUsd),
+            expectedRewardXdc:
+              r.expectedRewardWei != null ? weiToXdcString(r.expectedRewardWei) : null,
+            shortfallPct: computeShortfallPct(r.rewardWei, r.expectedRewardWei),
           })),
           totals,
+          shortfalls,
+          shortfallCount: shortfalls.length,
           chainAvailable,
           currentEpoch,
           persisted: persisted && chainPersisted,
           usdAvailable: priceUsd != null,
           priceUsd,
+          priceSource: quote.source,
+          priceFetchedAt: quote.fetchedAt,
           exportCsv: `/api/v1/masternodes/${address}/rewards?format=csv&live=0`,
+          exportPdf: `/api/v1/masternodes/${address}/rewards?format=pdf&live=0`,
           pagination: {
             page,
             limit,
@@ -207,6 +247,8 @@ async function streamRewardsCsv(address: string, priceUsd: number | null): Promi
             totalWei,
             weiToXdcString(totalWei),
             rewardWeiToUsd(totalWei, priceUsd) ?? '',
+            '',
+            '',
             `${count} epochs`,
             firstEpoch != null && lastEpoch != null ? `epochs ${firstEpoch}-${lastEpoch}` : '',
           ]

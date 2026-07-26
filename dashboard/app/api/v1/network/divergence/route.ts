@@ -11,13 +11,16 @@ import { authenticateRequest, unauthorizedResponse, isDashboardReadRequest } fro
  *   - chains compared: latest reported head per active node, grouped by client type
  *   - current divergence status per chain and fleet-wide
  *   - active (unresolved) + recent divergence events, aggregated per client pair
+ *   - clientHeads: latest reported head per (node, client) pair from
+ *     skynet.node_client_heads (migration 155), with per-node in-sync flags
  *
  * Query params:
  *   window — 1h | 6h | 24h | 7d (default 24h); bounds the recent-event history
  *
  * The block_divergence_events table is created by migrations 006/116. When it
  * is absent the endpoint degrades gracefully: HTTP 200 with available:false
- * and the live chain comparison still populated.
+ * and the live chain comparison still populated. Same for clientHeads when
+ * migration 155 has not been applied.
  */
 
 const WINDOWS: Record<string, string> = {
@@ -182,6 +185,68 @@ function buildPairSummary(activeEvents: any[], recentEvents: any[]) {
   return [...pairs.values()].sort((a, b) => a.clientA.localeCompare(b.clientA));
 }
 
+interface ClientHeadEntry {
+  clientType: string;
+  clientVersion: string | null;
+  blockHeight: number;
+  hashPrefix: string | null;
+  isSyncing: boolean;
+  reportedAt: unknown;
+}
+
+/**
+ * Group node_client_heads rows per node. inSync is false when the node's
+ * clients disagree on the hash at the highest height reported by ≥2 clients,
+ * null when there is no comparable height (e.g. single-client nodes).
+ */
+function buildClientHeads(rows: any[]) {
+  const byNode = new Map<string, {
+    nodeId: string;
+    nodeName: string;
+    clients: ClientHeadEntry[];
+  }>();
+
+  for (const row of rows) {
+    const nodeId = String(row.node_id);
+    const entry = byNode.get(nodeId) ?? {
+      nodeId,
+      nodeName: String(row.node_name ?? ''),
+      clients: [],
+    };
+    entry.clients.push({
+      clientType: String(row.client_type ?? 'unknown'),
+      clientVersion: row.client_version != null ? String(row.client_version) : null,
+      blockHeight: Number(row.block_height) || 0,
+      hashPrefix: hashPrefix(row.block_hash),
+      isSyncing: Boolean(row.is_syncing),
+      reportedAt: row.reported_at,
+    });
+    byNode.set(nodeId, entry);
+  }
+
+  return [...byNode.values()].map((node) => {
+    const byHeight = new Map<number, string[]>();
+    for (const c of node.clients) {
+      if (!c.blockHeight || !c.hashPrefix) continue;
+      if (!byHeight.has(c.blockHeight)) byHeight.set(c.blockHeight, []);
+      byHeight.get(c.blockHeight)!.push(c.hashPrefix);
+    }
+    const reference = [...byHeight.entries()]
+      .filter(([, hashes]) => hashes.length >= 2)
+      .map(([height]) => height)
+      .sort((a, b) => b - a)[0];
+    const inSync = reference === undefined
+      ? null
+      : new Set(byHeight.get(reference)!).size <= 1;
+
+    return {
+      ...node,
+      clients: node.clients.sort((a, b) => a.clientType.localeCompare(b.clientType)),
+      inSync,
+    };
+  }).sort((a, b) => a.nodeName.localeCompare(b.nodeName));
+}
+
 export async function GET(request: NextRequest) {
   try {
     // Authenticate request
@@ -264,6 +329,35 @@ export async function GET(request: NextRequest) {
       }
     }
 
+    // Latest reported head per (node, client) pair — migration 155. Feeds the
+    // multi-client section of the fleet consensus view. Degrades gracefully
+    // when the table has not been created yet.
+    let headsAvailable = true;
+    let headRows: any[] = [];
+    try {
+      headRows = await queryAll(`
+        SELECT h.node_id, h.client_type, h.client_version,
+               h.block_height, h.block_hash, h.is_syncing, h.reported_at,
+               n.name AS node_name
+          FROM skynet.node_client_heads h
+          JOIN skynet.nodes n ON n.id = h.node_id
+         WHERE n.is_active = true
+           AND h.reported_at > NOW() - INTERVAL '10 minutes'
+         ORDER BY h.node_id, h.client_type
+      `) ?? [];
+    } catch (err: any) {
+      if (isMissingTable(err)) {
+        headsAvailable = false;
+        headRows = [];
+      } else {
+        throw err;
+      }
+    }
+
+    // Client heads that disagree at a shared height count as divergence too,
+    // even before the detector job has persisted an event.
+    const clientHeads = buildClientHeads(headRows);
+
     const chains = buildChains(chainRows);
     const pairSummary = buildPairSummary(activeRows, recentRows);
 
@@ -271,6 +365,9 @@ export async function GET(request: NextRequest) {
     if (available && activeRows.length > 0) {
       // Unresolved detector events trump the live-head comparison (the
       // resolver marks events resolved once the fleet re-converges).
+      status = 'diverged';
+    }
+    if (status === 'in_sync' && clientHeads.some((n) => n.inSync === false)) {
       status = 'diverged';
     }
 
@@ -283,6 +380,10 @@ export async function GET(request: NextRequest) {
         chains,
         pairSummary,
         events: recentRows.map(mapEvent),
+        clientHeads: {
+          available: headsAvailable,
+          nodes: clientHeads,
+        },
         summary: {
           chainsCompared: chains.length,
           activeEvents: activeRows.length,

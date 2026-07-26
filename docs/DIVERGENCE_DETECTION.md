@@ -232,6 +232,46 @@ if (!validation.valid) {
 }
 ```
 
+## Fleet-Wide Divergence Watchdog (#474)
+
+In addition to the RPC-polling detector above, the dashboard runs a
+fleet-wide watchdog over the heads nodes report via heartbeat:
+
+- **Heartbeat `clients[]` payload** — nodes running several clients
+  side-by-side report each client's head:
+  ```json
+  {
+    "nodeId": "…",
+    "blockHeight": 1000,
+    "clients": [
+      { "clientType": "geth", "clientVersion": "v2.4.0", "blockHeight": 1000, "blockHash": "0x…" },
+      { "clientType": "reth", "blockHeight": 998, "blockHash": "0x…", "syncing": true }
+    ]
+  }
+  ```
+  Each entry is upserted into `skynet.node_client_heads` (migration 155),
+  keyed by `(node_id, client_type)`.
+
+- **ClientHeadDivergenceDetector** (60s job in
+  `dashboard/services/background-jobs.ts`, disabled via
+  `ENABLE_CLIENT_HEAD_DIVERGENCE_DETECTOR=false`) compares head hashes
+  across all recently-reporting `(node, client)` observers at the same
+  block height — including multiple clients on the *same* node. Mismatches
+  are persisted to `skynet.block_divergence_events` (deduplicated per
+  unresolved pair) and raised as critical alerts.
+
+- **API endpoints**
+  - `GET /api/v1/network/divergence` — fleet status: chains compared per
+    client type, pair summary, event history, and the `clientHeads` matrix
+    (per-node per-client heads with `inSync` flags).
+  - `GET /api/v1/nodes/{id}/divergence` — per-node divergence history:
+    the node's client heads plus the events it is involved in.
+
+- **Fleet consensus page** — `/network/consensus` renders the watchdog
+  card and the multi-client heads matrix. Both endpoints degrade
+  gracefully (HTTP 200 with `available:false` per section) when the
+  backing tables have not been migrated yet.
+
 ## References
 
 - [XDPoS 2.0 Monitoring](XDPOS2_MONITORING.md)

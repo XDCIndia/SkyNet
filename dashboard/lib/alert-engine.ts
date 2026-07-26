@@ -51,7 +51,8 @@ export type AlertConditionType =
   | 'stall_risk'
   | 'contract_event'
   | 'bridge_invariant'
-  | 'privileged_op';
+  | 'privileged_op'
+  | 'reward_shortfall';
 
 export type AlertSeverity = 'critical' | 'warning' | 'info';
 
@@ -1062,6 +1063,90 @@ export async function firePrivilegedOpAlert(
   logger.info(`[AlertEngine] fired privileged_op for watch ${input.watchId}`, {
     label: input.label,
     opType: input.opType,
+    alertId,
+  });
+  await deliverFiring(alertId, rule, node);
+  return alertId;
+}
+
+// ─────────────────────────────────────────────────────────────
+// Epic #477: reward shortfall alerts (rule_type 'reward_shortfall')
+//
+// The reward ledger sync (lib/reward-ledger.ts) compares each masternode's
+// actual epoch reward against the uniform-share expectation and fires one
+// alert per (address, epoch) shortfall — doubling as a node-health signal
+// ("expected ~X, received 0"). One-shot events like privileged ops: no
+// auto-resolution, long cooldown so a re-sync of the same epoch cannot
+// re-page anyone. Not node-scoped: node_id stays NULL.
+// ─────────────────────────────────────────────────────────────
+
+export interface RewardShortfallAlertInput {
+  /** 0x-prefixed lowercase coinbase address. */
+  address: string;
+  epoch: number;
+  checkpointBlock: number;
+  /** Decimal wei strings — formatted here, never parsed as floats. */
+  expectedWei: string;
+  actualWei: string;
+  /** 0-100. */
+  shortfallPct: number;
+}
+
+function weiToXdcApprox(wei: string): string {
+  try {
+    const value = BigInt(wei);
+    const whole = value / 10n ** 18n;
+    const frac = (value % 10n ** 18n) / 10n ** 14n;
+    return frac === 0n ? whole.toString() : `${whole}.${frac.toString().padStart(4, '0').replace(/0+$/, '')}`;
+  } catch {
+    return wei;
+  }
+}
+
+/**
+ * Fire one alert for an epoch whose actual reward fell short of the
+ * expectation. Returns the new alert id, or null when deduped/silenced.
+ * Severity: critical when nothing was received at all, warning otherwise.
+ */
+export async function fireRewardShortfallAlert(
+  input: RewardShortfallAlertInput
+): Promise<number | null> {
+  const zeroPayout = input.actualWei === '0';
+  const rule: AlertRule = {
+    id: `reward_shortfall:${input.address}`,
+    name: 'Reward shortfall',
+    nodeId: null,
+    conditionType: 'reward_shortfall',
+    thresholdValue: input.shortfallPct,
+    durationMinutes: 0,
+    severity: zeroPayout ? 'critical' : 'warning',
+    // 30-day cooldown: a re-sync of the same epoch (or an adjacent one)
+    // does not re-page; the (address, epoch) fingerprint dedups repeats.
+    cooldownMinutes: 30 * 24 * 60,
+    restoreThresholdValue: null, // one-shot event — no hysteresis (#668)
+    minBreachMinutes: 0,
+  };
+
+  const node: BreachingNode = {
+    nodeId: null,
+    nodeName: `${input.address.slice(0, 10)}… epoch ${input.epoch}`,
+    fingerprintKey: `${input.address}:${input.epoch}`,
+    message:
+      `Masternode ${input.address} received ${weiToXdcApprox(input.actualWei)} XDC in epoch ` +
+      `${input.epoch} (checkpoint block ${input.checkpointBlock}) vs expected ~` +
+      `${weiToXdcApprox(input.expectedWei)} XDC — ${input.shortfallPct.toFixed(2)}% shortfall`,
+    value: input.shortfallPct,
+  };
+
+  const fingerprint = computeFingerprint(rule.id, rule.conditionType, node.fingerprintKey);
+
+  if (await isSilenced(rule, node, fingerprint)) return null;
+
+  const alertId = await fireAlert(rule, node, fingerprint);
+  if (alertId == null) return null;
+
+  logger.info(`[AlertEngine] fired reward_shortfall for ${input.address} epoch ${input.epoch}`, {
+    shortfallPct: input.shortfallPct,
     alertId,
   });
   await deliverFiring(alertId, rule, node);

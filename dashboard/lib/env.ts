@@ -151,8 +151,11 @@ function parseEnv(): ValidatedEnv {
     console.error('  DATABASE_URL - PostgreSQL connection string');
     console.error('  API_KEYS     - Comma-separated list of API keys\n');
 
-    if (process.env['NODE_ENV'] === 'production') {
-      throw new Error('Environment validation failed — refusing to start in production with missing env vars');
+    // #461 — fail closed: use the normalized predicate so a typo'd or
+    // whitespace-padded NODE_ENV (e.g. 'production ') can never slide past an
+    // exact === 'production' check and boot with placeholder secrets.
+    if (!allowsInsecureDevFallback(process.env['NODE_ENV'])) {
+      throw new Error('Environment validation failed — refusing to start with missing env vars (NODE_ENV is not development/test)');
     }
 
     // In development/test, warn and fall back to safe defaults so the dev

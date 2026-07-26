@@ -4,6 +4,7 @@
  */
 
 import { z } from 'zod';
+import { allowsInsecureDevFallback } from './env';
 
 // =============================================================================
 // Environment Schema
@@ -77,8 +78,10 @@ function loadConfig(): EnvConfig {
       console.error('Invalid environment variables:', invalidVars.join('; '));
     }
     
-    // In development, continue with defaults; in production, throw
-    if (process.env.NODE_ENV === 'production') {
+    // #461 — fail closed: throw unless NODE_ENV is clearly development/test.
+    // An exact === 'production' check let typo'd values (e.g. 'production ')
+    // fall through and boot with the placeholder secrets below.
+    if (!allowsInsecureDevFallback(process.env.NODE_ENV)) {
       throw new Error('Invalid configuration');
     }
     

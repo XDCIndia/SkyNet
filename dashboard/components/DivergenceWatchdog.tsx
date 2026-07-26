@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState, useCallback } from 'react';
+import Link from 'next/link';
 import { GitFork, ShieldCheck, ShieldAlert, RefreshCw } from 'lucide-react';
 import { ErrorDisplay } from './ErrorDisplay';
 import { fetchJson, errorStateFromException, type ApiErrorState } from '@/lib/api-client';
@@ -138,6 +139,12 @@ export default function DivergenceWatchdog() {
             </h3>
           </div>
           <div className="flex items-center gap-3">
+            <Link
+              href="/network/consensus"
+              className="text-xs text-[var(--accent-blue)] hover:underline"
+            >
+              Fleet consensus →
+            </Link>
             <span
               className="flex items-center gap-1.5 text-xs font-medium px-2 py-0.5 rounded-full"
               style={{ color: meta.color, backgroundColor: `color-mix(in srgb, ${meta.color} 12%, transparent)` }}

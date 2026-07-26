@@ -3,9 +3,12 @@
  * tsc-baseline-check.mjs
  *
  * Sprint 7 Day 2 — typecheck baseline gate (#137)
+ * #461 — baseline ratcheted to ZERO.
  *
- * Runs `tsc --noEmit` and compares the error count + fingerprints against
- * .tsc-baseline.txt. Fails ONLY if new errors appear beyond the baseline.
+ * Runs `tsc --noEmit` and fails if:
+ *   (a) tsc reports ANY error, or
+ *   (b) the checked-in .tsc-baseline.txt is non-empty — re-baselining is no
+ *       longer a way to sneak errors past the gate.
  *
  * Fingerprint format: "<file>:<line>:<col>:TS<code>"
  * This is stable across whitespace-only diffs and tolerant of minor line shifts.
@@ -13,8 +16,8 @@
  * Usage (CI):
  *   node scripts/tsc-baseline-check.mjs
  *
- * To update the baseline (after intentionally fixing errors):
- *   node scripts/tsc-baseline-check.mjs --update
+ * --update regenerates the baseline file. Since #461 the only legitimate
+ * result is an EMPTY baseline; a non-empty one fails the gate on next run.
  */
 
 import { execSync } from 'child_process';
@@ -73,22 +76,35 @@ const newErrors = [...currentErrors].filter(e => !baseline.has(e));
 // Fixed errors = in baseline but not current (informational only)
 const fixedErrors = [...baseline].filter(e => !currentErrors.has(e));
 
-console.log(`[tsc-baseline] Baseline: ${baseline.size} | Current: ${currentErrors.size} | New: ${newErrors.length} | Fixed: ${fixedErrors.size}`);
+console.log(`[tsc-baseline] Baseline: ${baseline.size} | Current: ${currentErrors.size} | New: ${newErrors.length} | Fixed: ${fixedErrors.length}`);
 
 if (fixedErrors.length > 0) {
   console.log(`\n  Errors fixed since baseline (run --update to record):`);
   fixedErrors.forEach(e => console.log(`    - ${e}`));
 }
 
-if (newErrors.length > 0) {
-  console.error(`\n[tsc-baseline] FAILED: ${newErrors.length} new TypeScript error(s) introduced:\n`);
-  newErrors.forEach(e => console.error(`  NEW: ${e}`));
+// #461 — zero-baseline ratchet: any error at all fails the gate, and a
+// non-empty baseline file means someone tried to re-baseline errors back in.
+let failed = false;
+
+if (baseline.size > 0) {
   console.error(
-    '\nFix the errors above, or if they are intentional pre-existing errors,\n' +
-    'update the baseline:\n' +
-    '  node scripts/tsc-baseline-check.mjs --update\n'
+    `\n[tsc-baseline] FAILED: baseline file is non-empty (${baseline.size} entr${baseline.size === 1 ? 'y' : 'ies'}).\n` +
+    'The baseline is ratcheted to zero (#461) — fix the errors instead of re-baselining:\n'
   );
+  [...baseline].forEach(e => console.error(`  BASELINED: ${e}`));
+  failed = true;
+}
+
+if (currentErrors.size > 0) {
+  console.error(`\n[tsc-baseline] FAILED: ${currentErrors.size} TypeScript error(s) present (zero baseline — none are tolerated):\n`);
+  [...currentErrors].sort().forEach(e => console.error(`  ERROR: ${e}`));
+  console.error('\nFix the errors above. Updating the baseline is not an option (#461).\n');
+  failed = true;
+}
+
+if (failed) {
   process.exit(1);
 }
 
-console.log('\n[tsc-baseline] No new TypeScript errors. Baseline check passed.');
+console.log('\n[tsc-baseline] Zero TypeScript errors, empty baseline. Check passed.');

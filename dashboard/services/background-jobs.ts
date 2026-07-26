@@ -6,6 +6,7 @@
  * Issue: #684 - Alert Trigger Engine Not Connected
  * Issue: #498 - Single canonical alert engine (lib/alert-engine.ts)
  * Issue: #33  - Cross-Client Block Hash Divergence (60-second job)
+ * Issue: #474 - Multi-Client Head Divergence Detector (60-second job)
  * Issue: #34  - 'Invalid Ancestor' Sync Error Detection
  * Issue: #491 - Synthetic RPC Probe Runner (60-second job)
  * Issue: #505 - Contract/Event Watch Poller (60-second job)
@@ -323,6 +324,131 @@ function startDivergenceDetector(): void {
   scheduleJob('BlockHashDivergenceDetector', checkBlockHashDivergence, {
     intervalMs: 60_000,
     runImmediately: true,
+  });
+}
+
+// ─────────────────────────────────────────────────────────────
+// Issue #474: Multi-Client Head Divergence Detector
+// Runs every 60 s. Reads the per-node per-client heads reported via the
+// heartbeat clients[] payload (skynet.node_client_heads, migration 155) and
+// compares head hashes across all (node, client) observers at the same
+// block height — including multiple clients on the SAME node. Mismatches
+// are persisted to skynet.block_divergence_events and alerted on.
+// Degrades silently when migration 155 has not been applied yet.
+// ─────────────────────────────────────────────────────────────
+
+async function checkClientHeadDivergence(): Promise<void> {
+  let headsResult: { rows: any[] };
+  try {
+    headsResult = await query(`
+      SELECT h.node_id, h.client_type, h.block_height, h.block_hash,
+             n.name AS node_name
+        FROM skynet.node_client_heads h
+        JOIN skynet.nodes n ON n.id = h.node_id
+       WHERE n.is_active = true
+         AND h.block_hash IS NOT NULL
+         AND h.reported_at > NOW() - INTERVAL '5 minutes'
+    `);
+  } catch (err: any) {
+    if (err?.code === '42P01' || err?.message?.includes('does not exist')) {
+      return; // migration 155 not applied yet
+    }
+    logger.error('[ClientHeadDivergence] Failed to read client heads', {
+      message: err?.message ?? String(err),
+      code: err?.code,
+    });
+    throw err; // #375 — let the job monitor record the failure
+  }
+
+  if (headsResult.rows.length < 2) return; // Nothing to compare
+
+  // Group observers (node_id + client_type) by block_height
+  const byHeight = new Map<number, typeof headsResult.rows>();
+  for (const row of headsResult.rows) {
+    const h = Number(row.block_height);
+    if (!byHeight.has(h)) byHeight.set(h, []);
+    byHeight.get(h)!.push(row);
+  }
+
+  for (const [height, observers] of byHeight.entries()) {
+    if (observers.length < 2) continue;
+
+    const hashSet = new Set(observers.map((o: any) => String(o.block_hash).toLowerCase()));
+    if (hashSet.size <= 1) continue; // All agree
+
+    logger.warn('[ClientHeadDivergence] Client head divergence detected', {
+      blockHeight: height,
+      observerCount: observers.length,
+      distinctHashes: hashSet.size,
+    });
+
+    for (let i = 0; i < observers.length; i++) {
+      for (let j = i + 1; j < observers.length; j++) {
+        const a = observers[i];
+        const b = observers[j];
+        if (String(a.block_hash).toLowerCase() === String(b.block_hash).toLowerCase()) continue;
+
+        // Dedupe: skip when an unresolved event already covers this pair at
+        // this height (block_divergence_events has no unique constraint, so
+        // ON CONFLICT DO NOTHING alone would not dedupe).
+        try {
+          await query(
+            `INSERT INTO skynet.block_divergence_events
+               (block_height, node_a_id, node_a_hash, node_b_id, node_b_hash, detected_at)
+             SELECT $1, $2, $3, $4, $5, NOW()
+             WHERE NOT EXISTS (
+               SELECT 1 FROM skynet.block_divergence_events
+               WHERE block_height = $1
+                 AND node_a_id = $2
+                 AND node_b_id = $4
+                 AND resolved_at IS NULL
+             )`,
+            [height, a.node_id, a.block_hash, b.node_id, b.block_hash]
+          );
+        } catch (insertErr: any) {
+          if (!insertErr.message?.includes('does not exist')) {
+            logger.error('[ClientHeadDivergence] Failed to insert divergence event', {
+              message: insertErr?.message ?? String(insertErr),
+              code: insertErr?.code,
+            });
+          }
+        }
+
+        // Create an alert for the divergence (deduplicated by fingerprint).
+        // a/b may be the same node running two clients — the client labels in
+        // the message make that visible.
+        const fingerprint = `client-head-divergence-${height}-${a.node_id}-${a.client_type}-${b.node_id}-${b.client_type}`;
+        try {
+          await query(
+            `INSERT INTO skynet.alerts
+               (node_id, severity, title, message, status, fingerprint, triggered_at)
+             VALUES ($1, 'critical', $2, $3, 'active', $4, NOW())
+             ON CONFLICT DO NOTHING`,
+            [
+              a.node_id,
+              `Client Head Divergence at #${height}`,
+              `Multi-client hash mismatch at block ${height}: ` +
+                `${a.node_name} (${a.client_type}) has ${String(a.block_hash).slice(0, 10)}… ` +
+                `vs ${b.node_name} (${b.client_type}) has ${String(b.block_hash).slice(0, 10)}…`,
+              fingerprint,
+            ]
+          );
+        } catch (alertErr: any) {
+          logger.error('[ClientHeadDivergence] Failed to create alert', {
+            message: alertErr?.message ?? String(alertErr),
+            code: alertErr?.code,
+          });
+        }
+      }
+    }
+  }
+}
+
+function startClientHeadDivergenceDetector(): void {
+  logger.info('[Divergence] Starting multi-client head divergence detector (60s)');
+  scheduleJob('ClientHeadDivergenceDetector', checkClientHeadDivergence, {
+    intervalMs: 60_000,
+    initialDelayMs: 15_000, // let the metrics-based detector run first
   });
 }
 
@@ -666,6 +792,14 @@ const jobs: JobConfig[] = [
     enabled: process.env.ENABLE_DIVERGENCE_DETECTOR !== 'false',
     intervalMs: 60_000,
     startFunction: startDivergenceDetector,
+  },
+  // Issue #474: Per-node multi-client head divergence detector — compares
+  // heads reported via the heartbeat clients[] payload (migration 155).
+  {
+    name: 'ClientHeadDivergenceDetector',
+    enabled: process.env.ENABLE_CLIENT_HEAD_DIVERGENCE_DETECTOR !== 'false',
+    intervalMs: 60_000,
+    startFunction: startClientHeadDivergenceDetector,
   },
   // Issue #70: Dynamic Node Discovery
   {

@@ -32,6 +32,8 @@ import {
   Network,
   Boxes,
   Zap,
+  Scale,
+  FileText,
 } from 'lucide-react';
 import { Button } from './ui';
 import { ICON_NAV } from '@/lib/design-tokens';
@@ -101,6 +103,7 @@ const navGroups: NavGroup[] = [
     items: [
       { id: 'executive',    label: 'Executive',         icon: <Building2 className={ICON_NAV} />,   path: '/executive' },
       { id: 'analytics',   label: 'Analytics',          icon: <TrendingUp className={ICON_NAV} />,  path: '/analytics' },
+      { id: 'sla',         label: 'SLA & Compliance',   icon: <FileText className={ICON_NAV} />,    path: '/sla' },
       { id: 'consensus',   label: 'Consensus',          icon: <ShieldCheck className={ICON_NAV} />, path: '/dashboard/consensus' },
       { id: 'multi-client',label: 'Multi-Client',       icon: <Layers className={ICON_NAV} />,      path: '/dashboard/multi-client' },
       { id: 'clients',     label: 'Client Versions',    icon: <Boxes className={ICON_NAV} />,        path: '/clients' },
@@ -122,6 +125,7 @@ const navGroups: NavGroup[] = [
     items: [
       { id: 'explorer', label: 'Explorer', icon: <Globe className={ICON_NAV} />, path: '/explorer', isPublic: true },
       { id: 'benchmarks', label: 'Benchmarks', icon: <Zap className={ICON_NAV} />, path: '/benchmarks', isPublic: true },
+      { id: 'decentralization', label: 'Decentralization', icon: <Scale className={ICON_NAV} />, path: '/network/decentralization', isPublic: true },
     ],
   },
 ];

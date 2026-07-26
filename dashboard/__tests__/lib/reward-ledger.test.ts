@@ -1,12 +1,18 @@
 import { describe, it, expect } from 'vitest';
 import {
+  buildFleetRewardsCsv,
   buildRewardsCsv,
+  buildRewardsPdf,
   checkpointBlockForEpoch,
+  computeExpectedRewardWei,
   computeRewardTotals,
+  computeShortfallPct,
   csvEscapeField,
+  detectRewardShortfall,
   EPOCH_LENGTH,
   normalizeAddress,
   parseEpochRewardForAddress,
+  parseEpochRewardsMap,
   rewardRowToCsvLine,
   rewardWeiToUsd,
   sumRewardWei,
@@ -146,17 +152,17 @@ describe('reward-ledger: CSV export format', () => {
     expect(csvEscapeField('has\rcr')).toBe('"has\rcr"');
   });
 
-  it('serializes a row with all 8 columns', () => {
-    const line = rewardRowToCsvLine(makeRow(), '4.15');
+  it('serializes a row with all 10 columns', () => {
+    const line = rewardRowToCsvLine(makeRow({ expectedRewardWei: '100000000000000000000' }), '4.15');
     expect(line).toBe(
-      `${MN_A},12000,10800000,83000000000000000000,83,4.15,chain,2026-07-01T00:00:00.000Z`,
+      `${MN_A},12000,10800000,83000000000000000000,83,4.15,100000000000000000000,17.00,chain,2026-07-01T00:00:00.000Z`,
     );
   });
 
   it('leaves USD empty when the price feed is unavailable', () => {
     const line = rewardRowToCsvLine(makeRow(), null);
     const cols = line.split(',');
-    expect(cols).toHaveLength(8);
+    expect(cols).toHaveLength(10);
     expect(cols[5]).toBe('');
   });
 
@@ -172,18 +178,18 @@ describe('reward-ledger: CSV export format', () => {
     const lines = csv.split('\r\n');
     expect(csv.endsWith('\r\n')).toBe(true);
     expect(lines[0]).toBe(
-      'address,epoch,checkpoint_block,reward_wei,reward_xdc,reward_usd,source,recorded_at',
+      'address,epoch,checkpoint_block,reward_wei,reward_xdc,reward_usd,expected_wei,shortfall_pct,source,recorded_at',
     );
     expect(lines[1]).toContain('11999,10799100,83000000000000000000,83,8.30');
     expect(lines[2]).toContain('12000,10800000,17000000000000000000,17,1.70');
     // TOTAL row: bigint-exact wei sum + XDC/USD conversions
-    expect(lines[3]).toBe('TOTAL,,,100000000000000000000,100,10.00,,');
+    expect(lines[3]).toBe('TOTAL,,,100000000000000000000,100,10.00,,,,');
   });
 
   it('emits header-only CSV for an empty ledger', () => {
     const csv = buildRewardsCsv([]);
     expect(csv).toBe(
-      'address,epoch,checkpoint_block,reward_wei,reward_xdc,reward_usd,source,recorded_at\r\n',
+      'address,epoch,checkpoint_block,reward_wei,reward_xdc,reward_usd,expected_wei,shortfall_pct,source,recorded_at\r\n',
     );
   });
 
@@ -191,5 +197,166 @@ describe('reward-ledger: CSV export format', () => {
     const hostile = makeRow({ recordedAt: '=HYPERLINK("http://evil"),x' });
     const line = rewardRowToCsvLine(hostile, null);
     expect(line).toContain('"=HYPERLINK(""http://evil""),x"');
+  });
+});
+
+describe('reward-ledger: expected-vs-actual shortfall detection', () => {
+  it('parses a full epoch reward map across result shapes', () => {
+    const map = parseEpochRewardsMap({
+      rewards: {
+        [MN_A]: '0x480c9d4a8000000',
+        ['0X' + MN_B.slice(2).toUpperCase()]: { reward: '83000000000000000000' },
+        '0x3333333333333333333333333333333333333333': 1000,
+        '0x4444444444444444444444444444444444444444': 'garbage',
+      },
+    });
+    expect(map.get(MN_A)).toBe(BigInt('0x480c9d4a8000000').toString());
+    expect(map.get(MN_B)).toBe('83000000000000000000');
+    expect(map.get('0x3333333333333333333333333333333333333333')).toBe('1000');
+    expect(map.has('0x4444444444444444444444444444444444444444')).toBe(false);
+  });
+
+  it('returns an empty map for malformed results', () => {
+    expect(parseEpochRewardsMap(null).size).toBe(0);
+    expect(parseEpochRewardsMap('junk').size).toBe(0);
+    expect(parseEpochRewardsMap({ rewards: null }).size).toBe(0);
+  });
+
+  it('computes the truncated-mean expectation over the epoch reward map', () => {
+    const map = new Map([
+      [MN_A, '100000000000000000000'], // 100 XDC
+      [MN_B, '90000000000000000000'], // 90 XDC
+      ['0x3333333333333333333333333333333333333333', '1'], // 1 wei
+    ]);
+    // (100e18 + 90e18 + 1) / 3 = 63.333...e18, truncated
+    expect(computeExpectedRewardWei(map)).toBe(
+      ((100000000000000000000n + 90000000000000000000n + 1n) / 3n).toString(),
+    );
+    expect(computeExpectedRewardWei(new Map())).toBeNull();
+  });
+
+  it('flags a shortfall when actual is below (100 - threshold)% of expected', () => {
+    // 83 vs expected 100 -> 17% shortfall; flagged at threshold 10, not at 25
+    expect(detectRewardShortfall('83000000000000000000', '100000000000000000000', 10)).toEqual({
+      shortfallWei: '17000000000000000000',
+      shortfallPct: 17,
+    });
+    expect(
+      detectRewardShortfall('83000000000000000000', '100000000000000000000', 25),
+    ).toBeNull();
+  });
+
+  it('flags the "expected ~X, received 0" case as a 100% shortfall', () => {
+    const hit = detectRewardShortfall('0', '83000000000000000000', 25);
+    expect(hit?.shortfallPct).toBe(100);
+    expect(hit?.shortfallWei).toBe('83000000000000000000');
+  });
+
+  it('handles the boundary exactly at the threshold (not flagged)', () => {
+    // exactly 25% below -> NOT flagged (flag is strictly more-than-threshold)
+    expect(detectRewardShortfall('75', '100', 25)).toBeNull();
+    // one wei more below -> flagged
+    expect(detectRewardShortfall('74', '100', 25)?.shortfallPct).toBe(26);
+  });
+
+  it('never flags on missing/zero expectation or hostile input', () => {
+    expect(detectRewardShortfall('0', null)).toBeNull();
+    expect(detectRewardShortfall('0', '0')).toBeNull();
+    expect(detectRewardShortfall('junk', '100')).toBeNull();
+    expect(detectRewardShortfall('10', 'junk')).toBeNull();
+    expect(detectRewardShortfall('0', '100', 0)).toBeNull();
+    expect(detectRewardShortfall('0', '100', 101)).toBeNull();
+    expect(detectRewardShortfall('0', '100', NaN)).toBeNull();
+  });
+
+  it('computes the below-expectation percentage for reporting (no threshold)', () => {
+    expect(computeShortfallPct('83000000000000000000', '100000000000000000000')).toBe(17);
+    expect(computeShortfallPct('0', '100')).toBe(100);
+    expect(computeShortfallPct('100', '100')).toBeNull(); // met expectation
+    expect(computeShortfallPct('120', '100')).toBeNull(); // exceeded
+    expect(computeShortfallPct('10', null)).toBeNull();
+    expect(computeShortfallPct('10', '0')).toBeNull();
+    expect(computeShortfallPct('junk', '100')).toBeNull();
+  });
+});
+
+describe('reward-ledger: fleet consolidated export', () => {
+  it('groups rows per address with SUBTOTAL rows and a grand TOTAL', () => {
+    const byAddress = new Map<string, EpochReward[]>([
+      [MN_B, [makeRow({ address: MN_B, rewardWei: '10000000000000000000' })]],
+      [
+        MN_A,
+        [
+          makeRow({ epoch: 11999, checkpointBlock: 11999 * EPOCH_LENGTH, rewardWei: '83000000000000000000' }),
+          makeRow({ rewardWei: '17000000000000000000' }),
+        ],
+      ],
+    ]);
+
+    const csv = buildFleetRewardsCsv(byAddress, 0.1);
+    const lines = csv.split('\r\n').filter(Boolean);
+
+    // header + 2 MN_A rows + subtotal + 1 MN_B row + subtotal + grand total
+    expect(lines).toHaveLength(7);
+    expect(lines[0]?.startsWith('address,epoch,')).toBe(true);
+    // MN_A sorts before MN_B
+    expect(lines[1]?.startsWith(MN_A)).toBe(true);
+    expect(lines[3]).toBe(
+      `SUBTOTAL ${MN_A},2 epochs,,100000000000000000000,100,10.00,,,,epochs 11999-12000`,
+    );
+    expect(lines[4]?.startsWith(MN_B)).toBe(true);
+    expect(lines[5]?.startsWith(`SUBTOTAL ${MN_B},1 epochs`)).toBe(true);
+    expect(lines[6]).toBe('TOTAL,3 epochs,,110000000000000000000,110,11.00,,,,');
+  });
+
+  it('emits header-only CSV for an empty fleet', () => {
+    const csv = buildFleetRewardsCsv(new Map([[MN_A, []]]));
+    expect(csv.split('\r\n').filter(Boolean)).toHaveLength(1);
+  });
+});
+
+describe('reward-ledger: PDF export', () => {
+  it('builds a valid single-node PDF statement', () => {
+    const pdf = buildRewardsPdf(
+      new Map([[MN_A, [makeRow({ expectedRewardWei: '100000000000000000000' })]]]),
+      { subject: `Masternode ${MN_A}`, priceUsd: 0.05, priceSource: 'coingecko', generatedAt: '2026-07-26T00:00:00.000Z' },
+    );
+    const text = pdf.toString('latin1');
+
+    expect(text.startsWith('%PDF-1.4')).toBe(true);
+    expect(text).toContain('%%EOF');
+    expect(text).toContain('/BaseFont /Courier');
+    // Statement content: subject, fiat provenance (parens are PDF-escaped), epoch row, total
+    expect(text).toContain('XDC SkyNet - Operator Reward Statement');
+    expect(text).toContain(`Masternode ${MN_A}`);
+    expect(text).toContain('XDC/USD: 0.05 \\(source: coingecko\\)');
+    expect(text).toContain('12000');
+    expect(text).toContain('TOTAL  1 epochs  83 XDC  $4.15');
+  });
+
+  it('notes when the fiat rate is unavailable', () => {
+    const pdf = buildRewardsPdf(new Map([[MN_A, [makeRow()]]]), {
+      subject: 'test',
+      priceUsd: null,
+    });
+    expect(pdf.toString('latin1')).toContain('XDC/USD: unavailable - USD values omitted');
+  });
+
+  it('adds a FLEET TOTAL line for multi-node exports and paginates', () => {
+    const rows = Array.from({ length: 200 }, (_, i) =>
+      makeRow({ epoch: 10000 + i, checkpointBlock: (10000 + i) * EPOCH_LENGTH }),
+    );
+    const pdf = buildRewardsPdf(
+      new Map([
+        [MN_A, rows],
+        [MN_B, [makeRow({ address: MN_B })]],
+      ]),
+      { subject: 'Fleet (2 nodes)', priceUsd: null },
+    );
+    const text = pdf.toString('latin1');
+    expect(text).toContain('FLEET TOTAL  2 nodes  201 epochs');
+    // 200+ rows cannot fit on one page -> multiple /Type /Page objects
+    const pageCount = (text.match(/\/Type \/Page[^s]/g) ?? []).length;
+    expect(pageCount).toBeGreaterThan(1);
   });
 });

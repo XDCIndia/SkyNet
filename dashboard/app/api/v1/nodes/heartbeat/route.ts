@@ -75,6 +75,17 @@ const HeartbeatSchema = z.object({
     ancient: z.number().optional(),
     state: z.number().optional(),
   }).optional(),
+  // #474: per-client heads for the fleet-wide multi-client divergence
+  // watchdog. Nodes running several clients side-by-side report each
+  // client's head here; rows are upserted into skynet.node_client_heads
+  // (migration 155) and compared by ClientHeadDivergenceDetector.
+  clients: z.array(z.object({
+    clientType: z.string().min(1).max(50),
+    clientVersion: z.string().max(200).optional(),
+    blockHeight: z.number().int().nonnegative(),
+    blockHash: z.string().max(66).optional(),
+    syncing: z.boolean().optional(),
+  })).max(8).optional(),
 });
 
 type HeartbeatBody = z.infer<typeof HeartbeatSchema>;
@@ -290,6 +301,38 @@ export async function POST(request: NextRequest) {
          )`,
         [nodeId, dbTotal, dbChaindata, dbAncient]
       );
+    }
+
+    // #474: persist per-client heads for the multi-client divergence watchdog.
+    // Non-fatal — migration 155 may not be applied yet.
+    if (body.clients && body.clients.length > 0) {
+      try {
+        for (const c of body.clients) {
+          await client.query(
+            `INSERT INTO skynet.node_client_heads
+               (node_id, client_type, client_version, block_height, block_hash, is_syncing, reported_at)
+             VALUES ($1, $2, $3, $4, $5, $6, NOW())
+             ON CONFLICT (node_id, client_type) DO UPDATE SET
+               client_version = COALESCE(EXCLUDED.client_version, skynet.node_client_heads.client_version),
+               block_height   = EXCLUDED.block_height,
+               block_hash     = COALESCE(EXCLUDED.block_hash, skynet.node_client_heads.block_hash),
+               is_syncing     = EXCLUDED.is_syncing,
+               reported_at    = NOW()`,
+            [
+              nodeId,
+              c.clientType.toLowerCase(),
+              c.clientVersion ?? null,
+              c.blockHeight,
+              c.blockHash ?? null,
+              c.syncing ?? false,
+            ]
+          );
+        }
+      } catch (clientHeadsErr: any) {
+        if (!clientHeadsErr?.message?.includes('does not exist')) {
+          console.error('[heartbeat] Failed to persist client heads:', clientHeadsErr?.message);
+        }
+      }
     }
 
     // Sync timing: start tracking when node begins syncing
