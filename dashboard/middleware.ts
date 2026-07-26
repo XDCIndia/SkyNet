@@ -10,10 +10,9 @@ import {
   checkRateLimit,
   checkRateLimitRedis,
   createRateLimitHeaders,
-  getRateLimitIdentifier,
+  getIdentifierForTier,
   determineRateLimitTier,
   getClientIP,
-  getHeartbeatIdentifier,
   isRateLimitingEnabled,
   maybeWarnNoRedis,
 } from './lib/rate-limiter';
@@ -152,12 +151,7 @@ async function applyRateLimit(
   const tier = determineRateLimitTier(req.method, path, apiKey);
 
   // Get appropriate identifier
-  let identifier: string;
-  if (tier === 'heartbeat') {
-    identifier = getHeartbeatIdentifier(req) || getClientIP(req);
-  } else {
-    identifier = getRateLimitIdentifier(req, apiKey);
-  }
+  const identifier = getIdentifierForTier(req, tier, apiKey);
 
   // Try Redis-backed check first (#287)
   const redisResult = await checkRateLimitRedis(identifier, tier);
