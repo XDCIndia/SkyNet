@@ -1,9 +1,12 @@
--- Migration 037 (down): restore the 032 definitions of skynet.v_stats_nodes
--- and skynet.v_stats_network (COALESCE(chain_id, -1) DISTINCT ON key),
--- verbatim from 032_stats_view_replay_guards.up.sql.
+-- Migration 037 (down): restore the true pre-037 state — the 034 view
+-- definitions (v_stats_nodes with the COALESCE(chain_id, -1) DISTINCT ON key
+-- and the #537 propagation clamp; v_stats_network with 033/034 fresh_chains /
+-- blocks_fresh). An earlier revision of this file restored the 032 bodies,
+-- which post-033/034 never was the live state (caught by pre-merge audit).
 
 DROP VIEW IF EXISTS skynet.v_stats_network;
 DROP VIEW IF EXISTS skynet.v_stats_nodes;
+DROP VIEW IF EXISTS skynet.v_stats_charts;
 
 CREATE OR REPLACE VIEW skynet.v_stats_nodes AS
 SELECT DISTINCT ON (COALESCE(chain_id, -1), name) *
@@ -30,9 +33,11 @@ SELECT
   n.last_committed_number,
   n.last_committed_round,
   n.last_committed_hash,
+  -- #537: clamp at 0 — insert order can make block_received_at precede
+  -- first_seen_at by a few ms for the first reporter of a block.
   CASE
     WHEN sb.first_seen_at IS NOT NULL AND lm.block_received_at IS NOT NULL
-    THEN EXTRACT(EPOCH FROM (lm.block_received_at - sb.first_seen_at)) * 1000
+    THEN GREATEST(0, EXTRACT(EPOCH FROM (lm.block_received_at - sb.first_seen_at)) * 1000)
   END                                          AS propagation_ms,
   n.location_lat,
   n.location_lng,
@@ -72,6 +77,10 @@ WITH recent_blocks AS (
     AND first_seen_at >= NOW() - INTERVAL '1 hour'
     AND block_ts >= NOW() - INTERVAL '1 day'
     AND block_ts >= first_seen_at - INTERVAL '10 minutes'
+),
+-- #523: chains with at least one block passing the replay guards = fresh.
+fresh_chains AS (
+  SELECT DISTINCT chain_id FROM recent_blocks
 ),
 block_times AS (
   SELECT chain_id,
@@ -126,9 +135,11 @@ SELECT
   bt.avg_block_time_ms,
   AVG(v.propagation_ms) FILTER (WHERE v.propagation_ms BETWEEN 0 AND 60000)
                                                                     AS avg_propagation_ms,
-  mc.top_miners
+  mc.top_miners,
+  (fc.chain_id IS NOT NULL)                                         AS blocks_fresh
 FROM skynet.v_stats_nodes v
 LEFT JOIN block_times  bt ON bt.chain_id = v.chain_id
 LEFT JOIN miner_counts mc ON mc.chain_id = v.chain_id
+LEFT JOIN fresh_chains fc ON fc.chain_id = v.chain_id
 WHERE v.chain_id IS NOT NULL
-GROUP BY v.chain_id, bt.avg_block_time_ms, mc.top_miners;
+GROUP BY v.chain_id, bt.avg_block_time_ms, mc.top_miners, fc.chain_id;

@@ -43,6 +43,16 @@ export default async function StatsPage() {
     initialData = null;
   }
 
+  // fetchAnonStatsNodesPayload swallows per-view query errors into empty
+  // arrays, so a DB-down render yields a truthy-but-empty payload — which
+  // would otherwise paint a dead empty dashboard until ISR regenerates.
+  // Treat fully-empty as failure: fall back to the pre-SSR client states
+  // (skeleton → WS, or the error panel after failed reconnects).
+  if (initialData && initialData.network.length === 0 && initialData.nodes.length === 0) {
+    logger.warn('stats_ssr_payload_empty', { reason: 'treating as DB failure' });
+    initialData = null;
+  }
+
   return (
     <>
       <noscript>
