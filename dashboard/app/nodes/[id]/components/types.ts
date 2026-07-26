@@ -133,6 +133,12 @@ export interface MetricHistory {
   rpc_latency_ms?: number;
   chain_data_size?: number;
   database_size?: number;
+  // #699: host I/O & bandwidth rates reported by the gopsutil-based agent
+  disk_read_bps?: number;
+  disk_write_bps?: number;
+  disk_iops?: number;
+  net_rx_bps?: number;
+  net_tx_bps?: number;
   sentries?: SentryInfo[];
 }
 

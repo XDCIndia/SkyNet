@@ -38,6 +38,12 @@ const HeartbeatSchema = z.object({
     diskPercent: z.number().optional(),
     diskUsedGb: z.number().optional(),
     diskTotalGb: z.number().optional(),
+    // #699: host I/O & bandwidth rates from the gopsutil-based Agent v2
+    diskReadBps: z.number().optional(),
+    diskWriteBps: z.number().optional(),
+    diskIops: z.number().optional(),
+    netRxBps: z.number().optional(),
+    netTxBps: z.number().optional(),
   }).optional(),
   cpuPercent: z.number().optional(),
   memoryPercent: z.number().optional(),
@@ -135,6 +141,12 @@ export async function POST(request: NextRequest) {
     const diskPct    = sys.diskPercent   ?? body.diskPercent   ?? 0;
     const diskUsed   = sys.diskUsedGb   ?? 0;
     const diskTotal  = sys.diskTotalGb  ?? 0;
+    // #699: host I/O & bandwidth rates (NULL when the agent doesn't report them)
+    const diskReadBps  = sys.diskReadBps  ?? null;
+    const diskWriteBps = sys.diskWriteBps ?? null;
+    const diskIops     = sys.diskIops     ?? null;
+    const netRxBps     = sys.netRxBps     ?? null;
+    const netTxBps     = sys.netTxBps     ?? null;
     const txPending  = body.txPool?.pending ?? 0;
     const txQueued   = body.txPool?.queued  ?? 0;
     const gasPrice   = body.gasPrice ? parseInt(body.gasPrice, 16) || 0 : 0;
@@ -241,6 +253,7 @@ export async function POST(request: NextRequest) {
          db_engine, db_total_size, db_chaindata_size, db_ancient_size, db_state_size,
          consensus_epoch, consensus_round, consensus_v2, epoch_progress, chain_id,
          health_score,
+         disk_read_bps, disk_write_bps, disk_iops, net_rx_bps, net_tx_bps,
          collected_at
        ) VALUES (
          $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,
@@ -249,6 +262,7 @@ export async function POST(request: NextRequest) {
          $24,$25,$26,$27,$28,
          $29,$30,$31,$32,$33,
          $34,
+         $35,$36,$37,$38,$39,
          NOW()
        )`,
       [
@@ -260,6 +274,7 @@ export async function POST(request: NextRequest) {
         dbEngine, dbTotal, dbChaindata, dbAncient, dbState,
         consensusEpoch, consensusRound, consensusV2, epochProgress, chainId,
         healthScore,
+        diskReadBps, diskWriteBps, diskIops, netRxBps, netTxBps,
       ]
     );
 

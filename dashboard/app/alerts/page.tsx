@@ -115,6 +115,25 @@ interface ContractWatch {
   updated_at: string;
 }
 
+// #727 — durable webhook delivery log row (/api/v1/alerts/webhooks/deliveries)
+interface WebhookDelivery {
+  id: string;
+  channelId: string | null;
+  channelName: string | null;
+  urlHost: string;
+  signed: boolean;
+  status: 'pending' | 'delivered' | 'failed';
+  attempts: number;
+  maxAttempts: number;
+  nextAttemptAt: string;
+  lastAttemptAt: string | null;
+  responseStatus: number | null;
+  error: string | null;
+  durationMs: number | null;
+  createdAt: string;
+  deliveredAt: string | null;
+}
+
 const CONDITION_TYPES = [
   { value: 'node_offline', label: 'Node Offline', icon: <Server className="w-4 h-4" />, unit: 'min', unitLabel: 'minutes', description: 'Alert fires when the node has not sent a heartbeat for this many minutes.' },
   { value: 'sync_behind', label: 'Sync Behind', icon: <Clock className="w-4 h-4" />, unit: 'blocks', unitLabel: 'blocks', description: 'Alert fires when the node is more than this many blocks behind the network head.' },
@@ -146,7 +165,7 @@ function StatusBadge({ status }: { status: string }) {
 }
 
 export default function AlertsPage() {
-  const [activeTab, setActiveTab] = useState<'active' | 'rules' | 'channels' | 'history' | 'watches'>('active');
+  const [activeTab, setActiveTab] = useState<'active' | 'rules' | 'channels' | 'history' | 'watches' | 'deliveries'>('active');
   const [rules, setRules] = useState<AlertRule[]>([]);
   const [channels, setChannels] = useState<AlertChannel[]>([]);
   const [history, setHistory] = useState<AlertHistory[]>([]);
@@ -175,6 +194,9 @@ export default function AlertsPage() {
   // #505 — contract event watches
   const [watches, setWatches] = useState<ContractWatch[]>([]);
   const [showWatchModal, setShowWatchModal] = useState(false);
+  // #727 — webhook delivery log + per-row replay state
+  const [deliveries, setDeliveries] = useState<WebhookDelivery[]>([]);
+  const [replayStates, setReplayStates] = useState<Record<string, 'pending' | 'delivered' | 'failed' | 'retried'>>({});
   // #381 — in-app toast + confirm dialog instead of native alert()/confirm()
   const { toast, showToast, clearToast } = useToast();
   const [confirmState, setConfirmState] = useState<{ title: string; message: string; onConfirm: () => void } | null>(null);
@@ -230,12 +252,14 @@ export default function AlertsPage() {
       // #505 — /api/v1/watches is auth-gated; attach the admin token when set,
       // otherwise the tab shows an empty list (same posture as other tabs on 401).
       const token = getAdminToken();
-      const [rulesRes, channelsRes, historyRes, activeRes, watchesRes] = await Promise.all([
+      const [rulesRes, channelsRes, historyRes, activeRes, watchesRes, deliveriesRes] = await Promise.all([
         fetch('/api/v1/alerts/rules'),
         fetch('/api/v1/alerts/channels'),
         fetch(`/api/v1/alerts/history?limit=${HISTORY_PAGE_SIZE}&offset=${offset}`),
         fetch('/api/v1/alerts/active?status=all&limit=50'),
         fetch('/api/v1/watches', token ? { headers: { Authorization: `Bearer ${token}` } } : undefined),
+        // #727 — auth-gated delivery log; empty list when no admin token is set
+        fetch('/api/v1/alerts/webhooks/deliveries?limit=50', token ? { headers: { Authorization: `Bearer ${token}` } } : undefined),
       ]);
 
       if (rulesRes.ok) {
@@ -267,6 +291,11 @@ export default function AlertsPage() {
       if (watchesRes.ok) {
         const data = await watchesRes.json();
         if (data.success) setWatches(data.data);
+      }
+
+      if (deliveriesRes.ok) {
+        const data = await deliveriesRes.json();
+        if (data.success) setDeliveries(data.data);
       }
     } catch (err) {
       console.error('Error fetching alert data:', err);
@@ -412,6 +441,33 @@ export default function AlertsPage() {
     setExpandedHistory(newSet);
   };
 
+  // #727 — one-click replay of a webhook delivery row
+  const handleReplayDelivery = async (id: string) => {
+    setReplayStates(prev => ({ ...prev, [id]: 'pending' }));
+    try {
+      const res = await fetchWithAdminAuth(`/api/v1/alerts/webhooks/deliveries/${id}/replay`, {
+        method: 'POST',
+      });
+      const json = await res.json();
+      if (res.ok && json.success) {
+        const outcome = json.data?.outcome === 'delivered' ? 'delivered' : 'failed';
+        setReplayStates(prev => ({ ...prev, [id]: outcome }));
+        showToast(outcome === 'delivered' ? 'Webhook replayed successfully.' : 'Replay sent but the endpoint did not return 2xx — it will be retried with backoff.', outcome === 'delivered' ? 'success' : 'error');
+      } else {
+        setReplayStates(prev => ({ ...prev, [id]: 'failed' }));
+        showToast(json.error || 'Replay failed.', 'error');
+      }
+      fetchData(historyOffset);
+    } catch (err) {
+      setReplayStates(prev => ({ ...prev, [id]: 'failed' }));
+      if (err instanceof MissingAdminTokenError) {
+        showToast('Set your admin token at the top of the page to replay deliveries.', 'info');
+      } else {
+        showToast('Network error — replay failed.', 'error');
+      }
+    }
+  };
+
   return (
     <DashboardLayout>
       <div className="space-y-6">
@@ -508,6 +564,7 @@ export default function AlertsPage() {
             { id: 'rules', label: 'Alert Rules', count: rules.length },
             { id: 'channels', label: 'Channels', count: channels.length },
             { id: 'history', label: 'History', count: historyTotal },
+            { id: 'deliveries', label: 'Webhook Deliveries', count: deliveries.length },
             { id: 'watches', label: 'Contract Watches', count: watches.length },
           ].map(tab => (
             <button
@@ -1016,6 +1073,86 @@ export default function AlertsPage() {
                 </button>
               </div>
             )}
+          </div>
+        )}
+
+        {/* Webhook Deliveries Tab (#727) */}
+        {activeTab === 'deliveries' && (
+          <div role="tabpanel" id="panel-deliveries" aria-labelledby="tab-deliveries">
+            <div className="flex items-center justify-between mb-3">
+              <div>
+                <h2 className="text-base font-medium text-[var(--text-primary)]">Webhook Deliveries</h2>
+                <p className="text-xs text-[var(--text-tertiary)] mt-0.5">
+                  Durable delivery log — failed deliveries retry automatically with exponential backoff. Replay re-sends the exact signed payload.
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              {deliveries.map(delivery => {
+                const statusStyles = {
+                  delivered: 'bg-[var(--success)]/10 text-[var(--success)]',
+                  pending: 'bg-[var(--warning)]/10 text-[var(--warning)]',
+                  failed: 'bg-[var(--critical)]/10 text-[var(--critical)]',
+                } as const;
+                const replayState = replayStates[delivery.id];
+                return (
+                  <div
+                    key={delivery.id}
+                    className="bg-[var(--bg-card)] rounded-xl border border-[var(--border-subtle)] p-4"
+                  >
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span className={`px-2 py-0.5 text-xs font-medium rounded-xl ${statusStyles[delivery.status]}`}>
+                          {delivery.status}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="font-medium text-[var(--text-primary)] truncate">
+                            {delivery.channelName || 'Ad-hoc / env webhook'}
+                            <span className="ml-2 text-xs font-normal text-[var(--text-tertiary)] font-mono">{delivery.urlHost}</span>
+                          </p>
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[var(--text-tertiary)]">
+                            <span>attempt {delivery.attempts}/{delivery.maxAttempts}</span>
+                            {delivery.signed && <span>· HMAC signed</span>}
+                            {delivery.responseStatus !== null && <span>· HTTP {delivery.responseStatus}</span>}
+                            {delivery.durationMs !== null && <span>· {delivery.durationMs}ms</span>}
+                            <span>· {new Date(delivery.createdAt).toLocaleString()}</span>
+                            {delivery.status === 'pending' && delivery.attempts > 0 && (
+                              <span>· next retry {new Date(delivery.nextAttemptAt).toLocaleTimeString()}</span>
+                            )}
+                          </div>
+                          {delivery.error && (
+                            <p className="text-xs text-[var(--critical)] mt-1 truncate" title={delivery.error}>{delivery.error}</p>
+                          )}
+                        </div>
+                      </div>
+
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        disabled={!hasAdminToken || replayState === 'pending'}
+                        loading={replayState === 'pending'}
+                        aria-label={!hasAdminToken ? 'Set admin token to replay delivery' : `Replay webhook delivery ${delivery.id}`}
+                        onClick={() => handleReplayDelivery(delivery.id)}
+                      >
+                        <RefreshCw className="w-3 h-3" aria-hidden="true" />
+                        Replay
+                      </Button>
+                    </div>
+                  </div>
+                );
+              })}
+
+              {deliveries.length === 0 && (
+                <EmptyState
+                  icon={<Globe className={ICON_EMPTY} />}
+                  title="No webhook deliveries yet"
+                  description={hasAdminToken
+                    ? 'Webhook alerts will appear here once a webhook channel fires. Use "Send test" on a webhook channel to try it out.'
+                    : 'Set your admin token at the top of the page to view the webhook delivery log.'}
+                />
+              )}
+            </div>
           </div>
         )}
 

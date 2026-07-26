@@ -764,6 +764,61 @@ paths:
       responses:
         '200':
           description: Success
+  /api/v1/alerts/webhooks/deliveries:
+    get:
+      summary: List webhook delivery log entries (#727)
+      description: >-
+        Durable webhook delivery log (skynet.webhook_deliveries, migration
+        141): status, attempts, backoff schedule, last response/error per
+        delivery. Requires authentication. Filterable by `status` and
+        `channelId` query params; paginated via `limit`/`offset`.
+      operationId: listWebhookDeliveries
+      tags: [v1, alerts]
+      responses:
+        '200':
+          description: Webhook delivery log
+        '401':
+          description: Missing or invalid credentials
+  /api/v1/alerts/webhooks/deliveries/{id}/replay:
+    post:
+      summary: Replay a webhook delivery (#727)
+      description: >-
+        One-click replay: resets the delivery to pending with a fresh attempt
+        budget and re-sends the exact original payload and HMAC signature.
+      operationId: replayWebhookDelivery
+      tags: [v1, alerts]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Delivery replayed
+        '401':
+          description: Missing or invalid credentials
+        '404':
+          description: Delivery not found
+  /api/v1/alerts/webhooks/test:
+    post:
+      summary: Send a test webhook (#727)
+      description: >-
+        Sends a signed test payload through the durable delivery path. Accepts
+        either `{ channelId }` (saved webhook channel) or `{ url, secret? }`
+        (ad-hoc, SSRF-guarded).
+      operationId: sendTestWebhook
+      tags: [v1, alerts]
+      responses:
+        '200':
+          description: Test webhook attempted
+        '400':
+          description: Invalid body or rejected URL
+        '401':
+          description: Missing or invalid credentials
+        '404':
+          description: Webhook channel not found
   /api/v1/analytics:
     get:
       summary: Get analytics data
@@ -1029,11 +1084,22 @@ paths:
   /api/v1/health:
     get:
       summary: Service liveness check
+      description: >-
+        Public health beacon (#690) — no auth. Returns overall status plus
+        ingest-pipeline freshness (chain.last_block_ingested,
+        chain.lag_seconds) and per-component up/down (components.database /
+        websocket / collector / ingestor). HTTP 200 ok · 503 degraded
+        (includes a stalled ingest pipeline) · 500 down (DB unreachable).
+        Point uptime probes and scripts/dead-mans-switch.mjs at this.
       tags: [v1]
       security: []
       responses:
         '200':
-          description: Success
+          description: All components healthy
+        '503':
+          description: Degraded — a component is lagging or unreachable
+        '500':
+          description: Down — database unreachable
   /api/v1/heartbeat:
     get:
       summary: List heartbeat monitors and health status
@@ -1526,6 +1592,19 @@ paths:
     get:
       summary: List network rpc health
       description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+  /api/v1/network/rpc-analytics:
+    get:
+      summary: Per-method RPC request analytics with error taxonomy
+      description: >-
+        Issue #702 — per-method request volume, p50/p95/p99 latency and error
+        counts per upstream endpoint, with errors classified into the error
+        taxonomy (timeout, rate_limit, revert, malformed_request,
+        node_internal, network, unknown). Query params: window (1h|6h|24h|7d),
+        method, endpoint.
       tags: [v1]
       responses:
         '200':
@@ -2064,6 +2143,29 @@ paths:
       responses:
         '200':
           description: Success
+  /api/v1/explorers:
+    get:
+      summary: Explorer/indexer freshness watchdog state (#703)
+      description: >-
+        Availability, latency, and indexed-height lag of the public XDC
+        explorers (xdcscan, blocksscan) versus SkyNet's chain tip, as
+        recorded by the ExplorerWatchdog job in skynet.explorer_watchdog and
+        skynet.explorer_watchdog_history (migration 140). Includes the lag
+        history behind the dashboard lag-over-time chart.
+      operationId: getExplorerFreshness
+      tags: [v1, network]
+      parameters:
+        - name: historyHours
+          in: query
+          required: false
+          description: Lag history window in hours (default 24, max 168)
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Explorer freshness and lag history
+        '401':
+          description: Unauthorized
   /api/v1/snapshots:
     get:
       summary: Snapshot freshness for official XDC snapshot endpoints (#728)
@@ -2077,6 +2179,24 @@ paths:
       responses:
         '200':
           description: Snapshot freshness per endpoint
+        '401':
+          description: Unauthorized
+  /api/v1/self-monitoring:
+    get:
+      summary: SkyNet self-monitoring snapshot (#690)
+      description: >-
+        "Who watches the watcher": meta-monitoring of SkyNet itself —
+        ingestor lag vs wall-clock, WebSocket queue depth, collector DB write
+        latency, collector error rates, and per-RPC-endpoint probe health.
+        Samples come from skynet.self_metrics (migration 143), written by the
+        collector and the standalone ws-server; storageReady=false means the
+        migration has not been applied yet. Powers the SelfMonitoringPanel
+        dashboard component.
+      operationId: getSelfMonitoring
+      tags: [v1, network]
+      responses:
+        '200':
+          description: Self-monitoring snapshot
         '401':
           description: Unauthorized
   /api/v1/shares:

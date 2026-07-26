@@ -200,8 +200,10 @@ export async function POST(
        (node_id, block_height, block_hash, peer_count, is_syncing, client_type, client_version, 
         cpu_percent, memory_percent, disk_percent, disk_used_gb, disk_total_gb,
         storage_type, os_type, os_release, os_arch, kernel_version, ipv4,
-        security_score, security_issues, collected_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, NOW())`,
+        security_score, security_issues,
+        disk_read_bps, disk_write_bps, disk_iops, net_rx_bps, net_tx_bps,
+        collected_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, NOW())`,
       [
         resolvedNodeId,
         blockHeight || 0,
@@ -222,7 +224,13 @@ export async function POST(
         os?.kernel || null,
         os?.ipv4 || null,
         security?.score ?? null,
-        security?.issues ? JSON.stringify(security.issues) : null
+        security?.issues ? JSON.stringify(security.issues) : null,
+        // #699: host I/O & bandwidth rates from the gopsutil-based Agent v2
+        system?.diskReadBps ?? null,
+        system?.diskWriteBps ?? null,
+        system?.diskIops ?? null,
+        system?.netRxBps ?? null,
+        system?.netTxBps ?? null
       ],
       { maxRetries: 3, baseDelay: 100 }
     );

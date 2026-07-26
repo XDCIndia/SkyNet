@@ -43,7 +43,12 @@ export async function GET(
         avg(sync_percent)::numeric(5,2) as sync_percent,
         avg(rpc_latency_ms)::numeric(5,2) as rpc_latency_ms,
         avg(chain_data_size)::bigint as chain_data_size,
-        avg(database_size)::bigint as database_size
+        avg(database_size)::bigint as database_size,
+        avg(disk_read_bps)::numeric(14,2) as disk_read_bps,
+        avg(disk_write_bps)::numeric(14,2) as disk_write_bps,
+        avg(disk_iops)::numeric(10,2) as disk_iops,
+        avg(net_rx_bps)::numeric(14,2) as net_rx_bps,
+        avg(net_tx_bps)::numeric(14,2) as net_tx_bps
       FROM skynet.node_metrics
       WHERE node_id = $1
         AND collected_at > NOW() - INTERVAL '${hours} hours'
@@ -66,6 +71,12 @@ export async function GET(
         rpc_latency_ms: parseFloat(row.rpc_latency_ms) || 0,
         chain_data_size: parseInt(row.chain_data_size) || 0,
         database_size: parseInt(row.database_size) || 0,
+        // #699: host I/O & bandwidth series (0 when the agent doesn't report them)
+        disk_read_bps: parseFloat(row.disk_read_bps) || 0,
+        disk_write_bps: parseFloat(row.disk_write_bps) || 0,
+        disk_iops: parseFloat(row.disk_iops) || 0,
+        net_rx_bps: parseFloat(row.net_rx_bps) || 0,
+        net_tx_bps: parseFloat(row.net_tx_bps) || 0,
       })),
       timestamp: new Date().toISOString(),
     });

@@ -1,6 +1,10 @@
 import { query, Node, NodeMetric, withTransaction } from './db';
 import { queryPrometheus, PROMETHEUS_QUERIES } from './prometheus';
 import { resolveTimeHostError } from './public-host';
+// #690: publish self-monitoring samples (cycle duration, DB write latency,
+// error counters) after every collection tick.
+import { recordSelfMetric, SELF_METRIC } from './self-monitor';
+import { recordCollectorCycle, recordCollectorErrors } from './metrics';
 
 const RPC_URL = process.env.RPC_URL || 'http://127.0.0.1:8989';
 const COLLECTOR_INTERVAL = parseInt(process.env.COLLECTOR_INTERVAL || '30000'); // 30 seconds
@@ -339,19 +343,50 @@ async function insertMetrics(metric: Partial<NodeMetric>): Promise<void> {
 }
 
 async function collectAndStoreMetrics(): Promise<void> {
+  const cycleStart = Date.now();
   const nodes = await getActiveNodes();
   console.log(`[Collector] Collecting metrics for ${nodes.length} nodes...`);
+
+  // #690: per-cycle self-monitoring tallies.
+  let nodesCollected = 0;
+  let nodesFailed = 0;
+  let maxDbWriteLatencyMs = 0;
 
   for (const node of nodes) {
     const metric = await collectNodeMetrics(node);
     if (metric) {
+      const writeStart = Date.now();
       await insertMetrics(metric);
+      maxDbWriteLatencyMs = Math.max(maxDbWriteLatencyMs, Date.now() - writeStart);
       await detectIncidents(node, metric);
       await updatePreviousMetrics(node.id, metric);
+      nodesCollected++;
       console.log(`[Collector] Metrics collected for ${node.name}: height=${metric.block_height}, peers=${metric.peer_count}`);
     } else {
+      nodesFailed++;
       console.warn(`[Collector] Failed to collect metrics for ${node.name}`);
     }
+  }
+
+  // #690: who watches the watcher — publish cycle outcome so the /api/v1/health
+  // beacon and the self-monitoring panel can see collector liveness, DB write
+  // latency and error rates. Never let this break the collector itself.
+  cycleCount++;
+  errorCount += nodesFailed;
+  try {
+    recordCollectorCycle();
+    recordCollectorErrors(nodesFailed);
+    await Promise.all([
+      recordSelfMetric(SELF_METRIC.COLLECTOR_LAST_CYCLE, Date.now() - cycleStart, {
+        nodes_collected: nodesCollected,
+        nodes_failed: nodesFailed,
+      }),
+      recordSelfMetric(SELF_METRIC.COLLECTOR_DB_WRITE_LATENCY, maxDbWriteLatencyMs),
+      recordSelfMetric(SELF_METRIC.COLLECTOR_CYCLES_TOTAL, cycleCount),
+      recordSelfMetric(SELF_METRIC.COLLECTOR_ERRORS_TOTAL, errorCount),
+    ]);
+  } catch (err) {
+    console.warn('[Collector] Failed to record self-monitoring samples:', err);
   }
 }
 
@@ -486,6 +521,9 @@ async function calculateNetworkHealth(): Promise<void> {
 
 // Collector state
 let isRunning = false;
+// #690: cumulative self-monitoring counters (since process start).
+let cycleCount = 0;
+let errorCount = 0;
 let metricsInterval: NodeJS.Timeout | null = null;
 let healthInterval: NodeJS.Timeout | null = null;
 // #449: collectAndStoreMetrics iterates nodes sequentially (up to ~5s RPC
@@ -546,11 +584,15 @@ export function getCollectorStatus(): {
   running: boolean;
   metricsInterval: number;
   healthInterval: number;
+  cyclesTotal: number;
+  errorsTotal: number;
 } {
   return {
     running: isRunning,
     metricsInterval: COLLECTOR_INTERVAL,
     healthInterval: HEALTH_INTERVAL,
+    cyclesTotal: cycleCount, // #690
+    errorsTotal: errorCount, // #690
   };
 }
 

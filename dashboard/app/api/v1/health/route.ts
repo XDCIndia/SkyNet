@@ -2,18 +2,28 @@
  * GET /api/v1/health
  *
  * Comprehensive health endpoint — no auth required.
- * Load balancers, UptimeRobot, Prometheus blackbox, and CI smoke-tests
- * all hit this unauthenticated.
+ * Load balancers, UptimeRobot, Prometheus blackbox, CI smoke-tests, and the
+ * external dead-man's switch (scripts/dead-mans-switch.mjs, #690) all hit
+ * this unauthenticated.
  *
  * Response shape:
  *   { "status": "ok"|"degraded"|"down",
  *     "checks": { "db":{...}, "ws":{...}, "jobs":{...} },
+ *     "chain": {                       // #690 ingest pipeline freshness
+ *       "last_block_ingested": 89234567,
+ *       "last_ingest_at": "2026-07-26T16:00:00.000Z",
+ *       "lag_seconds": 12 },
+ *     "components": {                  // #690 per-component up/down
+ *       "database":  "up"|"degraded"|"down"|"unknown",
+ *       "websocket": "...",
+ *       "collector": "...",
+ *       "ingestor":  "..." },
  *     "version": "<git-sha>",
  *     "uptime": <seconds> }
  *
  * HTTP codes:
  *   200 → ok
- *   503 → degraded
+ *   503 → degraded (includes ingest pipeline lagging/stalled)
  *   500 → down (DB unreachable)
  */
 import { NextResponse } from 'next/server';
@@ -45,6 +55,8 @@ export async function GET() {
       {
         status: 'down',
         checks: { db: { status: 'fail', detail: String(err) }, ws: { status: 'fail' }, jobs: { status: 'fail' } },
+        chain: { last_block_ingested: null, last_ingest_at: null, lag_seconds: null },
+        components: { database: 'down', websocket: 'unknown', collector: 'unknown', ingestor: 'unknown' },
         version: process.env.NEXT_PUBLIC_BUILD_SHA ?? 'unknown',
         uptime: Math.floor(process.uptime()),
       },

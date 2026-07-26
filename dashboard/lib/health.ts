@@ -9,6 +9,18 @@
 
 import { query } from './db';
 import { logger } from './logger';
+// #690: self-monitoring — ingestor lag + component liveness for the beacon.
+import {
+  computeIngestorLag,
+  getSelfMetricRows,
+  freshnessStatus,
+  SELF_METRIC,
+  INGESTOR_LAG_WARN_SECONDS,
+  INGESTOR_LAG_CRIT_SECONDS,
+  COLLECTOR_STALE_WARN_SECONDS,
+  COLLECTOR_STALE_CRIT_SECONDS,
+  type ComponentStatus,
+} from './self-monitor';
 import * as net from 'net';
 
 // ---------------------------------------------------------------------------
@@ -29,6 +41,19 @@ export interface HealthPayload {
     db: CheckResult;
     ws: CheckResult;
     jobs: CheckResult;
+  };
+  /** #690: ingest pipeline freshness — what external probes key on. */
+  chain: {
+    last_block_ingested: number | null;
+    last_ingest_at: string | null;
+    lag_seconds: number | null;
+  };
+  /** #690: per-component up/down for the "who watches the watcher" view. */
+  components: {
+    database: ComponentStatus;
+    websocket: ComponentStatus;
+    collector: ComponentStatus;
+    ingestor: ComponentStatus;
   };
   version: string;
   uptime: number;
@@ -142,20 +167,43 @@ export async function checkBackgroundJobs(): Promise<CheckResult> {
 
 /** Rolls up individual checks into the canonical HealthPayload. */
 export async function buildHealthPayload(): Promise<HealthPayload> {
-  const [db, ws, jobs] = await Promise.all([
+  const [db, ws, jobs, lag, selfMetrics] = await Promise.all([
     checkDatabase(),
     checkWebSocket(),
     checkBackgroundJobs(),
+    // #690: ingestor lag (last block ingested, lag seconds) and collector
+    // self-samples. Both degrade to nulls when the DB is down or migration
+    // 140 is missing — they never fail the beacon by themselves.
+    computeIngestorLag(),
+    getSelfMetricRows(),
   ]);
 
-  // Overall status: any 'fail' → down; any 'degraded' → degraded; else ok
+  // #690: component up/down roll-up.
+  const components: HealthPayload['components'] = {
+    database: db.status === 'fail' ? 'down' : 'up',
+    websocket: ws.status === 'ok' ? 'up' : 'degraded',
+    ingestor: freshnessStatus(lag.lagSeconds, INGESTOR_LAG_WARN_SECONDS, INGESTOR_LAG_CRIT_SECONDS),
+    collector: (() => {
+      const lastCycle = selfMetrics.rows.find((r) => r.metric === SELF_METRIC.COLLECTOR_LAST_CYCLE);
+      const age = lastCycle
+        ? Math.max(0, Math.round((Date.now() - new Date(lastCycle.updated_at).getTime()) / 1000))
+        : null;
+      return freshnessStatus(age, COLLECTOR_STALE_WARN_SECONDS, COLLECTOR_STALE_CRIT_SECONDS);
+    })(),
+  };
+
+  // Overall status: any 'fail' → down; any 'degraded' → degraded; else ok.
+  // A 'down' ingestor means SkyNet is serving stale data — report degraded
+  // (the process is alive, the pipeline is not) rather than down.
   let status: HealthPayload['status'] = 'ok';
   if (db.status === 'fail') {
     status = 'down';
   } else if (
     db.status === 'degraded' ||
     ws.status === 'degraded' ||
-    jobs.status === 'degraded'
+    jobs.status === 'degraded' ||
+    components.ingestor === 'down' ||
+    components.collector === 'down'
   ) {
     status = 'degraded';
   }
@@ -163,6 +211,12 @@ export async function buildHealthPayload(): Promise<HealthPayload> {
   return {
     status,
     checks: { db, ws, jobs },
+    chain: {
+      last_block_ingested: lag.lastBlockIngested,
+      last_ingest_at: lag.lastIngestAt,
+      lag_seconds: lag.lagSeconds,
+    },
+    components,
     version:
       process.env.NEXT_PUBLIC_BUILD_SHA ??
       process.env.APP_VERSION ??

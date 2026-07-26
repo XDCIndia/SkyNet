@@ -1,11 +1,24 @@
 /**
  * Alert Delivery Module for XDC SkyNet
  * Handles Telegram and Webhook alert delivery with fallback to env vars
+ *
+ * Webhook deliveries go through the durable queue in lib/webhook-queue.ts
+ * (#727): persisted delivery log, HMAC-SHA256 signing, retry with exponential
+ * backoff, and replay support. When the queue table is unavailable
+ * (migration 141 not applied) delivery falls back to the direct POST below.
  */
 
 import { query } from '@/lib/db';
+import {
+  enqueueWebhookDelivery,
+  processDeliveryById,
+  signWebhookPayload,
+  WEBHOOK_SIGNATURE_HEADER,
+} from '@/lib/webhook-queue';
 
 export interface AlertTarget {
+  /** alert_channels.id — absent for env-var fallback channels. */
+  id?: string;
   type: 'telegram' | 'webhook';
   config: {
     // Telegram
@@ -62,7 +75,13 @@ export async function sendTelegramAlert(
 }
 
 /**
- * Send a webhook alert
+ * Send a webhook alert (direct, best-effort).
+ *
+ * The durable path (#727) is enqueueWebhookDelivery + processDeliveryById;
+ * this remains as the pre-migration fallback and for callers that genuinely
+ * need a one-shot send. When a secret is configured the payload is signed
+ * with HMAC-SHA256 (X-SkyNet-Signature, "sha256=<hex>"); the legacy
+ * X-Webhook-Secret header is kept for receivers that still expect it.
  */
 export async function sendWebhookAlert(
   url: string,
@@ -70,22 +89,45 @@ export async function sendWebhookAlert(
   secret?: string
 ): Promise<boolean> {
   try {
+    const body = JSON.stringify(payload);
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
       'User-Agent': 'XDC-SkyNet-Alert/1.0',
     };
-    if (secret) headers['X-Webhook-Secret'] = secret;
-    
+    if (secret) {
+      headers['X-Webhook-Secret'] = secret;
+      headers[WEBHOOK_SIGNATURE_HEADER] = signWebhookPayload(body, secret);
+    }
+
     const res = await fetch(url, {
       method: 'POST',
       headers,
-      body: JSON.stringify(payload),
+      body,
       signal: AbortSignal.timeout(10000),
     });
     return res.ok;
   } catch {
     return false;
   }
+}
+
+/**
+ * Deliver a webhook payload through the durable queue (#727): persist the
+ * delivery row, run the first attempt inline, and leave retries to the
+ * WebhookDeliveryQueue background job. Falls back to a direct send when the
+ * queue table is unavailable.
+ */
+export async function sendWebhookAlertDurable(
+  url: string,
+  payload: unknown,
+  secret?: string,
+  channelId?: string
+): Promise<boolean> {
+  const deliveryId = await enqueueWebhookDelivery({ channelId, url, payload, secret });
+  if (!deliveryId) {
+    return sendWebhookAlert(url, payload, secret);
+  }
+  return (await processDeliveryById(deliveryId)) === 'delivered';
 }
 
 /**
@@ -178,14 +220,15 @@ async function loadAlertChannels(): Promise<AlertTarget[]> {
   try {
     // Try to load from database first
     const result = await query(
-      `SELECT channel_type, config FROM skynet.alert_channels WHERE is_active = true`
+      `SELECT id, channel_type, config FROM skynet.alert_channels WHERE is_active = true`
     );
 
     for (const row of result.rows) {
       const config = row.config || {};
-      
+
       if (row.channel_type === 'telegram') {
         channels.push({
+          id: row.id,
           type: 'telegram',
           config: {
             botToken: config.botToken || config.bot_token,
@@ -194,6 +237,7 @@ async function loadAlertChannels(): Promise<AlertTarget[]> {
         });
       } else if (row.channel_type === 'webhook') {
         channels.push({
+          id: row.id,
           type: 'webhook',
           config: {
             url: config.url,
@@ -341,7 +385,7 @@ export async function deliverAlert(
             metrics,
             timestamp: new Date().toISOString(),
           };
-          delivered = await sendWebhookAlert(url, payload, channel.config.secret);
+          delivered = await sendWebhookAlertDurable(url, payload, channel.config.secret, channel.id);
         }
       }
 
@@ -435,7 +479,7 @@ export async function deliverResolution(
             resolution_details: resolutionDetails,
             timestamp: new Date().toISOString(),
           };
-          delivered = await sendWebhookAlert(url, payload, channel.config.secret);
+          delivered = await sendWebhookAlertDurable(url, payload, channel.config.secret, channel.id);
         }
       }
 

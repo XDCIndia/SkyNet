@@ -1,6 +1,37 @@
 # XDCNet Node Agent v2
 
-Cross-platform heartbeat agent written in Go. Collects system metrics and reports them to the XDCNet dashboard.
+Cross-platform heartbeat agent written in Go. Collects real host metrics via
+[gopsutil](https://github.com/shirou/gopsutil) — CPU, memory, disk usage, disk
+I/O (throughput + IOPS) and network bandwidth — and reports them to the XDCNet
+dashboard.
+
+Rate metrics (`disk_read_bps`, `disk_write_bps`, `disk_iops`, `net_rx_bps`,
+`net_tx_bps`) are computed from cumulative kernel counters between consecutive
+heartbeats, so they are 0 on the first heartbeat after agent start.
+
+## Heartbeat payload
+
+```json
+{
+  "node_id": "my-node-001",
+  "timestamp": "2026-07-26T12:00:00Z",
+  "os": "linux",
+  "arch": "amd64",
+  "cpu_pct": 12.3,
+  "mem_pct": 45.6,
+  "mem_used_gb": 7.3,
+  "mem_total_gb": 16.0,
+  "disk_pct": 78.9,
+  "disk_used_gb": 394.5,
+  "disk_total_gb": 500.0,
+  "disk_read_bps": 1048576,
+  "disk_write_bps": 2097152,
+  "disk_iops": 42,
+  "net_rx_bps": 8388608,
+  "net_tx_bps": 4194304,
+  "version": "1.0.0"
+}
+```
 
 ## Prerequisites
 
@@ -45,7 +76,7 @@ export XDCNET_NODE_ID=my-node-001
 
 ## Roadmap
 
-- [ ] Real CPU/memory/disk metrics via gopsutil
+- [x] Real CPU/memory/disk metrics via gopsutil (#699 — includes disk IOPS and network bandwidth)
 - [ ] XDC blockchain node health checks (block height, peer count)
 - [ ] Prometheus `/metrics` endpoint
 - [ ] Systemd service file

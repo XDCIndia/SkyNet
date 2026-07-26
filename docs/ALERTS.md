@@ -268,6 +268,18 @@ The live implementation is table-driven (migration `102_alert_escalations`):
 - **Severity routing**: each channel has a `min_severity` gate (`info` < `warning` < `critical`); `skynet.alert_escalations.channel_types` further restricts which channel *types* a severity may route to. Defaults: `critical → pagerduty/opsgenie/slack/discord/telegram/webhook`, `warning → slack/discord/telegram/webhook/email`, `info → none`. A `warning` never reaches PagerDuty unless an operator edits the policy.
 - **Ack/escalation**: alerts are acknowledged via `PATCH /api/v1/alerts/active` (`action: 'acknowledge'`). The escalation sweep (`lib/alert-escalation.ts`, background job `AlertEscalationEngine`, every 60s) re-notifies active, unacknowledged alerts once `escalate_after_minutes` has passed (default 5 min for criticals), repeating every `repeat_minutes` up to `max_escalations` attempts, tracked via `alerts.escalated_at` / `alerts.escalation_count`.
 
+### Implemented: Durable Webhook Delivery (Issue #727)
+
+Webhook deliveries are no longer a single fire-and-forget POST. `lib/webhook-queue.ts` + migration `141_webhook_deliveries` provide:
+
+- **Retry queue with exponential backoff**: every webhook payload is persisted in `skynet.webhook_deliveries` before the first attempt. Failures stay `pending` and are retried by the `WebhookDeliveryQueue` background job (every 30 s) with `base * 2^(attempt-1)` backoff (±20% jitter, capped) until delivered or `WEBHOOK_MAX_ATTEMPTS` (default 8) is exhausted, at which point the row is marked `failed`. Delivery is at-least-once.
+- **HMAC-SHA256 signing**: when a channel has a `secret`, the body is signed at enqueue time and sent as `X-SkyNet-Signature: sha256=<hex>` (plus `X-SkyNet-Delivery: <uuid>`). The secret is never stored in the delivery log. Receivers verify by recomputing the HMAC over the raw request body. The legacy `X-Webhook-Secret` header is still sent by the direct-send fallback for receivers that expect it.
+- **Persisted delivery log + dashboard**: `GET /api/v1/alerts/webhooks/deliveries` (auth required) lists status, attempts, backoff schedule, and last response/error; the dashboard shows it under Alerts → Webhook Deliveries.
+- **One-click replay**: `POST /api/v1/alerts/webhooks/deliveries/:id/replay` resets a row and re-sends the exact original payload and signature.
+- **Test endpoint**: `POST /api/v1/alerts/webhooks/test` sends a signed test payload through the durable path, either for a saved channel (`{ channelId }`) or an ad-hoc SSRF-guarded target (`{ url, secret? }`).
+
+Tuning env vars: `WEBHOOK_MAX_ATTEMPTS`, `WEBHOOK_BASE_BACKOFF_MS`, `WEBHOOK_MAX_BACKOFF_MS`, `WEBHOOK_SWEEP_INTERVAL_MS`, `ENABLE_WEBHOOK_QUEUE`.
+
 The YAML below is the aspirational target configuration model; the sections above describe what is actually implemented.
 
 ### Routing Rules
@@ -370,6 +382,39 @@ deduplication:
     - message
     - value
 ```
+
+## Self-Monitoring: Dead Man's Switch (Issue #690)
+
+SkyNet's in-process alert engine cannot fire when SkyNet itself is down — a
+silent failure of the watcher is worse than no watcher. The dead man's
+switch therefore runs **outside** the SkyNet host and probes the public
+health beacon (`GET /api/v1/health`, no auth).
+
+Use `scripts/dead-mans-switch.mjs` from an external cron job, a second
+machine, or a GitHub Actions schedule:
+
+```bash
+# External cron, every 5 minutes
+*/5 * * * * \
+  SKYNET_HEALTH_URL=https://xdc.openscan.ai/api/v1/health \
+  DEAD_MANS_SWITCH_WEBHOOK_URL=https://hooks.slack.com/services/XXX \
+  node /opt/skynet/scripts/dead-mans-switch.mjs
+```
+
+- SkyNet is considered **dark** when the beacon is unreachable, returns
+  HTTP ≥ 500, or reports `status: "down"`.
+- When darkness persists for `DEAD_MANS_WINDOW_SECONDS` (default 900s, i.e.
+  three 5-minute probe cycles), a single Slack/Discord-compatible
+  `{ "text": ... }` alert is POSTed to `DEAD_MANS_SWITCH_WEBHOOK_URL`; a
+  recovery notice follows when the beacon comes back. State is tracked in
+  `DEAD_MANS_STATE_FILE` across runs, so the alert fires once per outage.
+- Without a webhook URL the script only logs and exits non-zero (0 = ok,
+  1 = dark within grace window, 2 = alert fired) — pair it with a cron
+  mailer or a dead-man service such as healthchecks.io.
+
+The beacon payload (`chain.last_block_ingested`, `chain.lag_seconds`,
+per-component up/down) is documented in
+[docs/API_REFERENCE.md](API_REFERENCE.md#health-beacon-skynet-self-monitoring).
 
 ## Alert Templates
 

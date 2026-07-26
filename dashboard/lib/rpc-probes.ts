@@ -11,6 +11,11 @@
  * a single region; additional regions only need to run the same runner
  * with a distinct RPC_PROBE_REGION.
  *
+ * Issue #702: each endpoint is probed with a set of RPC methods
+ * (getProbeMethods(), default eth_blockNumber/eth_chainId/eth_gasPrice/
+ * eth_syncing/net_version) so per-method volume/latency/error analytics can
+ * be built on the same rpc_probe_results table.
+ *
  * Endpoint strings returned by the nodes are treated as hostile: block
  * numbers are parsed defensively and error strings are truncated before
  * being stored.
@@ -66,6 +71,26 @@ export const PROBE_METHOD = 'eth_blockNumber';
 export const DEFAULT_PROBE_TIMEOUT_MS = 10_000;
 export const DEFAULT_PROBE_INTERVAL_MS = 60_000;
 
+/** A single RPC method (+ params) exercised against every endpoint. */
+export interface ProbeMethodSpec {
+  method: string;
+  params: unknown[];
+}
+
+/**
+ * Methods probed per endpoint by default (#702). Kept cheap and widely
+ * supported so public endpoints do not rate-limit the runner.
+ */
+export const DEFAULT_PROBE_METHODS: ProbeMethodSpec[] = [
+  { method: 'eth_blockNumber', params: [] },
+  { method: 'eth_chainId', params: [] },
+  { method: 'eth_gasPrice', params: [] },
+  { method: 'eth_syncing', params: [] },
+  { method: 'net_version', params: [] },
+];
+
+const METHOD_NAME_RE = /^[a-zA-Z][a-zA-Z0-9_]{0,63}$/;
+
 /** Known public XDC RPC endpoints — always probed. */
 export const DEFAULT_RPC_ENDPOINTS = [
   'https://rpc.xdc.org',
@@ -113,6 +138,28 @@ export function getProbeRegion(): string {
   return region.length > 0 ? region.slice(0, 64) : 'local';
 }
 
+/**
+ * Resolve the set of RPC methods probed against every endpoint (#702):
+ * RPC_PROBE_METHODS (comma-separated method names) overrides the defaults.
+ * Malformed entries are dropped; if nothing valid remains the defaults are
+ * used so the runner never goes silent.
+ */
+export function getProbeMethods(): ProbeMethodSpec[] {
+  const fromEnv = (process.env.RPC_PROBE_METHODS ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  if (fromEnv.length === 0) return DEFAULT_PROBE_METHODS;
+
+  const specs: ProbeMethodSpec[] = [];
+  for (const method of fromEnv) {
+    if (!METHOD_NAME_RE.test(method)) continue;
+    if (!specs.some((s) => s.method === method)) specs.push({ method, params: [] });
+  }
+  return specs.length > 0 ? specs : DEFAULT_PROBE_METHODS;
+}
+
 // ─────────────────────────────────────────────────────────────
 // Probing
 // ─────────────────────────────────────────────────────────────
@@ -131,20 +178,22 @@ export function parseHexBlockNumber(value: unknown): number | null {
 }
 
 /**
- * Probe a single endpoint with eth_blockNumber, measuring wall-clock latency.
- * Never throws — failures are reported as { ok: false, error }.
+ * Probe a single endpoint with one RPC method (default eth_blockNumber),
+ * measuring wall-clock latency. Never throws — failures are reported as
+ * { ok: false, error }.
  */
 export async function probeEndpoint(
   endpointUrl: string,
   region: string,
   fetchImpl: typeof fetch = fetch,
-  timeoutMs: number = DEFAULT_PROBE_TIMEOUT_MS
+  timeoutMs: number = DEFAULT_PROBE_TIMEOUT_MS,
+  methodSpec: ProbeMethodSpec = { method: PROBE_METHOD, params: [] }
 ): Promise<ProbeResult> {
   const started = Date.now();
   const base: ProbeResult = {
     endpointUrl,
     region,
-    method: PROBE_METHOD,
+    method: methodSpec.method,
     ok: false,
     latencyMs: null,
     blockNumber: null,
@@ -155,7 +204,12 @@ export async function probeEndpoint(
     const res = await fetchImpl(endpointUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: PROBE_METHOD, params: [] }),
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: methodSpec.method,
+        params: methodSpec.params,
+      }),
       signal: AbortSignal.timeout(timeoutMs),
     });
 
@@ -181,14 +235,21 @@ export async function probeEndpoint(
       return base;
     }
 
-    const blockNumber = parseHexBlockNumber(data.result);
-    if (blockNumber === null) {
-      base.error = 'invalid_block_number';
+    // Block height is only meaningful for eth_blockNumber; for every other
+    // method any defined result counts as success.
+    if (methodSpec.method === PROBE_METHOD) {
+      const blockNumber = parseHexBlockNumber(data.result);
+      if (blockNumber === null) {
+        base.error = 'invalid_block_number';
+        return base;
+      }
+      base.blockNumber = blockNumber;
+    } else if (data.result === undefined || data.result === null) {
+      base.error = 'missing_result';
       return base;
     }
 
     base.ok = true;
-    base.blockNumber = blockNumber;
     return base;
   } catch (err: any) {
     base.latencyMs = Date.now() - started;
@@ -325,8 +386,8 @@ const INSERT_SQL = `
 `;
 
 /**
- * Run one probe cycle across all configured endpoints and persist results.
- * DB and fetch are injectable for tests. Never throws.
+ * Run one probe cycle across all configured endpoints and methods (#702)
+ * and persist results. DB and fetch are injectable for tests. Never throws.
  */
 export async function runProbeCycle(deps: {
   queryFn: QueryFn;
@@ -336,10 +397,17 @@ export async function runProbeCycle(deps: {
   const { queryFn, fetchImpl = fetch, log } = deps;
   const endpoints = getProbeEndpoints();
   const region = getProbeRegion();
+  const methods = getProbeMethods();
 
-  const results = await Promise.all(
-    endpoints.map((endpointUrl) => probeEndpoint(endpointUrl, region, fetchImpl))
-  );
+  // Endpoints outer / methods inner keeps eth_blockNumber (the default first
+  // method) as the first result per endpoint.
+  const tasks: Array<Promise<ProbeResult>> = [];
+  for (const endpointUrl of endpoints) {
+    for (const methodSpec of methods) {
+      tasks.push(probeEndpoint(endpointUrl, region, fetchImpl, DEFAULT_PROBE_TIMEOUT_MS, methodSpec));
+    }
+  }
+  const results = await Promise.all(tasks);
 
   // #501: Prometheus probe series (endpoint/region are operator-configured,
   // bounded label sets).

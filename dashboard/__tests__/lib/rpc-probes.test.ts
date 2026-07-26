@@ -8,7 +8,9 @@ import {
   parseHexBlockNumber,
   getProbeEndpoints,
   getProbeRegion,
+  getProbeMethods,
   DEFAULT_RPC_ENDPOINTS,
+  DEFAULT_PROBE_METHODS,
   type ProbeRow,
 } from '@/lib/rpc-probes';
 
@@ -68,6 +70,35 @@ describe('getProbeRegion', () => {
   it('honours RPC_PROBE_REGION', () => {
     process.env.RPC_PROBE_REGION = 'ap-southeast-1';
     expect(getProbeRegion()).toBe('ap-southeast-1');
+  });
+});
+
+describe('getProbeMethods (#702)', () => {
+  const ORIGINAL = { ...process.env };
+
+  beforeEach(() => {
+    process.env = { ...ORIGINAL };
+    delete process.env.RPC_PROBE_METHODS;
+  });
+
+  afterEach(() => {
+    process.env = ORIGINAL;
+  });
+
+  it('defaults to the built-in method set', () => {
+    expect(getProbeMethods()).toEqual(DEFAULT_PROBE_METHODS);
+    expect(getProbeMethods()[0]!.method).toBe('eth_blockNumber');
+  });
+
+  it('honours RPC_PROBE_METHODS, dedupes and drops malformed entries', () => {
+    process.env.RPC_PROBE_METHODS = 'eth_chainId, net_version, eth_chainId, ;DROP, ';
+    const methods = getProbeMethods();
+    expect(methods.map((m) => m.method)).toEqual(['eth_chainId', 'net_version']);
+  });
+
+  it('falls back to defaults when every override is malformed', () => {
+    process.env.RPC_PROBE_METHODS = ';;;';
+    expect(getProbeMethods()).toEqual(DEFAULT_PROBE_METHODS);
   });
 });
 
@@ -185,6 +216,37 @@ describe('probeEndpoint', () => {
     expect(result.error).toBe('invalid_block_number');
     expect(result.blockNumber).toBeNull();
   });
+
+  it('probes arbitrary methods without block-number validation (#702)', async () => {
+    mockFetch.mockResolvedValueOnce(jsonResponse({ jsonrpc: '2.0', id: 1, result: '0x32' }));
+
+    const result = await probeEndpoint('https://rpc.xdc.org', 'local', mockFetch, 10_000, {
+      method: 'eth_chainId',
+      params: [],
+    });
+
+    expect(result.ok).toBe(true);
+    expect(result.method).toBe('eth_chainId');
+    expect(result.blockNumber).toBeNull();
+
+    const [, init] = mockFetch.mock.calls[0];
+    expect(JSON.parse((init as RequestInit).body as string)).toMatchObject({
+      method: 'eth_chainId',
+      params: [],
+    });
+  });
+
+  it('flags non-blockNumber responses with a missing result (#702)', async () => {
+    mockFetch.mockResolvedValueOnce(jsonResponse({ jsonrpc: '2.0', id: 1 }));
+
+    const result = await probeEndpoint('https://rpc.xdc.org', 'local', mockFetch, 10_000, {
+      method: 'eth_syncing',
+      params: [],
+    });
+
+    expect(result.ok).toBe(false);
+    expect(result.error).toBe('missing_result');
+  });
 });
 
 describe('runProbeCycle', () => {
@@ -196,6 +258,25 @@ describe('runProbeCycle', () => {
 
   afterEach(() => {
     delete process.env.RPC_PROBE_ENDPOINTS;
+    delete process.env.RPC_PROBE_METHODS;
+  });
+
+  it('probes every endpoint with every configured method (#702)', async () => {
+    process.env.RPC_PROBE_METHODS = 'eth_blockNumber,eth_chainId';
+    mockFetch.mockImplementation(async () =>
+      jsonResponse({ jsonrpc: '2.0', id: 1, result: '0x64' })
+    );
+
+    const queryFn = vi.fn().mockResolvedValue([]);
+    const results = await runProbeCycle({ queryFn, fetchImpl: mockFetch });
+
+    expect(results).toHaveLength(getProbeEndpoints().length * 2);
+    expect(new Set(results.map((r) => r.method))).toEqual(
+      new Set(['eth_blockNumber', 'eth_chainId'])
+    );
+    expect(queryFn).toHaveBeenCalledTimes(results.length);
+    // method name is persisted per row (3rd INSERT parameter)
+    expect(queryFn.mock.calls[0][1][2]).toBe('eth_blockNumber');
   });
 
   it('probes every endpoint and persists one row per probe', async () => {

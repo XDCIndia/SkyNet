@@ -40,7 +40,7 @@ import type { StatsBlocksPayload, StatsNodesPayload } from './lib/hooks/useWebSo
 // #501: Prometheus series for WS connections/broadcasts, scraped via the
 // per-process metrics HTTP endpoint (this file's registry is separate from
 // the Next.js one served at /api/v1/metrics).
-import { recordWsBroadcast, setWsConnections } from './lib/metrics';
+import { recordWsBroadcast, setWsConnections, setWsQueueDepth } from './lib/metrics';
 import { startMetricsHttpServer } from './lib/metrics-http';
 
 // =============================================================================
@@ -1168,6 +1168,48 @@ function main(): void {
         })
       )
       .finally(() => { broadcastTickInFlight = false; });
+  }, 2000);
+
+  // #690: who watches the watcher — sample the aggregate WS queue depth
+  // (Σ bufferedAmount across all sockets) on every tick for the in-process
+  // Prometheus gauge, and publish a throttled upsert to skynet.self_metrics
+  // so the Next.js process (/api/v1/health, /api/v1/self-monitoring) can
+  // report WS queue depth and ws-server liveness. The upsert tolerates
+  // migration 143 not being applied yet (logs once, then keeps trying in
+  // case the migration lands later).
+  let selfMetricsPublishedAt = 0;
+  let selfMetricsMissingWarned = false;
+  const SELF_METRICS_PUBLISH_INTERVAL_MS = 15_000;
+  const publishWsSelfMetrics = async (queueDepthBytes: number, clients: number) => {
+    const now = Date.now();
+    if (now - selfMetricsPublishedAt < SELF_METRICS_PUBLISH_INTERVAL_MS) return;
+    selfMetricsPublishedAt = now;
+    try {
+      await dbQuery(
+        `INSERT INTO skynet.self_metrics (metric, value, detail, updated_at)
+         VALUES ($1, $2, '{}'::jsonb, NOW()), ($3, $4, '{}'::jsonb, NOW())
+         ON CONFLICT (metric) DO UPDATE SET
+           value = EXCLUDED.value,
+           updated_at = NOW()`,
+        ['ws.queue_depth_bytes', queueDepthBytes, 'ws.clients', clients]
+      );
+      selfMetricsMissingWarned = false;
+    } catch (err) {
+      if (!selfMetricsMissingWarned) {
+        selfMetricsMissingWarned = true;
+        jsonLog('warn', 'ws_self_metrics_unavailable', {
+          error: safeForLog(err instanceof Error ? err.message : String(err)),
+        });
+      }
+    }
+  };
+  setInterval(() => {
+    let queueDepthBytes = 0;
+    wss.clients.forEach((socket) => {
+      queueDepthBytes += (socket as HardenedWebSocket).bufferedAmount || 0;
+    });
+    setWsQueueDepth(queueDepthBytes); // in-process Prometheus gauge (#690)
+    publishWsSelfMetrics(queueDepthBytes, wss.clients.size).catch(() => {});
   }, 2000);
 
   // Realtime stats push (RT-SERVER-1): the ethstats ingest fires

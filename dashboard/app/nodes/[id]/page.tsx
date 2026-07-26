@@ -444,6 +444,12 @@ function MetricsChart({ data, series }: { data: MetricHistory[]; series: string[
     disk_percent: 'var(--critical)',
     sync_percent: 'var(--pink)',
     rpc_latency_ms: 'var(--warning)',
+    // #699: host I/O & bandwidth series
+    disk_read_bps: '#38bdf8',
+    disk_write_bps: '#fb923c',
+    disk_iops: '#f472b6',
+    net_rx_bps: '#4ade80',
+    net_tx_bps: '#facc15',
   };
 
   const generatePath = (key: keyof MetricHistory) => {
@@ -1284,7 +1290,7 @@ export default function NodeDetailPage() {
               </div>
               
               <div className="flex gap-1 overflow-x-auto pb-1 sm:pb-0 -mx-4 px-4 sm:mx-0 sm:px-0 scrollbar-hide">
-                {['block_height', 'peer_count', 'cpu_percent', 'memory_percent', 'disk_percent', 'sync_percent'].map((series) => (
+                {['block_height', 'peer_count', 'cpu_percent', 'memory_percent', 'disk_percent', 'sync_percent', 'disk_iops', 'disk_read_bps', 'disk_write_bps', 'net_rx_bps', 'net_tx_bps'].map((series) => (
                   <button key={series} onClick={() => setSelectedSeries(prev => prev.includes(series) ? prev.filter(s => s !== series) : [...prev, series])}
                     className={`px-3 py-1.5 rounded-xl text-xs transition-colors whitespace-nowrap flex-shrink-0 min-h-[44px] sm:min-h-0 ${selectedSeries.includes(series) ? 'bg-[var(--accent-blue)]/20 text-[var(--accent-blue)]' : 'bg-[var(--bg-hover)] text-[var(--text-muted)]'}`}>
                     {series.replace('_', ' ')}

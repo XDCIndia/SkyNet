@@ -7,6 +7,8 @@ import MempoolPanel from '@/components/MempoolPanel';
 import DivergenceWatchdog from '@/components/DivergenceWatchdog';
 import PropagationHeatmap from '@/components/PropagationHeatmap';
 import SnapshotFreshnessPanel from '@/components/SnapshotFreshnessPanel';
+import ExplorerFreshnessPanel from '@/components/ExplorerFreshnessPanel';
+import SelfMonitoringPanel from '@/components/SelfMonitoringPanel';
 import { Term } from '@/components/ui/Glossary';
 import {
   Activity,
@@ -1364,6 +1366,15 @@ export default function NetworkPage() {
           {/* #728 — age/size of the official mainnet + Apothem snapshots */}
           <SectionLabel>snapshot freshness</SectionLabel>
           <SnapshotFreshnessPanel />
+
+          {/* #703 — availability/latency/indexed-height lag of public explorers */}
+          <SectionLabel>explorer freshness</SectionLabel>
+          <ExplorerFreshnessPanel />
+
+          {/* #690 — who watches the watcher: ingestor lag, WS queue depth,
+              collector DB write latency + error rates */}
+          <SectionLabel>self-monitoring</SectionLabel>
+          <SelfMonitoringPanel />
     </DashboardLayout>
   );
 }

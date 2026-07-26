@@ -12,6 +12,8 @@
  * Issue: #375 - Background job failure monitoring (lib/job-monitor.ts)
  * Issue: #728 - Snapshot freshness watchdog (30-minute job)
  * Issue: #725 - SSL certificate & domain expiry monitors (lib/expiry-monitor.ts)
+ * Issue: #703 - Explorer/indexer freshness watchdog (5-minute job)
+ * Issue: #727 - Durable webhook delivery retry queue (30-second sweep)
  */
 
 import { startAlertEngine, stopAlertEngine } from '@/lib/alert-engine';
@@ -32,7 +34,9 @@ import { backfillRecentEpochs } from '@/lib/sealing-accountability';
 import { startRpcProbeRunner, stopRpcProbeRunner } from './rpc-probe-runner';
 import { startContractWatchPoller, stopContractWatchPoller } from '@/lib/contract-watches';
 import { startSnapshotWatchdog, stopSnapshotWatchdog } from '@/lib/snapshot-watchdog';
+import { startExplorerWatchdog, stopExplorerWatchdog } from '@/lib/explorer-watchdog';
 import { checkExpiryMonitors } from '@/lib/expiry-monitor';
+import { startWebhookDeliveryWorker, stopWebhookDeliveryWorker } from '@/lib/webhook-queue';
 import { recordStallPrediction as recordStallPredictionMetric } from '@/lib/metrics';
 import {
   getJobState,
@@ -753,6 +757,32 @@ const jobs: JobConfig[] = [
     enabled: process.env.ENABLE_EXPIRY_MONITOR !== 'false',
     intervalMs: parseInt(process.env.EXPIRY_CHECK_INTERVAL_MS || String(6 * 60 * 60_000), 10),
     startFunction: startExpiryMonitor,
+  },
+  // Issue #703: Explorer/indexer freshness watchdog — probes the public
+  // explorer APIs (xdcscan, blocksscan) every 5 min, records availability,
+  // latency and indexed-height lag vs SkyNet's chain tip in
+  // skynet.explorer_watchdog (+history, migration 140), and alerts when an
+  // explorer falls behind. Feeds the dashboard ExplorerFreshnessPanel via
+  // /api/v1/explorers.
+  {
+    name: 'ExplorerWatchdog',
+    enabled: process.env.ENABLE_EXPLORER_WATCHDOG !== 'false',
+    intervalMs: parseInt(process.env.EXPLORER_WATCHDOG_INTERVAL_MS || '300000', 10),
+    startFunction: () =>
+      startExplorerWatchdog(parseInt(process.env.EXPLORER_WATCHDOG_INTERVAL_MS || '300000', 10)),
+    stopFunction: stopExplorerWatchdog,
+  },
+  // Issue #727: Durable webhook delivery — sweeps due rows in
+  // skynet.webhook_deliveries (migration 141) every 30 s and retries failed
+  // webhook deliveries with exponential backoff until delivered or the
+  // attempt budget (WEBHOOK_MAX_ATTEMPTS) is exhausted.
+  {
+    name: 'WebhookDeliveryQueue',
+    enabled: process.env.ENABLE_WEBHOOK_QUEUE !== 'false',
+    intervalMs: parseInt(process.env.WEBHOOK_SWEEP_INTERVAL_MS || '30000', 10),
+    startFunction: () =>
+      startWebhookDeliveryWorker(parseInt(process.env.WEBHOOK_SWEEP_INTERVAL_MS || '30000', 10)),
+    stopFunction: stopWebhookDeliveryWorker,
   },
 ];
 

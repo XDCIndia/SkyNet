@@ -19,6 +19,9 @@
  *   skynet_rpc_probes_total          — counter,   labels: endpoint, region, result (#501)
  *   skynet_rpc_probe_duration_ms     — histogram, labels: endpoint, region (#501)
  *   skynet_stall_predictions_total   — counter,   labels: level (watch|predicted) (#501)
+ *   skynet_ws_queue_depth_bytes      — gauge,     Σ bufferedAmount across sockets (#690)
+ *   skynet_collector_cycles_total    — counter,   collection cycles completed (#690)
+ *   skynet_collector_errors_total    — counter,   per-node collection failures (#690)
  *
  * Process topology: the Next.js dashboard serves this registry at
  * GET /api/v1/metrics. The standalone ws-server.ts / ethstats-server.ts
@@ -268,4 +271,36 @@ export const stallPredictions = new Counter({
 /** Level is the fixed union 'watch' | 'predicted'. */
 export function recordStallPrediction(level: string): void {
   stallPredictions.labels(level).inc();
+}
+
+// ── SkyNet self-monitoring (#690) ────────────────────────────────────────────
+export const wsQueueDepth = new Gauge({
+  name: 'skynet_ws_queue_depth_bytes',
+  help: 'Sum of bufferedAmount across all connected dashboard WebSocket clients',
+  registers: [metricsRegistry],
+});
+
+export const collectorCycles = new Counter({
+  name: 'skynet_collector_cycles_total',
+  help: 'Total metrics-collection cycles completed by the SkyNet collector',
+  registers: [metricsRegistry],
+});
+
+export const collectorErrors = new Counter({
+  name: 'skynet_collector_errors_total',
+  help: 'Total per-node metrics-collection failures in the SkyNet collector',
+  registers: [metricsRegistry],
+});
+
+/** Called by ws-server after each broadcast tick. */
+export function setWsQueueDepth(bytes: number): void {
+  wsQueueDepth.set(bytes);
+}
+
+export function recordCollectorCycle(): void {
+  collectorCycles.inc();
+}
+
+export function recordCollectorErrors(count: number): void {
+  if (count > 0) collectorErrors.inc(count);
 }

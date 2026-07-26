@@ -14,7 +14,7 @@
 
 import { query } from '@/lib/db';
 import { logger } from '@/lib/logger';
-import { sendTelegramAlert, sendWebhookAlert } from '@/lib/alert-delivery';
+import { sendTelegramAlert, sendWebhookAlertDurable } from '@/lib/alert-delivery';
 import { reportJobRun } from '@/lib/job-monitor';
 import {
   deliverToOnCallChannel,
@@ -167,10 +167,12 @@ async function deliverToChannel(
     }
     case 'webhook': {
       if (!config.url) return false;
-      return sendWebhookAlert(
+      // #727 — durable path: persisted delivery row + retry on failure.
+      return sendWebhookAlertDurable(
         config.url,
         { event: 'alert_escalation', alert: payload, timestamp: new Date().toISOString() },
-        config.secret
+        config.secret,
+        channel.id
       );
     }
     case 'slack':

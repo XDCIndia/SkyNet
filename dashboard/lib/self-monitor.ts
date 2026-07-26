@@ -1,0 +1,338 @@
+/**
+ * SkyNet Self-Monitoring — Issue #690: who watches the watcher
+ *
+ * Meta-observability for SkyNet itself. Two producer processes publish
+ * samples into `skynet.self_metrics` (migration 143):
+ *   - the collector (Next.js process, lib/collector.ts) writes cycle
+ *     duration, DB write latency, nodes collected/failed and cumulative
+ *     error counters after every collection tick;
+ *   - the standalone ws-server (ws-server.ts) writes WebSocket queue depth
+ *     (sum of per-socket bufferedAmount) and connected-client counts.
+ *
+ * Consumers:
+ *   - the public /api/v1/health beacon (lib/health.ts) — component up/down,
+ *     last block ingested, lag seconds;
+ *   - GET /api/v1/self-monitoring — the full snapshot behind the
+ *     SelfMonitoringPanel dashboard component;
+ *   - scripts/dead-mans-switch.mjs — external probe that alerts when the
+ *     beacon goes dark.
+ *
+ * Everything degrades gracefully when migration 143 has not been applied:
+ * producers skip writes, consumers report `storageReady: false`.
+ */
+
+import { query } from './db';
+import { logger } from './logger';
+
+// ---------------------------------------------------------------------------
+// Metric names (single source of truth for producers and consumers)
+// ---------------------------------------------------------------------------
+
+export const SELF_METRIC = {
+  /** Last collector cycle; value = duration ms, detail = per-cycle counts. */
+  COLLECTOR_LAST_CYCLE: 'collector.last_cycle',
+  /** Slowest node_metrics INSERT of the last cycle, in ms. */
+  COLLECTOR_DB_WRITE_LATENCY: 'collector.db_write_latency_ms',
+  /** Cumulative collection cycles since process start. */
+  COLLECTOR_CYCLES_TOTAL: 'collector.cycles_total',
+  /** Cumulative per-node collection failures since process start. */
+  COLLECTOR_ERRORS_TOTAL: 'collector.errors_total',
+  /** Sum of ws.bufferedAmount across all connected dashboard sockets. */
+  WS_QUEUE_DEPTH: 'ws.queue_depth_bytes',
+  /** Connected dashboard WebSocket clients. */
+  WS_CLIENTS: 'ws.clients',
+} as const;
+
+export type SelfMetricName = (typeof SELF_METRIC)[keyof typeof SELF_METRIC];
+
+// ---------------------------------------------------------------------------
+// Thresholds (env-tunable)
+// ---------------------------------------------------------------------------
+
+/** Ingestor lag: node_metrics older than this ⇒ degraded / down. */
+export const INGESTOR_LAG_WARN_SECONDS = parseInt(process.env.SELFMON_INGESTOR_LAG_WARN_SECONDS ?? '120', 10);
+export const INGESTOR_LAG_CRIT_SECONDS = parseInt(process.env.SELFMON_INGESTOR_LAG_CRIT_SECONDS ?? '300', 10);
+
+/** Collector liveness: no cycle within this window ⇒ degraded / down. */
+export const COLLECTOR_STALE_WARN_SECONDS = parseInt(process.env.SELFMON_COLLECTOR_STALE_WARN_SECONDS ?? '120', 10);
+export const COLLECTOR_STALE_CRIT_SECONDS = parseInt(process.env.SELFMON_COLLECTOR_STALE_CRIT_SECONDS ?? '300', 10);
+
+/** Aggregate WS queue depth (all sockets) ⇒ degraded / down. */
+export const WS_QUEUE_WARN_BYTES = parseInt(process.env.SELFMON_WS_QUEUE_WARN_BYTES ?? String(4 * 1024 * 1024), 10);
+export const WS_QUEUE_CRIT_BYTES = parseInt(process.env.SELFMON_WS_QUEUE_CRIT_BYTES ?? String(16 * 1024 * 1024), 10);
+
+/** Window for the per-RPC-endpoint probe summary. */
+const RPC_PROBE_WINDOW = '15 minutes';
+
+// ---------------------------------------------------------------------------
+// Types
+// ---------------------------------------------------------------------------
+
+export type ComponentStatus = 'up' | 'degraded' | 'down' | 'unknown';
+
+export interface SelfMetricRow {
+  metric: string;
+  value: number;
+  detail: Record<string, unknown>;
+  updated_at: string;
+}
+
+export interface RpcEndpointHealth {
+  endpoint: string;
+  total: number;
+  ok: number;
+  avgLatencyMs: number | null;
+  lastOk: boolean | null;
+}
+
+export interface SelfMonitoringSnapshot {
+  storageReady: boolean;
+  ingestor: {
+    lastBlockIngested: number | null;
+    lastIngestAt: string | null;
+    lagSeconds: number | null;
+    status: ComponentStatus;
+  };
+  collector: {
+    lastCycleAt: string | null;
+    lastCycleMs: number | null;
+    dbWriteLatencyMs: number | null;
+    nodesCollected: number | null;
+    nodesFailed: number | null;
+    cyclesTotal: number;
+    errorsTotal: number;
+    errorRate: number | null;
+    status: ComponentStatus;
+  };
+  websocket: {
+    queueDepthBytes: number | null;
+    clients: number | null;
+    sampledAt: string | null;
+    status: ComponentStatus;
+  };
+  rpcEndpointsReady: boolean;
+  rpcEndpoints: RpcEndpointHealth[];
+  timestamp: string;
+}
+
+// ---------------------------------------------------------------------------
+// Pure helpers (unit-tested)
+// ---------------------------------------------------------------------------
+
+/** Freshness → status. null age means "no data yet" → unknown. */
+export function freshnessStatus(
+  ageSeconds: number | null,
+  warnAfter: number,
+  critAfter: number
+): ComponentStatus {
+  if (ageSeconds === null || Number.isNaN(ageSeconds)) return 'unknown';
+  if (ageSeconds >= critAfter) return 'down';
+  if (ageSeconds >= warnAfter) return 'degraded';
+  return 'up';
+}
+
+/** Queue depth → status. null depth means "no sample yet" → unknown. */
+export function queueDepthStatus(
+  depthBytes: number | null,
+  warnBytes: number = WS_QUEUE_WARN_BYTES,
+  critBytes: number = WS_QUEUE_CRIT_BYTES
+): ComponentStatus {
+  if (depthBytes === null || Number.isNaN(depthBytes)) return 'unknown';
+  if (depthBytes >= critBytes) return 'down';
+  if (depthBytes >= warnBytes) return 'degraded';
+  return 'up';
+}
+
+/** Errors per cycle; null when nothing has run yet. */
+export function collectorErrorRate(errorsTotal: number, cyclesTotal: number): number | null {
+  if (!cyclesTotal || cyclesTotal <= 0) return null;
+  return errorsTotal / cyclesTotal;
+}
+
+// ---------------------------------------------------------------------------
+// Producer API — called by collector + ws-server processes
+// ---------------------------------------------------------------------------
+
+let storageMissing = false;
+let storageWarned = false;
+
+function isMissingTableError(err: unknown): boolean {
+  return String(err).includes('does not exist') || String(err).includes('undefined_table');
+}
+
+/**
+ * Upsert one self-monitoring sample. Never throws — self-monitoring must
+ * not break the process it observes. When migration 143 is missing, writes
+ * are skipped (logged once).
+ */
+export async function recordSelfMetric(
+  metric: SelfMetricName,
+  value: number,
+  detail: Record<string, unknown> = {}
+): Promise<void> {
+  if (storageMissing) return;
+  try {
+    await query(
+      `INSERT INTO skynet.self_metrics (metric, value, detail, updated_at)
+       VALUES ($1, $2, $3::jsonb, NOW())
+       ON CONFLICT (metric) DO UPDATE SET
+         value = EXCLUDED.value,
+         detail = EXCLUDED.detail,
+         updated_at = NOW()`,
+      [metric, value, JSON.stringify(detail)]
+    );
+  } catch (err) {
+    if (isMissingTableError(err)) {
+      storageMissing = true;
+      if (!storageWarned) {
+        storageWarned = true;
+        logger.warn('Self-monitor: skynet.self_metrics missing (migration 143 not applied) — samples disabled');
+      }
+      return;
+    }
+    logger.warn('Self-monitor: failed to record sample', { metric, error: String(err) });
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Consumer API — read by /api/v1/health and /api/v1/self-monitoring
+// ---------------------------------------------------------------------------
+
+/** All self-metric rows; storageReady=false when migration 143 is missing. */
+export async function getSelfMetricRows(): Promise<{ rows: SelfMetricRow[]; storageReady: boolean }> {
+  try {
+    const result = await query<SelfMetricRow>(
+      `SELECT metric, value, detail, updated_at FROM skynet.self_metrics`
+    );
+    return { rows: result.rows, storageReady: true };
+  } catch (err) {
+    if (isMissingTableError(err)) return { rows: [], storageReady: false };
+    logger.warn('Self-monitor: failed to read self_metrics', { error: String(err) });
+    return { rows: [], storageReady: false };
+  }
+}
+
+export interface IngestorLag {
+  lastBlockIngested: number | null;
+  lastIngestAt: string | null;
+  lagSeconds: number | null;
+}
+
+/** Last block ingested and how far the ingest pipeline lags behind wall-clock. */
+export async function computeIngestorLag(): Promise<IngestorLag> {
+  try {
+    const result = await query<{ last_block: string | null; last_ingest: string | null }>(
+      `SELECT MAX(block_height) AS last_block, MAX(collected_at) AS last_ingest
+         FROM skynet.node_metrics`
+    );
+    const row = result.rows[0];
+    const lastIngestAt = row?.last_ingest ?? null;
+    return {
+      lastBlockIngested: row?.last_block != null ? Number(row.last_block) : null,
+      lastIngestAt,
+      lagSeconds: lastIngestAt
+        ? Math.max(0, Math.round((Date.now() - new Date(lastIngestAt).getTime()) / 1000))
+        : null,
+    };
+  } catch (err) {
+    logger.warn('Self-monitor: ingestor lag query failed', { error: String(err) });
+    return { lastBlockIngested: null, lastIngestAt: null, lagSeconds: null };
+  }
+}
+
+/** Recent synthetic-probe health per configured RPC endpoint (migration 108). */
+async function getRpcEndpointHealth(): Promise<{ endpoints: RpcEndpointHealth[]; ready: boolean }> {
+  try {
+    const result = await query<{
+      endpoint_url: string;
+      total: string;
+      ok: string;
+      avg_latency_ms: number | null;
+      last_ok: boolean | null;
+    }>(
+      `SELECT endpoint_url,
+              COUNT(*)::int AS total,
+              COUNT(*) FILTER (WHERE ok)::int AS ok,
+              ROUND(AVG(latency_ms))::int AS avg_latency_ms,
+              (ARRAY_AGG(ok ORDER BY ts DESC))[1] AS last_ok
+         FROM skynet.rpc_probe_results
+        WHERE ts > NOW() - $1::interval
+        GROUP BY endpoint_url
+        ORDER BY endpoint_url`,
+      [RPC_PROBE_WINDOW]
+    );
+    return {
+      ready: true,
+      endpoints: result.rows.map((r) => ({
+        endpoint: r.endpoint_url,
+        total: Number(r.total),
+        ok: Number(r.ok),
+        avgLatencyMs: r.avg_latency_ms != null ? Number(r.avg_latency_ms) : null,
+        lastOk: r.last_ok,
+      })),
+    };
+  } catch (err) {
+    if (!isMissingTableError(err)) {
+      logger.warn('Self-monitor: rpc probe query failed', { error: String(err) });
+    }
+    return { endpoints: [], ready: false };
+  }
+}
+
+function ageSeconds(iso: string | null): number | null {
+  if (!iso) return null;
+  return Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
+}
+
+/** Full meta-monitoring snapshot for the dashboard panel / API. */
+export async function buildSelfMonitoringSnapshot(): Promise<SelfMonitoringSnapshot> {
+  const [{ rows, storageReady }, lag, rpc] = await Promise.all([
+    getSelfMetricRows(),
+    computeIngestorLag(),
+    getRpcEndpointHealth(),
+  ]);
+
+  const byMetric = new Map(rows.map((r) => [r.metric, r]));
+  const lastCycle = byMetric.get(SELF_METRIC.COLLECTOR_LAST_CYCLE);
+  const dbWrite = byMetric.get(SELF_METRIC.COLLECTOR_DB_WRITE_LATENCY);
+  const cyclesTotal = Number(byMetric.get(SELF_METRIC.COLLECTOR_CYCLES_TOTAL)?.value ?? 0);
+  const errorsTotal = Number(byMetric.get(SELF_METRIC.COLLECTOR_ERRORS_TOTAL)?.value ?? 0);
+  const wsDepth = byMetric.get(SELF_METRIC.WS_QUEUE_DEPTH);
+  const wsClients = byMetric.get(SELF_METRIC.WS_CLIENTS);
+
+  const lastCycleAt = lastCycle?.updated_at ?? null;
+  const lastCycleDetail = (lastCycle?.detail ?? {}) as {
+    nodes_collected?: number;
+    nodes_failed?: number;
+  };
+
+  return {
+    storageReady,
+    ingestor: {
+      lastBlockIngested: lag.lastBlockIngested,
+      lastIngestAt: lag.lastIngestAt,
+      lagSeconds: lag.lagSeconds,
+      status: freshnessStatus(lag.lagSeconds, INGESTOR_LAG_WARN_SECONDS, INGESTOR_LAG_CRIT_SECONDS),
+    },
+    collector: {
+      lastCycleAt,
+      lastCycleMs: lastCycle != null ? Number(lastCycle.value) : null,
+      dbWriteLatencyMs: dbWrite != null ? Number(dbWrite.value) : null,
+      nodesCollected: lastCycleDetail.nodes_collected ?? null,
+      nodesFailed: lastCycleDetail.nodes_failed ?? null,
+      cyclesTotal,
+      errorsTotal,
+      errorRate: collectorErrorRate(errorsTotal, cyclesTotal),
+      status: freshnessStatus(ageSeconds(lastCycleAt), COLLECTOR_STALE_WARN_SECONDS, COLLECTOR_STALE_CRIT_SECONDS),
+    },
+    websocket: {
+      queueDepthBytes: wsDepth != null ? Number(wsDepth.value) : null,
+      clients: wsClients != null ? Number(wsClients.value) : null,
+      sampledAt: wsDepth?.updated_at ?? null,
+      status: queueDepthStatus(wsDepth != null ? Number(wsDepth.value) : null),
+    },
+    rpcEndpointsReady: rpc.ready,
+    rpcEndpoints: rpc.endpoints,
+    timestamp: new Date().toISOString(),
+  };
+}

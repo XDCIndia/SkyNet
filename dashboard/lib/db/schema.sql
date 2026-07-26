@@ -869,7 +869,12 @@ CREATE TABLE IF NOT EXISTS skynet.node_metrics (
     security_issues jsonb,
     storage_model character varying(100),
     mount_point character varying(255),
-    mount_percent real
+    mount_percent real,
+    disk_read_bps double precision,
+    disk_write_bps double precision,
+    disk_iops real,
+    net_rx_bps double precision,
+    net_tx_bps double precision
 );
 
 

@@ -319,6 +319,55 @@ Get overall network health metrics.
 }
 ```
 
+### Health Beacon (SkyNet self-monitoring)
+
+Public, machine-readable health beacon for SkyNet itself — "who watches the
+watcher" (Issue #690). Reports the ingest pipeline's last block ingested,
+pipeline lag in seconds, and per-component up/down. **No authentication
+required** — point load balancers, uptime probes, or the external dead man's
+switch (`scripts/dead-mans-switch.mjs`) at it.
+
+**Endpoint:** `GET /health`
+
+**HTTP status codes:** `200` ok · `503` degraded (includes a stalled/lagging
+ingest pipeline) · `500` down (database unreachable)
+
+**Response:**
+```json
+{
+  "status": "ok",
+  "checks": {
+    "db":   { "status": "ok", "latency_ms": 4, "detail": { "node_count": 12 } },
+    "ws":   { "status": "ok", "latency_ms": 1 },
+    "jobs": { "status": "ok", "detail": { "last_heartbeat": "2026-07-26T16:00:00.000Z", "age_seconds": 12 } }
+  },
+  "chain": {
+    "last_block_ingested": 89234567,
+    "last_ingest_at": "2026-07-26T16:00:00.000Z",
+    "lag_seconds": 12
+  },
+  "components": {
+    "database": "up",
+    "websocket": "up",
+    "collector": "up",
+    "ingestor": "up"
+  },
+  "version": "a1b2c3d",
+  "uptime": 3600
+}
+```
+
+`chain.lag_seconds` is `now − max(node_metrics.collected_at)`; `null` means
+nothing has been ingested yet. Component values are `up` / `degraded` /
+`down` / `unknown`. Thresholds are env-tunable
+(`SELFMON_INGESTOR_LAG_WARN_SECONDS`, `SELFMON_INGESTOR_LAG_CRIT_SECONDS`,
+`SELFMON_COLLECTOR_STALE_WARN_SECONDS`, `SELFMON_COLLECTOR_STALE_CRIT_SECONDS`).
+
+A richer, authenticated view of the same data (WebSocket queue depth,
+collector DB write latency, collector error rates, per-RPC-endpoint probe
+health) is available at `GET /self-monitoring` and powers the
+"self-monitoring" panel on the Network dashboard page.
+
 ### Masternode Data
 
 Get current masternode information.
