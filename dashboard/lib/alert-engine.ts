@@ -39,7 +39,8 @@ export type AlertConditionType =
   | 'disk_usage'
   | 'cpu_usage'
   | 'memory_usage'
-  | 'block_divergence';
+  | 'block_divergence'
+  | 'stall_risk';
 
 export type AlertSeverity = 'critical' | 'warning' | 'info';
 
@@ -436,6 +437,39 @@ async function findBreachingNodes(
         // block_hash column may not exist yet — log but don't crash
         if (!err?.message?.includes('block_hash')) {
           logger.error('[AlertEngine] block divergence check error',
+            err instanceof Error ? err : new Error(String(err)));
+        }
+        return [];
+      }
+    }
+
+    case 'stall_risk': {
+      // #478 — predictive stall detection. Matches nodes with an open
+      // stall prediction whose ETA is within threshold_value minutes
+      // (written by the StallPredictor background job; migration 104).
+      try {
+        const res = await query(`
+          SELECT DISTINCT n.id AS node_id, n.name AS node_name,
+                 sp.eta_minutes
+          FROM skynet.nodes n
+          JOIN skynet.stall_predictions sp ON sp.node_id = n.id
+          WHERE n.is_active = true
+            AND sp.outcome_recorded_at IS NULL
+            AND sp.eta_minutes IS NOT NULL
+            AND sp.eta_minutes <= $1
+            ${nodeFilter}
+        `, params);
+        return res.rows.map((r: any) => ({
+          nodeId: r.node_id,
+          nodeName: r.node_name || r.node_id,
+          fingerprintKey: r.node_id,
+          message: `Stall predicted within ${r.eta_minutes} minutes (threshold: ${threshold})`,
+          value: Number(r.eta_minutes) || 0,
+        }));
+      } catch (err: any) {
+        // stall_predictions table may not exist yet — rule matches nothing
+        if (!err?.message?.includes('does not exist')) {
+          logger.error('[AlertEngine] stall risk check error',
             err instanceof Error ? err : new Error(String(err)));
         }
         return [];

@@ -27,6 +27,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Send,
+  TrendingDown,
 } from 'lucide-react';
 import DashboardLayout from '@/components/DashboardLayout';
 import { Button, EmptyState } from '@/components/ui';
@@ -100,6 +101,7 @@ const CONDITION_TYPES = [
   { value: 'peer_count', label: 'Low Peer Count', icon: <Wifi className="w-4 h-4" />, unit: 'peers', unitLabel: 'peers', description: 'Alert fires when the node has fewer than this many connected peers.' },
   { value: 'cpu_usage', label: 'CPU Usage', icon: <Cpu className="w-4 h-4" />, unit: '%', unitLabel: '%', description: 'Alert fires when CPU usage exceeds this percentage (0–100).' },
   { value: 'memory_usage', label: 'Memory Usage', icon: <Server className="w-4 h-4" />, unit: '%', unitLabel: '%', description: 'Alert fires when memory usage exceeds this percentage (0–100).' },
+  { value: 'stall_risk', label: 'Predicted Stall', icon: <TrendingDown className="w-4 h-4" />, unit: 'min', unitLabel: 'minutes', description: 'Alert fires when the stall predictor estimates a node will stall within this many minutes (predictive, needs ENABLE_STALL_PREDICTOR).' },
 ];
 
 const SEVERITY_COLORS = {

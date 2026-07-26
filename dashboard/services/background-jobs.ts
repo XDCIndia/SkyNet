@@ -15,6 +15,14 @@ import { query } from '@/lib/db';
 import { logger } from '@/lib/logger';
 import { startNodeDiscovery } from './node-discovery';
 import { startHealthChecker } from './health-checker';
+import { randomUUID } from 'crypto';
+import {
+  assessStallRisk,
+  blockAdvanceRatePerMin,
+  median,
+  type MetricSample,
+  type StallRiskAssessment,
+} from '@/lib/stall-predictor';
 
 interface JobConfig {
   name: string;
@@ -385,6 +393,189 @@ function startInvalidAncestorDetector(): void {
   setInterval(checkInvalidAncestorErrors, 5 * 60_000);
 }
 
+// ──────────────────────────────────────────────────────────────
+// Issue #478: Predictive Stall Detection
+// Runs every 5 minutes. Computes the block-advance rate of every online
+// node over sliding windows; flags nodes whose rate decays toward zero
+// while the rest of the fleet keeps advancing (pre-stall), records the
+// prediction for the feedback loop (skynet.stall_predictions, migration
+// 104), and raises a deduped watch/predicted alert per episode.
+// ──────────────────────────────────────────────────────────────
+
+const STALL_LOOKBACK_MINUTES = 120;
+
+async function checkStallRisk(): Promise<void> {
+  try {
+    const now = Date.now();
+
+    // One query for the whole fleet's recent history.
+    const metricsResult = await query(`
+      SELECT m.node_id, n.name AS node_name, m.block_height, m.peer_count, m.collected_at
+        FROM skynet.node_metrics m
+        JOIN skynet.nodes n ON n.id = m.node_id AND n.is_active = true
+       WHERE m.collected_at > NOW() - INTERVAL '${STALL_LOOKBACK_MINUTES} minutes'
+         AND n.last_heartbeat > NOW() - INTERVAL '5 minutes'
+       ORDER BY m.node_id, m.collected_at ASC
+    `);
+
+    if (metricsResult.rows.length === 0) return;
+
+    const byNode = new Map<string, { name: string; samples: MetricSample[] }>();
+    for (const row of metricsResult.rows) {
+      let entry = byNode.get(row.node_id);
+      if (!entry) {
+        entry = { name: row.node_name, samples: [] };
+        byNode.set(row.node_id, entry);
+      }
+      entry.samples.push({
+        collectedAt: new Date(row.collected_at).getTime(),
+        blockHeight: row.block_height === null ? null : Number(row.block_height),
+        peerCount: row.peer_count === null ? null : Number(row.peer_count),
+      });
+    }
+
+    // Fleet context: median recent advance rate across all online nodes.
+    const fleetRates: number[] = [];
+    for (const { samples } of byNode.values()) {
+      const rate = blockAdvanceRatePerMin(samples, now - 15 * 60_000, now);
+      if (rate !== null) fleetRates.push(rate);
+    }
+    const fleetMedianRate = median(fleetRates);
+
+    for (const [nodeId, { name, samples }] of byNode) {
+      const assessment = assessStallRisk(samples, {
+        now,
+        fleetMedianRatePerMin: fleetMedianRate,
+      });
+      if (assessment.level === 'none') continue;
+
+      await recordStallPrediction(nodeId, name, assessment, fleetMedianRate);
+    }
+
+    await resolveStallPredictionOutcomes();
+  } catch (err: any) {
+    logger.error('[StallPredictor] checkStallRisk error', err instanceof Error ? err : new Error(String(err)));
+  }
+}
+
+async function recordStallPrediction(
+  nodeId: string,
+  nodeName: string,
+  assessment: StallRiskAssessment,
+  fleetMedianRate: number | null
+): Promise<void> {
+  try {
+    // Dedup per episode: reuse the open episode for this node if one exists.
+    const open = await query(
+      `SELECT episode_id FROM skynet.stall_predictions
+        WHERE node_id = $1 AND outcome_recorded_at IS NULL
+        ORDER BY predicted_at DESC
+        LIMIT 1`,
+      [nodeId]
+    );
+    const episodeId: string = open.rows[0]?.episode_id ?? randomUUID();
+
+    await query(
+      `INSERT INTO skynet.stall_predictions
+         (node_id, episode_id, level, eta_minutes, confidence, reason_codes,
+          current_rate_per_min, baseline_rate_per_min, fleet_median_rate_per_min)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      [
+        nodeId,
+        episodeId,
+        assessment.level,
+        assessment.etaMinutes,
+        assessment.confidence,
+        assessment.reasonCodes,
+        assessment.currentRatePerMin,
+        assessment.baselineRatePerMin,
+        fleetMedianRate,
+      ]
+    );
+
+    // One alert per episode+level (fingerprint dedup).
+    const fingerprint = `stall-risk-${assessment.level}-${nodeId}-${episodeId}`;
+    const severity = assessment.level === 'predicted' ? 'critical' : 'warning';
+    const etaText = assessment.etaMinutes === null
+      ? 'ETA unknown'
+      : assessment.etaMinutes === 0
+        ? 'advance rate at stall floor'
+        : `stall ETA ~${assessment.etaMinutes} min`;
+    await query(
+      `INSERT INTO skynet.alerts
+         (node_id, node_name, rule_type, severity, title, message, status, fingerprint, triggered_at)
+       VALUES ($1, $2, $3, $4, $5, $6, 'active', $7, NOW())
+       ON CONFLICT (fingerprint) DO NOTHING`,
+      [
+        nodeId,
+        nodeName,
+        `stall_risk_${assessment.level}`,
+        severity,
+        `${assessment.level === 'predicted' ? 'Predicted stall' : 'Stall risk'} on ${nodeName}`,
+        `${etaText} (confidence ${Math.round(assessment.confidence * 100)}%). ` +
+          assessment.reasons.join('; ') +
+          '. Runbook: /docs/runbooks/sync-stall',
+        fingerprint,
+      ]
+    );
+  } catch (err: any) {
+    // stall_predictions table may not exist yet (migration 104 not applied)
+    if (!err.message?.includes('does not exist')) {
+      logger.error('[StallPredictor] Failed to record prediction', err instanceof Error ? err : new Error(String(err)));
+    }
+  }
+}
+
+/**
+ * Feedback loop: close episodes whose ETA (with a 60-min floor) has elapsed
+ * and record whether the node actually stalled, so thresholds can be tuned
+ * from real accuracy data.
+ */
+async function resolveStallPredictionOutcomes(): Promise<void> {
+  try {
+    const episodes = await query(`
+      SELECT node_id, episode_id
+        FROM skynet.stall_predictions
+       WHERE outcome_recorded_at IS NULL
+       GROUP BY node_id, episode_id
+      HAVING MIN(predicted_at) < NOW() - (GREATEST(MAX(COALESCE(eta_minutes, 60)), 60) || ' minutes')::interval
+    `);
+
+    for (const ep of episodes.rows) {
+      // Actual stall = block height flat over the last 10 min while online.
+      const stallCheck = await query(
+        `SELECT
+           COUNT(*) >= 2 AND MIN(block_height) = MAX(block_height) AS flat,
+           MAX(collected_at) > NOW() - INTERVAL '5 minutes'        AS online
+           FROM skynet.node_metrics
+          WHERE node_id = $1
+            AND collected_at > NOW() - INTERVAL '10 minutes'`,
+        [ep.node_id]
+      );
+      const row = stallCheck.rows[0] || {};
+      // Offline node → inconclusive outcome (NULL), but still close the episode.
+      const stallOccurred: boolean | null = row.online ? Boolean(row.flat) : null;
+
+      await query(
+        `UPDATE skynet.stall_predictions
+            SET stall_occurred = $3, outcome_recorded_at = NOW()
+          WHERE episode_id = $1 AND node_id = $2 AND outcome_recorded_at IS NULL`,
+        [ep.episode_id, ep.node_id, stallOccurred]
+      );
+    }
+  } catch (err: any) {
+    if (!err.message?.includes('does not exist')) {
+      logger.error('[StallPredictor] Failed to resolve prediction outcomes', err instanceof Error ? err : new Error(String(err)));
+    }
+  }
+}
+
+function startStallPredictor(): void {
+  logger.info('[StallPredictor] Starting predictive stall detector (5-min interval)');
+  setTimeout(() => checkStallRisk(), 2 * 60_000); // let metrics accumulate after boot
+  setInterval(checkStallRisk, 5 * 60_000);
+}
+
 // Configure all background jobs
 const jobs: JobConfig[] = [
   {
@@ -435,6 +626,13 @@ const jobs: JobConfig[] = [
     enabled: process.env.ENABLE_ALERT_ESCALATION !== 'false',
     intervalMs: 60_000,
     startFunction: () => startEscalationEngine(parseInt(process.env.ALERT_ESCALATION_INTERVAL_MS || '60000', 10)),
+  },
+  // Issue #478: Predictive Stall Detection
+  {
+    name: 'StallPredictor',
+    enabled: process.env.ENABLE_STALL_PREDICTOR !== 'false',
+    intervalMs: 5 * 60_000,
+    startFunction: startStallPredictor,
   },
 ];
 
