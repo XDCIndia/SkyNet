@@ -43,7 +43,7 @@ function parseArgs(argv: string[]) {
       case '--out':
       case '--requests':
       case '--tps':
-        args[key.slice(2)] = argv[++i];
+        args[key.slice(2)] = argv[++i]!;
         break;
       case '--dry-run':
         args['dry-run'] = true;

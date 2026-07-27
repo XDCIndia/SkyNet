@@ -212,6 +212,7 @@ export async function GET(
           exportCsv: `/api/v1/masternodes/${address}/rewards?format=csv&live=0${rangeQuery}`,
           exportPdf: `/api/v1/masternodes/${address}/rewards?format=pdf&live=0${rangeQuery}`,
           efficiencyScore: `/api/v1/masternodes/${address}/rewards/efficiency?live=0${rangeQuery}`,
+          reconciliation: `/api/v1/masternodes/${address}/rewards/reconciliation${rangeQuery ? `?${rangeQuery.slice(1)}` : ''}`,
           pagination: {
             page,
             limit,

@@ -761,6 +761,42 @@ paths:
           description: Test notification sent
         '404':
           description: Channel not found
+  /api/v1/alerts/clusters:
+    get:
+      summary: List alerts clusters
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+  /api/v1/alerts/clusters/{id}:
+    get:
+      summary: Get alerts clusters
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+  /api/v1/alerts/clusters/{id}/feedback:
+    post:
+      summary: Submit alerts clusters feedback
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
   /api/v1/alerts/evaluate:
     get:
       summary: Preview alert rule evaluation
@@ -2103,6 +2139,131 @@ paths:
           description: Efficiency score, realized/theoretical totals and loss attribution
         '400':
           description: Invalid address or epoch filter
+  /api/v1/masternodes/{address}/rewards/reconciliation:
+    get:
+      summary: Reward payout reconciliation + voter audit history (#741)
+      description: >-
+        Issue #741. Reconciles the ledger's actual per-epoch payouts against
+        the persisted uniform-share expectations (migration 151): each epoch
+        classifies as matched (within toleranceWei), shortfall, surplus, or
+        unreconciled (no expectation persisted), with bigint-exact totals and
+        a net delta. Also returns the recorded voter reward distribution
+        audit history (migration 178). Filters: sinceEpoch/untilEpoch, limit
+        (<=500), toleranceWei, auditLimit (<=500). Degrades with
+        persisted=false when migrations 117/151/175 are not applied.
+      operationId: getMasternodeRewardReconciliation
+      tags: [v1, masternodes]
+      security: []
+      parameters:
+        - name: address
+          in: path
+          required: true
+          description: 0x- or xdc-prefixed masternode coinbase address
+          schema:
+            type: string
+        - name: sinceEpoch
+          in: query
+          schema:
+            type: integer
+        - name: untilEpoch
+          in: query
+          schema:
+            type: integer
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 100
+            maximum: 500
+        - name: toleranceWei
+          in: query
+          description: Per-epoch match tolerance in wei (default 0)
+          schema:
+            type: string
+        - name: auditLimit
+          in: query
+          schema:
+            type: integer
+            default: 50
+            maximum: 500
+      responses:
+        '200':
+          description: Payout reconciliation report + voter distribution audit history
+        '400':
+          description: Invalid address, epoch filter or toleranceWei
+    post:
+      summary: Run a voter reward distribution audit for one epoch (#741)
+      description: >-
+        Issue #741. Computes the exact expected per-voter split of the epoch
+        reward (voter share from REWARD_VOTER_SHARE_PCT, default 90%,
+        proportional to stake; truncation remainder to the largest
+        stakeholder so shares sum exactly to the pool) and audits the
+        actually-delivered payouts against it: matched / underpaid /
+        overpaid / missing / unexpected. The run is persisted to
+        skynet.reward_payout_audits (migration 178), idempotent per
+        (address, epoch) — re-audits overwrite the previous findings.
+        epochRewardWei defaults to the ledger row for (address, epoch) when
+        omitted. Responds persisted=false when migration 178 is not applied.
+      operationId: runMasternodeVoterRewardAudit
+      tags: [v1, masternodes]
+      parameters:
+        - name: address
+          in: path
+          required: true
+          description: 0x- or xdc-prefixed masternode coinbase address
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [epoch, voterStakes]
+              properties:
+                epoch:
+                  type: integer
+                  minimum: 0
+                epochRewardWei:
+                  type: string
+                  description: Decimal wei; defaults to the ledger row for this epoch
+                voterStakes:
+                  type: array
+                  maxItems: 500
+                  items:
+                    type: object
+                    required: [address, stakeWei]
+                    properties:
+                      address:
+                        type: string
+                      stakeWei:
+                        type: string
+                voterPayouts:
+                  type: array
+                  maxItems: 2000
+                  items:
+                    type: object
+                    required: [address, amountWei]
+                    properties:
+                      address:
+                        type: string
+                      amountWei:
+                        type: string
+                voterSharePct:
+                  type: number
+                  minimum: 0.01
+                  maximum: 100
+                toleranceWei:
+                  type: string
+      responses:
+        '201':
+          description: Audit run persisted; distribution + per-voter findings
+        '200':
+          description: Audit computed but not persisted (migration 178 absent)
+        '400':
+          description: Invalid address/body, no ledger row, or no usable voter stakes
+        '401':
+          description: Missing or invalid API credentials
   /api/v1/masternodes/censorship:
     get:
       summary: Tx-ordering fairness + proposer censorship radar (#739)
@@ -3526,6 +3687,163 @@ paths:
       responses:
         '200':
           description: Success
+  /api/v1/runbooks:
+    get:
+      summary: List runbooks
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+  /api/v1/runbooks/{id}/run:
+    post:
+      summary: Submit runbooks run
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+  /api/v1/runbooks/{id}/toggle:
+    post:
+      summary: Submit runbooks toggle
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+  /api/v1/runbooks/propose:
+    get:
+      summary: List runbooks propose
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+  /api/v1/runbooks/runs:
+    get:
+      summary: List runbooks runs
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+  /api/v1/runbooks/runs/{id}/{decision}:
+    post:
+      summary: Submit runbooks runs
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: decision
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+  /api/v1/runbooks/runs/{id}/rollback:
+    post:
+      summary: Submit runbooks runs rollback
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+  /api/v1/security-drills:
+    get:
+      summary: List security-response drills (#742)
+      description: >-
+        Issue #742. Lists all registered security-response drills (relayer
+        actions rehearsed on a fork/testnet before mainnet execution) with
+        their latest rehearsal outcome, newest first. Auth required.
+      tags: [v1]
+      responses:
+        '200':
+          description: Drill list
+        '401':
+          description: Unauthorized
+    post:
+      summary: Register a security-response drill (#742)
+      description: >-
+        Issue #742. Registers a drill: action (pause | unpause | blacklist |
+        unblacklist | grant_role | revoke_role), target contract, relayer
+        actor address, optional action params, optional fork RPC
+        (rehearsal_rpc_url — defaults to the Apothem testnet). The row starts
+        'pending'; nothing is simulated until run. Auth required.
+      tags: [v1]
+      responses:
+        '201':
+          description: Drill created
+        '400':
+          description: Invalid drill definition
+        '401':
+          description: Unauthorized
+  /api/v1/security-drills/{id}/run:
+    post:
+      summary: Execute a security-response drill (#742)
+      description: >-
+        Issue #742. Simulates the exact relayer call via eth_call from the
+        actor address against the drill's rehearsal chain (explicit fork RPC,
+        or Apothem when unset), estimates gas, and persists the outcome
+        (passed | reverted | failed) as the drill's audit record. Refuses to
+        run when the rehearsal URL equals the configured main RPC. Optional
+        body: { "executed_by": "<operator>" }. Auth required.
+      tags: [v1]
+      responses:
+        '200':
+          description: Drill outcome and updated drill row
+        '400':
+          description: Invalid drill id
+        '401':
+          description: Unauthorized
+        '404':
+          description: Drill not found
+  /api/v1/security/sandwich-attacks:
+    get:
+      summary: Sandwich-attack heuristic detection on XDC DEX swaps (#744)
+      description: >-
+        Issue #744. Scans trailing blocks for Uniswap-V2-style router swap
+        calldata and flags the classic MEV sandwich bracket inside one block
+        (attacker same-direction leg before a victim swap, attacker
+        opposite-direction leg after it) with a 0-100 confidence score built
+        from structural and gas-price signals. Persists findings to
+        skynet.sandwich_attacks (migration 178) and alerts on new ones.
+        Filters: address (attacker OR victim), minConfidence (0-100),
+        sinceBlock, network (mainnet|apothem), page/limit (<=100); scan=0
+        serves recorded findings without running a detection scan. Set
+        SANDWICH_WATCHED_ROUTERS to restrict detection to specific DEX
+        routers. Degrades with persisted=false when migration 178 is not
+        applied.
+      tags: [v1]
+      security: []
+      responses:
+        '200':
+          description: Sandwich-attack findings, summary and pagination
+        '400':
+          description: Invalid address, minConfidence or sinceBlock filter
   /api/v1/self-monitoring:
     get:
       summary: SkyNet self-monitoring snapshot (#690)

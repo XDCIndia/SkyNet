@@ -451,9 +451,15 @@ describe('persistence mapping (#754)', () => {
 // ─────────────────────────────────────────────────────────────
 
 describe('benchmarks/scenarios repo (#754)', () => {
+  // The scenarios repo is shared with the #756 stress/chaos tools — only
+  // rpc-loadtest/v1 documents are checked here.
   const files = fs
     .readdirSync(SCENARIOS_DIR)
     .filter((f) => f.endsWith('.json'))
+    .filter((f) => {
+      const doc = JSON.parse(fs.readFileSync(path.join(SCENARIOS_DIR, f), 'utf-8'));
+      return doc?.specVersion === 'rpc-loadtest/v1';
+    })
     .sort();
 
   it('ships at least two pinned scenarios', () => {

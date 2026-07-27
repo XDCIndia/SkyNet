@@ -1,0 +1,20 @@
+{
+  "specVersion": "chaos-drill/v1",
+  "drillId": "endpoint-blackout",
+  "version": 1,
+  "description": "Single-endpoint blackout drill: fault the primary RPC endpoint, verify the outage is observed and the secondary keeps serving, hold briefly, then heal and verify recovery. Runnable in CI with the default simulated fault backend.",
+  "endpoints": [
+    { "name": "primary", "url": "https://rpc.apothem.network" },
+    { "name": "secondary", "url": "https://erpc.apothem.network" }
+  ],
+  "steps": [
+    { "action": "expectHealthy", "target": "primary" },
+    { "action": "expectHealthy", "target": "secondary" },
+    { "action": "fault", "target": "primary" },
+    { "action": "expectOutage", "target": "primary", "withinSec": 30 },
+    { "action": "expectHealthy", "target": "secondary" },
+    { "action": "wait", "durationSec": 10 },
+    { "action": "heal", "target": "primary" },
+    { "action": "expectRecovery", "target": "primary", "withinSec": 30 }
+  ]
+}

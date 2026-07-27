@@ -1,0 +1,18 @@
+{
+  "specVersion": "stress-campaign/v1",
+  "campaignId": "nightly-soak",
+  "version": 1,
+  "description": "Nightly testnet soak: ramp up to a steady 10 TPS hold, one 40 TPS spike, then cool down. Scored against a 5% error-rate gate (CLI exits 2 on fail) so it can run as a scheduled CI job. Pinned to Apothem (chainId 51).",
+  "seed": "skynet-756-nightly-soak-v1",
+  "concurrency": 8,
+  "timeoutMs": 10000,
+  "maxErrorRatePct": 5,
+  "allowedChainIds": [51],
+  "phases": [
+    { "name": "ramp-up", "durationSec": 300, "targetTps": 5 },
+    { "name": "hold", "durationSec": 1800, "targetTps": 10 },
+    { "name": "spike", "durationSec": 120, "targetTps": 40 },
+    { "name": "cooldown", "durationSec": 300, "targetTps": 2 }
+  ],
+  "schedule": { "anchor": "2026-01-05T02:00:00Z", "intervalMinutes": 1440 }
+}

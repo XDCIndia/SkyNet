@@ -1,0 +1,13 @@
+{
+  "specVersion": "spam-scenario/v1",
+  "scenarioId": "self-transfer",
+  "version": 1,
+  "description": "Baseline testnet load: self-transfer transactions from a faucet-funded Apothem key, paced at a modest 10 TPS. Payloads are pre-signed offline and supplied via --payloads (never committed). Pinned to Apothem (chainId 51).",
+  "seed": "skynet-756-self-transfer-v1",
+  "txCount": 500,
+  "targetTps": 10,
+  "concurrency": 8,
+  "timeoutMs": 10000,
+  "payloads": [],
+  "allowedChainIds": [51]
+}

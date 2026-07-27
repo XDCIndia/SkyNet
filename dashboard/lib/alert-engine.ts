@@ -48,6 +48,8 @@ import { broadcastAlert } from './websocket';
 import { deliverAlert } from './alert-delivery';
 import { findMatchingActiveSilence, isInhibitedByNodeDown } from './alert-silences';
 import { tryAutoInvestigateAlert } from './alert-investigator';
+import { assignAlertToCluster, sweepResolvedClusters } from './alert-clustering';
+import { handleAlertFired, tickRunbooks } from '@/services/runbook-engine';
 import { recordAlertFired, recordAlertEngineRun } from './metrics';
 import { reportJobRun } from './job-monitor';
 import {
@@ -1008,8 +1010,23 @@ async function deliverFiring(
   // the legacy per-alert delivery below.
   let notifyTitle = title;
   let notifyDescription = node.message;
-  const openedClusterId: number | null = null;
-  const suppressChannelDelivery = false;
+  let openedClusterId: number | null = null;
+  let suppressChannelDelivery = false;
+
+  const assignment = await assignAlertToCluster(
+    alertId,
+    { name: rule.name, conditionType: rule.conditionType, severity: rule.severity },
+    { nodeId: node.nodeId, nodeName: node.nodeName }
+  );
+  if (assignment) {
+    if (assignment.openedNew) {
+      openedClusterId = assignment.clusterId;
+      notifyTitle = assignment.title;
+      notifyDescription = `${node.message} — further related alerts are grouped into this incident (see /alerts/clusters).`;
+    } else {
+      suppressChannelDelivery = true;
+    }
+  }
 
   // Channel delivery (Telegram / webhook via alert_channels or env fallback)
   if (!suppressChannelDelivery) {
@@ -1041,6 +1058,20 @@ async function deliverFiring(
   // Fire-and-forget: tryAutoInvestigateAlert never rejects, and the report
   // must not delay or break delivery.
   void tryAutoInvestigateAlert(alertId);
+
+  // #751: hand the firing to the runbook engine — a matching active
+  // runbook starts a run (dry-run simulates; live gates destructive steps
+  // on operator approval). Fire-and-forget: handleAlertFired catches its
+  // own errors and must never delay or break alerting.
+  void handleAlertFired({
+    alertId,
+    // The canonical condition type for the legacy `peer_drop` runbook
+    // trigger is `peer_count` (same mapping as inhibition above).
+    ruleType: rule.conditionType === 'peer_count' ? 'peer_drop' : rule.conditionType,
+    nodeId: node.nodeId ?? '',
+    nodeName: node.nodeName,
+    title,
+  });
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -2006,6 +2037,19 @@ export async function runAlertEngine(): Promise<EngineRunSummary> {
     DELETE FROM skynet.alert_condition_states
     WHERE state = 'ok' AND state_changed_at < NOW() - INTERVAL '1 day'
   `).catch(() => {});
+
+  // #749: resolve grouped incidents whose member alerts have all resolved.
+  await sweepResolvedClusters();
+
+  // #751: runbook scheduler rides the alert loop — resume runs whose wait
+  // window elapsed and abort approvals that timed out. Best-effort: a
+  // runbook failure must never fail the alert run.
+  try {
+    await tickRunbooks();
+  } catch (err: any) {
+    logger.error('[AlertEngine] runbook tick error',
+      err instanceof Error ? err : new Error(String(err)));
+  }
 
   recordAlertEngineRun(true); // #501
   return summary;

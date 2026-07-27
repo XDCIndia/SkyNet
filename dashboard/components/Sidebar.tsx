@@ -36,6 +36,7 @@ import {
   FileText,
   Wallet,
   Briefcase,
+  Workflow,
 } from 'lucide-react';
 import { Button } from './ui';
 import { ICON_NAV } from '@/lib/design-tokens';
@@ -97,6 +98,7 @@ const navGroups: NavGroup[] = [
     label: 'Respond',
     items: [
       { id: 'alerts', label: 'Alerts', icon: <Bell className={ICON_NAV} />,        path: '/alerts' },
+      { id: 'runbooks', label: 'Runbooks', icon: <Workflow className={ICON_NAV} />, path: '/runbooks' },
       { id: 'issues', label: 'Issues', icon: <AlertCircle className={ICON_NAV} />, path: '/issues' },
     ],
   },

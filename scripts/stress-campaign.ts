@@ -47,7 +47,7 @@ function parseArgs(argv: string[]) {
       case '--payloads':
       case '--out':
       case '--at':
-        args[key.slice(2)] = argv[++i];
+        args[key.slice(2)] = argv[++i]!;
         break;
       case '--run':
         args.run = true;
