@@ -2255,18 +2255,27 @@ paths:
         Public health beacon (#690) — no auth. Returns overall status plus
         ingest-pipeline freshness (chain.last_block_ingested,
         chain.lag_seconds) and per-component up/down (components.database /
-        websocket / collector / ingestor). HTTP 200 ok · 503 degraded
-        (includes a stalled ingest pipeline) · 500 down (DB unreachable).
-        Point uptime probes and scripts/dead-mans-switch.mjs at this.
+        db_write / websocket / collector / ingestor). components.db_write
+        (#809/D-02) is a real committed write probe against the dedicated
+        skynet.health_probe table, run alongside — not instead of — the
+        read check, so a broken write path with reads still healthy is
+        reported as degraded rather than a false "ok". HTTP 200 ok · 503
+        degraded (a component is lagging/unreachable, or the write probe
+        fails while reads still work) · 500 down (DB unreachable for
+        reads). scripts/deploy.sh polls this endpoint as its post-deploy
+        gate, and scripts/dead-mans-switch.mjs / uptime probes point here
+        too.
       tags: [v1]
       security: []
       responses:
         '200':
-          description: All components healthy
+          description: All components healthy, including the DB write probe
         '503':
-          description: Degraded — a component is lagging or unreachable
+          description: >-
+            Degraded — a component is lagging/unreachable, or the DB write
+            probe failed while reads still succeed (#809/D-02)
         '500':
-          description: Down — database unreachable
+          description: Down — database unreachable for reads
   /api/v1/heartbeat:
     get:
       summary: List heartbeat monitors and health status

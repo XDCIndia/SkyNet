@@ -16,6 +16,38 @@ import { SELF_METRIC } from '@/lib/self-monitor';
 function mockHealthyDb() {
   const now = new Date().toISOString();
   mockQuery.mockImplementation(async (sql: string) => {
+    // #809/D-02: the write probe's committed upsert against the dedicated
+    // single-row health_probe table (migration 220).
+    if (sql.includes('INSERT INTO skynet.health_probe')) {
+      return { rows: [{ checked_at: now }], rowCount: 1 };
+    }
+    if (sql.includes('FROM skynet.nodes')) {
+      return { rows: [{ node_count: '3' }] };
+    }
+    if (sql.includes('MAX(collected_at) AS last_heartbeat')) {
+      return { rows: [{ last_heartbeat: now }] };
+    }
+    if (sql.includes('skynet.self_metrics')) {
+      return {
+        rows: [
+          { metric: SELF_METRIC.COLLECTOR_LAST_CYCLE, value: 1000, detail: {}, updated_at: now },
+        ],
+      };
+    }
+    if (sql.includes('MAX(block_height)')) {
+      return { rows: [{ last_block: '89234567', last_ingest: now }] };
+    }
+    return { rows: [] };
+  });
+}
+
+/** Same as mockHealthyDb() but the write probe fails — reads all succeed. */
+function mockHealthyReadsBrokenWrite(writeError: Error) {
+  const now = new Date().toISOString();
+  mockQuery.mockImplementation(async (sql: string) => {
+    if (sql.includes('INSERT INTO skynet.health_probe')) {
+      throw writeError;
+    }
     if (sql.includes('FROM skynet.nodes')) {
       return { rows: [{ node_count: '3' }] };
     }
@@ -55,11 +87,34 @@ describe('GET /api/v1/health beacon (#690)', () => {
     expect(data.chain.lag_seconds).toBeLessThan(60);
     expect(data.chain.last_ingest_at).toBeDefined();
     expect(data.components.database).toBe('up');
+    expect(data.components.db_write).toBe('up');
+    expect(data.checks.db_write.status).toBe('ok');
     expect(data.components.ingestor).toBe('up');
     expect(data.components.collector).toBe('up');
     expect(['up', 'degraded']).toContain(data.components.websocket);
     expect(data.version).toBeDefined();
     expect(typeof data.uptime).toBe('number');
+  });
+
+  it('#809/D-02: flips to non-200 when the write path is broken but reads still work', async () => {
+    mockHealthyReadsBrokenWrite(new Error('permission denied for table health_probe'));
+
+    const res = await GET();
+    const data = await res.json();
+
+    // The whole point of D-02: reads succeeding must never be reported as
+    // "ok" when writes are broken.
+    expect(res.status).not.toBe(200);
+    expect(data.status).not.toBe('ok');
+    // 503 (degraded / "up but unhealthy"), not 500 — the read path itself
+    // is fine, only the write path is broken.
+    expect(res.status).toBe(503);
+    expect(data.status).toBe('degraded');
+    expect(data.checks.db.status).toBe('ok');
+    expect(data.checks.db_write.status).toBe('fail');
+    expect(String(data.checks.db_write.detail)).toContain('permission denied');
+    expect(data.components.database).toBe('up');
+    expect(data.components.db_write).toBe('down');
   });
 
   it('reports down with null chain data when the DB is unreachable', async () => {
