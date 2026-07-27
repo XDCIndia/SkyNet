@@ -2501,6 +2501,28 @@ paths:
       responses:
         '200':
           description: Success
+  /api/v1/issues/{id}/github:
+    post:
+      summary: Create a GitHub issue for an existing incident
+      description: >-
+        Creates a GitHub issue via the `gh` CLI for an issue that doesn't
+        already have one (#102, #231). Returns 409 with the existing URL if
+        the issue was already escalated, and 502 if `gh` fails.
+      operationId: createIssueGithubEscalation
+      tags: [v1, issues]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: GitHub issue created
+        '409':
+          description: A GitHub issue already exists for this incident
+        '502':
+          description: gh CLI failed to create the issue
   /api/v1/issues/report:
     post:
       summary: Report a new issue
