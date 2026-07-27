@@ -6305,15 +6305,15 @@ paths:
       parameters:
         - name: start
           in: query
-          required: false
-          description: Range start (ISO 8601).
+          required: true
+          description: Range start (ISO 8601). Required — the route 400s without it.
           schema:
             type: string
             format: date-time
         - name: end
           in: query
-          required: false
-          description: Range end (ISO 8601).
+          required: true
+          description: Range end (ISO 8601). Required — the route 400s without it.
           schema:
             type: string
             format: date-time
@@ -6332,6 +6332,8 @@ paths:
       responses:
         '200':
           description: Bucketed fleet history series
+        '400':
+          description: Missing required parameters (start, end)
   /api/v2/fleet/peers:
     get:
       summary: Get fleet-wide peer view

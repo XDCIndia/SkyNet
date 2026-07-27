@@ -87,8 +87,17 @@ export async function GET(request: NextRequest) {
           nm.peer_count
         FROM buckets b
         JOIN skynet.node_metrics nm
+          -- The lower bound is load-bearing, not cosmetic. Without it each
+          -- bucket joins every node_metrics row since the beginning of time,
+          -- which is O(buckets x table) and hit the statement timeout on a
+          -- 3.5M-row table — the endpoint 500'd for any real range. A node with
+          -- no sample inside the lookback is treated as absent for that bucket,
+          -- which matches the 5-minute liveness convention used by
+          -- v_stats_nodes and /api/v1/fleet/status.
           ON nm.collected_at <= b.bucket_end
+         AND nm.collected_at > b.bucket_end - INTERVAL '10 minutes'
         WHERE nm.collected_at <= $2::timestamptz
+          AND nm.collected_at > $1::timestamptz - INTERVAL '10 minutes'
           ${nodeFilter}
         ORDER BY b.bucket_end, nm.node_id, nm.collected_at DESC
       )
