@@ -559,9 +559,10 @@ export default function UpgradesPage() {
           <form onSubmit={createPlan} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 16 }}>
               <div>
-                <label style={{ display: 'block', fontSize: 12, color: THEME.textSecondary, marginBottom: 6 }}>Plan Name *</label>
+                <label htmlFor="upgrade-plan-name" style={{ display: 'block', fontSize: 12, color: THEME.textSecondary, marginBottom: 6 }}>Plan Name *</label>
                 <input
                   type="text"
+                  id="upgrade-plan-name"
                   value={form.name}
                   onChange={(e) => setForm({ ...form, name: e.target.value })}
                   placeholder="e.g. Geth 1.13.15 rollout"
@@ -579,9 +580,10 @@ export default function UpgradesPage() {
                 />
               </div>
               <div>
-                <label style={{ display: 'block', fontSize: 12, color: THEME.textSecondary, marginBottom: 6 }}>Target Version *</label>
+                <label htmlFor="upgrade-target-version" style={{ display: 'block', fontSize: 12, color: THEME.textSecondary, marginBottom: 6 }}>Target Version *</label>
                 <input
                   type="text"
+                  id="upgrade-target-version"
                   value={form.targetVersion}
                   onChange={(e) => setForm({ ...form, targetVersion: e.target.value })}
                   placeholder="e.g. 1.13.15"
@@ -599,8 +601,9 @@ export default function UpgradesPage() {
                 />
               </div>
               <div>
-                <label style={{ display: 'block', fontSize: 12, color: THEME.textSecondary, marginBottom: 6 }}>Strategy *</label>
+                <label htmlFor="upgrade-strategy" style={{ display: 'block', fontSize: 12, color: THEME.textSecondary, marginBottom: 6 }}>Strategy *</label>
                 <select
+                  id="upgrade-strategy"
                   value={form.strategy}
                   onChange={(e) => setForm({ ...form, strategy: e.target.value })}
                   style={{
@@ -620,9 +623,10 @@ export default function UpgradesPage() {
                 </select>
               </div>
               <div>
-                <label style={{ display: 'block', fontSize: 12, color: THEME.textSecondary, marginBottom: 6 }}>Schedule</label>
+                <label htmlFor="upgrade-scheduled-at" style={{ display: 'block', fontSize: 12, color: THEME.textSecondary, marginBottom: 6 }}>Schedule</label>
                 <input
                   type="datetime-local"
+                  id="upgrade-scheduled-at"
                   value={form.scheduledAt}
                   onChange={(e) => setForm({ ...form, scheduledAt: e.target.value })}
                   style={{
@@ -661,6 +665,7 @@ export default function UpgradesPage() {
                       checked={form.nodeIds.includes(n.id)}
                       onChange={() => toggleNode(n.id)}
                       style={{ accentColor: THEME.accent }}
+                      aria-label={`Include ${n.name} in this upgrade plan`}
                     />
                     <div>
                       <div style={{ fontSize: 13, fontWeight: 600, color: THEME.textPrimary }}>{n.name}</div>
@@ -677,8 +682,9 @@ export default function UpgradesPage() {
             </div>
 
             <div>
-              <label style={{ display: 'block', fontSize: 12, color: THEME.textSecondary, marginBottom: 6 }}>Notes</label>
+              <label htmlFor="upgrade-notes" style={{ display: 'block', fontSize: 12, color: THEME.textSecondary, marginBottom: 6 }}>Notes</label>
               <textarea
+                id="upgrade-notes"
                 value={form.notes}
                 onChange={(e) => setForm({ ...form, notes: e.target.value })}
                 placeholder="Add context, rollback steps, contacts..."
