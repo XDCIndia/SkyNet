@@ -422,6 +422,8 @@ body {
 
 .animate-live-pop {
   animation: live-pop 0.5s ease-out;
+}
+
 @keyframes glassIn {
   from {
     opacity: 0;

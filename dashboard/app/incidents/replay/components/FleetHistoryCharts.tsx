@@ -251,15 +251,15 @@ export function FleetHistoryCharts({
   return (
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
       <div className={cardBase}>
-        <div className="absolute inset-x-0 top-0 h-0.5 bg-gradient-to-r from-transparent via-[#38BDF8] to-transparent" />
+        <div className="absolute inset-x-0 top-0 h-0.5 bg-gradient-to-r from-transparent via-[var(--accent-blue)] to-transparent" />
         <div ref={healthRef} className="w-full h-full" />
       </div>
       <div className={cardBase}>
-        <div className="absolute inset-x-0 top-0 h-0.5 bg-gradient-to-r from-transparent via-[#22C55E] to-transparent" />
+        <div className="absolute inset-x-0 top-0 h-0.5 bg-gradient-to-r from-transparent via-[var(--success)] to-transparent" />
         <div ref={nodesRef} className="w-full h-full" />
       </div>
       <div className={cardBase}>
-        <div className="absolute inset-x-0 top-0 h-0.5 bg-gradient-to-r from-transparent via-[#F59E0B] to-transparent" />
+        <div className="absolute inset-x-0 top-0 h-0.5 bg-gradient-to-r from-transparent via-[var(--warning)] to-transparent" />
         <div ref={eventsRef} className="w-full h-full" />
       </div>
     </div>
