@@ -78,7 +78,9 @@ async function getHandler(request: NextRequest) {
           chain_data_size,
           database_size,
           storage_type,
-          iops_estimate,
+          -- iops_estimate is legacy and never written; live IOPS arrives as
+          -- disk_iops via the agent heartbeat. Coalesce to surface real data.
+          COALESCE(iops_estimate, ROUND(disk_iops)::integer) AS iops_estimate,
           client_version,
           os_type,
           os_release,

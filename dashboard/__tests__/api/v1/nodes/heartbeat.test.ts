@@ -38,6 +38,66 @@ describe('POST /api/v1/nodes/heartbeat', () => {
     expect(data.data.ok).toBe(true);
   });
 
+  it('accepts a verbatim Go agent flat snake_case body and persists host I/O metrics (#772)', async () => {
+    mockQuery.mockResolvedValue([]);
+    mockPgClient.query.mockResolvedValue({ rows: [] });
+    mockWithTransaction.mockImplementation(async (fn) => {
+      const mockClient = { query: vi.fn().mockResolvedValue({ rows: [] }) };
+      return fn(mockClient);
+    });
+
+    // Field names/nesting mirror the `Heartbeat` struct json tags in
+    // agent/main.go: flat, snake_case, `os` as a bare string. Before #772 this
+    // body was rejected outright (no `nodeId`) and its #699 host-I/O family was
+    // dropped.
+    const req = createAuthenticatedRequest('POST', '/api/v1/nodes/heartbeat', {
+      body: {
+        node_id: '550e8400-e29b-41d4-a716-446655440000',
+        timestamp: '2026-07-27T15:09:50Z',
+        os: 'linux',
+        arch: 'amd64',
+        cpu_pct: 12.5,
+        mem_pct: 48.2,
+        disk_pct: 61.4,
+        disk_used_gb: 614,
+        disk_total_gb: 1000,
+        disk_read_bps: 1024,
+        disk_write_bps: 2048,
+        disk_iops: 42,
+        net_rx_bps: 5000,
+        net_tx_bps: 6000,
+        version: 'v1.4.2',
+        block_height: 91234567,
+        peer_count: 18,
+        is_syncing: false,
+        rpc_latency_ms: 37,
+      },
+    });
+
+    const res = await POST(req);
+    const data = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(data.success).toBe(true);
+
+    const metricsInsert = mockPgClient.query.mock.calls.find(
+      ([sql]: [string]) => sql.includes('INSERT INTO skynet.node_metrics')
+    );
+    expect(metricsInsert, 'expected a node_metrics insert').toBeDefined();
+
+    const params = metricsInsert![1] as unknown[];
+    // The five #699 fields must arrive as real numbers, not nulls.
+    expect(params).toContain(1024); // disk_read_bps
+    expect(params).toContain(2048); // disk_write_bps
+    expect(params).toContain(42);   // disk_iops
+    expect(params).toContain(5000); // net_rx_bps
+    expect(params).toContain(6000); // net_tx_bps
+    // And the core resource metrics must not have fallen back to 0.
+    expect(params).toContain(12.5); // cpu_percent
+    expect(params).toContain(61.4); // disk_percent
+    expect(params).toContain(91234567); // block_height
+  });
+
   it('returns 400 with a malformed (non-UUID) nodeId — #177', async () => {
     const req = createAuthenticatedRequest('POST', '/api/v1/nodes/heartbeat', {
       body: {

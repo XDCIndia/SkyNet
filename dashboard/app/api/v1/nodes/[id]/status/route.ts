@@ -73,7 +73,12 @@ export async function GET(
         disk_used_gb, disk_total_gb, rpc_latency_ms, collected_at,
         ipv4, ipv6, os_type, os_release, os_arch, kernel_version,
         client_type, node_type, security_score, security_issues,
-        chain_data_size, database_size, storage_type, storage_model, iops_estimate, mount_point, mount_percent, sentries,
+        chain_data_size, database_size, storage_type, storage_model,
+        -- iops_estimate is legacy and never written by any ingestion path; the
+        -- agent reports live IOPS into disk_iops (agent/main.go DiskIOPS ->
+        -- heartbeat INSERT). Coalesce so the storage panel shows real data.
+        COALESCE(iops_estimate, ROUND(disk_iops)::integer) AS iops_estimate,
+        mount_point, mount_percent, sentries,
         consensus_epoch, consensus_round, consensus_v2, epoch_progress, chain_id,
         health_score
        FROM skynet.node_metrics 

@@ -10,6 +10,7 @@ import { isVersionMinorsBehind, latestVersionsByKey } from '@/lib/client-adoptio
 import { chainIdForNetwork } from '@/lib/chain-id';
 import { getChainConfig } from '@/lib/chains';
 import { configDriftSchema, recordConfigDrift } from '@/lib/config-drift';
+import { normalizeHeartbeatBody } from '@/lib/heartbeat-normalize';
 
 // Zod schema for heartbeat request body — validates at the API boundary (#164)
 const HeartbeatSchema = z.object({
@@ -125,7 +126,11 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const parsed = HeartbeatSchema.safeParse(rawBody);
+    // #772: the Go agent posts a flat snake_case body (node_id, cpu_pct,
+    // disk_iops, os: "linux"). Reconcile it to the canonical nested camelCase
+    // shape before validating, otherwise `nodeId` is missing and the whole
+    // #699 host-I/O metric family is silently dropped.
+    const parsed = HeartbeatSchema.safeParse(normalizeHeartbeatBody(rawBody));
     if (!parsed.success) {
       return NextResponse.json(
         { success: false, error: 'Validation failed', details: parsed.error.errors },
