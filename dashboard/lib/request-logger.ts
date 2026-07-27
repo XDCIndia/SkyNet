@@ -136,12 +136,12 @@ export function withRequestLog(
  * This is wired into middleware.ts so every /api/* request is covered
  * without per-handler decoration.
  */
-export function logApiRequest(
+export async function logApiRequest(
   req: NextRequest,
   response: NextResponse,
   startTime: number,
   requestId: string
-): void {
+): Promise<void> {
   const path = req.nextUrl.pathname;
 
   // Only log API routes — skip static assets, Next.js internals
@@ -150,6 +150,17 @@ export function logApiRequest(
   const duration = Date.now() - startTime;
   const status = response.status;
   const safePath = scrubUrl(path + req.nextUrl.search);
+
+  // Issue #141: emit prom-client HTTP duration histogram for every API response.
+  // Middleware may run in Edge runtime where prom-client is unavailable, so the
+  // import is dynamic and failures are swallowed.
+  try {
+    const { recordRequest } = await import('./metrics');
+    recordRequest(path, req.method, status, duration);
+  } catch {
+    /* metrics are best-effort */
+  }
+
   const ctx = {
     requestId,
     method: req.method,

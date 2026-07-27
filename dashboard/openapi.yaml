@@ -504,6 +504,16 @@ paths:
       responses:
         '200':
           description: Success
+  /api/metrics/prometheus:
+    get:
+      summary: List metrics prometheus
+      description: Deprecated unversioned route. No public successor.
+      deprecated: true
+      tags: [legacy]
+      security: []
+      responses:
+        '200':
+          description: Success
   /api/nodes:
     delete:
       summary: Deactivate a node
@@ -905,6 +915,14 @@ paths:
       description: Deprecated unversioned route. Use `/api/v1/upgrades/check` instead.
       deprecated: true
       tags: [legacy]
+      responses:
+        '200':
+          description: Success
+  /api/v1/admin/jobs/status:
+    get:
+      summary: List admin jobs status
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
       responses:
         '200':
           description: Success
@@ -1642,6 +1660,36 @@ paths:
       responses:
         '200':
           description: Success
+  /api/v1/consensus/fingerprint:
+    get:
+      summary: Cross-client consensus fingerprint (#429)
+      description: >-
+        Samples every configured client endpoint at one block height and
+        returns the consensus fingerprint comparison report: agreement
+        status, majority fingerprint, divergent clients, and per-field
+        attribution. Public for dashboard read requests; otherwise requires
+        a valid API key.
+      operationId: getConsensusFingerprint
+      tags: [v1, consensus]
+      security: []
+      parameters:
+        - name: block
+          in: query
+          description: Block number or 'latest'
+          schema:
+            oneOf:
+              - type: string
+                enum: [latest]
+              - type: integer
+                minimum: 1
+            default: latest
+      responses:
+        '200':
+          description: Consensus fingerprint report
+        '400':
+          description: Invalid block parameter
+        '401':
+          description: Unauthorized
   /api/v1/consensus/gap-blocks:
     get:
       summary: List gap blocks in the current epoch
@@ -2461,6 +2509,14 @@ paths:
       responses:
         '201':
           description: Issue reported
+  /api/v1/issues/bulk:
+    post:
+      summary: Bulk update issue status
+      operationId: bulkUpdateIssues
+      tags: [v1, issues]
+      responses:
+        '200':
+          description: Issues updated
   /api/v1/issues/resolution-stats:
     get:
       summary: Get resolution statistics
@@ -2532,6 +2588,58 @@ paths:
       responses:
         '200':
           description: Success
+  /api/v1/marketplace:
+    get:
+      summary: Browse SkyNet Marketplace listings (#436)
+      description: >-
+        Marketplace of SkyNet plugins, integrations, and services. Query
+        params: category (plugin | integration | service), q (substring
+        match over name, tagline, author and tags), official (true to keep
+        only curated listings). Only published listings are returned; when
+        migration 211 has not been applied the curated catalog is served
+        with storageReady=false. Public for dashboard read requests.
+      operationId: listMarketplaceListings
+      tags: [v1, marketplace]
+      responses:
+        '200':
+          description: Marketplace listings
+        '400':
+          description: Invalid category filter
+        '401':
+          description: Unauthorized
+    post:
+      summary: Submit a community marketplace listing (#436)
+      description: >-
+        Submit a plugin, integration, or service listing. Requires an
+        operator API key. The listing lands as status 'pending' and is not
+        publicly listed until an operator publishes it. Body: name,
+        category, tagline, author (required); description, homepageUrl,
+        version, tags (optional).
+      operationId: submitMarketplaceListing
+      tags: [v1, marketplace]
+      responses:
+        '201':
+          description: Listing submitted for review
+        '400':
+          description: Validation failed
+        '401':
+          description: Unauthorized
+        '409':
+          description: A listing with this name already exists
+        '503':
+          description: Marketplace storage not migrated (migration 211)
+  /api/v1/marketplace/{slug}:
+    get:
+      summary: Fetch a single marketplace listing by slug (#436)
+      operationId: getMarketplaceListing
+      tags: [v1, marketplace]
+      responses:
+        '200':
+          description: Marketplace listing
+        '401':
+          description: Unauthorized
+        '404':
+          description: Listing not found
   /api/v1/masternodes:
     get:
       summary: List masternodes
@@ -2593,6 +2701,69 @@ paths:
           description: Invalid address
         '404':
           description: Not a current masternode candidate
+  /api/v1/masternodes/{address}/economic-health:
+    get:
+      summary: Economic health layer — forecast, slashing risk, stake efficiency, missed-block cost (#433)
+      description: >-
+        Issue #433. Per-validator economic health report combining reward
+        forecasting (trailing-mean projection to day/week/month/year plus
+        annualized yield vs the on-chain stake), a slashing risk calculator
+        (0-100 score from penalized status, penalty transitions, reward
+        shortfalls and downtime epochs; high/critical levels are paged
+        through the alert engine), a stake-efficiency score (70%
+        realized-vs-theoretical + 30% yield vs target APY) and a
+        missed-block cost estimate (per event and total, XDC and USD).
+        sinceEpoch/untilEpoch restrict the evaluation range; window sets
+        the forecast window in epochs (default 30, max 90); live=0 skips
+        the chain sync. CSV/PDF tax exports are linked via exportCsv /
+        exportPdf (reward ledger, Epic #477). Degrades with
+        chainAvailable=false when the RPC is unreachable, persisted=false
+        when migration 117/151 is not applied, validatorFound=false when
+        the address is not a current candidate, and usdAvailable=false
+        when the price feed is unavailable.
+      operationId: getMasternodeEconomicHealth
+      tags: [v1, masternodes]
+      security: []
+      parameters:
+        - name: address
+          in: path
+          required: true
+          description: 0x- or xdc-prefixed masternode coinbase address
+          schema:
+            type: string
+        - name: sinceEpoch
+          in: query
+          schema:
+            type: integer
+        - name: untilEpoch
+          in: query
+          schema:
+            type: integer
+        - name: window
+          in: query
+          description: Forecast window in epochs (default 30, max 90)
+          schema:
+            type: integer
+            default: 30
+            maximum: 90
+        - name: live
+          in: query
+          description: Set to 0 to skip the chain sync and score the recorded ledger only
+          schema:
+            type: string
+            enum: ['0']
+        - name: epochs
+          in: query
+          description: How many recent epochs to sync from chain (default 10, max 30)
+          schema:
+            type: integer
+            default: 10
+            maximum: 30
+      responses:
+        '200':
+          description: Economic health report (health score/grade, forecast, slashing risk, stake efficiency, missed-block cost, export links)
+        '400':
+          description: Invalid address or epoch filter
   /api/v1/masternodes/{address}/identity:
     get:
       summary: Get the operator-registered identity for a masternode
@@ -5767,6 +5938,42 @@ paths:
           description: Upgrade plan not found
         '503':
           description: Migration 180 not applied
+  /api/v1/validators/health-scorecard:
+    get:
+      summary: Public validator health scorecard (#430)
+      description: >-
+        Composite 0-100 health score (graded A-F) per validator, merged from
+        three public signals: sealing uptime over a rolling window
+        (skynet.sealing_stats, migration 106), penalty history within the
+        window (skynet.penalty_events, migration 105) plus the live penalized
+        set, and live active/standby/penalized status from the XDPoS
+        masternode set. Weights: 60% uptime, 25% penalties, 15% status; the
+        uptime weight is redistributed when a validator has no sealing data.
+        Each source degrades independently — the response carries
+        storageReady / penaltiesReady / chainAvailable flags and always
+        returns 200 with whatever evidence is available.
+      operationId: getValidatorHealthScorecard
+      tags: [v1, validators]
+      parameters:
+        - name: days
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 90, default: 30 }
+          description: Scoring window in days (48 epochs/day)
+        - name: address
+          in: query
+          schema: { type: string }
+          description: Filter to one validator (0x- or xdc-prefixed address)
+        - name: network
+          in: query
+          schema: { type: string, default: mainnet }
+          description: Network for the live masternode set
+      responses:
+        '200':
+          description: Ranked scorecards, per-grade summary and source-health flags
+        '400':
+          description: Invalid days/address parameter
+        '401':
+          description: Unauthorized
   /api/v1/validators/leaderboard:
     get:
       summary: List validators leaderboard

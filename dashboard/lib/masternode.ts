@@ -68,6 +68,28 @@ export function formatXDC(amount: number | string): string {
   return num.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
+/**
+ * Parse a locale-formatted stake string ("1,234,567.89") to a plain XDC
+ * number; null when missing or unparseable (Issue #433 — economic health
+ * needs the numeric stake for yield math).
+ */
+export function parseStakeXdc(stake?: string): number | null {
+  if (!stake) return null;
+  const parsed = parseFloat(stake.replace(/,/g, ''));
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+}
+
+/**
+ * Find one validator in fetched masternode data by 0x/xdc address
+ * (case-insensitive), across active, standby and penalized sets.
+ * Returns null when the address is not a current candidate (Issue #433).
+ */
+export function findValidatorInfo(data: MasternodeData, address: string): MasternodeInfo | null {
+  const target = address.toLowerCase().replace(/^xdc/, '0x');
+  const all = [...data.masternodes, ...data.standbynodes, ...data.penalized];
+  return all.find((n) => n.address.toLowerCase() === target) ?? null;
+}
+
 // Calculate Nakamoto coefficient
 export function calculateNakamotoCoefficient(masternodes: MasternodeInfo[], totalStaked: bigint): number {
   if (!masternodes.length || totalStaked === 0n) return 0;

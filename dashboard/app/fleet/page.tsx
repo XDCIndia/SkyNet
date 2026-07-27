@@ -31,10 +31,16 @@ import {
   ChevronUp,
   Filter,
   Square,
-  CheckSquare
+  CheckSquare,
+  Play,
+  CircleDot,
 } from 'lucide-react';
 import { ICON_CARD, ICON_EMPTY } from '@/lib/design-tokens';
 import ClientCveAlert from '@/components/ClientCveAlert';
+import ClientDistributionChart from '@/components/ClientDistributionChart';
+import NodeTierCard from '@/components/fleet/NodeTierCard';
+import TopologyMap, { type TopologyNode } from './components/TopologyMap';
+import NodeComparison from './components/NodeComparison';
 
 type NodeStatus = 'online' | 'degraded' | 'offline';
 type NodeRole = 'masternode' | 'fullnode' | 'archive' | 'rpc';
@@ -110,6 +116,21 @@ function getNodeStatus(lastSeen: string | null): NodeStatus {
   if (minutes < 2) return 'online';
   if (minutes < 5) return 'degraded';
   return 'offline';
+}
+
+function getNodeTier(node: FleetNode): 'synced' | 'syncing' | 'offline' {
+  if (node.status === 'offline' || !node.is_active) return 'offline';
+  if (node.status === 'online' && node.sync_percent >= 99) return 'synced';
+  return 'syncing';
+}
+
+function getScoreGrade(node: FleetNode): string {
+  if (node.status === 'offline' || !node.is_active) return 'F';
+  if (node.sync_percent >= 99 && node.peer_count >= 5) return 'A';
+  if (node.sync_percent >= 95 && node.peer_count >= 3) return 'B';
+  if (node.sync_percent >= 90) return 'C';
+  if (node.sync_percent >= 50) return 'D';
+  return 'F';
 }
 
 function Toast({ message, onClose }: { message: string; onClose: () => void }) {
@@ -300,6 +321,9 @@ export default function FleetPage() {
   const [incidentsCollapsed, setIncidentsCollapsed] = useState(false);
   const [isBulkDeleting, setIsBulkDeleting] = useState(false);
   const [showBulkDeleteConfirm, setShowBulkDeleteConfirm] = useState(false);
+  const [topologyNodes, setTopologyNodes] = useState<TopologyNode[]>([]);
+  const [topologyLoading, setTopologyLoading] = useState(true);
+  const [isRollingRestart, setIsRollingRestart] = useState(false);
 
   // WebSocket for live updates
   const { incidents: wsIncidents, connected: wsConnected } = useWebSocket();
@@ -312,38 +336,40 @@ export default function FleetPage() {
       ]);
 
       if (fleetRes.ok) {
-        const fleetData = await fleetRes.json();
+        const fleetJson = await fleetRes.json();
+        const fleetData = fleetJson.data || fleetJson;
+        const fleetNodes: any[] = fleetData.nodes || [];
         
-        const mappedNodes: FleetNode[] = fleetData.nodes.map((n: any) => ({
+        const mappedNodes: FleetNode[] = fleetNodes.map((n: any) => ({
           id: n.id,
           name: n.name,
           host: n.host,
           role: n.role,
           location_city: n.location_city || 'Unknown',
           location_country: n.location_country || 'XX',
-          is_active: n.isActive,
-          block_height: n.blockHeight || 0,
-          sync_percent: n.syncPercent || 0,
-          peer_count: n.peerCount || 0,
-          cpu_percent: n.cpuPercent || 0,
-          memory_percent: n.memoryPercent || 0,
-          disk_percent: n.diskPercent || 0,
-          rpc_latency_ms: n.rpcLatencyMs || 0,
-          is_syncing: n.isSyncing || false,
-          client_version: n.clientVersion || 'Unknown',
-          client_type: n.clientType || 'unknown',
+          is_active: n.isActive ?? n.is_active ?? true,
+          block_height: n.blockHeight || n.block_height || 0,
+          sync_percent: n.syncPercent || n.sync_percent || 0,
+          peer_count: n.peerCount || n.peer_count || 0,
+          cpu_percent: n.cpuPercent || n.cpu_percent || 0,
+          memory_percent: n.memoryPercent || n.memory_percent || 0,
+          disk_percent: n.diskPercent || n.disk_percent || 0,
+          rpc_latency_ms: n.rpcLatencyMs || n.rpc_latency_ms || 0,
+          is_syncing: n.isSyncing || n.is_syncing || false,
+          client_version: n.clientVersion || n.client_version || 'Unknown',
+          client_type: n.clientType || n.client_type || 'unknown',
           sentries: n.sentries || [],
-          last_seen: n.lastSeen,
-          status: getNodeStatus(n.lastSeen),
+          last_seen: n.lastSeen || n.last_seen,
+          status: getNodeStatus(n.lastSeen || n.last_seen),
         }));
         
         setNodes(mappedNodes);
         setStats({
-          totalNodes: fleetData.fleet.totalNodes,
-          healthyNodes: fleetData.fleet.healthyNodes,
+          totalNodes: fleetData.totalNodes || mappedNodes.length,
+          healthyNodes: fleetData.healthyNodes || mappedNodes.filter(n => n.status === 'online').length,
           degradedNodes: mappedNodes.filter(n => n.status === 'degraded').length,
-          offlineNodes: fleetData.fleet.offlineNodes,
-          healthScore: fleetData.fleet.healthScore,
+          offlineNodes: fleetData.offlineNodes || mappedNodes.filter(n => n.status === 'offline').length,
+          healthScore: fleetData.healthScore || 0,
           maxBlockHeight: Math.max(...mappedNodes.map(n => n.block_height), 0),
         });
       }
@@ -359,6 +385,40 @@ export default function FleetPage() {
     }
   }, []);
 
+  // Fetch topology peer matrix for the mini-map (Issue #100)
+  const fetchTopology = useCallback(async () => {
+    try {
+      setTopologyLoading(true);
+      const res = await fetch('/api/v2/fleet/peers', { cache: 'no-store' });
+      if (!res.ok) {
+        setTopologyNodes([]);
+        return;
+      }
+      const data = await res.json();
+      const matrix: Record<string, string[]> = data.matrix || {};
+      const nodeMap: Record<string, any> = {};
+      (data.nodes || []).forEach((n: any) => { nodeMap[n.id] = n; });
+
+      const topo: TopologyNode[] = nodes.map((n) => ({
+        id: n.id,
+        name: n.name,
+        clientType: n.client_type || 'unknown',
+        status: n.status === 'online' && n.sync_percent >= 99 ? 'online' : n.status === 'offline' ? 'offline' : 'syncing',
+        peerCount: n.peer_count,
+        blockHeight: n.block_height,
+        syncPercent: n.sync_percent,
+        connectedTo: matrix[n.id] || [],
+        location: `${n.location_city}, ${n.location_country}`,
+      }));
+      setTopologyNodes(topo);
+    } catch (err) {
+      console.error('Failed to fetch topology:', err);
+      setTopologyNodes([]);
+    } finally {
+      setTopologyLoading(false);
+    }
+  }, [nodes]);
+
   useEffect(() => {
     fetchFleet();
     const interval = setInterval(fetchFleet, 10000);
@@ -366,10 +426,41 @@ export default function FleetPage() {
   }, [fetchFleet]);
 
   useEffect(() => {
+    if (nodes.length > 0) fetchTopology();
+  }, [nodes, fetchTopology]);
+
+  useEffect(() => {
     if (wsIncidents) {
       setIncidents((wsIncidents as any).data || []);
     }
   }, [wsIncidents]);
+
+  // Rolling restart: queue restart commands for all active nodes sequentially (Issue #100)
+  const handleRollingRestart = async () => {
+    if (!window.confirm('Queue rolling restart for all active fleet nodes?')) return;
+    setIsRollingRestart(true);
+    try {
+      const targets = nodes.filter(n => n.status !== 'offline');
+      let queued = 0;
+      for (const n of targets) {
+        try {
+          const res = await fetchWithAdminAuth(`/api/v1/nodes/${n.id}/commands`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ command: 'restart', params: {} }),
+          });
+          if (res.ok) queued++;
+        } catch {
+          // continue with next node
+        }
+      }
+      setToast(`Rolling restart queued for ${queued} nodes`);
+    } catch (err) {
+      setToast('Rolling restart failed');
+    } finally {
+      setIsRollingRestart(false);
+    }
+  };
 
   // Toggle node selection
   const toggleNodeSelection = (nodeId: string) => {
@@ -498,6 +589,31 @@ export default function FleetPage() {
   const activeIncidents = incidents.filter(i => i.status === 'active');
   const zeroBlockCount = nodes.filter(n => n.block_height === 0).length;
 
+  // Client distribution for the donut chart in the header (Issue #100)
+  const clientDistribution = useMemo(() => {
+    const counts: Record<string, number> = {};
+    nodes.forEach(n => {
+      const ct = (n.client_type || 'unknown').toLowerCase();
+      counts[ct] = (counts[ct] || 0) + 1;
+    });
+    const clientColors: Record<string, string> = {
+      geth: 'var(--accent-blue)', 'geth-pr5': 'var(--accent-blue)', gp5: 'var(--accent-blue)', xdc: 'var(--accent-blue)',
+      nethermind: 'var(--purple)', nm: 'var(--purple)',
+      erigon: 'var(--warning)',
+      reth: 'var(--success)',
+      unknown: 'var(--text-secondary)',
+    };
+    const clientDisplayNames: Record<string, string> = {
+      geth: 'Geth', 'geth-pr5': 'GP5', gp5: 'GP5', nethermind: 'Nethermind', nm: 'NM', erigon: 'Erigon', reth: 'Reth', xdc: 'XDC', unknown: 'Unknown',
+    };
+    return Object.entries(counts).map(([type, count]) => ({
+      type: clientDisplayNames[type] || type,
+      count,
+      color: clientColors[type] || 'var(--text-secondary)',
+      percentage: nodes.length > 0 ? (count / nodes.length) * 100 : 0,
+    }));
+  }, [nodes]);
+
   const handleSort = (field: string) => {
     if (sortField === field) {
       setSortDirection(sortDirection === 'asc' ? 'desc' : 'asc');
@@ -516,6 +632,15 @@ export default function FleetPage() {
             <p className="text-[var(--text-muted)] mt-1">Monitor and manage all nodes in your fleet</p>
           </div>
           <div className="flex items-center gap-3">
+            <button
+              onClick={handleRollingRestart}
+              disabled={isRollingRestart || nodes.length === 0}
+              className="flex items-center gap-2 px-3 py-2 rounded-xl bg-[var(--warning)]/10 text-[var(--warning)] border border-[var(--warning)]/20 hover:bg-[var(--warning)]/20 transition-colors disabled:opacity-50"
+              title="Queue rolling restart for active fleet nodes"
+            >
+              <Play className={`w-4 h-4 ${isRollingRestart ? 'animate-pulse' : ''}`} />
+              {isRollingRestart ? 'Restarting…' : 'Rolling Restart'}
+            </button>
             {selectedNodes.size > 0 && (
               <button
                 ref={bulkDeleteButtonRef}
@@ -556,6 +681,100 @@ export default function FleetPage() {
             <div className="text-2xl font-medium font-mono-nums text-[var(--critical)]">{stats.offlineNodes}</div>
           </div>
         </div>
+
+        {/* Client Distribution — donut chart header (Issue #100) */}
+        {!showSkeleton && clientDistribution.length > 0 && (
+          <div className="card-xdc">
+            <div className="flex items-center gap-3 mb-4">
+              <div className="w-10 h-10 rounded-xl bg-[rgba(30,144,255,0.1)] flex items-center justify-center text-[var(--accent-blue)]">
+                <CircleDot className={ICON_CARD} />
+              </div>
+              <div>
+                <h2 className="text-base font-medium text-[var(--text-primary)]">Client Distribution</h2>
+                <p className="text-xs text-[var(--text-muted)]">Breakdown by client implementation</p>
+              </div>
+            </div>
+            <ClientDistributionChart data={clientDistribution} total={stats.totalNodes} />
+          </div>
+        )}
+
+        {/* Node Tier Cards — GoCloudX pricing-card pattern (Issue #81) */}
+        {!showSkeleton && filteredAndSortedNodes.length > 0 && (
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-base font-medium text-[var(--text-primary)]">Node Tiers</h2>
+                <p className="text-xs text-[var(--text-muted)]">Pricing-card comparison by sync status</p>
+              </div>
+              <span className="text-xs text-[var(--text-muted)]">
+                {filteredAndSortedNodes.filter(n => getNodeTier(n) === 'synced').length} synced ·{' '}
+                {filteredAndSortedNodes.filter(n => getNodeTier(n) === 'syncing').length} syncing ·{' '}
+                {filteredAndSortedNodes.filter(n => getNodeTier(n) === 'offline').length} offline
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+              {[...filteredAndSortedNodes]
+                .sort((a, b) => {
+                  const order = { synced: 0, syncing: 1, offline: 2 };
+                  return order[getNodeTier(a)] - order[getNodeTier(b)] || (b.block_height || 0) - (a.block_height || 0);
+                })
+                .slice(0, 8)
+                .map(node => (
+                  <NodeTierCard
+                    key={node.id}
+                    name={node.name}
+                    clientType={node.client_type || 'unknown'}
+                    blockHeight={node.block_height}
+                    peers={node.peer_count}
+                    syncPercent={node.sync_percent}
+                    tier={getNodeTier(node)}
+                    scoreGrade={getScoreGrade(node)}
+                    onClick={() => router.push(`/nodes/${node.id}`)}
+                  />
+                ))}
+            </div>
+          </div>
+        )}
+
+        {/* Topology Mini-Map — SVG peer connections (Issue #100) */}
+        {!showSkeleton && (
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-base font-medium text-[var(--text-primary)]">Topology</h2>
+                <p className="text-xs text-[var(--text-muted)]">Fleet peer connections</p>
+              </div>
+              {topologyLoading && <RefreshCw className="w-4 h-4 text-[var(--text-muted)] animate-spin" />}
+            </div>
+            {topologyNodes.length > 0 ? (
+              <TopologyMap nodes={topologyNodes} />
+            ) : (
+              <div className="card-xdc text-center py-8 text-[var(--text-muted)] text-sm">
+                {topologyLoading ? 'Loading topology…' : 'No topology data available'}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Comparison Mode — select 2-3 nodes side-by-side (Issue #100) */}
+        {!showSkeleton && nodes.length > 0 && (
+          <NodeComparison
+            nodes={filteredAndSortedNodes.map(n => ({
+              id: n.id,
+              name: n.name,
+              client_type: n.client_type,
+              client_version: n.client_version,
+              block_height: n.block_height,
+              peer_count: n.peer_count,
+              sync_percent: n.sync_percent,
+              is_syncing: n.sync_percent < 99,
+              cpu_percent: n.cpu_percent,
+              memory_percent: n.memory_percent,
+              disk_percent: n.disk_percent,
+              is_active: n.status !== 'offline',
+            }))}
+          />
+        )}
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <div className="card-xdc lg:col-span-2">

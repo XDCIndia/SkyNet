@@ -7,6 +7,7 @@ import {
   StyleSheet,
   ActivityIndicator,
   RefreshControl,
+  Button,
 } from "react-native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "../App";
@@ -44,6 +45,17 @@ export default function DashboardScreen({ navigation }: Props) {
   useEffect(() => {
     fetchNodes();
   }, []);
+
+  useEffect(() => {
+    navigation.setOptions({
+      headerRight: () => (
+        <Button
+          title="Incidents"
+          onPress={() => navigation.navigate("Incidents")}
+        />
+      ),
+    });
+  }, [navigation]);
 
   if (loading) {
     return (

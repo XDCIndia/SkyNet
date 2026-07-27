@@ -1,10 +1,11 @@
 'use client';
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import { ErrorState } from '@/components/ui';
+import { useVisibilityPolling } from '@/lib/hooks/useVisibilityPolling';
 import { Toast, useToast } from '@/components/ui/Toast';
-import { fetchErrorMessage } from '@/lib/v2-helpers';
+import { statusColor, resourceColor, timeAgo, fetchErrorMessage } from '@/lib/v2-helpers';
 
 interface FleetNode {
   id: string;
@@ -20,29 +21,6 @@ interface FleetNode {
   diskPercent: number;
   lastSeen: string;
   network: string;
-}
-
-function statusColor(s: string) {
-  if (s === 'healthy') return '#30D158';
-  if (s === 'syncing') return '#0AD4FF';
-  if (s === 'degraded') return '#FF9F0A';
-  return '#FF453A';
-}
-
-function resourceColor(v: number) {
-  if (v < 50) return '#30D158';
-  if (v < 80) return '#FF9F0A';
-  return '#FF453A';
-}
-
-function timeAgo(ts: string) {
-  const diff = Date.now() - new Date(ts).getTime();
-  const s = Math.floor(diff / 1000);
-  const m = Math.floor(s / 60);
-  const h = Math.floor(m / 60);
-  if (h > 0) return `${h}h ago`;
-  if (m > 0) return `${m}m ago`;
-  return `${s}s ago`;
 }
 
 export default function V2FleetPage() {
@@ -74,18 +52,13 @@ export default function V2FleetPage() {
         setAlerts(a.alerts || []);
       }
     } catch (e) {
-      console.error(e);
       setError(fetchErrorMessage(e, 'Failed to load fleet data'));
     } finally {
       setLoading(false);
     }
   }, []);
 
-  useEffect(() => {
-    fetchData();
-    const t = setInterval(fetchData, 15000);
-    return () => clearInterval(t);
-  }, [fetchData]);
+  useVisibilityPolling(fetchData, 15000);
 
   // Group nodes by host
   const grouped = useMemo(() => {

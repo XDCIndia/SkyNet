@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useCallback, useMemo } from 'react';
+import { useVisibilityPolling } from '@/lib/hooks/useVisibilityPolling';
 
 interface AnalyticsPoint {
   time: string;
@@ -136,18 +137,13 @@ export default function V2AnalyticsPage() {
         const d = await fleetRes.json();
         setFleetData(d.data);
       }
-    } catch (e) {
-      console.error(e);
+    } catch {
     } finally {
       setLoading(false);
     }
   }, [selectedMetric, range]);
 
-  useEffect(() => {
-    fetchData();
-    const t = setInterval(fetchData, 15000);
-    return () => clearInterval(t);
-  }, [fetchData]);
+  useVisibilityPolling(fetchData, 15000);
 
   const nodes = fleetData?.nodes || [];
   const healthScore = fleetData?.healthScore || 0;

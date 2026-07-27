@@ -1,4 +1,4 @@
--- Migration 209 (up): blast broadcast per-node delivery tracking (#499).
+-- Migration 210 (up): blast broadcast per-node delivery tracking (#499).
 --
 -- Migration 118 gave the foundation a way to publish a network-wide notice
 -- that renders as a dashboard banner. This migration adds the "blast" half
@@ -37,3 +37,7 @@ CREATE INDEX IF NOT EXISTS idx_broadcast_deliveries_broadcast
 CREATE INDEX IF NOT EXISTS idx_broadcast_deliveries_retry
   ON skynet.broadcast_deliveries (status, updated_at)
   WHERE status = 'failed';
+
+INSERT INTO skynet.migrations (name, applied_at)
+  VALUES ('210_blast_broadcasts', NOW())
+  ON CONFLICT (name) DO NOTHING;

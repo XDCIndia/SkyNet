@@ -11,6 +11,9 @@ import { formatTimeAgo } from '@/lib/formatters';
 import { Term } from '@/components/ui/Glossary';
 import { Toast, useToast } from '@/components/ui/Toast';
 import { fetchWithAdminAuth, MissingAdminTokenError } from '@/lib/admin-token';
+import ScrollReveal from '@/components/ScrollReveal';
+import SectionNumber from '@/components/SectionNumber';
+import BentoGrid from '@/components/BentoGrid';
 import {
   Server,
   AlertTriangle,
@@ -842,7 +845,6 @@ function HomeContent() {
       
       setLastUpdated(0);
     } catch (err) {
-      console.error('Error fetching data:', err);
       setError(err instanceof Error ? err.message : 'Failed to fetch data');
     } finally {
       setLoading(false);
@@ -1220,54 +1222,86 @@ function HomeContent() {
             </div>
           )}
 
+          {/* // capabilities — bento grid feature cards (Issue #78) */}
+          <section className="mb-2">
+            <BentoGrid
+              totalNodes={fleet?.totalNodes || 0}
+              healthyNodes={fleet?.healthyNodes || 0}
+              healthScore={fleet?.healthScore || 0}
+              totalPeers={peers?.totalPeers || 0}
+              clientDistribution={clientDistribution.map(c => ({ type: c.type, count: c.count, color: c.color }))}
+            />
+          </section>
+
           {/* // blockchain — best block, block time, gas, TPS, epoch */}
           <SectionBand index={0}>
-            <SectionHeader label="blockchain" lastUpdated={lastUpdated} />
-            {networkStats && (
-              <NetworkStatsBar
-                stats={networkStats}
-                lastUpdated={lastUpdated}
-                stale={networkStatsStale}
-              />
-            )}
-            {!networkStats && networkStatsStale && (
-              <div className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--warning)]/10 border border-[var(--warning)]/30 text-[var(--warning)] text-xs">
-                <span>&#9888;</span>
-                <span>Network stats temporarily unavailable — retrying automatically.</span>
-              </div>
-            )}
+            <div className="relative">
+              <SectionNumber number={1} />
+              <ScrollReveal delay={0}>
+                <SectionHeader label="blockchain" lastUpdated={lastUpdated} />
+              </ScrollReveal>
+              <ScrollReveal delay={0.1}>
+                {networkStats && (
+                  <NetworkStatsBar
+                    stats={networkStats}
+                    lastUpdated={lastUpdated}
+                    stale={networkStatsStale}
+                  />
+                )}
+                {!networkStats && networkStatsStale && (
+                  <div className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--warning)]/10 border border-[var(--warning)]/30 text-[var(--warning)] text-xs">
+                    <span>&#9888;</span>
+                    <span>Network stats temporarily unavailable — retrying automatically.</span>
+                  </div>
+                )}
+              </ScrollReveal>
+            </div>
           </SectionBand>
 
           {/* // consensus — fleet health score, status counts, chain tips */}
           <SectionBand index={1}>
-            <SectionHeader label="consensus" lastUpdated={lastUpdated} />
-            {fleet && (
-              <div className="flex items-center justify-between mb-2">
-                <div />
-                <NetworkFilter value={networkFilter} onChange={setNetworkFilter} />
-              </div>
-            )}
+            <div className="relative">
+              <SectionNumber number={2} />
+              <ScrollReveal delay={0}>
+                <SectionHeader label="consensus" lastUpdated={lastUpdated} />
+              </ScrollReveal>
+              {fleet && (
+                <ScrollReveal delay={0.05}>
+                  <div className="flex items-center justify-between mb-2">
+                    <div />
+                    <NetworkFilter value={networkFilter} onChange={setNetworkFilter} />
+                  </div>
+                </ScrollReveal>
+              )}
 
-            {fleet && (
-              <NetworkHealthBanner
-                fleet={{
-                  ...fleet,
-                  totalNodes: globalFilteredNodes.length,
-                  healthyNodes: globalFilteredNodes.filter(n => n.status === 'healthy').length,
-                  syncingNodes: globalFilteredNodes.filter(n => n.status === 'syncing').length,
-                  offlineNodes: globalFilteredNodes.filter(n => n.status === 'offline').length,
-                  degradedNodes: globalFilteredNodes.filter(n => n.status === 'degraded').length,
-                }}
-                lastUpdated={lastUpdated}
-              />
-            )}
+              {fleet && (
+                <ScrollReveal delay={0.1}>
+                  <NetworkHealthBanner
+                    fleet={{
+                      ...fleet,
+                      totalNodes: globalFilteredNodes.length,
+                      healthyNodes: globalFilteredNodes.filter(n => n.status === 'healthy').length,
+                      syncingNodes: globalFilteredNodes.filter(n => n.status === 'syncing').length,
+                      offlineNodes: globalFilteredNodes.filter(n => n.status === 'offline').length,
+                      degradedNodes: globalFilteredNodes.filter(n => n.status === 'degraded').length,
+                    }}
+                    lastUpdated={lastUpdated}
+                  />
+                </ScrollReveal>
+              )}
+            </div>
           </SectionBand>
 
           {/* // sync status — client/OS distribution, fleet storage, per-network sync */}
           <SectionBand index={2}>
-            <SectionHeader label="sync status" lastUpdated={lastUpdated} />
+            <div className="relative">
+              <SectionNumber number={3} />
+              <ScrollReveal delay={0}>
+                <SectionHeader label="sync status" lastUpdated={lastUpdated} />
+              </ScrollReveal>
           {/* Client Distribution + OS Distribution + Fleet Storage + Fleet by Network */}
           {globalFilteredNodes.length > 0 && (
+            <ScrollReveal delay={0.1}>
             <div className="grid grid-cols-1 lg:grid-cols-5 gap-4">
               {/* Client Distribution with 3D styling */}
               <div className="card-raised [perspective:1000px] hover:[transform:translateY(-2px)_rotateX(2deg)] transition-all duration-300">
@@ -1419,32 +1453,50 @@ function HomeContent() {
                 </div>
               </div>
             </div>
+            </ScrollReveal>
           )}
+            </div>
           </SectionBand>
 
           {/* // live blocks — real-time block feed, terminal-style log (#96) */}
           <SectionBand index={3}>
-            <SectionHeader label="live blocks" lastUpdated={lastUpdated} />
-            <BlockFeed />
+            <div className="relative">
+              <SectionNumber number={4} />
+              <ScrollReveal delay={0}>
+                <SectionHeader label="live blocks" lastUpdated={lastUpdated} />
+              </ScrollReveal>
+              <ScrollReveal delay={0.1}>
+                <BlockFeed />
+              </ScrollReveal>
+            </div>
           </SectionBand>
 
           {/* // server — incidents and fleet nodes */}
           <SectionBand index={4}>
-            <SectionHeader label="server" lastUpdated={lastUpdated} />
+            <div className="relative">
+              <SectionNumber number={5} />
+              <ScrollReveal delay={0}>
+                <SectionHeader label="server" lastUpdated={lastUpdated} />
+              </ScrollReveal>
 
           {incidents.length > 0 && (
-            <IncidentsStrip 
-              incidents={incidents} 
-              isCollapsed={incidentsCollapsed}
-              onToggle={() => setIncidentsCollapsed(!incidentsCollapsed)}
-            />
+            <ScrollReveal delay={0.05}>
+              <IncidentsStrip
+                incidents={incidents}
+                isCollapsed={incidentsCollapsed}
+                onToggle={() => setIncidentsCollapsed(!incidentsCollapsed)}
+              />
+            </ScrollReveal>
           )}
 
           {/* SkyNet AI Incidents Intelligence Panel */}
-          <div className="mb-6">
-            <IncidentsPanel refreshInterval={30000} />
-          </div>
+          <ScrollReveal delay={0.1}>
+            <div className="mb-6">
+              <IncidentsPanel refreshInterval={30000} />
+            </div>
+          </ScrollReveal>
 
+          <ScrollReveal delay={0.15}>
           <div>
             {/* Header Row */}
             <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 mb-4">
@@ -1555,6 +1607,8 @@ function HomeContent() {
               />
             )}
           </div>
+          </ScrollReveal>
+            </div>
           </SectionBand>
 
       {/* Bulk Delete Confirmation Modal */}

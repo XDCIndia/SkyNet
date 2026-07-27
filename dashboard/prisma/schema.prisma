@@ -111,6 +111,7 @@ model Node {
   dbSizeHistory        DbSizeHistory[]
   incidents            Incident[]
   nodeMetrics          NodeMetric[]
+  metricsHistory       MetricsHistory[]
   peerSnapshots        PeerSnapshot[]
   restartHistory       RestartHistory[]
   stallPredictions     StallPrediction[]
@@ -190,6 +191,27 @@ model NodeMetric {
 
   @@index([clientType, collectedAt(sort: Desc)], map: "idx_metrics_client_time")
   @@map("node_metrics")
+  @@schema("skynet")
+}
+
+/// Canonical telemetry sample history written by the unified telemetry
+/// service (migration 212, #365).
+model MetricsHistory {
+  id            BigInt    @id @default(autoincrement())
+  nodeId        String?   @map("node_id") @db.Uuid
+  blockHeight   BigInt?   @map("block_height")
+  peerCount     Int?      @map("peer_count")
+  syncPercent   Float?    @map("sync_percent") @db.Real
+  cpuPercent    Float?    @map("cpu_percent") @db.Real
+  memoryPercent Float?    @map("memory_percent") @db.Real
+  diskPercent   Float?    @map("disk_percent") @db.Real
+  recordedAt    DateTime  @default(now()) @map("recorded_at") @db.Timestamptz(6)
+
+  node          Node?     @relation(fields: [nodeId], references: [id], onDelete: Cascade)
+
+  @@index([nodeId, recordedAt(sort: Desc)], map: "idx_metrics_history_node_recorded")
+  @@index([recordedAt(sort: Desc)], map: "idx_metrics_history_recorded")
+  @@map("metrics_history")
   @@schema("skynet")
 }
 
@@ -561,6 +583,90 @@ model MasternodeSnapshot {
   @@schema("skynet")
 }
 
+// Issue #368: XDPoS 2.0 consensus scoring tables (migration 127).
+// These mirror the SQL schema in migrations/127_consensus_scoring_tables.up.sql.
+model ConsensusHealthScore {
+  id                       Int      @id @default(autoincrement())
+  networkId                String   @map("network_id") @db.VarChar(50)
+  overallScore             Int      @map("overall_score")
+  epochParticipationScore  Int      @map("epoch_participation_score")
+  votePropagationScore     Int      @map("vote_propagation_score")
+  masternodeStabilityScore Int      @map("masternode_stability_score")
+  details                  Json     @default("{}") @map("details") @db.JsonB
+  recordedAt               DateTime @default(now()) @map("recorded_at") @db.Timestamptz(6)
+  createdAt                DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([networkId, recordedAt], map: "consensus_health_scores_network_recorded_unique")
+  @@index([networkId, recordedAt(sort: Desc)], map: "idx_consensus_health_network_time")
+  @@map("consensus_health_scores")
+  @@schema("skynet")
+}
+
+model MasternodeScore {
+  id               Int      @id @default(autoincrement())
+  address          String   @db.VarChar(42)
+  epoch            Int
+  networkId        String   @default("mainnet") @map("network_id") @db.VarChar(50)
+  totalScore       Decimal  @map("total_score") @db.Decimal(4, 1)
+  tier             String   @db.VarChar(20)
+  uptime           Decimal? @db.Decimal(5, 2)
+  blockProduction  Decimal? @map("block_production") @db.Decimal(5, 2)
+  voteLatency      Decimal? @map("vote_latency") @db.Decimal(5, 2)
+  qcParticipation  Decimal? @map("qc_participation") @db.Decimal(5, 2)
+  peerConnectivity Decimal? @map("peer_connectivity") @db.Decimal(5, 2)
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([address, epoch, networkId], map: "masternode_scores_address_epoch_network_unique")
+  @@index([epoch], map: "idx_masternode_scores_epoch")
+  @@index([address], map: "idx_masternode_scores_address")
+  @@index([tier], map: "idx_masternode_scores_tier")
+  @@map("masternode_scores")
+  @@schema("skynet")
+}
+
+model MasternodeMetric {
+  id                  String   @id @default(dbgenerated("gen_random_uuid()")) @map("id") @db.Uuid
+  address             String   @db.VarChar(42)
+  epoch               Int
+  networkId           String   @default("mainnet") @map("network_id") @db.VarChar(50)
+  uptimePercentage    Decimal? @map("uptime_percentage") @db.Decimal(5, 2)
+  blocksSigned        Int      @default(0) @map("blocks_signed")
+  blockOpportunities  Int      @default(0) @map("block_opportunities")
+  avgVoteLatencyMs    Int?     @map("avg_vote_latency_ms")
+  qcParticipationRate Decimal? @map("qc_participation_rate") @db.Decimal(5, 4)
+  avgPeerCount        Decimal? @map("avg_peer_count") @db.Decimal(6, 2)
+  recordedAt          DateTime @default(now()) @map("recorded_at") @db.Timestamptz(6)
+
+  @@index([address, epoch], map: "idx_masternode_metrics_address_epoch")
+  @@map("masternode_metrics")
+  @@schema("skynet")
+}
+
+model ConsensusMetric {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @map("id") @db.Uuid
+  networkId  String   @default("mainnet") @map("network_id") @db.VarChar(50)
+  epoch      Int
+  round      Int?
+  metrics    Json     @default("{}") @map("metrics") @db.JsonB
+  recordedAt DateTime @default(now()) @map("recorded_at") @db.Timestamptz(6)
+
+  @@index([networkId, epoch], map: "idx_consensus_metrics_network_epoch")
+  @@map("consensus_metrics")
+  @@schema("skynet")
+}
+
+model MasternodeHistory {
+  id            Int      @id @default(autoincrement())
+  networkId     String   @default("mainnet") @map("network_id") @db.VarChar(50)
+  epoch         Int
+  masternodeSet Json     @map("masternode_set") @db.JsonB
+  recordedAt    DateTime @default(now()) @map("recorded_at") @db.Timestamptz(6)
+
+  @@index([networkId, epoch], map: "idx_masternode_history_network_epoch")
+  @@map("masternode_history")
+  @@schema("skynet")
+}
+
 model BlockDivergenceEvent {
   id          BigInt    @id @default(autoincrement())
   blockHeight BigInt    @map("block_height")
@@ -578,6 +684,28 @@ model BlockDivergenceEvent {
   @@index([blockHeight(sort: Desc)], map: "idx_divergence_block_height")
   @@index([detectedAt(sort: Desc)], map: "idx_divergence_detected_at")
   @@map("block_divergence_events")
+  @@schema("skynet")
+}
+
+/// Network consensus fork detection events (migration 128, #367).
+model DivergenceEvent {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @map("id") @db.Uuid
+  blockNumber     BigInt    @map("block_number")
+  severity        String    @map("severity") @db.VarChar(20)
+  affectedClients String[]  @map("affected_clients")
+  expectedHash    String?   @map("expected_hash") @db.VarChar(66)
+  divergentHashes Json      @default("{}") @map("divergent_hashes") @db.JsonB
+  detectedAt      DateTime  @default(now()) @map("detected_at") @db.Timestamptz(6)
+  resolvedAt      DateTime? @map("resolved_at") @db.Timestamptz(6)
+  resolutionNotes String?   @map("resolution_notes")
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([blockNumber, detectedAt], map: "divergence_events_block_detected_unique")
+  @@index([blockNumber], map: "idx_divergence_events_block")
+  @@index([detectedAt(sort: Desc)], map: "idx_divergence_events_detected")
+  @@index([severity], map: "idx_divergence_events_severity")
+  @@index([resolvedAt], map: "idx_divergence_events_unresolved")
+  @@map("divergence_events")
   @@schema("skynet")
 }
 
@@ -943,7 +1071,7 @@ model ContractWatch {
   @@schema("skynet")
 }
 
-/// Latest container health state per node (migration 122, #364).
+/// Latest container health state per node (migration 124, #364).
 model ContainerHealth {
   nodeId         String   @id @map("node_id") @db.Uuid
   containerName  String   @default("xdc-node") @map("container_name") @db.VarChar(120)
@@ -958,18 +1086,22 @@ model ContainerHealth {
   @@schema("skynet")
 }
 
-/// Node log lines for the Invalid Ancestor detector (migration 122, #369).
+/// Node log lines for the Invalid Ancestor detector (migration 126, #369),
+/// extended by migration 185 for agent log shipping (#700).
 model NodeLog {
-  id          BigInt   @id @default(autoincrement())
-  nodeId      String   @map("node_id") @db.Uuid
-  logLine     String   @map("log_line")
-  level       String?  @db.VarChar(10)
-  collectedAt DateTime @default(now()) @map("collected_at") @db.Timestamptz(6)
+  id          BigInt    @id @default(autoincrement())
+  nodeId      String    @map("node_id") @db.Uuid
+  logLine     String    @map("log_line")
+  level       String?   @db.VarChar(10)
+  collectedAt DateTime  @default(now()) @map("collected_at") @db.Timestamptz(6)
+  loggedAt    DateTime? @map("logged_at") @db.Timestamptz(6)
+  source      String?   @map("source") @db.VarChar(200)
 
-  node        Node     @relation(fields: [nodeId], references: [id], onDelete: Cascade)
+  node        Node      @relation(fields: [nodeId], references: [id], onDelete: Cascade)
 
   @@index([collectedAt(sort: Desc)], map: "idx_node_logs_collected_at")
   @@index([nodeId, collectedAt(sort: Desc)], map: "idx_node_logs_node_collected")
+  @@index([level, collectedAt(sort: Desc)], map: "idx_node_logs_level_collected")
   @@map("node_logs")
   @@schema("skynet")
 }

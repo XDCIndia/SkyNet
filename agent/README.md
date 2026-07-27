@@ -30,6 +30,11 @@ heartbeats, so they are 0 on the first heartbeat after agent start.
   "net_rx_bps": 8388608,
   "net_tx_bps": 4194304,
   "version": "1.0.0",
+  "block_height": 12345678,
+  "peer_count": 25,
+  "is_syncing": false,
+  "sync_progress": 100.0,
+  "rpc_latency_ms": 12,
   "xdc_client": {
     "found": true,
     "pid": 42,
@@ -130,16 +135,21 @@ GOOS=windows GOARCH=amd64 go build -ldflags "-X main.Version=1.0.0" -o xdcnet-ag
 ## Usage
 
 ```bash
-# Required: specify node ID
-./xdcnet-agent --node-id my-node-001
+# Auto-register (no node ID required on first start)
+./xdcnet-agent
+
+# Or provide an existing node ID and API key
+./xdcnet-agent --node-id my-node-001 --api-key xdc_...
 
 # Custom endpoint and interval
 ./xdcnet-agent --node-id my-node-001 \
-  --endpoint https://dashboard.example.com/api/heartbeat \
+  --endpoint https://dashboard.example.com/api/v1/nodes/heartbeat \
+  --api-key xdc_... \
   --interval 15s
 
-# Or use environment variable
+# Or use environment variables
 export XDCNET_NODE_ID=my-node-001
+export XDCNET_API_KEY=xdc_...
 ./xdcnet-agent
 ```
 
@@ -147,8 +157,15 @@ export XDCNET_NODE_ID=my-node-001
 
 | Flag | Env Var | Default | Description |
 |------|---------|---------|-------------|
-| `--node-id` | `XDCNET_NODE_ID` | (required) | Unique node identifier |
-| `--endpoint` | — | `http://localhost:3000/api/heartbeat` | Dashboard API URL |
+| `--node-id` | `XDCNET_NODE_ID` | (auto-register) | Unique node identifier |
+| `--api-key` | `XDCNET_API_KEY` | (auto-register) | Dashboard API key; required for `/api/v1/nodes/...` endpoints |
+| `--endpoint` | — | `http://localhost:3000/api/v1/nodes/heartbeat` | Dashboard heartbeat API URL |
+| `--identify-endpoint` | `XDCNET_IDENTIFY_ENDPOINT` | derived from `--endpoint` | Auto-registration endpoint `/api/v1/nodes/identify` |
+| `--state-file` | `XDCNET_STATE_FILE` | `/var/lib/xdcnet-agent/state.json` | Persisted credentials from auto-registration |
+| `--xdc-rpc-url` | `XDC_RPC_URL` | `http://127.0.0.1:38545/` | XDC node JSON-RPC URL; set to `off` to disable health checks |
+| `--notification-endpoint` | `XDCNET_NOTIFICATION_ENDPOINT` | derived from `--endpoint` | Notification endpoint `/api/v1/notifications` |
+| `--network` | `XDCNET_NETWORK` | `mainnet` | Network reported during auto-registration |
+| `--client-type` | `XDCNET_CLIENT_TYPE` | `XDC` | Client type reported during auto-registration |
 | `--interval` | — | `30s` | Heartbeat interval |
 | `--spool-dir` | `XDCNET_SPOOL_DIR` | user cache dir | Store-and-forward spool directory; `off` disables |
 | `--spool-max-entries` | — | `10000` | Max buffered heartbeats (oldest dropped beyond this) |
@@ -196,7 +213,34 @@ RPC modules and gas target drift are `warning`; extra startup flags are
 
 See [docs/CONFIG-DRIFT.md](../docs/CONFIG-DRIFT.md) for the baseline format
 reference.
-| `--snapshot-state-file` | `XDCNET_SNAPSHOT_STATE_FILE` | (disabled) | Snapshot restore state file for integrity + restore telemetry |
+
+## Auto-registration (#417)
+
+When `--node-id` is omitted and no `XDCNET_NODE_ID` is set, the agent
+auto-registers via `POST /api/v1/nodes/identify`. It builds a stable
+fingerprint (`{identifier}@{public_ip}:{client_type}:{network}`) from the
+machine ID, public IP, `--client-type`, and `--network`, then persists the
+returned `nodeId`, `apiKey`, and `name` to `--state-file`:
+
+- Linux: `/var/lib/xdcnet-agent/state.json`
+- Windows: `%PROGRAMDATA%\xdcnet-agent\state.json`
+
+On subsequent starts the agent loads the state file and skips registration.
+If the dashboard responds with HTTP 401/403, the agent automatically
+re-registers and overwrites the state file.
+
+## XDC node health (#416)
+
+Each heartbeat queries the local XDC JSON-RPC at `--xdc-rpc-url`
+(`XDC_RPC_URL`, default `http://127.0.0.1:38545/`) and reports:
+
+- `block_height` from `eth_blockNumber`
+- `is_syncing` and `sync_progress` from `eth_syncing`
+- `peer_count` from `admin_peers`
+- `rpc_latency_ms`
+
+If the RPC is unreachable for 3 consecutive heartbeats, the agent sends a
+`rpc_error` notification to `/api/v1/notifications` so operators are alerted.
 
 ## Node log shipping (#700)
 
@@ -294,9 +338,9 @@ aggregates are shipped. The field is omitted entirely in the standard tier.
 - [x] Node config drift detection vs fleet baseline (#730)
 - [x] XDC client auto-discovery: process/ports/datadir/version (#701)
 - [x] Node log shipping to the centralized fleet log store (#700)
-- [x] Snapshot integrity + restore telemetry (#733)
 - [x] Custom check plugins + high-resolution sampling tier (#667)
-- [ ] XDC blockchain node health checks (block height, peer count)
+- [x] Auto-registration via /api/v1/nodes/identify (#417)
+- [x] XDC blockchain node health checks (block height, peer count) (#416)
 - [ ] Prometheus `/metrics` endpoint
 - [ ] Systemd service file
 - [ ] Docker image

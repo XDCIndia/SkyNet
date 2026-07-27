@@ -1,8 +1,22 @@
 // @ts-check
 import { withSentryConfig } from '@sentry/nextjs';
+import withBundleAnalyzer from '@next/bundle-analyzer';
+import path from 'path';
+import { fileURLToPath } from 'url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+const bundleAnalyzer = process.env.ANALYZE === 'true'
+  ? withBundleAnalyzer({ enabled: true })
+  : /** @type {(config: import('next').NextConfig) => import('next').NextConfig} */ (config) => config;
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // Pin the workspace root to the dashboard directory so that stray lockfiles
+  // higher in the filesystem do not cause Next.js to infer the wrong root
+  // during output file tracing (#393).
+  outputFileTracingRoot: path.resolve(__dirname),
+
   // ioredis + prom-client use Node.js built-ins (node:diagnostics_channel,
   // etc.) and must never be bundled. Next 15 moved this out of `experimental`;
   // the deprecated experimental key is ignored, which re-breaks the build
@@ -91,10 +105,14 @@ const nextConfig = {
   },
 };
 
+// Wrap with bundle analyzer first, then Sentry. Bundle analyzer is a no-op
+// unless ANALYZE=true, so local dev is unaffected (#142).
+const analyzedConfig = bundleAnalyzer(nextConfig);
+
 // Wrap with Sentry only when DSN is present; otherwise export plain config so
 // local dev without SENTRY_DSN works exactly as before (no-op, no crashes).
 export default process.env.SENTRY_DSN
-  ? withSentryConfig(nextConfig, {
+  ? withSentryConfig(analyzedConfig, {
       // Sentry webpack plugin options
       org: process.env.SENTRY_ORG,
       project: process.env.SENTRY_PROJECT,
@@ -105,4 +123,4 @@ export default process.env.SENTRY_DSN
       disableLogger: true,
       automaticVercelMonitors: false,
     })
-  : nextConfig;
+  : analyzedConfig;

@@ -1,6 +1,9 @@
 // Standalone WebSocket server for XDCNetOwn Dashboard
 // Run with: npx tsx ws-server.ts
 
+// #349: load .env.local / .env before any other import reads process.env.
+import './lib/load-env';
+
 import WebSocket, { WebSocketServer } from 'ws';
 import { Pool, Client } from 'pg';
 import crypto from 'crypto';

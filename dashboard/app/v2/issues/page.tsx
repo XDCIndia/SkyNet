@@ -1,9 +1,12 @@
 'use client';
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
-import { EmptyState } from '@/components/ui';
+import { useState, useCallback, useMemo } from 'react';
+import { EmptyState, ErrorState } from '@/components/ui';
 import { AlertCircle } from 'lucide-react';
 import { ICON_EMPTY } from '@/lib/design-tokens';
+import { useVisibilityPolling } from '@/lib/hooks/useVisibilityPolling';
+import { useDebounce } from '@/lib/hooks/useDebounce';
+import { severityColor, timeAgo, fetchErrorMessage } from '@/lib/v2-helpers';
 
 interface Issue {
   id: string;
@@ -19,53 +22,32 @@ interface Issue {
   html_url?: string;
 }
 
-function severityColor(s: string) {
-  if (s === 'critical') return '#FF453A';
-  if (s === 'high') return '#FF6B35';
-  if (s === 'medium' || s === 'warning') return '#FF9F0A';
-  if (s === 'low') return '#30D158';
-  return '#0A84FF';
-}
-
-function timeAgo(ts: string) {
-  const diff = Date.now() - new Date(ts).getTime();
-  const m = Math.floor(diff / 60000);
-  const h = Math.floor(m / 60);
-  const d = Math.floor(h / 24);
-  if (d > 0) return `${d}d ago`;
-  if (h > 0) return `${h}h ago`;
-  if (m > 0) return `${m}m ago`;
-  return 'just now';
-}
-
 export default function V2IssuesPage() {
   const [issues, setIssues] = useState<Issue[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const debouncedSearch = useDebounce(search, 300);
   const [filterRepo, setFilterRepo] = useState('all');
   const [filterSeverity, setFilterSeverity] = useState('all');
   const [filterStatus, setFilterStatus] = useState('open');
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const [error, setError] = useState<string | null>(null);
 
   const fetchData = useCallback(async () => {
     try {
+      setError(null);
       const res = await fetch('/api/v1/issues', { cache: 'no-store' });
-      if (res.ok) {
-        const d = await res.json();
-        setIssues(d.issues || []);
-      }
+      if (!res.ok) throw new Error(`Issues request failed (${res.status})`);
+      const d = await res.json();
+      setIssues(d.issues || []);
     } catch (e) {
-      console.error(e);
+      setError(fetchErrorMessage(e, 'Failed to load issues'));
     } finally {
       setLoading(false);
     }
   }, []);
 
-  useEffect(() => {
-    fetchData();
-    const t = setInterval(fetchData, 15000);
-    return () => clearInterval(t);
-  }, [fetchData]);
+  useVisibilityPolling(fetchData, 15000);
 
   const repos = useMemo(() => ['all', ...new Set(issues.map(i => i.repo))], [issues]);
   const severities = useMemo(() => ['all', ...new Set(issues.map(i => i.severity).filter(Boolean))], [issues]);
@@ -75,9 +57,9 @@ export default function V2IssuesPage() {
     if (filterStatus !== 'all') r = r.filter(i => i.status === filterStatus);
     if (filterRepo !== 'all') r = r.filter(i => i.repo === filterRepo);
     if (filterSeverity !== 'all') r = r.filter(i => i.severity === filterSeverity);
-    if (search) r = r.filter(i => i.title.toLowerCase().includes(search.toLowerCase()) || i.body?.toLowerCase().includes(search.toLowerCase()));
+    if (debouncedSearch) r = r.filter(i => i.title.toLowerCase().includes(debouncedSearch.toLowerCase()) || i.body?.toLowerCase().includes(debouncedSearch.toLowerCase()));
     return r;
-  }, [issues, filterRepo, filterSeverity, filterStatus, search]);
+  }, [issues, filterRepo, filterSeverity, filterStatus, debouncedSearch]);
 
   const stats = useMemo(() => ({
     open: issues.filter(i => i.status === 'open').length,
@@ -100,8 +82,32 @@ export default function V2IssuesPage() {
     );
   }
 
+  // Full-page error only when there is no data to show; with stale data a
+  // banner (below) keeps the last good snapshot visible while retrying.
+  if (error && issues.length === 0) {
+    return (
+      <div className="glass-card" style={{ marginTop: 24 }}>
+        <ErrorState
+          title="Unable to load issues"
+          message={error}
+          onRetry={fetchData}
+        />
+      </div>
+    );
+  }
+
   return (
     <div>
+      {/* Stale-data error banner: last good snapshot stays visible, retry offered */}
+      {error && (
+        <div role="alert" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, padding: '10px 14px', marginBottom: 14, borderRadius: 10, background: 'rgba(255,69,58,0.08)', border: '1px solid rgba(255,69,58,0.25)', flexWrap: 'wrap' }}>
+          <span style={{ fontSize: 12, color: '#FF453A' }}>Unable to refresh issues: {error}. Showing last known data.</span>
+          <button onClick={fetchData}
+            style={{ padding: '5px 12px', borderRadius: 8, background: 'rgba(255,69,58,0.1)', border: '1px solid rgba(255,69,58,0.3)', color: '#FF453A', fontSize: 11, fontWeight: 600, cursor: 'pointer' }}>
+            ↺ Retry
+          </button>
+        </div>
+      )}
       {/* Header */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 24, flexWrap: 'wrap', gap: 12, opacity: 0, animation: 'fadeUp .8s ease .1s forwards' }}>
         <div>

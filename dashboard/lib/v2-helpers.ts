@@ -35,6 +35,14 @@ export function resourceColor(v: number): string {
   return '#FF453A';
 }
 
+export function severityColor(s: string): string {
+  if (s === 'critical') return '#FF453A';
+  if (s === 'high') return '#FF6B35';
+  if (s === 'medium' || s === 'warning') return '#FF9F0A';
+  if (s === 'low') return '#30D158';
+  return '#0A84FF';
+}
+
 /**
  * Maps a caught fetch failure to a user-facing message (#379).
  * Lives here rather than in the pages because Next.js forbids non-page

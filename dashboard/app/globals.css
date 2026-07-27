@@ -989,6 +989,22 @@ input::placeholder, textarea::placeholder {
   --bg-card-alt: #1A2234;    /* Alternate dark card background */
   --bg-deep-alt: #0F1729;    /* Deeper dark background variant */
   --blue-hover: #1A7FD9;     /* Hover state for --accent-blue */
+
+  /* Node tier card accents (Issue #81) */
+  --tier-synced: #00D68F;
+  --tier-synced-dark: #00B87A;
+  --tier-syncing: #F59E0B;
+  --tier-syncing-dark: #D97706;
+  --tier-behind: #EF4444;
+  --tier-behind-dark: #B91C1C;
+  --tier-offline: #6B7280;
+  --tier-offline-dark: #374151;
+
+  /* Terminal chrome (Issue #77) */
+  --terminal-red: #FF5F56;
+  --terminal-yellow: #FFBD2E;
+  --terminal-green: #27C93F;
+  --terminal-bg: var(--deep);
 }
 
 /* Section Alternation Utilities */
@@ -1000,6 +1016,26 @@ input::placeholder, textarea::placeholder {
   background: var(--surface);
   border-top: 1px solid var(--border-subtle-new);
   border-bottom: 1px solid var(--border-subtle-new);
+}
+
+/* Scroll Reveal (Issue #79) */
+.rv {
+  opacity: 0;
+  transform: translateY(22px);
+  transition: opacity 0.6s ease, transform 0.6s ease;
+}
+
+.rv.in {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rv {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
 }
 
 /* Section Label (// section_name pattern) */
@@ -1015,6 +1051,52 @@ input::placeholder, textarea::placeholder {
 .section-label::before {
   content: '// ';
   color: var(--text-dimmed);
+}
+
+/* Decorative Ghost Section Numbers (Issue #79) */
+.sec-num {
+  position: absolute;
+  top: -12px;
+  right: 12px;
+  font-size: 160px;
+  font-weight: 700;
+  line-height: 1;
+  -webkit-text-stroke: 1px rgba(91, 155, 255, 0.08);
+  color: transparent;
+  font-family: var(--font-jetbrains-mono), monospace;
+  z-index: 0;
+  pointer-events: none;
+  user-select: none;
+}
+
+@media (max-width: 640px) {
+  .sec-num {
+    font-size: 100px;
+    top: -8px;
+    right: 4px;
+  }
+}
+
+/* Breathing glow orb for terminal hero (Issue #77) */
+@keyframes breathe {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 0.6;
+  }
+  50% {
+    transform: scale(1.15);
+    opacity: 1;
+  }
+}
+
+.glow-orb {
+  animation: breathe 6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .glow-orb {
+    animation: none;
+  }
 }
 
 /* Gradient Text Utility */

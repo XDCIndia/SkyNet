@@ -49,19 +49,21 @@ export async function GET(request: NextRequest) {
   try {
     const conditions: string[] = [];
     const values: unknown[] = [];
-    let idx = 1;
 
     if (status !== 'all') {
-      conditions.push(`a.status = $${idx++}`);
       values.push(status);
+      conditions.push(`a.status = $${values.length}`);
     }
 
     if (nodeId) {
-      conditions.push(`a.node_id = $${idx++}`);
       values.push(nodeId);
+      conditions.push(`a.node_id = $${values.length}`);
     }
 
     const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+
+    // Bind limit as a numbered parameter so it never enters the SQL text (#356).
+    const dataValues = [...values, limit];
 
     const result = await client.query(`
       SELECT
@@ -69,11 +71,11 @@ export async function GET(request: NextRequest) {
         ar.name as rule_name,
         ar.condition_type as rule_type
       FROM skynet.alerts a
-      LEFT JOIN skynet.alert_rules ar ON a.rule_id = ar.id
+      LEFT JOIN skynet.alert_rules ar ON a.rule_id::text = ar.id::text
       ${where}
       ORDER BY a.triggered_at DESC
-      LIMIT $${idx}
-    `, [...values, limit]);
+      LIMIT $${dataValues.length}
+    `, dataValues);
 
     // Count active alerts
     const countResult = await client.query(`

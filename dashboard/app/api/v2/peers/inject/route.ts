@@ -62,6 +62,9 @@ export async function POST(request: NextRequest) {
     const targetNode = nodeResult.rows[0];
     const rpcUrl = targetNode.rpc_url;
 
+    // #457: only well-formed enode:// URLs are forwarded to the node RPC.
+    const ENODE_RE = /^enode:\/\/[0-9a-fA-F]{128}@/;
+
     if (!rpcUrl) {
       return NextResponse.json({ success: false, error: 'Node has no RPC URL configured' }, { status: 400 });
     }
@@ -103,7 +106,9 @@ export async function POST(request: NextRequest) {
       if (r.enode) enodeSet.add(r.enode);
     }
 
-    const enodes = Array.from(enodeSet);
+    // #457: validate + cap fan-out so a fleet cannot be used to amplify SSRF.
+    const MAX_ENODES = 25;
+    const enodes = Array.from(enodeSet).filter((e) => ENODE_RE.test(e)).slice(0, MAX_ENODES);
 
     if (!enodes.length) {
       return NextResponse.json({

@@ -1,4 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   evaluateCondition,
   computeFingerprint,
@@ -262,6 +264,37 @@ describe('alert-engine: run loop dedup (#452 regression)', () => {
     // bootstrap rules were evaluated (node_offline, sync_stall, peer_count, block_divergence)
     expect(summary.rulesEvaluated).toBeGreaterThanOrEqual(3);
   });
+
+  it('falls back to last_seen when last_heartbeat column is missing (#353)', async () => {
+    let firstAttempt = true;
+    mockQuery.mockImplementation(async (sql: string) => {
+      if (sql.includes('FROM skynet.alert_rules')) return { rows: [PEER_RULE] };
+      if (sql.includes('WITH latest AS')) {
+        if (firstAttempt && sql.includes('n.last_heartbeat')) {
+          firstAttempt = false;
+          throw new Error('column n.last_heartbeat does not exist');
+        }
+        if (!firstAttempt && sql.includes('n.last_seen')) {
+          return { rows: [{ ...FRESH_SAMPLE_ROW, last_heartbeat: FRESH_SAMPLE_ROW.last_heartbeat }] };
+        }
+        return { rows: [FRESH_SAMPLE_ROW] };
+      }
+      if (sql.includes('SELECT id FROM skynet.alerts')) return { rows: [] };
+      if (sql.includes('INSERT INTO skynet.alerts')) return { rows: [{ id: 42 }] };
+      return { rows: [] };
+    });
+
+    const summary = await runAlertEngine();
+
+    expect(summary.totalNewAlerts).toBe(1);
+    expect(firstAttempt).toBe(false);
+    const latestQueries = mockQuery.mock.calls.filter(([sql]: [string]) =>
+      sql.includes('WITH latest AS')
+    );
+    expect(latestQueries).toHaveLength(2);
+    expect((latestQueries[0] as [string])[0]).toContain('n.last_heartbeat');
+    expect((latestQueries[1] as [string])[0]).toContain('n.last_seen');
+  });
 });
 
 describe('alert-engine: scheduler re-entrancy guard (#449)', () => {
@@ -305,5 +338,30 @@ describe('alert-engine: scheduler re-entrancy guard (#449)', () => {
 
     await vi.advanceTimersByTimeAsync(60_000); // next tick must run again
     expect(mockQuery.mock.calls.length).toBeGreaterThan(callsAfterFirstRun);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────
+// Legacy alert-trigger column regression (#360)
+// ─────────────────────────────────────────────────────────────
+
+describe('alert-engine: legacy column/schema regression (#360)', () => {
+  const source = fs.readFileSync(
+    path.resolve(__dirname, '../../lib/alert-engine.ts'),
+    'utf-8',
+  );
+
+  it('does not reference columns removed from the node metrics schema', () => {
+    const invalidColumns = ['block_number', 'highest_block', 'recorded_at', 'deleted_at'];
+    for (const column of invalidColumns) {
+      const pattern = new RegExp(`\\b${column}\\b`);
+      expect(source, `found invalid column reference: ${column}`).not.toMatch(pattern);
+    }
+  });
+
+  it('uses schema-qualified table references', () => {
+    expect(source).toContain('FROM skynet.node_metrics');
+    expect(source).toContain('FROM skynet.alert_rules');
+    expect(source).toContain('FROM skynet.alerts');
   });
 });

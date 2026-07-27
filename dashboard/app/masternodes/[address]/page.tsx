@@ -328,6 +328,152 @@ function RewardsSection({ address }: { address: string }) {
   );
 }
 
+// Economic Health Layer (Issue #433) — reward forecasting, slashing risk,
+// stake efficiency and missed-block cost in one card
+interface EconomicHealthData {
+  healthScore: number | null;
+  grade: 'A' | 'B' | 'C' | 'D' | 'F' | null;
+  forecast: {
+    perDayXdc: string;
+    perDayUsd: string | null;
+    perYearXdc: string;
+    perYearUsd: string | null;
+    annualizedYieldPct: number | null;
+  } | null;
+  slashingRisk: {
+    score: number;
+    level: 'low' | 'moderate' | 'high' | 'critical';
+    reasons: string[];
+  };
+  stakeEfficiency: { score: number | null };
+  missedBlockCost: {
+    totalCostXdc: string;
+    totalCostUsd: string | null;
+    downtimeEpochs: number;
+    missedSignatureEpochs: number;
+    costPerDowntimeEpochXdc: string | null;
+  };
+  usdAvailable: boolean;
+}
+
+const RISK_LEVEL_COLOR: Record<string, string> = {
+  low: 'var(--success)',
+  moderate: 'var(--warning)',
+  high: 'var(--critical)',
+  critical: 'var(--critical)',
+};
+
+function EconomicHealthSection({ address }: { address: string }) {
+  const [data, setData] = useState<EconomicHealthData | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    // live=0: score the recorded ledger — the RewardsSection above already
+    // triggers the chain sync, no need to pay it twice per page load.
+    fetch(`/api/v1/masternodes/${address}/economic-health?live=0`)
+      .then((res) => res.json())
+      .then((json) => {
+        if (cancelled) return;
+        if (json.success) setData(json.data);
+        else setFailed(true);
+      })
+      .catch(() => {
+        if (!cancelled) setFailed(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [address]);
+
+  // Nothing to show without any reward history — stay out of the way.
+  if (failed || !data || data.healthScore == null) return null;
+
+  const riskColor = RISK_LEVEL_COLOR[data.slashingRisk.level] ?? 'var(--text-secondary)';
+
+  return (
+    <div className="card-xdc">
+      <div className="flex items-center gap-3 mb-6">
+        <div className="w-10 h-10 rounded-xl bg-[var(--accent-blue)]/10 flex items-center justify-center text-[var(--accent-blue)]">
+          <Activity className={ICON_CARD} />
+        </div>
+        <div>
+          <h2 className="text-base font-medium text-[var(--text-primary)]">Economic Health</h2>
+          <p className="text-xs text-[var(--text-secondary)]">Reward forecast, slashing risk and missed-block cost</p>
+        </div>
+        {data.grade && (
+          <span className="ml-auto px-3 py-1 rounded-xl text-sm font-medium bg-[var(--accent-blue)]/10 text-[var(--accent-blue)]">
+            Grade {data.grade} · {data.healthScore?.toFixed(0)}/100
+          </span>
+        )}
+      </div>
+
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        {/* Reward forecast */}
+        <div className="p-4 rounded-xl bg-[var(--bg-hover)]">
+          <div className="text-xs uppercase text-[var(--text-secondary)] mb-1">Forecast</div>
+          {data.forecast ? (
+            <>
+              <div className="text-base font-medium font-mono-nums text-[var(--text-primary)]">
+                {data.forecast.perDayXdc} XDC/day
+              </div>
+              <div className="text-xs text-[var(--text-secondary)] mt-1">
+                {data.forecast.perYearXdc} XDC/yr
+                {data.usdAvailable && data.forecast.perYearUsd != null && ` ($${data.forecast.perYearUsd})`}
+              </div>
+              {data.forecast.annualizedYieldPct != null && (
+                <div className="text-xs text-[var(--success)] mt-1">
+                  ~{data.forecast.annualizedYieldPct.toFixed(2)}% APY on stake
+                </div>
+              )}
+            </>
+          ) : (
+            <div className="text-sm text-[var(--text-secondary)]">No reward history</div>
+          )}
+        </div>
+
+        {/* Slashing risk */}
+        <div className="p-4 rounded-xl bg-[var(--bg-hover)]">
+          <div className="text-xs uppercase text-[var(--text-secondary)] mb-1">Slashing Risk</div>
+          <div className="text-base font-medium font-mono-nums" style={{ color: riskColor }}>
+            {data.slashingRisk.level.toUpperCase()} · {data.slashingRisk.score}/100
+          </div>
+          {data.slashingRisk.reasons.length > 0 && (
+            <div className="text-xs text-[var(--text-secondary)] mt-1">
+              {data.slashingRisk.reasons[0]}
+            </div>
+          )}
+        </div>
+
+        {/* Stake efficiency */}
+        <div className="p-4 rounded-xl bg-[var(--bg-hover)]">
+          <div className="text-xs uppercase text-[var(--text-secondary)] mb-1">Stake Efficiency</div>
+          <div className="text-base font-medium font-mono-nums text-[var(--text-primary)]">
+            {data.stakeEfficiency.score != null ? `${data.stakeEfficiency.score.toFixed(0)}/100` : '—'}
+          </div>
+          <div className="text-xs text-[var(--text-secondary)] mt-1">realized vs theoretical + yield</div>
+        </div>
+
+        {/* Missed-block cost */}
+        <div className="p-4 rounded-xl bg-[var(--bg-hover)]">
+          <div className="text-xs uppercase text-[var(--text-secondary)] mb-1">Missed-Block Cost</div>
+          <div className="text-base font-medium font-mono-nums text-[var(--warning)]">
+            {data.missedBlockCost.totalCostXdc} XDC
+          </div>
+          <div className="text-xs text-[var(--text-secondary)] mt-1">
+            {data.missedBlockCost.downtimeEpochs} downtime · {data.missedBlockCost.missedSignatureEpochs} partial epochs
+          </div>
+          {data.missedBlockCost.costPerDowntimeEpochXdc != null && (
+            <div className="text-xs text-[var(--text-secondary)] mt-1">
+              ~{data.missedBlockCost.costPerDowntimeEpochXdc} XDC per missed epoch
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // Equivocation evidence (Issue #736) — duplicate-signing records for this masternode
 interface EquivocationEvent {
   masternode: string;
@@ -1659,6 +1805,9 @@ export default function MasternodeDetailPage() {
 
         {/* Operator Reward Ledger (Epic #477) */}
         <RewardsSection address={detail.address} />
+
+        {/* Economic Health Layer (Issue #433) — forecast, slashing risk, stake efficiency, missed-block cost */}
+        <EconomicHealthSection address={detail.address} />
       </div>
     </DashboardLayout>
   );

@@ -72,10 +72,20 @@ function DonutChart({
   );
 }
 
-function SyncProgressBar({ blockHeight, networkHeight, syncPercent }: {
+function formatEta(seconds?: number): string {
+  if (!seconds || !isFinite(seconds) || seconds <= 0) return 'calculating…';
+  if (seconds < 60) return `${Math.ceil(seconds)}s`;
+  if (seconds < 3600) return `${Math.ceil(seconds / 60)}m`;
+  if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ${Math.ceil((seconds % 3600) / 60)}m`;
+  return `${Math.floor(seconds / 86400)}d ${Math.floor((seconds % 86400) / 3600)}h`;
+}
+
+function SyncProgressBar({ blockHeight, networkHeight, syncPercent, blocksPerSec, etaSeconds }: {
   blockHeight?: number;
   networkHeight?: number;
   syncPercent?: number;
+  blocksPerSec?: number;
+  etaSeconds?: number;
 }) {
   const pct = syncPercent ?? (
     blockHeight && networkHeight && networkHeight > 0
@@ -84,6 +94,11 @@ function SyncProgressBar({ blockHeight, networkHeight, syncPercent }: {
   );
 
   const color = pct >= 99 ? 'var(--success)' : pct >= 90 ? 'var(--warning)' : 'var(--accent-blue)';
+  const remaining = blockHeight !== undefined && networkHeight !== undefined && networkHeight > blockHeight
+    ? networkHeight - blockHeight
+    : 0;
+  const bps = blocksPerSec && blocksPerSec > 0 ? blocksPerSec : (remaining > 0 ? undefined : 0);
+  const eta = etaSeconds && etaSeconds > 0 ? etaSeconds : (bps && remaining > 0 ? remaining / bps : undefined);
 
   return (
     <div className="space-y-2">
@@ -103,6 +118,20 @@ function SyncProgressBar({ blockHeight, networkHeight, syncPercent }: {
           <span>of {networkHeight.toLocaleString()}</span>
         </div>
       )}
+      <div className="grid grid-cols-2 gap-3 pt-2">
+        <div className="p-2 rounded-lg bg-[var(--bg-hover)] text-center">
+          <div className="text-[10px] uppercase tracking-wider text-[var(--text-tertiary)]">Blocks/sec</div>
+          <div className="text-sm font-medium font-mono-nums text-[var(--text-primary)]">
+            {bps !== undefined && bps > 0 ? bps.toFixed(1) : '—'}
+          </div>
+        </div>
+        <div className="p-2 rounded-lg bg-[var(--bg-hover)] text-center">
+          <div className="text-[10px] uppercase tracking-wider text-[var(--text-tertiary)]">ETA</div>
+          <div className="text-sm font-medium font-mono-nums text-[var(--accent-blue)]">
+            {eta !== undefined ? formatEta(eta) : '—'}
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
@@ -117,7 +146,8 @@ export default function TxPoolPanel({ status }: TxPoolPanelProps) {
   const blockHeight = status.blockHeight;
   const networkHeight = status.networkHeight;
   const syncPercent = status.syncPercent;
-  
+  const syncInfo = status.syncInfo;
+
   const donutData = [
     { label: 'Pending', value: pending, color: 'var(--accent-blue)' },
     { label: 'Queued', value: queued, color: 'var(--warning)' },
@@ -171,6 +201,8 @@ export default function TxPoolPanel({ status }: TxPoolPanelProps) {
               blockHeight={blockHeight}
               networkHeight={networkHeight}
               syncPercent={syncPercent}
+              blocksPerSec={syncInfo?.blocksPerSec}
+              etaSeconds={syncInfo?.etaSeconds}
             />
           </div>
 

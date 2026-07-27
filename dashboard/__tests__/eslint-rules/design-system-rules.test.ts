@@ -9,6 +9,7 @@ import { describe, it } from 'vitest';
 import { RuleTester } from 'eslint';
 
 import noHexInClassnames from '../../eslint-rules/no-hex-in-classnames.js';
+import noHardcodedHex from '../../eslint-rules/no-hardcoded-hex.js';
 import fontSizeScale from '../../eslint-rules/font-size-scale.js';
 import fontWeightScale from '../../eslint-rules/font-weight-scale.js';
 import iconSizeTokens from '../../eslint-rules/icon-size-tokens.js';
@@ -144,6 +145,42 @@ describe('design-system/border-radius-tokens', () => {
         { code: `<div className="rounded-t-md" />`, errors: 1 },
         { code: `<div className="hover:rounded-lg" />`, errors: 1 },
         { code: `<div className="rounded-[12px]" />`, errors: 1 },
+      ],
+    });
+  });
+});
+
+describe('no-hardcoded-hex/no-hardcoded-hex (#147)', () => {
+  it('passes RuleTester cases', () => {
+    ruleTester.run('no-hardcoded-hex', noHardcodedHex as any, {
+      valid: [
+        // design-token CSS variables are preferred
+        { code: `<div className="text-[var(--text-primary)]" />` },
+        { code: `<div style={{ color: 'var(--accent-blue)' }} />` },
+        { code: `<div className={\`bg-[var(--bg-card)]\`} />` },
+        // hex in non-style/class contexts is out of scope for this rule
+        { code: `const id = '#1a2b3c';` },
+        // globals.css and tailwind.config are exempt
+        { code: `:root { --foo: #1E90FF; }`, filename: 'app/globals.css' },
+        { code: `module.exports = { theme: { extend: { colors: { foo: '#1E90FF' } } } };`, filename: 'tailwind.config.ts' },
+      ],
+      invalid: [
+        {
+          code: `<div className="text-[#6B7280]" />`,
+          errors: 1,
+        },
+        {
+          code: `<div className={\`border-[#1a2234]\`} />`,
+          errors: 1,
+        },
+        {
+          code: `<div style={{ color: '#EF4444' }} />`,
+          errors: 1,
+        },
+        {
+          code: `<div className="bg-[#0a0e1a] text-[#1E90FF]" />`,
+          errors: 2,
+        },
       ],
     });
   });

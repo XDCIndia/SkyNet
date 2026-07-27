@@ -100,7 +100,6 @@ const envSchema = z.object({
   NAME_RESOLVER_TTL_MS: z.coerce.number().optional().default(3600000),
 
   // Optional auth
-  JWT_SECRET: z.string().optional(),
   ADMIN_API_KEY: z.string().optional(),
   ADMIN_SECRET: z.string().optional(),
   DASHBOARD_API_KEY: z.string().optional(),
@@ -212,6 +211,14 @@ function parseEnv(): ValidatedEnv {
       GITHUB_ORG: 'XDCIndia',
       XDC_FEE_BURN_FRACTION: 0,
     };
+  }
+
+  // #135 — deprecation warning for the legacy RPC_URL name.
+  // RPC_URL is canonical; XDC_RPC_URL is kept for backward compatibility and
+  // will be removed after v0.4.0. Operators still using the old name see this
+  // warning once at startup.
+  if (process.env.XDC_RPC_URL && !process.env.RPC_URL) {
+    console.warn('XDC_RPC_URL is deprecated; rename to RPC_URL');
   }
 
   return result.data;

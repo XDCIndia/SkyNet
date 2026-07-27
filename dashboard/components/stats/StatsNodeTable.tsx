@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type { StatsNode } from '@/lib/hooks/useWebSocket';
 import { parseClient } from '@/lib/clients';
 import { diffChangedNodeKeys, nodeRowKey } from '@/lib/stats-freshness';
@@ -9,6 +10,15 @@ export interface StatsNodeTableProps {
   nodes: StatsNode[];
   /** Per-chainId best block; 'behind' is measured against the node's own chain. */
   bestBlocks: Record<number, number>;
+  /** #768: number of rows rendered per page (default 25). */
+  pageSize?: number;
+}
+
+/** Pure helper: slice a sorted list into a page window. */
+export function paginateNodes<T>(items: T[], page: number, pageSize: number): T[] {
+  if (pageSize <= 0) return items;
+  const start = (page - 1) * pageSize;
+  return items.slice(start, start + pageSize);
 }
 
 function networkLabel(node: StatsNode): string {
@@ -40,7 +50,9 @@ const COLUMNS = [
   'Last Committed',
 ] as const;
 
-export default function StatsNodeTable({ nodes, bestBlocks }: StatsNodeTableProps) {
+const DEFAULT_PAGE_SIZE = 25;
+
+export default function StatsNodeTable({ nodes, bestBlocks, pageSize = DEFAULT_PAGE_SIZE }: StatsNodeTableProps) {
   // Default sort: blockNumber descending, nulls last.
   const sorted = useMemo(
     () =>
@@ -52,6 +64,14 @@ export default function StatsNodeTable({ nodes, bestBlocks }: StatsNodeTableProp
       }),
     [nodes]
   );
+
+  // #768: paginate the node list so the DOM never grows unbounded.
+  const totalPages = Math.max(1, Math.ceil(sorted.length / pageSize));
+  const [page, setPage] = useState(1);
+  useEffect(() => {
+    setPage(1);
+  }, [nodes, pageSize]);
+  const pageNodes = useMemo(() => paginateNodes(sorted, page, pageSize), [sorted, page, pageSize]);
 
   // RT-UI-2: diff this payload against the previous one to find rows whose
   // telemetry moved. `flashGen` bumps per row per change so the flash
@@ -93,7 +113,7 @@ export default function StatsNodeTable({ nodes, bestBlocks }: StatsNodeTableProp
               </td>
             </tr>
           )}
-          {sorted.map((node, idx) => {
+          {pageNodes.map((node, idx) => {
             const chainBest = node.chainId != null ? bestBlocks[node.chainId] : undefined;
             const behind =
               chainBest != null && node.blockNumber != null
@@ -102,6 +122,7 @@ export default function StatsNodeTable({ nodes, bestBlocks }: StatsNodeTableProp
             const rowKey = nodeRowKey(node);
             const flashGen = flashGenRef.current.get(rowKey) ?? 0;
             const flashing = changedKeys.has(rowKey);
+            const rowNumber = (page - 1) * pageSize + idx + 1;
             return (
               // flashGen in the key remounts a changed row so the one-shot
               // flash animation re-runs on every change, not just the first.
@@ -118,7 +139,7 @@ export default function StatsNodeTable({ nodes, bestBlocks }: StatsNodeTableProp
                         className="inline-block w-1.5 h-1.5 rounded-full bg-[var(--success)] animate-node-dot-flash"
                       />
                     )}
-                    {idx + 1}
+                    {rowNumber}
                   </span>
                 </td>
                 <td
@@ -230,6 +251,40 @@ export default function StatsNodeTable({ nodes, bestBlocks }: StatsNodeTableProp
           })}
         </tbody>
       </table>
+
+      {/* #768: pagination controls — only render when multiple pages exist. */}
+      {totalPages > 1 && (
+        <div className="flex items-center justify-between px-3 py-2 border-t border-[var(--border-subtle)] text-sm">
+          <span className="text-[var(--text-tertiary)]">
+            {(page - 1) * pageSize + 1}–{Math.min(page * pageSize, sorted.length)} of {sorted.length} nodes
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setPage(p => Math.max(1, p - 1))}
+              disabled={page <= 1}
+              aria-label="Previous page"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+            >
+              <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+              Prev
+            </button>
+            <span className="text-[var(--text-secondary)] tabular-nums" aria-live="polite">
+              Page {page} / {totalPages}
+            </span>
+            <button
+              type="button"
+              onClick={() => setPage(p => Math.min(totalPages, p + 1))}
+              disabled={page >= totalPages}
+              aria-label="Next page"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+            >
+              Next
+              <ChevronRight className="w-4 h-4" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

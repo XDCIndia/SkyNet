@@ -76,4 +76,6 @@ async function postHandler(request: NextRequest, context: RunContext) {
   });
 }
 
-export const POST = withErrorHandling(postHandler);
+const wrappedPost = withErrorHandling(postHandler);
+export const POST = (request: NextRequest, context: RunContext) =>
+  wrappedPost(request, context);

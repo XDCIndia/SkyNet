@@ -1,8 +1,10 @@
 'use client';
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useCallback, useMemo } from 'react';
 import { ErrorState } from '@/components/ui';
-import { fetchErrorMessage, downloadStaticNodesJson } from '@/lib/v2-helpers';
+import { useVisibilityPolling } from '@/lib/hooks/useVisibilityPolling';
+import { useDebounce } from '@/lib/hooks/useDebounce';
+import { clientColor, fetchErrorMessage, downloadStaticNodesJson } from '@/lib/v2-helpers';
 
 interface Peer {
   enode: string;
@@ -17,20 +19,12 @@ interface Peer {
   latencyMs?: number;
 }
 
-function clientColor(c: string) {
-  const lc = (c || '').toLowerCase();
-  if (lc.includes('geth')) return '#0A84FF';
-  if (lc.includes('erigon')) return '#FF9F0A';
-  if (lc.includes('nethermind')) return '#BF5AF2';
-  if (lc.includes('reth')) return '#30D158';
-  return 'rgba(255,255,255,0.4)';
-}
-
 export default function V2PeersPage() {
   const [peers, setPeers] = useState<Peer[]>([]);
   const [healthyPeers, setHealthyPeers] = useState<Peer[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const debouncedSearch = useDebounce(search, 300);
   const [filterClient, setFilterClient] = useState('all');
   const [minBlock, setMinBlock] = useState('');
   const [tab, setTab] = useState<'all' | 'healthy'>('all');
@@ -51,29 +45,24 @@ export default function V2PeersPage() {
       const h = await healthyRes.json();
       setHealthyPeers(h.peers || []);
     } catch (e) {
-      console.error(e);
       setError(fetchErrorMessage(e, 'Failed to load peers'));
     } finally {
       setLoading(false);
     }
   }, []);
 
-  useEffect(() => {
-    fetchData();
-    const t = setInterval(fetchData, 15000);
-    return () => clearInterval(t);
-  }, [fetchData]);
+  useVisibilityPolling(fetchData, 15000);
 
   const sourcePeers = tab === 'healthy' ? healthyPeers : peers;
   const clientTypes = useMemo(() => ['all', ...new Set(sourcePeers.map(p => p.clientType).filter(Boolean))], [sourcePeers]);
 
   const filtered = useMemo(() => {
     let r = sourcePeers;
-    if (search) r = r.filter(p => p.ip?.includes(search) || p.enode?.includes(search) || p.clientType?.toLowerCase().includes(search.toLowerCase()));
+    if (debouncedSearch) r = r.filter(p => p.ip?.includes(debouncedSearch) || p.enode?.includes(debouncedSearch) || p.clientType?.toLowerCase().includes(debouncedSearch.toLowerCase()));
     if (filterClient !== 'all') r = r.filter(p => p.clientType === filterClient);
     if (minBlock) r = r.filter(p => (p.blockHeight || 0) >= Number(minBlock));
     return r;
-  }, [sourcePeers, search, filterClient, minBlock]);
+  }, [sourcePeers, debouncedSearch, filterClient, minBlock]);
 
   const copyEnode = async (enode: string) => {
     try {

@@ -192,7 +192,6 @@ export function useWebSocket(initialNodes: StatsNodesPayload | null = null): Use
       ws.current = socket;
 
       socket.onopen = () => {
-        console.log('[WebSocket] Connected');
         setConnected(true);
         setError(null);
         reconnectAttempts.current = 0;
@@ -250,22 +249,20 @@ export function useWebSocket(initialNodes: StatsNodesPayload | null = null): Use
               setConsensus(message.data as ConsensusWsData);
               break;
             case 'error':
-              console.error('[WebSocket] Server error:', message.data);
               setError(message.data as string);
               break;
           }
-        } catch (err) {
-          console.error('[WebSocket] Failed to parse message:', err);
+        } catch {
+          // Malformed messages are ignored; the error state is left untouched
+          // so transient parse issues do not spam the UI.
         }
       };
 
-      socket.onerror = (err) => {
-        console.error('[WebSocket] Error:', err);
+      socket.onerror = () => {
         setError('WebSocket error');
       };
 
       socket.onclose = () => {
-        console.log('[WebSocket] Disconnected');
         setConnected(false);
         ws.current = null;
 
@@ -279,9 +276,8 @@ export function useWebSocket(initialNodes: StatsNodesPayload | null = null): Use
           RECONNECT_MAX_DELAY
         );
         const delay = Math.round(base * (0.75 + Math.random() * 0.5));
-        
+
         reconnectAttempts.current++;
-        console.log(`[WebSocket] Reconnecting in ${delay}ms (attempt ${reconnectAttempts.current})`);
 
         // Surface a visible error once reconnection has failed repeatedly —
         // without this the UI shows "Connecting…" forever with no failure
@@ -289,13 +285,12 @@ export function useWebSocket(initialNodes: StatsNodesPayload | null = null): Use
         if (reconnectAttempts.current >= 2) {
           setError('Connection to the live feed was lost');
         }
-        
+
         reconnectTimeout.current = setTimeout(() => {
           connect();
         }, delay);
       };
-    } catch (err) {
-      console.error('[WebSocket] Failed to create connection:', err);
+    } catch {
       setError('Failed to create WebSocket connection');
     }
   }, []);
@@ -303,9 +298,9 @@ export function useWebSocket(initialNodes: StatsNodesPayload | null = null): Use
   const send = useCallback((message: Record<string, unknown>) => {
     if (ws.current?.readyState === WebSocket.OPEN) {
       ws.current.send(JSON.stringify(message));
-    } else {
-      console.warn('[WebSocket] Cannot send, not connected');
     }
+    // Silently drop messages sent while disconnected; callers can check
+    // `connected` or `error` if they need to surface this.
   }, []);
 
   const subscribe = useCallback((channels: string[], chainId?: number | null) => {

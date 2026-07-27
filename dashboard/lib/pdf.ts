@@ -1,8 +1,9 @@
 /**
  * Minimal dependency-free PDF text-report builder (Epic #477).
  *
- * The dashboard has no PDF library in its dependency tree (pdfmake exists
- * only as a transitive dep of @amcharts and must not be imported directly).
+ * The dashboard has no PDF library in its dependency tree. This module emits a
+ * valid PDF without pulling in amcharts, pdfmake, or any other rendering
+ * dependency.
  * This module emits a valid single-font PDF 1.4 document entirely by hand:
  * Courier (a core font every PDF viewer ships) for monospaced ledger-style
  * tables, uncompressed content streams, classic xref table.

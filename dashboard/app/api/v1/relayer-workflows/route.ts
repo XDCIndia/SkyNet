@@ -35,7 +35,7 @@ function normalizeAddress(addr: string): string {
 const ADDRESS_RE = /^xdc[a-fA-F0-9]{40}$|^0x[a-fA-F0-9]{40}$/;
 const RULE_TYPE_RE = /^[a-z][a-z0-9_]{0,39}$/;
 
-export const WorkflowCreateSchema = z
+const WorkflowCreateSchema = z
   .object({
     name: z.string().min(1).max(120),
     trigger_rule_types: z.array(z.string().regex(RULE_TYPE_RE)).max(32).default([]),

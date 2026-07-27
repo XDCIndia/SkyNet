@@ -16,6 +16,10 @@ import {
   HardDrive,
   MemoryStick,
   Wifi,
+  Search,
+  ArrowUpDown,
+  LayoutGrid,
+  Table2,
 } from 'lucide-react';
 import DashboardLayout from '@/components/DashboardLayout';
 import ClientDistributionChart from '@/components/ClientDistributionChart';
@@ -23,6 +27,28 @@ import NetworkFilter from '@/components/NetworkFilter';
 import type { SkyNetNode, FleetStatus } from '@/lib/types';
 import { getClientDisplayName } from '@/lib/formatters';
 import { ICON_EMPTY } from '@/lib/design-tokens';
+
+// Issue #98: exported helpers for unit testing
+export function getScoreGrade(node: Pick<SkyNetNode, 'status' | 'syncPercent' | 'peerCount'>): string {
+  if (node.status === 'offline') return 'F';
+  if (node.syncPercent >= 99 && node.peerCount >= 5) return 'A';
+  if (node.syncPercent >= 95 && node.peerCount >= 3) return 'B';
+  if (node.syncPercent >= 90) return 'C';
+  if (node.syncPercent >= 50) return 'D';
+  return 'F';
+}
+
+export function getClientBadge(clientType: string, clientVersion?: string) {
+  const ct = clientType.toLowerCase();
+  const cv = (clientVersion || '').toLowerCase();
+  if (ct === 'gp5' || ct === 'geth-pr5' || (ct.includes('geth') && (cv.includes('v2.6.') || cv.includes('xdc/v2.')))) {
+    return { icon: '🔹', label: ct === 'gp5' || ct === 'geth-pr5' ? 'GP5' : 'v2.6.8', color: 'var(--accent-blue)', bg: 'rgba(30,144,255,0.15)' };
+  }
+  if (ct.includes('erigon')) return { icon: '🟠', label: 'Erigon', color: 'var(--warning)', bg: 'rgba(245,158,11,0.15)' };
+  if (ct.includes('nethermind') || ct === 'nm') return { icon: '🟣', label: 'NM', color: 'var(--purple)', bg: 'rgba(139,92,246,0.15)' };
+  if (ct.includes('reth')) return { icon: '🟢', label: 'Reth', color: 'var(--success)', bg: 'rgba(16,185,129,0.15)' };
+  return { icon: '⬜', label: getClientDisplayName(clientType, clientVersion), color: 'var(--text-secondary)', bg: 'rgba(107,114,128,0.15)' };
+}
 
 /**
  * SkyNet Nodes Page Content Component
@@ -38,6 +64,14 @@ export default function NodesPageContent() {
   const [error, setError] = useState<string | null>(null);
   const [filterNetwork, setFilterNetwork] = useState(() => searchParams.get('network') || 'all');
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+
+  // Issue #98: search, filters, sort, view toggle
+  const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'online' | 'syncing' | 'offline'>('all');
+  const [clientFilter, setClientFilter] = useState<string>('all');
+  const [sortField, setSortField] = useState<'blockHeight' | 'peers' | 'syncPercent' | 'lastSeen'>('blockHeight');
+  const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('desc');
+  const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
 
   // Sync filter to URL
   useEffect(() => {
@@ -166,13 +200,52 @@ export default function NodesPageContent() {
     return () => clearInterval(interval);
   }, [fetchFleetStatus]);
 
-  // Filter nodes by network
+  // Issue #98: search, filter, sort
   const filteredNodes = useMemo(() => {
-    if (filterNetwork === 'all') {
-      return nodes;
+    let result = [...nodes];
+
+    if (filterNetwork !== 'all') {
+      result = result.filter(node => node.network === filterNetwork);
     }
-    return nodes.filter(node => node.network === filterNetwork);
-  }, [nodes, filterNetwork]);
+
+    const query = searchQuery.trim().toLowerCase();
+    if (query) {
+      result = result.filter(node =>
+        node.name.toLowerCase().includes(query) ||
+        (node.ipv4 || '').toLowerCase().includes(query) ||
+        node.clientType.toLowerCase().includes(query)
+      );
+    }
+
+    if (statusFilter !== 'all') {
+      result = result.filter(node => node.status === statusFilter);
+    }
+
+    if (clientFilter !== 'all') {
+      result = result.filter(node => node.clientType.toLowerCase() === clientFilter.toLowerCase());
+    }
+
+    result.sort((a, b) => {
+      let comparison = 0;
+      switch (sortField) {
+        case 'blockHeight':
+          comparison = a.blockHeight - b.blockHeight;
+          break;
+        case 'peers':
+          comparison = a.peerCount - b.peerCount;
+          break;
+        case 'syncPercent':
+          comparison = a.syncPercent - b.syncPercent;
+          break;
+        case 'lastSeen':
+          comparison = new Date(a.lastSeen).getTime() - new Date(b.lastSeen).getTime();
+          break;
+      }
+      return sortDirection === 'asc' ? comparison : -comparison;
+    });
+
+    return result;
+  }, [nodes, filterNetwork, searchQuery, statusFilter, clientFilter, sortField, sortDirection]);
 
   // Stats based on filtered nodes
   const stats = useMemo(() => {
@@ -203,25 +276,6 @@ export default function NodesPageContent() {
         return 'bg-[rgba(239,68,68,0.15)] text-[var(--critical)] border-[rgba(239,68,68,0.3)]';
       default:
         return 'bg-[rgba(107,114,128,0.15)] text-[var(--text-secondary)] border-[rgba(107,114,128,0.3)]';
-    }
-  };
-
-  // Get client badge color
-  const getClientColor = (clientType: string) => {
-    const client = clientType.toLowerCase();
-    switch (client) {
-      case 'geth': case 'xdc':
-        return 'bg-[rgba(30,144,255,0.15)] text-[var(--accent-blue)]';
-      case 'geth-pr5': case 'gp5':
-        return 'bg-[rgba(14,165,233,0.15)] text-[var(--accent-blue)]';
-      case 'nethermind':
-        return 'bg-[rgba(139,92,246,0.15)] text-[var(--purple)]';
-      case 'erigon':
-        return 'bg-[rgba(245,158,11,0.15)] text-[var(--warning)]';
-      case 'reth':
-        return 'bg-[rgba(16,185,129,0.15)] text-[var(--success)]';
-      default:
-        return 'bg-[rgba(107,114,128,0.15)] text-[var(--text-secondary)]';
     }
   };
 
@@ -439,19 +493,120 @@ export default function NodesPageContent() {
         </div>
       )}
 
-      {/* Node Cards Grid */}
+      {/* Issue #98: Search, filters, sort, view toggle */}
+      <div className="space-y-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          {/* Search */}
+          <div className="relative flex-1 max-w-md">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--text-muted)]" />
+            <input
+              type="text"
+              placeholder="Search by name, IP, or client type…"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full pl-9 pr-4 py-2 bg-[var(--bg-card)] border border-[rgba(255,255,255,0.06)] rounded-xl text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-blue)]"
+            />
+          </div>
+
+          {/* Sort + View toggle */}
+          <div className="flex items-center gap-3 flex-wrap">
+            <select
+              value={`${sortField}-${sortDirection}`}
+              onChange={(e) => {
+                const [field, dir] = e.target.value.split('-');
+                setSortField(field as typeof sortField);
+                setSortDirection(dir as typeof sortDirection);
+              }}
+              aria-label="Sort nodes"
+              className="bg-[var(--bg-card)] border border-[rgba(255,255,255,0.06)] rounded-xl px-3 py-2 text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)]"
+            >
+              <option value="blockHeight-desc">Block Height (high–low)</option>
+              <option value="blockHeight-asc">Block Height (low–high)</option>
+              <option value="peers-desc">Peers (high–low)</option>
+              <option value="peers-asc">Peers (low–high)</option>
+              <option value="syncPercent-desc">Sync % (high–low)</option>
+              <option value="syncPercent-asc">Sync % (low–high)</option>
+              <option value="lastSeen-desc">Last Seen (recent)</option>
+              <option value="lastSeen-asc">Last Seen (oldest)</option>
+            </select>
+
+            <div className="flex items-center bg-[var(--bg-card)] border border-[rgba(255,255,255,0.06)] rounded-xl p-1">
+              <button
+                onClick={() => setViewMode('grid')}
+                className={`p-2 rounded-xl transition-colors ${viewMode === 'grid' ? 'bg-[var(--accent-blue)]/20 text-[var(--accent-blue)]' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'}`}
+                aria-label="Grid view"
+              >
+                <LayoutGrid className="w-4 h-4" />
+              </button>
+              <button
+                onClick={() => setViewMode('list')}
+                className={`p-2 rounded-xl transition-colors ${viewMode === 'list' ? 'bg-[var(--accent-blue)]/20 text-[var(--accent-blue)]' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'}`}
+                aria-label="List view"
+              >
+                <Table2 className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Filter pills */}
+        <div className="flex flex-wrap items-center gap-2">
+          {[
+            { id: 'all', label: 'All' },
+            { id: 'online', label: 'Online' },
+            { id: 'syncing', label: 'Syncing' },
+            { id: 'offline', label: 'Offline' },
+          ].map((pill) => (
+            <button
+              key={pill.id}
+              onClick={() => setStatusFilter(pill.id as typeof statusFilter)}
+              className={`px-3 py-1.5 rounded-full text-xs font-medium transition-colors ${
+                statusFilter === pill.id
+                  ? 'bg-[var(--accent-blue)] text-[var(--text-primary)]'
+                  : 'bg-[var(--bg-card)] text-[var(--text-secondary)] border border-[rgba(255,255,255,0.06)] hover:border-[rgba(255,255,255,0.12)]'
+              }`}
+            >
+              {pill.label}
+            </button>
+          ))}
+          <span className="text-[var(--text-muted)] mx-1">|</span>
+          {['GP5', 'Erigon', 'NM', 'Reth'].map((client) => (
+            <button
+              key={client}
+              onClick={() => setClientFilter(clientFilter === client ? 'all' : client)}
+              className={`px-3 py-1.5 rounded-full text-xs font-medium transition-colors ${
+                clientFilter === client
+                  ? 'bg-[var(--accent-blue)] text-[var(--text-primary)]'
+                  : 'bg-[var(--bg-card)] text-[var(--text-secondary)] border border-[rgba(255,255,255,0.06)] hover:border-[rgba(255,255,255,0.12)]'
+              }`}
+            >
+              {client}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Node Cards Grid / List */}
       <div>
         <h3 className="text-base font-medium text-[var(--text-primary)] mb-4">
           Nodes {filterNetwork !== 'all' && `(${filterNetwork})`}
+          {searchQuery && <span className="ml-2 text-sm text-[var(--text-muted)]">({filteredNodes.length} results)</span>}
         </h3>
         
         {filteredNodes.length === 0 ? (
-          <div className="flex items-center justify-center py-12 rounded-xl border bg-[var(--bg-card)] border-[rgba(255,255,255,0.06)]">
+          <div className="flex flex-col items-center justify-center py-12 rounded-xl border bg-[var(--bg-card)] border-[rgba(255,255,255,0.06)]">
+            <Search className={`${ICON_EMPTY} text-[var(--text-muted)] mb-3`} />
             <p className="text-sm text-[var(--text-secondary)]">
-              No nodes found {filterNetwork !== 'all' && `on ${filterNetwork}`}
+              No nodes match your search {filterNetwork !== 'all' && `on ${filterNetwork}`}
             </p>
+            <button
+              onClick={() => { setSearchQuery(''); setStatusFilter('all'); setClientFilter('all'); setFilterNetwork('all'); }}
+              className="mt-2 px-3 py-1.5 bg-[var(--accent-blue)] text-[var(--text-primary)] rounded-xl text-sm hover:bg-[var(--accent-blue)]/90 transition-colors"
+            >
+              Clear Filters
+            </button>
           </div>
-        ) : (
+        ) : viewMode === 'grid' ? (
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4">
             {filteredNodes.map((node) => (
               <div
@@ -465,13 +620,26 @@ export default function NodesPageContent() {
                     <h4 className="font-medium text-[var(--text-primary)] truncate">{node.name}</h4>
                     <p className="text-xs text-[var(--text-secondary)]">{node.id.slice(0, 8)}</p>
                   </div>
-                  <span
-                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-xl text-xs font-medium border ${getStatusColor(
-                      node.status
-                    )}`}
-                  >
-                    {node.status}
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <span
+                      className="inline-flex items-center justify-center w-7 h-6 rounded-xl text-xs font-mono font-medium border"
+                      style={{
+                        backgroundColor: getScoreGrade(node) === 'A' ? 'rgba(16,185,129,0.15)' : getScoreGrade(node) === 'B' ? 'rgba(30,144,255,0.15)' : getScoreGrade(node) === 'C' ? 'rgba(245,158,11,0.15)' : 'rgba(239,68,68,0.15)',
+                        color: getScoreGrade(node) === 'A' ? 'var(--success)' : getScoreGrade(node) === 'B' ? 'var(--accent-blue)' : getScoreGrade(node) === 'C' ? 'var(--warning)' : 'var(--critical)',
+                        borderColor: getScoreGrade(node) === 'A' ? 'rgba(16,185,129,0.3)' : getScoreGrade(node) === 'B' ? 'rgba(30,144,255,0.3)' : getScoreGrade(node) === 'C' ? 'rgba(245,158,11,0.3)' : 'rgba(239,68,68,0.3)',
+                      }}
+                      title={`Score grade: ${getScoreGrade(node)}`}
+                    >
+                      {getScoreGrade(node)}
+                    </span>
+                    <span
+                      className={`inline-flex items-center gap-1 px-2 py-1 rounded-xl text-xs font-medium border ${getStatusColor(
+                        node.status
+                      )}`}
+                    >
+                      {node.status}
+                    </span>
+                  </div>
                 </div>
 
                 {/* IPv4 Address */}
@@ -484,14 +652,19 @@ export default function NodesPageContent() {
 
                 {/* Client Badge + State Scheme */}
                 <div className="flex items-center gap-2 mb-2 flex-wrap">
-                  <span
-                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-xl text-xs font-medium ${getClientColor(
-                      node.clientType
-                    )}`}
-                    title={node.clientVersion && node.clientVersion !== 'Unknown' ? node.clientVersion : undefined}
-                  >
-                    {getClientDisplayName(node.clientType, node.clientVersion)}
-                  </span>
+                  {(() => {
+                    const client = getClientBadge(node.clientType, node.clientVersion);
+                    return (
+                      <span
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-xl text-xs font-medium border"
+                        style={{ backgroundColor: client.bg, color: client.color, borderColor: `${client.color}40` }}
+                        title={node.clientVersion && node.clientVersion !== 'Unknown' ? node.clientVersion : undefined}
+                      >
+                        <span>{client.icon}</span>
+                        {client.label}
+                      </span>
+                    );
+                  })()}
                   {/* State Scheme Badge */}
                   {node.stateScheme && (
                     <span
@@ -542,7 +715,7 @@ export default function NodesPageContent() {
                       </span>
                     )}
                   </div>
-                  <div className="text-base font-medium font-mono text-[var(--accent-blue)]">
+                  <div className="text-base font-medium text-[var(--accent-blue)]" style={{ fontFamily: "'JetBrains Mono', monospace" }}>
                     {node.blockHeight.toLocaleString()}
                   </div>
                 </div>
@@ -643,7 +816,7 @@ export default function NodesPageContent() {
                 {/* Peers */}
                 <div className="flex items-center justify-between text-xs text-[var(--text-secondary)] mb-2">
                   <span>Peers</span>
-                  <span className="text-[var(--text-primary)] font-medium">{node.peerCount}</span>
+                  <span className="text-[var(--text-primary)] font-medium" style={{ fontFamily: "'JetBrains Mono', monospace" }}>{node.peerCount}</span>
                 </div>
 
                 {/* Health Score */}
@@ -676,13 +849,87 @@ export default function NodesPageContent() {
                   ) : (
                     <span className="flex items-center gap-1">
                       <Wifi className="w-3 h-3" />
-                      {node.peerCount} peers
+                      <span style={{ fontFamily: "'JetBrains Mono', monospace" }}>{node.peerCount}</span> peers
                     </span>
                   )}
                   <span className="capitalize">{node.network}</span>
                 </div>
               </div>
             ))}
+          </div>
+        ) : (
+          <div className="rounded-xl border bg-[var(--bg-card)] border-[rgba(255,255,255,0.06)] overflow-hidden">
+            <table className="w-full min-w-[700px]">
+              <thead>
+                <tr className="border-b border-[rgba(255,255,255,0.06)]">
+                  <th className="text-left py-3 px-4 text-xs font-medium text-[var(--text-muted)]">Node</th>
+                  <th className="text-left py-3 px-4 text-xs font-medium text-[var(--text-muted)]">Status</th>
+                  <th className="text-left py-3 px-4 text-xs font-medium text-[var(--text-muted)]">Client</th>
+                  <th className="text-left py-3 px-4 text-xs font-medium text-[var(--text-muted)] cursor-pointer hover:text-[var(--text-primary)]" onClick={() => { setSortField('blockHeight'); setSortDirection(sortField === 'blockHeight' && sortDirection === 'desc' ? 'asc' : 'desc'); }}>
+                    <span className="flex items-center gap-1">Block <ArrowUpDown className="w-3 h-3" /></span>
+                  </th>
+                  <th className="text-left py-3 px-4 text-xs font-medium text-[var(--text-muted)] cursor-pointer hover:text-[var(--text-primary)]" onClick={() => { setSortField('peers'); setSortDirection(sortField === 'peers' && sortDirection === 'desc' ? 'asc' : 'desc'); }}>
+                    <span className="flex items-center gap-1">Peers <ArrowUpDown className="w-3 h-3" /></span>
+                  </th>
+                  <th className="text-left py-3 px-4 text-xs font-medium text-[var(--text-muted)] cursor-pointer hover:text-[var(--text-primary)]" onClick={() => { setSortField('syncPercent'); setSortDirection(sortField === 'syncPercent' && sortDirection === 'desc' ? 'asc' : 'desc'); }}>
+                    <span className="flex items-center gap-1">Sync <ArrowUpDown className="w-3 h-3" /></span>
+                  </th>
+                  <th className="text-left py-3 px-4 text-xs font-medium text-[var(--text-muted)] cursor-pointer hover:text-[var(--text-primary)]" onClick={() => { setSortField('lastSeen'); setSortDirection(sortField === 'lastSeen' && sortDirection === 'desc' ? 'asc' : 'desc'); }}>
+                    <span className="flex items-center gap-1">Last Seen <ArrowUpDown className="w-3 h-3" /></span>
+                  </th>
+                  <th className="text-left py-3 px-4 text-xs font-medium text-[var(--text-muted)]">Grade</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[rgba(255,255,255,0.06)]">
+                {filteredNodes.map((node) => {
+                  const client = getClientBadge(node.clientType, node.clientVersion);
+                  const grade = getScoreGrade(node);
+                  return (
+                    <tr
+                      key={node.id}
+                      onClick={() => router.push(`/nodes/${node.id}`)}
+                      className="hover:bg-[rgba(255,255,255,0.03)] cursor-pointer"
+                    >
+                      <td className="py-3 px-4">
+                        <div className="font-medium text-[var(--text-primary)]">{node.name}</div>
+                        <div className="text-xs text-[var(--text-secondary)]">{node.ipv4 || node.id.slice(0, 8)}</div>
+                      </td>
+                      <td className="py-3 px-4">
+                        <span className={`inline-flex items-center gap-1 px-2 py-1 rounded-xl text-xs font-medium border ${getStatusColor(node.status)}`}>
+                          {node.status}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4">
+                        <span className="inline-flex items-center gap-1 px-2 py-1 rounded-xl text-xs font-medium border" style={{ backgroundColor: client.bg, color: client.color, borderColor: `${client.color}40` }}>
+                          <span>{client.icon}</span>
+                          {client.label}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-[var(--accent-blue)]" style={{ fontFamily: "'JetBrains Mono', monospace" }}>{node.blockHeight.toLocaleString()}</td>
+                      <td className="py-3 px-4 text-[var(--text-primary)]" style={{ fontFamily: "'JetBrains Mono', monospace" }}>{node.peerCount}</td>
+                      <td className="py-3 px-4">
+                        <span className={node.syncPercent >= 99 ? 'text-[var(--success)]' : 'text-[var(--warning)]'}>
+                          {node.syncPercent.toFixed(1)}%
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-xs text-[var(--text-secondary)]">{formatTimeAgo(node.lastSeen)}</td>
+                      <td className="py-3 px-4">
+                        <span
+                          className="inline-flex items-center justify-center w-7 h-6 rounded-xl text-xs font-mono font-medium border"
+                          style={{
+                            backgroundColor: grade === 'A' ? 'rgba(16,185,129,0.15)' : grade === 'B' ? 'rgba(30,144,255,0.15)' : grade === 'C' ? 'rgba(245,158,11,0.15)' : 'rgba(239,68,68,0.15)',
+                            color: grade === 'A' ? 'var(--success)' : grade === 'B' ? 'var(--accent-blue)' : grade === 'C' ? 'var(--warning)' : 'var(--critical)',
+                            borderColor: grade === 'A' ? 'rgba(16,185,129,0.3)' : grade === 'B' ? 'rgba(30,144,255,0.3)' : grade === 'C' ? 'rgba(245,158,11,0.3)' : 'rgba(239,68,68,0.3)',
+                          }}
+                        >
+                          {grade}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
         )}
       </div>

@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
-
-const { Pool } = require('pg');
+import { Pool } from 'pg';
 
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
@@ -26,9 +25,10 @@ async function query(text: string, params?: any[]) {
 
 export async function POST(request: NextRequest) {
   try {
-    const secret = request.nextUrl.searchParams.get('secret');
-    // SECURITY (#509): no hardcoded fallback secret. Fail closed when
+    // SECURITY (#445 #509): secret must come from the x-cleanup-secret header
+    // so it never leaks into access logs or browser history. Fail closed when
     // CLEANUP_SECRET is unset, and compare timing-safe.
+    const secret = request.headers.get('x-cleanup-secret');
     const expected = process.env.CLEANUP_SECRET;
     const authorized = !!expected && !!secret &&
       secret.length === expected.length &&
@@ -84,31 +84,31 @@ export async function POST(request: NextRequest) {
       DELETE FROM skynet.node_metrics
       WHERE collected_at < NOW() - INTERVAL '7 days'
     `);
-    results.node_metrics = metricsResult.rowCount;
+    results.node_metrics = metricsResult.rowCount ?? 0;
 
     const incidentsResult = await query(`
       DELETE FROM skynet.incidents
       WHERE status != 'active' AND detected_at < NOW() - INTERVAL '30 days'
     `);
-    results.incidents = incidentsResult.rowCount;
+    results.incidents = incidentsResult.rowCount ?? 0;
 
     const peersResult = await query(`
       DELETE FROM skynet.peer_snapshots
       WHERE collected_at < NOW() - INTERVAL '7 days'
     `);
-    results.peer_snapshots = peersResult.rowCount;
+    results.peer_snapshots = peersResult.rowCount ?? 0;
 
     const alertsResult = await query(`
       DELETE FROM skynet.alert_history
       WHERE triggered_at < NOW() - INTERVAL '30 days'
     `);
-    results.alert_history = alertsResult.rowCount;
+    results.alert_history = alertsResult.rowCount ?? 0;
 
     const healthResult = await query(`
       DELETE FROM skynet.network_health
       WHERE collected_at < NOW() - INTERVAL '30 days'
     `);
-    results.network_health = healthResult.rowCount;
+    results.network_health = healthResult.rowCount ?? 0;
 
     // VACUUM ANALYZE after bulk deletes
     await query('VACUUM ANALYZE skynet.node_metrics');
@@ -129,7 +129,8 @@ export async function POST(request: NextRequest) {
 // sizes and per-table counts (recon surface). Same secret gate as POST.
 export async function GET(request: NextRequest) {
   try {
-    const secret = request.nextUrl.searchParams.get('secret');
+    // SECURITY (#445 #509): secret must come from the x-cleanup-secret header.
+    const secret = request.headers.get('x-cleanup-secret');
     const expected = process.env.CLEANUP_SECRET;
     const authorized = !!expected && !!secret &&
       secret.length === expected.length &&

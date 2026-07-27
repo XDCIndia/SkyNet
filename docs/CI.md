@@ -52,8 +52,8 @@ cd dashboard
 DATABASE_URL=postgresql://skynet:devonly_change_me@localhost:5433/skynet npm run db:migrate
 DATABASE_URL=postgresql://skynet:devonly_change_me@localhost:5433/skynet \
   API_KEYS=ci_agent_integration_key REGISTRATION_ALLOW_PRIVATE_HOSTS=1 npm run dev &
-node scripts/mock-xdc-rpc.mjs &                                   # repo-root scripts/
-npx tsx scripts/sandbox-heartbeat-loop.ts &                       # registers, writes .sandbox-node-id
+node ../scripts/mock-xdc-rpc.mjs &                                # repo-root scripts/
+npx tsx ../scripts/sandbox-heartbeat-loop.ts &                    # registers, writes .sandbox-node-id
 sleep 60
-API_KEY=ci_agent_integration_key node scripts/assert-node-status.mjs "$(cat .sandbox-node-id)"
+API_KEY=ci_agent_integration_key node ../scripts/assert-node-status.mjs "$(cat .sandbox-node-id)"
 ```

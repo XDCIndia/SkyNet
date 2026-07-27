@@ -231,5 +231,14 @@ async function postHandler(
   );
 }
 
-export const GET = withErrorHandling(getHandler);
-export const POST = withErrorHandling(postHandler);
+const wrappedGet = withErrorHandling(getHandler);
+export const GET = (
+  request: NextRequest,
+  context: { params: Promise<{ address: string }> }
+) => wrappedGet(request, context);
+
+const wrappedPost = withErrorHandling(postHandler);
+export const POST = (
+  request: NextRequest,
+  context: { params: Promise<{ address: string }> }
+) => wrappedPost(request, context);

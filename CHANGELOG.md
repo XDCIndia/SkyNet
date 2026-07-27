@@ -23,6 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Graceful shutdown handling
 - Performance profiling middleware
 - Comprehensive test suite (Vitest)
+- Migration guide (`docs/MIGRATION.md`) documenting env-var renames
+- CI `.env files guard` blocking PRs that touch `.env` files (#144)
+- Secrets rotation runbook (`docs/SECRETS_ROTATION.md`)
+- Boot-time deprecation warning when `XDC_RPC_URL` is used without `RPC_URL` (#135)
 
 ### Changed
 - Rebranded from XDCNetOwn to XDC SkyNet
@@ -31,12 +35,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Improved rate limiting with per-endpoint tiers
 - Tightened CSP and security headers
 - Standardized error responses across all endpoints
+- Removed unused `@amcharts/amcharts5`, `@amcharts/amcharts5-geodata`, and `socket.io-client` dependencies (~350KB bundle saving) (#138)
+- Promoted `design-system/no-hex-in-classnames` ESLint rule from warn to error (#147)
 
 ### Security
 - Added CORS configuration
 - Implemented request size limits
 - Added timing-safe API key comparison
 - Enhanced input validation to prevent SQL injection
+- Hardened `.env` handling: templates remain in git, live `.env` files blocked by `.gitignore` and CI (#144)
 
 ## [0.2.0] - 2026-02-13
 
@@ -50,6 +57,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - Updated branding throughout UI
 - Improved API response structure
+
+### Security
+- Added CORS configuration
+- Implemented request size limits
+- Added timing-safe API key comparison
+- Enhanced input validation to prevent SQL injection
 
 ## [0.1.0] - 2026-01-15
 

@@ -83,6 +83,7 @@ export type AlertConditionType =
   | 'bridge_invariant'
   | 'privileged_op'
   | 'reward_shortfall'
+  | 'slashing_risk'
   | 'multisig_stale_tx'
   | 'signer_inactive'
   | 'treasury_config_drift'
@@ -573,9 +574,16 @@ interface NodeSample extends MetricSample {
  * Latest metrics for every active node (or one node), plus fleet max height.
  * One query per engine run; rule conditions are then evaluated in JS by the
  * pure, unit-tested evaluateCondition().
+ *
+ * #353: some baselined/bootstrap databases lack `skynet.nodes.last_heartbeat`
+ * (migration 125 adds it). When the column is missing we fall back to
+ * `last_seen`, which every heartbeat writer updates in tandem.
  */
 async function getLatestSamples(nodeId?: string | null): Promise<NodeSample[]> {
-  const res = await query(`
+  const nodeFilter = nodeId ? 'AND n.id = $1' : '';
+  const params = nodeId ? [nodeId] : [];
+
+  const sql = (heartbeatCol: string) => `
     WITH latest AS (
       SELECT DISTINCT ON (node_id)
              node_id, block_height, peer_count, cpu_percent, memory_percent,
@@ -583,7 +591,7 @@ async function getLatestSamples(nodeId?: string | null): Promise<NodeSample[]> {
       FROM skynet.node_metrics
       ORDER BY node_id, collected_at DESC
     )
-    SELECT n.id AS node_id, n.name AS node_name, n.last_heartbeat,
+    SELECT n.id AS node_id, n.name AS node_name, ${heartbeatCol} AS last_heartbeat,
            l.block_height, l.peer_count, l.cpu_percent, l.memory_percent,
            l.disk_percent, l.collected_at AS last_metric_at,
            (SELECT MAX(block_height) FROM latest) AS fleet_max_height,
@@ -591,8 +599,16 @@ async function getLatestSamples(nodeId?: string | null): Promise<NodeSample[]> {
     FROM skynet.nodes n
     LEFT JOIN latest l ON l.node_id = n.id
     WHERE n.is_active = true
-      ${nodeId ? 'AND n.id = $1' : ''}
-  `, nodeId ? [nodeId] : []);
+      ${nodeFilter}
+  `;
+
+  const res = await query(sql('n.last_heartbeat'), params).catch((err: any) => {
+    if (err?.message?.includes('last_heartbeat')) {
+      logger.warn('[AlertEngine] n.last_heartbeat missing — falling back to n.last_seen (#353)');
+      return query(sql('n.last_seen'), params);
+    }
+    throw err;
+  });
 
   return res.rows.map((r: any) => ({
     nodeId: r.node_id,
@@ -1525,6 +1541,79 @@ export async function fireRewardShortfallAlert(
 
   logger.info(`[AlertEngine] fired reward_shortfall for ${input.address} epoch ${input.epoch}`, {
     shortfallPct: input.shortfallPct,
+    alertId,
+  });
+  await deliverFiring(alertId, rule, node);
+  return alertId;
+}
+
+// ─────────────────────────────────────────────────────────────
+// Issue #433: slashing risk alerts (rule_type 'slashing_risk')
+//
+// The economic health layer (lib/economic-health.ts) scores each
+// validator's slashing risk 0-100 from its penalized status, penalty
+// transitions, reward shortfalls and downtime epochs. The API route fires
+// one alert per validator when the level turns high/critical — a one-shot
+// event like reward shortfalls: no auto-resolution, 24h cooldown so
+// repeat reads of the same degraded state do not re-page. Not
+// node-scoped: node_id stays NULL.
+// ─────────────────────────────────────────────────────────────
+
+export interface SlashingRiskAlertInput {
+  /** 0x-prefixed lowercase coinbase address. */
+  address: string;
+  /** 0-100 risk score from the economic health layer. */
+  score: number;
+  level: 'high' | 'critical';
+  /** Human-readable score contributors from the calculator. */
+  reasons: string[];
+}
+
+/**
+ * Fire one alert for a validator whose slashing risk is high or critical.
+ * Returns the new alert id, or null when deduped/silenced. Severity:
+ * critical at the 'critical' level, warning at 'high'.
+ */
+export async function fireSlashingRiskAlert(
+  input: SlashingRiskAlertInput
+): Promise<number | null> {
+  const rule: AlertRule = {
+    id: `slashing_risk:${input.address}`,
+    name: 'Slashing risk',
+    nodeId: null,
+    conditionType: 'slashing_risk',
+    thresholdValue: input.score,
+    durationMinutes: 0,
+    severity: input.level === 'critical' ? 'critical' : 'warning',
+    // 24h cooldown: re-reads of the same degraded state cannot re-page.
+    cooldownMinutes: 24 * 60,
+    restoreThresholdValue: null, // one-shot event — no hysteresis
+    minBreachMinutes: 0,
+    expression: null,
+    groupBy: [],
+    forDurationMinutes: 0,
+  };
+
+  const node: BreachingNode = {
+    nodeId: null,
+    nodeName: `${input.address.slice(0, 10)}… risk ${input.score}/100`,
+    fingerprintKey: `${input.address}:economic-health`,
+    message:
+      `Masternode ${input.address} slashing risk is ${input.level} (${input.score}/100)` +
+      (input.reasons.length > 0 ? ` — ${input.reasons.join('; ')}` : ''),
+    value: input.score,
+  };
+
+  const fingerprint = computeFingerprint(rule.id, rule.conditionType, node.fingerprintKey);
+
+  if (await isSilenced(rule, node, fingerprint)) return null;
+
+  const alertId = await fireAlert(rule, node, fingerprint);
+  if (alertId == null) return null;
+
+  logger.info(`[AlertEngine] fired slashing_risk for ${input.address}`, {
+    score: input.score,
+    level: input.level,
     alertId,
   });
   await deliverFiring(alertId, rule, node);

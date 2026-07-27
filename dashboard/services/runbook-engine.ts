@@ -1,5 +1,6 @@
 /**
- * Auto-Runbook Engine with Human-in-the-Loop
+ * Auto-Runbook Engine with Human-in-the-Loop (issue #431 —
+ * docs/AUTO-RUNBOOK-ENGINE.md)
  *
  * Wires the alert engine to the command queue:
  *   alert fires → matching active runbook starts → safe steps run
@@ -325,18 +326,16 @@ async function updateRun(
 ): Promise<void> {
   const sets: string[] = [];
   const params: unknown[] = [];
-  let i = 1;
   for (const [k, v] of Object.entries(fields)) {
     if (k === 'log' || k === 'pending_params') {
-      sets.push(`${k} = $${i++}`);
       params.push(JSON.stringify(v));
     } else {
-      sets.push(`${k} = $${i++}`);
       params.push(v);
     }
+    sets.push(`${k} = $${params.length}`);
   }
   params.push(runId);
-  await query(`UPDATE skynet.runbook_runs SET ${sets.join(', ')} WHERE id = $${i}`, params);
+  await query(`UPDATE skynet.runbook_runs SET ${sets.join(', ')} WHERE id = $${params.length}`, params);
 }
 
 /**

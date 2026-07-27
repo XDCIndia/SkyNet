@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
+import { useVisibilityPolling } from '@/lib/hooks/useVisibilityPolling';
 
 interface Node {
   id: string;
@@ -85,18 +86,13 @@ export default function MultiClientPage() {
       }
 
       setLastUpdated(0);
-    } catch (e) {
-      console.error('Error fetching data:', e);
+    } catch {
     } finally {
       setLoading(false);
     }
   }, []);
 
-  useEffect(() => {
-    fetchData();
-    const t = setInterval(fetchData, 15000);
-    return () => clearInterval(t);
-  }, [fetchData]);
+  useVisibilityPolling(fetchData, 15000);
 
   useEffect(() => {
     const countdown = setInterval(() => {

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback, useRef, useEffect } from 'react';
 import DashboardLayout from '@/components/DashboardLayout';
 import { explainError } from '@/lib/error-dictionary';
 import {
@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { ICON_CARD, ICON_EMPTY } from '@/lib/design-tokens';
+import { StepProgress, STEP_TITLES } from './step-progress';
 
 // ── Types ────────────────────────────────────────────────────
 
@@ -68,7 +69,8 @@ const FIELD_RULES: Partial<Record<FieldName, string>> = {
   email: 'Valid email address — used for alerts and notifications',
 };
 
-const STEP_TITLES = ['Node Configuration', 'Contact Information'];
+// #127: auto-save partial progress so a closed-tab user can resume.
+const STORAGE_KEY = 'skynet.register.form';
 
 // ── Validation ───────────────────────────────────────────────
 
@@ -124,27 +126,6 @@ function inputClass(hasError: boolean, isValid: boolean): string {
 
 // ── Progress bar with step labels ────────────────────────────
 
-function StepProgress({ currentStep, totalSteps }: { currentStep: number; totalSteps: number }) {
-  return (
-    <div className="mb-8">
-      <div className="flex items-center gap-2 mb-3">
-        {Array.from({ length: totalSteps }, (_, i) => (
-          <div key={i} style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 4 }}>
-            <div
-              className={`h-1 rounded-full transition-colors ${
-                i + 1 <= currentStep ? 'bg-[var(--accent-blue)]' : 'bg-[var(--bg-hover)]'
-              }`}
-            />
-          </div>
-        ))}
-      </div>
-      <p className="text-xs text-[var(--text-tertiary)]">
-        Step {currentStep} of {totalSteps} — <span className="text-[var(--text-secondary)]">{STEP_TITLES[currentStep - 1]}</span>
-      </p>
-    </div>
-  );
-}
-
 // ── Main Page ────────────────────────────────────────────────
 
 export default function RegisterPage() {
@@ -169,6 +150,61 @@ export default function RegisterPage() {
   const [focusedField, setFocusedField] = useState<FieldName | null>(null);
 
   const debounceTimers = useRef<Partial<Record<FieldName, ReturnType<typeof setTimeout>>>>({});
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // #127: resume partial progress from localStorage on mount.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved) as Partial<RegistrationForm> & { step?: 1 | 2 | 3 };
+        setForm((prev) => ({
+          ...prev,
+          name: parsed.name ?? prev.name,
+          host: parsed.host ?? prev.host,
+          rpcUrl: parsed.rpcUrl ?? prev.rpcUrl,
+          role: (parsed.role as RegistrationForm['role']) ?? prev.role,
+          email: parsed.email ?? prev.email,
+          locationCity: parsed.locationCity ?? prev.locationCity,
+          locationCountry: parsed.locationCountry ?? prev.locationCountry,
+        }));
+        if (parsed.step && parsed.step >= 1 && parsed.step <= 3) {
+          setStep(parsed.step);
+        }
+      }
+    } catch {
+      // Ignore corrupted storage.
+    }
+  }, []);
+
+  // #127: auto-save form state to localStorage (debounced).
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (result?.success) return; // don't overwrite after a successful registration
+
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(() => {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...form, step }));
+      } catch {
+        // Storage may be disabled in private mode.
+      }
+    }, 500);
+
+    return () => {
+      if (saveTimer.current) clearTimeout(saveTimer.current);
+    };
+  }, [form, step, result?.success]);
+
+  const clearSavedProgress = useCallback(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+  }, []);
 
   // ── Field handlers ────────────────────────────────────────
 
@@ -203,6 +239,10 @@ export default function RegisterPage() {
 
   // ── Step navigation ───────────────────────────────────────
 
+  const goToStep = (nextStep: 1 | 2 | 3) => {
+    setStep(nextStep);
+  };
+
   const handleNext = () => {
     const stepErrors: FieldErrors = {};
     if (step === 1) {
@@ -212,6 +252,10 @@ export default function RegisterPage() {
       if (hostErr) stepErrors.host = hostErr;
       if (!form.role) stepErrors.role = 'Please select a node role';
     }
+    if (step === 2) {
+      const emailErr = validateField('email', form.email);
+      if (emailErr) stepErrors.email = emailErr;
+    }
     if (Object.keys(stepErrors).length > 0) {
       setErrors((prev) => ({ ...prev, ...stepErrors }));
       const newTouched: TouchedFields = { ...touched };
@@ -219,19 +263,12 @@ export default function RegisterPage() {
       setTouched(newTouched);
       return;
     }
-    setStep(2);
+    if (step < 3) setStep((s) => ((s + 1) as 1 | 2 | 3));
   };
 
   // ── Submit ────────────────────────────────────────────────
 
   const handleSubmit = async () => {
-    const emailErr = validateField('email', form.email);
-    if (emailErr) {
-      setErrors((prev) => ({ ...prev, email: emailErr }));
-      setTouched((prev) => ({ ...prev, email: true }));
-      return;
-    }
-
     setLoading(true);
     try {
       const response = await fetch('/api/v1/nodes/register', {
@@ -252,7 +289,7 @@ export default function RegisterPage() {
 
       if (data.success) {
         setResult(data);
-        setStep(3);
+        clearSavedProgress();
       } else if (data.details && Array.isArray(data.details)) {
         // Map zod details[] to per-field errors
         const apiErrors: FieldErrors = {};
@@ -309,7 +346,7 @@ export default function RegisterPage() {
 
   // ── Success screen ────────────────────────────────────────
 
-  if (step === 3 && result?.success) {
+  if (result?.success) {
     return (
       <div className="min-h-screen bg-[var(--bg-body)] p-4 md:p-6">
         <div className="max-w-2xl mx-auto">
@@ -430,7 +467,7 @@ export default function RegisterPage() {
               </a>
             ) : (
               <button
-                onClick={() => setStep(1)}
+                onClick={() => goToStep((step - 1) as 1 | 2 | 3)}
                 className="flex items-center gap-1 text-sm text-[var(--text-secondary)] hover:text-[var(--accent-blue)] transition-colors"
               >
                 <ChevronLeft className="w-4 h-4" />
@@ -448,7 +485,7 @@ export default function RegisterPage() {
           </div>
 
           {/* Progress with step label */}
-          <StepProgress currentStep={step} totalSteps={2} />
+          <StepProgress currentStep={step} totalSteps={3} />
 
           {/* Form card */}
           <div className="bg-[var(--bg-card)] rounded-xl border border-[var(--border-subtle)] p-6">
@@ -681,7 +718,103 @@ export default function RegisterPage() {
                     type="button"
                     variant="secondary"
                     size="lg"
-                    onClick={() => setStep(1)}
+                    onClick={() => goToStep(1)}
+                    className="flex-1"
+                  >
+                    Back
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="lg"
+                    onClick={handleNext}
+                    className="flex-1"
+                  >
+                    Continue to Review
+                    <ArrowRight className="w-4 h-4" />
+                  </Button>
+                </div>
+              </>
+            )}
+
+            {step === 3 && (
+              <>
+                <h2 className="text-base font-medium text-[var(--text-primary)] mb-4">Review & Confirm</h2>
+
+                <div className="space-y-4">
+                  <div className="bg-[var(--bg-hover)] rounded-xl border border-[var(--border-subtle)] p-4">
+                    <h3 className="text-xs font-medium text-[var(--text-tertiary)] uppercase tracking-wider mb-3">Node Configuration</h3>
+                    <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+                      <div>
+                        <dt className="text-[var(--text-tertiary)]">Name</dt>
+                        <dd className="font-medium text-[var(--text-primary)]">{form.name}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-[var(--text-tertiary)]">Host</dt>
+                        <dd className="font-medium text-[var(--accent-blue)]">{form.host}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-[var(--text-tertiary)]">Role</dt>
+                        <dd className="font-medium text-[var(--text-primary)] capitalize">{form.role}</dd>
+                      </div>
+                      {form.rpcUrl && (
+                        <div>
+                          <dt className="text-[var(--text-tertiary)]">RPC URL</dt>
+                          <dd className="font-medium text-[var(--text-primary)] break-all">{form.rpcUrl}</dd>
+                        </div>
+                      )}
+                    </dl>
+                  </div>
+
+                  <div className="bg-[var(--bg-hover)] rounded-xl border border-[var(--border-subtle)] p-4">
+                    <h3 className="text-xs font-medium text-[var(--text-tertiary)] uppercase tracking-wider mb-3">Contact Information</h3>
+                    <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+                      <div>
+                        <dt className="text-[var(--text-tertiary)]">Email</dt>
+                        <dd className="font-medium text-[var(--text-primary)]">{form.email}</dd>
+                      </div>
+                      {form.locationCity && (
+                        <div>
+                          <dt className="text-[var(--text-tertiary)]">City</dt>
+                          <dd className="font-medium text-[var(--text-primary)]">{form.locationCity}</dd>
+                        </div>
+                      )}
+                      {form.locationCountry && (
+                        <div>
+                          <dt className="text-[var(--text-tertiary)]">Country</dt>
+                          <dd className="font-medium text-[var(--text-primary)]">{form.locationCountry}</dd>
+                        </div>
+                      )}
+                    </dl>
+                  </div>
+                </div>
+
+                {/* API error banner with zod details[] */}
+                {result?.error && (
+                  <div
+                    role="alert"
+                    aria-live="assertive"
+                    className="mt-4 p-3 bg-[var(--critical)]/10 border border-[var(--critical)]/20 rounded-xl text-[var(--critical)] text-sm"
+                  >
+                    <strong>{result.error}</strong>
+                    {result.details && Array.isArray(result.details) && result.details.length > 0 && (
+                      <ul className="list-disc ml-5 mt-1 space-y-1">
+                        {result.details.map((d, i) => (
+                          <li key={i} className="text-xs">
+                            {typeof d === 'string' ? d : d.message}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                )}
+
+                <div className="flex gap-3 mt-6">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="lg"
+                    onClick={() => goToStep(2)}
                     className="flex-1"
                   >
                     Back

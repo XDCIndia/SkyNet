@@ -74,7 +74,7 @@ async function main(): Promise<void> {
          89500001, 35, 100, 99,
          'geth', 'masternode', 'mainnet', 'http://192.0.2.30:8545',
          'Tokyo', 'JP')
-      ON CONFLICT (name) DO NOTHING
+      ON CONFLICT (name, chain_id) DO NOTHING
     `);
 
     // Fetch the IDs we just inserted (or that already existed)

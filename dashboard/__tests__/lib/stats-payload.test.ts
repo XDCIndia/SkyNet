@@ -5,6 +5,8 @@ import {
   chainName,
   STATS_NODES_SQL,
   STATS_NETWORK_SQL,
+  STATS_NODES_SNAPSHOT_SQL,
+  STATS_NODES_SNAPSHOT_LIMIT,
 } from '@/lib/stats-payload';
 
 // A node row shaped like skynet.v_stats_nodes, with an operator-controlled
@@ -94,13 +96,20 @@ describe('buildNodesMessageData', () => {
 describe('fetchAnonStatsNodesPayload (SSR snapshot)', () => {
   it('queries both views and returns the masked payload', async () => {
     const queryFn = vi.fn(async (sql: string) => ({
-      rows: sql === STATS_NODES_SQL ? [NODE_ROW] : [NETWORK_ROW],
+      rows: sql === STATS_NODES_SNAPSHOT_SQL ? [NODE_ROW] : [NETWORK_ROW],
     }));
     const out = await fetchAnonStatsNodesPayload(queryFn);
-    expect(queryFn).toHaveBeenCalledWith(STATS_NODES_SQL);
+    expect(queryFn).toHaveBeenCalledWith(STATS_NODES_SNAPSHOT_SQL);
     expect(queryFn).toHaveBeenCalledWith(STATS_NETWORK_SQL);
     expect(out.nodes).toHaveLength(1);
     expect(JSON.stringify(out)).not.toMatch(/\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b/);
+  });
+
+  it('#768: the SSR snapshot uses a bounded query while the WS SQL stays unbounded', () => {
+    expect(STATS_NODES_SNAPSHOT_SQL).toMatch(/LIMIT\s+\d+$/i);
+    expect(STATS_NODES_SNAPSHOT_LIMIT).toBeGreaterThan(0);
+    expect(STATS_NODES_SNAPSHOT_SQL).toContain(String(STATS_NODES_SNAPSHOT_LIMIT));
+    expect(STATS_NODES_SQL).not.toMatch(/LIMIT/i);
   });
 
   it('degrades to empty arrays (never throws) when a view query fails', async () => {

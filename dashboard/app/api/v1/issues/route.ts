@@ -20,7 +20,7 @@ function filterPublicIssueFields(row: any): any {
 }
 
 const QuerySchema = z.object({
-  status: z.enum(['open', 'resolved', 'all']).optional().default('all'),
+  status: z.enum(['open', 'investigating', 'resolved', 'ignored', 'all']).optional().default('all'),
   severity: z.enum(['critical', 'high', 'medium', 'low', 'info']).optional(),
   nodeId: z.string().uuid().optional(),
   limit: z.coerce.number().min(1).max(1000).optional().default(100),
@@ -93,6 +93,7 @@ async function getHandler(request: NextRequest) {
       i.first_seen,
       i.last_seen,
       i.resolved_at,
+      i.resolved_by,
       i.created_at,
       n.ipv4 as node_ip,
       n.client_type,
@@ -119,11 +120,16 @@ async function getHandler(request: NextRequest) {
       COUNT(*) FILTER (WHERE status = 'open') as open_count,
       COUNT(*) FILTER (WHERE status = 'open' AND severity = 'critical') as critical_count,
       COUNT(*) FILTER (WHERE status = 'open' AND severity = 'high') as high_count,
-      COUNT(*) FILTER (WHERE status = 'resolved') as resolved_count
+      COUNT(*) FILTER (WHERE status = 'resolved') as resolved_count,
+      COUNT(*) FILTER (WHERE status = 'ignored') as ignored_count
     FROM skynet.issues
   `;
-  
+
   const summary = await queryAll(summaryQuery);
+
+  const openCount = parseInt(summary[0]?.open_count || '0');
+  const resolvedCount = parseInt(summary[0]?.resolved_count || '0');
+  const ignoredCount = parseInt(summary[0]?.ignored_count || '0');
 
   return NextResponse.json({
     success: true,
@@ -132,11 +138,12 @@ async function getHandler(request: NextRequest) {
       return isAuthenticated ? row : filterPublicIssueFields(row);
     }),
     summary: {
-      open: parseInt(summary[0]?.open_count || '0'),
+      open: openCount,
       critical: parseInt(summary[0]?.critical_count || '0'),
       high: parseInt(summary[0]?.high_count || '0'),
-      resolved: parseInt(summary[0]?.resolved_count || '0'),
-      total: parseInt(summary[0]?.open_count || '0') + parseInt(summary[0]?.resolved_count || '0'),
+      resolved: resolvedCount,
+      ignored: ignoredCount,
+      total: openCount + resolvedCount + ignoredCount,
     },
   });
 }

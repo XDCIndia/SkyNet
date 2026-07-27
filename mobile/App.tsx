@@ -5,10 +5,15 @@ import { StatusBar } from "expo-status-bar";
 
 import DashboardScreen from "./screens/DashboardScreen";
 import NodeDetailScreen from "./screens/NodeDetailScreen";
+import IncidentsScreen from "./screens/IncidentsScreen";
+import IncidentDetailScreen from "./screens/IncidentDetailScreen";
+import type { Incident } from "./lib/api";
 
 export type RootStackParamList = {
   Dashboard: undefined;
   NodeDetail: { nodeId: string };
+  Incidents: undefined;
+  IncidentDetail: { incident: Incident };
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -27,6 +32,16 @@ export default function App() {
           name="NodeDetail"
           component={NodeDetailScreen}
           options={{ title: "Node Details" }}
+        />
+        <Stack.Screen
+          name="Incidents"
+          component={IncidentsScreen}
+          options={{ title: "Incidents" }}
+        />
+        <Stack.Screen
+          name="IncidentDetail"
+          component={IncidentDetailScreen}
+          options={{ title: "Incident Command" }}
         />
       </Stack.Navigator>
     </NavigationContainer>

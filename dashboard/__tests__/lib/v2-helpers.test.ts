@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { timeAgo, clientColor, statusColor, resourceColor } from '@/lib/v2-helpers';
+import { timeAgo, clientColor, statusColor, resourceColor, severityColor } from '@/lib/v2-helpers';
 
 describe('v2-helpers (#396)', () => {
   afterEach(() => {
@@ -52,6 +52,21 @@ describe('v2-helpers (#396)', () => {
       expect(resourceColor(79.9)).toBe('#FF9F0A');
       expect(resourceColor(80)).toBe('#FF453A');
       expect(resourceColor(100)).toBe('#FF453A');
+    });
+  });
+
+  describe('severityColor', () => {
+    it('maps known severities to their colors', () => {
+      expect(severityColor('critical')).toBe('#FF453A');
+      expect(severityColor('high')).toBe('#FF6B35');
+      expect(severityColor('medium')).toBe('#FF9F0A');
+      expect(severityColor('warning')).toBe('#FF9F0A');
+      expect(severityColor('low')).toBe('#30D158');
+    });
+
+    it('falls back to blue for unknown severities', () => {
+      expect(severityColor('info')).toBe('#0A84FF');
+      expect(severityColor('')).toBe('#0A84FF');
     });
   });
 });

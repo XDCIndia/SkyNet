@@ -108,6 +108,15 @@ describe('GET /api/v1/alerts/active — anonymous read (dashboard bell icon)', (
     });
   });
 
+  it('uses a type-safe JOIN so UUID/integer mismatches do not 500 (#354)', async () => {
+    mockGetActive([]);
+    const req = createMockRequest('GET', '/api/v1/alerts/active');
+    await GET(req);
+    const firstCallArgs = mockPgClient.query.mock.calls[0];
+    const sql = firstCallArgs[0] as string;
+    expect(sql).toContain('LEFT JOIN skynet.alert_rules ar ON a.rule_id::text = ar.id::text');
+  });
+
   it('releases the db client when the query succeeds', async () => {
     mockGetActive();
     const req = createMockRequest('GET', '/api/v1/alerts/active');
@@ -138,6 +147,18 @@ describe('GET /api/v1/alerts/active — anonymous read (dashboard bell icon)', (
     const firstCallArgs = mockPgClient.query.mock.calls[0];
     // values: [status('active'), nodeId, limit]
     expect(firstCallArgs[1]).toContain(uuid);
+  });
+
+  it('numbers placeholders sequentially without gaps (#356)', async () => {
+    mockGetActive([]);
+    const uuid = '123e4567-e89b-42d3-a456-426614174000';
+    const req = createMockRequest('GET', `/api/v1/alerts/active?nodeId=${uuid}&limit=20`);
+    await GET(req);
+    const [sql, params] = mockPgClient.query.mock.calls[0] as [string, unknown[]];
+    expect(sql).toContain('a.status = $1');
+    expect(sql).toContain('a.node_id = $2');
+    expect(sql).toContain('LIMIT $3');
+    expect(params).toEqual(['active', uuid, 20]);
   });
 
   it('rejects limit above the schema maximum of 100 (#164)', async () => {

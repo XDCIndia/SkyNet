@@ -22,7 +22,8 @@ export function rpcUrlForChain(chainId: number): string {
     ? (env as unknown as Record<string, string | undefined>)[cfg.rpcEnvKey]
     : undefined;
   if (url) return url;
-  return env.XDC_RPC_URL;
+  // #135: RPC_URL is canonical; XDC_RPC_URL is the deprecated fallback.
+  return env.RPC_URL ?? env.XDC_RPC_URL;
 }
 
 export function getRpcUrl(network?: string | null): string {

@@ -23,4 +23,9 @@ export default defineConfig({
       '@': path.resolve(__dirname),
     },
   },
+  // Components are authored for Next.js's automatic JSX runtime; align
+  // vitest's esbuild transform so JSX tests run in the node environment.
+  esbuild: {
+    jsx: 'automatic',
+  },
 });

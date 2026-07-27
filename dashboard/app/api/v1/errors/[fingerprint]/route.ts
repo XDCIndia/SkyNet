@@ -88,5 +88,14 @@ async function patchHandler(
   return NextResponse.json({ success: true, data: updated });
 }
 
-export const GET = withErrorHandling(getHandler);
-export const PATCH = withErrorHandling(patchHandler);
+const wrappedGet = withErrorHandling(getHandler);
+export const GET = (
+  request: NextRequest,
+  context: { params: Promise<{ fingerprint: string }> }
+) => wrappedGet(request, context);
+
+const wrappedPatch = withErrorHandling(patchHandler);
+export const PATCH = (
+  request: NextRequest,
+  context: { params: Promise<{ fingerprint: string }> }
+) => wrappedPatch(request, context);

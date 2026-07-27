@@ -2,7 +2,9 @@
 
 import { useState, useEffect, useRef, useCallback, useMemo, useId } from "react";
 import { timeAgo, fetchErrorMessage, sparklineGradientId } from "@/lib/v2-helpers";
+import { startVisibilityPolling } from "@/lib/hooks/useVisibilityPolling";
 import { ErrorState } from "@/components/ui";
+import TerminalHero from "@/components/TerminalHero";
 
 interface NodeData {
   id: string; name: string; host: string; clientType: string; nodeType: string;
@@ -82,21 +84,6 @@ function HexIndicator({ value, max, color, label }: { value: number; max: number
         <text x="18" y="20" textAnchor="middle" fill={value > 0 ? color : "rgba(255,255,255,0.2)"} fontSize="11" fontWeight="700" fontFamily="'Outfit',sans-serif">{value}</text>
       </svg>
       <span style={{ fontSize: 9, color: "rgba(255,255,255,0.35)", fontWeight: 500, textAlign: "center" }}>{label}</span>
-    </div>
-  );
-}
-
-function ChainBlocks() {
-  return (
-    <div style={{ display: "flex", alignItems: "center" }}>
-      {Array.from({ length: 5 }, (_, i) => (
-        <div key={i} style={{ display: "flex", alignItems: "center", opacity: 0, animation: `chainSlide 0.4s ease ${i * 0.08}s forwards` }}>
-          <div style={{ width: 24, height: 24, borderRadius: 5, background: i === 4 ? "linear-gradient(135deg,rgba(0,212,255,0.25),rgba(0,212,255,0.08))" : "rgba(255,255,255,0.04)", border: `1px solid ${i === 4 ? "rgba(0,212,255,0.3)" : "rgba(255,255,255,0.06)"}`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 7, fontWeight: 700, color: i === 4 ? "rgba(0,212,255,0.9)" : "rgba(255,255,255,0.2)", fontFamily: "'JetBrains Mono',monospace" }}>
-            {i === 4 ? "◆" : "▪"}
-          </div>
-          {i < 4 && <div style={{ width: 10, height: 1, background: "rgba(0,212,255,0.12)" }} />}
-        </div>
-      ))}
     </div>
   );
 }
@@ -200,17 +187,14 @@ export default function SkyNetV2Dashboard() {
       else throw new Error(json.error || 'Fleet status request failed');
     } catch (e) {
       if (signal?.aborted) return;
-      console.error(e);
       setError(fetchErrorMessage(e, 'Failed to load fleet status'));
     } finally { if (!signal?.aborted) setLoading(false); }
   }, []);
 
   useEffect(() => {
     const controller = new AbortController();
-    const load = () => fetchFleet(controller.signal);
-    load();
-    const t = setInterval(load, 15000);
-    return () => { clearInterval(t); controller.abort(); };
+    const stop = startVisibilityPolling(() => fetchFleet(controller.signal), 15000);
+    return () => { stop(); controller.abort(); };
   }, [fetchFleet]);
 
   const nodes: NodeData[] = fleet?.nodes || [];
@@ -275,25 +259,17 @@ export default function SkyNetV2Dashboard() {
         </div>
       )}
 
-      {/* Header */}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 26, opacity: 0, animation: "fadeUp 0.8s ease 0.1s forwards", flexWrap: "wrap", gap: 14 }}>
-        <div>
-          <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 5 }}>
-            <h1 style={{ fontSize: 26, fontWeight: 800, letterSpacing: "-0.04em", background: "linear-gradient(135deg,white 60%,rgba(0,212,255,0.6))", WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent" }}>Network Health</h1>
-            <div style={{ display: "flex", alignItems: "center", gap: 5, padding: "3px 10px", borderRadius: 14, background: "rgba(0,212,255,0.06)", border: "1px solid rgba(0,212,255,0.12)" }}>
-              <div style={{ width: 5, height: 5, borderRadius: "50%", background: "#0AD4FF", animation: "pulse 2s ease infinite" }} />
-              <span style={{ fontSize: 9, fontWeight: 600, color: "rgba(0,212,255,0.7)", letterSpacing: ".06em" }}>LIVE</span>
-            </div>
-          </div>
-          <span style={{ fontSize: 12, color: "rgba(255,255,255,0.3)" }}>All Networks · {secondsAgo == null ? '—' : secondsAgo < 5 ? "just now" : `${secondsAgo}s ago`}</span>
-        </div>
-        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-          <ChainBlocks />
-          <div style={{ width: 52, height: 52, borderRadius: 14, background: "linear-gradient(135deg,rgba(48,209,88,0.12),rgba(48,209,88,0.04))", border: "1px solid rgba(48,209,88,0.2)", display: "flex", alignItems: "center", justifyContent: "center", flexDirection: "column" }}>
-            <span style={{ fontSize: 20, fontWeight: 800, color: "#30D158", lineHeight: 1 }}>{fleet?.healthScore ?? 0}</span>
-            <span style={{ fontSize: 6, fontWeight: 700, color: "rgba(48,209,88,0.6)", letterSpacing: ".1em" }}>SCORE</span>
-          </div>
-        </div>
+      {/* Terminal-style hero (Issue #77) */}
+      <div className="mb-8">
+        <TerminalHero
+          totalNodes={total}
+          healthyNodes={healthy}
+          syncingNodes={syncing}
+          offlineNodes={offline}
+          healthScore={fleet?.healthScore ?? 0}
+          nodes={nodes}
+          secondsAgo={secondsAgo}
+        />
       </div>
 
       {/* Hex Metrics */}

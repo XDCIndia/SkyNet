@@ -1,7 +1,11 @@
 'use client';
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useCallback, useMemo } from 'react';
 import Link from 'next/link';
+import { useVisibilityPolling } from '@/lib/hooks/useVisibilityPolling';
+import { useDebounce } from '@/lib/hooks/useDebounce';
+import { ErrorState } from '@/components/ui';
+import { statusColor, resourceColor, clientColor, timeAgo, fetchErrorMessage } from '@/lib/v2-helpers';
 
 interface Node {
   id: string;
@@ -27,38 +31,6 @@ interface Node {
   os_info?: any;
 }
 
-function statusColor(s: string) {
-  if (s === 'healthy') return '#30D158';
-  if (s === 'syncing') return '#0AD4FF';
-  if (s === 'degraded') return '#FF9F0A';
-  return '#FF453A';
-}
-
-function resourceColor(v: number) {
-  if (v < 50) return '#30D158';
-  if (v < 80) return '#FF9F0A';
-  return '#FF453A';
-}
-
-function clientColor(c: string) {
-  const lc = c.toLowerCase();
-  if (lc.includes('geth')) return '#0A84FF';
-  if (lc.includes('erigon')) return '#FF9F0A';
-  if (lc.includes('nethermind')) return '#BF5AF2';
-  if (lc.includes('reth')) return '#30D158';
-  return 'rgba(255,255,255,0.4)';
-}
-
-function timeAgo(ts: string) {
-  const diff = Date.now() - new Date(ts).getTime();
-  const s = Math.floor(diff / 1000);
-  const m = Math.floor(s / 60);
-  const h = Math.floor(m / 60);
-  if (h > 0) return `${h}h ago`;
-  if (m > 0) return `${m}m ago`;
-  return `${s}s ago`;
-}
-
 function MiniBar({ value, color }: { value: number; color: string }) {
   return (
     <div style={{ flex: 1 }}>
@@ -77,28 +49,32 @@ export default function V2NodesPage() {
   const [nodes, setNodes] = useState<Node[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const debouncedSearch = useDebounce(search, 300);
   const [filterStatus, setFilterStatus] = useState('all');
   const [filterClient, setFilterClient] = useState('all');
   const [filterNetwork, setFilterNetwork] = useState('all');
   const [sortBy, setSortBy] = useState<'name' | 'blockHeight' | 'syncPercent'>('blockHeight');
+  const [error, setError] = useState<string | null>(null);
 
   const fetchNodes = useCallback(async () => {
     try {
+      setError(null);
       const res = await fetch('/api/v1/fleet/status', { cache: 'no-store' });
+      if (!res.ok) throw new Error(`Fleet status request failed (${res.status})`);
       const data = await res.json();
-      if (data.success) setNodes(data.data?.nodes || []);
+      if (data.success) {
+        setNodes(data.data?.nodes || []);
+      } else {
+        setError(data.error || 'Failed to load nodes');
+      }
     } catch (e) {
-      console.error(e);
+      setError(fetchErrorMessage(e, 'Failed to load nodes'));
     } finally {
       setLoading(false);
     }
   }, []);
 
-  useEffect(() => {
-    fetchNodes();
-    const t = setInterval(fetchNodes, 15000);
-    return () => clearInterval(t);
-  }, [fetchNodes]);
+  useVisibilityPolling(fetchNodes, 15000);
 
   const stats = useMemo(() => ({
     total: nodes.length,
@@ -112,7 +88,7 @@ export default function V2NodesPage() {
 
   const filtered = useMemo(() => {
     let r = nodes;
-    if (search) r = r.filter(n => n.name.toLowerCase().includes(search.toLowerCase()) || n.host?.toLowerCase().includes(search.toLowerCase()));
+    if (debouncedSearch) r = r.filter(n => n.name.toLowerCase().includes(debouncedSearch.toLowerCase()) || n.host?.toLowerCase().includes(debouncedSearch.toLowerCase()));
     if (filterStatus !== 'all') r = r.filter(n => n.status === filterStatus);
     if (filterClient !== 'all') r = r.filter(n => n.clientType === filterClient);
     if (filterNetwork !== 'all') r = r.filter(n => n.network === filterNetwork);
@@ -121,7 +97,7 @@ export default function V2NodesPage() {
       if (sortBy === 'syncPercent') return b.syncPercent - a.syncPercent;
       return b.blockHeight - a.blockHeight;
     });
-  }, [nodes, search, filterStatus, filterClient, filterNetwork, sortBy]);
+  }, [nodes, debouncedSearch, filterStatus, filterClient, filterNetwork, sortBy]);
 
   const statCards = [
     { label: 'TOTAL NODES', value: stats.total, color: '#0AD4FF', sub: 'fleet nodes' },
@@ -138,8 +114,32 @@ export default function V2NodesPage() {
     );
   }
 
+  // Full-page error only when there is no data to show; with stale data a
+  // banner (below) keeps the last good snapshot visible while retrying.
+  if (error && nodes.length === 0) {
+    return (
+      <div className="glass-card" style={{ marginTop: 24 }}>
+        <ErrorState
+          title="Unable to load nodes"
+          message={error}
+          onRetry={fetchNodes}
+        />
+      </div>
+    );
+  }
+
   return (
     <div>
+      {/* Stale-data error banner: last good snapshot stays visible, retry offered */}
+      {error && (
+        <div role="alert" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, padding: '10px 14px', marginBottom: 14, borderRadius: 10, background: 'rgba(255,69,58,0.08)', border: '1px solid rgba(255,69,58,0.25)', flexWrap: 'wrap' }}>
+          <span style={{ fontSize: 12, color: '#FF453A' }}>Unable to refresh nodes: {error}. Showing last known data.</span>
+          <button onClick={fetchNodes}
+            style={{ padding: '5px 12px', borderRadius: 8, background: 'rgba(255,69,58,0.1)', border: '1px solid rgba(255,69,58,0.3)', color: '#FF453A', fontSize: 11, fontWeight: 600, cursor: 'pointer' }}>
+            ↺ Retry
+          </button>
+        </div>
+      )}
       {/* Header */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 24, flexWrap: 'wrap', gap: 12, opacity: 0, animation: 'fadeUp .8s ease .1s forwards' }}>
         <div>

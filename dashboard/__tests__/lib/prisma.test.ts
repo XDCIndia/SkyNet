@@ -69,6 +69,18 @@ describe('prisma/schema.prisma', () => {
       expect(schema).toContain(`@@map("${table}")`);
     }
   });
+
+  it('covers the schema-orm tables added by migrations 126–127 (#369, #368)', () => {
+    for (const table of [
+      'consensus_health_scores',
+      'consensus_metrics',
+      'masternode_history',
+      'masternode_metrics',
+      'masternode_scores',
+    ]) {
+      expect(schema).toContain(`@@map("${table}")`);
+    }
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -83,6 +95,8 @@ describe('lib/prisma', () => {
     expect(typeof prisma.node.findUnique).toBe('function');
     expect(typeof prisma.nodeMetric.findMany).toBe('function');
     expect(typeof prisma.incident.create).toBe('function');
+    expect(typeof prisma.consensusHealthScore.findMany).toBe('function');
+    expect(typeof prisma.masternodeScore.findMany).toBe('function');
     expect(typeof prisma.$queryRaw).toBe('function');
   });
 

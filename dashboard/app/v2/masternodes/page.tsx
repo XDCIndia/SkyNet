@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useCallback, useMemo } from 'react';
+import { useVisibilityPolling } from '@/lib/hooks/useVisibilityPolling';
 
 interface Masternode {
   address: string;
@@ -78,18 +79,14 @@ export default function V2MasternodesPage() {
         all.push(...(p.masternodes || []), ...(p.standbynodes || []), ...(p.penalized || []));
       }
       setMasternodes(all);
-    } catch (e) {
-      console.error(e);
+    } catch {
+      // Failures are surfaced through stale/empty UI state rather than the console.
     } finally {
       setLoading(false);
     }
   }, []);
 
-  useEffect(() => {
-    fetchData();
-    const t = setInterval(fetchData, 15000);
-    return () => clearInterval(t);
-  }, [fetchData]);
+  useVisibilityPolling(fetchData, 15000);
 
   const stats = useMemo(() => ({
     active: masternodes.filter(m => m.status === 'active').length,

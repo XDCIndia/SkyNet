@@ -21,11 +21,21 @@ import { reportJobRun } from './job-monitor';
 import { env } from './env';
 import { getChainConfig } from './chains';
 import { parseHexBlockNumber } from './rpc-probes';
-import {
-  fireContractEventAlert,
-  type AlertSeverity,
-  type ContractEventAlertInput,
-} from './alert-engine';
+/** Alert severity levels (duplicated from lib/alert-engine.ts to keep this module free of alert-engine runtime imports). */
+type AlertSeverity = 'critical' | 'warning' | 'info';
+
+/** Shape passed to the alert firing callback (mirrors lib/alert-engine.ts). */
+interface ContractEventAlertInput {
+  watchId: number | string;
+  label: string;
+  address: string;
+  eventSignature: string | null;
+  severity: AlertSeverity;
+  /** Sanitised by the caller — treated as hostile RPC output here. */
+  txHash: string;
+  logIndex: number;
+  blockNumber: number;
+}
 
 // ─────────────────────────────────────────────────────────────
 // Types + tuning
@@ -179,7 +189,7 @@ type FireFn = (input: ContractEventAlertInput) => Promise<number | null>;
 export interface PollDeps {
   queryFn?: QueryFn;
   fetchImpl?: typeof fetch;
-  fireFn?: FireFn;
+  fireFn: FireFn;
   rpcUrlForChain?: (chainId: number) => string | null;
 }
 
@@ -207,10 +217,10 @@ async function markErrored(
  * One poll cycle over all active watches. Never throws.
  * Deps are injectable for tests; production uses lib/db + global fetch.
  */
-export async function pollContractWatches(deps: PollDeps = {}): Promise<WatchPollSummary> {
+export async function pollContractWatches(deps: PollDeps): Promise<WatchPollSummary> {
   const queryFn: QueryFn = deps.queryFn ?? query;
   const fetchImpl = deps.fetchImpl ?? fetch;
-  const fireFn: FireFn = deps.fireFn ?? fireContractEventAlert;
+  const fireFn: FireFn = deps.fireFn;
   const urlForChain = deps.rpcUrlForChain ?? rpcUrlForChain;
 
   const summary: WatchPollSummary = {
@@ -387,11 +397,14 @@ export async function pollContractWatches(deps: PollDeps = {}): Promise<WatchPol
 let _watchInterval: NodeJS.Timeout | null = null;
 let _bootTimeout: NodeJS.Timeout | null = null;
 
-export function startContractWatchPoller(intervalMs = 60_000): void {
+export function startContractWatchPoller(
+  intervalMs = 60_000,
+  fireFn: FireFn
+): void {
   if (_watchInterval || _bootTimeout) return; // already running
   // #375 — report every cycle to the job monitor (state, heartbeat, failure alert)
   const run = () =>
-    pollContractWatches()
+    pollContractWatches({ fireFn })
       .then(() => reportJobRun('ContractWatchPoller', true))
       .catch((err) => {
         reportJobRun('ContractWatchPoller', false, err);

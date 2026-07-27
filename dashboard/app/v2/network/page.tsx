@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { ErrorState } from '@/components/ui';
+import { startVisibilityPolling } from '@/lib/hooks/useVisibilityPolling';
 import { fetchErrorMessage } from '@/lib/v2-helpers';
 
 const V2_BACKOFF_BASE_MS = 5_000;
@@ -111,7 +112,6 @@ export default function V2NetworkPage() {
         });
       }
     } catch (e) {
-      console.error(e);
       recordFailure(e, 'Failed to fetch network data');
     } finally {
       setLoading(false);
@@ -129,10 +129,9 @@ export default function V2NetworkPage() {
   }, [fetchData]);
 
   useEffect(() => {
-    fetchData();
-    const t = setInterval(fetchData, 15000);
+    const stop = startVisibilityPolling(fetchData, 15000);
     return () => {
-      clearInterval(t);
+      stop();
       if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
     };
   }, [fetchData]);

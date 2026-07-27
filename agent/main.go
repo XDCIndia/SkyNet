@@ -6,6 +6,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -48,6 +49,12 @@ type Heartbeat struct {
 	NetRxBps     float64 `json:"net_rx_bps"`
 	NetTxBps     float64 `json:"net_tx_bps"`
 	Version      string  `json:"version"`
+	// Blockchain health from the local XDC JSON-RPC (#416).
+	BlockHeight  int64   `json:"block_height,omitempty"`
+	PeerCount    int     `json:"peer_count,omitempty"`
+	Syncing      bool    `json:"is_syncing,omitempty"`
+	SyncProgress float64 `json:"sync_progress,omitempty"`
+	RPCLatencyMs int64   `json:"rpc_latency_ms,omitempty"`
 	// Snapshot carries snapshot integrity + restore telemetry (#733); nil
 	// when the agent has no snapshot state file configured.
 	Snapshot *SnapshotTelemetry `json:"snapshot,omitempty"`
@@ -272,8 +279,15 @@ func defaultSpoolDir() string {
 }
 
 func main() {
-	nodeID := flag.String("node-id", "", "Unique node identifier (required)")
-	endpoint := flag.String("endpoint", "http://localhost:3000/api/heartbeat", "Dashboard API endpoint")
+	nodeID := flag.String("node-id", "", "Unique node identifier (required unless auto-registration is used)")
+	apiKey := flag.String("api-key", "", "Dashboard API key (or set XDCNET_API_KEY)")
+	endpoint := flag.String("endpoint", "http://localhost:3000/api/v1/nodes/heartbeat", "Dashboard heartbeat API endpoint")
+	identifyEndpoint := flag.String("identify-endpoint", "", "Auto-registration endpoint (default: derived from --endpoint)")
+	stateFile := flag.String("state-file", "", "Persisted credential file (default: platform state path)")
+	xdcRPCURL := flag.String("xdc-rpc-url", "", "XDC node JSON-RPC URL (default: http://127.0.0.1:38545/)")
+	notificationEndpoint := flag.String("notification-endpoint", "", "Notification endpoint (default: derived from --endpoint)")
+	network := flag.String("network", "mainnet", "XDC network name")
+	clientType := flag.String("client-type", "XDC", "XDC client type reported during registration")
 	interval := flag.Duration("interval", 30*time.Second, "Heartbeat interval")
 	spoolDir := flag.String("spool-dir", "", "Directory for the store-and-forward spool (default: user cache dir; \"off\" disables)")
 	spoolMaxEntries := flag.Int("spool-max-entries", 10000, "Max buffered heartbeats (oldest dropped beyond this)")
@@ -295,10 +309,94 @@ func main() {
 	if *nodeID == "" {
 		if v := os.Getenv("XDCNET_NODE_ID"); v != "" {
 			*nodeID = v
-		} else {
-			log.Fatal("--node-id is required (or set XDCNET_NODE_ID)")
 		}
 	}
+	if *apiKey == "" {
+		*apiKey = os.Getenv("XDCNET_API_KEY")
+	}
+	if *stateFile == "" {
+		*stateFile = os.Getenv("XDCNET_STATE_FILE")
+	}
+	if *stateFile == "" {
+		*stateFile = defaultStateFilePath()
+	}
+	if *identifyEndpoint == "" {
+		*identifyEndpoint = os.Getenv("XDCNET_IDENTIFY_ENDPOINT")
+	}
+	if *xdcRPCURL == "" {
+		if v := os.Getenv("XDC_RPC_URL"); v != "" {
+			*xdcRPCURL = v
+		} else {
+			*xdcRPCURL = "http://127.0.0.1:38545/"
+		}
+	}
+	if *notificationEndpoint == "" {
+		*notificationEndpoint = os.Getenv("XDCNET_NOTIFICATION_ENDPOINT")
+	}
+	if v := os.Getenv("XDCNET_NETWORK"); v != "" {
+		*network = v
+	}
+	if v := os.Getenv("XDCNET_CLIENT_TYPE"); v != "" {
+		*clientType = v
+	}
+	if *identifyEndpoint == "" {
+		*identifyEndpoint = deriveIdentifyURL(*endpoint)
+	}
+	if *notificationEndpoint == "" {
+		*notificationEndpoint = deriveNotificationURL(*endpoint)
+	}
+
+	// Auto-registration / credential recovery (#417).
+	var state *AgentState
+	autoRegistered := false
+	registerOrRecover := func() *AgentState {
+		ip, err := defaultPublicIPResolver.PublicIP()
+		if err != nil {
+			log.Fatalf("Cannot determine public IP for auto-registration: %v", err)
+		}
+		fp := ""
+		if state != nil && state.Fingerprint != "" {
+			fp = state.Fingerprint
+		} else {
+			fp = fingerprint("", ip, *clientType, *network)
+		}
+		req := IdentifyRequest{
+			Fingerprint: fp,
+			IP:          ip,
+			ClientType:  *clientType,
+			Network:     *network,
+		}
+		s, err := registerNode(*identifyEndpoint, req)
+		if err != nil {
+			log.Fatalf("Auto-registration failed: %v", err)
+		}
+		if err := saveState(*stateFile, s); err != nil {
+			log.Printf("WARN failed to persist credentials: %v", err)
+		}
+		return s
+	}
+
+	if *nodeID == "" {
+		if s, err := loadState(*stateFile); err == nil {
+			state = s
+			*nodeID = s.NodeID
+			*apiKey = s.APIKey
+			autoRegistered = true
+			log.Printf("Loaded persisted credentials for node %s (%s)", s.NodeID, s.Name)
+		} else {
+			log.Printf("No persisted credentials found (%v); attempting auto-registration", err)
+			state = registerOrRecover()
+			*nodeID = state.NodeID
+			*apiKey = state.APIKey
+			autoRegistered = true
+			log.Printf("Auto-registered node %s (%s)", state.NodeID, state.Name)
+		}
+	}
+
+	if strings.Contains(*endpoint, "/api/v1/nodes") && *apiKey == "" {
+		log.Fatal("--api-key or XDCNET_API_KEY is required for the dashboard node endpoint")
+	}
+
 	if *spoolDir == "" {
 		if v := os.Getenv("XDCNET_SPOOL_DIR"); v != "" {
 			*spoolDir = v
@@ -368,7 +466,23 @@ func main() {
 		}
 	}
 
-	post := func(payload []byte) error { return postHeartbeat(*endpoint, payload) }
+	authFailed := false
+	post := func(payload []byte) error {
+		err := postHeartbeat(*endpoint, *apiKey, payload)
+		if _, ok := err.(*authError); ok {
+			authFailed = true
+		}
+		return err
+	}
+
+	// XDC blockchain health (#416): query the local JSON-RPC on every heartbeat.
+	var xdc *xdcClient
+	if *xdcRPCURL != "off" {
+		xdc = newXDCClient(*xdcRPCURL)
+		log.Printf("XDC RPC health checks enabled (%s)", *xdcRPCURL)
+	}
+	rpcFailures := 0
+	rpcNotified := false
 
 	// Snapshot integrity + restore telemetry (#733): when a state file is
 	// configured, each heartbeat reports the last restore outcome and whether
@@ -452,12 +566,20 @@ func main() {
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 
 	// Send initial heartbeat immediately
-	sendHeartbeat(collector, spool, snapMon, driftMon, disco, plugins, highRes, post, *nodeID)
+	sendHeartbeat(collector, xdc, &rpcFailures, &rpcNotified, *notificationEndpoint, *apiKey, spool, snapMon, driftMon, disco, plugins, highRes, post, *nodeID)
 
 	for {
 		select {
 		case <-ticker.C:
-			sendHeartbeat(collector, spool, snapMon, driftMon, disco, plugins, highRes, post, *nodeID)
+			sendHeartbeat(collector, xdc, &rpcFailures, &rpcNotified, *notificationEndpoint, *apiKey, spool, snapMon, driftMon, disco, plugins, highRes, post, *nodeID)
+			if authFailed && autoRegistered {
+				authFailed = false
+				log.Printf("API key rejected; re-registering node")
+				state = registerOrRecover()
+				*nodeID = state.NodeID
+				*apiKey = state.APIKey
+				log.Printf("Re-registered as node %s (%s)", state.NodeID, state.Name)
+			}
 		case sig := <-sigCh:
 			log.Printf("Received %s, shutting down", sig)
 			close(logStop)
@@ -465,6 +587,16 @@ func main() {
 			return
 		}
 	}
+}
+
+// authError signals that the dashboard rejected the API key. The agent can
+// recover by re-registering when auto-registration is enabled.
+type authError struct {
+	status int
+}
+
+func (e *authError) Error() string {
+	return fmt.Sprintf("authentication failed: HTTP %d", e.status)
 }
 
 // postJSON delivers one serialized JSON payload. Transport errors and 5xx
@@ -482,21 +614,81 @@ func postJSON(endpoint string, body []byte) error {
 		return fmt.Errorf("server returned %d", resp.StatusCode)
 	}
 	if resp.StatusCode >= 300 {
+		log.Printf("WARN POST %s returned %d", endpoint, resp.StatusCode)
+	}
+	return nil
+}
+
+// postHeartbeat delivers one serialized heartbeat, attaching the API key when
+// available. HTTP 401/403 are returned as authErrors so the caller can
+// re-register if credentials were persisted.
+func postHeartbeat(endpoint, apiKey string, body []byte) error {
+	req, err := http.NewRequest(http.MethodPost, endpoint, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if apiKey != "" {
+		req.Header.Set("Authorization", "Bearer "+apiKey)
+	}
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		return &authError{status: resp.StatusCode}
+	}
+	if resp.StatusCode >= 500 {
+		return fmt.Errorf("server returned %d", resp.StatusCode)
+	}
+	if resp.StatusCode >= 300 {
 		log.Printf("WARN heartbeat returned %d", resp.StatusCode)
 	}
 	return nil
 }
 
-// postHeartbeat delivers one serialized heartbeat via postJSON.
-func postHeartbeat(endpoint string, body []byte) error {
-	return postJSON(endpoint, body)
+// notificationPayload is the body sent to /api/v1/notifications.
+type notificationPayload struct {
+	NodeID   string         `json:"nodeId"`
+	Level    string         `json:"level"`
+	Title    string         `json:"title"`
+	Message  string         `json:"message,omitempty"`
+	Type     string         `json:"type,omitempty"`
+	Metadata map[string]any `json:"metadata,omitempty"`
+}
+
+// postNotification sends an agent notification to the dashboard.
+func postNotification(endpoint, apiKey string, p notificationPayload) error {
+	body, err := json.Marshal(p)
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequest(http.MethodPost, endpoint, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if apiKey != "" {
+		req.Header.Set("Authorization", "Bearer "+apiKey)
+	}
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		return fmt.Errorf("notification returned %d", resp.StatusCode)
+	}
+	return nil
 }
 
 // sendHeartbeat collects and delivers one heartbeat. Before sending the
 // fresh sample it replays anything buffered in the spool (oldest first,
 // original timestamps intact); if the fresh heartbeat itself cannot be
 // delivered it is appended to the spool for a later attempt.
-func sendHeartbeat(collector *Collector, spool *Spool, snapMon *SnapshotMonitor, driftMon *DriftMonitor, disco *DiscoveryMonitor, plugins *PluginRunner, highRes *HighResSampler, post func(payload []byte) error, nodeID string) {
+func sendHeartbeat(collector *Collector, xdc *xdcClient, rpcFailures *int, rpcNotified *bool, notificationEndpoint, apiKey string, spool *Spool, snapMon *SnapshotMonitor, driftMon *DriftMonitor, disco *DiscoveryMonitor, plugins *PluginRunner, highRes *HighResSampler, post func(payload []byte) error, nodeID string) {
 	hb := newHeartbeat(nodeID, collector.Collect(time.Now()))
 	if snapMon != nil {
 		hb.Snapshot = snapMon.Telemetry()
@@ -512,6 +704,39 @@ func sendHeartbeat(collector *Collector, spool *Spool, snapMon *SnapshotMonitor,
 	}
 	if highRes != nil {
 		hb.HighRes = highRes.Report(time.Now())
+	}
+
+	// Blockchain health from the local XDC JSON-RPC (#416).
+	if xdc != nil {
+		health, err := xdc.Health(context.Background())
+		if err != nil {
+			*rpcFailures++
+			log.Printf("WARN XDC RPC health failed: %v", err)
+		} else {
+			*rpcFailures = 0
+			*rpcNotified = false
+			hb.BlockHeight = health.BlockHeight
+			hb.PeerCount = health.PeerCount
+			hb.Syncing = health.Syncing
+			hb.SyncProgress = health.SyncProgress
+			hb.RPCLatencyMs = health.RPCLatencyMs
+		}
+		if *rpcFailures >= 3 && !*rpcNotified && notificationEndpoint != "" {
+			if notifyErr := postNotification(notificationEndpoint, apiKey, notificationPayload{
+				NodeID:  nodeID,
+				Level:   "critical",
+				Title:   "XDC RPC unreachable",
+				Message: err.Error(),
+				Type:    "rpc_error",
+				Metadata: map[string]any{
+					"consecutive_failures": *rpcFailures,
+					"rpc_url":              xdc.rpcURL,
+				},
+			}); notifyErr == nil {
+				*rpcNotified = true
+				log.Printf("Sent rpc_error notification")
+			}
+		}
 	}
 
 	body, err := json.Marshal(hb)

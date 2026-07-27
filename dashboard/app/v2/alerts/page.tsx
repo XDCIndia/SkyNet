@@ -1,6 +1,8 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useCallback } from 'react';
+import { useVisibilityPolling } from '@/lib/hooks/useVisibilityPolling';
+import { severityColor, timeAgo } from '@/lib/v2-helpers';
 
 interface Alert {
   id: string;
@@ -26,24 +28,6 @@ interface AlertRule {
   isActive: boolean;
 }
 
-function severityColor(s: string) {
-  if (s === 'critical') return '#FF453A';
-  if (s === 'warning') return '#FF9F0A';
-  return '#0A84FF';
-}
-
-function timeAgo(ts: string) {
-  const diff = Date.now() - new Date(ts).getTime();
-  const s = Math.floor(diff / 1000);
-  const m = Math.floor(s / 60);
-  const h = Math.floor(m / 60);
-  const d = Math.floor(h / 24);
-  if (d > 0) return `${d}d ago`;
-  if (h > 0) return `${h}h ago`;
-  if (m > 0) return `${m}m ago`;
-  return `${s}s ago`;
-}
-
 export default function V2AlertsPage() {
   const [alerts, setAlerts] = useState<Alert[]>([]);
   const [rules, setRules] = useState<AlertRule[]>([]);
@@ -66,18 +50,13 @@ export default function V2AlertsPage() {
         const d = await rulesRes.json();
         setRules(d.data || d.rules || []);
       }
-    } catch (e) {
-      console.error(e);
+    } catch {
     } finally {
       setLoading(false);
     }
   }, []);
 
-  useEffect(() => {
-    fetchData();
-    const t = setInterval(fetchData, 15000);
-    return () => clearInterval(t);
-  }, [fetchData]);
+  useVisibilityPolling(fetchData, 15000);
 
   const activeAlerts = alerts.filter(a => a.status === 'active' || a.status === 'firing');
   const resolvedAlerts = alerts.filter(a => a.status === 'resolved');
@@ -93,8 +72,7 @@ export default function V2AlertsPage() {
       });
       setShowNewRule(false);
       fetchData();
-    } catch (e) {
-      console.error(e);
+    } catch {
     }
   };
 

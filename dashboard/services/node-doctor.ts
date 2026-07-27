@@ -38,24 +38,24 @@ const TEMPLATES: Record<string, (ctx: any) => { narrative: string; recommendatio
 };
 
 export async function diagnoseNode(nodeId: string): Promise<Diagnosis> {
-  const node = await query(`SELECT * FROM nodes WHERE id = $1`, [nodeId]);
+  const node = await query(`SELECT * FROM skynet.nodes WHERE id = $1`, [nodeId]);
   if (!node.rows?.[0]) throw new Error('Node not found');
   const n = node.rows[0];
 
   const alerts = await query(
-    `SELECT * FROM alerts WHERE node_id = $1 AND resolved_at IS NULL ORDER BY created_at DESC LIMIT 5`,
+    `SELECT * FROM skynet.alerts WHERE node_id = $1 AND resolved_at IS NULL ORDER BY created_at DESC LIMIT 5`,
     [nodeId]
   );
 
   const lastSeen = n.last_seen ? (Date.now() - new Date(n.last_seen).getTime()) / 60000 : Infinity;
-  const ctx = { name: n.name, block: n.block_number, peers: n.peer_count ?? 0, avgPeers: 10, offlineMinutes: Math.round(lastSeen), stalledMinutes: Math.round(lastSeen) };
+  const ctx = { name: n.name, block: n.block_height, peers: n.peer_count ?? 0, avgPeers: 10, offlineMinutes: Math.round(lastSeen), stalledMinutes: Math.round(lastSeen) };
 
   let templateKey = 'healthy';
   let status: Diagnosis['status'] = 'healthy';
 
   if (lastSeen > 5) { templateKey = 'offline'; status = 'critical'; }
-  else if (alerts.rows?.some((a: any) => a.type === 'divergence')) { templateKey = 'divergence'; status = 'critical'; }
-  else if (alerts.rows?.some((a: any) => a.type === 'sync_stall')) { templateKey = 'sync_stall'; status = 'warning'; }
+  else if (alerts.rows?.some((a: any) => a.rule_type === 'divergence')) { templateKey = 'divergence'; status = 'critical'; }
+  else if (alerts.rows?.some((a: any) => a.rule_type === 'sync_stall')) { templateKey = 'sync_stall'; status = 'warning'; }
   else if ((n.peer_count ?? 0) < 2) { templateKey = 'peer_drop'; status = 'warning'; }
 
   const { narrative, recommendations } = TEMPLATES[templateKey]!(ctx);

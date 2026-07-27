@@ -150,23 +150,22 @@ export async function getLog(options: {
 }[]> {
   const conditions: string[] = [];
   const params: unknown[] = [];
-  let paramIdx = 1;
 
   if (options.actor) {
-    conditions.push(`actor = $${paramIdx++}`);
     params.push(options.actor);
+    conditions.push(`actor = $${params.length}`);
   }
   if (options.action) {
-    conditions.push(`action = $${paramIdx++}`);
     params.push(options.action);
+    conditions.push(`action = $${params.length}`);
   }
   if (options.resourceId) {
-    conditions.push(`resource_id = $${paramIdx++}`);
     params.push(options.resourceId);
+    conditions.push(`resource_id = $${params.length}`);
   }
   if (options.since) {
-    conditions.push(`logged_at >= $${paramIdx++}`);
     params.push(options.since);
+    conditions.push(`logged_at >= $${params.length}`);
   }
 
   const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
@@ -185,7 +184,7 @@ export async function getLog(options: {
        FROM skynet.compliance_log
        ${where}
        ORDER BY logged_at DESC
-       LIMIT $${paramIdx}`,
+       LIMIT $${params.length}`,
       params
     );
     return result.rows.map((r: any) => ({

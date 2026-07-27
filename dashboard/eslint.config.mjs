@@ -66,12 +66,12 @@ export default [
       // All 1159 violations resolved; zero remaining as of this commit.
       'no-hardcoded-hex/no-hardcoded-hex': 'error',
 
-      // ── design-system guardrails (#631) ─────────────────────────────────────
+      // ── design-system guardrails (#631, #147) ───────────────────────────────
       // Local rules in eslint-rules/ enforcing the design tokens from
       // lib/design-tokens.ts (typography #635, color #638, radii #630, icons #629).
-      // Kept at 'warn' while the sweeps for #629–#638 land; promote to 'error'
-      // once the remaining violations are resolved (Sprint 10 #321 pattern).
-      'design-system/no-hex-in-classnames': 'warn',
+      // no-hex-in-classnames is promoted to 'error' now that the #147 sweep is
+      // complete; the remaining guardrails stay at 'warn' until their sweeps land.
+      'design-system/no-hex-in-classnames': 'error',
       'design-system/font-size-scale': 'warn',
       'design-system/font-weight-scale': 'warn',
       'design-system/icon-size-tokens': 'warn',

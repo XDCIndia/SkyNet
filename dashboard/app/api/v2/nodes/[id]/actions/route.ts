@@ -27,14 +27,20 @@ const SKYONE_PORTS: Record<string, number> = {
   reth: 8588,
 };
 
-const CORS_HEADERS = {
-  'Access-Control-Allow-Origin': process.env.CORS_ORIGINS || '*',
-  'Access-Control-Allow-Methods': 'POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-API-Key',
-};
+function corsHeaders(): Record<string, string> {
+  const headers: Record<string, string> = {
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-API-Key',
+  };
+  // #457: no wildcard default — only emit the header when explicitly configured.
+  if (process.env.CORS_ORIGINS) {
+    headers['Access-Control-Allow-Origin'] = process.env.CORS_ORIGINS;
+  }
+  return headers;
+}
 
 export async function OPTIONS() {
-  return new NextResponse(null, { status: 204, headers: CORS_HEADERS });
+  return new NextResponse(null, { status: 204, headers: corsHeaders() });
 }
 
 interface ActionPayload {
@@ -79,7 +85,7 @@ export async function POST(
   if (!authorized) {
     return NextResponse.json(
       { success: false, error: 'Unauthorized' },
-      { status: 401, headers: CORS_HEADERS }
+      { status: 401, headers: corsHeaders() }
     );
   }
 
@@ -89,7 +95,7 @@ export async function POST(
   } catch {
     return NextResponse.json(
       { success: false, error: 'Invalid JSON body' },
-      { status: 400, headers: CORS_HEADERS }
+      { status: 400, headers: corsHeaders() }
     );
   }
 
@@ -98,7 +104,7 @@ export async function POST(
   if (!allowedActions.includes(action)) {
     return NextResponse.json(
       { success: false, error: `Unknown action: ${action}` },
-      { status: 400, headers: CORS_HEADERS }
+      { status: 400, headers: corsHeaders() }
     );
   }
 
@@ -120,7 +126,7 @@ export async function POST(
     if (result.rowCount === 0) {
       return NextResponse.json(
         { success: false, error: 'Node not found' },
-        { status: 404, headers: CORS_HEADERS }
+        { status: 404, headers: corsHeaders() }
       );
     }
     node = result.rows[0];
@@ -144,10 +150,17 @@ export async function POST(
       }
 
       case 'rollback': {
+        // #457: rollback is destructive consensus surgery — require explicit opt-in.
+        if (process.env.DASHBOARD_ALLOW_ROLLBACK !== 'true') {
+          return NextResponse.json(
+            { success: false, error: 'Rollback is not enabled' },
+            { status: 403, headers: corsHeaders() }
+          );
+        }
         if (!payload.blockNumber) {
           return NextResponse.json(
             { success: false, error: 'blockNumber required for rollback' },
-            { status: 400, headers: CORS_HEADERS }
+            { status: 400, headers: corsHeaders() }
           );
         }
         const blockHex =
@@ -171,7 +184,7 @@ export async function POST(
         if (!payload.enode) {
           return NextResponse.json(
             { success: false, error: 'enode required for add-peer' },
-            { status: 400, headers: CORS_HEADERS }
+            { status: 400, headers: corsHeaders() }
           );
         }
         result = await skyoneRequest(node.host, node.rpc_port ?? 8545, 'admin_addPeer', [payload.enode]);
@@ -196,13 +209,13 @@ export async function POST(
 
     return NextResponse.json(
       { success: true, action, result },
-      { headers: CORS_HEADERS }
+      { headers: corsHeaders() }
     );
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Action failed';
     return NextResponse.json(
       { success: false, error: message },
-      { status: 502, headers: CORS_HEADERS }
+      { status: 502, headers: corsHeaders() }
     );
   }
 }

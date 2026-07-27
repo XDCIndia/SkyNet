@@ -5,7 +5,7 @@ import { mockQuery } from '@/lib/test-utils';
 const baseNode = {
   id: 'node-1',
   name: 'node-one',
-  block_number: 100,
+  block_height: 100,
   peer_count: 10,
   last_seen: new Date().toISOString(),
 };

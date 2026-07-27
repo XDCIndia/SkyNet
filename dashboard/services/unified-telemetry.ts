@@ -332,7 +332,7 @@ export async function persistTelemetry(payload: TelemetryPayload): Promise<numbe
     // guard as the UPDATE above — never pick an arbitrary chain's row)
     await query(
       `INSERT INTO skynet.metrics_history
-         (node_id, block_height, peer_count, sync_percent, cpu_percent, memory_percent, disk_percent, timestamp)
+         (node_id, block_height, peer_count, sync_percent, cpu_percent, memory_percent, disk_percent, recorded_at)
        SELECT id, $2, $3, $4, $5, $6, $7, $8
          FROM skynet.nodes
         WHERE id::text = $1

@@ -3,6 +3,8 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -286,5 +288,62 @@ func TestRealSamplerSmoke(t *testing.T) {
 		if v < 0 {
 			t.Errorf("%s = %v, must never be negative", name, v)
 		}
+	}
+}
+
+func TestSendHeartbeatIncludesXDCHealth(t *testing.T) {
+	var received []Heartbeat
+	hbServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var hb Heartbeat
+		if err := json.NewDecoder(r.Body).Decode(&hb); err != nil {
+			t.Errorf("decode heartbeat: %v", err)
+		}
+		received = append(received, hb)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer hbServer.Close()
+
+	rpcServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req rpcRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Errorf("decode rpc request: %v", err)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch req.Method {
+		case "eth_blockNumber":
+			json.NewEncoder(w).Encode(rpcResponse{JSONRPC: "2.0", Result: json.RawMessage(`"0xabc"`), ID: 1})
+		case "eth_syncing":
+			json.NewEncoder(w).Encode(rpcResponse{JSONRPC: "2.0", Result: json.RawMessage(`false`), ID: 1})
+		case "admin_peers":
+			json.NewEncoder(w).Encode(rpcResponse{JSONRPC: "2.0", Result: json.RawMessage(`[{},{}]`), ID: 1})
+		default:
+			t.Errorf("unexpected RPC method %q", req.Method)
+		}
+	}))
+	defer rpcServer.Close()
+
+	collector := newFakeCollector(baseFake())
+	xdc := newXDCClient(rpcServer.URL)
+	failures := 0
+	notified := false
+	post := func(p []byte) error { return postHeartbeat(hbServer.URL, "", p) }
+
+	sendHeartbeat(collector, xdc, &failures, &notified, "", "", nil, nil, nil, nil, nil, nil, post, "node-1")
+
+	if len(received) != 1 {
+		t.Fatalf("received %d heartbeats, want 1", len(received))
+	}
+	hb := received[0]
+	if hb.BlockHeight != 0xabc {
+		t.Errorf("BlockHeight = %d, want %d", hb.BlockHeight, 0xabc)
+	}
+	if hb.PeerCount != 2 {
+		t.Errorf("PeerCount = %d, want 2", hb.PeerCount)
+	}
+	if hb.Syncing {
+		t.Error("Syncing should be false")
+	}
+	if failures != 0 {
+		t.Errorf("rpcFailures = %d, want 0", failures)
 	}
 }

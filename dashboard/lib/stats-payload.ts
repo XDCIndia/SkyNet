@@ -33,6 +33,13 @@ export const STATS_NODES_SQL =
   'SELECT * FROM skynet.v_stats_nodes ORDER BY block_height DESC NULLS LAST, name ASC';
 export const STATS_NETWORK_SQL = 'SELECT * FROM skynet.v_stats_network';
 
+// #768/#771: the public SSR snapshot (app/stats/page.tsx) is fetched before
+// first paint, so cap it to keep the initial HTML bounded. The live WS feed
+// and the diversity API continue to use the unbounded STATS_NODES_SQL.
+export const STATS_NODES_SNAPSHOT_LIMIT = 500;
+export const STATS_NODES_SNAPSHOT_SQL =
+  `${STATS_NODES_SQL} LIMIT ${STATS_NODES_SNAPSHOT_LIMIT}`;
+
 export function toNumOrNull(value: unknown): number | null {
   if (value === null || value === undefined) return null;
   const n = Number(value);
@@ -142,7 +149,7 @@ export async function fetchAnonStatsNodesPayload(
   onQueryError?: StatsQueryErrorLogger,
 ): Promise<StatsNodesPayload> {
   const [nodeRows, networkRows] = await Promise.all([
-    queryView(queryFn, 'skynet.v_stats_nodes', STATS_NODES_SQL, onQueryError),
+    queryView(queryFn, 'skynet.v_stats_nodes', STATS_NODES_SNAPSHOT_SQL, onQueryError),
     queryView(queryFn, 'skynet.v_stats_network', STATS_NETWORK_SQL, onQueryError),
   ]);
   return buildNodesMessageData(nodeRows, networkRows, true);

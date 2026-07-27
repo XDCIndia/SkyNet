@@ -40,6 +40,8 @@ import {
   ScrollText,
   Coins,
   Megaphone,
+  Store,
+  HeartPulse,
   History,
   Radar,
 } from 'lucide-react';
@@ -81,11 +83,12 @@ interface NetworkHealth {
 //   Analyze  — deep-dive views; lower frequency
 //   Operate  — mutating/admin actions; behind deliberate intent
 //   Public   — no-auth, exploratory
+// Precision Darkness (Issue #82): section labels render as // monitor, // respond, etc.
 
 const navGroups: NavGroup[] = [
   {
     id: 'monitor',
-    label: 'Monitor',
+    label: '// monitor',
     items: [
       { id: 'dashboard',    label: 'Dashboard',        icon: <LayoutDashboard className={ICON_NAV} />, path: '/' },
       { id: 'nodes',        label: 'SkyNet Nodes',     icon: <Server className={ICON_NAV} />,         path: '/nodes' },
@@ -94,13 +97,14 @@ const navGroups: NavGroup[] = [
       { id: 'stats',        label: 'Stats',            icon: <Gauge className={ICON_NAV} />,           path: '/stats' },
       { id: 'peers',        label: 'Peers',            icon: <Globe className={ICON_NAV} />,           path: '/peers' },
       { id: 'masternodes',  label: 'Masternodes',      icon: <Pickaxe className={ICON_NAV} />,         path: '/masternodes' },
+      { id: 'validator-health', label: 'Validator Health', icon: <HeartPulse className={ICON_NAV} />,  path: '/masternodes/scorecard' },
       { id: 'portfolio',    label: 'Portfolio',        icon: <Briefcase className={ICON_NAV} />,       path: '/portfolio' },
       { id: 'localnet',     label: 'Local Net',        icon: <Network className={ICON_NAV} />,         path: '/localnet' },
     ],
   },
   {
     id: 'respond',
-    label: 'Respond',
+    label: '// respond',
     items: [
       { id: 'alerts', label: 'Alerts', icon: <Bell className={ICON_NAV} />,        path: '/alerts' },
       { id: 'broadcasts', label: 'Broadcasts', icon: <Megaphone className={ICON_NAV} />, path: '/alerts/broadcasts' },
@@ -111,7 +115,7 @@ const navGroups: NavGroup[] = [
   },
   {
     id: 'analyze',
-    label: 'Analyze',
+    label: '// analyze',
     items: [
       { id: 'executive',    label: 'Executive',         icon: <Building2 className={ICON_NAV} />,   path: '/executive' },
       { id: 'analytics',   label: 'Analytics',          icon: <TrendingUp className={ICON_NAV} />,  path: '/analytics' },
@@ -128,7 +132,7 @@ const navGroups: NavGroup[] = [
   },
     {
     id: 'operate',
-    label: 'Operate',
+    label: '// operate',
     items: [
       { id: 'register',     label: 'Register Node',  icon: <ServerCog className={ICON_NAV} />,    path: '/register', isPublic: true },
       { id: 'security',     label: 'Security Audit', icon: <ShieldAlert className={ICON_NAV} />,  path: '/security' },
@@ -138,11 +142,12 @@ const navGroups: NavGroup[] = [
   },
   {
     id: 'public',
-    label: 'Public',
+    label: '// public',
     items: [
       { id: 'explorer', label: 'Explorer', icon: <Globe className={ICON_NAV} />, path: '/explorer', isPublic: true },
       { id: 'benchmarks', label: 'Benchmarks', icon: <Zap className={ICON_NAV} />, path: '/benchmarks', isPublic: true },
       { id: 'decentralization', label: 'Decentralization', icon: <Scale className={ICON_NAV} />, path: '/network/decentralization', isPublic: true },
+      { id: 'marketplace', label: 'Marketplace', icon: <Store className={ICON_NAV} />, path: '/marketplace', isPublic: true },
     ],
   },
 ];
@@ -374,10 +379,10 @@ function CollapsibleGroup({
               key={item.id}
               onClick={() => onNavClick(item.path)}
               title={item.label}
-              className={`w-full flex items-center justify-center px-3 py-2.5 rounded-xl mb-0.5 transition-all ${
+              className={`w-full flex items-center justify-center px-3 py-2.5 rounded-xl mb-0.5 transition-all border ${
                 isActive
-                  ? 'bg-[var(--bg-active)] text-[var(--accent-blue)] border border-[var(--accent-blue)]/20'
-                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] border border-transparent'
+                  ? 'bg-[var(--bg-active)] text-[var(--accent-blue)] border-[var(--accent-blue)]/30 shadow-[0_0_12px_var(--accent-blue-glow)]'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] border-transparent'
               }`}
             >
               <span className="relative flex-shrink-0">
@@ -399,14 +404,14 @@ function CollapsibleGroup({
 
   return (
     <div className="mb-2">
-      {/* Group header button */}
+      {/* Group header button — Precision Darkness monospace section label (#82) */}
       <button
         onClick={toggleOpen}
         aria-expanded={itemsVisible}
         aria-controls={`sidebar-group-${group.id}`}
-        className="w-full flex items-center justify-between px-3 py-1.5 mb-0.5 rounded-xl text-[var(--text-tertiary)] hover:text-[var(--text-secondary)] transition-colors group"
+        className="w-full flex items-center justify-between px-3 py-1.5 mb-0.5 rounded-xl text-[var(--text-dimmed)] hover:text-[var(--text-tertiary)] transition-colors group"
       >
-        <span className="text-xs font-medium uppercase tracking-wider">
+        <span className="text-xs font-medium tracking-wide font-mono">
           {group.label}
         </span>
         {!searchQuery && (
@@ -428,10 +433,10 @@ function CollapsibleGroup({
             <button
               key={item.id}
               onClick={() => onNavClick(item.path)}
-              className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl mb-0.5 transition-all text-left ${
+              className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl mb-0.5 transition-all text-left border ${
                 isActive
-                  ? 'bg-[var(--bg-active)] text-[var(--accent-blue)] border border-[var(--accent-blue)]/20'
-                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] border border-transparent'
+                  ? 'bg-[var(--bg-active)] text-[var(--accent-blue)] border-[var(--accent-blue)]/30 shadow-[0_0_12px_var(--accent-blue-glow)]'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] border-transparent'
               }`}
             >
               <span className="flex-shrink-0">{item.icon}</span>
@@ -466,6 +471,202 @@ function CollapsibleGroup({
   );
 }
 
+// ─── SidebarContent ───────────────────────────────────────────────────────────
+
+interface SidebarContentProps {
+  collapsed: boolean;
+  isMobile: boolean;
+  pathname: string;
+  networkStatus: NetworkStatus | null;
+  statsError: boolean;
+  networkHealth: NetworkHealth | null;
+  lastFetched: number;
+  searchQuery: string;
+  setSearchQuery: (q: string) => void;
+  activeAlertCount: number;
+  openIssueCount: number;
+  onNavClick: (path: string) => void;
+  onCloseMobile: () => void;
+  onToggleCollapsed: () => void;
+  desktopSearchRef: React.RefObject<HTMLInputElement | null>;
+  mobileSearchRef: React.RefObject<HTMLInputElement | null>;
+}
+
+/**
+ * #769/#770: SidebarContent is declared as a stable top-level component so
+ * React does not treat it as a new component type on every Sidebar render.
+ * Previously it was defined inside Sidebar, which caused the entire panel to
+ * unmount/remount on every data tick, resetting scroll position, focus, hover
+ * states and making buttons feel unresponsive.
+ */
+function SidebarContent({
+  collapsed,
+  isMobile,
+  pathname,
+  networkStatus,
+  statsError,
+  networkHealth,
+  lastFetched,
+  searchQuery,
+  setSearchQuery,
+  activeAlertCount,
+  openIssueCount,
+  onNavClick,
+  onCloseMobile,
+  onToggleCollapsed,
+  desktopSearchRef,
+  mobileSearchRef,
+}: SidebarContentProps) {
+  const isExpanded = !collapsed || isMobile;
+
+  return (
+    <>
+      {/* Logo */}
+      <div className="flex items-center gap-3 px-4 py-5 border-b border-[var(--border-card-new)]">
+        <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 overflow-hidden">
+          <img src="/xdc-logo.png" alt="XDC" width={36} height={36} className="rounded-xl" />
+        </div>
+        {isExpanded && (
+          <div className="overflow-hidden">
+            <h1 className="text-sm font-medium text-[var(--text-primary)] whitespace-nowrap">XDC SkyNet</h1>
+            <p className="text-xs text-[var(--text-tertiary)] whitespace-nowrap">Network Dashboard</p>
+          </div>
+        )}
+        {isMobile && (
+          <button
+            onClick={onCloseMobile}
+            className="ml-auto p-2 min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-[var(--bg-hover)] rounded-xl"
+            aria-label="Close menu"
+          >
+            <X className={`${ICON_NAV} text-[var(--text-secondary)]`} aria-hidden="true" />
+          </button>
+        )}
+      </div>
+
+      {/* Network Status */}
+      {isExpanded && networkStatus && (
+        <div className="px-4 py-3 border-b border-[var(--border-card-new)]">
+          <div className="flex items-center gap-2 text-xs">
+            <span
+              className={`w-2 h-2 rounded-full ${
+                networkStatus.online ? 'bg-[var(--success)]'
+                : networkStatus.stale ? 'bg-[var(--warning)]'
+                : 'bg-[var(--critical)]'
+              }`}
+            />
+            <span className="text-[var(--text-secondary)]">XDC Mainnet</span>
+          </div>
+          <div className="text-xs text-[var(--text-tertiary)] mt-1">
+            Block #{formatBlock(networkStatus.bestBlock)}
+            <span className="mx-1">•</span>
+            <span className={networkStatus.online ? 'text-[var(--success)]' : networkStatus.stale ? 'text-[var(--warning)]' : 'text-[var(--critical)]'}>
+              {networkStatus.online ? 'Online' : networkStatus.stale ? 'Stale' : 'Offline'}
+            </span>
+          </div>
+          {statsError && (
+            <div className="mt-1.5 text-xs text-[var(--warning)] leading-tight">
+              Stats unavailable — retrying
+            </div>
+          )}
+          {networkHealth && !statsError && (
+            <div className="flex items-center gap-1.5 mt-1.5">
+              <span className={`w-2 h-2 rounded-full ${
+                networkHealth.status === 'green' ? 'bg-[var(--success)]'
+                : networkHealth.status === 'yellow' ? 'bg-[var(--warning)]'
+                : 'bg-[var(--critical)]'
+              }`} />
+              <span className="text-xs text-[var(--text-tertiary)]">Health {networkHealth.healthScore}%</span>
+            </div>
+          )}
+        </div>
+      )}
+      {isExpanded && !networkStatus && statsError && (
+        <div className="px-4 py-3 border-b border-[var(--border-card-new)]">
+          <div className="flex items-center gap-2 text-xs">
+            <span className="w-2 h-2 rounded-full bg-[var(--warning)]" />
+            <span className="text-[var(--warning)]">Stats unavailable</span>
+          </div>
+          <div className="text-xs text-[var(--text-tertiary)] mt-1">Retrying automatically</div>
+        </div>
+      )}
+      {!isMobile && collapsed && networkStatus && (
+        <div className="flex justify-center py-2 border-b border-[var(--border-card-new)]">
+          <span
+            className={`w-2.5 h-2.5 rounded-full ${networkStatus.online ? 'bg-[var(--success)]' : networkStatus.stale ? 'bg-[var(--warning)]' : 'bg-[var(--critical)]'}`}
+            title={networkStatus.stale
+              ? `Block #${networkStatus.bestBlock.toLocaleString()} (stale — retrying)`
+              : `Block #${networkStatus.bestBlock.toLocaleString()}`}
+          />
+        </div>
+      )}
+
+      {/* Onboarding Strip — visible only in expanded sidebar */}
+      {isExpanded && <OnboardingStrip onNavigate={onNavClick} />}
+
+      {/* Search — visible only in expanded sidebar */}
+      {isExpanded && (
+        <SidebarSearch
+          query={searchQuery}
+          onChange={setSearchQuery}
+          inputRef={isMobile ? mobileSearchRef : desktopSearchRef}
+        />
+      )}
+
+      {/* Navigation */}
+      <nav className="flex-1 min-h-0 overflow-y-auto py-1 px-2" aria-label="Main navigation">
+        {searchQuery && navGroups.every(g =>
+          !g.items.some(item => item.label.toLowerCase().includes(searchQuery.toLowerCase()))
+        ) && (
+          <p className="px-3 py-4 text-sm text-[var(--text-tertiary)] text-center">
+            No results for &ldquo;{searchQuery}&rdquo;
+          </p>
+        )}
+        {navGroups.map(group => (
+          <CollapsibleGroup
+            key={group.id}
+            group={group}
+            collapsed={collapsed}
+            isMobile={isMobile}
+            pathname={pathname}
+            activeAlertCount={activeAlertCount}
+            openIssueCount={openIssueCount}
+            onNavClick={onNavClick}
+            searchQuery={searchQuery}
+          />
+        ))}
+      </nav>
+
+      {/* Theme Toggle */}
+      <div className="px-2 py-2 border-t border-[var(--border-card-new)]">
+        <ThemeToggle collapsed={collapsed && !isMobile} />
+      </div>
+
+      {/* Last Updated */}
+      {isExpanded && lastFetched > 0 && (
+        <div className="px-4 py-2 border-t border-[var(--border-card-new)]">
+          <p className="text-xs text-[var(--text-tertiary)]">
+            Last updated: {formatTimeAgoShort(lastFetched)}
+          </p>
+        </div>
+      )}
+
+      {/* Collapse Toggle (Desktop Only) */}
+      {!isMobile && (
+        <button
+          onClick={onToggleCollapsed}
+          className="flex items-center justify-center py-3 min-h-[44px] border-t border-[var(--border-card-new)] text-[var(--text-tertiary)] hover:text-[var(--text-primary)] transition-colors"
+          aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+        >
+          {collapsed
+            ? <ChevronRight className={ICON_NAV} aria-hidden="true" />
+            : <ChevronLeft className={ICON_NAV} aria-hidden="true" />
+          }
+        </button>
+      )}
+    </>
+  );
+}
+
 // ─── Main Sidebar ─────────────────────────────────────────────────────────────
 
 export default function Sidebar() {
@@ -474,7 +675,8 @@ export default function Sidebar() {
   const [searchQuery, setSearchQuery] = useState('');
   const pathname = usePathname();
   const router = useRouter();
-  const { theme, setTheme } = useTheme();
+  const { theme, setTheme, resolvedTheme } = useTheme();
+  const [mounted, setMounted] = useState(false);
   const [networkStatus, setNetworkStatus] = useState<NetworkStatus | null>(null);
   const [lastFetched, setLastFetched] = useState<number>(0);
   const [statsError, setStatsError] = useState(false);
@@ -488,6 +690,11 @@ export default function Sidebar() {
   const mobileMenuButtonRef = useRef<HTMLButtonElement | null>(null);
   const mobileDrawerRef = useRef<HTMLElement | null>(null);
   const drawerWasOpenRef = useRef(false);
+
+  // Avoid a hydration mismatch for the mobile theme toggle: next-themes resolves
+  // the theme on the client, so the server and the first client render must use
+  // identical theme-neutral markup (#389).
+  useEffect(() => { setMounted(true); }, []);
 
   // ── Data fetching ───────────────────────────────────────────────────────────
 
@@ -603,168 +810,39 @@ export default function Sidebar() {
 
   // ── Handlers ────────────────────────────────────────────────────────────────
 
-  const handleNavClick = (path: string) => {
+  const handleNavClick = useCallback((path: string) => {
     router.push(path);
     setMobileOpen(false);
-  };
+  }, [router]);
 
-  // ── Shared sidebar content ───────────────────────────────────────────────────
+  const handleCloseMobile = useCallback(() => setMobileOpen(false), []);
+  const handleToggleCollapsed = useCallback(() => setCollapsed(c => !c), []);
 
-  const SidebarContent = ({ isMobile = false }: { isMobile?: boolean }) => {
-    const isExpanded = !collapsed || isMobile;
+  // ── Render ───────────────────────────────────────────────────────────────────
 
-    return (
-      <>
-        {/* Logo */}
-        <div className="flex items-center gap-3 px-4 py-5 border-b border-[var(--border-subtle)]">
-          <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 overflow-hidden">
-            <img src="/xdc-logo.png" alt="XDC" width={36} height={36} className="rounded-xl" />
-          </div>
-          {isExpanded && (
-            <div className="overflow-hidden">
-              <h1 className="text-sm font-medium text-[var(--text-primary)] whitespace-nowrap">XDC SkyNet</h1>
-              <p className="text-xs text-[var(--text-tertiary)] whitespace-nowrap">Network Dashboard</p>
-            </div>
-          )}
-          {isMobile && (
-            <button
-              onClick={() => setMobileOpen(false)}
-              className="ml-auto p-2 min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-[var(--bg-hover)] rounded-xl"
-              aria-label="Close menu"
-            >
-              <X className={`${ICON_NAV} text-[var(--text-secondary)]`} aria-hidden="true" />
-            </button>
-          )}
-        </div>
-
-        {/* Network Status */}
-        {isExpanded && networkStatus && (
-          <div className="px-4 py-3 border-b border-[var(--border-subtle)]">
-            <div className="flex items-center gap-2 text-xs">
-              <span
-                className={`w-2 h-2 rounded-full ${
-                  networkStatus.online ? 'bg-[var(--success)]'
-                  : networkStatus.stale ? 'bg-[var(--warning)]'
-                  : 'bg-[var(--critical)]'
-                }`}
-              />
-              <span className="text-[var(--text-secondary)]">XDC Mainnet</span>
-            </div>
-            <div className="text-xs text-[var(--text-tertiary)] mt-1">
-              Block #{formatBlock(networkStatus.bestBlock)}
-              <span className="mx-1">•</span>
-              <span className={networkStatus.online ? 'text-[var(--success)]' : networkStatus.stale ? 'text-[var(--warning)]' : 'text-[var(--critical)]'}>
-                {networkStatus.online ? 'Online' : networkStatus.stale ? 'Stale' : 'Offline'}
-              </span>
-            </div>
-            {statsError && (
-              <div className="mt-1.5 text-xs text-[var(--warning)] leading-tight">
-                Stats unavailable — retrying
-              </div>
-            )}
-            {networkHealth && !statsError && (
-              <div className="flex items-center gap-1.5 mt-1.5">
-                <span className={`w-2 h-2 rounded-full ${
-                  networkHealth.status === 'green' ? 'bg-[var(--success)]'
-                  : networkHealth.status === 'yellow' ? 'bg-[var(--warning)]'
-                  : 'bg-[var(--critical)]'
-                }`} />
-                <span className="text-xs text-[var(--text-tertiary)]">Health {networkHealth.healthScore}%</span>
-              </div>
-            )}
-          </div>
-        )}
-        {isExpanded && !networkStatus && statsError && (
-          <div className="px-4 py-3 border-b border-[var(--border-subtle)]">
-            <div className="flex items-center gap-2 text-xs">
-              <span className="w-2 h-2 rounded-full bg-[var(--warning)]" />
-              <span className="text-[var(--warning)]">Stats unavailable</span>
-            </div>
-            <div className="text-xs text-[var(--text-tertiary)] mt-1">Retrying automatically</div>
-          </div>
-        )}
-        {!isMobile && collapsed && networkStatus && (
-          <div className="flex justify-center py-2 border-b border-[var(--border-subtle)]">
-            <span
-              className={`w-2.5 h-2.5 rounded-full ${networkStatus.online ? 'bg-[var(--success)]' : networkStatus.stale ? 'bg-[var(--warning)]' : 'bg-[var(--critical)]'}`}
-              title={networkStatus.stale
-                ? `Block #${networkStatus.bestBlock.toLocaleString()} (stale — retrying)`
-                : `Block #${networkStatus.bestBlock.toLocaleString()}`}
-            />
-          </div>
-        )}
-
-        {/* Onboarding Strip — visible only in expanded sidebar */}
-        {isExpanded && <OnboardingStrip onNavigate={handleNavClick} />}
-
-        {/* Search — visible only in expanded sidebar */}
-        {isExpanded && (
-          <SidebarSearch
-            query={searchQuery}
-            onChange={setSearchQuery}
-            inputRef={isMobile ? mobileSearchRef : desktopSearchRef}
-          />
-        )}
-
-        {/* Navigation */}
-        <nav className="flex-1 overflow-y-auto py-1 px-2" aria-label="Main navigation">
-          {searchQuery && navGroups.every(g =>
-            !g.items.some(item => item.label.toLowerCase().includes(searchQuery.toLowerCase()))
-          ) && (
-            <p className="px-3 py-4 text-sm text-[var(--text-tertiary)] text-center">
-              No results for &ldquo;{searchQuery}&rdquo;
-            </p>
-          )}
-          {navGroups.map(group => (
-            <CollapsibleGroup
-              key={group.id}
-              group={group}
-              collapsed={collapsed}
-              isMobile={isMobile}
-              pathname={pathname}
-              activeAlertCount={activeAlertCount}
-              openIssueCount={openIssueCount}
-              onNavClick={handleNavClick}
-              searchQuery={searchQuery}
-            />
-          ))}
-        </nav>
-
-        {/* Theme Toggle */}
-        <div className="px-2 py-2 border-t border-[var(--border-subtle)]">
-          <ThemeToggle collapsed={collapsed && !isMobile} />
-        </div>
-
-        {/* Last Updated */}
-        {isExpanded && lastFetched > 0 && (
-          <div className="px-4 py-2 border-t border-[var(--border-subtle)]">
-            <p className="text-xs text-[var(--text-tertiary)]">
-              Last updated: {formatTimeAgoShort(lastFetched)}
-            </p>
-          </div>
-        )}
-
-        {/* Collapse Toggle (Desktop Only) */}
-        {!isMobile && (
-          <button
-            onClick={() => setCollapsed(!collapsed)}
-            className="flex items-center justify-center py-3 min-h-[44px] border-t border-[var(--border-subtle)] text-[var(--text-tertiary)] hover:text-[var(--text-primary)] transition-colors"
-            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-          >
-            {collapsed
-              ? <ChevronRight className={ICON_NAV} aria-hidden="true" />
-              : <ChevronLeft className={ICON_NAV} aria-hidden="true" />
-            }
-          </button>
-        )}
-      </>
-    );
+  const sidebarContentProps: SidebarContentProps = {
+    collapsed,
+    isMobile: false,
+    pathname,
+    networkStatus,
+    statsError,
+    networkHealth,
+    lastFetched,
+    searchQuery,
+    setSearchQuery,
+    activeAlertCount,
+    openIssueCount,
+    onNavClick: handleNavClick,
+    onCloseMobile: handleCloseMobile,
+    onToggleCollapsed: handleToggleCollapsed,
+    desktopSearchRef,
+    mobileSearchRef,
   };
 
   return (
     <>
       {/* Mobile Header Bar */}
-      <header className="lg:hidden fixed top-0 left-0 right-0 z-40 bg-[var(--bg-sidebar)]/95 backdrop-blur-xl border-b border-[var(--border-subtle)]">
+      <header className="lg:hidden fixed top-0 left-0 right-0 z-40 bg-[var(--bg-sidebar)]/95 backdrop-blur-xl border-b border-[var(--border-card-new)]">
         <div className="flex items-center justify-between px-4 py-3">
           <div className="flex items-center gap-3">
             <button
@@ -786,24 +864,34 @@ export default function Sidebar() {
 
           <div className="flex items-center gap-3">
             {/* Mobile Theme Toggle */}
-            <button
-              onClick={() => {
-                const themes = ['dark', 'light', 'system'];
-                const currentIndex = themes.indexOf(theme || 'system');
-                const nextTheme = themes[(currentIndex + 1) % themes.length] ?? 'system';
-                setTheme(nextTheme);
-              }}
-              className="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-[var(--bg-hover)] rounded-xl transition-colors"
-              aria-label={`Current theme: ${theme}. Click to change.`}
-            >
-              {theme === 'dark' ? (
-                <Moon className={`${ICON_NAV} text-[var(--text-secondary)]`} aria-hidden="true" />
-              ) : theme === 'light' ? (
-                <Sun className={`${ICON_NAV} text-[var(--warning)]`} aria-hidden="true" />
-              ) : (
+            {mounted ? (
+              <button
+                onClick={() => {
+                  const themes = ['dark', 'light', 'system'];
+                  const currentIndex = themes.indexOf(theme || 'system');
+                  const nextTheme = themes[(currentIndex + 1) % themes.length] ?? 'system';
+                  setTheme(nextTheme);
+                }}
+                className="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-[var(--bg-hover)] rounded-xl transition-colors"
+                aria-label={`Current theme: ${theme || 'system'}. Click to change.`}
+              >
+                {theme === 'system' ? (
+                  <Monitor className={`${ICON_NAV} text-[var(--text-secondary)]`} aria-hidden="true" />
+                ) : (resolvedTheme || theme) === 'dark' ? (
+                  <Moon className={`${ICON_NAV} text-[var(--text-secondary)]`} aria-hidden="true" />
+                ) : (
+                  <Sun className={`${ICON_NAV} text-[var(--warning)]`} aria-hidden="true" />
+                )}
+              </button>
+            ) : (
+              <button
+                disabled
+                className="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-[var(--bg-hover)] rounded-xl transition-colors"
+                aria-label="Change theme"
+              >
                 <Monitor className={`${ICON_NAV} text-[var(--text-secondary)]`} aria-hidden="true" />
-              )}
-            </button>
+              </button>
+            )}
 
             {networkStatus && (
               <div className="flex items-center gap-2">
@@ -831,11 +919,11 @@ export default function Sidebar() {
       {mobileOpen && (
         <aside
           ref={mobileDrawerRef}
-          className="lg:hidden fixed left-0 top-0 h-screen z-50 w-[280px] bg-[var(--bg-sidebar)] border-r border-[var(--border-subtle)] transform transition-transform duration-300 ease-out translate-x-0"
+          className="lg:hidden fixed left-0 top-0 h-screen z-50 w-[280px] bg-[var(--bg-sidebar)] border-r border-[var(--border-card-new)] transform transition-transform duration-300 ease-out translate-x-0"
           aria-label="Navigation drawer"
         >
           <div className="flex flex-col h-full">
-            <SidebarContent isMobile />
+            <SidebarContent {...sidebarContentProps} isMobile />
           </div>
         </aside>
       )}
@@ -844,10 +932,10 @@ export default function Sidebar() {
       <aside
         className={`hidden lg:flex flex-col fixed left-0 top-0 h-screen z-50 transition-all duration-300 ${
           collapsed ? 'w-[68px]' : 'w-[220px]'
-        } bg-[var(--bg-sidebar)] border-r border-[var(--border-subtle)]`}
+        } bg-[var(--bg-sidebar)] border-r border-[var(--border-card-new)]`}
         aria-label="Main navigation"
       >
-        <SidebarContent />
+        <SidebarContent {...sidebarContentProps} />
       </aside>
 
       {/* Mobile Bottom Spacer (for fixed header) */}

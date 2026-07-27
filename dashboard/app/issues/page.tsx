@@ -28,12 +28,14 @@ import {
   TrendingUp,
   TrendingDown,
   Activity,
-  Calendar
+  Calendar,
+  EyeOff,
+  User
 } from 'lucide-react';
 import { ICON_EMPTY } from '@/lib/design-tokens';
 
 type IssueSeverity = 'critical' | 'high' | 'medium' | 'low' | 'info';
-type IssueStatus = 'open' | 'resolved';
+type IssueStatus = 'open' | 'investigating' | 'resolved' | 'ignored';
 type IssueType = 'sync_stall' | 'peer_drop' | 'disk_critical' | 'rpc_error' | 'bad_block' | 'container_crash' | 'other';
 
 interface Issue {
@@ -59,6 +61,7 @@ interface Issue {
     logs?: string;
   };
   status: IssueStatus;
+  resolved_by: string | null;
   github_issue_url: string | null;
   github_pr_url: string | null;
   solution_code: string | null;
@@ -81,6 +84,7 @@ interface Summary {
   critical: number;
   high: number;
   resolved: number;
+  ignored: number;
   total: number;
 }
 
@@ -88,6 +92,7 @@ interface ResolutionStats {
   avgResolutionTime: string;
   openCount: number;
   resolvedCount: number;
+  ignoredCount: number;
   bySeverity: Record<IssueSeverity, { open: number; resolved: number }>;
 }
 
@@ -151,20 +156,36 @@ function SeverityBadge({ severity }: { severity: IssueSeverity }) {
 }
 
 function StatusBadge({ status }: { status: IssueStatus }) {
-  if (status === 'open') {
-    return (
-      <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-xl text-xs font-medium text-[var(--critical)] bg-[var(--critical)]/10 border border-[var(--critical)]/20">
-        <span className="w-1.5 h-1.5 rounded-full bg-[var(--critical)] animate-pulse" />
-        Open
-      </span>
-    );
+  switch (status) {
+    case 'open':
+      return (
+        <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-xl text-xs font-medium text-[var(--critical)] bg-[var(--critical)]/10 border border-[var(--critical)]/20">
+          <span className="w-1.5 h-1.5 rounded-full bg-[var(--critical)] animate-pulse" />
+          Open
+        </span>
+      );
+    case 'investigating':
+      return (
+        <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-xl text-xs font-medium text-[var(--warning)] bg-[var(--warning)]/10 border border-[var(--warning)]/20">
+          <Activity className="w-3.5 h-3.5" />
+          Investigating
+        </span>
+      );
+    case 'resolved':
+      return (
+        <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-xl text-xs font-medium text-[var(--success)] bg-[var(--success)]/10 border border-[var(--success)]/20">
+          <CheckCircle2 className="w-3.5 h-3.5" />
+          Resolved
+        </span>
+      );
+    case 'ignored':
+      return (
+        <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-xl text-xs font-medium text-[var(--text-muted)] bg-[var(--text-muted)]/10 border border-[var(--text-muted)]/20">
+          <EyeOff className="w-3.5 h-3.5" />
+          Ignored
+        </span>
+      );
   }
-  return (
-    <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-xl text-xs font-medium text-[var(--success)] bg-[var(--success)]/10 border border-[var(--success)]/20">
-      <CheckCircle2 className="w-3.5 h-3.5" />
-      Resolved
-    </span>
-  );
 }
 
 function formatDuration(from: string, to?: string): string {
@@ -370,12 +391,16 @@ function SeverityBreakdown({ bySeverity }: { bySeverity: ResolutionStats['bySeve
   );
 }
 
-function IssueCard({ 
-  issue, 
-  onResolve, 
-  isResolving 
-}: { 
-  issue: Issue; 
+function IssueCard({
+  issue,
+  selected,
+  onSelect,
+  onResolve,
+  isResolving
+}: {
+  issue: Issue;
+  selected: boolean;
+  onSelect: (id: string, checked: boolean) => void;
   onResolve: (id: string) => void;
   isResolving: boolean;
 }) {
@@ -393,6 +418,14 @@ function IssueCard({
       >
         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
           <div className="flex items-start gap-2 sm:gap-3 flex-1 min-w-0">
+            <input
+              type="checkbox"
+              checked={selected}
+              onChange={(e) => onSelect(issue.id, e.target.checked)}
+              onClick={(e) => e.stopPropagation()}
+              className="mt-1.5 w-4 h-4 rounded border-[var(--border-input)] bg-[var(--bg-hover)] text-[var(--accent-blue)] focus:ring-[var(--accent-blue)] focus:ring-offset-0 cursor-pointer flex-shrink-0"
+              aria-label={`Select issue ${issue.title}`}
+            />
             <div className="mt-0.5 flex-shrink-0">
               {expanded ? (
                 <ChevronDown className="w-5 h-5 text-[var(--text-muted)]" />
@@ -446,6 +479,19 @@ function IssueCard({
 
           <div className="flex items-center gap-2 ml-7 sm:ml-0">
             <StatusBadge status={issue.status} />
+            {issue.github_issue_url && (
+              <a
+                href={issue.github_issue_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={(e) => e.stopPropagation()}
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-[var(--bg-hover)] hover:bg-[var(--bg-input)] text-[var(--text-primary)] rounded-xl text-xs transition-colors min-h-[44px] sm:min-h-0"
+              >
+                <Github className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">GitHub</span>
+                <ExternalLink className="w-3 h-3" />
+              </a>
+            )}
             {issue.status === 'open' && (
               <button
                 onClick={(e) => {
@@ -638,13 +684,16 @@ function IssueCard({
 
 export default function IssuesPage() {
   const [issues, setIssues] = useState<Issue[]>([]);
-  const [summary, setSummary] = useState<Summary>({ open: 0, critical: 0, high: 0, resolved: 0, total: 0 });
+  const [summary, setSummary] = useState<Summary>({ open: 0, critical: 0, high: 0, resolved: 0, ignored: 0, total: 0 });
   const [resolutionStats, setResolutionStats] = useState<ResolutionStats | null>(null);
   const [trends, setTrends] = useState<TrendData[]>([]);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState<IssueStatus | 'all'>('open');
   const [severityFilter, setSeverityFilter] = useState<IssueSeverity | 'all'>('all');
   const [resolvingId, setResolvingId] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [bulkUpdating, setBulkUpdating] = useState(false);
+  const [resolver, setResolver] = useState('');
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
   const [filtersExpanded, setFiltersExpanded] = useState(false);
 
@@ -691,7 +740,12 @@ export default function IssuesPage() {
   const handleResolve = async (id: string) => {
     setResolvingId(id);
     try {
-      const res = await fetch(`/api/v1/issues/${id}/resolve`, { method: 'POST' });
+      const body = resolver.trim() ? JSON.stringify({ resolvedBy: resolver.trim() }) : undefined;
+      const res = await fetch(`/api/v1/issues/${id}/resolve`, {
+        method: 'POST',
+        headers: body ? { 'Content-Type': 'application/json' } : undefined,
+        body,
+      });
       if (res.ok) {
         setToast({ message: 'Issue resolved successfully', type: 'success' });
         fetchIssues();
@@ -706,6 +760,18 @@ export default function IssuesPage() {
     }
   };
 
+  const handleSelect = useCallback((id: string, checked: boolean) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (checked) {
+        next.add(id);
+      } else {
+        next.delete(id);
+      }
+      return next;
+    });
+  }, []);
+
   const filteredIssues = useMemo(() => {
     return issues.filter(issue => {
       if (statusFilter !== 'all' && issue.status !== statusFilter) return false;
@@ -713,6 +779,51 @@ export default function IssuesPage() {
       return true;
     });
   }, [issues, statusFilter, severityFilter]);
+
+  const handleSelectAll = useCallback(() => {
+    const visible = filteredIssues.map((i) => i.id);
+    const allSelected = visible.every((id) => selectedIds.has(id));
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      visible.forEach((id) => {
+        if (allSelected) {
+          next.delete(id);
+        } else {
+          next.add(id);
+        }
+      });
+      return next;
+    });
+  }, [filteredIssues, selectedIds]);
+
+  const handleBulkUpdate = async (status: 'resolved' | 'ignored' | 'open') => {
+    if (selectedIds.size === 0) return;
+    setBulkUpdating(true);
+    try {
+      const res = await fetch('/api/v1/issues/bulk', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ids: Array.from(selectedIds),
+          status,
+          resolvedBy: resolver.trim() || undefined,
+        }),
+      });
+      if (res.ok) {
+        const label = status === 'open' ? 'active' : status;
+        setToast({ message: `${selectedIds.size} issue(s) marked ${label}`, type: 'success' });
+        setSelectedIds(new Set());
+        fetchIssues();
+      } else {
+        const err = await res.json();
+        setToast({ message: err.error || 'Bulk update failed', type: 'error' });
+      }
+    } catch (err) {
+      setToast({ message: 'Bulk update failed', type: 'error' });
+    } finally {
+      setBulkUpdating(false);
+    }
+  };
 
   return (
     <DashboardLayout>
@@ -750,7 +861,7 @@ export default function IssuesPage() {
         </div>
 
         {/* Stats Cards */}
-        <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
+        <div className="grid grid-cols-2 md:grid-cols-6 gap-4">
           <div className="bg-[var(--bg-card)]/50 border border-[var(--border-input)] rounded-xl p-4">
             <div className="text-xs text-[var(--text-muted)] uppercase tracking-wider">Open Issues</div>
             <div className="text-2xl font-medium text-[var(--text-primary)] mt-1">{summary.open}</div>
@@ -766,6 +877,10 @@ export default function IssuesPage() {
           <div className="bg-[var(--bg-card)]/50 border border-[var(--success)]/20 rounded-xl p-4">
             <div className="text-xs text-[var(--success)] uppercase tracking-wider">Resolved</div>
             <div className="text-2xl font-medium text-[var(--success)] mt-1">{summary.resolved}</div>
+          </div>
+          <div className="bg-[var(--bg-card)]/50 border border-[var(--text-muted)]/20 rounded-xl p-4">
+            <div className="text-xs text-[var(--text-muted)] uppercase tracking-wider">Ignored</div>
+            <div className="text-2xl font-medium text-[var(--text-muted)] mt-1">{summary.ignored}</div>
           </div>
           <div className="bg-[var(--bg-card)]/50 border border-[var(--border-input)] rounded-xl p-4">
             <div className="text-xs text-[var(--text-muted)] uppercase tracking-wider">Total</div>
@@ -803,7 +918,9 @@ export default function IssuesPage() {
               >
                 <option value="all">All Status</option>
                 <option value="open">Open</option>
+                <option value="investigating">Investigating</option>
                 <option value="resolved">Resolved</option>
+                <option value="ignored">Ignored</option>
               </select>
 
               <select
@@ -835,6 +952,64 @@ export default function IssuesPage() {
           </div>
         </div>
 
+        {/* Bulk Actions */}
+        {filteredIssues.length > 0 && (
+          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 bg-[var(--bg-card)]/50 border border-[var(--border-input)] rounded-xl p-3">
+            <div className="flex items-center gap-3">
+              <input
+                type="checkbox"
+                checked={filteredIssues.length > 0 && filteredIssues.every((i) => selectedIds.has(i.id))}
+                onChange={handleSelectAll}
+                className="w-4 h-4 rounded border-[var(--border-input)] bg-[var(--bg-hover)] text-[var(--accent-blue)] focus:ring-[var(--accent-blue)] focus:ring-offset-0 cursor-pointer"
+                aria-label="Select all visible issues"
+              />
+              <span className="text-sm text-[var(--text-primary)]">
+                {selectedIds.size} selected
+              </span>
+            </div>
+
+            <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3 w-full sm:w-auto">
+              <div className="flex items-center gap-2 w-full sm:w-auto">
+                <User className="w-4 h-4 text-[var(--text-muted)]" />
+                <input
+                  type="text"
+                  value={resolver}
+                  onChange={(e) => setResolver(e.target.value)}
+                  placeholder="Resolver (optional)"
+                  className="w-full sm:w-40 bg-[var(--bg-hover)] border border-[var(--border-input)] rounded-xl px-3 py-1.5 text-sm focus:outline-none focus:border-[var(--accent-blue)]"
+                />
+              </div>
+
+              <div className="flex items-center gap-2 w-full sm:w-auto">
+                <button
+                  onClick={() => handleBulkUpdate('resolved')}
+                  disabled={selectedIds.size === 0 || bulkUpdating}
+                  className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-3 py-1.5 bg-[var(--success)]/10 hover:bg-[var(--success)]/20 text-[var(--success)] rounded-xl text-xs font-medium transition-colors disabled:opacity-50"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  Resolve
+                </button>
+                <button
+                  onClick={() => handleBulkUpdate('ignored')}
+                  disabled={selectedIds.size === 0 || bulkUpdating}
+                  className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-3 py-1.5 bg-[var(--text-muted)]/10 hover:bg-[var(--text-muted)]/20 text-[var(--text-muted)] rounded-xl text-xs font-medium transition-colors disabled:opacity-50"
+                >
+                  <EyeOff className="w-3.5 h-3.5" />
+                  Ignore
+                </button>
+                <button
+                  onClick={() => handleBulkUpdate('open')}
+                  disabled={selectedIds.size === 0 || bulkUpdating}
+                  className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-3 py-1.5 bg-[var(--accent-blue)]/10 hover:bg-[var(--accent-blue)]/20 text-[var(--accent-blue)] rounded-xl text-xs font-medium transition-colors disabled:opacity-50"
+                >
+                  <Activity className="w-3.5 h-3.5" />
+                  Active
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Issues List */}
         <div className="space-y-3">
           {loading && filteredIssues.length === 0 ? (
@@ -862,6 +1037,8 @@ export default function IssuesPage() {
               <IssueCard
                 key={issue.id}
                 issue={issue}
+                selected={selectedIds.has(issue.id)}
+                onSelect={handleSelect}
                 onResolve={handleResolve}
                 isResolving={resolvingId === issue.id}
               />

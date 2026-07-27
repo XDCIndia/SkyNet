@@ -126,6 +126,19 @@ function ChartCard({
   );
 }
 
+// #768: bound the rendered chart window to the most recent N blocks so the
+// page never chokes on an unbounded historical series from the WS feed.
+const CHART_WINDOW_SIZE = 40;
+
+export function sliceWindow<T>(values: Array<T | null> | undefined, labels: Array<number> | undefined) {
+  if (!values || values.length === 0) return { values: [] as Array<T | null>, labels: [] as number[] };
+  const start = Math.max(0, values.length - CHART_WINDOW_SIZE);
+  return {
+    values: values.slice(start),
+    labels: labels?.slice(start) ?? [],
+  };
+}
+
 /**
  * Charts row for /stats (issue #479, T11).
  * Live 40-block series (block time, difficulty, tx count, gas used) in a
@@ -138,6 +151,13 @@ export default function StatsCharts({ series, histogram, topMiners, chainLabel, 
   const emptyText = stale
     ? `No fresh blocks reported on ${chainLabel ?? 'this network'} in the last hour — chain data may be stale`
     : 'No data yet';
+
+  // #768: keep only the latest window so charts don't render all history.
+  const blockTimeWindow = sliceWindow(series?.blockTime, series?.labels);
+  const difficultyWindow = sliceWindow(series?.difficulty, series?.labels);
+  const txCountWindow = sliceWindow(series?.txCount, series?.labels);
+  const gasUsedWindow = sliceWindow(series?.gasUsed, series?.labels);
+
   const buckets = [...histogram].sort((a, b) => a.bucketMs - b.bucketMs);
   const maxBucketCount = Math.max(1, ...buckets.map(b => b.count));
   const miners = [...topMiners].sort((a, b) => b.blocks - a.blocks).slice(0, 10);
@@ -155,30 +175,30 @@ export default function StatsCharts({ series, histogram, topMiners, chainLabel, 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <ChartCard
           title="Block Time"
-          values={series?.blockTime?.map(v => (v == null ? null : Number(v) / 1000))}
-          labels={series?.labels}
+          values={blockTimeWindow.values.map(v => (v == null ? null : Number(v) / 1000))}
+          labels={blockTimeWindow.labels}
           color="var(--accent-blue)"
           unit="s"
           emptyText={emptyText}
         />
         <ChartCard
           title="Difficulty"
-          values={series?.difficulty}
-          labels={series?.labels}
+          values={difficultyWindow.values}
+          labels={difficultyWindow.labels}
           color="var(--warning)"
           emptyText={emptyText}
         />
         <ChartCard
           title="Transactions per Block"
-          values={series?.txCount}
-          labels={series?.labels}
+          values={txCountWindow.values}
+          labels={txCountWindow.labels}
           color="var(--success)"
           emptyText={emptyText}
         />
         <ChartCard
           title="Gas Used"
-          values={series?.gasUsed}
-          labels={series?.labels}
+          values={gasUsedWindow.values}
+          labels={gasUsedWindow.labels}
           color="var(--purple)"
           emptyText={emptyText}
         />

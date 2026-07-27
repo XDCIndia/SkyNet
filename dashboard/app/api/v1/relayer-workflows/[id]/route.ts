@@ -147,5 +147,10 @@ async function patchHandler(request: NextRequest, context: RouteContext) {
   return NextResponse.json({ success: true, data: result.rows[0] });
 }
 
-export const GET = withErrorHandling(getHandler);
-export const PATCH = withErrorHandling(patchHandler);
+const wrappedGet = withErrorHandling(getHandler);
+export const GET = (request: NextRequest, context: RouteContext) =>
+  wrappedGet(request, context);
+
+const wrappedPatch = withErrorHandling(patchHandler);
+export const PATCH = (request: NextRequest, context: RouteContext) =>
+  wrappedPatch(request, context);

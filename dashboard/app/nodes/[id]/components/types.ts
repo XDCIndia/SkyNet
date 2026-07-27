@@ -52,6 +52,10 @@ export interface NodeStatus {
   chainId?: string;
   uptime?: number;
   highestBlock?: number;
+  syncInfo?: {
+    blocksPerSec?: number;
+    etaSeconds?: number;
+  };
   system: {
     cpuPercent: number;
     memoryPercent: number;
@@ -69,6 +73,13 @@ export interface NodeStatus {
     mountPercent?: number;
     diskUsedGb?: number;
     diskTotalGb?: number;
+    chainBreakdown?: {
+      headers?: number;
+      bodies?: number;
+      state?: number;
+      freezer?: number;
+      receipts?: number;
+    };
   };
   dbEngine?: string | null;
   os?: {

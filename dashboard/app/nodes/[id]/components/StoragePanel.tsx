@@ -119,6 +119,54 @@ function ChainVsDbBar({ chainDataBytes, databaseBytes }: { chainDataBytes: numbe
   );
 }
 
+interface ChainBreakdown {
+  headers?: number;
+  bodies?: number;
+  state?: number;
+  freezer?: number;
+  receipts?: number;
+}
+
+function ChainBreakdownBar({ breakdown }: { breakdown?: ChainBreakdown }) {
+  if (!breakdown) return null;
+  const parts = [
+    { key: 'headers', label: 'Headers', value: breakdown.headers || 0, color: '#8B5CF6' },
+    { key: 'bodies', label: 'Bodies', value: breakdown.bodies || 0, color: '#1E90FF' },
+    { key: 'state', label: 'State', value: breakdown.state || 0, color: '#10B981' },
+    { key: 'freezer', label: 'Freezer', value: breakdown.freezer || 0, color: '#F59E0B' },
+    { key: 'receipts', label: 'Receipts', value: breakdown.receipts || 0, color: '#EC4899' },
+  ];
+  const total = parts.reduce((s, p) => s + p.value, 0);
+  if (total === 0) return null;
+
+  return (
+    <div className="space-y-3">
+      <div className="text-xs uppercase tracking-wide text-[var(--text-tertiary)] font-medium">Chain Breakdown</div>
+      <div className="w-full h-4 bg-[var(--bg-hover)] rounded-full overflow-hidden flex">
+        {parts.map(p => (
+          <div
+            key={p.key}
+            className="h-full transition-all duration-500"
+            style={{ width: `${Math.min(100, (p.value / total) * 100)}%`, backgroundColor: p.color }}
+            title={`${p.label}: ${formatBytes(p.value)}`}
+          />
+        ))}
+      </div>
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
+        {parts.filter(p => p.value > 0).map(p => (
+          <div key={p.key} className="flex items-center gap-2">
+            <div className="w-3 h-3 rounded-xl shrink-0" style={{ backgroundColor: p.color }} />
+            <div>
+              <div className="text-[var(--text-tertiary)]">{p.label}</div>
+              <div className="font-medium font-mono-nums text-[var(--text-primary)]">{formatBytes(p.value)}</div>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export default function StoragePanel({ status, metrics }: StoragePanelProps) {
   const storage = status.storage;
 
@@ -130,6 +178,7 @@ export default function StoragePanel({ status, metrics }: StoragePanelProps) {
   const storageType = storage?.storageType;
   const iopsEstimate = storage?.iopsEstimate ?? 0;
   const mountPoint = storage?.mountPoint;
+  const chainBreakdown = storage?.chainBreakdown;
 
   const hasRealData = diskTotalGb > 0 || chainDataSize > 0 || databaseSize > 0;
 
@@ -224,6 +273,13 @@ export default function StoragePanel({ status, metrics }: StoragePanelProps) {
           {(chainDataBytes > 0 || databaseBytes > 0) && (
             <div className="p-4 rounded-xl bg-[var(--bg-hover)] border border-[var(--border-subtle)]">
               <ChainVsDbBar chainDataBytes={chainDataBytes} databaseBytes={databaseBytes} />
+            </div>
+          )}
+
+          {/* Headers / Bodies / State / Freezer / Receipts breakdown */}
+          {chainBreakdown && (
+            <div className="p-4 rounded-xl bg-[var(--bg-hover)] border border-[var(--border-subtle)]">
+              <ChainBreakdownBar breakdown={chainBreakdown} />
             </div>
           )}
 

@@ -34,3 +34,32 @@ describe('Sidebar mobile theme toggle hydration (#389)', () => {
     expect(html).toContain('aria-label="Change theme"');
   });
 });
+
+describe('Sidebar navigation (#769/#770/#82)', () => {
+  it('renders the navigation groups and items', () => {
+    const html = renderToString(<Sidebar />);
+    expect(html).toContain('// monitor');
+    expect(html).toContain('Stats');
+    expect(html).toContain('Alerts');
+    expect(html).toContain('Main navigation');
+  });
+
+  it('uses Precision Darkness monospace section labels (#82)', () => {
+    const html = renderToString(<Sidebar />);
+    expect(html).toContain('// monitor');
+    expect(html).toContain('// respond');
+    expect(html).toContain('// analyze');
+    expect(html).toContain('// operate');
+    expect(html).toContain('// public');
+  });
+
+  it('#769/#770: SidebarContent is a stable top-level component (renders without re-mounting the whole tree)', () => {
+    // The fix is structural: SidebarContent is no longer defined inside the
+    // Sidebar function. A successful server render with the expected static
+    // elements proves the extraction compiles and the panel structure is intact.
+    const html = renderToString(<Sidebar />);
+    expect(html).toContain('aria-label="Main navigation"');
+    expect(html).toContain('aria-label="Collapse sidebar"');
+    expect(html).toContain('XDC SkyNet');
+  });
+});

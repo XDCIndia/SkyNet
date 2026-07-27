@@ -128,34 +128,36 @@ export async function getAuditLog(filter: AuditLogFilter = {}): Promise<{
 
   const conditions: string[] = [];
   const params: unknown[] = [];
-  let idx = 1;
 
   if (actor) {
-    conditions.push(`actor ILIKE $${idx++}`);
     params.push(`%${actor}%`);
+    conditions.push(`actor ILIKE $${params.length}`);
   }
   if (action) {
-    conditions.push(`action = $${idx++}`);
     params.push(action);
+    conditions.push(`action = $${params.length}`);
   }
   if (targetType) {
-    conditions.push(`target_type = $${idx++}`);
     params.push(targetType);
+    conditions.push(`target_type = $${params.length}`);
   }
   if (targetId) {
-    conditions.push(`target_id = $${idx++}`);
     params.push(targetId);
+    conditions.push(`target_id = $${params.length}`);
   }
   if (from) {
-    conditions.push(`created_at >= $${idx++}`);
     params.push(from);
+    conditions.push(`created_at >= $${params.length}`);
   }
   if (to) {
-    conditions.push(`created_at <= $${idx++}`);
     params.push(to);
+    conditions.push(`created_at <= $${params.length}`);
   }
 
   const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+
+  // Bind limit/offset as numbered parameters to keep them out of the SQL text (#356).
+  const dataParams = [...params, limit, offset];
 
   try {
     const [dataResult, countResult] = await Promise.all([
@@ -165,8 +167,8 @@ export async function getAuditLog(filter: AuditLogFilter = {}): Promise<{
            FROM skynet.audit_log
          ${whereClause}
           ORDER BY created_at DESC
-          LIMIT $${idx} OFFSET $${idx + 1}`,
-        [...params, limit, offset]
+          LIMIT $${dataParams.length - 1} OFFSET $${dataParams.length}`,
+        dataParams
       ),
       query(
         `SELECT COUNT(*) AS total FROM skynet.audit_log ${whereClause}`,

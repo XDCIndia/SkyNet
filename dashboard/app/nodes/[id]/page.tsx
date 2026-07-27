@@ -38,6 +38,11 @@ import {
   Info,
   Trash2,
   HardDrive,
+  ChevronRight,
+  Database,
+  Users,
+  FileText,
+  LayoutDashboard,
 } from 'lucide-react';
 
 // Import the new components
@@ -406,6 +411,22 @@ function parseClientVersion(version: string) {
   };
 }
 
+// Terminal-style panel header (Issue #80)
+function TerminalHeader({ nodeName, tab }: { nodeName: string; tab: string }) {
+  return (
+    <div className="flex items-center gap-2 px-3 py-2 rounded-t-xl bg-[var(--bg-hover)] border-b border-[var(--border-subtle)]">
+      <div className="flex items-center gap-1.5">
+        <span className="w-2.5 h-2.5 rounded-full bg-[var(--terminal-red)]" />
+        <span className="w-2.5 h-2.5 rounded-full bg-[var(--terminal-yellow)]" />
+        <span className="w-2.5 h-2.5 rounded-full bg-[var(--terminal-green)]" />
+      </div>
+      <span className="ml-2 text-xs font-mono text-[var(--text-tertiary)]">
+        {nodeName} — {tab}
+      </span>
+    </div>
+  );
+}
+
 // Toast Component
 function Toast({ message, type = 'success', onClose }: { message: string; type?: 'success' | 'error'; onClose: () => void }) {
   useEffect(() => {
@@ -523,6 +544,11 @@ export default function NodeDetailPage() {
   const [showRemoveConfirm, setShowRemoveConfirm] = useState(false);
   const [isRemovingNode, setIsRemovingNode] = useState(false);
 
+  // Tab navigation + diagnosis (Issue #99)
+  const [activeTab, setActiveTab] = useState<'overview' | 'storage' | 'peers' | 'consensus' | 'logs' | 'security'>('overview');
+  const [diagnosis, setDiagnosis] = useState<{ status: 'healthy' | 'warning' | 'critical'; narrative: string; recommendations: string[] } | null>(null);
+  const [scoreGrade, setScoreGrade] = useState<string | null>(null);
+
   // Calculate status from last seen
   const nodeStatus = useMemo(() => {
     if (!status?.lastSeen) return 'offline';
@@ -622,6 +648,30 @@ export default function NodeDetailPage() {
       controller.abort();
     };
   }, [fetchData]);
+
+  // Fetch AI diagnosis and score grade (Issue #99)
+  useEffect(() => {
+    if (!nodeId || nodeId === 'undefined') return;
+    const load = async () => {
+      try {
+        const [diagRes, scoreRes] = await Promise.all([
+          fetch(`/api/v2/nodes/${nodeId}/diagnosis`, { cache: 'no-store' }).catch(() => null),
+          fetch(`/api/v2/nodes/${nodeId}/score`, { cache: 'no-store' }).catch(() => null),
+        ]);
+        if (diagRes?.ok) {
+          const d = await diagRes.json();
+          if (!d.error) setDiagnosis(d);
+        }
+        if (scoreRes?.ok) {
+          const s = await scoreRes.json();
+          if (s.grade) setScoreGrade(s.grade);
+        }
+      } catch (err) {
+        console.error('Error fetching diagnosis/score:', err);
+      }
+    };
+    load();
+  }, [nodeId]);
 
   // Fetch logs
   const fetchLogs = async (lines: number = 100, filter?: string) => {
@@ -833,15 +883,40 @@ export default function NodeDetailPage() {
         {/* Per-node CVE flag — shown when this node's client build matches the CVE registry (#705) */}
         <ClientCveAlert nodeId={nodeId} />
 
+        {/* Breadcrumb + Section Label (Issue #99) */}
+        <div className="space-y-2">
+          <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-sm text-[var(--text-muted)]">
+            <button onClick={() => router.push('/nodes')} className="hover:text-[var(--accent-blue)] transition-colors">Nodes</button>
+            <ChevronRight className="w-3 h-3" />
+            <span className="text-[var(--text-primary)] truncate max-w-[300px]">{node.name}</span>
+          </nav>
+          <div className="font-mono text-xs text-[var(--text-tertiary)]" style={{ fontFamily: "'JetBrains Mono', monospace" }}>
+            // {node.name}
+          </div>
+        </div>
+
         {/* Header */}
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
           <div className="flex items-center gap-4">
             <ClientLogo clientType={status.clientType || node.client_type} clientVersion={status.clientVersion || node.client_version} size="lg" />
             <div>
               <div className="flex items-center gap-3 flex-wrap">
-                <h1 className="text-2xl font-medium text-[var(--text-primary)]">{node.name}</h1>
+                <h1 className="text-2xl font-medium text-[var(--text-primary)] font-mono">{node.name}</h1>
                 <RoleBadge role={node.role} />
                 <StatusIndicator status={nodeStatus} />
+                {scoreGrade && (
+                  <span
+                    className="inline-flex items-center justify-center w-7 h-6 rounded-xl text-xs font-mono font-medium border"
+                    style={{
+                      backgroundColor: scoreGrade === 'A' ? 'rgba(16,185,129,0.15)' : scoreGrade === 'B' ? 'rgba(30,144,255,0.15)' : scoreGrade === 'C' ? 'rgba(245,158,11,0.15)' : 'rgba(239,68,68,0.15)',
+                      color: scoreGrade === 'A' ? 'var(--success)' : scoreGrade === 'B' ? 'var(--accent-blue)' : scoreGrade === 'C' ? 'var(--warning)' : 'var(--critical)',
+                      borderColor: scoreGrade === 'A' ? 'rgba(16,185,129,0.3)' : scoreGrade === 'B' ? 'rgba(30,144,255,0.3)' : scoreGrade === 'C' ? 'rgba(245,158,11,0.3)' : 'rgba(239,68,68,0.3)',
+                    }}
+                    title={`Score grade: ${scoreGrade}`}
+                  >
+                    {scoreGrade}
+                  </span>
+                )}
               </div>
               <div className="flex items-center gap-4 text-sm text-[var(--text-muted)] mt-1 flex-wrap">
                 <span className="flex items-center gap-1"><Globe className="w-3 h-3" />{node.host}</span>
@@ -890,19 +965,65 @@ export default function NodeDetailPage() {
           </div>
         </div>
 
+        {/* Diagnosis banner — AI doctor narrative when node has issues (Issue #99) */}
+        {diagnosis && diagnosis.status !== 'healthy' && (
+          <div className={`rounded-xl border p-4 ${
+            diagnosis.status === 'critical'
+              ? 'bg-[var(--critical)]/10 border-[var(--critical)]/30 text-[var(--critical)]'
+              : 'bg-[var(--warning)]/10 border-[var(--warning)]/30 text-[var(--warning)]'
+          }`}>
+            <div className="flex items-start gap-3">
+              <AlertCircle className="w-5 h-5 mt-0.5 flex-shrink-0" />
+              <div className="space-y-2">
+                <p className="text-sm font-medium">{diagnosis.narrative}</p>
+                {diagnosis.recommendations.length > 0 && (
+                  <ul className="text-xs space-y-1 opacity-90 list-disc list-inside">
+                    {diagnosis.recommendations.map((r, i) => <li key={i}>{r}</li>)}
+                  </ul>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Hero Section - NEW from SkyOne */}
         <HeroSection node={node} status={status} metrics={metrics} />
 
-        {/* XDPoS Consensus Panel */}
-        <ConsensusPanel
-          epoch={status.consensus?.epoch}
-          epochProgress={status.consensus?.epochProgress}
-          v2Active={status.consensus?.v2Active}
-          round={status.consensus?.round}
-          blockHeight={status.blockHeight}
-          chainId={status.consensus?.chainId}
-        />
+        {/* Pill tab navigation (Issue #99) */}
+        <div className="flex flex-wrap gap-2" role="tablist" aria-label="Node detail tabs">
+          {[
+            { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+            { id: 'storage', label: 'Storage & DB', icon: Database },
+            { id: 'peers', label: 'Peers', icon: Users },
+            { id: 'consensus', label: 'Consensus', icon: Pickaxe },
+            { id: 'logs', label: 'Logs', icon: FileText },
+            { id: 'security', label: 'Security', icon: Shield },
+          ].map((tab) => {
+            const Icon = tab.icon;
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                role="tab"
+                aria-selected={active}
+                onClick={() => setActiveTab(tab.id as typeof activeTab)}
+                className={`flex items-center gap-2 px-4 py-2 rounded-full text-sm font-medium transition-colors ${
+                  active
+                    ? 'bg-[var(--accent-blue)] text-[var(--text-primary)]'
+                    : 'bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:bg-[var(--bg-input)]'
+                }`}
+              >
+                <Icon className="w-4 h-4" />
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
 
+        {/* Tab content loads only when selected (Issue #99) */}
+        {activeTab === 'overview' && (
+          <div className="space-y-6 animate-fade-in">
+            <TerminalHeader nodeName={node.name} tab="overview" />
         {/* System Information Card with 3D styling */}
         <div className="card-xdc [perspective:1000px]">
           <div className="flex items-center gap-3 mb-4">
@@ -1110,206 +1231,247 @@ export default function NodeDetailPage() {
             )}
           </div>
         </div>
+      </div>
+      )}
 
-        {/* Security Score Card */}
-        <div className="card-xdc">
-          <div className="flex items-center gap-3 mb-4">
-            <Shield className={`${ICON_CARD} text-[var(--accent-blue)]`} />
-            <h2 className="text-base font-medium">Security Assessment</h2>
+      {activeTab === 'storage' && (
+        <div className="space-y-6 animate-fade-in">
+          <TerminalHeader nodeName={node.name} tab="storage & db" />
+          {/* Sync Stage Pipeline */}
+          <SyncStages clientType={status.clientType || node.client_type} syncPercent={status.syncPercent} isSyncing={status.isSyncing} />
+
+          {/* Grid: Sync & Server Stats */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <SyncPanel status={status} metrics={metrics} />
+            <ServerStats status={status} />
           </div>
-          
-          {securityScore > 0 ? (
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-              <div className="flex justify-center lg:justify-start">
-                <SecurityGauge score={securityScore} />
-              </div>
-              <div className="lg:col-span-2">
-                <h3 className="text-sm font-medium text-[var(--text-muted)] mb-3">Recommendations</h3>
-                <SecuritySuggestions issues={securityIssues} />
-              </div>
-            </div>
-          ) : (
-            <div className="flex flex-col items-center py-8 text-center">
-              <Shield className={`${ICON_EMPTY} text-[var(--text-muted)] mb-3`} />
-              <p className="text-sm text-[var(--text-muted)]">Security audit not yet performed</p>
-              <p className="text-xs text-[var(--text-secondary)] mt-1">Run <code className="bg-[var(--bg-hover)] px-1.5 py-0.5 rounded-xl">xdc security</code> on the node to generate a report</p>
-            </div>
-          )}
-        </div>
 
-        {/* RPC Compatibility Matrix (#872) */}
-        <RPCMatrix node={node} status={status} />
+          {/* Container Info Panel (#870) */}
+          <ContainerPanel node={node} status={status} />
 
-        {/* Sync Stage Pipeline */}
-        <SyncStages clientType={status.clientType || node.client_type} syncPercent={status.syncPercent} isSyncing={status.isSyncing} />
-
-        {/* Grid: Sync & Server Stats */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <SyncPanel status={status} metrics={metrics} />
-          <ServerStats status={status} />
-        </div>
-
-        {/* Container Info Panel (#870) */}
-        <ContainerPanel node={node} status={status} />
-
-        {/* Grid: TxPool & Storage */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <TxPoolPanel status={status} />
-          <StoragePanel status={status} metrics={metrics} />
-        </div>
-
-        {/* Database Deep-Dive Panel — boundary contains panel crashes (#160) */}
-        <ErrorBoundary section="Database panel">
-          <DatabasePanel nodeId={nodeId} dbEngine={status.dbEngine} />
-        </ErrorBoundary>
-
-        {/* Fleet Comparison Panel */}
-        <ComparisonPanel currentNodeId={node.id} currentNodeName={node.name} />
-
-        {/* Erigon Sentry Monitoring */}
-        <SentryMonitor sentries={status.sentries} clientType={status.clientType || node.client_type} />
-
-        {/* Peer Map */}
-        {peers.length > 0 && <PeerMap peers={peers} />}
-
-        {/* Peer Quality Panel - Client Diversity & Connection Analysis */}
-        <PeerQuality nodeId={node.id} />
-
-        {/* Troubleshoot Panel */}
-        <TroubleshootPanel nodeId={nodeId} status={status} />
-
-        {/* Auto-Heal & Restart History (#599) */}
-        <RestartHistory nodeId={nodeId} />
-
-        {/* Unified health timeline (#493) — lazy-loaded on expand */}
-        <NodeTimeline nodeId={nodeId} />
-
-        {/* Grid: Incidents */}
-        <div className="card-xdc">
-          <div className="flex items-center justify-between mb-4">
-            <div className="flex items-center gap-3">
-              <Shield className={`${ICON_CARD} text-[var(--critical)]`} />
-              <h2 className="text-base font-medium">Incidents</h2>
-              {activeIncidents.length > 0 && (
-                <span className="px-2 py-0.5 bg-[var(--critical)]/10 text-[var(--critical)] rounded-xl text-xs">{activeIncidents.length} active</span>
-              )}
-            </div>
+          {/* Grid: TxPool & Storage */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <TxPoolPanel status={status} />
+            <StoragePanel status={status} metrics={metrics} />
           </div>
-          
-          <div className="space-y-3 max-h-[300px] overflow-y-auto">
-            {incidents.length === 0 ? (
-              <div className="text-center py-6 text-[var(--text-muted)]">
-                <CheckCircle2 className={`${ICON_EMPTY} mx-auto mb-2 text-[var(--success)]`} />
-                <p>No incidents recorded</p>
+
+          {/* Database Deep-Dive Panel — boundary contains panel crashes (#160) */}
+          <ErrorBoundary section="Database panel">
+            <DatabasePanel nodeId={nodeId} dbEngine={status.dbEngine} />
+          </ErrorBoundary>
+        </div>
+      )}
+
+      {activeTab === 'peers' && (
+        <div className="space-y-6 animate-fade-in">
+          <TerminalHeader nodeName={node.name} tab="peers" />
+          {/* Erigon Sentry Monitoring */}
+          <SentryMonitor sentries={status.sentries} clientType={status.clientType || node.client_type} />
+
+          {/* Peer Map */}
+          {peers.length > 0 && <PeerMap peers={peers} />}
+
+          {/* Peer Quality Panel - Client Diversity & Connection Analysis */}
+          <PeerQuality nodeId={node.id} />
+        </div>
+      )}
+
+      {activeTab === 'consensus' && (
+        <div className="space-y-6 animate-fade-in">
+          <TerminalHeader nodeName={node.name} tab="consensus" />
+          {/* XDPoS Consensus Panel */}
+          <ConsensusPanel
+            epoch={status.consensus?.epoch}
+            epochProgress={status.consensus?.epochProgress}
+            v2Active={status.consensus?.v2Active}
+            round={status.consensus?.round}
+            blockHeight={status.blockHeight}
+            chainId={status.consensus?.chainId}
+          />
+        </div>
+      )}
+
+      {activeTab === 'logs' && (
+        <div className="space-y-6 animate-fade-in">
+          <TerminalHeader nodeName={node.name} tab="logs" />
+          {/* Logs Section */}
+          <div className="card-xdc">
+            <div className="flex items-center justify-between mb-4">
+              <div className="flex items-center gap-3">
+                <Terminal className={`${ICON_CARD} text-[var(--text-muted)]`} />
+                <h2 className="text-base font-medium">Node Logs</h2>
               </div>
-            ) : (
-              incidents.map((incident) => (
-                <div key={incident.id} className={`p-3 rounded-xl border ${incident.status === 'active' ? 'bg-[var(--critical)]/5 border-[var(--critical)]/20' : 'bg-[var(--bg-hover)] border-[var(--border-subtle)]'}`}>
-                  <div className="flex items-start justify-between">
-                    <div className="flex items-center gap-2">
-                      <SeverityBadge severity={incident.severity} />
-                      <span className="text-sm font-medium">{incident.type}</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs text-[var(--text-muted)]">{formatTimeAgo(incident.detected_at)}</span>
-                      {incident.status === 'active' && (
-                        <button onClick={() => handleResolveIncident(incident.id)} className="px-2 py-1 bg-[var(--success)]/10 text-[var(--success)] rounded-xl text-xs hover:bg-[var(--success)]/20">
-                          Resolve
-                        </button>
-                      )}
-                    </div>
+              <div className="flex items-center gap-2">
+                <button onClick={() => fetchLogs(100)} disabled={logsLoading} className="flex items-center gap-2 px-3 py-1.5 bg-[var(--bg-hover)] hover:bg-[var(--bg-input)] rounded-xl text-sm transition-colors disabled:opacity-50">
+                  {logsLoading ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
+                  Fetch Latest 100
+                </button>
+                <button onClick={() => setExpandedLogs(!expandedLogs)} className="text-[var(--text-muted)] hover:text-[var(--text-primary)]">
+                  {expandedLogs ? <ChevronUp className="w-5 h-5" /> : <ChevronDown className="w-5 h-5" />}
+                </button>
+              </div>
+            </div>
+            
+            {expandedLogs && (
+              <>
+                <div className="flex gap-2 mb-3">
+                  <div className="relative flex-1">
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--text-muted)]" />
+                    <input type="text" placeholder="Filter logs..." value={logFilter} onChange={(e) => setLogFilter(e.target.value)}
+                      className="w-full pl-9 pr-4 py-2 bg-[var(--bg-hover)] border border-[var(--border-input)] rounded-xl text-sm focus:outline-none focus:border-[var(--accent-blue)]" />
                   </div>
-                  <p className="text-sm text-[var(--text-primary)] mt-1">{incident.title}</p>
-                  {incident.description && <p className="text-xs text-[var(--text-muted)] mt-1">{incident.description}</p>}
+                  <button onClick={() => fetchLogs(100, 'error')} className="px-3 py-2 bg-[var(--critical)]/10 text-[var(--critical)] rounded-xl text-sm hover:bg-[var(--critical)]/20">
+                    Errors Only
+                  </button>
                 </div>
-              ))
+                
+                <div className="bg-[var(--bg-body)] rounded-xl p-3 font-mono text-xs h-[300px] overflow-y-auto">
+                  {logs.length === 0 ? (
+                    <div className="text-center text-[var(--text-muted)] py-8">
+                      <p>Log streaming requires a log aggregation agent on the node.</p>
+                      <p className="mt-2 text-xs">Use <code className="bg-[var(--bg-input)] px-1 rounded-xl">xdc logs -f</code> on the node directly, or configure Loki/ELK for remote log access.</p>
+                    </div>
+                  ) : (
+                    filteredLogs.map((log, i) => (
+                      <div key={i} className={`py-0.5 ${log.toLowerCase().includes('error') ? 'text-[var(--critical)]' : log.toLowerCase().includes('warn') ? 'text-[var(--warning)]' : 'text-[var(--text-muted)]'}`}>
+                        {log}
+                      </div>
+                    ))
+                  )}
+                </div>
+              </>
             )}
           </div>
         </div>
+      )}
 
-        {/* Logs Section */}
-        <div className="card-xdc">
-          <div className="flex items-center justify-between mb-4">
-            <div className="flex items-center gap-3">
-              <Terminal className={`${ICON_CARD} text-[var(--text-muted)]`} />
-              <h2 className="text-base font-medium">Node Logs</h2>
+      {activeTab === 'security' && (
+        <div className="space-y-6 animate-fade-in">
+          <TerminalHeader nodeName={node.name} tab="security" />
+          {/* Security Score Card */}
+          <div className="card-xdc">
+            <div className="flex items-center gap-3 mb-4">
+              <Shield className={`${ICON_CARD} text-[var(--accent-blue)]`} />
+              <h2 className="text-base font-medium">Security Assessment</h2>
             </div>
-            <div className="flex items-center gap-2">
-              <button onClick={() => fetchLogs(100)} disabled={logsLoading} className="flex items-center gap-2 px-3 py-1.5 bg-[var(--bg-hover)] hover:bg-[var(--bg-input)] rounded-xl text-sm transition-colors disabled:opacity-50">
-                {logsLoading ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
-                Fetch Latest 100
-              </button>
-              <button onClick={() => setExpandedLogs(!expandedLogs)} className="text-[var(--text-muted)] hover:text-[var(--text-primary)]">
-                {expandedLogs ? <ChevronUp className="w-5 h-5" /> : <ChevronDown className="w-5 h-5" />}
-              </button>
-            </div>
-          </div>
-          
-          {expandedLogs && (
-            <>
-              <div className="flex gap-2 mb-3">
-                <div className="relative flex-1">
-                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--text-muted)]" />
-                  <input type="text" placeholder="Filter logs..." value={logFilter} onChange={(e) => setLogFilter(e.target.value)}
-                    className="w-full pl-9 pr-4 py-2 bg-[var(--bg-hover)] border border-[var(--border-input)] rounded-xl text-sm focus:outline-none focus:border-[var(--accent-blue)]" />
+            
+            {securityScore > 0 ? (
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                <div className="flex justify-center lg:justify-start">
+                  <SecurityGauge score={securityScore} />
                 </div>
-                <button onClick={() => fetchLogs(100, 'error')} className="px-3 py-2 bg-[var(--critical)]/10 text-[var(--critical)] rounded-xl text-sm hover:bg-[var(--critical)]/20">
-                  Errors Only
-                </button>
+                <div className="lg:col-span-2">
+                  <h3 className="text-sm font-medium text-[var(--text-muted)] mb-3">Recommendations</h3>
+                  <SecuritySuggestions issues={securityIssues} />
+                </div>
               </div>
-              
-              <div className="bg-[var(--bg-body)] rounded-xl p-3 font-mono text-xs h-[300px] overflow-y-auto">
-                {logs.length === 0 ? (
-                  <div className="text-center text-[var(--text-muted)] py-8">
-                    <p>Log streaming requires a log aggregation agent on the node.</p>
-                    <p className="mt-2 text-xs">Use <code className="bg-[var(--bg-input)] px-1 rounded-xl">xdc logs -f</code> on the node directly, or configure Loki/ELK for remote log access.</p>
-                  </div>
-                ) : (
-                  filteredLogs.map((log, i) => (
-                    <div key={i} className={`py-0.5 ${log.toLowerCase().includes('error') ? 'text-[var(--critical)]' : log.toLowerCase().includes('warn') ? 'text-[var(--warning)]' : 'text-[var(--text-muted)]'}`}>
-                      {log}
-                    </div>
-                  ))
+            ) : (
+              <div className="flex flex-col items-center py-8 text-center">
+                <Shield className={`${ICON_EMPTY} text-[var(--text-muted)] mb-3`} />
+                <p className="text-sm text-[var(--text-muted)]">Security audit not yet performed</p>
+                <p className="text-xs text-[var(--text-secondary)] mt-1">Run <code className="bg-[var(--bg-hover)] px-1.5 py-0.5 rounded-xl">xdc security</code> on the node to generate a report</p>
+              </div>
+            )}
+          </div>
+
+          {/* RPC Compatibility Matrix (#872) */}
+          <RPCMatrix node={node} status={status} />
+        </div>
+      )}
+
+      {activeTab === 'overview' && (
+        <div className="space-y-6 animate-fade-in">
+          {/* Fleet Comparison Panel */}
+          <ComparisonPanel currentNodeId={node.id} currentNodeName={node.name} />
+
+          {/* Troubleshoot Panel */}
+          <TroubleshootPanel nodeId={nodeId} status={status} />
+
+          {/* Auto-Heal & Restart History (#599) */}
+          <RestartHistory nodeId={nodeId} />
+
+          {/* Unified health timeline (#493) — lazy-loaded on expand */}
+          <NodeTimeline nodeId={nodeId} />
+
+          {/* Grid: Incidents */}
+          <div className="card-xdc">
+            <div className="flex items-center justify-between mb-4">
+              <div className="flex items-center gap-3">
+                <Shield className={`${ICON_CARD} text-[var(--critical)]`} />
+                <h2 className="text-base font-medium">Incidents</h2>
+                {activeIncidents.length > 0 && (
+                  <span className="px-2 py-0.5 bg-[var(--critical)]/10 text-[var(--critical)] rounded-xl text-xs">{activeIncidents.length} active</span>
                 )}
               </div>
-            </>
-          )}
-        </div>
-
-        {/* Metrics History Chart */}
-        <div className="card-xdc">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between mb-4 gap-4">
-            <div className="flex items-center gap-3">
-              <Activity className={`${ICON_CARD} text-[var(--accent-blue)]`} />
-              <h2 className="text-base font-medium">Metrics History</h2>
-            </div>            
-            <div className="flex flex-col sm:flex-row gap-3 sm:items-center">
-              <div className="flex gap-1">
-                {[1, 6, 24].map((hours) => (
-                  <button key={hours} onClick={() => setTimeRange(hours)}
-                    className={`px-3 py-1.5 rounded-xl text-xs transition-colors min-h-[44px] sm:min-h-0 ${timeRange === hours ? 'bg-[var(--accent-blue)]/20 text-[var(--accent-blue)]' : 'bg-[var(--bg-hover)] text-[var(--text-muted)] hover:bg-[var(--bg-input)]'}`}>
-                    {hours}h
-                  </button>
-                ))}
-              </div>
-              
-              <div className="flex gap-1 overflow-x-auto pb-1 sm:pb-0 -mx-4 px-4 sm:mx-0 sm:px-0 scrollbar-hide">
-                {['block_height', 'peer_count', 'cpu_percent', 'memory_percent', 'disk_percent', 'sync_percent', 'disk_iops', 'disk_read_bps', 'disk_write_bps', 'net_rx_bps', 'net_tx_bps'].map((series) => (
-                  <button key={series} onClick={() => setSelectedSeries(prev => prev.includes(series) ? prev.filter(s => s !== series) : [...prev, series])}
-                    className={`px-3 py-1.5 rounded-xl text-xs transition-colors whitespace-nowrap flex-shrink-0 min-h-[44px] sm:min-h-0 ${selectedSeries.includes(series) ? 'bg-[var(--accent-blue)]/20 text-[var(--accent-blue)]' : 'bg-[var(--bg-hover)] text-[var(--text-muted)]'}`}>
-                    {series.replace('_', ' ')}
-                  </button>
-                ))}
-              </div>
+            </div>
+            
+            <div className="space-y-3 max-h-[300px] overflow-y-auto">
+              {incidents.length === 0 ? (
+                <div className="text-center py-6 text-[var(--text-muted)]">
+                  <CheckCircle2 className={`${ICON_EMPTY} mx-auto mb-2 text-[var(--success)]`} />
+                  <p>No incidents recorded</p>
+                </div>
+              ) : (
+                incidents.map((incident) => (
+                  <div key={incident.id} className={`p-3 rounded-xl border ${incident.status === 'active' ? 'bg-[var(--critical)]/5 border-[var(--critical)]/20' : 'bg-[var(--bg-hover)] border-[var(--border-subtle)]'}`}>
+                    <div className="flex items-start justify-between">
+                      <div className="flex items-center gap-2">
+                        <SeverityBadge severity={incident.severity} />
+                        <span className="text-sm font-medium">{incident.type}</span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs text-[var(--text-muted)]">{formatTimeAgo(incident.detected_at)}</span>
+                        {incident.status === 'active' && (
+                          <button onClick={() => handleResolveIncident(incident.id)} className="px-2 py-1 bg-[var(--success)]/10 text-[var(--success)] rounded-xl text-xs hover:bg-[var(--success)]/20">
+                            Resolve
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <p className="text-sm text-[var(--text-primary)] mt-1">{incident.title}</p>
+                    {incident.description && <p className="text-xs text-[var(--text-muted)] mt-1">{incident.description}</p>}
+                  </div>
+                ))
+              )}
             </div>
           </div>
-          
-          {metrics.length > 0 ? (
-            <MetricsChart data={metrics} series={selectedSeries} />
-          ) : (
-            <div className="text-center py-8 text-[var(--text-muted)]">No metrics history available</div>
-          )}
+
+          {/* Metrics History Chart */}
+          <div className="card-xdc">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between mb-4 gap-4">
+              <div className="flex items-center gap-3">
+                <Activity className={`${ICON_CARD} text-[var(--accent-blue)]`} />
+                <h2 className="text-base font-medium">Metrics History</h2>
+              </div>            
+              <div className="flex flex-col sm:flex-row gap-3 sm:items-center">
+                <div className="flex gap-1">
+                  {[1, 6, 24].map((hours) => (
+                    <button key={hours} onClick={() => setTimeRange(hours)}
+                      className={`px-3 py-1.5 rounded-xl text-xs transition-colors min-h-[44px] sm:min-h-0 ${timeRange === hours ? 'bg-[var(--accent-blue)]/20 text-[var(--accent-blue)]' : 'bg-[var(--bg-hover)] text-[var(--text-muted)] hover:bg-[var(--bg-input)]'}`}>
+                      {hours}h
+                    </button>
+                  ))}
+                </div>
+                
+                <div className="flex gap-1 overflow-x-auto pb-1 sm:pb-0 -mx-4 px-4 sm:mx-0 sm:px-0 scrollbar-hide">
+                  {['block_height', 'peer_count', 'cpu_percent', 'memory_percent', 'disk_percent', 'sync_percent', 'disk_iops', 'disk_read_bps', 'disk_write_bps', 'net_rx_bps', 'net_tx_bps'].map((series) => (
+                    <button key={series} onClick={() => setSelectedSeries(prev => prev.includes(series) ? prev.filter(s => s !== series) : [...prev, series])}
+                      className={`px-3 py-1.5 rounded-xl text-xs transition-colors whitespace-nowrap flex-shrink-0 min-h-[44px] sm:min-h-0 ${selectedSeries.includes(series) ? 'bg-[var(--accent-blue)]/20 text-[var(--accent-blue)]' : 'bg-[var(--bg-hover)] text-[var(--text-muted)]'}`}>
+                      {series.replace('_', ' ')}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+            
+            {metrics.length > 0 ? (
+              <MetricsChart data={metrics} series={selectedSeries} />
+            ) : (
+              <div className="text-center py-8 text-[var(--text-muted)]">No metrics history available</div>
+            )}
+          </div>
         </div>
+      )}
       </div>
       
       {toast && <Toast message={toast.message} type={toast.type} onClose={() => setToast(null)} />}

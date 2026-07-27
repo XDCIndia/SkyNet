@@ -26,7 +26,7 @@
  * Issue: #499 - Blast broadcast delivery retry (60-second sweep, per-node fan-out backoff)
  */
 
-import { startAlertEngine, stopAlertEngine } from '@/lib/alert-engine';
+import { startAlertEngine, stopAlertEngine, fireContractEventAlert } from '@/lib/alert-engine';
 import { startEscalationEngine, stopEscalationEngine } from '@/lib/alert-escalation';
 import { query } from '@/lib/db';
 import { logger } from '@/lib/logger';
@@ -1034,7 +1034,10 @@ const jobs: JobConfig[] = [
     enabled: process.env.ENABLE_CONTRACT_WATCHES !== 'false',
     intervalMs: parseInt(process.env.CONTRACT_WATCH_INTERVAL_MS || '60000', 10),
     startFunction: () =>
-      startContractWatchPoller(parseInt(process.env.CONTRACT_WATCH_INTERVAL_MS || '60000', 10)),
+      startContractWatchPoller(
+        parseInt(process.env.CONTRACT_WATCH_INTERVAL_MS || '60000', 10),
+        fireContractEventAlert
+      ),
     stopFunction: stopContractWatchPoller,
   },
   // Issue #679: XDC chain-data indexer — backfills and follows blocks/txs/

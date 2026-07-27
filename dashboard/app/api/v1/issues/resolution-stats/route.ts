@@ -31,12 +31,13 @@ async function getHandler(request: NextRequest) {
 
   // Get counts by status
   const countsQuery = `
-    SELECT 
+    SELECT
       COUNT(*) FILTER (WHERE status = 'open') as open_count,
-      COUNT(*) FILTER (WHERE status = 'resolved') as resolved_count
+      COUNT(*) FILTER (WHERE status = 'resolved') as resolved_count,
+      COUNT(*) FILTER (WHERE status = 'ignored') as ignored_count
     FROM skynet.issues
   `;
-  
+
   const countsResult = await queryAll(countsQuery);
 
   // Get breakdown by severity
@@ -65,6 +66,7 @@ async function getHandler(request: NextRequest) {
       avgResolutionTime,
       openCount: parseInt(countsResult[0]?.open_count || '0'),
       resolvedCount: parseInt(countsResult[0]?.resolved_count || '0'),
+      ignoredCount: parseInt(countsResult[0]?.ignored_count || '0'),
       bySeverity,
     },
   });

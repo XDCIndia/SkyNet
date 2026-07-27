@@ -98,7 +98,7 @@ export default function NetworkSelector({ chainIds, selected, onChange, classNam
         {dotClass && (
           <span
             aria-hidden="true"
-            className={`inline-block w-1.5 h-1.5 rounded-full ${isSelected ? 'bg-white' : dotClass}`}
+            className={`inline-block w-1.5 h-1.5 rounded-full ${isSelected ? 'bg-[var(--text-primary)]' : dotClass}`}
           />
         )}
         <span>{label}</span>

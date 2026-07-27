@@ -491,7 +491,7 @@ export function computePropagationMs(
  * channel into a query storm (the ws-server re-queries v_stats_nodes on
  * every wake).
  */
-export const NODE_UPDATE_NOTIFY_THROTTLE_MS = 1000;
+export const NODE_UPDATE_NOTIFY_THROTTLE_MS = 5000;
 
 /**
  * The throttle map is keyed by node name — node-reported, therefore hostile

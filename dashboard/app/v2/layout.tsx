@@ -2,6 +2,23 @@
 
 import { useState, useEffect, useRef } from 'react';
 import Image from 'next/image';
+import Link from 'next/link';
+import {
+  LayoutDashboard,
+  CircleDot,
+  Server,
+  Boxes,
+  Zap,
+  AlertTriangle,
+  BarChart3,
+  Scale,
+  Rocket,
+  Network,
+  Share2,
+  Pickaxe,
+  Globe,
+  PlusCircle,
+} from 'lucide-react';
 
 // ── Canvas ──────────────────────────────────────────────────
 function NetworkCanvas() {
@@ -31,41 +48,54 @@ function NetworkCanvas() {
 }
 
 // ── Nav Item ─────────────────────────────────────────────────
-function NavItem({ icon, label, active, badge, href, onClick }: { icon: string; label: string; active?: boolean; badge?: number | string; href: string; onClick?: () => void }) {
+function NavItem({ icon, label, active, badge, href, onClick }: { icon: React.ReactNode; label: string; active?: boolean; badge?: number | string; href: string; onClick?: () => void }) {
   const [hov, setHov] = useState(false);
   return (
-    <a href={href} onClick={onClick} style={{ textDecoration: 'none' }} onMouseEnter={() => setHov(true)} onMouseLeave={() => setHov(false)}>
+    <Link href={href} onClick={onClick} style={{ textDecoration: 'none' }} onMouseEnter={() => setHov(true)} onMouseLeave={() => setHov(false)}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px 14px', borderRadius: 12, background: active ? 'rgba(0,212,255,0.08)' : hov ? 'rgba(255,255,255,0.04)' : 'transparent', cursor: 'pointer', transition: 'all 0.2s', position: 'relative' }}>
         {active && <div style={{ position: 'absolute', left: -1, top: '25%', bottom: '25%', width: 2, background: 'rgba(0,212,255,0.8)', borderRadius: 1, boxShadow: '0 0 6px rgba(0,212,255,0.4)' }} />}
-        <span style={{ fontSize: 13, opacity: active ? 0.9 : 0.35, filter: active ? 'drop-shadow(0 0 3px rgba(0,212,255,0.3))' : 'none' }}>{icon}</span>
+        <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: 16, opacity: active ? 0.9 : 0.5, filter: active ? 'drop-shadow(0 0 3px rgba(0,212,255,0.3))' : 'none' }}>{icon}</span>
         <span style={{ fontSize: 13, fontWeight: active ? 600 : 400, color: active ? 'rgba(0,212,255,0.9)' : hov ? 'rgba(255,255,255,0.6)' : 'rgba(255,255,255,0.4)', flex: 1 }}>{label}</span>
-        {badge !== undefined && <span style={{ fontSize: 9, fontWeight: 700, padding: '2px 7px', borderRadius: 10, background: 'rgba(255,69,58,0.15)', color: '#FF453A', border: '1px solid rgba(255,69,58,0.2)' }}>{badge}</span>}
+        {badge !== undefined && badge !== 0 && <span style={{ fontSize: 9, fontWeight: 700, padding: '2px 7px', borderRadius: 10, background: 'rgba(255,69,58,0.15)', color: '#FF453A', border: '1px solid rgba(255,69,58,0.2)' }}>{typeof badge === 'number' && badge > 99 ? '99+' : badge}</span>}
       </div>
-    </a>
+    </Link>
   );
 }
 
 // ── Sidebar Shell ────────────────────────────────────────────
 function SidebarNav({ pathname, time, onClose }: { pathname: string; time: Date | null; onClose?: () => void }) {
+  const [openIssueCount, setOpenIssueCount] = useState(0);
+
+  useEffect(() => {
+    let mounted = true;
+    fetch('/api/v1/issues?status=open&limit=1', { cache: 'no-store' })
+      .then(r => r.ok ? r.json() : null)
+      .then(data => {
+        if (!mounted || !data) return;
+        setOpenIssueCount(data.summary?.open || data.meta?.openCount || 0);
+      })
+      .catch(() => {});
+    return () => { mounted = false; };
+  }, []);
+
   const items = [
-    { section: 'OVERVIEW', items: [
-      { icon: '◉', label: 'Dashboard', href: '/v2' },
-      { icon: '◎', label: 'Classic View', href: '/' },
+    { section: '// overview', items: [
+      { icon: <LayoutDashboard className="w-4 h-4" />, label: 'Dashboard', href: '/v2' },
+      { icon: <CircleDot className="w-4 h-4" />, label: 'Classic View', href: '/' },
     ]},
-    { section: 'OPERATIONS', items: [
-      { icon: '⬡', label: 'Nodes', href: '/v2/nodes' },
-      { icon: '⚖', label: 'Benchmark', href: '/v2/nodes/benchmark' },
-      { icon: '⊞', label: 'Fleet', href: '/v2/fleet' },
-      { icon: '⚡', label: 'Alerts', href: '/v2/alerts' },
-      { icon: '⚠', label: 'Issues', href: '/v2/issues', badge: 21 },
-      { icon: '◧', label: 'Analytics', href: '/v2/analytics' },
-      { icon: '▲', label: 'Upgrade Planner', href: '/upgrades' },
+    { section: '// operations', items: [
+      { icon: <Server className="w-4 h-4" />, label: 'Nodes', href: '/v2/nodes' },
+      { icon: <Boxes className="w-4 h-4" />, label: 'Fleet', href: '/v2/fleet' },
+      { icon: <Zap className="w-4 h-4" />, label: 'Alerts', href: '/v2/alerts' },
+      { icon: <AlertTriangle className="w-4 h-4" />, label: 'Issues', href: '/v2/issues', badge: openIssueCount },
+      { icon: <BarChart3 className="w-4 h-4" />, label: 'Analytics', href: '/v2/analytics' },
+      { icon: <Scale className="w-4 h-4" />, label: 'Benchmark', href: '/v2/nodes/benchmark' },
+      { icon: <Rocket className="w-4 h-4" />, label: 'Upgrade Planner', href: '/upgrades' },
     ]},
-    { section: 'NETWORK', items: [
-      { icon: '◈', label: 'Network Stats', href: '/v2/network' },
-      { icon: '⊛', label: 'Peers', href: '/v2/peers' },
-      { icon: '◉', label: 'Peer Intelligence', href: '/v2/peers/intelligence' },
-      { icon: '◆', label: 'Masternodes', href: '/v2/masternodes' },
+    { section: '// network', items: [
+      { icon: <Network className="w-4 h-4" />, label: 'Network Stats', href: '/v2/network' },
+      { icon: <Share2 className="w-4 h-4" />, label: 'Peers', href: '/v2/peers' },
+      { icon: <Pickaxe className="w-4 h-4" />, label: 'Masternodes', href: '/v2/masternodes' },
     ]},
   ];
 
@@ -85,7 +115,7 @@ function SidebarNav({ pathname, time, onClose }: { pathname: string; time: Date 
       {/* Nav */}
       {items.map(group => (
         <div key={group.section}>
-          <div style={{ fontSize: 8, fontWeight: 600, color: 'rgba(255,255,255,0.2)', padding: '6px 14px 4px', letterSpacing: '0.12em' }}>{group.section}</div>
+          <div style={{ fontSize: 9, fontWeight: 600, color: 'rgba(0,212,255,0.35)', padding: '6px 14px 4px', letterSpacing: '0.08em', fontFamily: "'JetBrains Mono',monospace" }}>{group.section}</div>
           {group.items.map(item => (
             <NavItem key={item.href} {...item} active={pathname === item.href || (item.href !== '/v2' && pathname.startsWith(item.href))} onClick={onClose} />
           ))}
@@ -96,8 +126,8 @@ function SidebarNav({ pathname, time, onClose }: { pathname: string; time: Date 
       <div style={{ flex: 1 }} />
       <div style={{ padding: '12px 14px 0', borderTop: '1px solid rgba(255,255,255,0.05)', marginTop: 8 }}>
         <div style={{ fontSize: 9, color: 'rgba(0,212,255,0.4)', fontFamily: "'JetBrains Mono',monospace", marginBottom: 6 }}>{time ? time.toLocaleTimeString() : '--:--:--'} IST</div>
-        <NavItem icon="⊕" label="Explorer" href="/v2/explorer" onClick={onClose} />
-        <NavItem icon="◱" label="Register Node" href="/v2/register" onClick={onClose} />
+        <NavItem icon={<Globe className="w-4 h-4" />} label="Explorer" href="/v2/explorer" onClick={onClose} />
+        <NavItem icon={<PlusCircle className="w-4 h-4" />} label="Register Node" href="/v2/register" onClick={onClose} />
       </div>
     </>
   );
