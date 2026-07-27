@@ -48,6 +48,12 @@ type Heartbeat struct {
 	NetRxBps     float64 `json:"net_rx_bps"`
 	NetTxBps     float64 `json:"net_tx_bps"`
 	Version      string  `json:"version"`
+	// Snapshot carries snapshot integrity + restore telemetry (#733); nil
+	// when the agent has no snapshot state file configured.
+	Snapshot *SnapshotTelemetry `json:"snapshot,omitempty"`
+	// ConfigDrift carries the effective-vs-baseline config diff (#730); nil
+	// when the agent has no config baseline configured.
+	ConfigDrift *ConfigDriftReport `json:"config_drift,omitempty"`
 }
 
 // HostMetrics is a single host-metric sample. Throughput/rate fields
@@ -262,6 +268,9 @@ func main() {
 	spoolDir := flag.String("spool-dir", "", "Directory for the store-and-forward spool (default: user cache dir; \"off\" disables)")
 	spoolMaxEntries := flag.Int("spool-max-entries", 10000, "Max buffered heartbeats (oldest dropped beyond this)")
 	spoolMaxAge := flag.Duration("spool-max-age", 24*time.Hour, "Discard buffered heartbeats older than this")
+	snapshotStateFile := flag.String("snapshot-state-file", "", "Path to the snapshot restore state file written by bootstrap tooling (default: disabled)")
+	configBaseline := flag.String("config-baseline", "", "Path to the desired-state config baseline YAML (default: drift detection disabled)")
+	nodeConfigFile := flag.String("node-config-file", "", "Path to the node's effective config JSON dump (required with --config-baseline)")
 	flag.Parse()
 
 	if *nodeID == "" {
@@ -277,6 +286,18 @@ func main() {
 		} else {
 			*spoolDir = defaultSpoolDir()
 		}
+	}
+	if *snapshotStateFile == "" {
+		*snapshotStateFile = os.Getenv("XDCNET_SNAPSHOT_STATE_FILE")
+	}
+	if *configBaseline == "" {
+		*configBaseline = os.Getenv("XDCNET_CONFIG_BASELINE")
+	}
+	if *nodeConfigFile == "" {
+		*nodeConfigFile = os.Getenv("XDCNET_NODE_CONFIG_FILE")
+	}
+	if *configBaseline != "" && *nodeConfigFile == "" {
+		log.Fatal("--node-config-file is required when --config-baseline is set (or set XDCNET_NODE_CONFIG_FILE)")
 	}
 
 	log.Printf("XDCNet Agent %s starting (node=%s, interval=%s)", Version, *nodeID, *interval)
@@ -296,6 +317,29 @@ func main() {
 
 	post := func(payload []byte) error { return postHeartbeat(*endpoint, payload) }
 
+	// Snapshot integrity + restore telemetry (#733): when a state file is
+	// configured, each heartbeat reports the last restore outcome and whether
+	// the restored archive still matches its recorded checksum.
+	var snapMon *SnapshotMonitor
+	if *snapshotStateFile != "" {
+		snapMon = NewSnapshotMonitor(*snapshotStateFile)
+		log.Printf("Snapshot telemetry enabled (state file: %s)", *snapshotStateFile)
+	}
+
+	// Node config drift detection (#730): the baseline is validated on load —
+	// an invalid baseline is an operator error and aborts startup rather than
+	// silently disabling the checks. The effective config file is re-diffed
+	// whenever it changes.
+	var driftMon *DriftMonitor
+	if *configBaseline != "" {
+		baseline, err := LoadBaseline(*configBaseline)
+		if err != nil {
+			log.Fatalf("invalid config baseline %s: %v", *configBaseline, err)
+		}
+		driftMon = NewDriftMonitor(baseline, *nodeConfigFile)
+		log.Printf("Config drift detection enabled (baseline: %s, effective config: %s)", *configBaseline, *nodeConfigFile)
+	}
+
 	ticker := time.NewTicker(*interval)
 	defer ticker.Stop()
 
@@ -303,12 +347,12 @@ func main() {
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 
 	// Send initial heartbeat immediately
-	sendHeartbeat(collector, spool, post, *nodeID)
+	sendHeartbeat(collector, spool, snapMon, driftMon, post, *nodeID)
 
 	for {
 		select {
 		case <-ticker.C:
-			sendHeartbeat(collector, spool, post, *nodeID)
+			sendHeartbeat(collector, spool, snapMon, driftMon, post, *nodeID)
 		case sig := <-sigCh:
 			log.Printf("Received %s, shutting down", sig)
 			return
@@ -340,8 +384,14 @@ func postHeartbeat(endpoint string, body []byte) error {
 // fresh sample it replays anything buffered in the spool (oldest first,
 // original timestamps intact); if the fresh heartbeat itself cannot be
 // delivered it is appended to the spool for a later attempt.
-func sendHeartbeat(collector *Collector, spool *Spool, post func(payload []byte) error, nodeID string) {
+func sendHeartbeat(collector *Collector, spool *Spool, snapMon *SnapshotMonitor, driftMon *DriftMonitor, post func(payload []byte) error, nodeID string) {
 	hb := newHeartbeat(nodeID, collector.Collect(time.Now()))
+	if snapMon != nil {
+		hb.Snapshot = snapMon.Telemetry()
+	}
+	if driftMon != nil {
+		hb.ConfigDrift = driftMon.Report()
+	}
 
 	body, err := json.Marshal(hb)
 	if err != nil {

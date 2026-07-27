@@ -1392,6 +1392,14 @@ paths:
           description: Explorer freshness and lag history
         '401':
           description: Unauthorized
+  /api/v1/fleet/config-drift:
+    get:
+      summary: List fleet config drift
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
   /api/v1/fleet/overview:
     get:
       summary: Get fleet overview
@@ -2867,6 +2875,20 @@ paths:
       responses:
         '200':
           description: Success
+  /api/v1/nodes/{id}/config-drift:
+    get:
+      summary: List nodes config drift
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
   /api/v1/nodes/{id}/database:
     get:
       summary: Get node database statistics
@@ -3679,6 +3701,62 @@ paths:
           description: Unauthorized
         '404':
           description: Watch not found
+  /api/v1/relayer-workflows:
+    get:
+      summary: List relayer workflows
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Submit relayer workflows
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+  /api/v1/relayer-workflows/{id}:
+    get:
+      summary: Get relayer workflows
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+    patch:
+      summary: Update relayer workflows
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+  /api/v1/relayer-workflows/{id}/trigger:
+    post:
+      summary: Submit relayer workflows trigger
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
   /api/v1/rum:
     post:
       summary: Submit a real-user-monitoring beacon
@@ -4029,6 +4107,26 @@ paths:
           description: Snapshot freshness per endpoint
         '401':
           description: Unauthorized
+  /api/v1/snapshots/bootstrap:
+    get:
+      summary: Bootstrap bundle for fast node setup from an official snapshot (#735)
+      description: >-
+        Per-network bootstrap bundle for setting up a new node from an
+        official snapshot: download URL, freshness state recorded by the
+        SnapshotWatchdog (#728), human-readable steps, and a ready-to-run
+        shell script. Query params: network (mainnet | apothem, default
+        mainnet), format (json | script, default json). With format=script
+        the script is returned as a downloadable text/x-sh attachment.
+        Public for dashboard read requests (GET without Authorization).
+      operationId: getSnapshotBootstrapBundle
+      tags: [v1, network]
+      responses:
+        '200':
+          description: Bootstrap bundle (JSON) or shell script (format=script)
+        '400':
+          description: Unknown network or invalid format
+        '401':
+          description: Unauthorized
   /api/v1/status:
     get:
       summary: List status
@@ -4181,6 +4279,79 @@ paths:
       responses:
         '200':
           description: Upgrade information
+  /api/v1/upgrades/plans/{id}/gate:
+    get:
+      summary: List rollout health-gate evaluations for an upgrade plan (#731)
+      description: >-
+        Returns the recorded gate verdicts (newest first) for an upgrade plan.
+        Each row is one evaluation of a canary or fleet cohort against the
+        plan, stored in skynet.rollout_health_gates (migration 180).
+      operationId: listRolloutGates
+      tags: [v1, upgrades]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Gate evaluation history
+        '503':
+          description: Migration 180 not applied
+    post:
+      summary: Evaluate the post-upgrade rollout health gate (#731)
+      description: >-
+        Verifies the post-upgrade health of the plan's canary cohort (default)
+        or full fleet from recent node metrics — target version reached, sync
+        state, block lag vs the cohort tip, peer count, RPC latency — and
+        records the verdict. Fails closed: a cohort with no recent metrics
+        yields status 'halted', which must block the fleet rollout just like
+        'failed'. Admin permission required.
+      operationId: evaluateRolloutGate
+      tags: [v1, upgrades]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                cohort:
+                  type: string
+                  enum: [canary, fleet]
+                  default: canary
+                canaryPercent:
+                  type: number
+                  description: Cohort size as % of the plan's nodes (default 10)
+                canarySize:
+                  type: integer
+                  description: Exact cohort size (wins over canaryPercent)
+                thresholds:
+                  type: object
+                  description: Partial GateThresholds overrides
+                evaluatedBy:
+                  type: string
+                notes:
+                  type: string
+      responses:
+        '201':
+          description: Gate evaluated and recorded
+        '400':
+          description: Invalid cohort, plan id, or plan has no nodes
+        '401':
+          description: Unauthorized
+        '403':
+          description: Admin permission required
+        '404':
+          description: Upgrade plan not found
+        '503':
+          description: Migration 180 not applied
   /api/v1/validators/leaderboard:
     get:
       summary: List validators leaderboard

@@ -264,7 +264,7 @@ function sanitizeError(err: unknown, maxLen = 300): string {
   return message.slice(0, maxLen);
 }
 
-interface RpcOutcome {
+export interface RpcOutcome {
   ok: boolean;
   result?: unknown;
   /** Message-only error (HTTP failure, malformed response). */
@@ -273,7 +273,7 @@ interface RpcOutcome {
   rpcError?: { message: string; data?: unknown };
 }
 
-async function jsonRpcCall(
+export async function jsonRpcCall(
   rpcUrl: string,
   method: string,
   params: unknown[],

@@ -101,7 +101,9 @@ export default function SnapshotFreshnessPanel() {
           <Database className={`${ICON_CARD} text-[var(--accent-blue)]`} />
           <h3 className="text-sm font-medium text-[var(--text-primary)]">Snapshot Freshness</h3>
         </div>
-        <span className="text-xs text-[var(--text-muted)]">Official XDC snapshot downloads</span>
+        <a href="/snapshots" className="text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)]">
+          Official XDC snapshot downloads →
+        </a>
       </div>
 
       {!data.storageReady && (

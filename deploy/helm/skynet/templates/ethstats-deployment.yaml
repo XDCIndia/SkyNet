@@ -1,0 +1,81 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "skynet.fullname" . }}-ethstats
+  labels:
+    {{- include "skynet.componentLabels" (dict "root" . "component" "ethstats") | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "skynet.componentSelectorLabels" (dict "root" . "component" "ethstats") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "skynet.componentLabels" (dict "root" . "component" "ethstats") | nindent 8 }}
+      {{- with .Values.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      serviceAccountName: {{ include "skynet.serviceAccountName" . }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: ethstats
+          image: "{{ .Values.ethstats.image.repository }}:{{ include "skynet.imageTag" (dict "Chart" .Chart "tag" .Values.ethstats.image.tag) }}"
+          imagePullPolicy: {{ .Values.ethstats.image.pullPolicy }}
+          command: ["npx", "tsx", "ethstats-server.ts"]
+          ports:
+            - name: ethstats
+              containerPort: 3007
+              protocol: TCP
+          env:
+            - name: NODE_ENV
+              value: "production"
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "skynet.secretName" . }}
+                  key: db-password
+            - name: DATABASE_URL
+              value: {{ include "skynet.databaseUrl" . | quote }}
+            - name: ETHSTATS_PORT
+              value: "3007"
+            - name: ETHSTATS_WS_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "skynet.secretName" . }}
+                  key: ethstats-ws-secret
+            - name: ETHSTATS_MAX_CONN
+              value: {{ .Values.ethstats.maxConn | quote }}
+            - name: ETHSTATS_PING_MS
+              value: {{ .Values.ethstats.pingMs | quote }}
+          livenessProbe:
+            tcpSocket:
+              port: ethstats
+            initialDelaySeconds: 10
+            periodSeconds: 30
+          readinessProbe:
+            tcpSocket:
+              port: ethstats
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            {{- toYaml .Values.ethstats.resources | nindent 12 }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

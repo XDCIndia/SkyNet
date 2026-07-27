@@ -218,4 +218,139 @@ describe('POST /api/v1/nodes/heartbeat', () => {
     // Restore the default implementation for subsequent tests.
     mockPgClient.query.mockResolvedValue({ rows: [] });
   });
+
+  // #730: the agent's config drift report is persisted (latest upsert +
+  // history on first report) and fires a deduped config_drift alert.
+  it('persists a configDrift report and fires an alert when drifted (#730)', async () => {
+    const req = createAuthenticatedRequest('POST', '/api/v1/nodes/heartbeat', {
+      body: {
+        nodeId: '550e8400-e29b-41d4-a716-446655440000',
+        blockHeight: 1000,
+        configDrift: {
+          checked_at: '2026-07-26T12:00:00Z',
+          baseline_version: 1,
+          role: 'masternode',
+          ok: false,
+          items: [
+            { field: 'chain_config_hash', expected: '0xabc', actual: '0xdef', severity: 'critical' },
+            { field: 'gcmode', expected: 'full', actual: 'archive', severity: 'warning' },
+          ],
+        },
+      },
+    });
+
+    const res = await POST(req);
+    const data = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(data.success).toBe(true);
+
+    const calls = mockPgClient.query.mock.calls;
+    const upserts = calls.filter(([sql]: [string]) =>
+      typeof sql === 'string' && sql.includes('INSERT INTO skynet.node_config_drift') && sql.includes('ON CONFLICT')
+    );
+    expect(upserts).toHaveLength(1);
+    expect(upserts[0][1][0]).toBe('550e8400-e29b-41d4-a716-446655440000');
+    expect(upserts[0][1][3]).toBe(false); // ok
+
+    const history = calls.filter(([sql]: [string]) =>
+      typeof sql === 'string' && sql.includes('skynet.node_config_drift_history')
+    );
+    expect(history).toHaveLength(1);
+
+    const alerts = calls.filter(([sql]: [string]) =>
+      typeof sql === 'string' && sql.includes('INSERT INTO skynet.alerts')
+    );
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0][1][2]).toBe('config_drift');
+    expect(alerts[0][1][3]).toBe('critical'); // chain config hash mismatch
+    expect(String(alerts[0][1][5])).toContain('chain_config_hash: expected "0xabc", got "0xdef"');
+  });
+
+  it('accepts the Go agent snake_case config_drift key and resolves alerts when ok (#730)', async () => {
+    const req = createAuthenticatedRequest('POST', '/api/v1/nodes/heartbeat', {
+      body: {
+        nodeId: '550e8400-e29b-41d4-a716-446655440000',
+        blockHeight: 1000,
+        config_drift: {
+          checked_at: '2026-07-26T12:00:00Z',
+          baseline_version: 1,
+          ok: true,
+          items: [],
+        },
+      },
+    });
+
+    const res = await POST(req);
+    const data = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(data.success).toBe(true);
+
+    const calls = mockPgClient.query.mock.calls;
+    const upserts = calls.filter(([sql]: [string]) =>
+      typeof sql === 'string' && sql.includes('INSERT INTO skynet.node_config_drift') && sql.includes('ON CONFLICT')
+    );
+    expect(upserts).toHaveLength(1);
+    expect(upserts[0][1][3]).toBe(true); // ok
+
+    // matching baseline → resolve open drift alerts, no new alert
+    const resolves = calls.filter(([sql]: [string]) =>
+      typeof sql === 'string' && sql.includes('UPDATE skynet.alerts')
+    );
+    expect(resolves).toHaveLength(1);
+    const alertInserts = calls.filter(([sql]: [string]) =>
+      typeof sql === 'string' && sql.includes('INSERT INTO skynet.alerts')
+    );
+    expect(alertInserts).toHaveLength(0);
+  });
+
+  it('rejects a configDrift payload with an unknown severity (#730)', async () => {
+    const req = createAuthenticatedRequest('POST', '/api/v1/nodes/heartbeat', {
+      body: {
+        nodeId: '550e8400-e29b-41d4-a716-446655440000',
+        blockHeight: 1000,
+        configDrift: {
+          checked_at: '2026-07-26T12:00:00Z',
+          baseline_version: 1,
+          ok: false,
+          items: [{ field: 'gcmode', expected: 'full', actual: 'archive', severity: 'fatal' }],
+        },
+      },
+    });
+
+    const res = await POST(req);
+    expect(res.status).toBe(400);
+  });
+
+  it('still returns 200 when the config drift tables are missing (#730)', async () => {
+    mockPgClient.query.mockImplementation(async (sql: string) => {
+      if (typeof sql === 'string' && sql.includes('skynet.node_config_drift')) {
+        throw new Error('relation "skynet.node_config_drift" does not exist');
+      }
+      return { rows: [] };
+    });
+
+    const req = createAuthenticatedRequest('POST', '/api/v1/nodes/heartbeat', {
+      body: {
+        nodeId: '550e8400-e29b-41d4-a716-446655440000',
+        blockHeight: 1000,
+        configDrift: {
+          checked_at: '2026-07-26T12:00:00Z',
+          baseline_version: 1,
+          ok: false,
+          items: [{ field: 'gcmode', expected: 'full', actual: 'archive', severity: 'warning' }],
+        },
+      },
+    });
+
+    const res = await POST(req);
+    const data = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(data.success).toBe(true);
+
+    // Restore the default implementation for subsequent tests.
+    mockPgClient.query.mockResolvedValue({ rows: [] });
+  });
 });

@@ -1,0 +1,29 @@
+XDC SkyNet has been deployed.
+
+1. Dashboard:
+{{- if .Values.ingress.enabled }}
+{{- range .Values.ingress.hosts }}
+   http{{ if $.Values.ingress.tls }}s{{ end }}://{{ .host }}/
+{{- end }}
+{{- else }}
+   kubectl port-forward svc/{{ include "skynet.fullname" . }}-dashboard {{ .Values.dashboard.service.port }}:{{ .Values.dashboard.service.port }}
+   then open http://localhost:{{ .Values.dashboard.service.port }}
+{{- end }}
+
+2. Database migrations:
+   The bundled PostgreSQL starts with an EMPTY database. Apply the schema
+   from dashboard/migrations/ before use, e.g.:
+
+     kubectl exec -i {{ include "skynet.fullname" . }}-postgres-0 -- \
+       psql -U {{ .Values.postgresql.auth.username }} {{ .Values.postgresql.auth.database }} < migration.sql
+
+   (or run the migrations from the dashboard image / your CI pipeline).
+
+3. ethstats ingestion:
+   XDC/geth nodes report with:
+     --ethstats <nodename>:<secret>@{{ include "skynet.fullname" . }}-ethstats:{{ .Values.ethstats.service.port }}
+   Accepted secrets are the pipe-delimited entries in the
+   `ethstats-ws-secret` key of Secret {{ include "skynet.secretName" . }}.
+{{- if .Values.agent.xdcNode.enabled }}
+   The in-chart XDC node sidecar is configured to report automatically.
+{{- end }}

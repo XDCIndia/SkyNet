@@ -249,9 +249,9 @@ func TestSendHeartbeatStoreAndForward(t *testing.T) {
 	post := func(p []byte) error { return postHeartbeat(ts.URL, p) }
 
 	// Endpoint down: three heartbeats are buffered, none delivered.
-	sendHeartbeat(collector, spool, post, "node-1")
-	sendHeartbeat(collector, spool, post, "node-1")
-	sendHeartbeat(collector, spool, post, "node-1")
+	sendHeartbeat(collector, spool, nil, nil, post, "node-1")
+	sendHeartbeat(collector, spool, nil, nil, post, "node-1")
+	sendHeartbeat(collector, spool, nil, nil, post, "node-1")
 
 	if got := len(srv.received()); got != 0 {
 		t.Fatalf("server received %d heartbeats while down, want 0", got)
@@ -263,7 +263,7 @@ func TestSendHeartbeatStoreAndForward(t *testing.T) {
 	// Endpoint recovers: the next tick replays the buffer in order
 	// (original timestamps) and then delivers the fresh heartbeat.
 	srv.setFail(false)
-	sendHeartbeat(collector, spool, post, "node-1")
+	sendHeartbeat(collector, spool, nil, nil, post, "node-1")
 
 	got := srv.received()
 	if len(got) != 4 {
@@ -297,7 +297,7 @@ func TestSendHeartbeatWithoutSpoolStillWorks(t *testing.T) {
 
 	collector := newFakeCollector(baseFake())
 	post := func(p []byte) error { return postHeartbeat(ts.URL, p) }
-	sendHeartbeat(collector, nil, post, "node-1")
+	sendHeartbeat(collector, nil, nil, nil, post, "node-1")
 
 	if got := len(srv.received()); got != 1 {
 		t.Errorf("server received %d heartbeats, want 1", got)

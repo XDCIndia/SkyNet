@@ -9,6 +9,7 @@ import { parseClient } from '@/lib/clients';
 import { isVersionMinorsBehind, latestVersionsByKey } from '@/lib/client-adoption';
 import { chainIdForNetwork } from '@/lib/chain-id';
 import { getChainConfig } from '@/lib/chains';
+import { configDriftSchema, recordConfigDrift } from '@/lib/config-drift';
 
 // Zod schema for heartbeat request body — validates at the API boundary (#164)
 const HeartbeatSchema = z.object({
@@ -86,6 +87,13 @@ const HeartbeatSchema = z.object({
     blockHash: z.string().max(66).optional(),
     syncing: z.boolean().optional(),
   })).max(8).optional(),
+  // #730: effective-vs-baseline config drift report from the agent
+  // (agent/drift.go). Accepted under both the camelCase key and the Go
+  // agent's native snake_case key; rows are upserted into
+  // skynet.node_config_drift (migration 181) and divergence fires a deduped
+  // 'config_drift' alert.
+  configDrift: configDriftSchema.optional(),
+  config_drift: configDriftSchema.optional(),
 });
 
 type HeartbeatBody = z.infer<typeof HeartbeatSchema>;
@@ -331,6 +339,30 @@ export async function POST(request: NextRequest) {
       } catch (clientHeadsErr: any) {
         if (!clientHeadsErr?.message?.includes('does not exist')) {
           console.error('[heartbeat] Failed to persist client heads:', clientHeadsErr?.message);
+        }
+      }
+    }
+
+    // #730: persist the agent's config drift report (latest status + history
+    // on change) and fire/resolve the deduped 'config_drift' alert.
+    // Non-fatal — migration 181 may not be applied yet.
+    const configDrift = body.configDrift ?? body.config_drift;
+    if (configDrift) {
+      try {
+        const nameResult = await client.query(
+          `SELECT name FROM skynet.nodes WHERE id = $1`,
+          [nodeId]
+        );
+        const nodeName = nameResult.rows[0]?.name || nodeId;
+        await recordConfigDrift(
+          (text: string, params?: unknown[]) => client.query(text, params),
+          nodeId,
+          nodeName,
+          configDrift
+        );
+      } catch (driftErr: any) {
+        if (!driftErr?.message?.includes('does not exist')) {
+          console.error('[heartbeat] Failed to persist config drift:', driftErr?.message);
         }
       }
     }

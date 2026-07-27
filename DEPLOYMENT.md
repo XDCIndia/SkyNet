@@ -22,6 +22,7 @@ This document provides comprehensive instructions for recreating the entire XDC 
 10. [Agent Setup](#agent-setup)
 11. [Environment Variables](#environment-variables)
 12. [Troubleshooting](#troubleshooting)
+13. [Kubernetes (Helm)](#kubernetes-helm)
 
 ---
 
@@ -844,6 +845,23 @@ docker start xdcnetwork-mainnet-node
 3. **Database:** Use strong passwords, limit network access
 4. **SSH:** Disable password auth, use keys only
 5. **Updates:** Keep system and containers updated
+
+---
+
+## Kubernetes (Helm)
+
+An official Helm chart is available at [`deploy/helm/skynet`](deploy/helm/skynet)
+(see its README for full documentation). It deploys the dashboard, WebSocket
+and ethstats servers, PostgreSQL and Redis (or external equivalents), and
+optionally the SkyNet agent with an XDC node sidecar:
+
+```bash
+helm install skynet ./deploy/helm/skynet \
+  --set secrets.dbPassword="$(openssl rand -base64 32)" \
+  --set secrets.redisPassword="$(openssl rand -hex 32)" \
+  --set secrets.apiKeys="my-api-key" \
+  --set secrets.ethstatsWsSecret="node-secret-1"
+```
 
 ---
 

@@ -1,0 +1,72 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "skynet.fullname" . }}-websocket
+  labels:
+    {{- include "skynet.componentLabels" (dict "root" . "component" "websocket") | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "skynet.componentSelectorLabels" (dict "root" . "component" "websocket") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "skynet.componentLabels" (dict "root" . "component" "websocket") | nindent 8 }}
+      {{- with .Values.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      serviceAccountName: {{ include "skynet.serviceAccountName" . }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: websocket
+          image: "{{ .Values.websocket.image.repository }}:{{ include "skynet.imageTag" (dict "Chart" .Chart "tag" .Values.websocket.image.tag) }}"
+          imagePullPolicy: {{ .Values.websocket.image.pullPolicy }}
+          command: ["npx", "tsx", "ws-server.ts"]
+          ports:
+            - name: ws
+              containerPort: 3006
+              protocol: TCP
+          env:
+            - name: NODE_ENV
+              value: "production"
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "skynet.secretName" . }}
+                  key: db-password
+            - name: DATABASE_URL
+              value: {{ include "skynet.databaseUrl" . | quote }}
+            - name: WS_PORT
+              value: "3006"
+          livenessProbe:
+            tcpSocket:
+              port: ws
+            initialDelaySeconds: 10
+            periodSeconds: 30
+          readinessProbe:
+            tcpSocket:
+              port: ws
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            {{- toYaml .Values.websocket.resources | nindent 12 }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

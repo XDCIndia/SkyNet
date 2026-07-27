@@ -1,0 +1,18 @@
+{{- if .Values.redis.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "skynet.fullname" . }}-redis
+  labels:
+    {{- include "skynet.componentLabels" (dict "root" . "component" "redis") | nindent 4 }}
+spec:
+  type: ClusterIP
+  clusterIP: None
+  ports:
+    - port: 6379
+      targetPort: redis
+      protocol: TCP
+      name: redis
+  selector:
+    {{- include "skynet.componentSelectorLabels" (dict "root" . "component" "redis") | nindent 4 }}
+{{- end }}

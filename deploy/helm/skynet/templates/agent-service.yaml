@@ -1,0 +1,42 @@
+{{- if .Values.agent.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "skynet.fullname" . }}-agent
+  labels:
+    {{- include "skynet.componentLabels" (dict "root" . "component" "agent") | nindent 4 }}
+spec:
+  type: ClusterIP
+  clusterIP: None
+  selector:
+    {{- include "skynet.componentSelectorLabels" (dict "root" . "component" "agent") | nindent 4 }}
+---
+{{- if .Values.agent.xdcNode.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "skynet.fullname" . }}-xdc-node
+  labels:
+    {{- include "skynet.componentLabels" (dict "root" . "component" "xdc-node") | nindent 4 }}
+spec:
+  type: {{ .Values.agent.xdcNode.service.type }}
+  ports:
+    - port: 8545
+      targetPort: xdc-rpc
+      protocol: TCP
+      name: rpc
+    - port: 8546
+      targetPort: xdc-ws
+      protocol: TCP
+      name: ws
+    - port: 30303
+      targetPort: xdc-p2p
+      protocol: TCP
+      name: p2p
+      {{- if .Values.agent.xdcNode.service.p2pNodePort }}
+      nodePort: {{ .Values.agent.xdcNode.service.p2pNodePort }}
+      {{- end }}
+  selector:
+    {{- include "skynet.componentSelectorLabels" (dict "root" . "component" "agent") | nindent 4 }}
+{{- end }}
+{{- end }}

@@ -1,0 +1,238 @@
+# XDC SkyNet Helm chart values.
+#
+# Security model mirrors docker-compose.yml: credentials are REQUIRED.
+# Either set them under `secrets.*` or point `secrets.existingSecret` at a
+# Secret you manage yourself — the chart refuses to render otherwise.
+
+replicaCount: 1
+
+imagePullSecrets: []
+
+# ---------------------------------------------------------------------------
+# Secrets. All values are required unless `existingSecret` is set.
+# When using an existing Secret it must contain these keys:
+#   db-password, redis-password, api-keys, ethstats-ws-secret
+# ---------------------------------------------------------------------------
+secrets:
+  existingSecret: ""
+  # Postgres password for the `skynet` user. openssl rand -base64 32
+  dbPassword: ""
+  # Redis requirepass. Use URL-safe characters (no @ : / # spaces).
+  redisPassword: ""
+  # Comma-separated API keys accepted by the dashboard REST/metrics endpoints.
+  apiKeys: ""
+  # Pipe-delimited list of accepted ethstats node secrets (fail-closed when
+  # empty — no node can connect). May be left empty if no nodes report via
+  # ethstats yet.
+  ethstatsWsSecret: ""
+
+# ---------------------------------------------------------------------------
+# Dashboard (Next.js, port 3005)
+# ---------------------------------------------------------------------------
+dashboard:
+  image:
+    # Built from dashboard/Dockerfile (default `runner` stage).
+    repository: ghcr.io/xdcindia/skynet-dashboard
+    # Defaults to the chart appVersion when empty.
+    tag: ""
+    pullPolicy: IfNotPresent
+  service:
+    type: ClusterIP
+    port: 3005
+  resources:
+    limits:
+      cpu: "2"
+      memory: 1Gi
+    requests:
+      cpu: 100m
+      memory: 256Mi
+
+# ---------------------------------------------------------------------------
+# WebSocket server (port 3006) — dashboard/Dockerfile `sidecars` stage
+# running ws-server.ts
+# ---------------------------------------------------------------------------
+websocket:
+  image:
+    repository: ghcr.io/xdcindia/skynet-dashboard
+    tag: ""
+    pullPolicy: IfNotPresent
+  service:
+    type: ClusterIP
+    port: 3006
+  resources:
+    limits:
+      cpu: "1"
+      memory: 512Mi
+    requests:
+      cpu: 50m
+      memory: 128Mi
+
+# ---------------------------------------------------------------------------
+# ethstats-compatible ingestion server (port 3007) — `sidecars` stage running
+# ethstats-server.ts. XDC/geth nodes connect with:
+#   --ethstats nodename:SECRET@<ethstats-host>:3007
+# ---------------------------------------------------------------------------
+ethstats:
+  image:
+    repository: ghcr.io/xdcindia/skynet-dashboard
+    tag: ""
+    pullPolicy: IfNotPresent
+  service:
+    type: ClusterIP
+    port: 3007
+  maxConn: 200
+  pingMs: 20000
+  resources:
+    limits:
+      cpu: "1"
+      memory: 512Mi
+    requests:
+      cpu: 50m
+      memory: 128Mi
+
+# ---------------------------------------------------------------------------
+# Bundled PostgreSQL. Disable to use an external database.
+# ---------------------------------------------------------------------------
+postgresql:
+  enabled: true
+  image:
+    repository: postgres
+    tag: 16.4-alpine
+    pullPolicy: IfNotPresent
+  auth:
+    username: skynet
+    database: skynet
+  persistence:
+    enabled: true
+    size: 10Gi
+    storageClass: ""
+  resources:
+    limits:
+      cpu: "1"
+      memory: 512Mi
+    requests:
+      cpu: 50m
+      memory: 128Mi
+
+# Used when postgresql.enabled=false. Full connection string, e.g.
+# postgresql://skynet:secret@my-db:5432/skynet — prefer a value sourced from
+# your own Secret via extraEnv or a GitOps tool rather than committing it.
+externalDatabase:
+  url: ""
+
+# ---------------------------------------------------------------------------
+# Bundled Redis. Disable to use an external instance.
+# ---------------------------------------------------------------------------
+redis:
+  enabled: true
+  image:
+    repository: redis
+    tag: 7.4-alpine
+    pullPolicy: IfNotPresent
+  persistence:
+    enabled: true
+    size: 5Gi
+    storageClass: ""
+  resources:
+    limits:
+      cpu: "0.5"
+      memory: 384Mi
+    requests:
+      cpu: 25m
+      memory: 64Mi
+
+# Used when redis.enabled=false, e.g. redis://:secret@my-redis:6379
+externalRedis:
+  url: ""
+
+# ---------------------------------------------------------------------------
+# SkyNet agent (optional). Runs the Go heartbeat agent as a single-replica
+# StatefulSet, optionally with an XDC node sidecar container (#734).
+# NOTE: the agent has no published image yet — build and push one from
+# agent/ (see agent/README.md) and set agent.image.repository accordingly.
+# ---------------------------------------------------------------------------
+agent:
+  enabled: false
+  image:
+    repository: ghcr.io/xdcindia/skynet-agent
+    tag: "1.0.0"
+    pullPolicy: IfNotPresent
+  # Heartbeat interval reported to the dashboard.
+  interval: 30s
+  resources:
+    limits:
+      cpu: "0.5"
+      memory: 256Mi
+    requests:
+      cpu: 25m
+      memory: 64Mi
+
+  # -------------------------------------------------------------------------
+  # Optional XDC node sidecar. When enabled, an XDC (XDPoSChain) container
+  # runs alongside the agent in the same pod, reports to this release's
+  # ethstats service, and stores chain data on a PVC.
+  # -------------------------------------------------------------------------
+  xdcNode:
+    enabled: false
+    image:
+      repository: xinfinorg/xdposchain
+      tag: v2.6.8
+      pullPolicy: IfNotPresent
+    network: mainnet
+    networkId: 50
+    syncmode: full
+    maxPeers: 50
+    # Name this node reports to ethstats as.
+    ethstatsNodeName: ""
+    # Must be one of the pipe-delimited secrets in secrets.ethstatsWsSecret.
+    ethstatsSecret: ""
+    bootnodes: "enode://e1a69a7d766576e694adc3fc78d801a8a66926cbe8f4fe95b85f3b481444700a5d1b6d440b2715b5bb7cf4824df6a6702740afc8c52b20c72bc8c16f1ccde1f3@149.102.140.32:30303,enode://874589626a2b4fd7c57202533315885815eba51dbc434db88bbbebcec9b22cf2a01eafad2fd61651306fe85321669a30b3f41112eca230137ded24b86e064ba8@5.189.144.192:30303"
+    persistence:
+      size: 1500Gi
+      storageClass: ""
+    service:
+      # Publishes RPC (8545), WS (8546) and P2P (30303). Use NodePort or
+      # LoadBalancer if the P2P port must be reachable from outside.
+      type: ClusterIP
+      p2pNodePort: ""
+    resources:
+      limits:
+        cpu: "4"
+        memory: 16Gi
+      requests:
+        cpu: "2"
+        memory: 8Gi
+
+# ---------------------------------------------------------------------------
+# Ingress for the dashboard (and optionally the WebSocket server).
+# ---------------------------------------------------------------------------
+ingress:
+  enabled: false
+  className: nginx
+  annotations: {}
+    # cert-manager.io/cluster-issuer: letsencrypt-prod
+  hosts:
+    - host: skynet.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+  #  - secretName: skynet-tls
+  #    hosts:
+  #      - skynet.example.com
+
+serviceAccount:
+  create: true
+  annotations: {}
+  name: ""
+
+podAnnotations: {}
+podSecurityContext:
+  fsGroup: 1001
+securityContext:
+  runAsNonRoot: true
+  runAsUser: 1001
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

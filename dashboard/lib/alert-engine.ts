@@ -40,6 +40,11 @@
  *      alerts UI) but their channel fan-out is suppressed. When the
  *      clustering tables are missing the engine falls back to per-alert
  *      delivery.
+ *   9. On-chain response actions (#707): every firing alert is also handed
+ *      to lib/relayer-workflows.ts, which executes each matching enabled
+ *      relayer workflow (dry-run eth_call simulation by default; live mode
+ *      dispatches to an HMAC-signed relayer service). Fire-and-forget —
+ *      response actions never delay or break alerting.
  */
 
 import { query } from '@/lib/db';
@@ -50,6 +55,7 @@ import { findMatchingActiveSilence, isInhibitedByNodeDown } from './alert-silenc
 import { tryAutoInvestigateAlert } from './alert-investigator';
 import { assignAlertToCluster, sweepResolvedClusters } from './alert-clustering';
 import { handleAlertFired, tickRunbooks } from '@/services/runbook-engine';
+import { tryTriggerRelayerWorkflows } from './relayer-workflows';
 import { recordAlertFired, recordAlertEngineRun } from './metrics';
 import { reportJobRun } from './job-monitor';
 import {
@@ -1069,6 +1075,21 @@ async function deliverFiring(
     // trigger is `peer_count` (same mapping as inhibition above).
     ruleType: rule.conditionType === 'peer_count' ? 'peer_drop' : rule.conditionType,
     nodeId: node.nodeId ?? '',
+    nodeName: node.nodeName,
+    title,
+  });
+
+  // #707: alert-triggered on-chain response actions — every enabled relayer
+  // workflow matching this alert (rule type + minimum severity, outside its
+  // cooldown) executes its encoded action (dry-run simulates via eth_call;
+  // live dispatches to the relayer service). Fire-and-forget:
+  // tryTriggerRelayerWorkflows catches its own errors and must never delay
+  // or break alerting.
+  void tryTriggerRelayerWorkflows({
+    alertId,
+    ruleType: rule.conditionType,
+    severity: rule.severity,
+    nodeId: node.nodeId,
     nodeName: node.nodeName,
     title,
   });

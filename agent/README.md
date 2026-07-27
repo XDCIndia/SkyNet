@@ -33,6 +33,45 @@ heartbeats, so they are 0 on the first heartbeat after agent start.
 }
 ```
 
+When snapshot telemetry is enabled (see below), a `snapshot` object is added:
+
+```json
+{
+  "snapshot": {
+    "restore_status": "succeeded",
+    "restored_at": "2026-07-26T10:00:00Z",
+    "source": "https://download.xinfin.network/xdcchain.tar",
+    "duration_seconds": 612.5,
+    "size_bytes": 123456789,
+    "integrity_status": "ok",
+    "integrity_checked_at": "2026-07-26T12:00:00Z"
+  }
+}
+```
+
+## Snapshot integrity + restore telemetry (#733)
+
+When `--snapshot-state-file` points at the JSON state file written by
+bootstrap tooling after restoring from a chain snapshot, the agent reports
+the last restore outcome (`restore_status`: `succeeded`/`failed`, plus
+source, duration and size) and re-verifies the restored archive against the
+recorded SHA-256 (`integrity_status`: `ok`/`mismatch`/`unknown`). The
+checksum is recomputed only when the state file changes, not every
+heartbeat. Without a state file (or without the flag) no `snapshot` field
+is sent. Expected state file format:
+
+```json
+{
+  "restored_at": "2026-07-26T10:00:00Z",
+  "success": true,
+  "source": "https://download.xinfin.network/xdcchain.tar",
+  "duration_seconds": 612.5,
+  "size_bytes": 123456789,
+  "archive_path": "/var/lib/xdc/xdcchain.tar",
+  "checksum_sha256": "<hex sha256 of the archive>"
+}
+```
+
 ## Store-and-forward spool (#666)
 
 If the dashboard is unreachable (network error or HTTP 5xx), heartbeats are
@@ -84,11 +123,49 @@ export XDCNET_NODE_ID=my-node-001
 | `--spool-dir` | `XDCNET_SPOOL_DIR` | user cache dir | Store-and-forward spool directory; `off` disables |
 | `--spool-max-entries` | — | `10000` | Max buffered heartbeats (oldest dropped beyond this) |
 | `--spool-max-age` | — | `24h` | Discard buffered heartbeats older than this |
+| `--snapshot-state-file` | `XDCNET_SNAPSHOT_STATE_FILE` | (disabled) | Snapshot restore state file for integrity/restore telemetry (#733) |
+| `--config-baseline` | `XDCNET_CONFIG_BASELINE` | (disabled) | Desired-state config baseline YAML for drift detection (#730) |
+| `--node-config-file` | `XDCNET_NODE_CONFIG_FILE` | — | Node's effective config JSON dump (required with `--config-baseline`) |
+
+## Config drift detection (#730)
+
+When `--config-baseline` is set, the agent validates the baseline YAML on
+load (unknown keys, wrong `version`, out-of-range ports, etc. abort startup),
+reads the node's *effective* runtime config from the `--node-config-file`
+JSON dump, and attaches a `config_drift` section to every heartbeat:
+
+```json
+{
+  "config_drift": {
+    "checked_at": "2026-07-26T12:00:00Z",
+    "baseline_version": 1,
+    "role": "masternode",
+    "ok": false,
+    "items": [
+      { "field": "chain_config_hash", "expected": "0xabc…", "actual": "0xdef…", "severity": "critical" },
+      { "field": "gcmode", "expected": "full", "actual": "archive", "severity": "warning" },
+      { "field": "flags.verbosity", "expected": "3", "actual": "5", "severity": "info" }
+    ]
+  }
+}
+```
+
+A node matching its baseline reports `"ok": true` with an empty `items` list.
+Severity classes: `chain_config_hash` mismatch is `critical`; gcmode, ports,
+RPC modules and gas target drift are `warning`; extra startup flags are
+`info`. The effective config file is re-diffed only when it changes on disk.
+
+See [docs/CONFIG-DRIFT.md](../docs/CONFIG-DRIFT.md) for the baseline format
+reference.
+| `--snapshot-state-file` | `XDCNET_SNAPSHOT_STATE_FILE` | (disabled) | Snapshot restore state file for integrity + restore telemetry |
 
 ## Roadmap
 
 - [x] Real CPU/memory/disk metrics via gopsutil (#699 — includes disk IOPS and network bandwidth)
 - [x] Agent-side store-and-forward spool for heartbeats/metrics (#666)
+- [x] Snapshot integrity + restore telemetry (#733)
+- [x] Node config drift detection vs fleet baseline (#730)
+- [x] Snapshot integrity + restore telemetry (#733)
 - [ ] XDC blockchain node health checks (block height, peer count)
 - [ ] Prometheus `/metrics` endpoint
 - [ ] Systemd service file

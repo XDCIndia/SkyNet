@@ -1,0 +1,104 @@
+{{- if .Values.agent.enabled }}
+{{- if .Values.agent.xdcNode.enabled }}
+{{- $_ := required "agent.xdcNode.ethstatsNodeName is required when agent.xdcNode.enabled=true" .Values.agent.xdcNode.ethstatsNodeName }}
+{{- $_ := required "agent.xdcNode.ethstatsSecret is required when agent.xdcNode.enabled=true (must match one entry of secrets.ethstatsWsSecret)" .Values.agent.xdcNode.ethstatsSecret }}
+{{- end }}
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ include "skynet.fullname" . }}-agent
+  labels:
+    {{- include "skynet.componentLabels" (dict "root" . "component" "agent") | nindent 4 }}
+spec:
+  serviceName: {{ include "skynet.fullname" . }}-agent
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "skynet.componentSelectorLabels" (dict "root" . "component" "agent") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "skynet.componentLabels" (dict "root" . "component" "agent") | nindent 8 }}
+      {{- with .Values.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      serviceAccountName: {{ include "skynet.serviceAccountName" . }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: agent
+          image: "{{ .Values.agent.image.repository }}:{{ .Values.agent.image.tag }}"
+          imagePullPolicy: {{ .Values.agent.image.pullPolicy }}
+          env:
+            - name: XDCNET_NODE_ID
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: XDCNET_SPOOL_DIR
+              value: /var/lib/xdcnet-agent/spool
+          args:
+            - --endpoint=http://{{ include "skynet.fullname" . }}-dashboard:{{ .Values.dashboard.service.port }}/api/heartbeat
+            - --interval={{ .Values.agent.interval }}
+          resources:
+            {{- toYaml .Values.agent.resources | nindent 12 }}
+          volumeMounts:
+            - name: spool
+              mountPath: /var/lib/xdcnet-agent
+        {{- if .Values.agent.xdcNode.enabled }}
+        - name: xdc-node
+          image: "{{ .Values.agent.xdcNode.image.repository }}:{{ .Values.agent.xdcNode.image.tag }}"
+          imagePullPolicy: {{ .Values.agent.xdcNode.image.pullPolicy }}
+          args:
+            - XDC
+            - --syncmode={{ .Values.agent.xdcNode.syncmode }}
+            - --networkid={{ .Values.agent.xdcNode.networkId }}
+            - --datadir=/work/xdcchain
+            - --port=30303
+            - --rpc
+            - --rpcaddr=0.0.0.0
+            - --rpcport=8545
+            - --rpcapi=eth,net,web3,txpool,admin,debug
+            - --ws
+            - --wsaddr=0.0.0.0
+            - --wsport=8546
+            - --verbosity=3
+            - --maxpeers={{ .Values.agent.xdcNode.maxPeers }}
+            - --bootnodes={{ .Values.agent.xdcNode.bootnodes }}
+            - --ethstats={{ .Values.agent.xdcNode.ethstatsNodeName }}:{{ .Values.agent.xdcNode.ethstatsSecret }}@{{ include "skynet.fullname" . }}-ethstats:{{ .Values.ethstats.service.port }}
+          ports:
+            - name: xdc-rpc
+              containerPort: 8545
+              protocol: TCP
+            - name: xdc-ws
+              containerPort: 8546
+              protocol: TCP
+            - name: xdc-p2p
+              containerPort: 30303
+              protocol: TCP
+          resources:
+            {{- toYaml .Values.agent.xdcNode.resources | nindent 12 }}
+          volumeMounts:
+            - name: chain-data
+              mountPath: /work/xdcchain
+        {{- end }}
+      volumes:
+        - name: spool
+          emptyDir: {}
+  {{- if .Values.agent.xdcNode.enabled }}
+  volumeClaimTemplates:
+    - metadata:
+        name: chain-data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- if .Values.agent.xdcNode.persistence.storageClass }}
+        storageClassName: {{ .Values.agent.xdcNode.persistence.storageClass | quote }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.agent.xdcNode.persistence.size }}
+  {{- end }}
+{{- end }}
