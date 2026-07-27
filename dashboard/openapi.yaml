@@ -342,6 +342,15 @@ paths:
           description: Unauthorized
         '503':
           description: Cron not configured
+  /api/cron/ingest-audit:
+    post:
+      summary: Submit cron ingest audit
+      description: Deprecated unversioned route. No public successor.
+      deprecated: true
+      tags: [legacy]
+      responses:
+        '200':
+          description: Success
   /api/cron/mempool:
     post:
       summary: Submit cron mempool
@@ -703,6 +712,33 @@ paths:
           description: Success
     post:
       summary: Submit alerts investigations
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+  /api/v1/alerts/{id}/simulations:
+    get:
+      summary: List alerts simulations
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Submit alerts simulations
       description: Auto-generated scaffold — hand-fill request/response details.
       tags: [v1]
       parameters:
@@ -1468,6 +1504,14 @@ paths:
           description: Explorer freshness and lag history
         '401':
           description: Unauthorized
+  /api/v1/explorers/integrity:
+    get:
+      summary: List explorers integrity
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
   /api/v1/exports/snapshots:
     get:
       summary: List exports snapshots
@@ -1890,6 +1934,22 @@ paths:
   /api/v1/incidents/knowledge/context:
     get:
       summary: List incidents knowledge context
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+  /api/v1/ingest/audit:
+    get:
+      summary: List ingest audit
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+  /api/v1/ingest/traces:
+    get:
+      summary: List ingest traces
       description: Auto-generated scaffold — hand-fill request/response details.
       tags: [v1]
       responses:
@@ -4111,6 +4171,21 @@ paths:
           description: Unauthorized
         '404':
           description: Drill not found
+  /api/v1/security/monitor-templates:
+    get:
+      summary: List security monitor templates
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Submit security monitor templates
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
   /api/v1/security/posture:
     get:
       summary: Public network security posture score (0-100) with tier (#706)
@@ -4162,6 +4237,36 @@ paths:
           description: Sandwich-attack findings, summary and pagination
         '400':
           description: Invalid address, minConfidence or sinceBlock filter
+  /api/v1/security/scorecard:
+    get:
+      summary: List security scorecard
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Submit security scorecard
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+  /api/v1/security/threat-intel:
+    get:
+      summary: List security threat intel
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Submit security threat intel
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
   /api/v1/self-monitoring:
     get:
       summary: SkyNet self-monitoring snapshot (#690)
@@ -4416,6 +4521,43 @@ paths:
       description: Auto-generated scaffold — hand-fill request/response details.
       tags: [v1]
       security: []
+      responses:
+        '200':
+          description: Success
+  /api/v1/token-unlocks:
+    get:
+      summary: List token unlocks
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+  /api/v1/token-unlocks/schedules:
+    delete:
+      summary: Delete token unlocks schedules
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+    get:
+      summary: List token unlocks schedules
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+    patch:
+      summary: Update token unlocks schedules
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Submit token unlocks schedules
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
       responses:
         '200':
           description: Success
