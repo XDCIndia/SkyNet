@@ -111,12 +111,19 @@ wait_for_health() {
     http_code=$(curl -sS -o /dev/null -w '%{http_code}' \
       --max-time "${CURL_TIMEOUT}" "${health_url}" 2>/dev/null || echo "")
 
-    # Any HTTP response at all (200 fully healthy, 503 degraded-but-up,
-    # 500 app-level down-but-responding) means the process is back up and
-    # accepting connections, which is what step 4 is verifying. A blank
-    # $http_code means curl couldn't connect yet (still restarting) — keep
-    # polling.
-    if [[ -n "${http_code}" ]]; then
+    # Any real HTTP response (200 healthy, 503 degraded-but-up, 500
+    # app-level-down-but-responding) means the process is accepting
+    # connections, which is what this step verifies.
+    #
+    # It must be a REAL status code. `curl -w '%{http_code}'` prints the
+    # literal "000" when it cannot connect at all — it does not print an
+    # empty string — so an `[[ -n ]]` test passes on the very first poll
+    # while the app is still starting, reports "responded (HTTP 000)", and
+    # hands a dead port to the smoke check in step 5. That made the gate
+    # fail every deploy spuriously, which is worse than having no gate:
+    # a check that cries wolf gets ignored, and then a real outage slips
+    # through. Only 1xx-5xx counts as up.
+    if [[ "${http_code}" =~ ^[1-5][0-9][0-9]$ ]]; then
       ok "Health endpoint responded (HTTP ${http_code}) after restart"
       return 0
     fi
