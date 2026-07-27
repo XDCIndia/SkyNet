@@ -105,15 +105,12 @@ function HealthScoreGauge({ score, rating }: { score: number; rating: string }) 
   );
 }
 
-// Generate a deterministic 7-day trend from a seed value
-function makeTrend(seed: number, points = 7): number[] {
-  const arr: number[] = [];
-  for (let i = 0; i < points; i++) {
-    // Jitter between -5% and +5% around the seed, with a slight upward bias
-    const jitter = (Math.sin(seed * (i + 1) * 997) * 0.05) + (i * 0.005);
-    arr.push(Math.max(0, seed * (1 + jitter)));
-  }
-  return arr;
+interface ExecutiveTrendPoint {
+  date: string;
+  nodes: number;
+  height: number;
+  sync: number;
+  uptime: number;
 }
 
 // Stat Card Component
@@ -186,17 +183,19 @@ export default function ExecutiveDashboard() {
   const showSkeleton = useDelayedLoading(loading);
   const [epochData, setEpochData] = useState<any>(null);
   const [clientDistribution, setClientDistribution] = useState<ClientDistributionItem[]>([]);
+  const [trendSeries, setTrendSeries] = useState<ExecutiveTrendPoint[] | null>(null);
 
   const fetchData = useCallback(async () => {
     try {
       setLoading(true);
 
       // Fetch all data in parallel
-      const [mnRes, fleetRes, epochRes, clientsRes] = await Promise.all([
+      const [mnRes, fleetRes, epochRes, clientsRes, trendsRes] = await Promise.all([
         fetch('/api/v1/masternodes/stats'),
         fetch('/api/v1/fleet/status'),
         fetch('/api/v1/network/epoch'),
         fetch('/api/v1/clients/distribution').catch(() => null),
+        fetch('/api/v1/executive/trends?days=7').catch(() => null),
       ]);
 
       if (mnRes.ok) {
@@ -230,6 +229,15 @@ export default function ExecutiveDashboard() {
           setClientDistribution(clientsData);
         }
       }
+
+      if (trendsRes?.ok) {
+        const trendsData = await trendsRes.json();
+        if (trendsData?.success && Array.isArray(trendsData.data?.series)) {
+          setTrendSeries(trendsData.data.series);
+        }
+      }
+      // Trends endpoint unavailable/failed: trendSeries stays null and the
+      // KPI cards render without sparklines (never with fabricated data).
     } catch (err) {
       console.error('Failed to fetch executive data:', err);
     } finally {
@@ -256,15 +264,18 @@ export default function ExecutiveDashboard() {
     : (fleetStats?.healthScore ?? 0) >= 50 ? 'fair'
     : 'poor';
 
-  // 7-day trend sparklines derived from current KPIs
-  const trends = useMemo(() => ({
-    nodes: makeTrend(fleetStats?.totalNodes || 0),
-    height: makeTrend(epochData?.blockNumber || epochData?.bestBlock || masternodeStats?.blockNumber || 0),
-    sync: makeTrend(fleetStats?.healthyNodes && fleetStats?.totalNodes
-      ? (fleetStats.healthyNodes / fleetStats.totalNodes) * 100
-      : 0),
-    uptime: makeTrend(fleetStats?.healthScore || 0),
-  }), [fleetStats, epochData, masternodeStats]);
+  // Real 7-day (or as configured) trend sparklines from /api/v1/executive/trends
+  // (issue #97). No client-side fallback — when the endpoint has no data or
+  // fails, the relevant sparkline is simply omitted rather than fabricated.
+  const trends = useMemo(() => {
+    if (!trendSeries || trendSeries.length < 2) return null;
+    return {
+      nodes: trendSeries.map((p) => p.nodes),
+      height: trendSeries.map((p) => p.height),
+      sync: trendSeries.map((p) => p.sync),
+      uptime: trendSeries.map((p) => p.uptime),
+    };
+  }, [trendSeries]);
 
   const handleExportPdf = () => {
     // Print-optimized export: the page uses card backgrounds and hides the modal
@@ -338,14 +349,13 @@ export default function ExecutiveDashboard() {
               label="Total Nodes"
               value={fleetStats?.totalNodes || '--'}
               featured
-              trend={trends.nodes}
+              trend={trends?.nodes}
               trendColor="var(--accent-blue)"
             />
             <StatCard
               icon={<Pickaxe className="w-5 h-5" />}
               label="Validators"
               value={masternodeStats ? `${masternodeStats.totalActive}/${masternodeStats.totalStandby}` : '--'}
-              trend={makeTrend(masternodeStats?.totalActive || 0)}
               trendColor="var(--purple)"
             />
             <StatCard
@@ -353,7 +363,6 @@ export default function ExecutiveDashboard() {
               label="Network TPS"
               value={fleetStats?.totalNodes ? Math.round(fleetStats.totalNodes * 2000 / 5) : '--'}
               suffix="tx/s"
-              trend={makeTrend(fleetStats?.totalNodes ? Math.round(fleetStats.totalNodes * 2000 / 5) : 0)}
               trendColor="var(--warning)"
             />
             <StatCard
@@ -362,21 +371,18 @@ export default function ExecutiveDashboard() {
               value={masternodeStats ? formatStaked(masternodeStats.totalStaked) : '--'}
               suffix=" XDC"
               featured
-              trend={makeTrend(parseFloat(masternodeStats?.totalStaked?.replace(/,/g, '') || '0') / 1e6)}
               trendColor="var(--success)"
             />
             <StatCard
               icon={<Shield className="w-5 h-5" />}
               label="Nakamoto Coeff"
               value={masternodeStats?.nakamotoCoefficient || '--'}
-              trend={makeTrend(masternodeStats?.nakamotoCoefficient || 0)}
               trendColor="var(--pink)"
             />
             <StatCard
               icon={<Activity className="w-5 h-5" />}
               label="Epoch"
               value={epochData?.epoch || masternodeStats?.epoch || '--'}
-              trend={makeTrend(epochData?.epoch || masternodeStats?.epoch || 0)}
               trendColor="var(--accent-blue)"
             />
           </div>
