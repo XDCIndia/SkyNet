@@ -1620,6 +1620,20 @@ paths:
       responses:
         '200':
           description: Success
+  /api/v1/consensus/war-room:
+    get:
+      summary: Live XDPoS consensus war-room snapshot
+      operationId: getConsensusWarRoom
+      description: >-
+        Aggregated live XDPoS consensus state for the operator war room (#427):
+        epoch progress, QC vote matrix, participation, validator readiness and
+        gap-block detection. Also pushed on the authenticated `consensus`
+        WebSocket channel.
+      tags: [consensus]
+      security: []
+      responses:
+        '200':
+          description: War-room snapshot
   /api/v1/consensus/epoch-status:
     get:
       summary: Get XDPoS epoch status

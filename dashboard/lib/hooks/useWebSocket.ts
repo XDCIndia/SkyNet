@@ -11,6 +11,7 @@ interface WebSocketMessage {
     | 'health'
     | 'nodes'
     | 'blocks'
+    | 'consensus'
     | 'error'
     | 'ack'
     | 'auth_required'
@@ -106,6 +107,16 @@ export interface StatsBlocksPayload {
   recent: Record<string, StatsRecentBlock[]>;
 }
 
+export interface ConsensusWsData {
+  blockNumber: number | null;
+  epoch: number | null;
+  blocksInEpoch: number | null;
+  qcValid: boolean | null;
+  qcSignatures: number | null;
+  voteParticipationPercent: number | null;
+  gapBlockDetected: boolean;
+}
+
 interface UseWebSocketReturn {
   metrics: unknown | null;
   incidents: unknown | null;
@@ -116,6 +127,7 @@ interface UseWebSocketReturn {
   /** RT-UI-2: Date.now() of the most recent `nodes` channel arrival (null until
    *  the first WS push — the SSR snapshot does not count as a live push). */
   lastNodesAt: number | null;
+  consensus: ConsensusWsData | null;
   connected: boolean;
   error: string | null;
   send: (message: Record<string, unknown>) => void;
@@ -164,6 +176,7 @@ export function useWebSocket(initialNodes: StatsNodesPayload | null = null): Use
   const [nodes, setNodes] = useState<StatsNodesPayload | null>(initialNodes);
   const [blocks, setBlocks] = useState<StatsBlocksPayload | null>(null);
   const [lastNodesAt, setLastNodesAt] = useState<number | null>(null);
+  const [consensus, setConsensus] = useState<ConsensusWsData | null>(null);
 
   const connect = useCallback(() => {
     if (cancelled.current) return;
@@ -196,7 +209,9 @@ export function useWebSocket(initialNodes: StatsNodesPayload | null = null): Use
           socket.send(JSON.stringify({ type: 'auth', token }));
           socket.send(JSON.stringify({
             type: 'subscribe',
-            channels: ['metrics', 'incidents', 'peers', 'health', 'nodes', 'blocks'],
+            // 'consensus' (#427 war room) is an operator channel, so it rides
+            // the authenticated subscribe alongside the other private ones.
+            channels: ['metrics', 'incidents', 'peers', 'health', 'nodes', 'blocks', 'consensus'],
             chainId,
           }));
         } else {
@@ -231,6 +246,8 @@ export function useWebSocket(initialNodes: StatsNodesPayload | null = null): Use
               break;
             case 'blocks':
               setBlocks(message.data as StatsBlocksPayload);
+            case 'consensus':
+              setConsensus(message.data as ConsensusWsData);
               break;
             case 'error':
               console.error('[WebSocket] Server error:', message.data);
@@ -334,6 +351,7 @@ export function useWebSocket(initialNodes: StatsNodesPayload | null = null): Use
     nodes,
     blocks,
     lastNodesAt,
+    consensus,
     connected,
     error,
     send,
