@@ -30,5 +30,8 @@ CREATE TRIGGER update_protocol_upgrades_updated_at
   FOR EACH ROW
   EXECUTE FUNCTION skynet.update_updated_at_column();
 
-INSERT INTO skynet.migrations (name) VALUES ('111_upgrade_events')
-ON CONFLICT (name) DO NOTHING;
+-- No self-registration here (#787): the runner (lib/db/migrate.ts) already
+-- writes its own ledger row into skynet.schema_migrations after this file
+-- succeeds. skynet.migrations is a legacy table created only by the
+-- deprecated db:init:legacy schema dump, not by any migration, so inserting
+-- into it here aborted a fresh `npm run db:migrate` run at this migration.

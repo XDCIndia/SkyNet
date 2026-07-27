@@ -38,6 +38,8 @@ CREATE INDEX IF NOT EXISTS idx_broadcast_deliveries_retry
   ON skynet.broadcast_deliveries (status, updated_at)
   WHERE status = 'failed';
 
-INSERT INTO skynet.migrations (name, applied_at)
-  VALUES ('210_blast_broadcasts', NOW())
-  ON CONFLICT (name) DO NOTHING;
+-- No self-registration here (#787): the runner (lib/db/migrate.ts) already
+-- writes its own ledger row into skynet.schema_migrations after this file
+-- succeeds. skynet.migrations is a legacy table created only by the
+-- deprecated db:init:legacy schema dump, not by any migration, so inserting
+-- into it here aborted a fresh `npm run db:migrate` run at this migration.

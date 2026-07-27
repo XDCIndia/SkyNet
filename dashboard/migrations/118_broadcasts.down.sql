@@ -2,4 +2,6 @@
 
 DROP TABLE IF EXISTS skynet.broadcasts;
 
-DELETE FROM skynet.migrations WHERE name = '118_broadcasts';
+-- No skynet.migrations row to delete (#787): the up migration no longer
+-- self-registers there; the runner owns the ledger in schema_migrations
+-- and removes its own row on rollback (lib/db/migrate.ts).
