@@ -3,7 +3,8 @@ import { query, queryAll } from '@/lib/db';
 import { withErrorHandling, validateBody } from '@/lib/errors';
 import { authenticateRequest, unauthorizedResponse } from '@/lib/auth';
 import { eventTopic0 } from '@/lib/keccak256';
-import { WATCH_COLUMNS } from '@/lib/contract-watches';
+import { WATCH_COLUMNS, rpcUrlForChain } from '@/lib/contract-watches';
+import { DEFAULT_CHAIN_ID } from '@/lib/chains';
 import { z } from 'zod';
 
 /**
@@ -38,9 +39,11 @@ const WatchCreateSchema = z
       .regex(SIGNATURE_RE, 'Invalid ABI event signature (e.g. Transfer(address,address,uint256))')
       .optional(),
     label: z.string().min(1).max(120),
-    chain_id: z.number().int().refine((v) => v === 50 || v === 51, {
-      message: 'chain_id must be 50 (mainnet) or 51 (apothem)',
-    }).default(50),
+    // #495: no hardcoded chain allowlist — any chain with an env-configured
+    // RPC endpoint (per the lib/chains registry) can carry a watch.
+    chain_id: z.number().int().positive().refine((v) => rpcUrlForChain(v) !== null, {
+      message: 'chain_id must reference a chain with a configured RPC endpoint',
+    }).default(DEFAULT_CHAIN_ID),
     severity: z.enum(['critical', 'warning', 'info']).default('warning'),
   })
   .refine((w) => w.topic0 || w.event_signature, {

@@ -1,11 +1,11 @@
 -- Issue #367: Missing divergence_events Table
 -- Creates the table required by lib/fork-detector.ts (network fork
 -- detection, issues #679/#452). The SQL previously lived only in the
--- repo-root migrations/005_add_divergence_events.sql, which the dashboard
--- migration runner (lib/db/migrate.ts) never applies — so fork-event
--- persistence failed with "relation does not exist". The repo-root file
--- also lacked the UNIQUE(block_number, detected_at) constraint that
--- persistDivergenceEvent()'s ON CONFLICT clause needs.
+-- repo-root migrations/005_add_divergence_events.sql (removed in #453),
+-- which the dashboard migration runner (lib/db/migrate.ts) never applies —
+-- so fork-event persistence failed with "relation does not exist". The
+-- repo-root file also lacked the UNIQUE(block_number, detected_at)
+-- constraint that persistDivergenceEvent()'s ON CONFLICT clause needs.
 -- gen_random_uuid() needs pgcrypto on Postgres < 13 (already created by 121,
 -- kept here so this migration is self-contained).
 CREATE EXTENSION IF NOT EXISTS pgcrypto;

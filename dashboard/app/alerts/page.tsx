@@ -41,6 +41,7 @@ import {
   MissingAdminTokenError,
 } from '@/lib/admin-token';
 import { explainError } from '@/lib/error-dictionary';
+import { getChainConfig } from '@/lib/chains';
 import { ICON_CARD, ICON_EMPTY } from '@/lib/design-tokens';
 
 interface AlertRule {
@@ -1198,7 +1199,7 @@ export default function AlertsPage() {
                               {watch.event_signature || `${watch.topic0.slice(0, 12)}…`}
                             </span>
                             <span>•</span>
-                            <span>{watch.chain_id === 50 ? 'mainnet' : `chain ${watch.chain_id}`}</span>
+                            <span>{getChainConfig(watch.chain_id).network}</span>
                           </div>
                         </div>
                       </div>

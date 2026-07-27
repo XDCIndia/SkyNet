@@ -5,6 +5,10 @@ dist/
 coverage/
 .DS_Store
 
+# Python bytecode / caches — never commit
+__pycache__/
+*.pyc
+
 # env files — never commit, anywhere in the tree
 **/.env
 **/.env.local

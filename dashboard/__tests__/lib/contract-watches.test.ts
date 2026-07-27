@@ -2,9 +2,11 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
   pollContractWatches,
   rowToWatch,
+  rpcUrlForChain,
   MAX_BLOCKS_PER_POLL,
   type ContractWatch,
 } from '@/lib/contract-watches';
+import { env } from '@/lib/env';
 
 const TIP = 8192;
 const CONFIRMED_TIP = TIP - 2; // CONFIRMATIONS = 2
@@ -316,5 +318,21 @@ describe('rowToWatch', () => {
     expect(w.lastCheckedBlock).toBe(8100);
     expect(w.topic0).toBe('0x' + 'b'.repeat(64)); // lowercased for topic matching
     expect(w.isActive).toBe(true);
+  });
+});
+
+describe('rpcUrlForChain (#495 chain registry)', () => {
+  it('resolves registry chains through their configured env keys', () => {
+    expect(rpcUrlForChain(50)).toBe(env.XDC_RPC_URL);
+    expect(rpcUrlForChain(51)).toBe(env.XDC_APOTHEM_RPC_URL);
+  });
+
+  it('returns null for registry chains without an RPC env key (devnet)', () => {
+    expect(rpcUrlForChain(5151)).toBeNull();
+  });
+
+  it('returns null for unknown chains — no hardcoded allowlist, never throws', () => {
+    expect(rpcUrlForChain(1)).toBeNull();
+    expect(rpcUrlForChain(999999)).toBeNull();
   });
 });

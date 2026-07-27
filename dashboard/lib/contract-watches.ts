@@ -19,6 +19,7 @@ import { query } from '@/lib/db';
 import { logger } from '@/lib/logger';
 import { reportJobRun } from './job-monitor';
 import { env } from './env';
+import { getChainConfig } from './chains';
 import { parseHexBlockNumber } from './rpc-probes';
 import {
   fireContractEventAlert,
@@ -97,11 +98,18 @@ export function rowToWatch(r: any): ContractWatch {
   };
 }
 
-/** RPC endpoint per chain id; null = chain unsupported (watch marked errored). */
+/**
+ * RPC endpoint for a chain id, resolved through the chain registry (#495);
+ * null = chain has no env-configured endpoint (watch marked errored).
+ *
+ * There is no hardcoded chain allowlist: any chain whose registry entry
+ * names an RPC env var (and that var is set) resolves — adding support for
+ * a new chain is a registry entry plus an env var, not a code change.
+ */
 export function rpcUrlForChain(chainId: number): string | null {
-  if (chainId === 50) return env.XDC_RPC_URL;
-  if (chainId === 51) return env.XDC_APOTHEM_RPC_URL;
-  return null;
+  const { rpcEnvKey } = getChainConfig(chainId);
+  if (!rpcEnvKey) return null;
+  return (env as unknown as Record<string, string | undefined>)[rpcEnvKey] ?? null;
 }
 
 // ─────────────────────────────────────────────────────────────

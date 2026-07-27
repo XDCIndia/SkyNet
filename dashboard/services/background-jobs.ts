@@ -23,6 +23,7 @@
  * Issue: #671 - Chain usage rollups: daily/weekly/monthly active/new addresses (5-minute job)
  * Issue: #681 - Metric retention lifecycle (hourly rollup + S3 cold-tier export sweep)
  * Issue: #669 - OFAC/sanctions screening of validator and peer addresses (6-hour scan)
+ * Issue: #499 - Blast broadcast delivery retry (60-second sweep, per-node fan-out backoff)
  */
 
 import { startAlertEngine, stopAlertEngine } from '@/lib/alert-engine';
@@ -61,6 +62,7 @@ import { runReplicationRelay } from '@/lib/replication-sinks';
 import { runDueSnapshots } from '@/lib/historical-exports';
 import { runMetricRetentionLifecycle, retentionConfigFromEnv } from '@/lib/metric-retention';
 import { startSanctionsScreeningMonitor, stopSanctionsScreeningMonitor } from '@/lib/sanctions-screening';
+import { retryDueFailedDeliveries } from '@/lib/blast';
 import { startWebhookDeliveryWorker, stopWebhookDeliveryWorker } from '@/lib/webhook-queue';
 import { recordStallPrediction as recordStallPredictionMetric } from '@/lib/metrics';
 import {
@@ -921,6 +923,23 @@ function startMetricRetentionLifecycle(): void {
   });
 }
 
+// ─────────────────────────────────────────────────────────────
+// Issue #499: Blast broadcast delivery retry
+// Runs every 60 s. Re-attempts 'failed' skynet.broadcast_deliveries rows
+// (migration 209) whose exponential backoff window has elapsed, until the
+// attempt budget is exhausted. Degrades silently when migration 209 has not
+// been applied yet.
+// ─────────────────────────────────────────────────────────────
+
+function startBroadcastDeliveryRetry(): void {
+  const intervalMs = parseInt(process.env.BROADCAST_RETRY_INTERVAL_MS || '60000', 10);
+  logger.info('[Blast] Starting broadcast delivery retry sweep (60-second interval)');
+  scheduleJob('BroadcastDeliveryRetry', async () => { await retryDueFailedDeliveries(); }, {
+    intervalMs,
+    initialDelayMs: 5 * 60_000, // let the DB and channels settle after boot
+  });
+}
+
 // Configure all background jobs
 const jobs: JobConfig[] = [
   {
@@ -1279,6 +1298,16 @@ const jobs: JobConfig[] = [
     startFunction: () =>
       startSanctionsScreeningMonitor(parseInt(process.env.SANCTIONS_SCREENING_INTERVAL_MS || String(6 * 60 * 60_000), 10)),
     stopFunction: stopSanctionsScreeningMonitor,
+  },
+  // Issue #499: Blast broadcast delivery retry — sweeps failed per-node
+  // broadcast deliveries (migration 209) every 60 s and retries them with
+  // exponential backoff until BLAST_MAX_ATTEMPTS. Degrades silently until
+  // migration 209 is applied.
+  {
+    name: 'BroadcastDeliveryRetry',
+    enabled: process.env.ENABLE_BROADCAST_RETRY !== 'false',
+    intervalMs: parseInt(process.env.BROADCAST_RETRY_INTERVAL_MS || '60000', 10),
+    startFunction: startBroadcastDeliveryRetry,
   },
 ];
 

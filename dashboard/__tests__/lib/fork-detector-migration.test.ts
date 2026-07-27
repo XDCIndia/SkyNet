@@ -2,11 +2,12 @@
  * Regression guard for issue #367 — Missing divergence_events Table.
  *
  * lib/fork-detector.ts persists fork detection events to
- * skynet.divergence_events, which previously existed only in the repo-root
- * migrations/005_add_divergence_events.sql — a file the dashboard migration
- * runner (lib/db/migrate.ts) never applies, and which lacked the
+ * skynet.divergence_events, which previously existed only in a repo-root
+ * migrations/005_add_divergence_events.sql file that the dashboard migration
+ * runner (lib/db/migrate.ts) never applied, and which lacked the
  * UNIQUE(block_number, detected_at) constraint the detector's ON CONFLICT
- * clause needs. This test statically verifies that migration 128 creates the
+ * clause needs. (That dead repo-root migrations/ directory was removed in
+ * #453.) This test statically verifies that migration 128 creates the
  * table with every column the detector writes/reads, adds that unique
  * constraint, and ships a paired rollback migration.
  */
@@ -47,14 +48,6 @@ describe('migration 128 — divergence_events table (#367)', () => {
     for (const column of requiredColumns) {
       expect(upSql, `missing column ${column}`).toContain(column);
     }
-  });
-
-  it('keeps the repo-root migrations/005 SQL consistent with the constraint', () => {
-    const rootSql = fs.readFileSync(
-      path.resolve(__dirname, '../../../migrations/005_add_divergence_events.sql'),
-      'utf-8',
-    );
-    expect(rootSql).toMatch(/UNIQUE\s*\(\s*block_number\s*,\s*detected_at\s*\)/i);
   });
 
   it('ships a paired down migration that drops the table', () => {

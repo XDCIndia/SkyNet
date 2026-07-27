@@ -53,6 +53,15 @@ const globalForMetrics = globalThis as typeof globalThis & {
 function createRegistry(): Registry {
   const registry = new Registry();
 
+  // Tag every series with a default `process` label (#167) so the web,
+  // worker, ws and ethstats processes — which all import this module and
+  // register the same metric names — can be told apart when Prometheus
+  // scrapes each of them as a separate job (#501). Standalone processes set
+  // METRICS_PROCESS_LABEL before importing this module (see worker.ts).
+  registry.setDefaultLabels({
+    process: process.env.METRICS_PROCESS_LABEL || 'web',
+  });
+
   // Collect Node.js default metrics (event loop lag, heap, GC, etc.)
   collectDefaultMetrics({ register: registry, prefix: 'skynet_nodejs_' });
 

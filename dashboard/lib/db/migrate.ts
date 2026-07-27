@@ -144,6 +144,10 @@ async function loadMigrations(): Promise<Migration[]> {
 
     // Group by ID
     const grouped = new Map<number, { name: string; up?: string; down?: string }>();
+    // #453: two files sharing a numeric ID used to silently overwrite each
+    // other in this grouping step, so one migration never ran. Track every
+    // file per ID and fail loudly instead of shadowing.
+    const filesById = new Map<number, string[]>();
 
     for (const file of migrationFiles) {
       const match = file.match(/^(\d+)_(.+)\.(up|down)\.sql$/);
@@ -154,7 +158,9 @@ async function loadMigrations(): Promise<Migration[]> {
 
       if (!grouped.has(id)) {
         grouped.set(id, { name: name! });
+        filesById.set(id, []);
       }
+      filesById.get(id)!.push(file);
 
       const content = await fs.readFile(path.join(MIGRATIONS_DIR, file), 'utf-8');
       const entry = grouped.get(id)!;
@@ -164,6 +170,22 @@ async function loadMigrations(): Promise<Migration[]> {
       } else {
         entry.down = content;
       }
+    }
+
+    // #453: fail loudly on duplicate numeric IDs (one .up.sql + one .down.sql
+    // per ID is the only valid pairing).
+    const duplicates = [...filesById.entries()].filter(
+      ([, files]) => files.filter(f => f.endsWith('.up.sql')).length > 1
+    );
+    if (duplicates.length > 0) {
+      console.error(
+        `\nERROR: Found ${duplicates.length} migration ID(s) with more than one .up.sql file:\n` +
+          duplicates
+            .map(([id, files]) => `  - ${id.toString().padStart(3, '0')}: ${files.join(', ')}`)
+            .join('\n') +
+          '\n\nEach migration needs a unique numeric ID — renumber the newer file(s).\n'
+      );
+      process.exit(1);
     }
 
     // Convert to array

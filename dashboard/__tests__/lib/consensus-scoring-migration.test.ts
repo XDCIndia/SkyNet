@@ -2,9 +2,10 @@
  * Regression guard for issue #368 — Missing Consensus Scoring Tables.
  *
  * lib/consensus-scoring.ts (consumed by app/api/v1/consensus/route.ts)
- * queries five skynet.* tables that previously existed only in the repo-root
- * migrations/006_add_consensus_scoring.sql, which the dashboard migration
- * runner (lib/db/migrate.ts) never applies. This test statically verifies
+ * queries five skynet.* tables that previously existed only in a repo-root
+ * migrations/006_add_consensus_scoring.sql file, which the dashboard migration
+ * runner (lib/db/migrate.ts) never applied. (That dead repo-root migrations/
+ * directory was removed in #453.) This test statically verifies
  * that migration 127 creates every table the scoring code touches, with the
  * UNIQUE(network_id, recorded_at) constraint its ON CONFLICT clause needs,
  * and that a paired rollback migration drops them again.

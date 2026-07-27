@@ -13,6 +13,10 @@
 ALTER TABLE skynet.nodes
   ADD COLUMN IF NOT EXISTS is_syncing             BOOLEAN,
   ADD COLUMN IF NOT EXISTS health_score           INT,
+  -- The heartbeat route upserts nodes.ipv4 and the v_stats_* views (030+)
+  -- read it via COALESCE(NULLIF(n.node_ip,''), host(n.ipv4)); it was only
+  -- ever added to node_metrics below, which broke fresh-DB migration runs.
+  ADD COLUMN IF NOT EXISTS ipv4                   INET,
   ADD COLUMN IF NOT EXISTS sync_started_at        TIMESTAMPTZ,
   ADD COLUMN IF NOT EXISTS sync_start_block       BIGINT,
   ADD COLUMN IF NOT EXISTS sync_target_block      BIGINT,

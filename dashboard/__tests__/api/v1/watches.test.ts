@@ -143,6 +143,24 @@ describe('/api/v1/watches', () => {
       }));
       expect(res.status).toBe(400);
     });
+
+    it('accepts any chain with a configured RPC endpoint (#495)', async () => {
+      mockQuery.mockResolvedValue({ rows: [{ ...watchRow({ chain_id: 51 }), created: true }] });
+      const res = await POST(createAuthenticatedRequest('POST', '/api/v1/watches', {
+        body: { ...validBody, chain_id: 51 },
+      }));
+      expect(res.status).toBe(201);
+      const [, params] = mockQuery.mock.calls[0];
+      expect(params[4]).toBe(51);
+    });
+
+    it('rejects a registry chain without a configured RPC endpoint (devnet 5151)', async () => {
+      const res = await POST(createAuthenticatedRequest('POST', '/api/v1/watches', {
+        body: { ...validBody, chain_id: 5151 },
+      }));
+      expect(res.status).toBe(400);
+      expect(mockQuery).not.toHaveBeenCalled();
+    });
   });
 
   describe('PATCH', () => {

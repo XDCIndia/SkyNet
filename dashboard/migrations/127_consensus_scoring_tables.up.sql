@@ -1,9 +1,9 @@
 -- Issue #368: Missing Consensus Scoring Tables
 -- Creates the tables required by lib/consensus-scoring.ts (XDPoS 2.0
 -- consensus health scoring, issues #600/#577). The SQL previously lived only
--- in the repo-root migrations/006_add_consensus_scoring.sql, which the
--- dashboard migration runner (lib/db/migrate.ts) never applies — so the
--- scoring API and startup job failed with "relation does not exist".
+-- in the repo-root migrations/006_add_consensus_scoring.sql (removed in #453),
+-- which the dashboard migration runner (lib/db/migrate.ts) never applies — so
+-- the scoring API and startup job failed with "relation does not exist".
 -- gen_random_uuid() needs pgcrypto on Postgres < 13 (already created by 121,
 -- kept here so this migration is self-contained).
 CREATE EXTENSION IF NOT EXISTS pgcrypto;

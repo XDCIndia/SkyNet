@@ -4379,6 +4379,98 @@ paths:
           description: Unauthorized
         '404':
           description: Watch not found
+  /api/v1/queries:
+    get:
+      summary: List saved query-builder views
+      description: Custom query builder saved views (#632, Dune-style). Most recently updated first.
+      tags: [v1, queries]
+      responses:
+        '200':
+          description: Saved views
+        '401':
+          description: Unauthorized
+    post:
+      summary: Create a saved query-builder view
+      description: Persists a structured query plan (#632) — dataset + dimensions/measures/filters/timeRange, validated against the dataset allowlist and compiled to parameterised SQL; raw SQL is never accepted. Set shared=true to mint a public share token (returned as shareToken/sharePath).
+      tags: [v1, queries]
+      responses:
+        '201':
+          description: Saved view created
+        '400':
+          description: Validation error (details lists every problem)
+        '401':
+          description: Unauthorized
+        '409':
+          description: A saved query with this name already exists
+  /api/v1/queries/{id}:
+    get:
+      summary: Get a saved query-builder view
+      description: Single saved view including its definition and share token (#632).
+      tags: [v1, queries]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Saved view
+        '401':
+          description: Unauthorized
+        '404':
+          description: Saved query not found
+    patch:
+      summary: Toggle public sharing of a saved view
+      description: Body { shared: boolean } (#632). Enabling mints a share token when the view has none; disabling clears it, permanently revoking the public link.
+      tags: [v1, queries]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Saved view with updated sharing state
+        '400':
+          description: Validation error
+        '401':
+          description: Unauthorized
+        '404':
+          description: Saved query not found
+    delete:
+      summary: Delete a saved query-builder view
+      description: Deletes the view; its public share link dies with it (#632).
+      tags: [v1, queries]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: View deleted
+        '401':
+          description: Unauthorized
+        '404':
+          description: Saved query not found
+  /api/v1/queries/run:
+    post:
+      summary: Execute an ad-hoc query-builder plan
+      description: Validates a query plan against the dataset allowlist, compiles it to parameterised SQL, and returns columns + rows (#632). Nothing is persisted.
+      tags: [v1, queries]
+      responses:
+        '200':
+          description: Query results (columns, rows, rowCount)
+        '400':
+          description: Validation error (details lists every problem)
+        '401':
+          description: Unauthorized
   /api/v1/rbac/assignments:
     post:
       summary: Assign RBAC role to user
@@ -4988,6 +5080,22 @@ paths:
           description: Self-monitoring snapshot
         '401':
           description: Unauthorized
+  /api/v1/shared-queries/{token}:
+    get:
+      summary: Public results of a shared saved view
+      description: Public, no-auth endpoint (#632) — the 192-bit share token IS the capability (same scheme as /share/<token>, #500). Runs the saved view's allowlisted, parameterised plan and returns only its name, description, and result rows. Malformed and unknown tokens both return 404. Revoke via PATCH /api/v1/queries/{id} { shared: false } or by deleting the view.
+      tags: [v1, queries]
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Shared query results (name, description, columns, rows, rowCount)
+        '404':
+          description: Shared query not found
   /api/v1/shares:
     post:
       summary: Submit shares
@@ -5586,6 +5694,57 @@ paths:
       responses:
         '200':
           description: Success
+  /api/v2/admin/broadcasts:
+    get:
+      summary: List admin broadcasts
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v2]
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Submit admin broadcasts
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v2]
+      responses:
+        '200':
+          description: Success
+  /api/v2/admin/broadcasts/{id}/deliveries:
+    get:
+      summary: List admin broadcasts deliveries
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v2]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+  /api/v2/admin/broadcasts/{id}/resend:
+    post:
+      summary: Submit admin broadcasts resend
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v2]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+  /api/v2/admin/broadcasts/audience:
+    get:
+      summary: List admin broadcasts audience
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v2]
+      responses:
+        '200':
+          description: Success
   /api/v2/audit:
     get:
       summary: Query the audit log
@@ -5850,6 +6009,24 @@ paths:
       responses:
         '200':
           description: Telemetry node list
+  /api/v2/telemetry/otlp/v1/metrics:
+    post:
+      summary: Submit telemetry otlp v1 metrics
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v2]
+      security: []
+      responses:
+        '200':
+          description: Success
+  /api/v2/telemetry/prom/write:
+    post:
+      summary: Submit telemetry prom write
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v2]
+      security: []
+      responses:
+        '200':
+          description: Success
   /api/v2/telemetry/push:
     post:
       summary: Push unified telemetry

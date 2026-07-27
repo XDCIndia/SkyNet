@@ -18,6 +18,7 @@ import {
   ShieldCheck, Users, ArrowDownToLine,
 } from 'lucide-react';
 import { fetchWithAdminAuth, MissingAdminTokenError } from '@/lib/admin-token';
+import { getChainConfig } from '@/lib/chains';
 import { ICON_CARD, ICON_EMPTY } from '@/lib/design-tokens';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -306,7 +307,7 @@ export default function TreasuryPage() {
                   <div className="flex items-center gap-2">
                     <span className="text-sm font-medium text-[var(--text-primary)]">{w.label}</span>
                     <span className="rounded-full border border-[var(--border-subtle)] px-2 py-0.5 text-xs uppercase tracking-wide text-[var(--text-muted)]">
-                      {w.chainId === 50 ? 'mainnet' : 'apothem'}
+                      {getChainConfig(w.chainId).network}
                     </span>
                     <span className="rounded-full border border-[var(--border-subtle)] px-2 py-0.5 text-xs uppercase tracking-wide text-[var(--text-muted)]">
                       {w.walletType}
