@@ -1,0 +1,159 @@
+#!/usr/bin/env bash
+#
+# dashboard/scripts/deploy.sh — atomic build-and-restart (#776).
+#
+# Root cause of the /peers ChunkLoadError outage: a build was started at
+# 19:21 that never finished (no .next/BUILD_ID was written), and nothing
+# in the deploy path failed loudly about it. A `next start` process cannot
+# survive its `.next` being rebuilt underneath it, so it kept serving HTML
+# referencing the previous build's chunk hashes while the on-disk chunks
+# had already been replaced/removed — any chunk whose hash changed then
+# 404/400'd for every client.
+#
+# This script makes the build -> restart sequence atomic and loud:
+#   1. npm run build
+#   2. Fail (and DO NOT restart pm2) if the build exited non-zero, or if
+#      .next/BUILD_ID is missing — a successful `next build` always writes
+#      it, and `next start` refuses to boot without it. Restarting pm2
+#      after a build that didn't produce BUILD_ID takes the whole site
+#      down rather than leaving it on the last-good build.
+#   3. Only once the build is verified good: pm2 restart --update-env
+#   4. Poll /api/v1/health until the process responds (bounded timeout)
+#   5. Run the post-deploy asset smoke check (scripts/post-deploy-smoke.mjs)
+#      and fail if any page or referenced chunk is not HTTP 200
+#
+# Usage:
+#   ./scripts/deploy.sh
+#
+# Environment (all overridable):
+#   PM2_APP_NAME     pm2 process name              (default: skynet-dashboard)
+#   APP_URL          Base URL for health/smoke      (default: http://127.0.0.1:3005)
+#   HEALTH_PATH      Health endpoint path            (default: /api/v1/health)
+#   HEALTH_TIMEOUT   Seconds to wait for health      (default: 60)
+#   HEALTH_POLL      Poll interval, seconds          (default: 2)
+#   CURL_TIMEOUT     Per-request curl timeout, sec   (default: 10)
+#   SMOKE_PAGES      Space-separated pages to smoke-check (default: script's own defaults)
+#
+# This script does not pull code, install dependencies, or run migrations —
+# it only makes the build/restart step of a deploy atomic. Wire it in after
+# whatever step brings the working tree to the commit you want to deploy.
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+DASHBOARD_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+
+PM2_APP_NAME="${PM2_APP_NAME:-skynet-dashboard}"
+APP_URL="${APP_URL:-http://127.0.0.1:3005}"
+HEALTH_PATH="${HEALTH_PATH:-/api/v1/health}"
+HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-60}"
+HEALTH_POLL="${HEALTH_POLL:-2}"
+CURL_TIMEOUT="${CURL_TIMEOUT:-10}"
+SMOKE_PAGES="${SMOKE_PAGES:-}"
+
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+BLUE='\033[0;34m'
+NC='\033[0m'
+
+log()   { echo -e "${BLUE}[deploy]${NC} $*"; }
+ok()    { echo -e "${GREEN}[OK]${NC}    $*"; }
+warn()  { echo -e "${YELLOW}[WARN]${NC}  $*"; }
+error() { echo -e "${RED}[ERROR]${NC} $*" >&2; }
+
+# ---------------------------------------------------------------------------
+# Step 1 + 2 — build, then verify it actually finished
+# ---------------------------------------------------------------------------
+build_and_verify() {
+  cd "${DASHBOARD_DIR}"
+
+  log "Step 1/5: npm run build"
+  if ! npm run build; then
+    error "npm run build exited non-zero — pm2 was NOT restarted. Previous build/process is untouched."
+    exit 1
+  fi
+
+  log "Step 2/5: verifying .next/BUILD_ID was written"
+  if [[ ! -s "${DASHBOARD_DIR}/.next/BUILD_ID" ]]; then
+    error ".next/BUILD_ID is missing or empty after a build that reported success."
+    error "This is the exact failure mode behind #776: a build that didn't really"
+    error "finish, followed by a restart, which takes the site down because"
+    error "'next start' refuses to boot without BUILD_ID. Refusing to restart pm2."
+    exit 1
+  fi
+
+  local build_id
+  build_id="$(cat "${DASHBOARD_DIR}/.next/BUILD_ID")"
+  ok "Build verified — BUILD_ID=${build_id}"
+}
+
+# ---------------------------------------------------------------------------
+# Step 3 — restart pm2 (only reached if the build was verified above)
+# ---------------------------------------------------------------------------
+restart_pm2() {
+  log "Step 3/5: pm2 restart ${PM2_APP_NAME} --update-env"
+  pm2 restart "${PM2_APP_NAME}" --update-env
+  ok "pm2 restarted: ${PM2_APP_NAME}"
+}
+
+# ---------------------------------------------------------------------------
+# Step 4 — poll health until the restarted process responds
+# ---------------------------------------------------------------------------
+wait_for_health() {
+  local health_url="${APP_URL}${HEALTH_PATH}"
+  local deadline=$(( $(date +%s) + HEALTH_TIMEOUT ))
+
+  log "Step 4/5: polling ${health_url} (timeout ${HEALTH_TIMEOUT}s)"
+
+  while (( $(date +%s) < deadline )); do
+    local http_code
+    http_code=$(curl -sS -o /dev/null -w '%{http_code}' \
+      --max-time "${CURL_TIMEOUT}" "${health_url}" 2>/dev/null || echo "")
+
+    # Any HTTP response at all (200 fully healthy, 503 degraded-but-up,
+    # 500 app-level down-but-responding) means the process is back up and
+    # accepting connections, which is what step 4 is verifying. A blank
+    # $http_code means curl couldn't connect yet (still restarting) — keep
+    # polling.
+    if [[ -n "${http_code}" ]]; then
+      ok "Health endpoint responded (HTTP ${http_code}) after restart"
+      return 0
+    fi
+
+    sleep "${HEALTH_POLL}"
+  done
+
+  error "Health endpoint at ${health_url} did not respond within ${HEALTH_TIMEOUT}s after restart."
+  return 1
+}
+
+# ---------------------------------------------------------------------------
+# Step 5 — post-deploy asset smoke check
+# ---------------------------------------------------------------------------
+run_smoke_check() {
+  log "Step 5/5: post-deploy asset smoke check"
+  # shellcheck disable=SC2086
+  node "${SCRIPT_DIR}/post-deploy-smoke.mjs" "${APP_URL}" ${SMOKE_PAGES}
+}
+
+main() {
+  log "Atomic build-and-restart starting for ${PM2_APP_NAME} (${APP_URL})"
+
+  build_and_verify
+  restart_pm2
+
+  if ! wait_for_health; then
+    error "Deploy FAILED: pm2 restarted but the app never became reachable. Manual investigation needed — do not assume the previous build is still serving."
+    exit 1
+  fi
+
+  if ! run_smoke_check; then
+    error "Deploy FAILED: post-deploy smoke check found broken assets. See failures above."
+    exit 1
+  fi
+
+  ok "Deploy successful — build verified, pm2 restarted, health responding, all assets smoke-checked clean."
+}
+
+main "$@"
