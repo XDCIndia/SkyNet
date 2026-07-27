@@ -1,5 +1,77 @@
 # Audit Status Snapshot — Critical + High Findings Triage
 
+> ## SUPERSEDED as of 2026-07-27 — see re-baseline below
+>
+> **The 2026-05-29 snapshot further down this document is a historical
+> artifact and is no longer an accurate description of `main`.** It was
+> written when PRs #170/#175/#178/#181/#183 were all still open and
+> extrapolated a "5 open" status from that fact. That extrapolation is now
+> wrong. Do not use anything below the `---` divider to assess current
+> security posture — read this section instead.
+>
+> ### Re-baseline — 2026-07-27
+>
+> **Issue:** XDCIndia/SkyNet#162 (re-baselined P0 → P2 in the issue's
+> 2026-07-27 comment; this doc fills in the "re-baseline the stale triage
+> doc" checkbox from that comment).
+> **Auditor:** read-only code audit against `origin/main` HEAD
+> `200c4f3c4ee7ead89900e1b394d03897f76cb6fd` (2026-07-27).
+>
+> **Critical + High = 0 open.** Every finding below is fixed on `main` today.
+> The real state of the five PRs the 2026-05-29 snapshot was waiting on:
+>
+> | PR | Title | Real state (verified via `gh pr view --json state,mergedAt`) |
+> |----|-------|------|
+> | #170 | fix(#161): remove `ENABLE_AUTH=false` bypass | **MERGED** 2026-05-29T13:53:07Z |
+> | #175 | fix(#174): bump nodemailer + refresh transitives | **MERGED** 2026-05-29T13:53:16Z |
+> | #178 | fix(#176): repair test harness | **MERGED** 2026-05-29T13:46:37Z |
+> | #181 | fix(#180): require auth on `/api/v1/alerts/channels` | **CLOSED, not merged** — but the fix landed anyway (see SEC-002 row below); this exact PR's diff never went in, the outcome did, via other work |
+> | #183 | feat(#182): centralize rate-limit bypass | **CLOSED, not merged** — same story: the outcome (`lib/rate-limiter.ts` `isRateLimitingEnabled()`, issue #182) landed on `main` through a different PR than #183 itself |
+>
+> #170, #175 and #178 merged outright. #181 and #183 were closed **without**
+> merging, yet the security behavior they were trying to land is present on
+> `main` today — implemented by other, later work. The lesson for future
+> triage: a PR's merge state alone doesn't tell you whether its underlying
+> problem is fixed; check the current tree.
+>
+> ### Per-finding status, current tree
+>
+> | Finding | 2026-05-29 status | 2026-07-27 status | Evidence (file:line) |
+> |---|---|---|---|
+> | C1/SEC-001 secrets in `.env` | needs investigation | **fixed** (repo hygiene) | `git ls-files \| grep -iE '(^\|/)\.env'` returns only `.env.example` files; no bot-token pattern (`[0-9]{8,10}:AA[\w-]{30,}`) found anywhere in the tree. Token *rotation* itself is a BotFather action, not verifiable from code — tracked as an ops follow-up, not a code gap. |
+> | C2 RCE via `execSync` | open | **fixed** | `dashboard/app/api/v1/issues/report/route.ts` now calls `spawnSync('gh', [...argv])` — argv array, `shell` not used. `dashboard/app/api/v1/incidents/github/route.ts` uses `execFileSync('gh', [...argv])` likewise. No string-interpolated shell command remains. |
+> | C3 auth bypass `ENABLE_AUTH=false` | open (fix on unmerged #170) | **fixed** — #170 merged | `grep -rn ENABLE_AUTH dashboard/lib/` returns zero hits. `dashboard/lib/auth.ts` `authenticateRequest()` fails closed (`return { valid: false, error: 'Authentication not configured' }`) when `API_KEYS` is unset and `NODE_ENV === 'production'`. |
+> | H1 SSRF via `node.host` | open | **fixed** | `dashboard/lib/public-host.ts` exports `hostValidationError()`; called from `app/api/diagnostics/route.ts`, `nodes/identify`, `nodes/register`, `alerts/channels`, `alerts/webhooks/test` before any outbound `fetch`. |
+> | H2/SEC-004 rate limiting | partially closed (fix on unmerged #183) | **fixed** — #183's outcome landed via other work | `dashboard/lib/rate-limiter.ts:195` `isRateLimitingEnabled()` centralizes the bypass: auto-off in `NODE_ENV=test`, honors operator `ENABLE_RATE_LIMIT=false` in every env but logs a one-time production warning (`prodBypassWarningEmitted`). `middleware.ts` applies it across `/api/v1/*` and `/api/v2/*`. This is exactly PR #183's stated intent ("auto-off in test, audited in prod"), landed under commit history other than #183 itself. |
+> | H3 WS auth | partially closed | **fixed except one gap, now closed by this PR** | `dashboard/ws-server.ts` enforces `authenticateClient`/`authenticateWsKey` when required; the one remaining gap — `WS_AUTH_REQUIRED=false` working in production — is fixed by this same PR via `dashboard/lib/ws-auth-policy.ts` (`resolveWsAuthRequired`), hard-gated on `NODE_ENV`. |
+> | H4 CORS wildcard | partially closed (dual implementations) | **fixed** | `dashboard/lib/cors.ts` is the sole CORS owner; `next.config.mjs` emits no `Access-Control-*` headers itself. No `['*']` wildcard remains; origin check is dot-anchored subdomain matching. |
+> | H5 error disclosure | closed | **fixed** (unchanged) | `dashboard/lib/errors.ts` still returns the generic `'An unexpected error occurred'`; detail logged server-side only. |
+> | SEC-002 `/api/v1/alerts(/channels)` PII leak | closed by #181 (then-unmerged) | **fixed** — #181's outcome landed via other work | `dashboard/app/api/v1/alerts/channels/route.ts` calls `authenticateRequest` at the top of all four verbs (GET/POST/PUT/DELETE); `maskConfig()` redacts `toAddresses`/`smtpHost`/`username`/`url`. `alerts/route.ts` requires auth too. The #181 PR itself is closed unmerged, but this exact protection is on `main` today. |
+> | SEC-003 security headers | closed | **fixed** (unchanged) | `middleware.ts` sets all six headers + CSP; matcher covers `/api/*`. |
+> | SEC-006 unauthenticated GET infra details | needs investigation (blocked on C3) | **fixed** — unblocked now that C3 is fixed | `isDashboardReadRequest()` in `lib/auth.ts` no longer has an `ENABLE_AUTH` escape hatch; the GET-without-Authorization allowance is a deliberate, narrow carve-out for the dashboard UI itself, not a bypass. |
+> | SEC-007 `next`/`nodemailer` advisories | needs investigation (fix on unmerged #175) | **fixed** — #175 merged | `dashboard/package.json`: `"next": "^15.3.3"`, `"nodemailer": "^8.0.10"`. Both meet the versions needed to close the cited advisories. `npm audit` itself was not re-run as part of this pass (explicitly out of scope for this issue's closeout — see #162 comment). |
+> | SEC-009 timing-unsafe compare | (not in 2026-05-29 table) | **fixed** | `dashboard/lib/auth.ts` uses `crypto.timingSafeEqual` with a length pre-check in both the master-key and node-key paths; same pattern in `ws-server.ts` `authenticateClient()`. |
+>
+> **No live unauthenticated PII leak and no live SSRF were found** in this
+> pass. `docs/security-findings/` (referenced by the original #162 body) does
+> not exist in the tree; `S-03`/`S-05`/`S-06`/`S-07` finding IDs return zero
+> hits anywhere.
+>
+> Remaining non-code items (tracked in #162, not closed by this doc):
+> - Telegram bot token rotation via BotFather — cannot be verified from code,
+>   the cited token appears nowhere in git history or current source.
+> - A fresh `npm audit` run to confirm no *new* advisories, beyond the two
+>   already closed by #175.
+>
+> ---
+>
+> # Historical snapshot (2026-05-29) — DO NOT USE FOR CURRENT STATUS
+>
+> Everything below this line is preserved as-written for history. It reflects
+> `main` HEAD `50ae84a` on 2026-05-29, before #170/#175/#178 merged and
+> before #181/#183's outcomes landed through other work. See the re-baseline
+> section above for current status.
+
 **Date:** 2026-05-29  
 **Issue:** XDCIndia/SkyNet#162  
 **Branch:** `chore/162-audit-status-snapshot`  

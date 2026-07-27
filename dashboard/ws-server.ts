@@ -45,6 +45,11 @@ import type { StatsBlocksPayload, StatsNodesPayload } from './lib/hooks/useWebSo
 // the Next.js one served at /api/v1/metrics).
 import { recordWsBroadcast, setWsConnections, setWsQueueDepth } from './lib/metrics';
 import { startMetricsHttpServer } from './lib/metrics-http';
+// #162: WS_AUTH_REQUIRED=false is a local-dev-only opt-out; the decision of
+// whether it takes effect is a pure function (unit-tested in
+// __tests__/lib/ws-auth-policy.test.ts) so it can be verified without
+// spinning up this self-executing server.
+import { resolveWsAuthRequired } from './lib/ws-auth-policy';
 
 // =============================================================================
 // Configuration
@@ -56,7 +61,13 @@ const DATABASE_URL = process.env.DATABASE_URL;
 // then trusted with the full channel set and no credential is needed (see
 // the connection handler). Never set this in production; the pm2 config is
 // guarded against it by __tests__/ecosystem-config.test.ts.
-const WS_AUTH_REQUIRED = process.env.WS_AUTH_REQUIRED !== 'false'; // Default to true
+// #162: the opt-out is additionally hard-gated on NODE_ENV — a misconfigured
+// WS_AUTH_REQUIRED=false in production is ignored (fail secure), the same way
+// lib/auth.ts fails closed when API_KEYS is unset in production. See
+// resolveWsAuthRequired for the pure decision and main() below for the
+// startup warning fired when the opt-out is ignored.
+const wsAuthResolution = resolveWsAuthRequired(process.env);
+const WS_AUTH_REQUIRED = wsAuthResolution.required; // Default to true
 
 // Channel visibility (#486). Public stats channels are open to anonymous
 // sockets (the /stats page needs them); ops channels require authentication.
@@ -1042,9 +1053,16 @@ function clearHeartbeat(ws: HardenedWebSocket): void {
 // =============================================================================
 
 function main(): void {
-  // #352: WS_AUTH_REQUIRED=false is an explicit local-development opt-out —
-  // every socket is trusted with all channels. Surface it loudly at startup.
-  if (!WS_AUTH_REQUIRED) {
+  // #162: WS_AUTH_REQUIRED=false set in production is ignored (fail secure) —
+  // surface that loudly so a bad deploy config doesn't silently stay "safe".
+  if (wsAuthResolution.ignoredInProduction) {
+    jsonLog('warn', 'ws_auth_disable_ignored_in_production', {
+      message: 'WS_AUTH_REQUIRED=false was set but ignored because NODE_ENV=production. ' +
+        'WebSocket authentication is forced ON in production regardless of this env var. Fix the environment config.',
+    });
+  } else if (!WS_AUTH_REQUIRED) {
+    // #352: WS_AUTH_REQUIRED=false is an explicit local-development opt-out —
+    // every socket is trusted with all channels. Surface it loudly at startup.
     jsonLog('warn', 'ws_auth_disabled_dev_only', {
       message: 'WS authentication disabled — every connection is fully trusted. Local development only.',
     });
