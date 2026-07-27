@@ -59,10 +59,12 @@ function SidebarNav({ pathname, time, onClose }: { pathname: string; time: Date 
       { icon: '⚡', label: 'Alerts', href: '/v2/alerts' },
       { icon: '⚠', label: 'Issues', href: '/v2/issues', badge: 21 },
       { icon: '◧', label: 'Analytics', href: '/v2/analytics' },
+      { icon: '▲', label: 'Upgrade Planner', href: '/upgrades' },
     ]},
     { section: 'NETWORK', items: [
       { icon: '◈', label: 'Network Stats', href: '/v2/network' },
       { icon: '⊛', label: 'Peers', href: '/v2/peers' },
+      { icon: '◉', label: 'Peer Intelligence', href: '/v2/peers/intelligence' },
       { icon: '◆', label: 'Masternodes', href: '/v2/masternodes' },
     ]},
   ];

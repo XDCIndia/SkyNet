@@ -40,6 +40,7 @@ import {
   ScrollText,
   Coins,
   Megaphone,
+  History,
 } from 'lucide-react';
 import { Button } from './ui';
 import { ICON_NAV } from '@/lib/design-tokens';
@@ -104,6 +105,7 @@ const navGroups: NavGroup[] = [
       { id: 'broadcasts', label: 'Broadcasts', icon: <Megaphone className={ICON_NAV} />, path: '/alerts/broadcasts' },
       { id: 'runbooks', label: 'Runbooks', icon: <Workflow className={ICON_NAV} />, path: '/runbooks' },
       { id: 'issues', label: 'Issues', icon: <AlertCircle className={ICON_NAV} />, path: '/issues' },
+      { id: 'replay', label: 'Incident Replay', icon: <History className={ICON_NAV} />, path: '/incidents/replay' },
     ],
   },
   {
@@ -122,7 +124,7 @@ const navGroups: NavGroup[] = [
       { id: 'skyone',      label: 'SkyOne Dashboard',   icon: <Monitor className={ICON_NAV} />,     path: '/skyone' },
     ],
   },
-  {
+    {
     id: 'operate',
     label: 'Operate',
     items: [
