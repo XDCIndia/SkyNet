@@ -30,13 +30,26 @@ import {
   Activity,
   Calendar,
   EyeOff,
-  User
+  User,
+  ArrowUpDown,
+  MessageSquare,
+  Loader2
 } from 'lucide-react';
 import { ICON_EMPTY } from '@/lib/design-tokens';
 
 type IssueSeverity = 'critical' | 'high' | 'medium' | 'low' | 'info';
 type IssueStatus = 'open' | 'investigating' | 'resolved' | 'ignored';
 type IssueType = 'sync_stall' | 'peer_drop' | 'disk_critical' | 'rpc_error' | 'bad_block' | 'container_crash' | 'other';
+type IssueSortBy = 'severity' | 'node' | 'status' | 'first_seen' | 'last_seen';
+type IssueSortOrder = 'asc' | 'desc';
+
+const sortByLabels: Record<IssueSortBy, string> = {
+  last_seen: 'Last Seen',
+  first_seen: 'First Seen',
+  severity: 'Severity',
+  node: 'Node',
+  status: 'Status',
+};
 
 interface Issue {
   id: string;
@@ -62,6 +75,7 @@ interface Issue {
   };
   status: IssueStatus;
   resolved_by: string | null;
+  resolution_note: string | null;
   github_issue_url: string | null;
   github_pr_url: string | null;
   solution_code: string | null;
@@ -210,23 +224,34 @@ function IssueTimeline({ issue }: { issue: Issue }) {
   ];
 
   return (
-    <div className="flex items-center gap-2 mt-3 overflow-x-auto">
-      {events.map((event, i) => (
-        <>
-          <div key={event.label} className="flex items-center gap-2 flex-shrink-0">
-            <div className={`p-1.5 rounded-xl ${event.color} bg-[var(--bg-hover)]`}>
-              {event.icon}
+    <div>
+      <div className="flex items-center gap-2 mt-3 overflow-x-auto">
+        {events.map((event, i) => (
+          <>
+            <div key={event.label} className="flex items-center gap-2 flex-shrink-0">
+              <div className={`p-1.5 rounded-xl ${event.color} bg-[var(--bg-hover)]`}>
+                {event.icon}
+              </div>
+              <div className="text-xs">
+                <div className="text-[var(--text-tertiary)]">{event.label}</div>
+                <div className={event.color}>{formatTimeAgo(event.time)}</div>
+              </div>
             </div>
-            <div className="text-xs">
-              <div className="text-[var(--text-tertiary)]">{event.label}</div>
-              <div className={event.color}>{formatTimeAgo(event.time)}</div>
-            </div>
-          </div>
-          {i < events.length - 1 && (
-            <div className="w-6 h-px bg-[var(--bg-input)] flex-shrink-0" />
-          )}
-        </>
-      ))}
+            {i < events.length - 1 && (
+              <div className="w-6 h-px bg-[var(--bg-input)] flex-shrink-0" />
+            )}
+          </>
+        ))}
+      </div>
+      {issue.resolution_note && (
+        <div className="flex items-start gap-1.5 mt-2 text-xs text-[var(--text-tertiary)]">
+          <MessageSquare className="w-3.5 h-3.5 mt-0.5 flex-shrink-0 text-[var(--success)]" />
+          <span>
+            <span className="text-[var(--text-muted)]">Reason: </span>
+            {issue.resolution_note}
+          </span>
+        </div>
+      )}
     </div>
   );
 }
@@ -396,13 +421,17 @@ function IssueCard({
   selected,
   onSelect,
   onResolve,
-  isResolving
+  isResolving,
+  onCreateGithubIssue,
+  isCreatingGithubIssue
 }: {
   issue: Issue;
   selected: boolean;
   onSelect: (id: string, checked: boolean) => void;
   onResolve: (id: string) => void;
   isResolving: boolean;
+  onCreateGithubIssue: (id: string) => void;
+  isCreatingGithubIssue: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
   const [showSolution, setShowSolution] = useState(false);
@@ -412,9 +441,17 @@ function IssueCard({
 
   return (
     <div className="bg-[var(--bg-card)]/50 border border-[var(--border-input)] rounded-xl overflow-hidden">
-      <div 
+      <div
+        role="button"
+        tabIndex={0}
         className="p-3 sm:p-4 cursor-pointer hover:bg-[var(--bg-hover)] transition-colors"
         onClick={() => setExpanded(!expanded)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            setExpanded(!expanded);
+          }
+        }}
       >
         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
           <div className="flex items-start gap-2 sm:gap-3 flex-1 min-w-0">
@@ -423,7 +460,7 @@ function IssueCard({
               checked={selected}
               onChange={(e) => onSelect(issue.id, e.target.checked)}
               onClick={(e) => e.stopPropagation()}
-              className="mt-1.5 w-4 h-4 rounded border-[var(--border-input)] bg-[var(--bg-hover)] text-[var(--accent-blue)] focus:ring-[var(--accent-blue)] focus:ring-offset-0 cursor-pointer flex-shrink-0"
+              className="mt-1.5 w-4 h-4 rounded-xl border-[var(--border-input)] bg-[var(--bg-hover)] text-[var(--accent-blue)] focus:ring-[var(--accent-blue)] focus:ring-offset-0 cursor-pointer flex-shrink-0"
               aria-label={`Select issue ${issue.title}`}
             />
             <div className="mt-0.5 flex-shrink-0">
@@ -479,7 +516,7 @@ function IssueCard({
 
           <div className="flex items-center gap-2 ml-7 sm:ml-0">
             <StatusBadge status={issue.status} />
-            {issue.github_issue_url && (
+            {issue.github_issue_url ? (
               <a
                 href={issue.github_issue_url}
                 target="_blank"
@@ -491,6 +528,29 @@ function IssueCard({
                 <span className="hidden sm:inline">GitHub</span>
                 <ExternalLink className="w-3 h-3" />
               </a>
+            ) : (
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onCreateGithubIssue(issue.id);
+                }}
+                disabled={isCreatingGithubIssue}
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-[var(--bg-hover)] hover:bg-[var(--bg-input)] text-[var(--text-primary)] rounded-xl text-xs transition-colors disabled:opacity-50 min-h-[44px] sm:min-h-0"
+                title="Create a GitHub issue for this incident"
+              >
+                {isCreatingGithubIssue ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span className="hidden sm:inline">Creating...</span>
+                  </>
+                ) : (
+                  <>
+                    <Github className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">Create GitHub Issue</span>
+                    <span className="sm:hidden">GitHub</span>
+                  </>
+                )}
+              </button>
             )}
             {issue.status === 'open' && (
               <button
@@ -690,10 +750,14 @@ export default function IssuesPage() {
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState<IssueStatus | 'all'>('open');
   const [severityFilter, setSeverityFilter] = useState<IssueSeverity | 'all'>('all');
+  const [sortBy, setSortBy] = useState<IssueSortBy>('last_seen');
+  const [sortOrder, setSortOrder] = useState<IssueSortOrder>('desc');
   const [resolvingId, setResolvingId] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [bulkUpdating, setBulkUpdating] = useState(false);
   const [resolver, setResolver] = useState('');
+  const [closeReason, setCloseReason] = useState('');
+  const [creatingGithubId, setCreatingGithubId] = useState<string | null>(null);
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
   const [filtersExpanded, setFiltersExpanded] = useState(false);
 
@@ -702,6 +766,8 @@ export default function IssuesPage() {
       const params = new URLSearchParams();
       if (statusFilter !== 'all') params.append('status', statusFilter);
       if (severityFilter !== 'all') params.append('severity', severityFilter);
+      params.append('sortBy', sortBy);
+      params.append('sortOrder', sortOrder);
       params.append('limit', '100');
 
       const res = await fetch(`/api/v1/issues?${params}`, { cache: 'no-store' });
@@ -729,7 +795,7 @@ export default function IssuesPage() {
     } finally {
       setLoading(false);
     }
-  }, [statusFilter, severityFilter]);
+  }, [statusFilter, severityFilter, sortBy, sortOrder]);
 
   useEffect(() => {
     fetchIssues();
@@ -798,6 +864,13 @@ export default function IssuesPage() {
 
   const handleBulkUpdate = async (status: 'resolved' | 'ignored' | 'open') => {
     if (selectedIds.size === 0) return;
+
+    // #102 — a reason is required to bulk-close/resolve issues.
+    if (status === 'resolved' && !closeReason.trim()) {
+      setToast({ message: 'A reason is required to resolve issues', type: 'error' });
+      return;
+    }
+
     setBulkUpdating(true);
     try {
       const res = await fetch('/api/v1/issues/bulk', {
@@ -807,12 +880,14 @@ export default function IssuesPage() {
           ids: Array.from(selectedIds),
           status,
           resolvedBy: resolver.trim() || undefined,
+          reason: status === 'resolved' ? closeReason.trim() : undefined,
         }),
       });
       if (res.ok) {
         const label = status === 'open' ? 'active' : status;
         setToast({ message: `${selectedIds.size} issue(s) marked ${label}`, type: 'success' });
         setSelectedIds(new Set());
+        if (status === 'resolved') setCloseReason('');
         fetchIssues();
       } else {
         const err = await res.json();
@@ -822,6 +897,27 @@ export default function IssuesPage() {
       setToast({ message: 'Bulk update failed', type: 'error' });
     } finally {
       setBulkUpdating(false);
+    }
+  };
+
+  const handleCreateGithubIssue = async (id: string) => {
+    setCreatingGithubId(id);
+    try {
+      const res = await fetch(`/api/v1/issues/${id}/github`, { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setToast({ message: 'GitHub issue created', type: 'success' });
+        fetchIssues();
+      } else if (res.status === 409 && data?.data?.githubIssueUrl) {
+        setToast({ message: 'A GitHub issue already exists for this incident', type: 'error' });
+        fetchIssues();
+      } else {
+        setToast({ message: data.error || 'Failed to create GitHub issue', type: 'error' });
+      }
+    } catch (err) {
+      setToast({ message: 'Failed to create GitHub issue', type: 'error' });
+    } finally {
+      setCreatingGithubId(null);
     }
   };
 
@@ -948,6 +1044,38 @@ export default function IssuesPage() {
                   Clear
                 </button>
               )}
+
+              <div className="hidden sm:block w-px h-6 bg-[var(--border-input)]" />
+
+              <div className="hidden sm:flex items-center gap-2">
+                <ArrowUpDown className="w-4 h-4 text-[var(--text-muted)]" />
+                <span className="text-sm text-[var(--text-muted)]">Sort:</span>
+              </div>
+
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as IssueSortBy)}
+                aria-label="Sort issues by"
+                className="w-full sm:w-auto bg-[var(--bg-hover)] border border-[var(--border-input)] rounded-xl px-3 py-2 sm:py-1.5 text-sm focus:outline-none focus:border-[var(--accent-blue)] min-h-[44px]"
+              >
+                {(Object.keys(sortByLabels) as IssueSortBy[]).map((key) => (
+                  <option key={key} value={key}>{sortByLabels[key]}</option>
+                ))}
+              </select>
+
+              <select
+                value={sortOrder}
+                onChange={(e) => setSortOrder(e.target.value as IssueSortOrder)}
+                aria-label="Sort direction"
+                className="w-full sm:w-auto bg-[var(--bg-hover)] border border-[var(--border-input)] rounded-xl px-3 py-2 sm:py-1.5 text-sm focus:outline-none focus:border-[var(--accent-blue)] min-h-[44px]"
+              >
+                <option value="desc">
+                  {sortBy === 'severity' ? 'Least Severe First' : sortBy === 'node' || sortBy === 'status' ? 'Z → A' : 'Newest First'}
+                </option>
+                <option value="asc">
+                  {sortBy === 'severity' ? 'Most Severe First' : sortBy === 'node' || sortBy === 'status' ? 'A → Z' : 'Oldest First'}
+                </option>
+              </select>
             </div>
           </div>
         </div>
@@ -960,7 +1088,7 @@ export default function IssuesPage() {
                 type="checkbox"
                 checked={filteredIssues.length > 0 && filteredIssues.every((i) => selectedIds.has(i.id))}
                 onChange={handleSelectAll}
-                className="w-4 h-4 rounded border-[var(--border-input)] bg-[var(--bg-hover)] text-[var(--accent-blue)] focus:ring-[var(--accent-blue)] focus:ring-offset-0 cursor-pointer"
+                className="w-4 h-4 rounded-xl border-[var(--border-input)] bg-[var(--bg-hover)] text-[var(--accent-blue)] focus:ring-[var(--accent-blue)] focus:ring-offset-0 cursor-pointer"
                 aria-label="Select all visible issues"
               />
               <span className="text-sm text-[var(--text-primary)]">
@@ -981,9 +1109,22 @@ export default function IssuesPage() {
               </div>
 
               <div className="flex items-center gap-2 w-full sm:w-auto">
+                <MessageSquare className="w-4 h-4 text-[var(--text-muted)]" />
+                <input
+                  type="text"
+                  value={closeReason}
+                  onChange={(e) => setCloseReason(e.target.value)}
+                  placeholder="Reason (required to resolve)*"
+                  aria-label="Reason (required to resolve)"
+                  className="w-full sm:w-56 bg-[var(--bg-hover)] border border-[var(--border-input)] rounded-xl px-3 py-1.5 text-sm focus:outline-none focus:border-[var(--accent-blue)]"
+                />
+              </div>
+
+              <div className="flex items-center gap-2 w-full sm:w-auto">
                 <button
                   onClick={() => handleBulkUpdate('resolved')}
                   disabled={selectedIds.size === 0 || bulkUpdating}
+                  title={!closeReason.trim() ? 'A reason is required to resolve issues' : undefined}
                   className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-3 py-1.5 bg-[var(--success)]/10 hover:bg-[var(--success)]/20 text-[var(--success)] rounded-xl text-xs font-medium transition-colors disabled:opacity-50"
                 >
                   <CheckCircle2 className="w-3.5 h-3.5" />
@@ -1041,6 +1182,8 @@ export default function IssuesPage() {
                 onSelect={handleSelect}
                 onResolve={handleResolve}
                 isResolving={resolvingId === issue.id}
+                onCreateGithubIssue={handleCreateGithubIssue}
+                isCreatingGithubIssue={creatingGithubId === issue.id}
               />
             ))
           )}

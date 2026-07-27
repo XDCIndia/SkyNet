@@ -618,7 +618,8 @@ CREATE TABLE IF NOT EXISTS skynet.issues (
     last_seen timestamp with time zone DEFAULT now(),
     resolved_at timestamp with time zone,
     resolved_by character varying(100),
-    created_at timestamp with time zone DEFAULT now()
+    created_at timestamp with time zone DEFAULT now(),
+    resolution_note text
 );
 
 

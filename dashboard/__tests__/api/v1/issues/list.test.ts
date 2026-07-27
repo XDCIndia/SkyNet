@@ -107,6 +107,58 @@ describe('GET /api/v1/issues', () => {
     expect(res.status).toBe(400);
   });
 
+  it('defaults to ORDER BY last_seen DESC when no sort params are given', async () => {
+    mockListResponse();
+    const req = createMockRequest('GET', '/api/v1/issues');
+    const res = await GET(req);
+    expect(res.status).toBe(200);
+
+    const [sql] = mockQuery.mock.calls[0] as [string, unknown[]];
+    expect(sql).toContain('ORDER BY i.last_seen DESC');
+  });
+
+  it('sorts by severity ascending (most severe first) when requested', async () => {
+    mockListResponse();
+    const req = createMockRequest('GET', '/api/v1/issues?sortBy=severity&sortOrder=asc');
+    const res = await GET(req);
+    expect(res.status).toBe(200);
+
+    const [sql] = mockQuery.mock.calls[0] as [string, unknown[]];
+    expect(sql).toMatch(/ORDER BY\s+CASE i\.severity/);
+    expect(sql).toContain("WHEN 'critical' THEN 1");
+    expect(sql).toMatch(/ASC NULLS LAST, i\.id DESC/);
+  });
+
+  it('sorts by node name descending when requested', async () => {
+    mockListResponse();
+    const req = createMockRequest('GET', '/api/v1/issues?sortBy=node&sortOrder=desc');
+    const res = await GET(req);
+    expect(res.status).toBe(200);
+
+    const [sql] = mockQuery.mock.calls[0] as [string, unknown[]];
+    expect(sql).toContain('ORDER BY i.node_name DESC');
+  });
+
+  it('returns 400 for an invalid sortBy value', async () => {
+    const req = createMockRequest('GET', '/api/v1/issues?sortBy=bogus');
+    const res = await GET(req);
+    expect(res.status).toBe(400);
+  });
+
+  it('returns 400 for an invalid sortOrder value', async () => {
+    const req = createMockRequest('GET', '/api/v1/issues?sortOrder=sideways');
+    const res = await GET(req);
+    expect(res.status).toBe(400);
+  });
+
+  it('includes resolution_note in issue rows', async () => {
+    mockListResponse([{ ...baseIssue, status: 'resolved', resolution_note: 'Restarted node, resynced' }]);
+    const req = createMockRequest('GET', '/api/v1/issues');
+    const res = await GET(req);
+    const body = await res.json();
+    expect(body.data[0].resolution_note).toBe('Restarted node, resynced');
+  });
+
   it('strips ops-sensitive fields for anonymous callers', async () => {
     mockListResponse();
     const req = createMockRequest('GET', '/api/v1/issues');

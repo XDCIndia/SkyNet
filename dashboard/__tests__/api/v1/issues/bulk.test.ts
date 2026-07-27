@@ -47,14 +47,34 @@ describe('POST /api/v1/issues/bulk', () => {
     expect(res.status).toBe(400);
   });
 
-  it('bulk resolves issues and records resolved_by', async () => {
+  it('returns 400 when bulk-resolving without a reason', async () => {
+    const req = createAuthenticatedRequest('POST', '/api/v1/issues/bulk', {
+      body: { ids: [1, 2], status: 'resolved', resolvedBy: 'bob' },
+    });
+    const res = await POST(req);
+    expect(res.status).toBe(400);
+    const body = await res.json();
+    expect(JSON.stringify(body.details)).toContain('reason');
+    expect(mockQuery).not.toHaveBeenCalled();
+  });
+
+  it('returns 400 when the reason is whitespace-only', async () => {
+    const req = createAuthenticatedRequest('POST', '/api/v1/issues/bulk', {
+      body: { ids: [1], status: 'resolved', reason: '   ' },
+    });
+    const res = await POST(req);
+    expect(res.status).toBe(400);
+    expect(mockQuery).not.toHaveBeenCalled();
+  });
+
+  it('bulk resolves issues, records resolved_by, and persists the required reason', async () => {
     mockQuery.mockResolvedValueOnce([
-      { id: '1', status: 'resolved', resolved_at: new Date().toISOString(), resolved_by: 'bob' },
-      { id: '2', status: 'resolved', resolved_at: new Date().toISOString(), resolved_by: 'bob' },
+      { id: '1', status: 'resolved', resolved_at: new Date().toISOString(), resolved_by: 'bob', resolution_note: 'Restarted node, resynced from snapshot' },
+      { id: '2', status: 'resolved', resolved_at: new Date().toISOString(), resolved_by: 'bob', resolution_note: 'Restarted node, resynced from snapshot' },
     ]);
 
     const req = createAuthenticatedRequest('POST', '/api/v1/issues/bulk', {
-      body: { ids: [1, 2], status: 'resolved', resolvedBy: 'bob' },
+      body: { ids: [1, 2], status: 'resolved', resolvedBy: 'bob', reason: 'Restarted node, resynced from snapshot' },
     });
     const res = await POST(req);
     expect(res.status).toBe(200);
@@ -63,13 +83,16 @@ describe('POST /api/v1/issues/bulk', () => {
     expect(body.success).toBe(true);
     expect(body.data.updated).toBe(2);
     expect(body.data.status).toBe('resolved');
+    expect(body.data.issues[0].resolution_note).toBe('Restarted node, resynced from snapshot');
 
     const [sql, params] = mockQuery.mock.calls[0] as [string, unknown[]];
     expect(sql).toContain("status = $1");
     expect(sql).toContain("id = ANY($3::bigint[])");
+    expect(sql).toContain("resolution_note = CASE WHEN $1 = 'resolved' THEN $4 ELSE NULL END");
     expect(params[0]).toBe('resolved');
     expect(params[1]).toBe('bob');
     expect(params[2]).toEqual(['1', '2']);
+    expect(params[3]).toBe('Restarted node, resynced from snapshot');
   });
 
   it('bulk ignores issues and clears resolution metadata', async () => {
@@ -91,6 +114,8 @@ describe('POST /api/v1/issues/bulk', () => {
     expect(sql).toContain('status = $1');
     expect(params[0]).toBe('ignored');
     expect(sql).toContain("resolved_at = CASE WHEN $1 = 'resolved' THEN NOW() ELSE NULL END");
+    expect(sql).toContain("resolution_note = CASE WHEN $1 = 'resolved' THEN $4 ELSE NULL END");
+    expect(params[3]).toBeNull();
   });
 
   it('bulk reactivates issues to open', async () => {

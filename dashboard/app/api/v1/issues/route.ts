@@ -3,6 +3,13 @@ import { queryAll } from '@/lib/db';
 import { withErrorHandling } from '@/lib/errors';
 import { authenticateRequest } from '@/lib/auth';
 import { z } from 'zod';
+import {
+  ISSUE_SORT_BY_VALUES,
+  ISSUE_SORT_ORDER_VALUES,
+  DEFAULT_ISSUE_SORT_BY,
+  DEFAULT_ISSUE_SORT_ORDER,
+  buildIssuesOrderClause,
+} from '@/lib/issues-query';
 
 /**
  * #486 — strip ops-sensitive fields for anonymous callers (same optional-auth
@@ -24,6 +31,8 @@ const QuerySchema = z.object({
   severity: z.enum(['critical', 'high', 'medium', 'low', 'info']).optional(),
   nodeId: z.string().uuid().optional(),
   limit: z.coerce.number().min(1).max(1000).optional().default(100),
+  sortBy: z.enum(ISSUE_SORT_BY_VALUES).optional().default(DEFAULT_ISSUE_SORT_BY),
+  sortOrder: z.enum(ISSUE_SORT_ORDER_VALUES).optional().default(DEFAULT_ISSUE_SORT_ORDER),
 });
 
 async function getHandler(request: NextRequest) {
@@ -37,6 +46,8 @@ async function getHandler(request: NextRequest) {
     severity: searchParams.get('severity') || undefined,
     nodeId: searchParams.get('nodeId') || undefined,
     limit: searchParams.get('limit') || '100',
+    sortBy: searchParams.get('sortBy') || undefined,
+    sortOrder: searchParams.get('sortOrder') || undefined,
   });
 
   if (!validationResult.success) {
@@ -46,7 +57,7 @@ async function getHandler(request: NextRequest) {
     );
   }
 
-  const { status, severity, nodeId, limit } = validationResult.data;
+  const { status, severity, nodeId, limit, sortBy, sortOrder } = validationResult.data;
 
   // Build query conditions
   const conditions: string[] = [];
@@ -94,6 +105,7 @@ async function getHandler(request: NextRequest) {
       i.last_seen,
       i.resolved_at,
       i.resolved_by,
+      i.resolution_note,
       i.created_at,
       n.ipv4 as node_ip,
       n.client_type,
@@ -108,7 +120,7 @@ async function getHandler(request: NextRequest) {
     FROM skynet.issues i
     LEFT JOIN skynet.nodes n ON i.node_id = n.id
     ${whereClause}
-    ORDER BY i.last_seen DESC
+    ${buildIssuesOrderClause(sortBy, sortOrder)}
     LIMIT $${paramIndex}
   `;
 
