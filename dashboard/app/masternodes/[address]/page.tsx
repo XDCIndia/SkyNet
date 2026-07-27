@@ -2,8 +2,9 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { useParams, useRouter } from 'next/navigation';
+import Link from 'next/link';
 import DashboardLayout from '@/components/DashboardLayout';
-import { 
+import {
   Pickaxe,
   Copy,
   ArrowLeft,
@@ -25,7 +26,8 @@ import {
   BadgeCheck,
   History,
   UserRound,
-  ArrowLeftRight
+  ArrowLeftRight,
+  Award
 } from 'lucide-react';
 import { ICON_CARD, ICON_EMPTY } from '@/lib/design-tokens';
 import SigningGridPanel from '@/components/SigningGrid';
@@ -1284,6 +1286,13 @@ export default function MasternodeDetailPage() {
             <div className="text-right">
               <div className="text-2xl font-medium font-mono-nums text-[var(--accent-blue)]">{detail.stake || '0'}</div>
               <div className="text-sm text-[var(--text-secondary)]">Total Stake (XDC)</div>
+              <Link
+                href={`/validator/${detail.address}/scorecard`}
+                className="mt-3 inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[var(--accent-blue)]/15 text-[var(--accent-blue)] hover:bg-[var(--accent-blue)]/25 transition-colors text-sm font-medium"
+              >
+                <Award className={ICON_CARD} />
+                Public Scorecard
+              </Link>
             </div>
           </div>
           

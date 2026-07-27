@@ -5902,6 +5902,49 @@ paths:
       responses:
         '200':
           description: Success
+  /api/v2/validators/{address}/scorecard:
+    get:
+      summary: Get a validator's public scorecard
+      operationId: getValidatorScorecard
+      description: >-
+        Public composite scorecard for one validator (#430): performance,
+        economics and security components with an overall grade. Backs the
+        shareable /validator/{address}/scorecard page and its OpenGraph card.
+      tags: [v2, validators]
+      security: []
+      parameters:
+        - name: address
+          in: path
+          required: true
+          description: Validator (masternode) address.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Validator scorecard
+        '404':
+          description: Validator not found
+  /api/v2/validators/{address}/history:
+    get:
+      summary: Get a validator's historical score trend
+      operationId: getValidatorScoreHistory
+      description: >-
+        Historical score series for a validator (#430), backing the scorecard's
+        trend chart.
+      tags: [v2, validators]
+      security: []
+      parameters:
+        - name: address
+          in: path
+          required: true
+          description: Validator (masternode) address.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Historical score series
+        '404':
+          description: Validator not found
   /api/v2/admin/broadcasts:
     get:
       summary: List admin broadcasts
