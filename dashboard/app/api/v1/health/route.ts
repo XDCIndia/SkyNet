@@ -8,23 +8,34 @@
  *
  * Response shape:
  *   { "status": "ok"|"degraded"|"down",
- *     "checks": { "db":{...}, "ws":{...}, "jobs":{...} },
+ *     "checks": { "db":{...}, "db_write":{...}, "ws":{...}, "jobs":{...} },
  *     "chain": {                       // #690 ingest pipeline freshness
  *       "last_block_ingested": 89234567,
  *       "last_ingest_at": "2026-07-26T16:00:00.000Z",
  *       "lag_seconds": 12 },
  *     "components": {                  // #690 per-component up/down
  *       "database":  "up"|"degraded"|"down"|"unknown",
+ *       "db_write":  "...",            // #809/D-02, see below
  *       "websocket": "...",
  *       "collector": "...",
  *       "ingestor":  "..." },
  *     "version": "<git-sha>",
  *     "uptime": <seconds> }
  *
+ * #809/D-02: `checks.db` / `components.database` only prove the DB is
+ * *readable*. `checks.db_write` / `components.db_write` additionally prove
+ * the DB is *writable* — a real, committed upsert against the dedicated
+ * single-row `skynet.health_probe` table (migration 220). Reads can keep
+ * succeeding while writes fail (full WAL disk, read-only tablespace,
+ * revoked INSERT/UPDATE grants, forced read-only mode, a promoted
+ * read-replica, ...), so the two are reported separately: a broken write
+ * path alone reports `degraded`/503 ("up but unhealthy"), never `ok`/200.
+ *
  * HTTP codes:
  *   200 → ok
- *   503 → degraded (includes ingest pipeline lagging/stalled)
- *   500 → down (DB unreachable)
+ *   503 → degraded (includes ingest pipeline lagging/stalled, or the DB
+ *         write probe failing while reads still succeed)
+ *   500 → down (DB unreachable for reads)
  */
 import { NextResponse } from 'next/server';
 import { buildHealthPayload } from '@/lib/health';
@@ -54,9 +65,14 @@ export async function GET() {
     return NextResponse.json(
       {
         status: 'down',
-        checks: { db: { status: 'fail', detail: String(err) }, ws: { status: 'fail' }, jobs: { status: 'fail' } },
+        checks: {
+          db: { status: 'fail', detail: String(err) },
+          db_write: { status: 'fail', detail: String(err) },
+          ws: { status: 'fail' },
+          jobs: { status: 'fail' },
+        },
         chain: { last_block_ingested: null, last_ingest_at: null, lag_seconds: null },
-        components: { database: 'down', websocket: 'unknown', collector: 'unknown', ingestor: 'unknown' },
+        components: { database: 'down', db_write: 'down', websocket: 'unknown', collector: 'unknown', ingestor: 'unknown' },
         version: process.env.NEXT_PUBLIC_BUILD_SHA ?? 'unknown',
         uptime: Math.floor(process.uptime()),
       },
