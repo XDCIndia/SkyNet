@@ -202,10 +202,32 @@ describe('#772 drift guard — agent/main.go Heartbeat struct', () => {
     ).toEqual([]);
   });
 
-  it('actually normalizes every tag it claims to handle', () => {
-    const tags = heartbeatStructTags();
+  /**
+   * Internal consistency, deliberately NOT coupled to the Go struct's current
+   * field set: the agent gains and loses fields across branches (e.g. the #416
+   * chain-health fields exist on some branches and not others), so asserting
+   * HANDLED ⊆ current-tags makes this suite fail depending on which branch
+   * agent/main.go happens to be on. Instead, assert the normalizer genuinely
+   * maps every key HANDLED claims — that is what HANDLED is asserting, and it
+   * holds regardless of what the agent currently emits.
+   */
+  it('actually normalizes every key it claims to handle', () => {
+    const unmapped: string[] = [];
     for (const tag of HANDLED) {
-      expect(tags, `${tag} is listed as handled but is no longer sent by the agent`).toContain(tag);
+      if (tag === 'config_drift') continue; // passthrough, dual-accepted by the route schema
+      const out = normalizeHeartbeatBody({ [tag]: tag === 'os' ? 'linux' : 1 }) as any;
+      // The raw snake_case key must have produced a canonical destination —
+      // either a top-level camelCase key or an entry under system/os.
+      const landed =
+        Object.keys(out).some((k) => k !== tag && k !== 'system' && k !== 'os') ||
+        (out.system && Object.keys(out.system).length > 0) ||
+        (out.os && typeof out.os === 'object');
+      if (!landed) unmapped.push(tag);
     }
+    expect(
+      unmapped,
+      `HANDLED lists key(s) ${JSON.stringify(unmapped)} that lib/heartbeat-normalize.ts ` +
+        'does not actually map. Either map them or remove them from HANDLED.'
+    ).toEqual([]);
   });
 });
