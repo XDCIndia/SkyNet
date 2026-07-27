@@ -161,6 +161,10 @@ export XDCNET_NODE_ID=my-node-001
 | `--log-endpoint` | `XDCNET_LOG_ENDPOINT` | `http://localhost:3000/api/v1/logs/ingest` | Dashboard log ingest endpoint (#700) |
 | `--log-batch-size` | — | `100` | Max log lines per shipped batch (#700) |
 | `--log-flush-interval` | — | `10s` | How often new log lines are collected and shipped (#700) |
+| `--plugin-dir` | `XDCNET_PLUGIN_DIR` | (disabled) | Directory of custom check plugin executables run per heartbeat (#667) |
+| `--plugin-timeout` | — | `5s` | Per-plugin execution timeout (#667) |
+| `--sampling-tier` | `XDCNET_SAMPLING_TIER` | `standard` | `standard` (per-heartbeat) or `high` (sub-heartbeat aggregates) (#667) |
+| `--high-res-interval` | `XDCNET_HIGH_RES_INTERVAL` | `1s` | Sample interval in the high sampling tier (#667) |
 
 ## Config drift detection (#730)
 
@@ -228,6 +232,60 @@ Batch payload:
 }
 ```
 
+## Custom check plugins (#667)
+
+When `--plugin-dir` points at a directory of executable check scripts, the
+agent runs each one per heartbeat (re-scanning the directory every time, so
+plugins can be added or removed without an agent restart) and attaches the
+results as a `custom_checks` array. Plugin contract:
+
+- Exit code `0` → `"ok"`, `1` → `"warning"`, anything else → `"error"`;
+  exceeding `--plugin-timeout` (default 5s) → `"timeout"`.
+- Stdout may be a JSON object with an optional `"message"` string and a
+  `"metrics"` object of name→number values. Non-JSON output becomes the
+  message (first line only); output is capped at 4 KiB.
+- Non-executable files and subdirectories are skipped, and at most 32
+  plugins run per heartbeat. A missing/unreadable directory simply disables
+  the feature — plugin failures never kill the heartbeat.
+
+```json
+{
+  "custom_checks": [
+    { "name": "peer-check", "status": "ok", "duration_ms": 12, "message": "all good", "metrics": { "peers": 25 } },
+    { "name": "port-8545", "status": "warning", "duration_ms": 3, "message": "degraded" }
+  ]
+}
+```
+
+## High-resolution sampling tier (#667)
+
+The default `standard` tier samples host metrics once per heartbeat, so
+short CPU/IO spikes between heartbeats are invisible. With
+`--sampling-tier high` a background sampler collects metrics every
+`--high-res-interval` (default 1s) and each heartbeat carries a `high_res`
+report with per-metric `avg`/`max` over the window since the previous
+heartbeat. Raw samples stay on the host (buffer capped at 3600); only the
+aggregates are shipped. The field is omitted entirely in the standard tier.
+
+```json
+{
+  "high_res": {
+    "tier": "high",
+    "interval_ms": 1000,
+    "window_seconds": 30.0,
+    "samples": 30,
+    "cpu_pct": { "avg": 12.5, "max": 88.1 },
+    "mem_pct": { "avg": 45.6, "max": 46.0 },
+    "disk_pct": { "avg": 78.9, "max": 78.9 },
+    "disk_read_bps": { "avg": 1048576, "max": 8388608 },
+    "disk_write_bps": { "avg": 2097152, "max": 4194304 },
+    "disk_iops": { "avg": 42, "max": 512 },
+    "net_rx_bps": { "avg": 8388608, "max": 16777216 },
+    "net_tx_bps": { "avg": 4194304, "max": 8388608 }
+  }
+}
+```
+
 ## Roadmap
 
 - [x] Real CPU/memory/disk metrics via gopsutil (#699 — includes disk IOPS and network bandwidth)
@@ -237,6 +295,7 @@ Batch payload:
 - [x] XDC client auto-discovery: process/ports/datadir/version (#701)
 - [x] Node log shipping to the centralized fleet log store (#700)
 - [x] Snapshot integrity + restore telemetry (#733)
+- [x] Custom check plugins + high-resolution sampling tier (#667)
 - [ ] XDC blockchain node health checks (block height, peer count)
 - [ ] Prometheus `/metrics` endpoint
 - [ ] Systemd service file

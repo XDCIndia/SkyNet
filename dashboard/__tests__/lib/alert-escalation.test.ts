@@ -192,4 +192,57 @@ describe('Alert Escalation Engine (#497)', () => {
       },
     ]);
   });
+
+  it('routes oncall_schedule channels to the active rotation member (#637)', async () => {
+    mockQuery
+      .mockResolvedValueOnce({
+        rows: [{ ...criticalPolicy, channel_types: ['oncall_schedule'] }],
+      })
+      .mockResolvedValueOnce({ rows: [unackedCritical] })
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            id: 'ch-oc',
+            name: 'primary-rotation',
+            channel_type: 'oncall_schedule',
+            config: { scheduleId: 7 },
+            min_severity: 'info',
+          },
+        ],
+      })
+      // getCurrentOnCall(7): schedule, layers, overrides
+      .mockResolvedValueOnce({
+        rows: [{ id: 7, name: 'primary', description: null, time_zone: 'UTC', is_active: true }],
+      })
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            id: 1,
+            schedule_id: 7,
+            layer_index: 0,
+            rotation_type: 'daily',
+            participants: [
+              { user: 'alice', contact: { type: 'slack', webhookUrl: 'https://hooks.slack.com/oncall' } },
+            ],
+            start_at: '2024-01-01T00:00:00.000Z',
+            handoff_interval_days: 1,
+          },
+        ],
+      })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] }); // mark escalated
+
+    mockFetch.mockResolvedValue({ ok: true });
+
+    const result = await runEscalationSweep();
+
+    expect(result.alertsEscalated).toBe(1);
+    expect(result.deliveries).toBe(1);
+    expect(result.failures).toBe(0);
+    // The alert went to the resolved member's contact target, not a static URL
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(mockFetch.mock.calls[0][0]).toBe('https://hooks.slack.com/oncall');
+    const body = JSON.parse(mockFetch.mock.calls[0][1].body);
+    expect(body.text).toContain('[ON-CALL alice]');
+  });
 });

@@ -2842,6 +2842,48 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/MasternodeStats'
+  /api/v1/mcp:
+    get:
+      summary: MCP / LLM-facing API discovery manifest (#636)
+      description: >-
+        Issue #636. Public discovery document for the SkyNet MCP server:
+        server identity, MCP protocol version, transport
+        (http+json-rpc), authentication scheme and the full read-only tool
+        manifest with JSON Schemas. LLM clients that do not speak MCP can
+        use this manifest to construct POST calls directly.
+      operationId: getMcpManifest
+      tags: [v1]
+      security: []
+      responses:
+        '200':
+          description: Server identity, capabilities and tool manifest
+    post:
+      summary: MCP (Model Context Protocol) JSON-RPC 2.0 endpoint (#636)
+      description: >-
+        Issue #636. Stateless MCP endpoint speaking JSON-RPC 2.0 over HTTP.
+        Supported methods: initialize, ping, tools/list, tools/call,
+        resources/list, prompts/list and notifications/*. Single requests
+        and batches are accepted; notification-only payloads are answered
+        with HTTP 202. All tools are read-only (fleet summary, node
+        list/detail, alerts, alert stats) with validated, parameterized
+        arguments and LIMIT-capped result sets. See docs/MCP-SERVER.md.
+      operationId: callMcp
+      tags: [v1]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              description: A single JSON-RPC 2.0 request or a batch array.
+      responses:
+        '200':
+          description: JSON-RPC 2.0 response (or array of responses for batches)
+        '202':
+          description: Notification-only payload acknowledged (no body)
+        '400':
+          description: JSON parse error (JSON-RPC -32700)
+        '401':
+          description: Missing or invalid API key
   /api/v1/mempool/summary:
     get:
       summary: List mempool summary
@@ -3857,6 +3899,115 @@ paths:
           description: Operator (master) API key required
         '503':
           description: ETHSTATS_WS_SECRET not configured on the server
+  /api/v1/oncall/schedules:
+    get:
+      summary: List oncall schedules
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Submit oncall schedules
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+  /api/v1/oncall/schedules/{id}:
+    delete:
+      summary: Delete oncall schedules
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+    get:
+      summary: Get oncall schedules
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+    patch:
+      summary: Update oncall schedules
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+  /api/v1/oncall/schedules/{id}/current:
+    get:
+      summary: List oncall schedules current
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+  /api/v1/oncall/schedules/{id}/overrides:
+    delete:
+      summary: Delete oncall schedules overrides
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+    get:
+      summary: List oncall schedules overrides
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Submit oncall schedules overrides
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
   /api/v1/operator-reports:
     get:
       summary: List operator report subscriptions
@@ -4659,6 +4810,44 @@ paths:
           description: Unauthorized
         '404':
           description: Drill not found
+  /api/v1/security/audits:
+    get:
+      summary: List security audits
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Submit security audits
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+  /api/v1/security/disclosures:
+    get:
+      summary: List security disclosures
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Submit security disclosures
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+  /api/v1/security/exploit-bots:
+    get:
+      summary: List security exploit bots
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
   /api/v1/security/monitor-templates:
     get:
       summary: List security monitor templates
@@ -5257,6 +5446,41 @@ paths:
       responses:
         '200':
           description: Success
+  /api/v1/validators/slo:
+    get:
+      summary: Validator uptime SLO error budgets and burn-rate alerts (#639)
+      description: >-
+        Evaluates each validator against its uptime SLO using per-epoch sealing
+        accountability (skynet.sealing_stats). Returns the error budget over a
+        rolling compliance window (default 30 days), the burn rate over fast
+        (~6h) and slow (~3d) windows, and an SRE multi-window severity
+        (ok/warning/critical). While a validator is warning/critical a deduped
+        row is kept in skynet.alerts (fingerprint
+        validator-slo-burn-<address>); it is resolved when the burn rate
+        returns to ok. Targets come from skynet.validator_slo_configs
+        (migration 206) with VALIDATOR_SLO_* env fallbacks.
+      operationId: getValidatorSlo
+      tags: [v1, validators, alerts]
+      parameters:
+        - name: masternode
+          in: query
+          schema: { type: string }
+          description: Filter to one validator (0x- or xdc-prefixed address)
+        - name: target
+          in: query
+          schema: { type: number }
+          description: Override the SLO target percent for this request (0-100)
+        - name: days
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 90 }
+          description: Override the compliance window in days (default 30)
+      responses:
+        '200':
+          description: Per-validator budgets, burn rates and summary
+        '400':
+          description: Invalid masternode/target/days parameter
+        '401':
+          description: Unauthorized
   /api/v1/watches:
     get:
       summary: List contract event watches (#505)

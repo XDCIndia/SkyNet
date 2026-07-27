@@ -57,6 +57,13 @@ type Heartbeat struct {
 	// Client carries XDC client auto-discovery results (#701); nil when
 	// discovery is disabled.
 	Client *ClientInfo `json:"xdc_client,omitempty"`
+	// CustomChecks carries operator-supplied check plugin results (#667);
+	// nil when no plugin directory is configured or it holds no executables.
+	CustomChecks []CustomCheck `json:"custom_checks,omitempty"`
+	// HighRes carries aggregated sub-heartbeat metrics in the high sampling
+	// tier (#667); nil in the standard tier or when no samples were
+	// collected since the previous heartbeat.
+	HighRes *HighResReport `json:"high_res,omitempty"`
 }
 
 // HostMetrics is a single host-metric sample. Throughput/rate fields
@@ -279,6 +286,10 @@ func main() {
 	logEndpoint := flag.String("log-endpoint", "http://localhost:3000/api/v1/logs/ingest", "Dashboard log ingest endpoint (#700)")
 	logBatchSize := flag.Int("log-batch-size", defaultLogBatchSize, "Max log lines per shipped batch (#700)")
 	logFlushInterval := flag.Duration("log-flush-interval", 10*time.Second, "How often new log lines are collected and shipped (#700)")
+	pluginDir := flag.String("plugin-dir", "", "Directory of custom check plugin executables run per heartbeat (default: disabled, #667)")
+	pluginTimeout := flag.Duration("plugin-timeout", defaultPluginTimeout, "Per-plugin execution timeout (#667)")
+	samplingTier := flag.String("sampling-tier", SamplingTierStandard, "Sampling tier: standard (per-heartbeat) or high (sub-heartbeat aggregates, #667)")
+	highResInterval := flag.Duration("high-res-interval", defaultHighResInterval, "Sample interval in the high sampling tier (#667)")
 	flag.Parse()
 
 	if *nodeID == "" {
@@ -313,8 +324,33 @@ func main() {
 	if v := os.Getenv("XDCNET_LOG_ENDPOINT"); v != "" {
 		*logEndpoint = v
 	}
+	if *pluginDir == "" {
+		*pluginDir = os.Getenv("XDCNET_PLUGIN_DIR")
+	}
+	if v := os.Getenv("XDCNET_SAMPLING_TIER"); v != "" {
+		*samplingTier = v
+	}
+	if v := os.Getenv("XDCNET_HIGH_RES_INTERVAL"); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil {
+			log.Fatalf("invalid XDCNET_HIGH_RES_INTERVAL %q: %v", v, err)
+		}
+		*highResInterval = d
+	}
 	if *configBaseline != "" && *nodeConfigFile == "" {
 		log.Fatal("--node-config-file is required when --config-baseline is set (or set XDCNET_NODE_CONFIG_FILE)")
+	}
+	if *samplingTier != SamplingTierStandard && *samplingTier != SamplingTierHigh {
+		log.Fatalf("invalid --sampling-tier %q (want %q or %q)", *samplingTier, SamplingTierStandard, SamplingTierHigh)
+	}
+	if *pluginTimeout <= 0 {
+		log.Fatal("--plugin-timeout must be positive")
+	}
+	if *highResInterval <= 0 {
+		log.Fatal("--high-res-interval must be positive")
+	}
+	if *samplingTier == SamplingTierHigh && *highResInterval >= *interval {
+		log.Printf("WARN high-res interval %s >= heartbeat interval %s; high tier adds nothing", *highResInterval, *interval)
 	}
 
 	log.Printf("XDCNet Agent %s starting (node=%s, interval=%s)", Version, *nodeID, *interval)
@@ -365,6 +401,27 @@ func main() {
 		log.Printf("XDC client auto-discovery enabled")
 	}
 
+	// Custom check plugins (#667): executables in --plugin-dir run once per
+	// heartbeat and their results ride along in the payload. The directory
+	// is re-scanned every heartbeat so plugins can be added/removed without
+	// an agent restart; a missing directory just disables the feature.
+	var plugins *PluginRunner
+	if *pluginDir != "" {
+		plugins = NewPluginRunner(*pluginDir, *pluginTimeout)
+		log.Printf("Custom check plugins enabled (dir: %s, timeout: %s)", *pluginDir, *pluginTimeout)
+	}
+
+	// High-resolution sampling tier (#667): a background sampler collects
+	// host metrics at --high-res-interval and each heartbeat ships avg/max
+	// aggregates over the window since the previous heartbeat.
+	highResStop := make(chan struct{})
+	var highRes *HighResSampler
+	if *samplingTier == SamplingTierHigh {
+		highRes = NewHighResSampler(collector, *highResInterval)
+		go highRes.Run(highResStop)
+		log.Printf("High-resolution sampling tier enabled (interval: %s)", *highResInterval)
+	}
+
 	ticker := time.NewTicker(*interval)
 	defer ticker.Stop()
 
@@ -395,15 +452,16 @@ func main() {
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 
 	// Send initial heartbeat immediately
-	sendHeartbeat(collector, spool, snapMon, driftMon, disco, post, *nodeID)
+	sendHeartbeat(collector, spool, snapMon, driftMon, disco, plugins, highRes, post, *nodeID)
 
 	for {
 		select {
 		case <-ticker.C:
-			sendHeartbeat(collector, spool, snapMon, driftMon, disco, post, *nodeID)
+			sendHeartbeat(collector, spool, snapMon, driftMon, disco, plugins, highRes, post, *nodeID)
 		case sig := <-sigCh:
 			log.Printf("Received %s, shutting down", sig)
 			close(logStop)
+			close(highResStop)
 			return
 		}
 	}
@@ -438,7 +496,7 @@ func postHeartbeat(endpoint string, body []byte) error {
 // fresh sample it replays anything buffered in the spool (oldest first,
 // original timestamps intact); if the fresh heartbeat itself cannot be
 // delivered it is appended to the spool for a later attempt.
-func sendHeartbeat(collector *Collector, spool *Spool, snapMon *SnapshotMonitor, driftMon *DriftMonitor, disco *DiscoveryMonitor, post func(payload []byte) error, nodeID string) {
+func sendHeartbeat(collector *Collector, spool *Spool, snapMon *SnapshotMonitor, driftMon *DriftMonitor, disco *DiscoveryMonitor, plugins *PluginRunner, highRes *HighResSampler, post func(payload []byte) error, nodeID string) {
 	hb := newHeartbeat(nodeID, collector.Collect(time.Now()))
 	if snapMon != nil {
 		hb.Snapshot = snapMon.Telemetry()
@@ -448,6 +506,12 @@ func sendHeartbeat(collector *Collector, spool *Spool, snapMon *SnapshotMonitor,
 	}
 	if disco != nil {
 		hb.Client = disco.Discover()
+	}
+	if plugins != nil {
+		hb.CustomChecks = plugins.RunAll(time.Now())
+	}
+	if highRes != nil {
+		hb.HighRes = highRes.Report(time.Now())
 	}
 
 	body, err := json.Marshal(hb)

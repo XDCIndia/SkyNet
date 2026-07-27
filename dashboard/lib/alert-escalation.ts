@@ -22,6 +22,7 @@ import {
   type AlertDriverPayload,
   type AlertSeverity,
 } from '@/lib/alert-drivers';
+import { deliverToOnCallSchedule } from '@/lib/oncall';
 
 export interface EscalationPolicy {
   severity: AlertSeverity;
@@ -146,7 +147,9 @@ export async function loadChannelsForSeverity(
 
 /**
  * Deliver one payload to one channel. Handles the legacy telegram/webhook
- * types plus the four on-call drivers. Email is not wired in this path.
+ * types, the four on-call drivers, and 'oncall_schedule' (#637) which
+ * resolves the active rotation member before forwarding. Email is not wired
+ * in this path.
  */
 async function deliverToChannel(
   channel: AlertChannelRow,
@@ -183,6 +186,10 @@ async function deliverToChannel(
         ...payload,
         title: `[ESCALATION] ${payload.title}`,
       });
+    case 'oncall_schedule':
+      // #637 — resolve the active rotation member at fire time and forward
+      // to their contact target.
+      return deliverToOnCallSchedule(config, payload, channel.id);
     default:
       return false;
   }

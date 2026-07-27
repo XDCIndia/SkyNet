@@ -5,8 +5,9 @@ import { authenticateRequest, unauthorizedResponse } from '@/lib/auth';
 import { webhookUrlValidationError } from '@/lib/public-host';
 import { z } from 'zod';
 
-// All supported channel types (#497 added slack/discord/pagerduty/opsgenie)
-const CHANNEL_TYPES = ['telegram', 'email', 'webhook', 'slack', 'discord', 'pagerduty', 'opsgenie'] as const;
+// All supported channel types (#497 added slack/discord/pagerduty/opsgenie,
+// #637 added oncall_schedule)
+const CHANNEL_TYPES = ['telegram', 'email', 'webhook', 'slack', 'discord', 'pagerduty', 'opsgenie', 'oncall_schedule'] as const;
 
 // Query params schema
 const AlertChannelsQuerySchema = z.object({
@@ -63,6 +64,12 @@ const OpsGenieConfigSchema = z.object({
   region: z.enum(['us', 'eu']).default('us'),
 });
 
+// On-call schedule routing config (#637): the active rotation member is
+// resolved at fire time and the alert forwarded to their contact target.
+const OnCallScheduleConfigSchema = z.object({
+  scheduleId: z.number().int().min(1),
+});
+
 // Alert channel schema
 const AlertChannelSchema = z.object({
   name: z.string().min(1).max(100),
@@ -75,6 +82,7 @@ const AlertChannelSchema = z.object({
     DiscordConfigSchema,
     PagerDutyConfigSchema,
     OpsGenieConfigSchema,
+    OnCallScheduleConfigSchema,
   ]),
   // Per-channel severity gate (#497): only alerts at or above this severity
   // are delivered to the channel. Default 'info' = everything.
