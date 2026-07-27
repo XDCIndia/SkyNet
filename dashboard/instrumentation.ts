@@ -6,15 +6,13 @@
 export async function register() {
   if (process.env.NEXT_RUNTIME === 'nodejs') {
     await import('./sentry.server.config');
-    // #412's upgrade scheduler is intentionally NOT started here yet.
-    // Importing ./lib/scheduler from the instrumentation hook pulls lib/metrics
-    // into a second webpack runtime. lib/metrics keeps its Registry on
-    // globalThis but constructs each Histogram/Counter at module scope, so the
-    // second evaluation throws
-    //   "A metric with the name skynet_http_request_duration_ms has already
-    //    been registered"
-    // and every route then 500s. Re-enable once lib/metrics reuses already
-    // registered metrics instead of unconditionally constructing them.
+    // #412 upgrade scheduler. Re-enabled now that lib/metrics reuses already
+    // registered metrics (#786) — importing ./lib/scheduler here pulls
+    // lib/metrics into a second webpack runtime, which previously threw
+    // "A metric with the name ... has already been registered" during module
+    // init and 500'd every route.
+    const { startUpgradeScheduler } = await import('./lib/scheduler');
+    startUpgradeScheduler();
   }
 
   if (process.env.NEXT_RUNTIME === 'edge') {

@@ -41,6 +41,9 @@ import {
   Counter,
   Gauge,
   collectDefaultMetrics,
+  type HistogramConfiguration,
+  type CounterConfiguration,
+  type GaugeConfiguration,
 } from 'prom-client';
 
 // Use a module-level singleton so hot-reloads in dev don't re-register metrics.
@@ -72,8 +75,50 @@ export const metricsRegistry: Registry =
   globalForMetrics.__skynetMetricsRegistry ??
   (globalForMetrics.__skynetMetricsRegistry = createRegistry());
 
+// ── Idempotent metric factories (#786) ────────────────────────────────────────
+// The registry above lives on globalThis so it survives module re-evaluation.
+// The metrics themselves used to be constructed unconditionally at module
+// scope, which meant a second evaluation of this module in the same process
+// re-registered names the surviving registry already held, and prom-client
+// threw:
+//
+//   Error: A metric with the name skynet_http_request_duration_ms has already
+//          been registered.
+//
+// Because the throw happens during module init it takes out every route that
+// transitively imports this file — an outage, not a degraded metric. A second
+// evaluation is easy to trigger: anything reachable from the Next.js
+// instrumentation hook, middleware, or another entrypoint is bundled into a
+// separate webpack runtime with its own module instance.
+//
+// These factories return the already-registered metric instead of constructing
+// a duplicate, so importing this module from any number of runtimes is safe.
+// Note the cast is sound: names are unique per metric kind in this file, so a
+// hit on `getSingleMetric` is always the same kind it was registered as.
+
+function histogram<T extends string>(cfg: HistogramConfiguration<T>): Histogram<T> {
+  return (
+    (metricsRegistry.getSingleMetric(cfg.name) as Histogram<T> | undefined) ??
+    new Histogram(cfg)
+  );
+}
+
+function counter<T extends string>(cfg: CounterConfiguration<T>): Counter<T> {
+  return (
+    (metricsRegistry.getSingleMetric(cfg.name) as Counter<T> | undefined) ??
+    new Counter(cfg)
+  );
+}
+
+function gauge<T extends string>(cfg: GaugeConfiguration<T>): Gauge<T> {
+  return (
+    (metricsRegistry.getSingleMetric(cfg.name) as Gauge<T> | undefined) ??
+    new Gauge(cfg)
+  );
+}
+
 // ── HTTP request duration ──────────────────────────────────────────────────────
-export const httpRequestDuration = new Histogram({
+export const httpRequestDuration = histogram({
   name: 'skynet_http_request_duration_ms',
   help: 'HTTP request duration in milliseconds',
   labelNames: ['route', 'method', 'status'] as const,
@@ -82,7 +127,7 @@ export const httpRequestDuration = new Histogram({
 });
 
 // ── DB query duration ──────────────────────────────────────────────────────────
-export const dbQueryDuration = new Histogram({
+export const dbQueryDuration = histogram({
   name: 'skynet_db_query_duration_ms',
   help: 'Database query duration in milliseconds',
   labelNames: ['query'] as const,
@@ -91,7 +136,7 @@ export const dbQueryDuration = new Histogram({
 });
 
 // ── Cache hit / miss ───────────────────────────────────────────────────────────
-export const cacheRequests = new Counter({
+export const cacheRequests = counter({
   name: 'skynet_cache_requests_total',
   help: 'Total cache lookups by key prefix and result',
   labelNames: ['key_prefix', 'result'] as const,
@@ -99,7 +144,7 @@ export const cacheRequests = new Counter({
 });
 
 // ── HTTP request count by status ───────────────────────────────────────────────
-export const httpRequestsTotal = new Counter({
+export const httpRequestsTotal = counter({
   name: 'skynet_http_requests_total',
   help: 'Total HTTP requests',
   labelNames: ['route', 'method', 'status'] as const,
@@ -107,7 +152,7 @@ export const httpRequestsTotal = new Counter({
 });
 
 // ── Error count by type ────────────────────────────────────────────────────────
-export const errorsTotal = new Counter({
+export const errorsTotal = counter({
   name: 'skynet_errors_total',
   help: 'Total errors by type',
   labelNames: ['type'] as const,
@@ -155,7 +200,7 @@ export function recordCacheAccess(keyPrefix: string, hit: boolean): void {
 }
 
 // ── Ethstats ingest events (#501) ──────────────────────────────────────────────
-export const ethstatsEvents = new Counter({
+export const ethstatsEvents = counter({
   name: 'skynet_ethstats_events_total',
   help: 'Total ethstats WS events processed, by event type',
   labelNames: ['event'] as const,
@@ -182,13 +227,13 @@ export function recordEthstatsEvent(event: string): void {
 }
 
 // ── Dashboard WebSocket server (#501) ──────────────────────────────────────────
-export const wsConnections = new Gauge({
+export const wsConnections = gauge({
   name: 'skynet_ws_connections',
   help: 'Currently open dashboard WebSocket client connections',
   registers: [metricsRegistry],
 });
 
-export const wsBroadcasts = new Counter({
+export const wsBroadcasts = counter({
   name: 'skynet_ws_broadcasts_total',
   help: 'Total channel broadcasts sent by the dashboard WS server',
   labelNames: ['channel'] as const,
@@ -205,7 +250,7 @@ export function recordWsBroadcast(channel: string): void {
 }
 
 // ── DB connection pool (#501) ──────────────────────────────────────────────────
-export const dbPoolClients = new Gauge({
+export const dbPoolClients = gauge({
   name: 'skynet_db_pool_clients',
   help: 'PostgreSQL pool clients by state (dashboard process)',
   labelNames: ['state'] as const,
@@ -219,14 +264,14 @@ export function recordDbPoolStats(total: number, idle: number, waiting: number):
 }
 
 // ── Alert engine (#501) ────────────────────────────────────────────────────────
-export const alertsFired = new Counter({
+export const alertsFired = counter({
   name: 'skynet_alerts_fired_total',
   help: 'Total alerts fired by the canonical alert engine',
   labelNames: ['severity'] as const,
   registers: [metricsRegistry],
 });
 
-export const alertEngineRuns = new Counter({
+export const alertEngineRuns = counter({
   name: 'skynet_alert_engine_runs_total',
   help: 'Total alert engine evaluation runs',
   labelNames: ['result'] as const,
@@ -243,14 +288,14 @@ export function recordAlertEngineRun(ok: boolean): void {
 }
 
 // ── Synthetic RPC probes (#501) ────────────────────────────────────────────────
-export const rpcProbes = new Counter({
+export const rpcProbes = counter({
   name: 'skynet_rpc_probes_total',
   help: 'Total synthetic RPC probe attempts',
   labelNames: ['endpoint', 'region', 'result'] as const,
   registers: [metricsRegistry],
 });
 
-export const rpcProbeDuration = new Histogram({
+export const rpcProbeDuration = histogram({
   name: 'skynet_rpc_probe_duration_ms',
   help: 'Synthetic RPC probe latency in milliseconds',
   labelNames: ['endpoint', 'region'] as const,
@@ -275,7 +320,7 @@ export function recordRpcProbe(
 }
 
 // ── Stall predictions (#501) ───────────────────────────────────────────────────
-export const stallPredictions = new Counter({
+export const stallPredictions = counter({
   name: 'skynet_stall_predictions_total',
   help: 'Total stall-risk predictions recorded, by level',
   labelNames: ['level'] as const,
@@ -288,19 +333,19 @@ export function recordStallPrediction(level: string): void {
 }
 
 // ── SkyNet self-monitoring (#690) ────────────────────────────────────────────
-export const wsQueueDepth = new Gauge({
+export const wsQueueDepth = gauge({
   name: 'skynet_ws_queue_depth_bytes',
   help: 'Sum of bufferedAmount across all connected dashboard WebSocket clients',
   registers: [metricsRegistry],
 });
 
-export const collectorCycles = new Counter({
+export const collectorCycles = counter({
   name: 'skynet_collector_cycles_total',
   help: 'Total metrics-collection cycles completed by the SkyNet collector',
   registers: [metricsRegistry],
 });
 
-export const collectorErrors = new Counter({
+export const collectorErrors = counter({
   name: 'skynet_collector_errors_total',
   help: 'Total per-node metrics-collection failures in the SkyNet collector',
   registers: [metricsRegistry],
@@ -312,14 +357,14 @@ export function setWsQueueDepth(bytes: number): void {
 }
 
 // ── Bridge invariant monitoring (#747) ───────────────────────────────────────
-export const bridgeParityRatio = new Gauge({
+export const bridgeParityRatio = gauge({
   name: 'skynet_bridge_parity_ratio',
   help: 'Minted representation / locked collateral per watched bridge (1.0 = parity)',
   labelNames: ['bridge'] as const,
   registers: [metricsRegistry],
 });
 
-export const bridgeInvariantBreaches = new Counter({
+export const bridgeInvariantBreaches = counter({
   name: 'skynet_bridge_invariant_breaches_total',
   help: 'Total bridge invariant breaches detected (parity ratio outside the tolerance band)',
   labelNames: ['bridge'] as const,
@@ -349,20 +394,20 @@ export function recordCollectorErrors(count: number): void {
 }
 
 // ── Ingestion dedup + per-tenant quotas (#732) ───────────────────────────────
-export const ingestDuplicates = new Counter({
+export const ingestDuplicates = counter({
   name: 'skynet_ingest_duplicates_total',
   help: 'Telemetry deliveries acknowledged as duplicates via idempotency key (not stored again)',
   registers: [metricsRegistry],
 });
 
-export const ingestQuotaRejections = new Counter({
+export const ingestQuotaRejections = counter({
   name: 'skynet_ingest_quota_rejections_total',
   help: 'Ingestion requests rejected for exceeding a per-API-key quota',
   labelNames: ['reason'] as const,
   registers: [metricsRegistry],
 });
 
-export const ingestActiveSeries = new Gauge({
+export const ingestActiveSeries = gauge({
   name: 'skynet_ingest_active_series',
   help: 'Active series per API key within the sliding usage window',
   labelNames: ['key_fingerprint'] as const,
