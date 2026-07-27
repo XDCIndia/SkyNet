@@ -30,6 +30,19 @@ const STATE_CHANGING_METHODS = ['POST', 'PUT', 'DELETE', 'PATCH'];
 export const CSRF_EXEMPT_PATHS = [
   '/api/v1/nodes/heartbeat',
   '/api/v1/nodes/register',
+  // Agent bootstrap/auto-registration. This is the endpoint that MINTS an API
+  // key, so by definition the caller has no Bearer token yet and cannot satisfy
+  // the token-authenticated bypass below. The Go agent is server-to-server and
+  // sends no Origin, so strict mode rejected it with 403 — leaving agents unable
+  // to self-register at all, which then surfaced as an endless stream of
+  // "Auth fail: Invalid API key" heartbeats from nodes that never got a key.
+  //
+  // Safe to exempt: CSRF protects against a browser being tricked into making a
+  // state-changing request with ambient cookie credentials. This route consumes
+  // no cookies and no ambient credentials, so there is nothing for an attacker
+  // to ride. It retains its own protections — IP/fingerprint matching before
+  // returning an existing key, and hostValidationError() against SSRF.
+  '/api/v1/nodes/identify',
 ] as const;
 
 /**
