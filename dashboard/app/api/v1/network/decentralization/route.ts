@@ -9,6 +9,7 @@ import {
   trendPointFromRow,
   type DecentralizationTrendPoint,
 } from '@/lib/decentralization-db';
+import { getSanctionsScreeningStat } from '@/lib/sanctions-screening';
 
 const DEFAULT_DAYS = 30;
 const MAX_DAYS = 365;
@@ -20,9 +21,10 @@ const MAX_DAYS = 365;
  * coefficient, stake Gini, geo/ISP concentration (HHI over unique peers),
  * client diversity and a composite censorship-resistance score, plus a
  * historical trend from the daily decentralization_snapshots rollup
- * (migration 153). Aggregated network data (no per-node identifiers beyond
- * top masternode stake holders), so dashboard read requests are allowed
- * like /api/v1/network/health.
+ * (migration 153) and the sanctions-screening transparency stat (issue
+ * #669, migration 203). Aggregated network data (no per-node identifiers
+ * beyond top masternode stake holders), so dashboard read requests are
+ * allowed like /api/v1/network/health.
  */
 export async function GET(request: NextRequest) {
   try {
@@ -65,6 +67,11 @@ export async function GET(request: NextRequest) {
       }
     }
 
+    // Sanctions-screening transparency stat (issue #669): last screening
+    // time and active flagged counts from migration 203. Never throws —
+    // degrades to storageReady=false when the migration is missing.
+    const sanctionsScreening = await getSanctionsScreeningStat();
+
     return NextResponse.json(
       {
         success: true,
@@ -72,6 +79,7 @@ export async function GET(request: NextRequest) {
           ...report,
           historyAvailable,
           history,
+          sanctionsScreening,
         },
       },
       { headers: { 'Cache-Control': 'public, s-maxage=60' } }

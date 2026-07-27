@@ -109,4 +109,54 @@ describe('GET /api/v1/network/decentralization (#434)', () => {
     expect(res.status).toBe(500);
     expect(data.success).toBe(false);
   });
+
+  it('exposes the sanctions-screening transparency stat (#669)', async () => {
+    mockQuery
+      .mockResolvedValueOnce([]) // v_stats_nodes
+      .mockResolvedValueOnce([]) // peer_snapshots
+      .mockResolvedValueOnce([]) // masternode_snapshots
+      .mockResolvedValueOnce([]) // history
+      .mockResolvedValueOnce([
+        { screened_at: '2026-07-27T00:00:00.000Z', addresses_screened: 140, list_entries: 25 },
+      ]) // latest screening run
+      .mockResolvedValueOnce([{ total: '2', validators: '1' }]); // active flagged counts
+
+    const req = createMockRequest('GET', '/api/v1/network/decentralization', {
+      headers: { 'x-dashboard-read': '1' },
+    });
+    const res = await GET(req);
+    const data = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(data.success).toBe(true);
+    expect(data.data.sanctionsScreening).toEqual({
+      storageReady: true,
+      lastScreenedAt: '2026-07-27T00:00:00.000Z',
+      addressesScreened: 140,
+      listEntries: 25,
+      flaggedActiveCount: 2,
+      flaggedValidatorCount: 1,
+    });
+  });
+
+  it('degrades the sanctions-screening stat when migration 200 is missing', async () => {
+    mockQuery
+      .mockResolvedValueOnce([]) // v_stats_nodes
+      .mockResolvedValueOnce([]) // peer_snapshots
+      .mockResolvedValueOnce([]) // masternode_snapshots
+      .mockResolvedValueOnce([]) // history
+      .mockRejectedValueOnce({ code: '42P01', message: 'relation does not exist' }); // runs table
+
+    const req = createMockRequest('GET', '/api/v1/network/decentralization', {
+      headers: { 'x-dashboard-read': '1' },
+    });
+    const res = await GET(req);
+    const data = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(data.success).toBe(true);
+    expect(data.data.sanctionsScreening.storageReady).toBe(false);
+    expect(data.data.sanctionsScreening.lastScreenedAt).toBeNull();
+    expect(data.data.sanctionsScreening.flaggedActiveCount).toBe(0);
+  });
 });

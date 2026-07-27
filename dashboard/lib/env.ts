@@ -131,6 +131,11 @@ const envSchema = z.object({
   // Optional DefiLlama peer-chain comparables ingestion (#678)
   // Comma-separated DefiLlama chain names; defaults in lib/defillama.ts.
   PEER_CHAINS: z.string().optional(),
+
+  // Optional network economics (#674)
+  // Share of transaction fees treated as burned (0..1); burn behavior is
+  // network/version specific so operators pin it explicitly. Default 0.
+  XDC_FEE_BURN_FRACTION: z.coerce.number().min(0).max(1).optional().default(0),
 });
 
 export type ValidatedEnv = z.infer<typeof envSchema>;
@@ -205,6 +210,7 @@ function parseEnv(): ValidatedEnv {
       COLLECTOR_INTERVAL: 30000,
       HEALTH_INTERVAL: 60000,
       GITHUB_ORG: 'XDCIndia',
+      XDC_FEE_BURN_FRACTION: 0,
     };
   }
 

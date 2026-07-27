@@ -14,10 +14,12 @@ import {
   RefreshCw,
   ChevronDown,
   GitCommit,
-  Users
+  Users,
+  DollarSign
 } from 'lucide-react';
 import DashboardLayout from '@/components/DashboardLayout';
 import { ICON_CARD, ICON_EMPTY } from '@/lib/design-tokens';
+import { alignPriceToSeries } from '@/lib/network-economics';
 import {
   ANNOTATION_COLORS,
   ANNOTATION_LABELS,
@@ -93,7 +95,7 @@ const RANGE_MS: Record<TimeRange, number> = {
 };
 
 // SVG Line Chart Component
-function LineChart({ data, xKey, yKey, color, height = 200, annotations = [] }: {
+function LineChart({ data, xKey, yKey, color, height = 200, annotations = [], overlay }: {
   data: any[];
   xKey: string;
   yKey: string;
@@ -101,6 +103,8 @@ function LineChart({ data, xKey, yKey, color, height = 200, annotations = [] }: 
   height?: number;
   /** #693: change markers with fractional x positions in [0, 1]. */
   annotations?: ChartAnnotation[];
+  /** #674: secondary series (USD price) aligned to `data`, own scale. */
+  overlay?: { values: (number | null)[]; color: string };
 }) {
   if (data.length === 0) return null;
 
@@ -116,9 +120,16 @@ function LineChart({ data, xKey, yKey, color, height = 200, annotations = [] }: 
   const maxY = Math.max(...yValues);
   const yRange = maxY - minY || 1;
 
+  // #674: independent scale for the USD price overlay.
+  const overlayValues = (overlay?.values ?? []).filter((v): v is number => v != null);
+  const overlayMin = overlayValues.length > 0 ? Math.min(...overlayValues) : 0;
+  const overlayMax = overlayValues.length > 0 ? Math.max(...overlayValues) : 0;
+  const overlayRange = overlayMax - overlayMin || 1;
+
   // Scale functions
   const scaleX = (i: number) => padding.left + (i / (data.length - 1 || 1)) * width;
   const scaleY = (v: number) => padding.top + drawHeight - ((v - minY) / yRange) * drawHeight;
+  const scaleOverlayY = (v: number) => padding.top + drawHeight - ((v - overlayMin) / overlayRange) * drawHeight;
 
   // Generate path
   const pathD = data.map((d, i) => {
@@ -178,6 +189,25 @@ function LineChart({ data, xKey, yKey, color, height = 200, annotations = [] }: 
         strokeLinecap="round"
         strokeLinejoin="round"
       />
+
+      {/* #674: USD price overlay (dashed, own scale, skip null gaps) */}
+      {overlay && overlayValues.length > 0 && (
+        <path
+          d={overlay.values.reduce<{ d: string; started: boolean }>((acc, v, i) => {
+            if (v == null) return { d: acc.d, started: false };
+            return {
+              d: acc.d + `${acc.started ? 'L' : 'M'}${scaleX(i)},${scaleOverlayY(v)} `,
+              started: true,
+            };
+          }, { d: '', started: false }).d}
+          fill="none"
+          stroke={overlay.color}
+          strokeWidth="1.5"
+          strokeDasharray="6,4"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      )}
 
       {/* Data points */}
       {data.map((d, i) => (
@@ -385,6 +415,11 @@ export default function AnalyticsPage() {
   // #757: developer-activity series, independent of the node-metric range
   // because the source data is a daily GitHub snapshot.
   const [devActivity, setDevActivity] = useState<DeveloperActivityData | null>(null);
+  // #674: toggleable USD price overlay on the health chart so market events
+  // can be visually correlated with congestion/stall incidents. Failures
+  // degrade to "no overlay" — it must never break the chart itself.
+  const [priceOverlayOn, setPriceOverlayOn] = useState(false);
+  const [priceSeries, setPriceSeries] = useState<{ time: number; priceUsd: number }[]>([]);
 
   const metricConfig = METRICS.find(m => m.id === selectedMetric)!;
 
@@ -430,6 +465,36 @@ export default function AnalyticsPage() {
       })
       .catch(() => setDevActivity(null));
   }, []);
+
+  // #674: daily XDC/USD series for the overlay (only fetched while toggled on).
+  useEffect(() => {
+    if (!priceOverlayOn) return;
+    fetch(`/api/v1/economics/price?range=${timeRange}`)
+      .then(res => (res.ok ? res.json() : null))
+      .then(result => {
+        const rows: any[] = result?.success ? result.data?.series ?? [] : [];
+        setPriceSeries(
+          rows
+            .map(r => ({ time: new Date(`${String(r.day).slice(0, 10)}T00:00:00Z`).getTime(), priceUsd: Number(r.priceUsd) }))
+            .filter(p => Number.isFinite(p.time) && Number.isFinite(p.priceUsd))
+        );
+      })
+      .catch(() => setPriceSeries([]));
+  }, [priceOverlayOn, timeRange]);
+
+  // #674: align the daily price series onto the health chart's time axis.
+  const priceOverlayValues = useMemo(() => {
+    if (!priceOverlayOn || priceSeries.length === 0) return undefined;
+    const series = data?.timeseries ?? [];
+    if (series.length === 0) return undefined;
+    return {
+      values: alignPriceToSeries(
+        series.map(d => new Date(d.time).getTime()),
+        priceSeries
+      ),
+      color: 'var(--success)',
+    };
+  }, [priceOverlayOn, priceSeries, data]);
 
   // #693: position annotations within the chart's actual time extent.
   const chartAnnotations: ChartAnnotation[] = useMemo(() => {
@@ -601,6 +666,20 @@ export default function AnalyticsPage() {
             <div className="flex items-center gap-2">
               <TrendingUp className={ICON_CARD} style={{ color: metricConfig.color }} />
               <h2 className="text-base font-medium text-[var(--text-primary)]">{metricConfig.label} Over Time</h2>
+              {/* #674: USD price overlay toggle */}
+              <button
+                onClick={() => setPriceOverlayOn(on => !on)}
+                aria-pressed={priceOverlayOn}
+                title="Overlay the daily XDC/USD price (own scale) to correlate market events with this metric"
+                className={`ml-2 flex items-center gap-1.5 px-3 py-1 rounded-full border text-xs font-medium transition-all ${
+                  priceOverlayOn
+                    ? 'border-[var(--success)] bg-[var(--success)]/10 text-[var(--success)]'
+                    : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:border-[var(--success)]/50'
+                }`}
+              >
+                <DollarSign className="w-3.5 h-3.5" />
+                USD price
+              </button>
             </div>
             <div className="flex items-center gap-2 text-sm text-[var(--text-tertiary)]">
               <Calendar className="w-4 h-4" />
@@ -622,6 +701,7 @@ export default function AnalyticsPage() {
                 yKey={getChartDataKey()}
                 color={metricConfig.color}
                 annotations={chartAnnotations}
+                overlay={priceOverlayValues}
               />
             </div>
           ) : (

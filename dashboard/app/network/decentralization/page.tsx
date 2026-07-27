@@ -10,6 +10,7 @@ import HostingConcentrationPanel from '@/components/decentralization/HostingConc
 import { ICON_CARD } from '@/lib/design-tokens';
 import type { ConcentrationReport, DecentralizationReport } from '@/lib/decentralization';
 import type { DecentralizationTrendPoint } from '@/lib/decentralization-db';
+import type { SanctionsScreeningStat } from '@/lib/sanctions-screening';
 
 // Defer echarts out of the initial bundle — same pattern as StatsNodeMap.
 const GeoConcentrationMap = dynamic(
@@ -27,6 +28,8 @@ const HISTORY_DAYS = 90;
 type ReportData = DecentralizationReport & {
   historyAvailable: boolean;
   history: DecentralizationTrendPoint[];
+  /** Sanctions-screening transparency stat (issue #669). */
+  sanctionsScreening?: SanctionsScreeningStat;
 };
 
 function scoreColor(score: number): string {
@@ -277,6 +280,65 @@ export default function DecentralizationPage() {
                   }}
                   limit={5}
                 />
+              </section>
+            )}
+
+            {/* Sanctions-screening transparency stat (issue #669) */}
+            {report.sanctionsScreening && (
+              <section
+                aria-label="Sanctions screening"
+                className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl p-4"
+              >
+                <div className="flex items-center justify-between gap-2 mb-3">
+                  <h2 className="text-base font-medium text-[var(--text-primary)]">
+                    Sanctions Screening
+                  </h2>
+                  {report.sanctionsScreening.flaggedValidatorCount > 0 && (
+                    <span
+                      className="inline-block px-1.5 py-0.5 rounded-xl text-xs font-medium border bg-[var(--error)]/10 text-[var(--error)] border-[var(--error)]/30"
+                      role="alert"
+                    >
+                      {report.sanctionsScreening.flaggedValidatorCount} flagged validator
+                      {report.sanctionsScreening.flaggedValidatorCount === 1 ? '' : 's'}
+                    </span>
+                  )}
+                </div>
+                {report.sanctionsScreening.storageReady ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <StatCard
+                      label="Last Screening"
+                      value={
+                        report.sanctionsScreening.lastScreenedAt
+                          ? new Date(report.sanctionsScreening.lastScreenedAt).toLocaleString()
+                          : '—'
+                      }
+                      hint={
+                        report.sanctionsScreening.lastScreenedAt
+                          ? undefined
+                          : 'The screening worker has not run yet'
+                      }
+                    />
+                    <StatCard
+                      label="Addresses Screened"
+                      value={
+                        report.sanctionsScreening.addressesScreened != null
+                          ? report.sanctionsScreening.addressesScreened.toLocaleString()
+                          : '—'
+                      }
+                      hint="Validator coinbase/owner + fleet peer coinbases"
+                    />
+                    <StatCard
+                      label="Flagged Addresses"
+                      value={String(report.sanctionsScreening.flaggedActiveCount)}
+                      hint={`${report.sanctionsScreening.flaggedValidatorCount} in the validator set`}
+                    />
+                  </div>
+                ) : (
+                  <p className="text-sm text-[var(--text-muted)]">
+                    Screening not available — migration 203 (sanctions_screening) has not been
+                    applied.
+                  </p>
+                )}
               </section>
             )}
 

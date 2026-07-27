@@ -38,6 +38,7 @@ import {
   Briefcase,
   Workflow,
   ScrollText,
+  Coins,
 } from 'lucide-react';
 import { Button } from './ui';
 import { ICON_NAV } from '@/lib/design-tokens';
@@ -109,6 +110,7 @@ const navGroups: NavGroup[] = [
     items: [
       { id: 'executive',    label: 'Executive',         icon: <Building2 className={ICON_NAV} />,   path: '/executive' },
       { id: 'analytics',   label: 'Analytics',          icon: <TrendingUp className={ICON_NAV} />,  path: '/analytics' },
+      { id: 'economics',   label: 'Economics',          icon: <Coins className={ICON_NAV} />,       path: '/economics' },
       { id: 'sla',         label: 'SLA & Compliance',   icon: <FileText className={ICON_NAV} />,    path: '/sla' },
       { id: 'consensus',   label: 'Consensus',          icon: <ShieldCheck className={ICON_NAV} />, path: '/dashboard/consensus' },
       { id: 'multi-client',label: 'Multi-Client',       icon: <Layers className={ICON_NAV} />,      path: '/dashboard/multi-client' },

@@ -20,7 +20,9 @@
  * Issue: #727 - Durable webhook delivery retry queue (30-second sweep)
  * Issue: #740 - Scheduled operator reports (hourly sweep, monthly per-operator PDF/email)
  * Issue: #697 - Data replication sinks (60-second relay) + daily bulk historical exports (hourly sweep)
+ * Issue: #671 - Chain usage rollups: daily/weekly/monthly active/new addresses (5-minute job)
  * Issue: #681 - Metric retention lifecycle (hourly rollup + S3 cold-tier export sweep)
+ * Issue: #669 - OFAC/sanctions screening of validator and peer addresses (6-hour scan)
  */
 
 import { startAlertEngine, stopAlertEngine } from '@/lib/alert-engine';
@@ -41,6 +43,8 @@ import { backfillRecentEpochs } from '@/lib/sealing-accountability';
 import { startRpcProbeRunner, stopRpcProbeRunner } from './rpc-probe-runner';
 import { startContractWatchPoller, stopContractWatchPoller } from '@/lib/contract-watches';
 import { startChainIndexer, stopChainIndexer } from '@/lib/chain-indexer';
+import { startChainUsageRollups, stopChainUsageRollups } from '@/lib/chain-usage-rollups';
+import { startExchangeFlowsPoller, stopExchangeFlowsPoller } from '@/lib/exchange-flows';
 import { startBridgeInvariantPoller, stopBridgeInvariantPoller } from '@/lib/bridge-invariants';
 import { startPrivilegedOpsPoller, stopPrivilegedOpsPoller } from '@/lib/privileged-ops';
 import { startTreasuryWatchPoller, stopTreasuryWatchPoller } from '@/lib/treasury-watch';
@@ -56,6 +60,7 @@ import { runScheduledOperatorReports } from '@/lib/operator-reports';
 import { runReplicationRelay } from '@/lib/replication-sinks';
 import { runDueSnapshots } from '@/lib/historical-exports';
 import { runMetricRetentionLifecycle, retentionConfigFromEnv } from '@/lib/metric-retention';
+import { startSanctionsScreeningMonitor, stopSanctionsScreeningMonitor } from '@/lib/sanctions-screening';
 import { startWebhookDeliveryWorker, stopWebhookDeliveryWorker } from '@/lib/webhook-queue';
 import { recordStallPrediction as recordStallPredictionMetric } from '@/lib/metrics';
 import {
@@ -1027,6 +1032,21 @@ const jobs: JobConfig[] = [
       startChainIndexer(parseInt(process.env.CHAIN_INDEXER_INTERVAL_MS || '30000', 10)),
     stopFunction: stopChainIndexer,
   },
+  // Issue #671: Chain usage rollups — recomputes daily/weekly/monthly
+  // active- and new-address rollups per chain from the indexed chain data
+  // (skynet.chain_blocks / chain_transactions, migration 199) into
+  // skynet.chain_usage_rollups (migration 201) every 5 min, served by
+  // /api/v1/chain/usage. The recompute is idempotent (upsert on
+  // (chain_id, period, period_start)) and idles quietly when the
+  // migrations are not applied yet, the job never crashes.
+  {
+    name: 'ChainUsageRollups',
+    enabled: process.env.ENABLE_CHAIN_USAGE_ROLLUPS !== 'false',
+    intervalMs: parseInt(process.env.CHAIN_USAGE_ROLLUPS_INTERVAL_MS || '300000', 10),
+    startFunction: () =>
+      startChainUsageRollups(parseInt(process.env.CHAIN_USAGE_ROLLUPS_INTERVAL_MS || '300000', 10)),
+    stopFunction: stopChainUsageRollups,
+  },
   // Issue #747: Bridge invariant monitoring — compares locked collateral vs
   // minted representation for configured bridges (skynet.bridge_watches,
   // migration 144) every 2 min, exports the per-bridge parity ratio gauge,
@@ -1070,6 +1090,22 @@ const jobs: JobConfig[] = [
     startFunction: () =>
       startTreasuryWatchPoller(parseInt(process.env.TREASURY_WATCH_INTERVAL_MS || '60000', 10)),
     stopFunction: stopTreasuryWatchPoller,
+  },
+  // Issue #676: Exchange reserve, whale-flow and dormancy monitoring —
+  // snapshots balances of watched exchange wallets (skynet.exchange_wallets,
+  // migration 204) every 60 s and fires 'exchange_reserve' alerts on sharp
+  // drops; scans blocks since the per-chain cursor for large native-XDC
+  // transfers ('whale_flow' alerts, exchange inflow/outflow classification)
+  // and for watched dormant addresses waking up ('dormancy_wake' alerts).
+  // Degrades gracefully when the upstream RPC is down: wallets are marked
+  // errored and retried next cycle, the job never crashes.
+  {
+    name: 'ExchangeFlowsPoller',
+    enabled: process.env.ENABLE_EXCHANGE_FLOWS !== 'false',
+    intervalMs: parseInt(process.env.EXCHANGE_FLOWS_INTERVAL_MS || '60000', 10),
+    startFunction: () =>
+      startExchangeFlowsPoller(parseInt(process.env.EXCHANGE_FLOWS_INTERVAL_MS || '60000', 10)),
+    stopFunction: stopExchangeFlowsPoller,
   },
   // Issue #760: Stale-approval and signer-liveness monitoring — per watched
   // multisig (skynet.multisig_watches, migration 166) refreshes the owner
@@ -1227,6 +1263,22 @@ const jobs: JobConfig[] = [
     enabled: process.env.ENABLE_METRIC_RETENTION !== 'false',
     intervalMs: parseInt(process.env.METRICS_RETENTION_SWEEP_INTERVAL_MS || String(60 * 60_000), 10),
     startFunction: startMetricRetentionLifecycle,
+  },
+  // Issue #669: OFAC/sanctions screening — every 6 h cross-checks the
+  // masternode coinbase/owner addresses (skynet.masternode_snapshots) and
+  // fleet peer coinbases (skynet.nodes) against the curated + configured
+  // sanctions lists, persists matches and run history
+  // (skynet.sanctions_screening_*, migration 203), and raises a deduped
+  // critical alert plus a network banner when a flagged address sits in the
+  // validator set. Stale matches auto-resolve (alert resolved, banner
+  // expired). The job degrades silently until migration 203 is applied.
+  {
+    name: 'SanctionsScreeningMonitor',
+    enabled: process.env.ENABLE_SANCTIONS_SCREENING !== 'false',
+    intervalMs: parseInt(process.env.SANCTIONS_SCREENING_INTERVAL_MS || String(6 * 60 * 60_000), 10),
+    startFunction: () =>
+      startSanctionsScreeningMonitor(parseInt(process.env.SANCTIONS_SCREENING_INTERVAL_MS || String(6 * 60 * 60_000), 10)),
+    stopFunction: stopSanctionsScreeningMonitor,
   },
 ];
 

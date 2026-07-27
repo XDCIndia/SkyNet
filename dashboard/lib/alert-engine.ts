@@ -87,6 +87,9 @@ export type AlertConditionType =
   | 'signer_inactive'
   | 'treasury_config_drift'
   | 'treasury_outflow'
+  | 'exchange_reserve'
+  | 'whale_flow'
+  | 'dormancy_wake'
   | 'composite';
 
 export type AlertSeverity = 'critical' | 'warning' | 'info';
@@ -1664,6 +1667,227 @@ export async function fireTreasuryOutflowAlert(
   logger.info(`[AlertEngine] fired treasury_outflow for wallet ${input.walletId}`, {
     label: input.label,
     amountWei: input.amountWei,
+    alertId,
+  });
+  await deliverFiring(alertId, rule, node);
+  return alertId;
+}
+
+// ─────────────────────────────────────────────────────────────
+// Issue #676: exchange reserve, whale-flow and dormancy alerts
+// (fired by lib/exchange-flows.ts; storage in migration 200)
+// ─────────────────────────────────────────────────────────────
+
+export interface ExchangeReserveAlertInput {
+  walletId: number | string;
+  label: string;
+  exchange: string;
+  address: string;
+  chainId: number;
+  /** Decimal wei strings — formatted here, never parsed as floats. */
+  previousBalanceWei: string;
+  newBalanceWei: string;
+  dropPct: number;
+  thresholdPct: number;
+  severity: AlertSeverity;
+  blockNumber: number;
+}
+
+/**
+ * Fire one alert for a watched exchange wallet whose reserve dropped at or
+ * above its configured threshold between consecutive polls. Returns the new
+ * alert id, or null when deduped/silenced.
+ * Dedup fingerprint: wallet + detection block — one alert per observed drop,
+ * even across poll cycles; the 24h cooldown caps a continuous bleed at one
+ * page per day per wallet.
+ */
+export async function fireExchangeReserveAlert(
+  input: ExchangeReserveAlertInput
+): Promise<number | null> {
+  const rule: AlertRule = {
+    id: `exchange_wallet:${input.walletId}`,
+    name: 'Exchange reserve drop',
+    nodeId: null,
+    conditionType: 'exchange_reserve',
+    thresholdValue: input.thresholdPct,
+    durationMinutes: 0,
+    severity: input.severity,
+    // 24h cooldown: a reserve bleed straddling poll cycles does not re-page.
+    cooldownMinutes: 24 * 60,
+    restoreThresholdValue: null, // one-shot event — no hysteresis (#668)
+    minBreachMinutes: 0,
+    expression: null,
+    groupBy: [],
+    forDurationMinutes: 0,
+  };
+
+  const node: BreachingNode = {
+    nodeId: null,
+    nodeName: input.label,
+    fingerprintKey: String(input.blockNumber),
+    message:
+      `Reserve of exchange wallet ${input.label} (${input.exchange}, ${input.address}, ` +
+      `chain ${input.chainId}) dropped ${input.dropPct.toFixed(2)}% (threshold ` +
+      `${input.thresholdPct}%): ${weiToXdcApprox(input.previousBalanceWei)} → ` +
+      `${weiToXdcApprox(input.newBalanceWei)} XDC at block ${input.blockNumber}`,
+    value: input.dropPct,
+  };
+
+  const fingerprint = computeFingerprint(rule.id, rule.conditionType, node.fingerprintKey);
+
+  if (await isSilenced(rule, node, fingerprint)) return null;
+
+  const alertId = await fireAlert(rule, node, fingerprint);
+  if (alertId == null) return null;
+
+  logger.info(`[AlertEngine] fired exchange_reserve for wallet ${input.walletId}`, {
+    label: input.label,
+    dropPct: input.dropPct,
+    alertId,
+  });
+  await deliverFiring(alertId, rule, node);
+  return alertId;
+}
+
+export interface WhaleFlowAlertInput {
+  chainId: number;
+  txHash: string;
+  blockNumber: number;
+  fromAddress: string;
+  toAddress: string;
+  /** Decimal wei string — formatted here, never parsed as a float. */
+  amountWei: string;
+  flowType: 'exchange_inflow' | 'exchange_outflow' | 'whale_transfer';
+  /** "exchange — label" of the watched counterparty wallet, when any. */
+  exchangeLabel: string | null;
+  severity: AlertSeverity;
+}
+
+/**
+ * Fire one alert for a detected whale flow. Returns the new alert id, or
+ * null when deduped/silenced.
+ * Dedup fingerprint: tx hash + flow type — one alert per observed transfer;
+ * the events table's dedup key already makes re-scans idempotent.
+ */
+export async function fireWhaleFlowAlert(
+  input: WhaleFlowAlertInput
+): Promise<number | null> {
+  const rule: AlertRule = {
+    id: `whale_flow:${input.chainId}`,
+    name: 'Whale flow detected',
+    nodeId: null,
+    conditionType: 'whale_flow',
+    thresholdValue: 0,
+    durationMinutes: 0,
+    severity: input.severity,
+    // 24h cooldown: fingerprint is unique per tx, so this only guards
+    // against pathological re-delivery.
+    cooldownMinutes: 24 * 60,
+    restoreThresholdValue: null, // one-shot event — no hysteresis (#668)
+    minBreachMinutes: 0,
+    expression: null,
+    groupBy: [],
+    forDurationMinutes: 0,
+  };
+
+  const direction =
+    input.flowType === 'exchange_inflow'
+      ? `into exchange wallet ${input.exchangeLabel}`
+      : input.flowType === 'exchange_outflow'
+        ? `out of exchange wallet ${input.exchangeLabel}`
+        : 'between non-exchange addresses';
+
+  const node: BreachingNode = {
+    nodeId: null,
+    nodeName: input.exchangeLabel ?? 'whale transfer',
+    fingerprintKey: `${input.txHash}:${input.flowType}`,
+    message:
+      `Whale flow of ~${weiToXdcApprox(input.amountWei)} XDC ${direction} ` +
+      `(chain ${input.chainId}, ${input.fromAddress} → ${input.toAddress}, ` +
+      `tx ${input.txHash}, block ${input.blockNumber})`,
+    value: input.blockNumber,
+  };
+
+  const fingerprint = computeFingerprint(rule.id, rule.conditionType, node.fingerprintKey);
+
+  if (await isSilenced(rule, node, fingerprint)) return null;
+
+  const alertId = await fireAlert(rule, node, fingerprint);
+  if (alertId == null) return null;
+
+  logger.info(`[AlertEngine] fired whale_flow ${input.flowType}`, {
+    txHash: input.txHash,
+    amountWei: input.amountWei,
+    alertId,
+  });
+  await deliverFiring(alertId, rule, node);
+  return alertId;
+}
+
+export interface DormancyWakeAlertInput {
+  watchId: number | string;
+  label: string;
+  address: string;
+  chainId: number;
+  dormantAfterDays: number;
+  /** ISO timestamp of the previously observed activity. */
+  lastActiveAt: string;
+  /** Decimal wei string — formatted here, never parsed as a float. */
+  amountWei: string;
+  destination: string;
+  txHash: string;
+  severity: AlertSeverity;
+  blockNumber: number;
+}
+
+/**
+ * Fire one alert for a watched address that woke after being dormant for at
+ * least dormantAfterDays. Returns the new alert id, or null when
+ * deduped/silenced.
+ * Dedup fingerprint: watch + wake block; the 7-day cooldown means a newly
+ * active address does not re-page on every subsequent send.
+ */
+export async function fireDormancyWakeAlert(
+  input: DormancyWakeAlertInput
+): Promise<number | null> {
+  const rule: AlertRule = {
+    id: `dormancy_watch:${input.watchId}`,
+    name: 'Dormant wallet wake',
+    nodeId: null,
+    conditionType: 'dormancy_wake',
+    thresholdValue: input.dormantAfterDays,
+    durationMinutes: 0,
+    severity: input.severity,
+    // 7-day cooldown: a reawakened address transacting again does not re-page.
+    cooldownMinutes: 7 * 24 * 60,
+    restoreThresholdValue: null, // one-shot event — no hysteresis (#668)
+    minBreachMinutes: 0,
+    expression: null,
+    groupBy: [],
+    forDurationMinutes: 0,
+  };
+
+  const node: BreachingNode = {
+    nodeId: null,
+    nodeName: input.label,
+    fingerprintKey: String(input.blockNumber),
+    message:
+      `Dormant wallet ${input.label} (${input.address}, chain ${input.chainId}) woke ` +
+      `after >= ${input.dormantAfterDays} days of silence (last activity ` +
+      `${input.lastActiveAt}): sent ~${weiToXdcApprox(input.amountWei)} XDC to ` +
+      `${input.destination} (tx ${input.txHash}, block ${input.blockNumber})`,
+    value: input.blockNumber,
+  };
+
+  const fingerprint = computeFingerprint(rule.id, rule.conditionType, node.fingerprintKey);
+
+  if (await isSilenced(rule, node, fingerprint)) return null;
+
+  const alertId = await fireAlert(rule, node, fingerprint);
+  if (alertId == null) return null;
+
+  logger.info(`[AlertEngine] fired dormancy_wake for watch ${input.watchId}`, {
+    label: input.label,
     alertId,
   });
   await deliverFiring(alertId, rule, node);

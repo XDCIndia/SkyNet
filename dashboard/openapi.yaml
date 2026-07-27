@@ -372,6 +372,29 @@ paths:
           description: Unauthorized
         '503':
           description: Cron not configured
+  /api/cron/network-economics:
+    post:
+      summary: Ingest network economics + XDC market data (#674)
+      description: >-
+        Pulls the XDC/USD market chart from CoinGecko and upserts daily
+        snapshots into skynet.xdc_price_daily, then rolls indexed chain data
+        (skynet.chain_blocks gas used / tx counts, skynet.node_metrics gas
+        price samples, skynet.reward_ledger epoch payouts) up into
+        skynet.network_economics_daily: fees in XDC and USD, masternode
+        rewards issued vs fees burned, and net issuance (migration 200).
+        Query params: days (lookback, default 30, max 365), chain_id
+        (default 50). Idempotent per day. Call daily with the CRON_SECRET
+        bearer token.
+      tags: [legacy, cron]
+      responses:
+        '200':
+          description: Snapshot upserted
+        '401':
+          description: Unauthorized
+        '502':
+          description: No usable price points in the CoinGecko payload
+        '503':
+          description: Cron not configured
   /api/cron/peer-fundamentals:
     post:
       summary: Ingest peer-chain fundamentals from DefiLlama
@@ -386,6 +409,15 @@ paths:
           description: No peer chains matched the DefiLlama payload
         '503':
           description: Cron not configured
+  /api/cron/sanctions-screening:
+    post:
+      summary: Submit cron sanctions screening
+      description: Deprecated unversioned route. No public successor.
+      deprecated: true
+      tags: [legacy]
+      responses:
+        '200':
+          description: Success
   /api/cron/sla-check:
     post:
       summary: Evaluate SLA definitions and generate due scheduled reports
@@ -1330,6 +1362,14 @@ paths:
           description: Invalid filter parameter
         '401':
           description: Missing or invalid API key
+  /api/v1/chain/usage:
+    get:
+      summary: List chain usage
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
   /api/v1/clients/adoption:
     get:
       summary: List clients adoption
@@ -1428,6 +1468,69 @@ paths:
       responses:
         '200':
           description: Success
+  /api/v1/developer/usage:
+    get:
+      summary: Per-key API usage metering aggregates (#670)
+      description: >-
+        Per-key usage (requests, usage share, error rate, avg/p50/p95
+        latency, top endpoints) and a per-endpoint breakdown over
+        skynet.api_usage_events (migration 202), plus the trailing-30-day
+        quota evaluation vs API_USAGE_MONTHLY_QUOTA. Filterable via window
+        (1h | 24h | 7d | 30d, default 24h) and an optional key label.
+        Degrades to 200 with storageReady:false when the usage table is
+        missing.
+      operationId: getApiUsage
+      tags: [v1, developer]
+      responses:
+        '200':
+          description: Per-key usage aggregates and quota status
+    post:
+      summary: Ingest metered API calls (#670)
+      description: >-
+        Accepts { events: [{ keyLabel, endpoint, method, statusCode, ok?,
+        latencyMs?, ts? }] } (max 500). Invalid events are rejected
+        individually. After ingestion, trailing-30-day per-key counts are
+        evaluated against the monthly quota and a deduped alert is raised
+        (fingerprint 'api-usage-quota') while any key is over the warning
+        ratio.
+      operationId: ingestApiUsage
+      tags: [v1, developer]
+      responses:
+        '200':
+          description: Ingest result (accepted / rejected / storageReady)
+  /api/v1/economics:
+    get:
+      summary: Network fee/revenue economics (#674)
+      description: >-
+        Daily network economics from skynet.network_economics_daily
+        (migration 200, populated by /api/cron/network-economics): fees per
+        day in XDC and USD, masternode rewards issued vs fees burned, net
+        issuance, and the day's XDC/USD price, plus dashboard totals.
+        Filterable via range (7d | 30d | 90d, default 30d) and chain_id
+        (default 50). With granularity=epoch a per-epoch fee/reward series
+        is computed live from skynet.chain_blocks and skynet.reward_ledger,
+        capped at the most recent 500 epochs.
+      operationId: getNetworkEconomics
+      tags: [v1, analytics]
+      security: []
+      responses:
+        '200':
+          description: Daily economics series and summary (plus epoch series when requested)
+  /api/v1/economics/price:
+    get:
+      summary: Daily XDC/USD price series (#674)
+      description: >-
+        Daily XDC/USD market snapshots from skynet.xdc_price_daily
+        (migration 200), ingested from CoinGecko by
+        /api/cron/network-economics. Backs the toggleable USD price overlay
+        on the /analytics health charts. Filterable via range
+        (24h | 7d | 30d | 90d, default 30d).
+      operationId: getXdcPriceSeries
+      tags: [v1, analytics]
+      security: []
+      responses:
+        '200':
+          description: Daily price series in ascending day order
   /api/v1/errors:
     get:
       summary: List error groups in the errors inbox (#692)
@@ -1567,6 +1670,72 @@ paths:
           description: Test delivery attempted
         '404':
           description: Subscription not found
+  /api/v1/exchange-flows:
+    get:
+      summary: List exchange flows
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+  /api/v1/exchange-flows/dormancy:
+    delete:
+      summary: Delete exchange flows dormancy
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+    get:
+      summary: List exchange flows dormancy
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+    patch:
+      summary: Update exchange flows dormancy
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Submit exchange flows dormancy
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+  /api/v1/exchange-flows/wallets:
+    delete:
+      summary: Delete exchange flows wallets
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+    get:
+      summary: List exchange flows wallets
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+    patch:
+      summary: Update exchange flows wallets
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Submit exchange flows wallets
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
   /api/v1/explorers:
     get:
       summary: Explorer/indexer freshness watchdog state (#703)
@@ -3140,6 +3309,33 @@ paths:
       responses:
         '200':
           description: Entity concentration analytics (or available:false when snapshots are missing)
+  /api/v1/network/staking-flows:
+    get:
+      summary: Staking-contract flow metrics + masternode churn alerts
+      description: >-
+        Decoded XDCValidator staking-contract events (Propose / Vote /
+        Unvote / Resign) from the chain indexer (#679) aggregated over a
+        rolling window into stake inflow / outflow / net-flow metrics, plus
+        a masternode churn assessment (joins / exits) that fires a deduped
+        skynet.alerts row when join+exit churn meets the configured
+        threshold (issue #675). The optional `hours` query parameter
+        overrides the window (default 24, max 720). Degrades to 200 with
+        available:false when the chain-indexer tables are missing.
+      tags: [v1, network]
+      parameters:
+        - name: hours
+          in: query
+          required: false
+          schema:
+            type: number
+            default: 24
+            maximum: 720
+          description: Rolling metrics window in hours
+      responses:
+        '200':
+          description: Staking flow metrics and churn assessment (or available:false when indexer tables are missing)
+        '400':
+          description: Invalid hours parameter
   /api/v1/network/stats:
     get:
       summary: Get network statistics
@@ -4506,6 +4702,32 @@ paths:
           description: Posture score, tier, component breakdown and optional history
         '400':
           description: Invalid history filter
+  /api/v1/security/sanctions-screening:
+    get:
+      summary: List sanctions-screening matches (#669)
+      description: >-
+        Active sanctions-screening matches — masternode coinbase/owner
+        addresses and fleet peer coinbases listed by the curated address set
+        or an enabled external list (lib/sanctions-screening.ts). Matches
+        and run history live in skynet.sanctions_screening_* (migration
+        203); storageReady=false means the migration has not been applied
+        yet. Powers the sanctions-screening transparency stat on the
+        decentralization panel.
+      tags: [v1, security]
+      responses:
+        '200':
+          description: Sanctions-screening status, stat and matches
+        '401':
+          description: Unauthorized
+    post:
+      summary: Trigger a sanctions-screening scan (#669)
+      description: Runs an out-of-band screening cycle (authenticated).
+      tags: [v1, security]
+      responses:
+        '200':
+          description: Scan summary
+        '401':
+          description: Unauthorized
   /api/v1/security/sandwich-attacks:
     get:
       summary: Sandwich-attack heuristic detection on XDC DEX swaps (#744)
