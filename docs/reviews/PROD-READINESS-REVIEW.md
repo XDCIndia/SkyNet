@@ -49,7 +49,7 @@
 ```bash
 # Hardcoded production secrets
 DATABASE_URL=postgresql://gateway:gateway_secret_2026@localhost:5443/xdc_gateway
-TELEGRAM_BOT_TOKEN=8294325603:AAHk9vUS4zIeUGnaxmhw8EI1qwbzXazd81Q
+TELEGRAM_BOT_TOKEN=<REDACTED-TELEGRAM-TOKEN-see-#791>
 API_KEYS=xdc-netown-key-2026-prod,xdc-netown-key-2026-test
 ```
 
