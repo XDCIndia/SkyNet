@@ -79,15 +79,17 @@ export async function POST(
     // Parse heartbeat data with sanitization for malformed JSON (e.g., .03 -> 0.03)
     const rawBody = await request.text();
     const sanitizedBody = rawBody.replace(/":\s*\.(\d+)/g, '": 0.$1');
-    let body;
+    // Annotated rather than left to inference: the fields below are
+    // destructured untyped, which worked while this came straight from
+    // JSON.parse (itself `any`). normalizeHeartbeatBody returns `unknown`, so
+    // without the annotation inference would narrow `body` and break every
+    // property access.
+    let body: any;
     try {
       // #772: reconcile the Go agent's flat snake_case shape (cpu_pct,
       // disk_iops, os: "linux") to the nested camelCase shape destructured
       // below, so agent host-I/O metrics stop being dropped.
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- body is
-      // destructured untyped below, as it was when it came straight from
-      // JSON.parse; normalize returns `unknown`, so restore the prior shape.
-      body = normalizeHeartbeatBody(JSON.parse(sanitizedBody)) as any;
+      body = normalizeHeartbeatBody(JSON.parse(sanitizedBody));
     } catch (e) {
       console.error(`[Heartbeat:${safeForLog(nodeId)}] Failed to parse JSON (fingerprint: ${safeForLog(rawBody.substring(0, 32))})`);
       return NextResponse.json(
