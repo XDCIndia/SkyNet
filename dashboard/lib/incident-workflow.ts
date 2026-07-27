@@ -359,6 +359,20 @@ export async function transitionLifecycle(
       { actor: 'postmortem-drafter' },
     );
     updated.postmortem_draft = draft;
+
+    // #752: distill the resolved incident into the operational-memory
+    // knowledge base so AI agents can query it during future incidents.
+    // Best-effort (dynamic import like #748): a missing table/module must
+    // never break the lifecycle transition itself.
+    try {
+      const { tryRecordResolution } = await import('./incident-knowledge-base');
+      await tryRecordResolution(incidentId);
+    } catch (err) {
+      logger.warn('Knowledge-base capture failed (non-fatal)', {
+        incidentId,
+        error: String(err),
+      });
+    }
   }
 
   // #748: every state change re-drafts the stakeholder summary from the

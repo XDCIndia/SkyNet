@@ -15,3 +15,7 @@ coverage/
 .swarm/
 .codebase-domination/
 program.md
+
+# testnet spammer payloads — pre-signed raw txs, never commit (#756)
+payloads.json
+**/spam-payloads*.json

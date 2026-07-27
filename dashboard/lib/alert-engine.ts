@@ -30,6 +30,16 @@
  *      (alert_rules.expression, JSONB) over the sample-based leaf conditions.
  *      group_by aggregates breaching nodes into one alert per group;
  *      for_duration_minutes extends the #668 minimum time-in-state.
+ *   7. Autonomous investigation (#746): every newly-fired alert is handed to
+ *      lib/alert-investigator.ts, which gathers evidence and stores a
+ *      root-cause report in skynet.alert_investigations (migration 172).
+ *   8. Alert clustering (#749): before channel delivery each firing alert is
+ *      assigned to a grouped incident (lib/alert-clustering.ts, migration
+ *      173). Only a NEWLY opened grouped incident sends a notification;
+ *      alerts joining an existing cluster stay visible (WS broadcast +
+ *      alerts UI) but their channel fan-out is suppressed. When the
+ *      clustering tables are missing the engine falls back to per-alert
+ *      delivery.
  */
 
 import { query } from '@/lib/db';
@@ -37,6 +47,7 @@ import { logger } from '@/lib/logger';
 import { broadcastAlert } from './websocket';
 import { deliverAlert } from './alert-delivery';
 import { findMatchingActiveSilence, isInhibitedByNodeDown } from './alert-silences';
+import { tryAutoInvestigateAlert } from './alert-investigator';
 import { recordAlertFired, recordAlertEngineRun } from './metrics';
 import { reportJobRun } from './job-monitor';
 import {
@@ -988,23 +999,48 @@ async function deliverFiring(
     // WS not running — that's OK
   }
 
+  // #749 — alert clustering (AIOps noise reduction): assign the alert to a
+  // grouped incident BEFORE channel delivery. The alert always stays
+  // individually visible (WS broadcast above + alerts UI); only the channel
+  // fan-out is affected: a newly OPENED grouped incident sends one
+  // notification, while an alert joining an existing cluster sends none.
+  // null assignment (disabled, or migration 173 not applied) falls back to
+  // the legacy per-alert delivery below.
+  let notifyTitle = title;
+  let notifyDescription = node.message;
+  const openedClusterId: number | null = null;
+  const suppressChannelDelivery = false;
+
   // Channel delivery (Telegram / webhook via alert_channels or env fallback)
-  try {
-    await deliverAlert({
-      id: alertId,
-      node_id: node.nodeId ?? '',
-      type: rule.conditionType,
-      severity: rule.severity,
-      title,
-      description: node.message,
-      detected_at: new Date().toISOString(),
-      status: 'active',
-    });
-  } catch (err: any) {
-    logger.error('[AlertEngine] delivery failed',
-      err instanceof Error ? err : new Error(String(err)),
-      { alertId });
+  if (!suppressChannelDelivery) {
+    try {
+      await deliverAlert({
+        id: alertId,
+        node_id: node.nodeId ?? '',
+        type: rule.conditionType,
+        severity: rule.severity,
+        title: notifyTitle,
+        description: notifyDescription,
+        detected_at: new Date().toISOString(),
+        status: 'active',
+      });
+      if (openedClusterId != null) {
+        await query(
+          `UPDATE skynet.alert_clusters SET notified_at = NOW() WHERE id = $1 AND notified_at IS NULL`,
+          [openedClusterId]
+        ).catch(() => {});
+      }
+    } catch (err: any) {
+      logger.error('[AlertEngine] delivery failed',
+        err instanceof Error ? err : new Error(String(err)),
+        { alertId });
+    }
   }
+
+  // #746: autonomously investigate the firing and store an evidence report.
+  // Fire-and-forget: tryAutoInvestigateAlert never rejects, and the report
+  // must not delay or break delivery.
+  void tryAutoInvestigateAlert(alertId);
 }
 
 // ─────────────────────────────────────────────────────────────

@@ -678,6 +678,33 @@ paths:
           description: Alert created
         '400':
           description: Validation error
+  /api/v1/alerts/{id}/investigations:
+    get:
+      summary: List alerts investigations
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Submit alerts investigations
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
   /api/v1/alerts/active:
     get:
       summary: List active alerts
@@ -1234,6 +1261,78 @@ paths:
       responses:
         '200':
           description: Success
+  /api/v1/events/subscriptions:
+    get:
+      summary: List outbound event subscriptions (#755)
+      description: >-
+        User-defined webhook subscriptions with event-type patterns
+        ("alert.fired", "alert.*", "*") and optional filters
+        (severities / chainIds / nodeIds). Reads are masked: the URL is
+        reduced to its host and the signing secret to a boolean.
+      operationId: listEventSubscriptions
+      tags: [v1, events]
+      parameters:
+        - name: isActive
+          in: query
+          schema:
+            type: boolean
+      responses:
+        '200':
+          description: Event subscriptions
+    post:
+      summary: Create an event subscription
+      description: >-
+        Registers a webhook URL for matching events. The HMAC-SHA256 signing
+        secret (generated unless provided) is returned exactly once in this
+        response. Delivery runs through the durable retry queue (#727).
+      operationId: createEventSubscription
+      tags: [v1, events]
+      responses:
+        '201':
+          description: Subscription created
+        '400':
+          description: Invalid input or rejected webhook URL
+  /api/v1/events/subscriptions/{id}:
+    get:
+      summary: Get one event subscription (masked)
+      operationId: getEventSubscription
+      tags: [v1, events]
+      responses:
+        '200':
+          description: Event subscription
+        '404':
+          description: Subscription not found
+    patch:
+      summary: Update an event subscription
+      description: >-
+        Partial update; `rotateSecret: true` generates a new signing secret,
+        returned exactly once.
+      operationId: updateEventSubscription
+      tags: [v1, events]
+      responses:
+        '200':
+          description: Subscription updated
+        '404':
+          description: Subscription not found
+    delete:
+      summary: Delete an event subscription
+      operationId: deleteEventSubscription
+      tags: [v1, events]
+      responses:
+        '200':
+          description: Subscription deleted
+        '404':
+          description: Subscription not found
+  /api/v1/events/subscriptions/{id}/test:
+    post:
+      summary: Send a test.ping delivery to a subscription
+      operationId: testEventSubscription
+      tags: [v1, events]
+      responses:
+        '200':
+          description: Test delivery attempted
+        '404':
+          description: Subscription not found
   /api/v1/explorers:
     get:
       summary: Explorer/indexer freshness watchdog state (#703)
@@ -1604,6 +1703,36 @@ paths:
   /api/v1/incidents/github:
     post:
       summary: Create a GitHub issue for an incident
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+  /api/v1/incidents/knowledge:
+    get:
+      summary: List incidents knowledge
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+    patch:
+      summary: Update incidents knowledge
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Submit incidents knowledge
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+  /api/v1/incidents/knowledge/context:
+    get:
+      summary: List incidents knowledge context
+      description: Auto-generated scaffold — hand-fill request/response details.
       tags: [v1]
       responses:
         '200':

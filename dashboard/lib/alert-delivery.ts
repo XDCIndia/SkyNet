@@ -15,6 +15,41 @@ import {
   signWebhookPayload,
   WEBHOOK_SIGNATURE_HEADER,
 } from '@/lib/webhook-queue';
+import { publishEvent } from '@/lib/event-subscriptions';
+import { logger } from '@/lib/logger';
+
+/**
+ * Fan the alert lifecycle out to user-defined event subscriptions (#755).
+ * Fire-and-forget: subscription delivery must never delay or break alert
+ * delivery itself, and publishEvent already swallows storage errors.
+ */
+function publishAlertEvent(
+  type: 'alert.fired' | 'alert.resolved',
+  incident: Incident,
+  nodeInfo: NodeInfo,
+  extra?: Record<string, unknown>
+): void {
+  publishEvent({
+    type,
+    severity: incident.severity,
+    nodeId: incident.node_id,
+    data: {
+      incident: {
+        id: incident.id,
+        type: incident.type,
+        title: incident.title,
+        status: incident.status,
+        detected_at: incident.detected_at,
+      },
+      node: { id: nodeInfo.id, name: nodeInfo.name, role: nodeInfo.role },
+      ...extra,
+    },
+  }).catch((err) => {
+    logger.warn('[EventSubscriptions] publish failed', {
+      message: err instanceof Error ? err.message : String(err),
+    });
+  });
+}
 
 export interface AlertTarget {
   /** alert_channels.id — absent for env-var fallback channels. */
@@ -347,6 +382,9 @@ export async function deliverAlert(
     nodeInfo = node || { id: incident.node_id };
   }
 
+  // #755 — notify user-defined event subscribers (fire-and-forget).
+  publishAlertEvent('alert.fired', incident, nodeInfo);
+
   const channels = await loadAlertChannels();
   let succeeded = 0;
 
@@ -429,6 +467,11 @@ export async function deliverResolution(
   } else {
     nodeInfo = node || { id: incident.node_id };
   }
+
+  // #755 — notify user-defined event subscribers (fire-and-forget).
+  publishAlertEvent('alert.resolved', incident, nodeInfo, {
+    resolution_details: resolutionDetails,
+  });
 
   const channels = await loadAlertChannels();
   let succeeded = 0;
