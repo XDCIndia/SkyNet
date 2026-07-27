@@ -257,11 +257,28 @@ export interface UpgradePlan {
   target_version: string | null;
   strategy: 'rolling' | 'canary' | 'blue-green';
   node_ids: string[];
-  status: 'planned' | 'in_progress' | 'completed' | 'failed';
+  // #412: 'paused' and 'cancelled' accompany the pause/resume/cancel control
+  // routes; migration 216 widens the column CHECK to match.
+  status: 'planned' | 'in_progress' | 'paused' | 'completed' | 'failed' | 'cancelled';
   scheduled_at: Date | null;
   started_at: Date | null;
   completed_at: Date | null;
   notes: string | null;
+  created_at: Date;
+}
+
+/** #412: per-node rollout progress for an upgrade plan (migration 215). */
+export interface UpgradePlanNodeProgress {
+  id: number;
+  plan_id: number;
+  node_id: string;
+  status: 'pending' | 'in_progress' | 'completed' | 'failed' | 'skipped';
+  previous_version: string | null;
+  target_version: string | null;
+  started_at: Date | null;
+  completed_at: Date | null;
+  result: Record<string, unknown> | null;
+  error_message: string | null;
   created_at: Date;
 }
 
