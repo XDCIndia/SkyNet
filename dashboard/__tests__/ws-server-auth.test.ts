@@ -72,8 +72,18 @@ describe('ws-server.ts — #352 WS_AUTH_REQUIRED=false dev opt-out', () => {
   // dev frontend did not have. The fix keeps auth ON by default but makes the
   // pre-existing WS_AUTH_REQUIRED=false opt-out actually disable it: trusted
   // sockets, full channel set, no 1008 on a bogus dev api_key param.
-  it('still defaults WS_AUTH_REQUIRED to true', () => {
-    expect(wsServerSource).toContain(
+  //
+  // #162: the decision itself moved into lib/ws-auth-policy.ts
+  // (resolveWsAuthRequired), hard-gated on NODE_ENV so the opt-out can never
+  // take effect in production. See __tests__/lib/ws-auth-policy.test.ts for
+  // the behavioral coverage of that decision; these source-scan assertions
+  // just confirm ws-server.ts actually wires the resolver in.
+  it('derives WS_AUTH_REQUIRED from the fail-secure resolveWsAuthRequired helper', () => {
+    expect(wsServerSource).toMatch(/from ['"]\.\/lib\/ws-auth-policy['"]/);
+    expect(wsServerSource).toContain('resolveWsAuthRequired(process.env)');
+    // The old direct env read must not remain — it bypassed the
+    // production hard-gate.
+    expect(wsServerSource).not.toContain(
       "process.env.WS_AUTH_REQUIRED !== 'false'"
     );
   });
@@ -91,6 +101,11 @@ describe('ws-server.ts — #352 WS_AUTH_REQUIRED=false dev opt-out', () => {
 
   it('logs a loud startup warning when auth is disabled', () => {
     expect(wsServerSource).toContain('ws_auth_disabled_dev_only');
+  });
+
+  it('logs a distinct warning when the opt-out is ignored in production', () => {
+    expect(wsServerSource).toContain('ws_auth_disable_ignored_in_production');
+    expect(wsServerSource).toContain('wsAuthResolution.ignoredInProduction');
   });
 });
 
