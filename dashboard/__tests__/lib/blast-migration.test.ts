@@ -43,13 +43,20 @@ describe('migration 210 — blast broadcast deliveries (#499)', () => {
     expect(upSql).toMatch(/WHERE\s+status\s*=\s*'failed'/i);
   });
 
-  it('registers itself in skynet.migrations', () => {
-    expect(upSql).toContain("'210_blast_broadcasts'");
+  // #787: this migration used to self-register into skynet.migrations, a
+  // legacy table that only the deprecated db:init:legacy schema dump
+  // creates — no migration does. On a fresh `npm run db:migrate` run that
+  // relation doesn't exist yet, so the INSERT aborted the transaction and
+  // stranded every migration from 210 onward. The runner (lib/db/migrate.ts)
+  // already records this migration in skynet.schema_migrations after it
+  // succeeds, so self-registration was redundant as well as broken.
+  it('does not self-register into the legacy skynet.migrations table', () => {
+    expect(upSql).not.toMatch(/INSERT\s+INTO\s+skynet\.migrations/i);
   });
 
-  it('ships a down migration that reverts the table, column, and registration', () => {
+  it('ships a down migration that reverts the table and column', () => {
     expect(downSql).toMatch(/DROP\s+TABLE\s+IF\s+EXISTS\s+skynet\.broadcast_deliveries/i);
     expect(downSql).toMatch(/DROP\s+COLUMN\s+IF\s+EXISTS\s+sent_at/i);
-    expect(downSql).toContain("'210_blast_broadcasts'");
+    expect(downSql).not.toMatch(/DELETE\s+FROM\s+skynet\.migrations/i);
   });
 });
