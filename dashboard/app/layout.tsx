@@ -5,6 +5,7 @@ import localFont from "next/font/local";
 import "./globals.css";
 import { ServiceWorkerRegistration } from "@/components/ServiceWorkerRegistration";
 import { WebVitalsReporter } from "@/components/WebVitalsReporter";
+import { ErrorReporter } from "@/components/ErrorReporter";
 
 // Import server initialization (only runs on server)
 import "@/lib/server-init";
@@ -77,6 +78,7 @@ export default async function RootLayout({
         </ThemeProvider>
         <ServiceWorkerRegistration />
         <WebVitalsReporter />
+        <ErrorReporter />
       </body>
     </html>
   );

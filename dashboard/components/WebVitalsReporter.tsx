@@ -13,6 +13,20 @@
 import { useEffect } from 'react';
 import type { Metric } from 'web-vitals';
 
+/** #692: stable per-tab session id so RUM events can be correlated. */
+function getSessionId(): string {
+  try {
+    let id = sessionStorage.getItem('skynet.rum.session');
+    if (!id) {
+      id = crypto.randomUUID();
+      sessionStorage.setItem('skynet.rum.session', id);
+    }
+    return id;
+  } catch {
+    return '';
+  }
+}
+
 function sendToRum(metric: Metric): void {
   const payload = JSON.stringify({
     name: metric.name,
@@ -21,6 +35,9 @@ function sendToRum(metric: Metric): void {
     delta: metric.delta,
     id: metric.id,
     navigationType: metric.navigationType,
+    // #692: page + session for the persisted RUM panel (/api/v1/rum).
+    page: window.location.pathname,
+    sessionId: getSessionId(),
   });
 
   // sendBeacon is fire-and-forget; falls back to fetch if unavailable

@@ -29,7 +29,37 @@ heartbeats, so they are 0 on the first heartbeat after agent start.
   "disk_iops": 42,
   "net_rx_bps": 8388608,
   "net_tx_bps": 4194304,
-  "version": "1.0.0"
+  "version": "1.0.0",
+  "xdc_client": {
+    "found": true,
+    "pid": 42,
+    "process_name": "XDC",
+    "exe_path": "/usr/bin/XDC",
+    "version": "1.4.6-stable",
+    "datadir": "/var/lib/xdc",
+    "p2p_port": 30303,
+    "rpc_port": 8545,
+    "ws_port": 8546
+  }
+}
+```
+
+## XDC client auto-discovery (#701)
+
+Enabled by default (`--client-discovery=false` or
+`XDCNET_CLIENT_DISCOVERY=false` disables it). Each heartbeat scans the
+process table for the XDC chain client (`XDC`/`XDCChain` binaries and
+common wrapper names), parses its startup flags for `--datadir`, `--port`,
+`--rpcport` and `--wsport`, and probes the binary for its version
+(`<exe> version`, falling back to `--version`). The version probe is cached
+per binary path + modification time, so it runs once per client upgrade,
+not once per heartbeat. When no client is running, the section reports
+`"found": false`; when the agent itself is the only match
+(`xdcnet-agent`), it is excluded.
+
+```json
+{
+  "xdc_client": { "found": false }
 }
 ```
 
@@ -126,6 +156,11 @@ export XDCNET_NODE_ID=my-node-001
 | `--snapshot-state-file` | `XDCNET_SNAPSHOT_STATE_FILE` | (disabled) | Snapshot restore state file for integrity/restore telemetry (#733) |
 | `--config-baseline` | `XDCNET_CONFIG_BASELINE` | (disabled) | Desired-state config baseline YAML for drift detection (#730) |
 | `--node-config-file` | `XDCNET_NODE_CONFIG_FILE` | — | Node's effective config JSON dump (required with `--config-baseline`) |
+| `--client-discovery` | `XDCNET_CLIENT_DISCOVERY` | `true` | Auto-discover the XDC client process/ports/datadir/version (#701) |
+| `--log-file` | `XDCNET_LOG_FILE` | (disabled) | Node log file to tail and ship to the dashboard (#700) |
+| `--log-endpoint` | `XDCNET_LOG_ENDPOINT` | `http://localhost:3000/api/v1/logs/ingest` | Dashboard log ingest endpoint (#700) |
+| `--log-batch-size` | — | `100` | Max log lines per shipped batch (#700) |
+| `--log-flush-interval` | — | `10s` | How often new log lines are collected and shipped (#700) |
 
 ## Config drift detection (#730)
 
@@ -159,12 +194,48 @@ See [docs/CONFIG-DRIFT.md](../docs/CONFIG-DRIFT.md) for the baseline format
 reference.
 | `--snapshot-state-file` | `XDCNET_SNAPSHOT_STATE_FILE` | (disabled) | Snapshot restore state file for integrity + restore telemetry |
 
+## Node log shipping (#700)
+
+When `--log-file` points at the node's client log (e.g. `xdc.log`), the agent
+tails it and ships newly appended lines in batches to the dashboard's
+centralized log store (`POST --log-endpoint`, default
+`/api/v1/logs/ingest`), where they become searchable fleet-wide
+(`GET /api/v1/fleet/logs`, UI at `/fleet/logs`).
+
+- The tail starts at the **end** of the file — only lines written after
+  agent start are shipped, so a large existing log never floods the
+  dashboard.
+- Severity is parsed from geth/XDC-style level tokens (`INFO`, `WARN`,
+  `ERROR`, `DEBUG`, `TRACE`; `WARNING`→`WARN`, `CRIT`/`FATAL`→`ERROR`) and
+  defaults to `INFO`. Lines are capped at 2000 chars.
+- Undeliverable batches go to a dedicated spool under `<spool-dir>/logs`
+  (sharing the heartbeat spool's caps) and replay, oldest first, once the
+  endpoint recovers. Log rotation/truncation is detected and the tail
+  resumes from the start of the new file.
+- The node must already be registered (heartbeated) before its logs are
+  accepted — rows reference the node id.
+
+Batch payload:
+
+```json
+{
+  "node_id": "550e8400-e29b-41d4-a716-446655440000",
+  "timestamp": "2026-07-26T12:00:10Z",
+  "source": "xdc.log",
+  "entries": [
+    { "ts": "2026-07-26T12:00:09Z", "level": "INFO", "line": "INFO [07-26|12:00:09.000] Imported new chain segment" }
+  ]
+}
+```
+
 ## Roadmap
 
 - [x] Real CPU/memory/disk metrics via gopsutil (#699 — includes disk IOPS and network bandwidth)
 - [x] Agent-side store-and-forward spool for heartbeats/metrics (#666)
 - [x] Snapshot integrity + restore telemetry (#733)
 - [x] Node config drift detection vs fleet baseline (#730)
+- [x] XDC client auto-discovery: process/ports/datadir/version (#701)
+- [x] Node log shipping to the centralized fleet log store (#700)
 - [x] Snapshot integrity + restore telemetry (#733)
 - [ ] XDC blockchain node health checks (block height, peer count)
 - [ ] Prometheus `/metrics` endpoint

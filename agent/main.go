@@ -54,6 +54,9 @@ type Heartbeat struct {
 	// ConfigDrift carries the effective-vs-baseline config diff (#730); nil
 	// when the agent has no config baseline configured.
 	ConfigDrift *ConfigDriftReport `json:"config_drift,omitempty"`
+	// Client carries XDC client auto-discovery results (#701); nil when
+	// discovery is disabled.
+	Client *ClientInfo `json:"xdc_client,omitempty"`
 }
 
 // HostMetrics is a single host-metric sample. Throughput/rate fields
@@ -271,6 +274,11 @@ func main() {
 	snapshotStateFile := flag.String("snapshot-state-file", "", "Path to the snapshot restore state file written by bootstrap tooling (default: disabled)")
 	configBaseline := flag.String("config-baseline", "", "Path to the desired-state config baseline YAML (default: drift detection disabled)")
 	nodeConfigFile := flag.String("node-config-file", "", "Path to the node's effective config JSON dump (required with --config-baseline)")
+	clientDiscovery := flag.Bool("client-discovery", true, "Auto-discover the XDC client process/ports/datadir/version (#701)")
+	logFile := flag.String("log-file", "", "Path to the node log file to ship to the dashboard (default: log shipping disabled, #700)")
+	logEndpoint := flag.String("log-endpoint", "http://localhost:3000/api/v1/logs/ingest", "Dashboard log ingest endpoint (#700)")
+	logBatchSize := flag.Int("log-batch-size", defaultLogBatchSize, "Max log lines per shipped batch (#700)")
+	logFlushInterval := flag.Duration("log-flush-interval", 10*time.Second, "How often new log lines are collected and shipped (#700)")
 	flag.Parse()
 
 	if *nodeID == "" {
@@ -295,6 +303,15 @@ func main() {
 	}
 	if *nodeConfigFile == "" {
 		*nodeConfigFile = os.Getenv("XDCNET_NODE_CONFIG_FILE")
+	}
+	if v := os.Getenv("XDCNET_CLIENT_DISCOVERY"); v == "false" || v == "0" || v == "off" {
+		*clientDiscovery = false
+	}
+	if *logFile == "" {
+		*logFile = os.Getenv("XDCNET_LOG_FILE")
+	}
+	if v := os.Getenv("XDCNET_LOG_ENDPOINT"); v != "" {
+		*logEndpoint = v
 	}
 	if *configBaseline != "" && *nodeConfigFile == "" {
 		log.Fatal("--node-config-file is required when --config-baseline is set (or set XDCNET_NODE_CONFIG_FILE)")
@@ -340,31 +357,63 @@ func main() {
 		log.Printf("Config drift detection enabled (baseline: %s, effective config: %s)", *configBaseline, *nodeConfigFile)
 	}
 
+	// XDC client auto-discovery (#701): on by default; the scan is cheap and
+	// the version probe is cached per binary, so it runs on every heartbeat.
+	var disco *DiscoveryMonitor
+	if *clientDiscovery {
+		disco = NewDiscoveryMonitor()
+		log.Printf("XDC client auto-discovery enabled")
+	}
+
 	ticker := time.NewTicker(*interval)
 	defer ticker.Stop()
+
+	// Node log shipping (#700): tails the configured log file and ships new
+	// lines in batches. Failed batches go to a dedicated spool under
+	// <spool-dir>/logs so they never mix with buffered heartbeats.
+	logStop := make(chan struct{})
+	if *logFile != "" {
+		var logSpool *Spool
+		if *spoolDir != "off" {
+			if ls, err := NewSpool(filepath.Join(*spoolDir, "logs"), *nodeID, *spoolMaxEntries, *spoolMaxAge); err != nil {
+				log.Printf("WARN log spool disabled: %v", err)
+			} else {
+				logSpool = ls
+			}
+		}
+		shipper, err := NewLogShipper(*nodeID, *logFile, logSpool, *logBatchSize)
+		if err != nil {
+			log.Printf("WARN log shipping disabled: %v", err)
+		} else {
+			postLogs := func(payload []byte) error { return postJSON(*logEndpoint, payload) }
+			go shipper.Run(logStop, *logFlushInterval, postLogs)
+			log.Printf("Log shipping enabled (file: %s, endpoint: %s)", *logFile, *logEndpoint)
+		}
+	}
 
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 
 	// Send initial heartbeat immediately
-	sendHeartbeat(collector, spool, snapMon, driftMon, post, *nodeID)
+	sendHeartbeat(collector, spool, snapMon, driftMon, disco, post, *nodeID)
 
 	for {
 		select {
 		case <-ticker.C:
-			sendHeartbeat(collector, spool, snapMon, driftMon, post, *nodeID)
+			sendHeartbeat(collector, spool, snapMon, driftMon, disco, post, *nodeID)
 		case sig := <-sigCh:
 			log.Printf("Received %s, shutting down", sig)
+			close(logStop)
 			return
 		}
 	}
 }
 
-// postHeartbeat delivers one serialized heartbeat. Transport errors and 5xx
+// postJSON delivers one serialized JSON payload. Transport errors and 5xx
 // responses are returned as errors (retryable — the payload gets spooled);
 // other non-2xx statuses are logged but treated as final (re-sending a
 // malformed/rejected payload would never succeed).
-func postHeartbeat(endpoint string, body []byte) error {
+func postJSON(endpoint string, body []byte) error {
 	resp, err := httpClient.Post(endpoint, "application/json", bytes.NewReader(body))
 	if err != nil {
 		return err
@@ -380,17 +429,25 @@ func postHeartbeat(endpoint string, body []byte) error {
 	return nil
 }
 
+// postHeartbeat delivers one serialized heartbeat via postJSON.
+func postHeartbeat(endpoint string, body []byte) error {
+	return postJSON(endpoint, body)
+}
+
 // sendHeartbeat collects and delivers one heartbeat. Before sending the
 // fresh sample it replays anything buffered in the spool (oldest first,
 // original timestamps intact); if the fresh heartbeat itself cannot be
 // delivered it is appended to the spool for a later attempt.
-func sendHeartbeat(collector *Collector, spool *Spool, snapMon *SnapshotMonitor, driftMon *DriftMonitor, post func(payload []byte) error, nodeID string) {
+func sendHeartbeat(collector *Collector, spool *Spool, snapMon *SnapshotMonitor, driftMon *DriftMonitor, disco *DiscoveryMonitor, post func(payload []byte) error, nodeID string) {
 	hb := newHeartbeat(nodeID, collector.Collect(time.Now()))
 	if snapMon != nil {
 		hb.Snapshot = snapMon.Telemetry()
 	}
 	if driftMon != nil {
 		hb.ConfigDrift = driftMon.Report()
+	}
+	if disco != nil {
+		hb.Client = disco.Discover()
 	}
 
 	body, err := json.Marshal(hb)

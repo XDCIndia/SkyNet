@@ -219,7 +219,7 @@ func TestSendHeartbeatIncludesSnapshotTelemetry(t *testing.T) {
 
 	collector := newFakeCollector(baseFake())
 	post := func(p []byte) error { return postHeartbeat(ts.URL, p) }
-	sendHeartbeat(collector, nil, NewSnapshotMonitor(statePath), nil, post, "node-1")
+	sendHeartbeat(collector, nil, NewSnapshotMonitor(statePath), nil, nil, post, "node-1")
 
 	got := srv.received()
 	if len(got) != 1 {
@@ -241,7 +241,7 @@ func TestSendHeartbeatOmitsSnapshotWhenDisabled(t *testing.T) {
 
 	collector := newFakeCollector(baseFake())
 	post := func(p []byte) error { return postHeartbeat(ts.URL, p) }
-	sendHeartbeat(collector, nil, nil, nil, post, "node-1")
+	sendHeartbeat(collector, nil, nil, nil, nil, post, "node-1")
 
 	got := srv.received()
 	if len(got) != 1 {

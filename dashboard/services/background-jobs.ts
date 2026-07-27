@@ -19,6 +19,7 @@
  * Issue: #753 - Oracle/price-feed deviation monitor (5-minute job)
  * Issue: #727 - Durable webhook delivery retry queue (30-second sweep)
  * Issue: #740 - Scheduled operator reports (hourly sweep, monthly per-operator PDF/email)
+ * Issue: #697 - Data replication sinks (60-second relay) + daily bulk historical exports (hourly sweep)
  */
 
 import { startAlertEngine, stopAlertEngine } from '@/lib/alert-engine';
@@ -50,6 +51,8 @@ import { checkExpiryMonitors } from '@/lib/expiry-monitor';
 import { checkFrontendIntegrityMonitors } from '@/lib/frontend-integrity';
 import { purgeExpiredStatusSubscribers } from '@/lib/status-subscribers';
 import { runScheduledOperatorReports } from '@/lib/operator-reports';
+import { runReplicationRelay } from '@/lib/replication-sinks';
+import { runDueSnapshots } from '@/lib/historical-exports';
 import { startWebhookDeliveryWorker, stopWebhookDeliveryWorker } from '@/lib/webhook-queue';
 import { recordStallPrediction as recordStallPredictionMetric } from '@/lib/metrics';
 import {
@@ -848,6 +851,44 @@ function startOperatorReportScheduler(): void {
   });
 }
 
+// ─────────────────────────────────────────────────────────────
+// Issue #697: Data replication relay
+// Runs every 60 s. Tails the node-health and consensus-history source
+// tables per configured sink (skynet.replication_sinks, migration 182)
+// using per-dataset checkpoints and delivers batches (S3 NDJSON objects /
+// Postgres JSONB rows). Sink failures are counted, surfaced as deduped
+// alerts, and never block core monitoring. Tolerates migration 182 not
+// being applied.
+// ─────────────────────────────────────────────────────────────
+
+function startReplicationRelay(): void {
+  const intervalMs = parseInt(process.env.REPLICATION_RELAY_INTERVAL_MS || '60000', 10);
+  logger.info('[Replication] Starting data replication relay (60-second interval)');
+  scheduleJob('ReplicationRelay', async () => { await runReplicationRelay(); }, {
+    intervalMs,
+    initialDelayMs: 90_000, // let the collectors write the first rows after boot
+  });
+}
+
+// ─────────────────────────────────────────────────────────────
+// Issue #697: Daily bulk historical exports
+// Sweeps hourly; generates the previous UTC day's CSV snapshot of every
+// exportable dataset (skynet.export_snapshots, migration 182) once per day,
+// mirroring to active S3 sinks. Downloads via /api/v1/exports/snapshots.
+// ─────────────────────────────────────────────────────────────
+
+function startHistoricalExportScheduler(): void {
+  const intervalMs = parseInt(
+    process.env.HISTORICAL_EXPORT_SWEEP_INTERVAL_MS || String(60 * 60_000),
+    10,
+  );
+  logger.info('[Exports] Starting daily historical export sweep (hourly)');
+  scheduleJob('HistoricalExportScheduler', async () => { await runDueSnapshots(); }, {
+    intervalMs,
+    initialDelayMs: 7 * 60_000, // let the DB and collectors settle after boot
+  });
+}
+
 // Configure all background jobs
 const jobs: JobConfig[] = [
   {
@@ -1111,6 +1152,28 @@ const jobs: JobConfig[] = [
     startFunction: () =>
       startWebhookDeliveryWorker(parseInt(process.env.WEBHOOK_SWEEP_INTERVAL_MS || '30000', 10)),
     stopFunction: stopWebhookDeliveryWorker,
+  },
+  // Issue #697: Data replication relay — tails node-health and
+  // consensus-history tables into configured external sinks
+  // (skynet.replication_sinks, migration 182) every 60 s with per-dataset
+  // checkpoints. Delivery failures raise deduped alerts and never block
+  // core monitoring; the job degrades silently until migration 182 is
+  // applied.
+  {
+    name: 'ReplicationRelay',
+    enabled: process.env.ENABLE_REPLICATION_RELAY !== 'false',
+    intervalMs: parseInt(process.env.REPLICATION_RELAY_INTERVAL_MS || '60000', 10),
+    startFunction: startReplicationRelay,
+  },
+  // Issue #697: Daily bulk historical exports — hourly sweep that generates
+  // the previous UTC day's CSV snapshot per dataset
+  // (skynet.export_snapshots, migration 182), mirrored to active S3 sinks.
+  // Downloads via /api/v1/exports/snapshots/{id}.
+  {
+    name: 'HistoricalExportScheduler',
+    enabled: process.env.ENABLE_HISTORICAL_EXPORTS !== 'false',
+    intervalMs: parseInt(process.env.HISTORICAL_EXPORT_SWEEP_INTERVAL_MS || String(60 * 60_000), 10),
+    startFunction: startHistoricalExportScheduler,
   },
 ];
 

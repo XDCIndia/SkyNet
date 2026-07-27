@@ -1,12 +1,16 @@
 /**
- * POST /api/v1/rum
+ * /api/v1/rum — Real User Monitoring.
  *
- * Real User Monitoring ingest endpoint (#141).
- * Receives web-vitals metrics (FCP, LCP, CLS, INP, TTFB) from the client
- * via navigator.sendBeacon and logs them as structured JSON.
+ * POST (#141, extended by #692): receives web-vitals metrics (FCP, LCP, CLS,
+ * INP, TTFB) from the client via navigator.sendBeacon. Originally log-only;
+ * #692 also persists each beacon to skynet.rum_events (migration 184) so the
+ * /errors dashboard panel can chart real percentiles. Persistence is
+ * best-effort — a missing table or DB hiccup still returns 204, the beacon
+ * path must never error the client.
  *
- * Storage follow-up: persist to a time-series store (InfluxDB / Postgres
- * with TimescaleDB extension). This sprint only logs — that's intentional.
+ * GET (#692): aggregated percentiles (p50/p75/p95) and rating counts per
+ * page + metric over a recent window (?hours=, default 24, max 720).
+ * Dashboard read, same posture as the other dashboard GET routes.
  *
  * No CSRF exemption needed: this is a POST from same-origin sendBeacon
  * with no custom auth header, and the payload is non-sensitive perf data.
@@ -14,6 +18,9 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
+import { withErrorHandling } from '@/lib/errors';
+import { authenticateRequest, unauthorizedResponse, isDashboardReadRequest } from '@/lib/auth';
+import { ingestRumEvent, summarizeRum, RUM_METRICS, type RumMetricName } from '@/lib/error-inbox';
 
 interface WebVitalPayload {
   name?: string;
@@ -22,6 +29,8 @@ interface WebVitalPayload {
   delta?: number;
   id?: string;
   navigationType?: string;
+  page?: string;
+  sessionId?: string;
 }
 
 export const runtime = 'nodejs';
@@ -47,9 +56,49 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       userAgent: request.headers.get('user-agent') ?? null,
     });
 
+    // #692: persist for the dashboard RUM panel. Best-effort — failures are
+    // logged inside ingestRumEvent's caller path and must not change the 204.
+    if (RUM_METRICS.includes(body.name as RumMetricName)) {
+      await ingestRumEvent({
+        metric: body.name as RumMetricName,
+        value: body.value,
+        page: body.page ?? '/',
+        rating: body.rating ?? null,
+        navigation_type: body.navigationType ?? null,
+        metric_id: body.id ?? null,
+        session_id: body.sessionId ?? null,
+        user_agent: request.headers.get('user-agent'),
+      }).catch(() => false);
+    }
+
     return new NextResponse(null, { status: 204 });
   } catch {
     // sendBeacon payloads can arrive malformed — swallow silently
     return new NextResponse(null, { status: 204 });
   }
 }
+
+async function getHandler(request: NextRequest): Promise<NextResponse> {
+  if (!isDashboardReadRequest(request)) {
+    const auth = await authenticateRequest(request);
+    if (!auth.valid) {
+      return unauthorizedResponse(auth.error);
+    }
+  }
+
+  const { searchParams } = new URL(request.url);
+  const hoursParam = Number(searchParams.get('hours') ?? '24');
+  const hours = Number.isFinite(hoursParam) ? hoursParam : 24;
+
+  const { aggregates, tableMissing } = await summarizeRum(hours);
+
+  return NextResponse.json({
+    success: true,
+    data: aggregates,
+    hours,
+    table_missing: tableMissing,
+    generated_at: new Date().toISOString(),
+  });
+}
+
+export const GET = withErrorHandling(getHandler);

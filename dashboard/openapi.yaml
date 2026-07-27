@@ -321,6 +321,15 @@ paths:
       responses:
         '200':
           description: Success
+  /api/cron/export-snapshots:
+    post:
+      summary: Submit cron export snapshots
+      description: Deprecated unversioned route. No public successor.
+      deprecated: true
+      tags: [legacy]
+      responses:
+        '200':
+          description: Success
   /api/cron/heartbeat-check:
     post:
       summary: Evaluate heartbeat dead-man's-switch monitors
@@ -1297,6 +1306,73 @@ paths:
       responses:
         '200':
           description: Success
+  /api/v1/errors:
+    get:
+      summary: List error groups in the errors inbox (#692)
+      description: >-
+        Issue #692 — fingerprinted error groups from skynet.error_groups
+        (migration 184), most recently seen first. Query params: status
+        (open|resolved|ignored|all, default open), level
+        (fatal|error|warning|info), limit (1-100, default 50), offset.
+        Anonymous callers get the same public posture as other dashboard
+        reads; groups never carry stack traces (see the fingerprint detail
+        route).
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Ingest error events for fingerprinted grouping (#692)
+      description: >-
+        Issue #692 — body is one event or { events: [...] } (max 25) with
+        { message, stack?, url?, level?, source?, release?, environment?,
+        context?, occurred_at? }. Each event is fingerprinted (normalized
+        message + top app stack frame + page path) and rolled up into its
+        group; a new event on a resolved group re-opens it. Public beacon
+        endpoint — strictly validated and rate-limited per client IP.
+        Returns 202 with the touched group ids.
+      tags: [v1]
+      security: []
+      responses:
+        '202':
+          description: Accepted
+  /api/v1/errors/{fingerprint}:
+    get:
+      summary: Get an error group with its newest events (#692)
+      description: >-
+        Issue #692 — group detail plus up to 50 newest events from
+        skynet.error_events. Anonymous callers get events without stacks
+        (same optional-auth posture as /api/v1/issues, #486).
+      tags: [v1]
+      parameters:
+        - name: fingerprint
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+        '404':
+          description: Error group not found
+    patch:
+      summary: Triage an error group (#692)
+      description: >-
+        Issue #692 — body { status: open|resolved|ignored }. Auth required.
+        Resolving stamps resolved_at; a later event re-opens the group
+        (regression).
+      tags: [v1]
+      parameters:
+        - name: fingerprint
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+        '404':
+          description: Error group not found
   /api/v1/events/subscriptions:
     get:
       summary: List outbound event subscriptions (#755)
@@ -1392,9 +1468,47 @@ paths:
           description: Explorer freshness and lag history
         '401':
           description: Unauthorized
+  /api/v1/exports/snapshots:
+    get:
+      summary: List exports snapshots
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Submit exports snapshots
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+  /api/v1/exports/snapshots/{id}:
+    get:
+      summary: Get exports snapshots
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
   /api/v1/fleet/config-drift:
     get:
       summary: List fleet config drift
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+  /api/v1/fleet/logs:
+    get:
+      summary: List fleet logs
       description: Auto-generated scaffold — hand-fill request/response details.
       tags: [v1]
       responses:
@@ -1858,6 +1972,14 @@ paths:
           description: Label (or null) for the address
         '400':
           description: Invalid address format
+  /api/v1/logs/ingest:
+    post:
+      summary: Submit logs ingest
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
   /api/v1/maintenance/cleanup:
     get:
       summary: Get data cleanup status
@@ -2801,11 +2923,35 @@ paths:
       responses:
         '200':
           description: Success
+  /api/v1/network/rpc-capacity:
+    get:
+      summary: List network rpc capacity
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Submit network rpc capacity
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
   /api/v1/network/rpc-health:
     get:
       summary: List network rpc health
       description: Auto-generated scaffold — hand-fill request/response details.
       tags: [v1]
+      responses:
+        '200':
+          description: Success
+  /api/v1/network/rpc-latency-leaderboard:
+    get:
+      summary: List network rpc latency leaderboard
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
       responses:
         '200':
           description: Success
@@ -3757,11 +3903,77 @@ paths:
       responses:
         '200':
           description: Success
+  /api/v1/replication/sinks:
+    get:
+      summary: List replication sinks
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Submit replication sinks
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+  /api/v1/replication/sinks/{id}:
+    delete:
+      summary: Delete replication sinks
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+    get:
+      summary: Get replication sinks
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+    patch:
+      summary: Update replication sinks
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
   /api/v1/rum:
     post:
       summary: Submit a real-user-monitoring beacon
       tags: [v1]
       security: []
+      responses:
+        '200':
+          description: Success
+    get:
+      summary: Aggregate RUM web-vitals percentiles per page (#692)
+      description: >-
+        Issue #692 — p50/p75/p95 and rating counts per page + metric
+        (CLS|FCP|FID|INP|LCP|TTFB) over the skynet.rum_events beacons
+        persisted by the POST beacon. Query param: hours (default 24, max
+        720). Backs the /errors dashboard RUM panel.
+      tags: [v1]
       responses:
         '200':
           description: Success
@@ -3899,6 +4111,34 @@ paths:
           description: Unauthorized
         '404':
           description: Drill not found
+  /api/v1/security/posture:
+    get:
+      summary: Public network security posture score (0-100) with tier (#706)
+      description: >-
+        Issue #706. Computes a fleet-wide security posture score (0-100) and
+        tier classification — excellent (>=90), good (>=75), fair (>=60),
+        poor (>=40), critical (<40); an empty fleet yields score:null /
+        tier:unknown. Weighted components: client CVE exposure (#705, 30),
+        client diversity concentration (20), per-family version currency
+        (15), config drift vs baseline (#730, 15) and active alerts (20).
+        Each evaluation is snapshotted to skynet.network_security_posture
+        (migration 183); pass history=N (1-100) to include the N most recent
+        snapshots. Degrades gracefully: unavailable optional sources drop out
+        of the weighted average, and persisted:false is returned when
+        migration 183 has not been applied.
+      operationId: getSecurityPosture
+      tags: [v1, security]
+      security: []
+      parameters:
+        - in: query
+          name: history
+          schema: { type: integer, minimum: 1, maximum: 100 }
+          description: Include the N most recent posture snapshots, newest first.
+      responses:
+        '200':
+          description: Posture score, tier, component breakdown and optional history
+        '400':
+          description: Invalid history filter
   /api/v1/security/sandwich-attacks:
     get:
       summary: Sandwich-attack heuristic detection on XDC DEX swaps (#744)

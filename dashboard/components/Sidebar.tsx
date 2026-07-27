@@ -37,6 +37,7 @@ import {
   Wallet,
   Briefcase,
   Workflow,
+  ScrollText,
 } from 'lucide-react';
 import { Button } from './ui';
 import { ICON_NAV } from '@/lib/design-tokens';
@@ -112,6 +113,7 @@ const navGroups: NavGroup[] = [
       { id: 'consensus',   label: 'Consensus',          icon: <ShieldCheck className={ICON_NAV} />, path: '/dashboard/consensus' },
       { id: 'multi-client',label: 'Multi-Client',       icon: <Layers className={ICON_NAV} />,      path: '/dashboard/multi-client' },
       { id: 'clients',     label: 'Client Versions',    icon: <Boxes className={ICON_NAV} />,        path: '/clients' },
+      { id: 'fleet-logs',  label: 'Fleet Logs',         icon: <ScrollText className={ICON_NAV} />,   path: '/fleet/logs' },
       { id: 'skyone',      label: 'SkyOne Dashboard',   icon: <Monitor className={ICON_NAV} />,     path: '/skyone' },
     ],
   },
