@@ -124,8 +124,26 @@ wait_for_health() {
     # a check that cries wolf gets ignored, and then a real outage slips
     # through. Only 1xx-5xx counts as up.
     if [[ "${http_code}" =~ ^[1-5][0-9][0-9]$ ]]; then
-      ok "Health endpoint responded (HTTP ${http_code}) after restart"
-      return 0
+      # The process is up. Now decide whether it is HEALTHY, which is a
+      # different question and became a meaningful one with #809: the beacon
+      # now returns 503 when the DB *write* path is broken while reads still
+      # succeed. Treating that as success would let a deploy that broke writes
+      # report itself green — exactly the blindness #809 fixed in the endpoint,
+      # reintroduced one layer up in the gate.
+      if [[ "${http_code}" == "200" ]]; then
+        ok "Health endpoint healthy (HTTP 200) after restart"
+        return 0
+      fi
+
+      if [[ "${ALLOW_DEGRADED_HEALTH:-0}" == "1" ]]; then
+        warn "Health endpoint responded HTTP ${http_code} (degraded) — continuing because ALLOW_DEGRADED_HEALTH=1"
+        return 0
+      fi
+
+      error "Health endpoint responded HTTP ${http_code}, not 200 — the app is up but UNHEALTHY."
+      error "Inspect ${health_url} (503 = a component such as db_write is down; see #809)."
+      error "To deploy anyway — e.g. when the degradation is what you are fixing — re-run with ALLOW_DEGRADED_HEALTH=1."
+      return 1
     fi
 
     sleep "${HEALTH_POLL}"
