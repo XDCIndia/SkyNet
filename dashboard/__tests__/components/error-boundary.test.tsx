@@ -19,12 +19,12 @@ describe('ErrorBoundary', () => {
 
   it('derives error state from a caught error', () => {
     const error = new Error('render exploded');
-    expect(ErrorBoundary.getDerivedStateFromError(error)).toEqual({ error });
+    expect(ErrorBoundary.getDerivedStateFromError(error)).toEqual({ error, reloading: false });
   });
 
   it('renders a recovery card with retry when an error is caught', () => {
     const boundary = new ErrorBoundary({ children: null, section: 'Database panel' });
-    boundary.state = { error: new Error('render exploded') };
+    boundary.state = { error: new Error('render exploded'), reloading: false };
     const html = renderToStaticMarkup(createElement('div', null, boundary.render()));
     expect(html).toContain('Database panel failed to load');
     expect(html).toContain('Retry');
@@ -37,7 +37,7 @@ describe('ErrorBoundary', () => {
       children: null,
       fallback: (error) => createElement('span', null, `custom: ${error.message}`),
     });
-    boundary.state = { error: new Error('boom') };
+    boundary.state = { error: new Error('boom'), reloading: false };
     const html = renderToStaticMarkup(createElement('div', null, boundary.render()));
     expect(html).toContain('custom: boom');
   });
