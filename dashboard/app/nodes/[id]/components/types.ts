@@ -53,8 +53,11 @@ export interface NodeStatus {
   uptime?: number;
   highestBlock?: number;
   syncInfo?: {
-    blocksPerSec?: number;
-    etaSeconds?: number;
+    /** smoothed recent blocks/sec; null when there isn't enough history yet */
+    blocksPerSec?: number | null;
+    /** seconds to chain tip at the current rate; null when the rate is
+     *  zero/stalled, the node is already synced, or the ETA isn't sane */
+    etaSeconds?: number | null;
   };
   system: {
     cpuPercent: number;

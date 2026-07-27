@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { authenticateRequest, unauthorizedResponse, isDashboardReadRequest, notFoundResponse } from '@/lib/auth';
+import { computeSyncRate, type MetricSample } from '@/lib/sync-rate';
 
 // UUID regex validator per RFC 4122
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -110,8 +111,27 @@ export async function GET(
     // Get pending commands count
     const commandsResult = await query(
       `SELECT COUNT(*) as pending_commands
-       FROM skynet.command_queue 
+       FROM skynet.command_queue
        WHERE node_id = $1 AND status = 'pending'`,
+      [id]
+    );
+
+    // Get recent block-height samples for the sync rate/ETA (Issue #80).
+    // Bounded to a 15-minute window (matches lib/sync-rate.ts's lookback) and
+    // capped with LIMIT so this stays a cheap index-only lookup against the
+    // ~3.5M-row node_metrics table — measured 2-5ms against the live index
+    // (node_id, collected_at DESC), see idx_node_metrics_node_collected. The
+    // cap is generous (not e.g. 30-40) because some ingestion paths report
+    // many samples per second rather than the nominal ~30s agent cadence; a
+    // small cap would truncate the window to a few seconds of span for those
+    // nodes and starve the rate calculation.
+    const rateSamplesResult = await query(
+      `SELECT block_height, collected_at
+       FROM skynet.node_metrics
+       WHERE node_id = $1
+       AND collected_at > NOW() - INTERVAL '15 minutes'
+       ORDER BY collected_at DESC
+       LIMIT 1000`,
       [id]
     );
 
@@ -160,6 +180,18 @@ export async function GET(
       ? Math.min(100, Math.round((nodeBlock / networkHeight) * 10000) / 100)
       : latestMetrics?.sync_percent ?? 0;
 
+    // Sync rate + ETA (Issue #80) — derived from consecutive node_metrics
+    // samples, same linear-fit-over-a-window approach as the stall predictor.
+    // Both fields come back null (never 0/Infinity) when history is thin or
+    // the rate doesn't support a sane ETA; see lib/sync-rate.ts.
+    const rateSamples: MetricSample[] = rateSamplesResult.rows.map((row: any) => ({
+      collectedAt: new Date(row.collected_at).getTime(),
+      blockHeight: row.block_height !== null && row.block_height !== undefined
+        ? parseInt(row.block_height, 10)
+        : null,
+    }));
+    const syncInfo = computeSyncRate(rateSamples, nodeBlock, networkHeight);
+
     return NextResponse.json({
       node: {
         id: node.id,
@@ -195,6 +227,7 @@ export async function GET(
         networkHeight,
         isSyncing: accurateSyncPercent < 99.9,
         syncPercent: accurateSyncPercent,
+        syncInfo,
         peerCount: latestMetrics?.peer_count,
         activePeers: parseInt(peersResult.rows[0]?.active_peers || '0'),
         txPoolPending: latestMetrics?.tx_pool_pending,
