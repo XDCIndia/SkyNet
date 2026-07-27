@@ -84,8 +84,8 @@ function SyncProgressBar({ blockHeight, networkHeight, syncPercent, blocksPerSec
   blockHeight?: number;
   networkHeight?: number;
   syncPercent?: number;
-  blocksPerSec?: number;
-  etaSeconds?: number;
+  blocksPerSec?: number | null;
+  etaSeconds?: number | null;
 }) {
   const pct = syncPercent ?? (
     blockHeight && networkHeight && networkHeight > 0
@@ -119,14 +119,14 @@ function SyncProgressBar({ blockHeight, networkHeight, syncPercent, blocksPerSec
         </div>
       )}
       <div className="grid grid-cols-2 gap-3 pt-2">
-        <div className="p-2 rounded-lg bg-[var(--bg-hover)] text-center">
-          <div className="text-[10px] uppercase tracking-wider text-[var(--text-tertiary)]">Blocks/sec</div>
+        <div className="p-2 rounded-xl bg-[var(--bg-hover)] text-center">
+          <div className="text-xs uppercase tracking-wider text-[var(--text-tertiary)]">Blocks/sec</div>
           <div className="text-sm font-medium font-mono-nums text-[var(--text-primary)]">
             {bps !== undefined && bps > 0 ? bps.toFixed(1) : '—'}
           </div>
         </div>
-        <div className="p-2 rounded-lg bg-[var(--bg-hover)] text-center">
-          <div className="text-[10px] uppercase tracking-wider text-[var(--text-tertiary)]">ETA</div>
+        <div className="p-2 rounded-xl bg-[var(--bg-hover)] text-center">
+          <div className="text-xs uppercase tracking-wider text-[var(--text-tertiary)]">ETA</div>
           <div className="text-sm font-medium font-mono-nums text-[var(--accent-blue)]">
             {eta !== undefined ? formatEta(eta) : '—'}
           </div>
