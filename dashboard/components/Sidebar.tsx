@@ -112,6 +112,7 @@ const navGroups: NavGroup[] = [
     items: [
       { id: 'executive',    label: 'Executive',         icon: <Building2 className={ICON_NAV} />,   path: '/executive' },
       { id: 'analytics',   label: 'Analytics',          icon: <TrendingUp className={ICON_NAV} />,  path: '/analytics' },
+      { id: 'benchmark',   label: 'Node Benchmark',     icon: <BarChart3 className={ICON_NAV} />,   path: '/nodes/benchmark' },
       { id: 'economics',   label: 'Economics',          icon: <Coins className={ICON_NAV} />,       path: '/economics' },
       { id: 'sla',         label: 'SLA & Compliance',   icon: <FileText className={ICON_NAV} />,    path: '/sla' },
       { id: 'consensus',   label: 'Consensus',          icon: <ShieldCheck className={ICON_NAV} />, path: '/dashboard/consensus' },
