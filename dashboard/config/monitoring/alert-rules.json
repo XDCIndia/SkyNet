@@ -1,0 +1,67 @@
+{
+  "version": "2026-07-27.1",
+  "description": "Fleet-wide alert rules managed as code (issue #682). Applied to skynet.alert_rules via POST /api/v1/monitoring/config; rules created here carry config_slug and are managed exclusively by this file — removing a rule here disables it on the next sync.",
+  "alertRules": [
+    {
+      "slug": "node-offline",
+      "name": "Node offline",
+      "description": "No heartbeat received for 5+ minutes",
+      "conditionType": "node_offline",
+      "thresholdValue": 5,
+      "durationMinutes": 5,
+      "severity": "critical",
+      "cooldownMinutes": 30
+    },
+    {
+      "slug": "sync-stall",
+      "name": "Sync stall",
+      "description": "Block height unchanged for 10+ minutes while the node stays online",
+      "conditionType": "sync_stall",
+      "thresholdValue": 10,
+      "durationMinutes": 5,
+      "severity": "warning",
+      "cooldownMinutes": 30
+    },
+    {
+      "slug": "peer-drop",
+      "name": "Peer drop",
+      "description": "Peer count fell below 2",
+      "conditionType": "peer_count",
+      "thresholdValue": 2,
+      "durationMinutes": 5,
+      "severity": "warning",
+      "cooldownMinutes": 30
+    },
+    {
+      "slug": "block-divergence",
+      "name": "Block divergence",
+      "description": "Nodes report different block hashes at the same height",
+      "conditionType": "block_divergence",
+      "thresholdValue": 1,
+      "durationMinutes": 5,
+      "severity": "critical",
+      "cooldownMinutes": 30
+    },
+    {
+      "slug": "disk-usage-high",
+      "name": "Disk usage high",
+      "description": "Disk usage above 85% with a 5-point restore dead band",
+      "conditionType": "disk_usage",
+      "thresholdValue": 85,
+      "restoreThresholdValue": 80,
+      "durationMinutes": 10,
+      "severity": "warning",
+      "cooldownMinutes": 60
+    },
+    {
+      "slug": "sync-behind-fleet",
+      "name": "Sync behind fleet",
+      "description": "Node is more than 100 blocks behind the fleet max height",
+      "conditionType": "sync_behind",
+      "thresholdValue": 100,
+      "durationMinutes": 5,
+      "severity": "warning",
+      "cooldownMinutes": 30
+    }
+  ]
+}

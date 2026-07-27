@@ -1,0 +1,69 @@
+/**
+ * Cron endpoint: metric retention lifecycle — Issue #681
+ *
+ * Runs one runMetricRetentionLifecycle() pass:
+ *   1. rollup policy — aggregate raw skynet.node_metrics samples older than
+ *      METRICS_ROLLUP_AFTER_HOURS (default 24h) into 1-hour rollups
+ *      (skynet.rollup_node_metrics_1h, migration 198);
+ *   2. cold-tier export — move rollups older than
+ *      METRICS_ROLLUP_HOT_RETENTION_DAYS (default 90d) to the configured
+ *      S3-compatible bucket as one NDJSON object per UTC day, recorded in the
+ *      skynet.cold_tier_exports manifest, then removed from the warm tier
+ *      (unless METRICS_COLD_DELETE_AFTER_EXPORT=false).
+ *
+ * The same pass runs in-process as the MetricRetentionLifecycle background job
+ * every METRICS_RETENTION_SWEEP_INTERVAL_MS (default 1 h); this endpoint exists
+ * for external schedulers and manual runs, e.g.:
+ *
+ *   curl -X POST https://<skynet-host>/api/cron/metric-retention \
+ *     -H "Authorization: Bearer $CRON_SECRET"
+ */
+
+import { NextRequest, NextResponse } from 'next/server';
+import crypto from 'crypto';
+import { query } from '@/lib/db';
+import { runMetricRetentionLifecycle, retentionConfigFromEnv } from '@/lib/metric-retention';
+
+function isAuthorized(request: NextRequest): boolean {
+  // Fail closed when unset (#536 pattern): `Bearer ${undefined}` must never
+  // authenticate.
+  const cronSecret = process.env.CRON_SECRET;
+  if (!cronSecret) return false;
+  const authBuf = Buffer.from(request.headers.get('authorization') ?? '');
+  const expectedBuf = Buffer.from(`Bearer ${cronSecret}`);
+  return authBuf.length === expectedBuf.length && crypto.timingSafeEqual(authBuf, expectedBuf);
+}
+
+export async function POST(request: NextRequest): Promise<NextResponse> {
+  if (!process.env.CRON_SECRET) {
+    console.error('[Cron MetricRetention] CRON_SECRET not configured — refusing to run');
+    return NextResponse.json({ error: 'Cron not configured' }, { status: 503 });
+  }
+  if (!isAuthorized(request)) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
+  try {
+    const result = await runMetricRetentionLifecycle(query, retentionConfigFromEnv());
+    return NextResponse.json({
+      success: !('skipped' in result.rollup) && !result.coldExport.error,
+      ranAt: result.ranAt,
+      rollup: result.rollup,
+      coldExport: {
+        enabled: result.coldExport.enabled,
+        exportedDays: result.coldExport.exported.length,
+        exportedRows: result.coldExport.exported.reduce((acc, d) => acc + d.rows, 0),
+        exportedBytes: result.coldExport.exported.reduce((acc, d) => acc + d.bytes, 0),
+        pendingDays: result.coldExport.pendingDays,
+        days: result.coldExport.exported,
+        ...(result.coldExport.error && { error: result.coldExport.error }),
+      },
+    });
+  } catch (error: any) {
+    console.error('[Cron MetricRetention Error]', error);
+    return NextResponse.json(
+      { error: 'Internal server error', details: error.message },
+      { status: 500 }
+    );
+  }
+}

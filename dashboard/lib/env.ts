@@ -127,6 +127,10 @@ const envSchema = z.object({
   // Optional GitHub developer-activity ingestion (#757)
   GITHUB_ORG: z.string().optional().default('XDCIndia'),
   GITHUB_TOKEN: z.string().optional(),
+
+  // Optional DefiLlama peer-chain comparables ingestion (#678)
+  // Comma-separated DefiLlama chain names; defaults in lib/defillama.ts.
+  PEER_CHAINS: z.string().optional(),
 });
 
 export type ValidatedEnv = z.infer<typeof envSchema>;

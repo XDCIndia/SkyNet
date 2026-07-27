@@ -5,6 +5,12 @@
 # Implements automated data retention for time-series metrics tables
 # to prevent unbounded database growth.
 #
+# Issue #681: the script is lifecycle-aware. Raw node_metrics are deleted only
+# after their 1-hour rollup exists in skynet.node_metrics_hourly (migration
+# 194), and warm rollups are deleted only after a cold_tier_exports manifest
+# entry proves they were archived to the S3 cold tier — nothing is blindly
+# deleted (RETENTION_REQUIRE_ROLLUP=true, the default).
+#
 # Usage: ./scripts/data-retention.sh [apply|dry-run|status]
 #===============================================================================
 
@@ -20,6 +26,13 @@ RETENTION_DAYS_AGGREGATED="${RETENTION_DAYS_AGGREGATED:-90}"
 RETENTION_DAYS_INCIDENTS="${RETENTION_DAYS_INCIDENTS:-365}"
 BATCH_SIZE="${BATCH_SIZE:-10000}"
 DRY_RUN="${DRY_RUN:-false}"
+# Issue #681: lifecycle guard. When true (default) raw node_metrics are only
+# deleted once their hour bucket exists in skynet.node_metrics_hourly
+# (migration 198), and warm rollups are only deleted once covered by a
+# cold_tier_exports manifest entry — the script never deletes data that has
+# not been rolled up / archived. Set to 'false' to restore the old
+# delete-only behavior.
+RETENTION_REQUIRE_ROLLUP="${RETENTION_REQUIRE_ROLLUP:-true}"
 
 # Database connection
 # Preferred source: DATABASE_URL (what dashboard/.env actually sets). The DB_*
@@ -137,9 +150,30 @@ get_table_size() {
     query "SELECT pg_size_pretty(pg_total_relation_size('${DB_SCHEMA}.${table}'))" | xargs
 }
 
+table_exists() {
+    local table="$1"
+    [[ "$(query "SELECT EXISTS (SELECT FROM information_schema.tables WHERE table_schema = '${DB_SCHEMA}' AND table_name = '${table}')" | xargs)" == "t" ]]
+}
+
 # Clean old node_metrics
 retain_node_metrics() {
     log_info "Processing node_metrics retention..."
+
+    # Issue #681 lifecycle guard: raw samples must be rolled up to
+    # skynet.node_metrics_hourly (migration 198) before they may be deleted,
+    # otherwise multi-year trend history is silently lost.
+    local rollup_guard=""
+    if [[ "$RETENTION_REQUIRE_ROLLUP" == "true" ]]; then
+        if ! table_exists "node_metrics_hourly"; then
+            log_warn "skynet.node_metrics_hourly missing (migration 198 not applied) — skipping node_metrics deletion so un-rolled-up data is not lost. Set RETENTION_REQUIRE_ROLLUP=false to override."
+            return 0
+        fi
+        rollup_guard="AND EXISTS (
+                            SELECT 1 FROM ${DB_SCHEMA}.node_metrics_hourly h
+                            WHERE h.node_id = nm.node_id
+                              AND h.bucket = date_trunc('hour', nm.collected_at)
+                        )"
+    fi
     
     local count_before
     count_before=$(get_table_count "node_metrics")
@@ -156,9 +190,10 @@ retain_node_metrics() {
                 WITH deleted AS (
                     DELETE FROM ${DB_SCHEMA}.node_metrics
                     WHERE id IN (
-                        SELECT id FROM ${DB_SCHEMA}.node_metrics
-                        WHERE collected_at < NOW() - INTERVAL '${RETENTION_DAYS_METRICS} days'
-                        ORDER BY collected_at
+                        SELECT id FROM ${DB_SCHEMA}.node_metrics nm
+                        WHERE nm.collected_at < NOW() - INTERVAL '${RETENTION_DAYS_METRICS} days'
+                        ${rollup_guard}
+                        ORDER BY nm.collected_at
                         LIMIT ${BATCH_SIZE}
                     )
                     RETURNING id
@@ -174,11 +209,55 @@ retain_node_metrics() {
     
     if [[ "$DRY_RUN" == "true" ]]; then
         local would_delete
-        would_delete=$(get_table_count "node_metrics" "collected_at < NOW() - INTERVAL '${RETENTION_DAYS_METRICS} days'")
+        would_delete=$(query "
+            SELECT COUNT(*) FROM ${DB_SCHEMA}.node_metrics nm
+            WHERE nm.collected_at < NOW() - INTERVAL '${RETENTION_DAYS_METRICS} days'
+            ${rollup_guard}
+        " | xargs)
         log_warn "[DRY-RUN] Would delete $would_delete rows older than $RETENTION_DAYS_METRICS days"
     else
         log_info "Total deleted: $deleted rows"
         log_info "Remaining node_metrics rows: $(get_table_count "node_metrics")"
+    fi
+}
+
+# Issue #681: prune warm-tier rollups (skynet.node_metrics_hourly) — but only
+# ranges that the cold-tier manifest (skynet.cold_tier_exports) proves have
+# been exported to S3. Never deletes un-archived rollups.
+retain_metric_rollups() {
+    log_info "Processing node_metrics_hourly (warm tier) retention..."
+
+    if ! table_exists "node_metrics_hourly"; then
+        log_warn "node_metrics_hourly table does not exist, skipping"
+        return 0
+    fi
+
+    local count_before
+    count_before=$(get_table_count "node_metrics_hourly")
+    log_info "Current node_metrics_hourly rows: $count_before"
+
+    if [[ "$RETENTION_REQUIRE_ROLLUP" == "true" ]]; then
+        if ! table_exists "cold_tier_exports"; then
+            log_warn "skynet.cold_tier_exports missing (migration 198 not applied) — skipping warm-rollup deletion so un-archived data is not lost. Set RETENTION_REQUIRE_ROLLUP=false to override."
+            return 0
+        fi
+        execute_sql "
+            DELETE FROM ${DB_SCHEMA}.node_metrics_hourly h
+            WHERE h.bucket < NOW() - INTERVAL '${RETENTION_DAYS_AGGREGATED} days'
+              AND EXISTS (
+                  SELECT 1 FROM ${DB_SCHEMA}.cold_tier_exports e
+                  WHERE h.bucket >= e.range_start AND h.bucket < e.range_end
+              )
+        " "Delete warm rollups older than $RETENTION_DAYS_AGGREGATED days that are exported to the cold tier"
+    else
+        execute_sql "
+            DELETE FROM ${DB_SCHEMA}.node_metrics_hourly
+            WHERE bucket < NOW() - INTERVAL '${RETENTION_DAYS_AGGREGATED} days'
+        " "Delete warm rollups older than $RETENTION_DAYS_AGGREGATED days"
+    fi
+
+    if [[ "$DRY_RUN" == "false" ]]; then
+        log_info "Remaining node_metrics_hourly rows: $(get_table_count "node_metrics_hourly")"
     fi
 }
 
@@ -289,8 +368,9 @@ show_status() {
     log_info "Retention Configuration:"
     log_info "  Node metrics: $RETENTION_DAYS_METRICS days"
     log_info "  Raw data (peers/stats_blocks): $RETENTION_DAYS_RAW days"
-    log_info "  Aggregated metrics: $RETENTION_DAYS_AGGREGATED days"
+    log_info "  Aggregated metrics (warm rollups): $RETENTION_DAYS_AGGREGATED days"
     log_info "  Incidents: $RETENTION_DAYS_INCIDENTS days"
+    log_info "  Lifecycle guard (#681): $RETENTION_REQUIRE_ROLLUP"
     echo
     
     log_info "Table Status:"
@@ -303,6 +383,27 @@ show_status() {
         size=$(get_table_size "$table")
         log_info "  $table: $count rows, $size"
     done
+
+    # Issue #681: warm/cold tier status (only once migration 198 is applied)
+    if table_exists "node_metrics_hourly"; then
+        log_info "  node_metrics_hourly (warm): $(get_table_count "node_metrics_hourly") rows, $(get_table_size "node_metrics_hourly")"
+        local unrolled
+        unrolled=$(query "
+            SELECT COUNT(*) FROM ${DB_SCHEMA}.node_metrics nm
+            WHERE nm.collected_at < NOW() - INTERVAL '${RETENTION_DAYS_METRICS} days'
+              AND NOT EXISTS (
+                  SELECT 1 FROM ${DB_SCHEMA}.node_metrics_hourly h
+                  WHERE h.node_id = nm.node_id
+                    AND h.bucket = date_trunc('hour', nm.collected_at)
+              )
+        " | xargs)
+        log_info "  raw rows > ${RETENTION_DAYS_METRICS}d without a rollup (protected by guard): ~$unrolled rows"
+    fi
+    if table_exists "cold_tier_exports"; then
+        local exports
+        exports=$(get_table_count "cold_tier_exports")
+        log_info "  cold_tier_exports (cold): $exports exported day-objects"
+    fi
     
     echo
     log_info "Old Data Estimates:"
@@ -384,8 +485,14 @@ Environment Variables:
     RETENTION_DAYS_METRICS      node_metrics retention in days (default: 90,
                                 matches skynet.cleanup_old_metrics() from migration 018)
     RETENTION_DAYS_RAW          Raw data retention in days (default: 7)
-    RETENTION_DAYS_AGGREGATED   Aggregated data retention in days (default: 90)
+    RETENTION_DAYS_AGGREGATED   Warm-rollup (node_metrics_hourly) retention in
+                                days (default: 90); only exported ranges are
+                                deleted unless RETENTION_REQUIRE_ROLLUP=false
     RETENTION_DAYS_INCIDENTS    Incident retention in days (default: 365)
+    RETENTION_REQUIRE_ROLLUP    Lifecycle guard (#681, default: true): delete
+                                raw metrics only when their 1h rollup exists,
+                                and warm rollups only when exported to the
+                                cold tier. 'false' restores delete-only mode.
     BATCH_SIZE       Delete batch size (default: 10000)
     SKYNET_HEARTBEAT_URL  Heartbeat monitor push URL (#694); pinged after a
                      successful 'apply'. Empty disables the ping.
@@ -415,6 +522,7 @@ case "${1:-}" in
         DRY_RUN=false
         log_info "Applying data retention policy..."
         retain_node_metrics
+        retain_metric_rollups
         retain_peer_snapshots
         retain_incidents
         retain_audit_logs
@@ -427,6 +535,7 @@ case "${1:-}" in
         DRY_RUN=true
         log_info "Running in dry-run mode..."
         retain_node_metrics
+        retain_metric_rollups
         retain_peer_snapshots
         retain_incidents
         retain_audit_logs

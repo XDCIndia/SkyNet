@@ -1,0 +1,39 @@
+{
+  "version": "2026-07-27.1",
+  "description": "Monitoring checks managed as code (issue #682). Declarative desired-state probes synced to skynet.monitoring_checks via POST /api/v1/monitoring/config.",
+  "checks": [
+    {
+      "slug": "public-rpc-https",
+      "name": "Public RPC HTTPS",
+      "description": "XDC mainnet public RPC endpoint answers HTTPS",
+      "type": "http",
+      "target": "https://rpc.xinfin.network",
+      "intervalSeconds": 60,
+      "timeoutSeconds": 10,
+      "expectedStatus": 200,
+      "severity": "critical"
+    },
+    {
+      "slug": "public-rpc-alt-https",
+      "name": "Public RPC (alternate) HTTPS",
+      "description": "Alternate XDC mainnet public RPC endpoint answers HTTPS",
+      "type": "http",
+      "target": "https://rpc.xdc.network",
+      "intervalSeconds": 60,
+      "timeoutSeconds": 10,
+      "expectedStatus": 200,
+      "severity": "warning"
+    },
+    {
+      "slug": "testnet-rpc-https",
+      "name": "Apothem testnet RPC HTTPS",
+      "description": "Apothem testnet public RPC endpoint answers HTTPS",
+      "type": "http",
+      "target": "https://rpc.apothem.network",
+      "intervalSeconds": 120,
+      "timeoutSeconds": 10,
+      "expectedStatus": 200,
+      "severity": "warning"
+    }
+  ]
+}

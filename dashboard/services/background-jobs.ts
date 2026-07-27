@@ -20,6 +20,7 @@
  * Issue: #727 - Durable webhook delivery retry queue (30-second sweep)
  * Issue: #740 - Scheduled operator reports (hourly sweep, monthly per-operator PDF/email)
  * Issue: #697 - Data replication sinks (60-second relay) + daily bulk historical exports (hourly sweep)
+ * Issue: #681 - Metric retention lifecycle (hourly rollup + S3 cold-tier export sweep)
  */
 
 import { startAlertEngine, stopAlertEngine } from '@/lib/alert-engine';
@@ -39,6 +40,7 @@ import {
 import { backfillRecentEpochs } from '@/lib/sealing-accountability';
 import { startRpcProbeRunner, stopRpcProbeRunner } from './rpc-probe-runner';
 import { startContractWatchPoller, stopContractWatchPoller } from '@/lib/contract-watches';
+import { startChainIndexer, stopChainIndexer } from '@/lib/chain-indexer';
 import { startBridgeInvariantPoller, stopBridgeInvariantPoller } from '@/lib/bridge-invariants';
 import { startPrivilegedOpsPoller, stopPrivilegedOpsPoller } from '@/lib/privileged-ops';
 import { startTreasuryWatchPoller, stopTreasuryWatchPoller } from '@/lib/treasury-watch';
@@ -53,6 +55,7 @@ import { purgeExpiredStatusSubscribers } from '@/lib/status-subscribers';
 import { runScheduledOperatorReports } from '@/lib/operator-reports';
 import { runReplicationRelay } from '@/lib/replication-sinks';
 import { runDueSnapshots } from '@/lib/historical-exports';
+import { runMetricRetentionLifecycle, retentionConfigFromEnv } from '@/lib/metric-retention';
 import { startWebhookDeliveryWorker, stopWebhookDeliveryWorker } from '@/lib/webhook-queue';
 import { recordStallPrediction as recordStallPredictionMetric } from '@/lib/metrics';
 import {
@@ -889,6 +892,30 @@ function startHistoricalExportScheduler(): void {
   });
 }
 
+// ─────────────────────────────────────────────────────────────
+// Issue #681: Metric retention lifecycle
+// Hourly sweep. Rolls raw skynet.node_metrics samples older than
+// METRICS_ROLLUP_AFTER_HOURS (default 24 h) up into 1-hour rollups
+// (skynet.rollup_node_metrics_1h, migration 198), then exports rollups older
+// than METRICS_ROLLUP_HOT_RETENTION_DAYS (default 90 d) to the S3 cold tier
+// (skynet.cold_tier_exports manifest) and prunes them from the warm tier.
+// Tolerates migration 198 not being applied.
+// ─────────────────────────────────────────────────────────────
+
+function startMetricRetentionLifecycle(): void {
+  const intervalMs = parseInt(
+    process.env.METRICS_RETENTION_SWEEP_INTERVAL_MS || String(60 * 60_000),
+    10,
+  );
+  logger.info('[MetricRetention] Starting metric retention lifecycle sweep (hourly)');
+  scheduleJob('MetricRetentionLifecycle', async () => {
+    await runMetricRetentionLifecycle(query, retentionConfigFromEnv());
+  }, {
+    intervalMs,
+    initialDelayMs: 9 * 60_000, // let the DB and collectors settle after boot
+  });
+}
+
 // Configure all background jobs
 const jobs: JobConfig[] = [
   {
@@ -985,6 +1012,20 @@ const jobs: JobConfig[] = [
     startFunction: () =>
       startContractWatchPoller(parseInt(process.env.CONTRACT_WATCH_INTERVAL_MS || '60000', 10)),
     stopFunction: stopContractWatchPoller,
+  },
+  // Issue #679: XDC chain-data indexer — backfills and follows blocks/txs/
+  // logs for registered contracts (skynet.chain_indexer_*, migration 199)
+  // every 30 s, ABI-decoding logs into skynet.chain_logs and rewinding the
+  // cursor on reorgs so decoded APIs never serve orphaned data. Degrades
+  // gracefully when the upstream RPC is down: the chain is marked errored
+  // and retried next cycle, the job never crashes.
+  {
+    name: 'ChainIndexer',
+    enabled: process.env.ENABLE_CHAIN_INDEXER !== 'false',
+    intervalMs: parseInt(process.env.CHAIN_INDEXER_INTERVAL_MS || '30000', 10),
+    startFunction: () =>
+      startChainIndexer(parseInt(process.env.CHAIN_INDEXER_INTERVAL_MS || '30000', 10)),
+    stopFunction: stopChainIndexer,
   },
   // Issue #747: Bridge invariant monitoring — compares locked collateral vs
   // minted representation for configured bridges (skynet.bridge_watches,
@@ -1174,6 +1215,18 @@ const jobs: JobConfig[] = [
     enabled: process.env.ENABLE_HISTORICAL_EXPORTS !== 'false',
     intervalMs: parseInt(process.env.HISTORICAL_EXPORT_SWEEP_INTERVAL_MS || String(60 * 60_000), 10),
     startFunction: startHistoricalExportScheduler,
+  },
+  // Issue #681: Metric retention lifecycle — hourly sweep rolling raw
+  // node_metrics up to 1-hour aggregates (skynet.node_metrics_hourly,
+  // migration 198) and exporting aged rollups to the S3 cold tier
+  // (skynet.cold_tier_exports manifest). The job degrades silently until
+  // migration 198 is applied; the cold export is a no-op until the cold tier
+  // is configured via METRICS_COLD_TIER_*.
+  {
+    name: 'MetricRetentionLifecycle',
+    enabled: process.env.ENABLE_METRIC_RETENTION !== 'false',
+    intervalMs: parseInt(process.env.METRICS_RETENTION_SWEEP_INTERVAL_MS || String(60 * 60_000), 10),
+    startFunction: startMetricRetentionLifecycle,
   },
 ];
 

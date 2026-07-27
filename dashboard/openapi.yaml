@@ -360,6 +360,32 @@ paths:
       responses:
         '200':
           description: Success
+  /api/cron/metric-retention:
+    post:
+      summary: Run the metric retention lifecycle sweep (#681)
+      description: Runs one lifecycle pass — rolls raw skynet.node_metrics samples older than METRICS_ROLLUP_AFTER_HOURS (default 24h) up into 1-hour rollups (skynet.node_metrics_hourly, migration 198), then exports rollups older than METRICS_ROLLUP_HOT_RETENTION_DAYS (default 90d) to the configured S3-compatible cold tier (skynet.cold_tier_exports manifest) and prunes them from the warm tier. Call hourly with the CRON_SECRET bearer token.
+      tags: [legacy, cron]
+      responses:
+        '200':
+          description: Lifecycle sweep summary
+        '401':
+          description: Unauthorized
+        '503':
+          description: Cron not configured
+  /api/cron/peer-fundamentals:
+    post:
+      summary: Ingest peer-chain fundamentals from DefiLlama
+      description: Snapshots chain TVL for the configured peer set from DefiLlama and upserts comparables (rank, share of peer TVL, ratio vs median) into skynet.peer_chain_fundamentals (#678). Call daily with the CRON_SECRET bearer token.
+      tags: [legacy, cron]
+      responses:
+        '200':
+          description: Snapshot upserted
+        '401':
+          description: Unauthorized
+        '502':
+          description: No peer chains matched the DefiLlama payload
+        '503':
+          description: Cron not configured
   /api/cron/sla-check:
     post:
       summary: Evaluate SLA definitions and generate due scheduled reports
@@ -1008,6 +1034,21 @@ paths:
       responses:
         '200':
           description: Success
+  /api/v1/analytics/peer-fundamentals:
+    get:
+      summary: List peer-chain fundamentals comparables (#678)
+      description: >-
+        Returns the TVL timeseries per peer chain plus the latest-day
+        comparables (rank, share of combined peer TVL, ratio vs the median
+        peer) ingested from DefiLlama by /api/cron/peer-fundamentals into
+        skynet.peer_chain_fundamentals. Filterable via range (7d | 30d | 90d,
+        default 30d).
+      operationId: listPeerFundamentals
+      tags: [v1, analytics]
+      security: []
+      responses:
+        '200':
+          description: Peer-chain comparables in ascending day order
   /api/v1/annotations:
     get:
       summary: List event annotations (#693)
@@ -1244,6 +1285,51 @@ paths:
       responses:
         '200':
           description: Active broadcasts (may be an empty list)
+  /api/v1/chain/events:
+    get:
+      summary: List decoded chain events
+      description: >-
+        Human-readable, ABI-decoded contract events stored by the ChainIndexer
+        job (#679) in skynet.chain_logs where topic0 matched a registered
+        event signature. Filterable by chain_id, address, event, tx_hash and
+        block range (?limit default 50, max 500).
+      tags: [v1]
+      responses:
+        '200':
+          description: Decoded events (may be an empty list)
+        '400':
+          description: Invalid filter parameter
+        '401':
+          description: Missing or invalid API key
+  /api/v1/chain/indexer/status:
+    get:
+      summary: Chain indexer lag and health
+      description: >-
+        Per-chain indexer cursor, chain tip, lag, status and last error from
+        skynet.chain_indexer_state, plus the registered decode contracts from
+        skynet.chain_indexer_contracts (#679).
+      tags: [v1]
+      responses:
+        '200':
+          description: Indexer status and registered contracts
+        '401':
+          description: Missing or invalid API key
+  /api/v1/chain/logs:
+    get:
+      summary: List stored chain logs
+      description: >-
+        Raw logs stored by the ChainIndexer job (#679) for registered
+        contracts, including the ABI-decoded payload when topic0 matched a
+        registered event signature. Filterable by chain_id, address, tx_hash
+        and block range (?limit default 50, max 500).
+      tags: [v1]
+      responses:
+        '200':
+          description: Stored logs (may be an empty list)
+        '400':
+          description: Invalid filter parameter
+        '401':
+          description: Missing or invalid API key
   /api/v1/clients/adoption:
     get:
       summary: List clients adoption
@@ -2602,6 +2688,31 @@ paths:
       responses:
         '200':
           description: Success
+  /api/v1/metrics/retention:
+    get:
+      summary: Metric retention lifecycle status (#681)
+      description: Effective tier configuration (raw hot window, rollup window, S3 cold tier with credentials masked), warm-tier rollup coverage (skynet.node_metrics_hourly) and cold-tier export totals (skynet.cold_tier_exports). Warm/cold report available=false until migration 198 is applied.
+      tags: [v1]
+      responses:
+        '200':
+          description: Lifecycle status
+        '401':
+          description: Unauthorized
+  /api/v1/monitoring/config:
+    get:
+      summary: List monitoring config
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Submit monitoring config
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
   /api/v1/multisig-watches:
     get:
       summary: List watched multisigs (#760)
@@ -3015,6 +3126,20 @@ paths:
       responses:
         '200':
           description: Success
+  /api/v1/network/stake-concentration:
+    get:
+      summary: Stake-weighted entity concentration analytics
+      description: >-
+        Masternodes grouped into entities by registration owner address, then
+        HHI, Nakamoto / supermajority coefficients and Gini computed over
+        entity stake shares — one operator running many masternodes counts
+        once, weighted by combined stake (issue #677). Display names come
+        from the curated entity-label registry (#726). Degrades to 200 with
+        available:false when the masternode_snapshots table is missing.
+      tags: [v1, network]
+      responses:
+        '200':
+          description: Entity concentration analytics (or available:false when snapshots are missing)
   /api/v1/network/stats:
     get:
       summary: Get network statistics
@@ -3907,6 +4032,173 @@ paths:
           description: Unauthorized
         '404':
           description: Watch not found
+  /api/v1/rbac/assignments:
+    post:
+      summary: Assign RBAC role to user
+      description: >-
+        Issue #680. Assign a role to a user {userId, roleId}. Idempotent and
+        recorded in the admin audit trail. Master API key required.
+      tags: [v1, rbac]
+      responses:
+        '200':
+          description: Success
+        '401':
+          description: Unauthorized
+        '403':
+          description: Forbidden
+  /api/v1/rbac/audit:
+    get:
+      summary: Admin audit trail
+      description: >-
+        Issue #680. Newest-first audit entries for privileged RBAC actions
+        (org/role/user/provider mutations, role assignments), from
+        skynet.admin_audit_log (migration 197). Optional ?org=<slug> and
+        ?limit=N filters. Master API key required.
+      tags: [v1, rbac]
+      parameters:
+        - name: org
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Success
+        '401':
+          description: Unauthorized
+        '403':
+          description: Forbidden
+  /api/v1/rbac/organizations:
+    get:
+      summary: List RBAC organizations
+      description: >-
+        Issue #680. List organizations from skynet.organizations (migration
+        197). Master API key required.
+      tags: [v1, rbac]
+      responses:
+        '200':
+          description: Success
+        '401':
+          description: Unauthorized
+        '403':
+          description: Forbidden
+    post:
+      summary: Create RBAC organization
+      description: >-
+        Issue #680. Create an organization {slug, name}; built-in roles
+        (admin/operator/viewer) are seeded automatically and the creation is
+        audited. Idempotent per slug. Master API key required.
+      tags: [v1, rbac]
+      responses:
+        '200':
+          description: Success
+        '401':
+          description: Unauthorized
+        '403':
+          description: Forbidden
+  /api/v1/rbac/roles:
+    get:
+      summary: List RBAC roles
+      description: >-
+        Issue #680. List built-in and custom roles, optionally scoped with
+        ?org=<slug>. Master API key required.
+      tags: [v1, rbac]
+      parameters:
+        - name: org
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+        '401':
+          description: Unauthorized
+        '403':
+          description: Forbidden
+    post:
+      summary: Create custom RBAC role
+      description: >-
+        Issue #680. Create a custom role {org, name, description?,
+        permissions[]}; permissions must come from the KNOWN_PERMISSIONS
+        vocabulary and built-in role names are reserved. Master API key
+        required.
+      tags: [v1, rbac]
+      responses:
+        '200':
+          description: Success
+        '401':
+          description: Unauthorized
+        '403':
+          description: Forbidden
+  /api/v1/rbac/sso/providers:
+    get:
+      summary: List SSO providers
+      description: >-
+        Issue #680. List per-org SSO provider configs (secrets by reference
+        only), optionally scoped with ?org=<slug>. Master API key required.
+      tags: [v1, rbac]
+      parameters:
+        - name: org
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+        '401':
+          description: Unauthorized
+        '403':
+          description: Forbidden
+    post:
+      summary: Upsert SSO provider
+      description: >-
+        Issue #680. Create/update a provider {org, name, protocol,
+        issuerUrl, clientId, clientSecretRef?, isEnabled?}; issuer URLs must
+        be HTTPS. Master API key required.
+      tags: [v1, rbac]
+      responses:
+        '200':
+          description: Success
+        '401':
+          description: Unauthorized
+        '403':
+          description: Forbidden
+  /api/v1/rbac/users:
+    get:
+      summary: List RBAC users
+      description: >-
+        Issue #680. List organization members with their role names,
+        optionally scoped with ?org=<slug>. Master API key required.
+      tags: [v1, rbac]
+      parameters:
+        - name: org
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+        '401':
+          description: Unauthorized
+        '403':
+          description: Forbidden
+    post:
+      summary: Create RBAC user
+      description: >-
+        Issue #680. Create (or idempotently update) a member {org, email,
+        displayName?}; email is normalized to lowercase. Master API key
+        required.
+      tags: [v1, rbac]
+      responses:
+        '200':
+          description: Success
+        '401':
+          description: Unauthorized
+        '403':
+          description: Forbidden
   /api/v1/relayer-workflows:
     get:
       summary: List relayer workflows
