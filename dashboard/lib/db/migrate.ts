@@ -230,19 +230,31 @@ export async function migrate(
   const migrations = await loadMigrations();
   const applied = await getAppliedMigrations(pool);
   const appliedIds = new Set(applied.map(a => a.id));
+  // #778: also index by name. schema_migrations enforces UNIQUE(name) while
+  // applied-ness was only ever checked by id, so a migration that got
+  // renumbered (e.g. 002_add_indexes -> 040_add_indexes) looked pending under
+  // its new id, was re-run, and then failed inserting its ledger row on the
+  // name collision — aborting the whole run and stranding every migration
+  // behind it. Treat a name already in the ledger as applied.
+  const appliedNames = new Set(applied.map(a => a.name));
 
   // Startup summary
-  const pending = migrations.filter(m => !appliedIds.has(m.id));
+  const pending = migrations.filter(
+    m => !appliedIds.has(m.id) && !appliedNames.has(m.name)
+  );
   console.log(
     `[migrate] dir=${MIGRATIONS_DIR}  total=${migrations.length}  applied=${applied.length}  pending=${pending.length}`
   );
 
-  // Determine which migrations to apply
+  // Determine which migrations to apply. #778: name check mirrors `pending`
+  // above — a renumbered migration must not be re-run.
+  const isApplied = (m: Migration) =>
+    appliedIds.has(m.id) || appliedNames.has(m.name);
   const toApply = migrations.filter(m => {
     if (target !== undefined) {
-      return m.id <= target && !appliedIds.has(m.id);
+      return m.id <= target && !isApplied(m);
     }
-    return !appliedIds.has(m.id);
+    return !isApplied(m);
   });
 
   if (toApply.length === 0) {
@@ -270,8 +282,14 @@ export async function migrate(
       logger.info(`Applying migration ${migration.id}: ${migration.name}`);
       await client.query(migration.up);
 
+      // #778: schema_migrations enforces UNIQUE(name). A bare INSERT here threw
+      // a unique violation whenever a migration had been renumbered, which
+      // aborted the entire run and left every later migration unapplied AND
+      // unrecorded — the cause of 83 unrecorded migrations and of the missing
+      // indexes in #774 / retention in #228. Reconcile the id instead.
       await client.query(
-        `INSERT INTO ${DB_SCHEMA}.schema_migrations (id, name) VALUES ($1, $2)`,
+        `INSERT INTO ${DB_SCHEMA}.schema_migrations (id, name) VALUES ($1, $2)
+         ON CONFLICT (name) DO UPDATE SET id = EXCLUDED.id`,
         [migration.id, migration.name]
       );
 
