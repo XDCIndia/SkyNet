@@ -23,15 +23,26 @@ async function getHandler(request: NextRequest) {
     metric: searchParams.get('metric') || 'uptime',
   });
 
-  // Determine time interval based on range
-  const rangeConfig: Record<string, { interval: string; bucket: string }> = {
-    '24h': { interval: '24 hours', bucket: '1 hour' },
-    '7d': { interval: '7 days', bucket: '6 hours' },
-    '30d': { interval: '30 days', bucket: '1 day' },
-    '90d': { interval: '90 days', bucket: '3 days' },
+  // Determine time interval based on range. `bucketSeconds` is the bucket
+  // width fed to the portable (non-TimescaleDB) bucketing expression below;
+  // `bucket` stays a human-readable label for the response payload only.
+  const rangeConfig: Record<string, { interval: string; bucket: string; bucketSeconds: number }> = {
+    '24h': { interval: '24 hours', bucket: '1 hour', bucketSeconds: 3600 },
+    '7d': { interval: '7 days', bucket: '6 hours', bucketSeconds: 6 * 3600 },
+    '30d': { interval: '30 days', bucket: '1 day', bucketSeconds: 24 * 3600 },
+    '90d': { interval: '90 days', bucket: '3 days', bucketSeconds: 3 * 24 * 3600 },
   };
 
-  const { interval, bucket } = rangeConfig[params.range]!;
+  const { interval, bucket, bucketSeconds } = rangeConfig[params.range]!;
+
+  // Plain-Postgres time bucketing (#802): the TimescaleDB-only bucketing
+  // function this route used to call requires an extension that is not
+  // installed on this database (see migrations/021_timescaledb.up.sql, which
+  // no-ops without it). This buckets by flooring the Unix epoch to a
+  // fixed-width window — equivalent to that function for the fixed widths
+  // used here (1h/6h/1d/3d) and works on any plain Postgres. $2 is
+  // bucketSeconds (a plain number).
+  const BUCKET_EXPR = `to_timestamp((extract(epoch from collected_at)::bigint / $2::bigint) * $2::bigint)`;
 
   // Build query based on metric type
   let query: string;
@@ -41,23 +52,23 @@ async function getHandler(request: NextRequest) {
     case 'uptime':
       query = `
         SELECT 
-          time_bucket($2, collected_at) as time,
+          ${BUCKET_EXPR} as time,
           node_id as "nodeId",
           COUNT(*) FILTER (WHERE is_syncing = false AND collected_at > NOW() - INTERVAL '2 minutes')::float / NULLIF(COUNT(*), 0) * 100 as uptime_pct
         FROM skynet.node_metrics
         WHERE collected_at > NOW() - $1::interval
         ${params.nodeId ? 'AND node_id = $3' : ''}
-        GROUP BY time_bucket($2, collected_at), node_id
+        GROUP BY ${BUCKET_EXPR}, node_id
         ORDER BY time
       `;
-      queryParams.push(bucket);
+      queryParams.push(bucketSeconds);
       if (params.nodeId) queryParams.push(params.nodeId);
       break;
 
     case 'peers':
       query = `
         SELECT 
-          time_bucket($2, collected_at) as time,
+          ${BUCKET_EXPR} as time,
           node_id as "nodeId",
           ROUND(AVG(peer_count)::numeric, 2) as avg_peers,
           MIN(peer_count) as min_peers,
@@ -65,17 +76,17 @@ async function getHandler(request: NextRequest) {
         FROM skynet.node_metrics
         WHERE collected_at > NOW() - $1::interval
         ${params.nodeId ? 'AND node_id = $3' : ''}
-        GROUP BY time_bucket($2, collected_at), node_id
+        GROUP BY ${BUCKET_EXPR}, node_id
         ORDER BY time
       `;
-      queryParams.push(bucket);
+      queryParams.push(bucketSeconds);
       if (params.nodeId) queryParams.push(params.nodeId);
       break;
 
     case 'blocks':
       query = `
         SELECT 
-          time_bucket($2, collected_at) as time,
+          ${BUCKET_EXPR} as time,
           node_id as "nodeId",
           MIN(block_height) as min_block,
           MAX(block_height) as max_block,
@@ -83,17 +94,17 @@ async function getHandler(request: NextRequest) {
         FROM skynet.node_metrics
         WHERE collected_at > NOW() - $1::interval
         ${params.nodeId ? 'AND node_id = $3' : ''}
-        GROUP BY time_bucket($2, collected_at), node_id
+        GROUP BY ${BUCKET_EXPR}, node_id
         ORDER BY time
       `;
-      queryParams.push(bucket);
+      queryParams.push(bucketSeconds);
       if (params.nodeId) queryParams.push(params.nodeId);
       break;
 
     case 'latency':
       query = `
         SELECT 
-          time_bucket($2, collected_at) as time,
+          ${BUCKET_EXPR} as time,
           node_id as "nodeId",
           ROUND(AVG(rpc_latency_ms)::numeric, 2) as avg_latency,
           MIN(rpc_latency_ms) as min_latency,
@@ -101,17 +112,17 @@ async function getHandler(request: NextRequest) {
         FROM skynet.node_metrics
         WHERE collected_at > NOW() - $1::interval
         ${params.nodeId ? 'AND node_id = $3' : ''}
-        GROUP BY time_bucket($2, collected_at), node_id
+        GROUP BY ${BUCKET_EXPR}, node_id
         ORDER BY time
       `;
-      queryParams.push(bucket);
+      queryParams.push(bucketSeconds);
       if (params.nodeId) queryParams.push(params.nodeId);
       break;
 
     case 'cpu':
       query = `
         SELECT 
-          time_bucket($2, collected_at) as time,
+          ${BUCKET_EXPR} as time,
           node_id as "nodeId",
           ROUND(AVG(cpu_percent)::numeric, 2) as avg_cpu,
           MIN(cpu_percent) as min_cpu,
@@ -119,17 +130,17 @@ async function getHandler(request: NextRequest) {
         FROM skynet.node_metrics
         WHERE collected_at > NOW() - $1::interval AND cpu_percent IS NOT NULL
         ${params.nodeId ? 'AND node_id = $3' : ''}
-        GROUP BY time_bucket($2, collected_at), node_id
+        GROUP BY ${BUCKET_EXPR}, node_id
         ORDER BY time
       `;
-      queryParams.push(bucket);
+      queryParams.push(bucketSeconds);
       if (params.nodeId) queryParams.push(params.nodeId);
       break;
 
     case 'memory':
       query = `
         SELECT 
-          time_bucket($2, collected_at) as time,
+          ${BUCKET_EXPR} as time,
           node_id as "nodeId",
           ROUND(AVG(memory_percent)::numeric, 2) as avg_memory,
           MIN(memory_percent) as min_memory,
@@ -137,17 +148,17 @@ async function getHandler(request: NextRequest) {
         FROM skynet.node_metrics
         WHERE collected_at > NOW() - $1::interval AND memory_percent IS NOT NULL
         ${params.nodeId ? 'AND node_id = $3' : ''}
-        GROUP BY time_bucket($2, collected_at), node_id
+        GROUP BY ${BUCKET_EXPR}, node_id
         ORDER BY time
       `;
-      queryParams.push(bucket);
+      queryParams.push(bucketSeconds);
       if (params.nodeId) queryParams.push(params.nodeId);
       break;
 
     case 'disk':
       query = `
         SELECT 
-          time_bucket($2, collected_at) as time,
+          ${BUCKET_EXPR} as time,
           node_id as "nodeId",
           ROUND(AVG(disk_percent)::numeric, 2) as avg_disk,
           MIN(disk_percent) as min_disk,
@@ -155,10 +166,10 @@ async function getHandler(request: NextRequest) {
         FROM skynet.node_metrics
         WHERE collected_at > NOW() - $1::interval AND disk_percent IS NOT NULL
         ${params.nodeId ? 'AND node_id = $3' : ''}
-        GROUP BY time_bucket($2, collected_at), node_id
+        GROUP BY ${BUCKET_EXPR}, node_id
         ORDER BY time
       `;
-      queryParams.push(bucket);
+      queryParams.push(bucketSeconds);
       if (params.nodeId) queryParams.push(params.nodeId);
       break;
 
