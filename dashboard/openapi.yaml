@@ -2006,6 +2006,35 @@ paths:
       responses:
         '200':
           description: Success
+  /api/v1/executive/trends:
+    get:
+      summary: Fleet-aggregate KPI trends for the executive dashboard
+      description: >-
+        Real per-day series (#97) for the executive dashboard's KPI
+        sparklines — total nodes, network block height, average sync %,
+        and fleet health score. Reads skynet.network_health (the fleet
+        aggregate is recomputed there every ~5 minutes) rather than
+        aggregating node_metrics directly, since network_health is orders
+        of magnitude cheaper for a fleet-wide trend. Supports `days`
+        (1-30, default 7). Degrades to an empty series (still 200) when
+        network_health is not yet migrated in. Public — no auth.
+      operationId: getExecutiveTrends
+      tags: [v1, executive]
+      security: []
+      parameters:
+        - name: days
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 30
+            default: 7
+      responses:
+        '200':
+          description: Per-day fleet KPI series
+        '400':
+          description: Invalid query parameters
   /api/v1/explorers:
     get:
       summary: Explorer/indexer freshness watchdog state (#703)
