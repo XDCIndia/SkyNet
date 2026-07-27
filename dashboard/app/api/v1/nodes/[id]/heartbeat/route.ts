@@ -4,6 +4,7 @@ import { queryWithResilience } from '@/lib/db/resilient-client';
 import { authenticateRequest, unauthorizedResponse, forbiddenResponse } from '@/lib/auth';
 import { chainIdForNetwork } from '@/lib/chain-id';
 import { safeForLog } from '@/lib/logger';
+import { normalizeHeartbeatBody } from '@/lib/heartbeat-normalize';
 
 // Severity levels for incident classification (Issue #511)
 type Severity = 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
@@ -80,7 +81,13 @@ export async function POST(
     const sanitizedBody = rawBody.replace(/":\s*\.(\d+)/g, '": 0.$1');
     let body;
     try {
-      body = JSON.parse(sanitizedBody);
+      // #772: reconcile the Go agent's flat snake_case shape (cpu_pct,
+      // disk_iops, os: "linux") to the nested camelCase shape destructured
+      // below, so agent host-I/O metrics stop being dropped.
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- body is
+      // destructured untyped below, as it was when it came straight from
+      // JSON.parse; normalize returns `unknown`, so restore the prior shape.
+      body = normalizeHeartbeatBody(JSON.parse(sanitizedBody)) as any;
     } catch (e) {
       console.error(`[Heartbeat:${safeForLog(nodeId)}] Failed to parse JSON (fingerprint: ${safeForLog(rawBody.substring(0, 32))})`);
       return NextResponse.json(
