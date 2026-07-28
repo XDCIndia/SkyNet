@@ -1,13 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { Pool } from 'pg';
+import { query, queryOne } from '@/lib/db';
 import { authenticateRequest } from '@/lib/auth';
 
 // Hits Postgres at request time — must never be pre-rendered at build.
 export const dynamic = 'force-dynamic';
-
-const pool = new Pool({
-  connectionString: process.env.DATABASE_URL || 'postgresql://gateway:gateway@localhost:5433/xdc_gateway'
-});
 
 /**
  * Strip sensitive fields from row for unauthenticated responses.
@@ -48,7 +44,6 @@ function filterPublicFields(row: any): any {
 }
 
 export async function GET(request: NextRequest) {
-  const client = await pool.connect();
   try {
     // Check authentication
     const auth = await authenticateRequest(request);
@@ -69,8 +64,8 @@ export async function GET(request: NextRequest) {
 
     // Count query for pagination metadata
     const countSql = `SELECT COUNT(*) AS total FROM skynet.nodes n ${where}`;
-    const countResult = await client.query(countSql, params);
-    const total = parseInt(countResult.rows[0]?.total || '0', 10);
+    const countResult = await queryOne<{ total: string }>(countSql, params);
+    const total = parseInt(countResult?.total || '0', 10);
 
     params.push(limit);
     params.push(offset);
@@ -127,7 +122,7 @@ export async function GET(request: NextRequest) {
       OFFSET $${params.length}
     `;
 
-    const result = await client.query(sql, params);
+    const result = await query(sql, params);
 
     // Map rows and apply field filtering based on auth status
     const nodes = result.rows.map((row: any) => {
@@ -160,7 +155,5 @@ export async function GET(request: NextRequest) {
       { success: false, error: error.message },
       { status: 500 }
     );
-  } finally {
-    client.release();
   }
 }

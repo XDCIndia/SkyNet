@@ -1,11 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { Pool } from 'pg';
+import { query } from '@/lib/db';
 import { execFileSync } from 'child_process';
 import { authenticateRequest, unauthorizedResponse } from '@/lib/auth';
-
-const pool = new Pool({
-  connectionString: process.env.DATABASE_URL || 'postgresql://gateway:***@localhost:5433/xdc_gateway',
-});
 
 interface GitHubEscalationPayload {
   incidentId: number;
@@ -121,7 +117,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Fetch incident details with node info
-    const result = await pool.query(
+    const result = await query(
       `SELECT i.*, n.name as node_name, n.client_type, n.network, n.client_version as version
        FROM skynet.incidents i
        LEFT JOIN skynet.nodes n ON i.node_id = n.id
@@ -275,7 +271,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Update incident with GitHub info
-    await pool.query(
+    await query(
       `UPDATE skynet.incidents 
        SET github_issue_url = $1, github_issue_number = $2, status = 'escalated'
        WHERE id = $3`,

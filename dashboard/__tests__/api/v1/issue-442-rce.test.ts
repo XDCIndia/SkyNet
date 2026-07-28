@@ -140,7 +140,10 @@ describe('POST /api/v1/incidents/github (#442)', () => {
   });
 
   it('passes a malicious incident fingerprint to gh verbatim as an argv element', async () => {
-    mockPgPool.query.mockResolvedValue({ rows: [maliciousIncident] });
+    // #818: /api/v1/incidents/github was migrated off its own ad-hoc pool to
+    // the shared query() helper from '@/lib/db', which routes through
+    // mockQuery rather than the raw pg pool mock.
+    mockQuery.mockResolvedValue({ rows: [maliciousIncident] });
     childProc.execFileSync
       .mockReturnValueOnce('[]') // gh issue list --search <fingerprint>
       .mockReturnValueOnce('https://github.com/AnilChinchawale/go-ethereum/issues/42\n'); // gh issue create

@@ -48,7 +48,24 @@ const envSchema = z.object({
   // Optional database pool — keep the dashboard process conservative so the
   // deployed stack (Next.js + WebSocket + ethstats + workers + Prisma) stays
   // well under Postgres max_connections (100). See lib/db/pool.ts.
-  DB_POOL_MAX: z.coerce.number().optional().default(10),
+  //
+  // #818: this is a per-process cap, and getPool() is a per-process singleton
+  // — the web process (Next.js) and worker.ts each hold their own instance.
+  // Budget @ max_connections=100 (checked via `SHOW max_connections`):
+  //   web process pool ............ 20  (this setting)
+  //   worker.ts pool ............... 20  (this setting, separate process)
+  //   ws-server.ts .................. 5  (own pool, ecosystem.config.js)
+  //   ethstats-server.ts ............ 5  (own pool)
+  //   geo-enrich-worker.ts .......... 3  (own pool)
+  //   p2p-crawler-worker.ts ......... 3  (own pool)
+  //   psql / manual admin sessions ..~10  (reserve)
+  //   ------------------------------------
+  //   total ceiling ................ 66  (34 free for bursts/retries)
+  // Was 10 (pg's implicit default) prior to #818, which was sized for a
+  // single-consumer world before the 17 ad-hoc `new Pool()` route files
+  // (default max 10 each, up to ~170 possible connections) were found
+  // bypassing this singleton entirely.
+  DB_POOL_MAX: z.coerce.number().optional().default(20),
   DB_POOL_MIN: z.coerce.number().optional().default(5),
   DB_CONNECTION_TIMEOUT: z.coerce.number().optional().default(10000),
   DB_IDLE_TIMEOUT: z.coerce.number().optional().default(30000),
@@ -188,7 +205,7 @@ function parseEnv(): ValidatedEnv {
       RATE_LIMIT_PUBLIC: 600,
       RATE_LIMIT_AUTHENTICATED: 1200,
       RATE_LIMIT_HEARTBEAT: 600,
-      DB_POOL_MAX: 10,
+      DB_POOL_MAX: 20,
       DB_POOL_MIN: 5,
       DB_CONNECTION_TIMEOUT: 10000,
       DB_IDLE_TIMEOUT: 30000,

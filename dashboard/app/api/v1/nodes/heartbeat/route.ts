@@ -1,10 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { Pool } from 'pg';
 import { z } from 'zod';
+import { getPool } from '@/lib/db/pool';
 import { broadcastNewBlock, broadcastNodeStatus } from '@/lib/websocket';
 import { authenticateRequest, unauthorizedResponse, forbiddenResponse } from '@/lib/auth';
 import { safeForLog } from '@/lib/logger';
-import { env } from '@/lib/env';
 import { parseClient } from '@/lib/clients';
 import { isVersionMinorsBehind, latestVersionsByKey } from '@/lib/client-adoption';
 import { chainIdForNetwork } from '@/lib/chain-id';
@@ -99,9 +98,14 @@ const HeartbeatSchema = z.object({
 
 type HeartbeatBody = z.infer<typeof HeartbeatSchema>;
 
-const pool = new Pool({
-  connectionString: env.DATABASE_URL,
-});
+// #818: shared connection-pool singleton (lib/db/pool.ts) instead of a
+// dedicated ad-hoc pool. This route is the highest-traffic write path in the
+// app (every agent heartbeats every ~30s) and was one of 17 API route files
+// that each instantiated their own pg pool at the implicit default max of 10
+// — together capable of ~170 connections against a 100-connection Postgres
+// limit, which is what caused the "sorry, too many clients already" errors
+// in production.
+const pool = getPool();
 
 export async function POST(request: NextRequest) {
   // #270 / #275: Require authentication on all heartbeat writes.
@@ -398,9 +402,21 @@ export async function POST(request: NextRequest) {
 
     // Async alert evaluation — fire-and-forget, don't block heartbeat response
     // Evaluate every 5th heartbeat to reduce DB load (use modulo on timestamp minutes)
+    //
+    // #818 — IMPORTANT: evaluateAlertsAsync must NOT be handed this request's
+    // `client`. It is fire-and-forget (not awaited), so the `finally` below
+    // releases `client` back to the pool as soon as this request's handler
+    // returns — typically *before* this background query finishes. Once
+    // released, the pool is free to hand that same physical connection to a
+    // completely unrelated concurrent request. Passing `client` in here would
+    // let two independent callers issue queries on one connection at the same
+    // time (a connection-safety race, not just a leak) — a latent bug in the
+    // pre-#818 code that this migration would otherwise have silently carried
+    // forward. Fixed by having evaluateAlertsAsync acquire and release its
+    // own connection from the shared pool.
     const now = new Date();
     if (now.getMinutes() % 5 === 0) {
-      evaluateAlertsAsync(client, nodeId).catch(err =>
+      evaluateAlertsAsync(nodeId).catch(err =>
         console.error('Background alert evaluation error:', err)
       );
     }
@@ -433,7 +449,12 @@ export async function POST(request: NextRequest) {
 }
 
 // Lightweight alert evaluation — only checks the node that just sent a heartbeat
-async function evaluateAlertsAsync(client: any, nodeId: string): Promise<void> {
+//
+// #818: acquires its own client from the shared pool rather than accepting
+// one from the caller — see the call-site comment in POST() for why sharing
+// the request's client here was unsafe.
+async function evaluateAlertsAsync(nodeId: string): Promise<void> {
+  const client = await pool.connect();
   try {
     // Get latest metrics for this node (client fields feed the
     // stale_client_version rule, issue #490)
@@ -525,6 +546,8 @@ async function evaluateAlertsAsync(client: any, nodeId: string): Promise<void> {
     }
   } catch (err) {
     console.error('evaluateAlertsAsync error:', err);
+  } finally {
+    client.release();
   }
 }
 

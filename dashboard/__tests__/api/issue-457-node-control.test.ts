@@ -14,7 +14,7 @@ import {
   OPTIONS as nodeActionOptions,
 } from '@/app/api/v2/nodes/[id]/actions/route';
 import { POST as injectPeers } from '@/app/api/v2/peers/inject/route';
-import { createMockRequest, mockQuery, mockPgClient } from '@/lib/test-utils';
+import { createMockRequest, mockQuery } from '@/lib/test-utils';
 
 const ACTION_KEY = 'dashboard_action_key_457';
 const VALID_ENODE = (i: number) =>
@@ -28,10 +28,12 @@ function actionReq(body: Record<string, unknown>, apiKey?: string) {
 }
 
 function stubNode() {
-  mockPgClient.query.mockResolvedValue({
-    rows: [{ id: 'n1', host: '10.0.0.9', client_type: 'geth', rpc_port: 8545 }],
-    rowCount: 1,
-  });
+  // #818: /api/v2/nodes/:id/actions was migrated off its own ad-hoc `new
+  // Pool()` to the shared queryOne()/query() helpers from '@/lib/db'. Both
+  // route through the same mockQuery in test-utils.ts, and (per the
+  // established convention here) it resolves to the already-unwrapped row —
+  // matching what the real queryOne() returns — not a {rows: [...]} envelope.
+  mockQuery.mockResolvedValue({ id: 'n1', host: '10.0.0.9', client_type: 'geth', rpc_port: 8545 });
 }
 
 describe('v2/nodes/:id/actions (#457)', () => {

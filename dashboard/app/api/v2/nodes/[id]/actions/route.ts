@@ -10,14 +10,8 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import { Pool } from 'pg';
+import { query, queryOne } from '@/lib/db';
 import crypto from 'crypto';
-
-const pool = new Pool({
-  connectionString:
-    process.env.DATABASE_URL ||
-    'postgresql://gateway:gateway@localhost:5433/xdc_gateway',
-});
 
 // SkyOne agent port map (matches TOOLS.md)
 const SKYONE_PORTS: Record<string, number> = {
@@ -109,29 +103,21 @@ export async function POST(
   }
 
   // Fetch node from DB
-  const client = await pool.connect();
-  let node: {
+  const node = await queryOne<{
     id: string;
     host: string;
     client_type: string;
     rpc_port: number;
     skyone_port?: number;
-  };
-
-  try {
-    const result = await client.query(
-      `SELECT id, host, client_type, rpc_port, skyone_port FROM skynet.nodes WHERE id = $1`,
-      [id]
+  }>(
+    `SELECT id, host, client_type, rpc_port, skyone_port FROM skynet.nodes WHERE id = $1`,
+    [id]
+  );
+  if (!node) {
+    return NextResponse.json(
+      { success: false, error: 'Node not found' },
+      { status: 404, headers: corsHeaders() }
     );
-    if (result.rowCount === 0) {
-      return NextResponse.json(
-        { success: false, error: 'Node not found' },
-        { status: 404, headers: corsHeaders() }
-      );
-    }
-    node = result.rows[0];
-  } finally {
-    client.release();
   }
 
   const skyonePort =
@@ -193,9 +179,8 @@ export async function POST(
     }
 
     // Log the action
-    const logClient = await pool.connect();
     try {
-      await logClient.query(
+      await query(
         `INSERT INTO skynet.node_actions (node_id, action, payload, performed_at)
          VALUES ($1, $2, $3, NOW())
          ON CONFLICT DO NOTHING`,
@@ -203,8 +188,6 @@ export async function POST(
       );
     } catch {
       // Table may not exist yet — non-fatal
-    } finally {
-      logClient.release();
     }
 
     return NextResponse.json(

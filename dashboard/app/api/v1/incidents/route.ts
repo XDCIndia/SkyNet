@@ -2,8 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import * as fs from 'fs';
 import * as path from 'path';
 import { fileURLToPath } from 'url';
-import { Pool } from 'pg';
+import { PoolClient } from 'pg';
 import { z } from 'zod';
+import { query, withTransaction } from '@/lib/db';
 import { authenticateRequest, unauthorizedResponse } from '@/lib/auth';
 import { env } from '@/lib/env';
 
@@ -79,10 +80,6 @@ function getPlaybook(): { playbook: any[] } | null {
 }
 
 // ---------------------------------------------------------------------------
-
-const pool = new Pool({
-  connectionString: env.DATABASE_URL,
-});
 
 /**
  * #486 — strip ops-sensitive fields for anonymous callers (same optional-auth
@@ -161,7 +158,7 @@ export async function GET(request: NextRequest) {
     sqlQuery += ` ORDER BY i.last_seen DESC LIMIT $${paramCount}`;
     params.push(limit);
 
-    const result = await pool.query(sqlQuery, params);
+    const result = await query(sqlQuery, params);
 
     const rows = isAuthenticated ? result.rows : result.rows.map(filterPublicIncidentFields);
 
@@ -188,9 +185,13 @@ export async function POST(request: NextRequest) {
     return unauthorizedResponse(auth.error);
   }
 
-  const client = await pool.connect();
-
-  // Parse and validate body with zod (#164)
+  // Parse and validate body with zod (#164) — done *before* opening a
+  // transaction. #818: the previous implementation called `pool.connect()`
+  // up front and returned early on a JSON-parse or validation failure
+  // without ever calling `client.release()` — a real per-request connection
+  // leak on every malformed POST (invalid JSON, or a body failing
+  // IncidentPayloadSchema, e.g. a bad nodeId/severity). That leaked
+  // connection was held by this ad-hoc pool for the life of the process.
   let payload: IncidentPayload;
   try {
     const rawBody: unknown = await request.json();
@@ -210,134 +211,128 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-
-    await client.query('BEGIN');
-
-    // Check for existing open incident with same fingerprint
-    const existingResult = await client.query(
-      `SELECT * FROM skynet.incidents 
-       WHERE fingerprint = $1 AND status IN ('open', 'active') AND node_id = $2
-       ORDER BY first_seen DESC LIMIT 1`,
-      [payload.fingerprint, payload.nodeId]
-    );
-
-    let incident;
-
-    if (existingResult.rows.length > 0) {
-      // Update existing incident
-      const existing = existingResult.rows[0];
-      const newOccurrenceCount = existing.occurrence_count + 1;
-      
-      // Append to context_history
-      const contextHistory = existing.context_history || [];
-      contextHistory.push({
-        timestamp: new Date().toISOString(),
-        context: payload.context,
-        healAction: payload.healAction,
-        healSuccess: payload.healSuccess,
-      });
-
-      const updateResult = await client.query(
-        `UPDATE skynet.incidents 
-         SET occurrence_count = $1,
-             last_seen = NOW(),
-             context = $2,
-             context_history = $3,
-             heal_action = $4,
-             heal_success = $5,
-             heal_attempts = heal_attempts + 1,
-             message = $6
-         WHERE id = $7
-         RETURNING *`,
-        [
-          newOccurrenceCount,
-          JSON.stringify(payload.context),
-          JSON.stringify(contextHistory),
-          payload.healAction,
-          payload.healSuccess,
-          payload.message,
-          existing.id,
-        ]
+    const { incident, escalationNeeded, wasCreated } = await withTransaction(async (client: PoolClient) => {
+      // Check for existing open incident with same fingerprint
+      const existingResult = await client.query(
+        `SELECT * FROM skynet.incidents
+         WHERE fingerprint = $1 AND status IN ('open', 'active') AND node_id = $2
+         ORDER BY first_seen DESC LIMIT 1`,
+        [payload.fingerprint, payload.nodeId]
       );
 
-      incident = updateResult.rows[0];
+      const wasCreated = existingResult.rows.length === 0;
+      let incident: any;
 
-      console.log(`Incident ${incident.id} updated: occurrence_count=${newOccurrenceCount}`);
-    } else {
-      // Create new incident
-      // #207-followup — schema check constraint accepts active|acknowledged|resolved,
-      // not 'open'. Use 'active' for newly-detected incidents.
-      const insertResult = await client.query(
-        `INSERT INTO skynet.incidents (
-          node_id, type, severity, fingerprint, message, context,
-          occurrence_count, first_seen, last_seen, status,
-          heal_action, heal_success, heal_attempts, context_history,
-          title, description
-         )
-         VALUES ($1, $2, $3, $4, $5, $6, 1, NOW(), NOW(), 'active', $7, $8, 0, '[]'::jsonb, $9, $10)
-         RETURNING *`,
-        [
-          payload.nodeId,
-          payload.type,
-          payload.severity,
-          payload.fingerprint,
-          payload.message,
-          JSON.stringify(payload.context),
-          payload.healAction || 'none',
-          payload.healSuccess || false,
-          payload.message.substring(0, 200), // title
-          payload.message, // description
-        ]
-      );
+      if (!wasCreated) {
+        // Update existing incident
+        const existing = existingResult.rows[0];
+        const newOccurrenceCount = existing.occurrence_count + 1;
 
-      incident = insertResult.rows[0];
+        // Append to context_history
+        const contextHistory = existing.context_history || [];
+        contextHistory.push({
+          timestamp: new Date().toISOString(),
+          context: payload.context,
+          healAction: payload.healAction,
+          healSuccess: payload.healSuccess,
+        });
 
-      console.log(`New incident created: ${incident.id} (${payload.type})`);
-    }
+        const updateResult = await client.query(
+          `UPDATE skynet.incidents
+           SET occurrence_count = $1,
+               last_seen = NOW(),
+               context = $2,
+               context_history = $3,
+               heal_action = $4,
+               heal_success = $5,
+               heal_attempts = heal_attempts + 1,
+               message = $6
+           WHERE id = $7
+           RETURNING *`,
+          [
+            newOccurrenceCount,
+            JSON.stringify(payload.context),
+            JSON.stringify(contextHistory),
+            payload.healAction,
+            payload.healSuccess,
+            payload.message,
+            existing.id,
+          ]
+        );
 
-    // Check if escalation threshold reached
-    const escalationNeeded = await checkEscalation(incident);
-    
-    if (escalationNeeded) {
-      console.log(`Incident ${incident.id} needs escalation to GitHub`);
-      // Trigger GitHub escalation (will be handled by separate endpoint or async process)
-      // For now, just mark it
-      await client.query(
-        `UPDATE skynet.incidents SET status = 'escalated' WHERE id = $1`,
-        [incident.id]
-      );
-      incident.status = 'escalated';
-    }
+        incident = updateResult.rows[0];
 
-    await client.query('COMMIT');
+        console.log(`Incident ${incident.id} updated: occurrence_count=${newOccurrenceCount}`);
+      } else {
+        // Create new incident
+        // #207-followup — schema check constraint accepts active|acknowledged|resolved,
+        // not 'open'. Use 'active' for newly-detected incidents.
+        const insertResult = await client.query(
+          `INSERT INTO skynet.incidents (
+            node_id, type, severity, fingerprint, message, context,
+            occurrence_count, first_seen, last_seen, status,
+            heal_action, heal_success, heal_attempts, context_history,
+            title, description
+           )
+           VALUES ($1, $2, $3, $4, $5, $6, 1, NOW(), NOW(), 'active', $7, $8, 0, '[]'::jsonb, $9, $10)
+           RETURNING *`,
+          [
+            payload.nodeId,
+            payload.type,
+            payload.severity,
+            payload.fingerprint,
+            payload.message,
+            JSON.stringify(payload.context),
+            payload.healAction || 'none',
+            payload.healSuccess || false,
+            payload.message.substring(0, 200), // title
+            payload.message, // description
+          ]
+        );
+
+        incident = insertResult.rows[0];
+
+        console.log(`New incident created: ${incident.id} (${payload.type})`);
+      }
+
+      // Check if escalation threshold reached
+      const escalationNeeded = await checkEscalation(incident);
+
+      if (escalationNeeded) {
+        console.log(`Incident ${incident.id} needs escalation to GitHub`);
+        // Trigger GitHub escalation (will be handled by separate endpoint or async process)
+        // For now, just mark it
+        await client.query(
+          `UPDATE skynet.incidents SET status = 'escalated' WHERE id = $1`,
+          [incident.id]
+        );
+        incident.status = 'escalated';
+      }
+
+      return { incident, escalationNeeded, wasCreated };
+    });
 
     // #645 — best-effort workflow capture after commit: seed the timeline
     // (declared + node state), pull in related alerts, and flag whether the
     // operator should be prompted to update the public status page. Never
     // fails the ingest path (migration 158 may not be applied yet).
     const { tryWorkflowCapture } = await import('@/lib/incident-workflow');
-    const statusPagePrompt = await tryWorkflowCapture(
-      incident.id,
-      existingResult.rows.length === 0,
-    );
+    const statusPagePrompt = await tryWorkflowCapture(incident.id, wasCreated);
 
     return NextResponse.json({
       success: true,
       incident,
-      action: existingResult.rows.length > 0 ? 'updated' : 'created',
+      action: wasCreated ? 'created' : 'updated',
       escalationNeeded,
       statusPagePrompt,
     });
   } catch (error: unknown) {
-    await client.query('ROLLBACK');
     const msg = error instanceof Error ? error.message : 'Unknown error';
     console.error('Error processing incident:', error);
     return NextResponse.json(
       { success: false, error: msg },
       { status: 500 }
     );
-  } finally {
-    client.release();
   }
 }
 
@@ -420,7 +415,7 @@ export async function PATCH(request: NextRequest) {
       updateClause += `, description = COALESCE(description, '') || E'\n\nResolution: ' || $${params.length}`;
     }
 
-    const result = await pool.query(
+    const result = await query(
       `UPDATE skynet.incidents SET ${updateClause} WHERE id = $1 RETURNING *`,
       params
     );

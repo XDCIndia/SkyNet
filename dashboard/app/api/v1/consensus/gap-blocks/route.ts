@@ -1,9 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { Pool } from 'pg';
-
-const pool = new Pool({
-  connectionString: process.env.DATABASE_URL || 'postgresql://gateway:gateway@localhost:5433/xdc_gateway'
-});
+import { query } from '@/lib/db';
 
 export const dynamic = 'force-dynamic';
 
@@ -40,14 +36,13 @@ interface GapBlockStats {
  * Returns gap block (missed turns) tracking data
  */
 export async function GET(request: NextRequest) {
-  const client = await pool.connect();
   try {
     const { searchParams } = new URL(request.url);
     const limit = Math.min(parseInt(searchParams.get('limit') || '20'), 100);
     const hours = parseInt(searchParams.get('hours') || '24');
 
     // Get recent gap blocks
-    const gapsResult = await client.query(`
+    const gapsResult = await query(`
       SELECT 
         block_number,
         epoch_number,
@@ -64,14 +59,14 @@ export async function GET(request: NextRequest) {
     `, [limit]);
 
     // Get total gap block count
-    const countResult = await client.query(`
+    const countResult = await query(`
       SELECT COUNT(*) as total
       FROM skynet.gap_blocks
       WHERE detected_at > NOW() - INTERVAL '${hours} hours'
     `);
 
     // Get top offenders
-    const offendersResult = await client.query(`
+    const offendersResult = await query(`
       SELECT 
         expected_producer,
         COUNT(*) as missed_count
@@ -83,7 +78,7 @@ export async function GET(request: NextRequest) {
     `);
 
     // Get hourly rate
-    const hourlyResult = await client.query(`
+    const hourlyResult = await query(`
       SELECT 
         DATE_TRUNC('hour', detected_at) as hour,
         COUNT(*) as count
@@ -95,7 +90,7 @@ export async function GET(request: NextRequest) {
     `);
 
     // Calculate gap rate based on expected blocks
-    const totalBlocksResult = await client.query(`
+    const totalBlocksResult = await query(`
       SELECT COUNT(DISTINCT block_height) as total
       FROM skynet.node_metrics
       WHERE block_height IS NOT NULL
@@ -129,7 +124,7 @@ export async function GET(request: NextRequest) {
 
     // Fallback to node_metrics gap detection if no gap_blocks table data
     if (recentGapBlocks.length === 0) {
-      const fallbackResult = await client.query(`
+      const fallbackResult = await query(`
         SELECT
           block_height,
           consensus_epoch,
@@ -198,7 +193,5 @@ export async function GET(request: NextRequest) {
       success: false,
       error: error.message
     }, { status: 500 });
-  } finally {
-    client.release();
   }
 }

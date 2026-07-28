@@ -7,11 +7,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import { Pool } from 'pg';
-
-const pool = new Pool({
-  connectionString: process.env.DATABASE_URL || 'postgresql://gateway:gateway@localhost:5433/xdc_gateway',
-});
+import { query } from '@/lib/db';
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': process.env.CORS_ORIGINS || '*',
@@ -24,9 +20,8 @@ export async function OPTIONS() {
 }
 
 export async function GET(_request: NextRequest) {
-  const client = await pool.connect();
   try {
-    const result = await client.query(`
+    const result = await query(`
       WITH latest AS (
         SELECT DISTINCT ON (m.node_id)
           m.node_id,
@@ -85,7 +80,5 @@ export async function GET(_request: NextRequest) {
       { success: false, error: error.message },
       { status: 500, headers: CORS_HEADERS }
     );
-  } finally {
-    client.release();
   }
 }
