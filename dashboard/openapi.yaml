@@ -1283,6 +1283,20 @@ paths:
       responses:
         '200':
           description: Analytics data
+  /api/v1/analytics/by-client:
+    get:
+      summary: Per-client-software comparison analytics (#103)
+      description: >-
+        Sync speed (block height delta), peer trends, RPC latency (p50/p95)
+        and disk growth, bucketed over 24h/7d/30d/90d and grouped by
+        client_type (geth/erigon/reth/besu/nethermind). Powers the
+        /analytics "Performance by Client" section.
+      operationId: getAnalyticsByClient
+      tags: [v1, analytics]
+      security: []
+      responses:
+        '200':
+          description: Per-client bucketed comparison data
   /api/v1/analytics/developer-activity:
     get:
       summary: List analytics developer activity

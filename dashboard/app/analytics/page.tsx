@@ -1,10 +1,11 @@
 'use client';
 
 import { useEffect, useState, useMemo, useCallback } from 'react';
-import { 
-  BarChart3, 
-  Calendar, 
-  TrendingUp, 
+import {
+  BarChart3,
+  Calendar,
+  TrendingUp,
+  TrendingDown,
   Activity,
   Clock,
   Wifi,
@@ -14,8 +15,12 @@ import {
   RefreshCw,
   ChevronDown,
   GitCommit,
+  GitCompare,
   Users,
-  DollarSign
+  DollarSign,
+  Download,
+  FileJson,
+  AlertOctagon,
 } from 'lucide-react';
 import DashboardLayout from '@/components/DashboardLayout';
 import { ICON_CARD, ICON_EMPTY } from '@/lib/design-tokens';
@@ -67,6 +72,99 @@ interface DeveloperActivityData {
     latestActiveDevelopers: number;
     latestReposActive: number;
   };
+}
+
+// [#103] Per-client-software (geth/erigon/reth/besu/nethermind) comparison
+// row from /api/v1/analytics/by-client — one row per (time bucket, client
+// type). Raw field names match the SQL column aliases.
+interface ByClientRow {
+  time: string;
+  client_type: string;
+  min_block: number | null;
+  max_block: number | null;
+  avg_peers: number | null;
+  min_peers: number | null;
+  avg_latency_ms: number | null;
+  p50_latency_ms: number | null;
+  p95_latency_ms: number | null;
+  avg_disk_used_gb: number | null;
+  avg_disk_total_gb: number | null;
+  node_count: string | number;
+}
+
+interface ByClientData {
+  range: string;
+  interval: string;
+  bucketSeconds: number;
+  totalSeconds: number;
+  timeseries: ByClientRow[];
+}
+
+/** Derived per-client summary computed client-side from ByClientRow buckets. */
+interface ClientSummary {
+  clientType: string;
+  color: string;
+  buckets: ByClientRow[];
+  /** Sync speed: total block-height delta across the range / elapsed seconds. */
+  blocksPerSec: number | null;
+  avgPeers: number | null;
+  latestPeers: number | null;
+  /** True when the most recent bucket's peers fell notably below the range average. */
+  peerDrop: boolean;
+  avgP50LatencyMs: number | null;
+  avgP95LatencyMs: number | null;
+  /** GB/day disk growth, derived from first vs. last bucket's avg_disk_used_gb. */
+  diskGrowthGbPerDay: number | null;
+  latestDiskUsedGb: number | null;
+  diskTotalGb: number | null;
+  /** Days until disk-full at the current growth rate; null when stable/shrinking. */
+  daysUntilFull: number | null;
+}
+
+// Stable design-token colors per known client type (no new hex — #631/#638).
+const CLIENT_COLOR: Record<string, string> = {
+  geth: 'var(--accent-blue)',
+  erigon: 'var(--warning)',
+  reth: 'var(--success)',
+  besu: 'var(--purple)',
+  nethermind: 'var(--pink)',
+  unknown: 'var(--text-tertiary)',
+};
+
+function clientColor(clientType: string): string {
+  return CLIENT_COLOR[clientType] || 'var(--text-tertiary)';
+}
+
+/** CSV-escape a single field: quote and double-up embedded quotes if needed. */
+function csvField(value: unknown): string {
+  const s = value == null ? '' : String(value);
+  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+/** Client-side download of an already-fetched (small, bounded) dataset. Never
+ * touches the network or raw node_metrics rows — the data is the aggregated
+ * payload already rendered on screen. */
+function downloadBlob(filename: string, content: string, mimeType: string) {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+function rowsToCsv(rows: ReadonlyArray<object>): string {
+  if (rows.length === 0) return '';
+  const asRecords = rows as Array<Record<string, unknown>>;
+  const headers = Object.keys(asRecords[0]!);
+  const lines = [headers.join(',')];
+  for (const row of asRecords) {
+    lines.push(headers.map(h => csvField(row[h])).join(','));
+  }
+  return lines.join('\n');
 }
 
 const METRICS: { id: MetricType; label: string; icon: React.ReactNode; color: string; unit: string }[] = [
@@ -376,9 +474,9 @@ function BarChart({ data, xKey, yKey, color, height = 200 }: {
           fill="var(--text-tertiary)"
           fontSize="10"
         >
-          {new Date(data[i][xKey]).toLocaleDateString(undefined, { 
-            month: 'short', 
-            day: 'numeric' 
+          {new Date(data[i][xKey]).toLocaleDateString(undefined, {
+            month: 'short',
+            day: 'numeric'
           })}
         </text>
       ))}
@@ -404,6 +502,90 @@ function BarChart({ data, xKey, yKey, color, height = 200 }: {
   );
 }
 
+// [#103] Multi-series overlay line chart — one line per client, sharing a
+// single time/value scale. Used for "all clients overlaid" block-height
+// comparison (issue #103 item 1).
+function MultiLineChart({
+  series,
+  height = 220,
+}: {
+  series: { label: string; color: string; points: { time: number; value: number }[] }[];
+  height?: number;
+}) {
+  const nonEmpty = series.filter(s => s.points.length > 0);
+  if (nonEmpty.length === 0) return null;
+
+  const padding = { top: 10, right: 10, bottom: 30, left: 60 };
+  const chartWidth = 800;
+  const chartHeight = height;
+  const width = chartWidth - padding.left - padding.right;
+  const drawHeight = chartHeight - padding.top - padding.bottom;
+
+  const allTimes = nonEmpty.flatMap(s => s.points.map(p => p.time));
+  const allValues = nonEmpty.flatMap(s => s.points.map(p => p.value));
+  const minT = Math.min(...allTimes);
+  const maxT = Math.max(...allTimes);
+  const tRange = maxT - minT || 1;
+  const minV = Math.min(...allValues);
+  const maxV = Math.max(...allValues);
+  const vRange = maxV - minV || 1;
+
+  const scaleX = (t: number) => padding.left + ((t - minT) / tRange) * width;
+  const scaleY = (v: number) => padding.top + drawHeight - ((v - minV) / vRange) * drawHeight;
+
+  const yTicks = 4;
+  const tickValues = Array.from({ length: yTicks + 1 }, (_, i) => minV + (vRange * i) / yTicks);
+
+  return (
+    <div>
+      <svg viewBox={`0 0 ${chartWidth} ${chartHeight}`} className="w-full h-full" preserveAspectRatio="xMidYMid meet">
+        {tickValues.map((tick, i) => (
+          <line
+            key={i}
+            x1={padding.left}
+            y1={scaleY(tick)}
+            x2={padding.left + width}
+            y2={scaleY(tick)}
+            stroke="var(--border-subtle)"
+            strokeWidth="1"
+            strokeDasharray="4,4"
+          />
+        ))}
+
+        {nonEmpty.map(s => {
+          const sorted = [...s.points].sort((a, b) => a.time - b.time);
+          const d = sorted.map((p, i) => `${i === 0 ? 'M' : 'L'}${scaleX(p.time)},${scaleY(p.value)}`).join(' ');
+          return <path key={s.label} d={d} fill="none" stroke={s.color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />;
+        })}
+
+        {tickValues.map((tick, i) => (
+          <text key={i} x={padding.left - 10} y={scaleY(tick) + 4} textAnchor="end" fill="var(--text-tertiary)" fontSize="10">
+            {tick >= 1_000_000 ? `${(tick / 1_000_000).toFixed(1)}M` : tick.toFixed(0)}
+          </text>
+        ))}
+
+        {[minT, minT + tRange / 2, maxT].map((t, i) => (
+          <text key={i} x={scaleX(t)} y={chartHeight - 5} textAnchor="middle" fill="var(--text-tertiary)" fontSize="10">
+            {new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
+          </text>
+        ))}
+
+        <line x1={padding.left} y1={padding.top} x2={padding.left} y2={padding.top + drawHeight} stroke="var(--border-subtle)" strokeWidth="1" />
+        <line x1={padding.left} y1={padding.top + drawHeight} x2={padding.left + width} y2={padding.top + drawHeight} stroke="var(--border-subtle)" strokeWidth="1" />
+      </svg>
+
+      <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+        {nonEmpty.map(s => (
+          <li key={s.label} className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
+            <span className="inline-block w-2 h-2 rounded-full" style={{ backgroundColor: s.color }} aria-hidden="true" />
+            {s.label}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 export default function AnalyticsPage() {
   const [selectedMetric, setSelectedMetric] = useState<MetricType>('uptime');
   const [timeRange, setTimeRange] = useState<TimeRange>('24h');
@@ -420,6 +602,11 @@ export default function AnalyticsPage() {
   // degrade to "no overlay" — it must never break the chart itself.
   const [priceOverlayOn, setPriceOverlayOn] = useState(false);
   const [priceSeries, setPriceSeries] = useState<{ time: number; priceUsd: number }[]>([]);
+  // [#103] Per-client-software comparison feed — shares the same
+  // 24h/7d/30d/90d range as the main chart. Failures degrade to "no
+  // comparison panel"; it must never break the main analytics view.
+  const [byClient, setByClient] = useState<ByClientData | null>(null);
+  const [byClientLoading, setByClientLoading] = useState(true);
 
   const metricConfig = METRICS.find(m => m.id === selectedMetric)!;
 
@@ -443,6 +630,28 @@ export default function AnalyticsPage() {
   useEffect(() => {
     fetchData();
   }, [fetchData]);
+
+  // [#103] Per-client comparison data — sync speed, peer trends, RPC
+  // latency and disk growth, grouped by client_type.
+  useEffect(() => {
+    let cancelled = false;
+    setByClientLoading(true);
+    fetch(`/api/v1/analytics/by-client?range=${timeRange}`)
+      .then(res => (res.ok ? res.json() : null))
+      .then(result => {
+        if (cancelled) return;
+        setByClient(result?.success ? result.data : null);
+      })
+      .catch(() => {
+        if (!cancelled) setByClient(null);
+      })
+      .finally(() => {
+        if (!cancelled) setByClientLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [timeRange]);
 
   useEffect(() => {
     const to = new Date();
@@ -551,6 +760,106 @@ export default function AnalyticsPage() {
 
     return { avg, min, max, count: values.length };
   }, [data, selectedMetric]);
+
+  // [#103] Derive per-client sync speed / peer trend / RPC latency / disk
+  // growth summaries from the raw bucketed by-client rows. Pure client-side
+  // arithmetic over an already-small (bucket-count x client-count) payload.
+  const clientSummaries: ClientSummary[] = useMemo(() => {
+    if (!byClient || byClient.timeseries.length === 0) return [];
+
+    const byType = new Map<string, ByClientRow[]>();
+    for (const row of byClient.timeseries) {
+      const key = row.client_type || 'unknown';
+      if (!byType.has(key)) byType.set(key, []);
+      byType.get(key)!.push(row);
+    }
+
+    const summaries: ClientSummary[] = [];
+    for (const [clientType, buckets] of byType) {
+      const sorted = [...buckets].sort((a, b) => new Date(a.time).getTime() - new Date(b.time).getTime());
+      const first = sorted[0]!;
+      const last = sorted[sorted.length - 1]!;
+
+      // Sync speed: total block-height delta across the range / elapsed seconds.
+      const blockValues = sorted.flatMap(b => [b.min_block, b.max_block]).filter((v): v is number => v != null);
+      const blocksPerSec = blockValues.length >= 2
+        ? Math.max(0, (Math.max(...blockValues) - Math.min(...blockValues))) / byClient.totalSeconds
+        : null;
+
+      // Peer trend: flag a drop when the latest bucket's avg peers is
+      // notably below the range's own average for this client.
+      const peerValues = sorted.map(b => b.avg_peers).filter((v): v is number => v != null);
+      const avgPeers = peerValues.length > 0 ? peerValues.reduce((a, b) => a + b, 0) / peerValues.length : null;
+      const latestPeers = last.avg_peers ?? null;
+      const peerDrop = avgPeers != null && latestPeers != null && avgPeers > 0
+        ? latestPeers < avgPeers * 0.7
+        : false;
+
+      // RPC latency: average of the per-bucket percentiles (an
+      // approximation of the range's p50/p95 — exact would require raw
+      // samples, which we deliberately never pull client-side).
+      const p50Values = sorted.map(b => b.p50_latency_ms).filter((v): v is number => v != null);
+      const p95Values = sorted.map(b => b.p95_latency_ms).filter((v): v is number => v != null);
+      const avgP50LatencyMs = p50Values.length > 0 ? p50Values.reduce((a, b) => a + b, 0) / p50Values.length : null;
+      const avgP95LatencyMs = p95Values.length > 0 ? p95Values.reduce((a, b) => a + b, 0) / p95Values.length : null;
+
+      // Disk growth: GB/day from first vs. last bucket, then project days
+      // until full at that rate.
+      const firstDisk = first.avg_disk_used_gb;
+      const latestDiskUsedGb = last.avg_disk_used_gb ?? null;
+      const diskTotalGb = last.avg_disk_total_gb ?? null;
+      const elapsedDays = byClient.totalSeconds / 86400;
+      const diskGrowthGbPerDay = firstDisk != null && latestDiskUsedGb != null && elapsedDays > 0
+        ? (latestDiskUsedGb - firstDisk) / elapsedDays
+        : null;
+      const daysUntilFull = diskGrowthGbPerDay != null && diskGrowthGbPerDay > 0.001 && diskTotalGb != null && latestDiskUsedGb != null
+        ? Math.max(0, (diskTotalGb - latestDiskUsedGb) / diskGrowthGbPerDay)
+        : null;
+
+      summaries.push({
+        clientType,
+        color: clientColor(clientType),
+        buckets: sorted,
+        blocksPerSec,
+        avgPeers,
+        latestPeers,
+        peerDrop,
+        avgP50LatencyMs,
+        avgP95LatencyMs,
+        diskGrowthGbPerDay,
+        latestDiskUsedGb,
+        diskTotalGb,
+        daysUntilFull,
+      });
+    }
+
+    return summaries.sort((a, b) => a.clientType.localeCompare(b.clientType));
+  }, [byClient]);
+
+  // [#103] Export the currently displayed chart data — CSV or JSON. Bounded
+  // by construction: this exports the already-fetched, already-bucketed
+  // payload rendered on screen (at most ~30 rows for the main chart, or
+  // buckets x client-types for the comparison panel), never a fresh
+  // unbounded query against skynet.node_metrics.
+  const exportMainChart = useCallback((format: 'csv' | 'json') => {
+    if (!data?.timeseries?.length) return;
+    const filename = `analytics-${selectedMetric}-${timeRange}-${new Date().toISOString().slice(0, 10)}.${format}`;
+    if (format === 'json') {
+      downloadBlob(filename, JSON.stringify(data.timeseries, null, 2), 'application/json');
+    } else {
+      downloadBlob(filename, rowsToCsv(data.timeseries), 'text/csv');
+    }
+  }, [data, selectedMetric, timeRange]);
+
+  const exportByClient = useCallback((format: 'csv' | 'json') => {
+    if (!byClient?.timeseries?.length) return;
+    const filename = `analytics-by-client-${timeRange}-${new Date().toISOString().slice(0, 10)}.${format}`;
+    if (format === 'json') {
+      downloadBlob(filename, JSON.stringify(byClient.timeseries, null, 2), 'application/json');
+    } else {
+      downloadBlob(filename, rowsToCsv(byClient.timeseries), 'text/csv');
+    }
+  }, [byClient, timeRange]);
 
   // Get chart data key
   const getChartDataKey = () => {
@@ -681,11 +990,38 @@ export default function AnalyticsPage() {
                 USD price
               </button>
             </div>
-            <div className="flex items-center gap-2 text-sm text-[var(--text-tertiary)]">
-              <Calendar className="w-4 h-4" />
-              {data?.summary?.earliest && new Date(data.summary.earliest).toLocaleDateString()} 
-              {' - '}
-              {data?.summary?.latest && new Date(data.summary.latest).toLocaleDateString()}
+            <div className="flex items-center gap-3 flex-wrap">
+              <div className="flex items-center gap-2 text-sm text-[var(--text-tertiary)]">
+                <Calendar className="w-4 h-4" />
+                {data?.summary?.earliest && new Date(data.summary.earliest).toLocaleDateString()}
+                {' - '}
+                {data?.summary?.latest && new Date(data.summary.latest).toLocaleDateString()}
+              </div>
+              {/* [#103] Export the currently displayed chart data */}
+              <div className="flex items-center gap-1" role="group" aria-label="Export chart data">
+                <button
+                  type="button"
+                  onClick={() => exportMainChart('csv')}
+                  disabled={!data?.timeseries?.length}
+                  title="Export this chart's data as CSV"
+                  aria-label="Export chart data as CSV"
+                  className="flex items-center gap-1 px-2.5 py-1 rounded-xl border border-[var(--border-subtle)] text-xs font-medium text-[var(--text-secondary)] hover:border-[var(--accent-blue)]/50 hover:text-[var(--text-primary)] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                >
+                  <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                  CSV
+                </button>
+                <button
+                  type="button"
+                  onClick={() => exportMainChart('json')}
+                  disabled={!data?.timeseries?.length}
+                  title="Export this chart's data as JSON"
+                  aria-label="Export chart data as JSON"
+                  className="flex items-center gap-1 px-2.5 py-1 rounded-xl border border-[var(--border-subtle)] text-xs font-medium text-[var(--text-secondary)] hover:border-[var(--accent-blue)]/50 hover:text-[var(--text-primary)] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                >
+                  <FileJson className="w-3.5 h-3.5" aria-hidden="true" />
+                  JSON
+                </button>
+              </div>
             </div>
           </div>
 
@@ -731,6 +1067,187 @@ export default function AnalyticsPage() {
                 </li>
               ))}
             </ul>
+          )}
+        </div>
+
+        {/* [#103] Performance by Client — sync speed, peer health, resource
+            usage grouped by client software (geth/erigon/reth/besu/nethermind) */}
+        <div className="bg-[var(--bg-card)] rounded-xl border border-[var(--border-subtle)] p-6">
+          <div className="flex items-center justify-between mb-6 flex-wrap gap-3">
+            <div className="flex items-center gap-2">
+              <GitCompare className={ICON_CARD} style={{ color: 'var(--accent-blue)' }} />
+              <div>
+                <h2 className="text-base font-medium text-[var(--text-primary)]">Performance by Client</h2>
+                <p className="text-xs text-[var(--text-tertiary)]">Compared across client software for the selected range</p>
+              </div>
+            </div>
+            <div className="flex items-center gap-1" role="group" aria-label="Export per-client comparison data">
+              <button
+                type="button"
+                onClick={() => exportByClient('csv')}
+                disabled={!byClient?.timeseries?.length}
+                title="Export the per-client comparison data as CSV"
+                aria-label="Export per-client data as CSV"
+                className="flex items-center gap-1 px-2.5 py-1 rounded-xl border border-[var(--border-subtle)] text-xs font-medium text-[var(--text-secondary)] hover:border-[var(--accent-blue)]/50 hover:text-[var(--text-primary)] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+              >
+                <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                CSV
+              </button>
+              <button
+                type="button"
+                onClick={() => exportByClient('json')}
+                disabled={!byClient?.timeseries?.length}
+                title="Export the per-client comparison data as JSON"
+                aria-label="Export per-client data as JSON"
+                className="flex items-center gap-1 px-2.5 py-1 rounded-xl border border-[var(--border-subtle)] text-xs font-medium text-[var(--text-secondary)] hover:border-[var(--accent-blue)]/50 hover:text-[var(--text-primary)] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+              >
+                <FileJson className="w-3.5 h-3.5" aria-hidden="true" />
+                JSON
+              </button>
+            </div>
+          </div>
+
+          {byClientLoading ? (
+            <div className="h-48 flex items-center justify-center">
+              <div className="w-8 h-8 border-2 border-[var(--accent-blue)]/30 border-t-[var(--accent-blue)] rounded-full animate-spin" />
+            </div>
+          ) : clientSummaries.length === 0 ? (
+            <div className="h-48 flex flex-col items-center justify-center text-[var(--text-tertiary)]">
+              <GitCompare className={`${ICON_EMPTY} mb-4 opacity-50`} />
+              <p>No per-client metrics for this time range yet</p>
+            </div>
+          ) : (
+            <div className="space-y-8">
+              {/* sync performance */}
+              <div>
+                <p className="text-xs font-mono text-[var(--text-tertiary)] mb-3">{'// sync performance'}</p>
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                  <div>
+                    <h3 className="text-sm font-medium text-[var(--text-secondary)] mb-3">Block Height — All Clients Overlaid</h3>
+                    <div className="h-56">
+                      <MultiLineChart
+                        series={clientSummaries.map(c => ({
+                          label: c.clientType,
+                          color: c.color,
+                          points: c.buckets
+                            .map(b => ({ time: new Date(b.time).getTime(), value: b.max_block ?? b.min_block ?? 0 }))
+                            .filter(p => p.value > 0),
+                        }))}
+                        height={220}
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-medium text-[var(--text-secondary)] mb-3">Sync Speed (blocks/sec)</h3>
+                    <div className="space-y-2.5 mt-1">
+                      {(() => {
+                        const maxSpeed = Math.max(...clientSummaries.map(c => c.blocksPerSec ?? 0), 0.0001);
+                        return clientSummaries.map(c => (
+                          <div key={c.clientType} className="flex items-center gap-3">
+                            <span className="w-20 text-xs font-medium capitalize truncate" style={{ color: c.color }}>{c.clientType}</span>
+                            <div className="flex-1 h-2 bg-[var(--bg-hover)] rounded-full overflow-hidden">
+                              <div
+                                className="h-full rounded-full"
+                                style={{ width: `${Math.min(100, ((c.blocksPerSec ?? 0) / maxSpeed) * 100)}%`, backgroundColor: c.color }}
+                              />
+                            </div>
+                            <span className="w-20 text-xs text-right font-mono-nums text-[var(--text-primary)]">
+                              {c.blocksPerSec != null ? `${c.blocksPerSec.toFixed(2)}/s` : '—'}
+                            </span>
+                          </div>
+                        ));
+                      })()}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* peer health */}
+              <div>
+                <p className="text-xs font-mono text-[var(--text-tertiary)] mb-3">{'// peer health'}</p>
+                <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
+                  {clientSummaries.map(c => (
+                    <div
+                      key={c.clientType}
+                      className={`rounded-xl border p-3 ${
+                        c.peerDrop ? 'border-[var(--critical)]/30 bg-[var(--critical)]/5' : 'border-[var(--border-subtle)]'
+                      }`}
+                    >
+                      <p className="text-xs font-medium capitalize" style={{ color: c.color }}>{c.clientType}</p>
+                      <p className="text-2xl font-medium text-[var(--text-primary)] font-mono-nums mt-1">
+                        {c.latestPeers != null ? c.latestPeers.toFixed(0) : '—'}
+                      </p>
+                      <p className="text-xs text-[var(--text-tertiary)]">
+                        peers · avg {c.avgPeers != null ? c.avgPeers.toFixed(1) : '—'}
+                      </p>
+                      {c.peerDrop && (
+                        <p className="text-xs text-[var(--critical)] mt-1 flex items-center gap-1">
+                          <TrendingDown className="w-3 h-3" aria-hidden="true" />
+                          Peer drop
+                        </p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* resource usage */}
+              <div>
+                <p className="text-xs font-mono text-[var(--text-tertiary)] mb-3">{'// resource usage'}</p>
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                  <div>
+                    <h3 className="text-sm font-medium text-[var(--text-secondary)] mb-3">Disk Growth &amp; Full Prediction</h3>
+                    <div className="space-y-2">
+                      {clientSummaries.map(c => {
+                        const critical = c.daysUntilFull != null && c.daysUntilFull < 14;
+                        return (
+                          <div
+                            key={c.clientType}
+                            className={`flex items-center justify-between p-2.5 rounded-xl border ${
+                              critical ? 'border-[var(--critical)]/30 bg-[var(--critical)]/5' : 'border-[var(--border-subtle)]'
+                            }`}
+                          >
+                            <span className="text-xs font-medium capitalize flex items-center gap-1.5" style={{ color: c.color }}>
+                              {critical && <AlertOctagon className="w-3.5 h-3.5 text-[var(--critical)]" aria-hidden="true" />}
+                              {c.clientType}
+                            </span>
+                            <div className="text-right">
+                              <p className="text-xs text-[var(--text-primary)] font-mono-nums">
+                                {c.diskGrowthGbPerDay != null
+                                  ? `${c.diskGrowthGbPerDay >= 0 ? '+' : ''}${c.diskGrowthGbPerDay.toFixed(2)} GB/day`
+                                  : 'n/a'}
+                              </p>
+                              <p className={`text-xs ${critical ? 'text-[var(--critical)]' : 'text-[var(--text-tertiary)]'}`}>
+                                {c.daysUntilFull != null
+                                  ? `~${Math.round(c.daysUntilFull)}d until full`
+                                  : c.diskGrowthGbPerDay != null && c.diskGrowthGbPerDay <= 0
+                                  ? 'stable'
+                                  : '—'}
+                              </p>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-medium text-[var(--text-secondary)] mb-3">RPC Latency (p50 / p95)</h3>
+                    <div className="space-y-2">
+                      {clientSummaries.map(c => (
+                        <div key={c.clientType} className="flex items-center justify-between p-2.5 rounded-xl border border-[var(--border-subtle)]">
+                          <span className="text-xs font-medium capitalize" style={{ color: c.color }}>{c.clientType}</span>
+                          <span className="text-xs text-[var(--text-primary)] font-mono-nums">
+                            {c.avgP50LatencyMs != null ? `${c.avgP50LatencyMs.toFixed(0)}ms` : '—'}
+                            {' / '}
+                            {c.avgP95LatencyMs != null ? `${c.avgP95LatencyMs.toFixed(0)}ms` : '—'}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
           )}
         </div>
 
