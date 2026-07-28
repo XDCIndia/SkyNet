@@ -1,7 +1,7 @@
 /**
  * PM2 ecosystem for XDC SkyNet.
  *
- * Six long-running processes:
+ * Five long-running processes:
  *   - skynet-dashboard : Next.js server (port from PORT, default 3005).
  *                        Runs NO background jobs — RUN_BACKGROUND_JOBS=false (#167).
  *   - skynet-ws       : WebSocket server (port from WS_PORT, default 3006)
@@ -9,7 +9,15 @@
  *   - skynet-worker   : the 35 scheduled background jobs — alert engine, escalation,
  *                       divergence detectors, stall predictor, RPC probes (#167)
  *   - skynet-geo-enrich : Node IP geolocation worker (interval GEO_ENRICH_INTERVAL_MS, default 15 min)
- *   - skynet-p2p-crawler : discv4 P2P census worker (interval P2P_CRAWL_INTERVAL_MS, default 5 min)
+ *
+ * skynet-p2p-crawler was REMOVED. It was declared here but never once started:
+ * absent from `pm2 list`, no log file, and skynet.p2p_peers has 0 rows. A pm2
+ * app that has never run is not a process — it is a claim that something is
+ * monitored when nothing is. p2p-crawler-worker.ts and lib/p2p-crawler.ts are
+ * left in the tree; if the discv4 census is wanted, add the app back
+ * deliberately and verify it writes rows. Note lib/p2p-crawler.ts seeds its
+ * candidate list from skynet.peer_snapshots, which is itself empty (#837), so
+ * it cannot bootstrap peer data on its own today.
  *
  * Secrets are NEVER hardcoded here. This config LOADS them from the env files
  * itself (.env, then .env.local layered on top), so every process gets the same
@@ -228,30 +236,6 @@ module.exports = {
       },
       out_file: path.join(cwd, 'logs', 'geo-enrich.out.log'),
       error_file: path.join(cwd, 'logs', 'geo-enrich.err.log'),
-      log_date_format: 'YYYY-MM-DD HH:mm:ss Z',
-      merge_logs: true,
-    },
-    {
-      name: 'skynet-p2p-crawler',
-      script: 'node_modules/.bin/tsx',
-      args: ['p2p-crawler-worker.ts'],
-      cwd,
-      instances: 1,
-      exec_mode: 'fork',
-      autorestart: true,
-      max_restarts: 10,
-      min_uptime: '30s',
-      max_memory_restart: '256M',
-      kill_timeout: 5000,
-      env: {
-        ...baseEnv,
-        P2P_CRAWL_INTERVAL_MS: process.env.P2P_CRAWL_INTERVAL_MS || '300000',
-        P2P_CRAWL_MAX_CANDIDATES: process.env.P2P_CRAWL_MAX_CANDIDATES || '250',
-        P2P_CRAWL_SEND_INTERVAL_MS: process.env.P2P_CRAWL_SEND_INTERVAL_MS || '50',
-        P2P_CRAWL_PONG_WAIT_MS: process.env.P2P_CRAWL_PONG_WAIT_MS || '5000',
-      },
-      out_file: path.join(cwd, 'logs', 'p2p-crawler.out.log'),
-      error_file: path.join(cwd, 'logs', 'p2p-crawler.err.log'),
       log_date_format: 'YYYY-MM-DD HH:mm:ss Z',
       merge_logs: true,
     },
