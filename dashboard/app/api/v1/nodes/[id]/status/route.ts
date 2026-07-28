@@ -3,20 +3,25 @@ import { query } from '@/lib/db';
 import { authenticateRequest, unauthorizedResponse, isDashboardReadRequest, notFoundResponse } from '@/lib/auth';
 import { computeSyncRate, type MetricSample } from '@/lib/sync-rate';
 import { getChainConfig } from '@/lib/chains';
-import { rpcUrlForChain } from '@/lib/rpc';
+import { chainSpecificRpcUrl } from '@/lib/rpc';
 
-// Curated extra failover for the two long-established public networks —
-// every OTHER chain still gets a real probe via rpcUrlForChain() (#826:
-// registry/env-driven, never hardcoded to a fixed pair).
+// Curated extra failover for the two long-established public networks.
 const KNOWN_PUBLIC_RPC_FALLBACKS: Record<number, string[]> = {
   50: ['https://rpc.xdc.network', 'https://rpc.xdc.org', 'https://rpc.openscan.ai/50'],
   51: ['https://rpc.apothem.network', 'https://rpc.openscan.ai/51'],
 };
 
+// Only endpoints that authoritatively speak for THIS chain. Deliberately
+// chainSpecificRpcUrl(), not rpcUrlForChain(): the latter falls back to
+// env.RPC_URL (XDC mainnet) for any chain without its own rpcEnvKey, which is
+// every chain except 50 and 51. Probing mainnet for chain 5151's tip returned
+// ~105.4M against its real head of ~288,984 and reported its nodes 0.27%
+// synced. An empty list means "no authoritative source", and the caller falls
+// back to a height scoped to the same chain.
 function rpcCandidatesForChain(chainId: number): string[] {
-  const configured = rpcUrlForChain(chainId);
+  const configured = chainSpecificRpcUrl(chainId);
   const known = KNOWN_PUBLIC_RPC_FALLBACKS[chainId] ?? [];
-  return [...new Set([configured, ...known].filter(Boolean))];
+  return [...new Set([configured, ...known].filter(Boolean))] as string[];
 }
 
 // UUID regex validator per RFC 4122

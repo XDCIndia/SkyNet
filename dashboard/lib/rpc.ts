@@ -26,6 +26,30 @@ export function rpcUrlForChain(chainId: number): string {
   return env.RPC_URL ?? env.XDC_RPC_URL;
 }
 
+/**
+ * The RPC endpoint configured **specifically** for this chain, or null when the
+ * chain has none — deliberately WITHOUT rpcUrlForChain()'s mainnet fallback.
+ *
+ * Only chains 50 and 51 carry an rpcEnvKey; every other chain resolves through
+ * that fallback to env.RPC_URL, i.e. XDC MAINNET. That is correct for "give me
+ * some endpoint to talk to" but catastrophic for "what is THIS chain's height":
+ * #826 rerouted the per-chain tip probe onto rpcUrlForChain(), which then asked
+ * mainnet for every unconfigured chain and got ~105.4M back. Chain 5151, whose
+ * own tip is ~288,984, was reported 0.27% synced (288984/105433000) when its
+ * nodes were actually at the chain head — and 5151 is the largest chain in the
+ * fleet at 52 nodes.
+ *
+ * Callers that need a chain's own height must use this and treat null as "no
+ * authoritative source", falling back to the fleet's max height FOR THAT CHAIN
+ * rather than to another chain's endpoint.
+ */
+export function chainSpecificRpcUrl(chainId: number): string | null {
+  const cfg = getChainConfig(chainId);
+  if (!cfg.rpcEnvKey) return null;
+  const url = (env as unknown as Record<string, string | undefined>)[cfg.rpcEnvKey];
+  return url || null;
+}
+
 export function getRpcUrl(network?: string | null): string {
   // 'testnet'/'0x33' aliases resolve via resolveNetwork; everything else goes
   // through the registry name map, defaulting to the mainnet chain id.

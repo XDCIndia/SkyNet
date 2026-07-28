@@ -4,7 +4,7 @@ import { withErrorHandling } from '@/lib/errors';
 import { withCacheMem, CACHE_TTLS, generateCacheKey } from '@/lib/cache';
 import { authenticateRequest } from '@/lib/auth';
 import { getChainConfig } from '@/lib/chains';
-import { rpcUrlForChain } from '@/lib/rpc';
+import { chainSpecificRpcUrl } from '@/lib/rpc';
 import { z } from 'zod';
 
 // Parse OS info from client_version string
@@ -248,8 +248,9 @@ async function getHandler(request: NextRequest) {
     // against XDC MAINNET's height, which is wrong for any chain that isn't
     // mainnet). Known public endpoints stay as curated extra failover for
     // the two long-established networks; every OTHER live chain id still
-    // gets a real probe via rpcUrlForChain() (registry/env-driven, #495),
-    // so a brand-new chain's sync% is never silently wrong.
+    // gets a probe ONLY if it has its own configured endpoint; otherwise its
+    // height comes from the per-chain fleet max below. Never from another
+    // chain's RPC — see chainSpecificRpcUrl() in lib/rpc.ts.
     const KNOWN_PUBLIC_RPC_FALLBACKS: Record<number, string[]> = {
       50: [
         'https://rpc.xdc.network',        // XDC Official - Primary
@@ -263,10 +264,16 @@ async function getHandler(request: NextRequest) {
       ],
     };
 
+    // Only endpoints that authoritatively speak for THIS chain. chainSpecificRpcUrl()
+    // returns null rather than falling back to env.RPC_URL (mainnet) the way
+    // rpcUrlForChain() does — asking mainnet for chain 5151's height returned
+    // ~105.4M and reported its nodes 0.27% synced when they were at the head.
+    // An empty list here means "no authoritative source": the per-chain fleet
+    // max below is then used, which is correct and never cross-chain.
     function rpcCandidatesForChain(chainId: number): string[] {
-      const configured = rpcUrlForChain(chainId);
+      const configured = chainSpecificRpcUrl(chainId);
       const known = KNOWN_PUBLIC_RPC_FALLBACKS[chainId] ?? [];
-      return [...new Set([configured, ...known].filter(Boolean))];
+      return [...new Set([configured, ...known].filter(Boolean))] as string[];
     }
 
     const liveChainIds = Array.from(
