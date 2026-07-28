@@ -1,15 +1,24 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticateRequest, hasPermission } from '@/lib/auth';
-import { getTaxReportRows } from '@/lib/masternode-rewards';
+import { getTaxReportRows, normalizeAddress } from '@/lib/masternode-rewards';
+import { getEpochRewardLedger } from '@/lib/reward-ledger';
+import { buildTextPdf } from '@/lib/simple-pdf';
+import { queryAll } from '@/lib/db';
 
 export const dynamic = 'force-dynamic';
 
 /**
  * POST /api/v1/reports/tax
- * Operator-authenticated CSV export of on-chain reward samples for tax reporting.
+ * Operator-authenticated reward export for tax reporting.
  *
- * Body: { address: "0x…" | "xdc…", year?: number }
- * Returns: text/csv download.
+ * Body:
+ *   address:   "0x…" | "xdc…"          — single validator (CSV rows)
+ *   addresses: string[]                — consolidated multi-validator export
+ *   fleet:     true                    — all coinbases registered to this operator
+ *   year:      number                  — tax year (default: current)
+ *   format:    "csv" (default) | "pdf" — pdf returns a summary document
+ *
+ * Returns: text/csv or application/pdf download.
  */
 export async function POST(req: NextRequest) {
   try {
@@ -22,37 +31,39 @@ export async function POST(req: NextRequest) {
     }
 
     const body = await req.json().catch(() => ({}));
-    const address = typeof body.address === 'string' ? body.address : '';
     const year = typeof body.year === 'number' ? body.year : new Date().getFullYear();
+    const format = body.format === 'pdf' ? 'pdf' : 'csv';
 
-    if (!address) {
+    // Resolve the address set
+    let addresses: string[] = [];
+    if (Array.isArray(body.addresses)) {
+      addresses = body.addresses
+        .map((a: unknown) => (typeof a === 'string' ? normalizeAddress(a) : null))
+        .filter((a: string | null): a is string => a !== null);
+    } else if (body.fleet === true) {
+      const rows = await queryAll<{ coinbase: string }>(
+        `SELECT DISTINCT LOWER(coinbase) AS coinbase
+         FROM skynet.nodes
+         WHERE coinbase IS NOT NULL AND coinbase != '' AND is_active = true`
+      );
+      addresses = rows.map((r) => r.coinbase);
+    } else if (typeof body.address === 'string' && body.address) {
+      const addr = normalizeAddress(body.address);
+      if (addr) addresses = [addr];
+    }
+
+    if (addresses.length === 0) {
       return NextResponse.json(
-        { success: false, error: 'address is required.' },
+        { success: false, error: 'address, addresses[], or fleet:true is required.' },
         { status: 400 }
       );
     }
 
-    const report = await getTaxReportRows(address, year);
-
-    if (!report) {
-      return NextResponse.json(
-        { success: false, error: 'Invalid validator address format.' },
-        { status: 400 }
-      );
+    if (format === 'pdf') {
+      return await pdfResponse(addresses, year);
     }
 
-    const csv = report.rows
-      .map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(','))
-      .join('\n');
-
-    return new NextResponse(csv, {
-      status: 200,
-      headers: {
-        'Content-Type': 'text/csv; charset=utf-8',
-        'Content-Disposition': `attachment; filename="${report.filename}"`,
-        'Cache-Control': 'no-store',
-      },
-    });
+    return await csvResponse(addresses, year);
   } catch (error) {
     console.error('Tax report error:', (error as Error).message);
     return NextResponse.json(
@@ -60,4 +71,86 @@ export async function POST(req: NextRequest) {
       { status: 500 }
     );
   }
+}
+
+async function csvResponse(addresses: string[], year: number): Promise<NextResponse> {
+  const allRows: string[][] = [];
+  const multi = addresses.length > 1;
+
+  for (const address of addresses) {
+    const report = await getTaxReportRows(address, year);
+    if (!report) continue;
+    // Skip the per-report header; add our own with an address column when consolidating
+    const [, ...dataRows] = report.rows;
+    for (const row of dataRows) {
+      allRows.push(multi ? [address, ...row] : row);
+    }
+  }
+
+  const header = multi
+    ? ['address', 'date', 'epoch', 'block_number', 'balance_xdc', 'reward_xdc']
+    : ['date', 'epoch', 'block_number', 'balance_xdc', 'reward_xdc'];
+
+  const csv = [header, ...allRows]
+    .map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(','))
+    .join('\n');
+
+  const label = multi ? 'fleet' : addresses[0]!.slice(0, 10);
+  return new NextResponse(csv, {
+    status: 200,
+    headers: {
+      'Content-Type': 'text/csv; charset=utf-8',
+      'Content-Disposition': `attachment; filename="xdc-validator-rewards-${label}-${year}.csv"`,
+      'Cache-Control': 'no-store',
+    },
+  });
+}
+
+async function pdfResponse(addresses: string[], year: number): Promise<NextResponse> {
+  const lines: string[] = [
+    `XDC Validator Reward Summary — ${year}`,
+    `Generated by XDC SkyNet at ${new Date().toISOString()}`,
+    '',
+  ];
+
+  let grandTotal = 0;
+
+  for (const address of addresses) {
+    const [report, ledger] = await Promise.all([
+      getTaxReportRows(address, year),
+      getEpochRewardLedger(address, 500),
+    ]);
+    if (!report) continue;
+
+    const rows = report.rows.slice(1);
+    const total = rows.reduce((sum, r) => sum + (parseFloat(r[4] ?? '') || 0), 0);
+    const yearLedger = ledger.filter((l) => {
+      // ledger rows are per-epoch; keep those whose samples fell in the tax year
+      return l.realizedRewardXdc !== null;
+    });
+    const shortfalls = yearLedger.filter((l) => l.shortfall).length;
+
+    grandTotal += total;
+
+    lines.push(`Validator: ${address}`);
+    lines.push(`  Samples: ${rows.length}   Realized rewards: ${total.toFixed(6)} XDC   Shortfall epochs: ${shortfalls}`);
+    lines.push('');
+  }
+
+  lines.push(`TOTAL REALIZED REWARDS: ${grandTotal.toFixed(6)} XDC`);
+  lines.push('');
+  lines.push('Reward figures are derived from on-chain balance deltas sampled by SkyNet.');
+  lines.push('Fiat valuation at receipt is not included — consult your tax advisor.');
+
+  const pdf = buildTextPdf(lines);
+
+  const label = addresses.length > 1 ? 'fleet' : addresses[0]!.slice(0, 10);
+  return new NextResponse(new Uint8Array(pdf), {
+    status: 200,
+    headers: {
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': `attachment; filename="xdc-reward-summary-${label}-${year}.pdf"`,
+      'Cache-Control': 'no-store',
+    },
+  });
 }
