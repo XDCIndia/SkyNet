@@ -1,0 +1,61 @@
+-- Migration 221 — drop the duplicate composite index on node_metrics
+-- (node_id, collected_at DESC). Fixes #800; investigates #801.
+--
+-- #800: idx_metrics_node_time and idx_node_metrics_node_collected are
+-- byte-for-byte identical indexes on skynet.node_metrics(node_id,
+-- collected_at DESC) — same columns, same order, no predicate on either.
+-- Verified against the live database:
+--
+--   SELECT indexname, indexdef FROM pg_indexes
+--   WHERE schemaname='skynet' AND tablename='node_metrics';
+--   ...
+--   idx_metrics_node_time           | ... USING btree (node_id, collected_at DESC)
+--   idx_node_metrics_node_collected | ... USING btree (node_id, collected_at DESC)
+--
+-- Measured sizes (live DB): idx_metrics_node_time 209 MB,
+-- idx_node_metrics_node_collected 204 MB — ~204-308MB of pure duplication
+-- depending on when measured, maintained on every insert for zero query
+-- benefit (Postgres only ever needs one).
+--
+-- WHICH ONE TO DROP: idx_node_metrics_node_collected. idx_metrics_node_time
+-- is the name load-bearing everywhere else in this codebase:
+--   - referenced in comments in migrations 025, 030, 214
+--   - asserted to exist by __tests__/lib/core-indexes-migration.test.ts
+--   - referenced in ws-server.ts and lib/db/schema.sql / schema-skynet.sql
+-- idx_node_metrics_node_collected is only referenced by the migrations that
+-- created it (021, 217) and one code comment (app/api/v1/nodes/[id]/status/
+-- route.ts), which this change updates to point at the survivor. Dropping
+-- idx_metrics_node_time instead would fail the 214 guard test and orphan
+-- three migration comments plus the schema dumps.
+--
+-- #801: the query planner picks a time-only index (idx_metrics_collected_at)
+-- over the composite for /api/v1/nodes/[id]/metrics/history on high-volume
+-- nodes. Re-measured after this drop (throwaway clone of live node_metrics,
+-- same node, same 24h/5m query): the plan and execution time are UNCHANGED
+-- by this drop (~380-410ms before and after, still idx_metrics_collected_at)
+-- — dropping the duplicate does not, by itself, change the planner's choice,
+-- since the duplicate was never a candidate the planner preferred over
+-- idx_metrics_collected_at in the first place.
+--
+-- Further #801 investigation (ANALYZE, ALTER COLUMN node_id SET STATISTICS
+-- 500 + ANALYZE, adding an explicit upper bound to the collected_at range)
+-- also produced no plan change on a full data clone. Forcibly isolating the
+-- composite index (dropping every other node_metrics index in a throwaway
+-- DB) showed it is *slower* than the planner's current choice under today's
+-- data (pg_stats: node_id/heap correlation 0.006 vs collected_at/heap
+-- correlation 0.9998 — this table's physical layout is time-clustered, not
+-- node-clustered, so a node-first index scan pays for random heap access
+-- that a time-first index scan avoids). See the PR description for full
+-- numbers. No further schema change for #801 is made here — forcing a
+-- worse plan via index hints is explicitly out of scope, and none of the
+-- safe options tested produced an improvement to force in a migration.
+--
+-- NOTE ON LOCKING: plain DROP INDEX takes an ACCESS EXCLUSIVE lock, but only
+-- for the (fast) catalog update — unlike CREATE INDEX it does not need to
+-- scan/build anything, so the lock is held briefly. Per the convention
+-- documented in migration 214: CONCURRENTLY cannot run inside the runner's
+-- transaction. If this must be applied without any write-blocking window on
+-- a busy production database, run by hand instead:
+--   DROP INDEX CONCURRENTLY IF EXISTS skynet.idx_node_metrics_node_collected;
+
+DROP INDEX IF EXISTS skynet.idx_node_metrics_node_collected;
