@@ -24,6 +24,19 @@ export interface CircuitBreakerConfig {
   resetTimeoutMs: number;        // Time before attempting reset
   halfOpenMaxCalls: number;      // Max calls in half-open state
   successThreshold: number;      // Successes needed to close
+  /**
+   * Optional failure classifier. When `execute()`'s wrapped fn throws, this
+   * decides whether the error should count towards `failureThreshold` at
+   * all. Defaults to "every error counts" — the original, unconditional
+   * behavior — so every existing caller (in particular the `database`
+   * breaker in lib/db/resilient-client.ts, which is load-bearing and
+   * unrelated to this classifier) is completely unaffected unless it opts
+   * in. Added for outbound integrations (see lib/outbound-breakers.ts) where
+   * not every rejection represents the *service* being down: a 4xx from a
+   * single bad destination or a 429 rate-limit is not the same failure mode
+   * as a timeout or 5xx, and must not be counted the same way.
+   */
+  isFailure?: (error: unknown) => boolean;
 }
 
 const DEFAULT_CONFIG: CircuitBreakerConfig = {
@@ -89,7 +102,13 @@ export class CircuitBreaker {
       this.onSuccess();
       return result;
     } catch (error) {
-      this.onFailure();
+      // Only count this rejection against failureThreshold if the caller's
+      // classifier (or the default "always count") says it represents the
+      // dependency being unhealthy. Either way the error still propagates —
+      // the breaker's job is deciding trip state, never swallowing errors.
+      if (!this.config.isFailure || this.config.isFailure(error)) {
+        this.onFailure();
+      }
       throw error;
     }
   }

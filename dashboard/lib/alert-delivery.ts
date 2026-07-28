@@ -17,7 +17,7 @@ import {
 } from '@/lib/webhook-queue';
 import { publishEvent } from '@/lib/event-subscriptions';
 import { logger } from '@/lib/logger';
-import { getTelegramBreaker } from '@/lib/outbound-breakers';
+import { getTelegramBreaker, PermanentDestinationError, RateLimitedError } from '@/lib/outbound-breakers';
 import { CircuitBreakerError } from '@/lib/circuit-breaker';
 
 /**
@@ -93,14 +93,18 @@ export async function sendTelegramAlert(
   chatId: string,
   message: string
 ): Promise<boolean> {
-  // #810 — short-circuit after repeated Telegram failures instead of always
-  // burning the full 10s timeout on every alert (worst exactly when a fleet
-  // incident fires many alerts at once). The caller (deliverAlert /
-  // deliverResolution) always logs the outcome to alert_history regardless
-  // of the return value here, so a tripped breaker degrades to "recorded as
-  // failed", never a silently dropped alert.
+  // #810 — short-circuit after repeated Telegram failures to THIS
+  // (botToken, chatId) destination instead of always burning the full 10s
+  // timeout on every alert (worst exactly when a fleet incident fires many
+  // alerts at once). Keyed per destination — not one global breaker — so a
+  // dead channel (bot removed from the group -> permanent 403) can never
+  // suppress delivery to a different, healthy channel; see
+  // lib/outbound-breakers.ts. The caller (deliverAlert / deliverResolution)
+  // always logs the outcome to alert_history regardless of the return value
+  // here, so a tripped breaker degrades to "recorded as failed", never a
+  // silently dropped alert.
   try {
-    return await getTelegramBreaker().execute(async () => {
+    return await getTelegramBreaker(botToken, chatId).execute(async () => {
       const res = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -113,7 +117,16 @@ export async function sendTelegramAlert(
         signal: AbortSignal.timeout(10000),
       });
       if (!res.ok) {
-        throw new Error(`Telegram API error: HTTP ${res.status}`);
+        const errMessage = `Telegram API error: HTTP ${res.status}`;
+        // 429 = backpressure, not an outage; a non-429 4xx (e.g. 403 "bot
+        // was kicked from the group") is a permanent per-destination
+        // problem. Neither should count toward this breaker tripping —
+        // only network errors, timeouts and 5xx do.
+        if (res.status === 429) throw new RateLimitedError(errMessage);
+        if (res.status >= 400 && res.status < 500) {
+          throw new PermanentDestinationError(errMessage, res.status);
+        }
+        throw new Error(errMessage);
       }
       return true;
     });
