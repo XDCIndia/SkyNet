@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { explorerLinksFor } from '@/lib/explorer-links';
 import { authenticateRequest } from '@/lib/auth';
 import {
   clampSearchLimit,
@@ -60,6 +61,7 @@ export async function GET(request: NextRequest) {
         nodes: [],
         validators: [],
         addresses: [],
+        explorerLinks: [],
         tookMs: Date.now() - startedAt,
         timestamp: new Date().toISOString(),
       });
@@ -82,6 +84,13 @@ export async function GET(request: NextRequest) {
       nodes,
       validators: validatorRows,
       addresses: addressRows,
+      // #794 / ADR-007: block and transaction lookup deep-links OUT to public
+      // explorers rather than querying a local index. The chain indexer only
+      // covers chains 50/51 on a rolling window — precisely the two chains that
+      // have explorers — so an index answers strictly less for more cost.
+      // Empty for terms that are not a hash/block-number/address, and for
+      // chains with no known explorer (never a fabricated URL).
+      explorerLinks: explorerLinksFor(q),
       tookMs: Date.now() - startedAt,
       timestamp: new Date().toISOString(),
     });
