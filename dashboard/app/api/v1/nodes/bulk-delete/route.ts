@@ -91,7 +91,7 @@ async function postHandler(request: NextRequest) {
   // transaction has already committed; auditLog() swallows its own errors
   // (logged loudly via logger.error inside the service) so a broken audit
   // write can never undo or fail the delete that already happened.
-  const meta = extractRequestMeta(request);
+  const meta = extractRequestMeta(request, auth);
   await Promise.all(
     results.deleted.map((node) =>
       auditLog({

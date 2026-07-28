@@ -29,6 +29,37 @@
  * All database access is failure-tolerant: read paths report
  * storageReady=false when migration 197 has not been applied, mirroring
  * the other feature modules. Write paths surface errors to the caller.
+ *
+ * Enforcement status (Issue #815 — read this before assuming a role has any
+ * effect):
+ *
+ *   - lib/auth.ts authenticateRequest() now verifies verifySessionToken(),
+ *     so a caller presenting a signed RBAC session JWT (see
+ *     issueSessionToken above) gets an AuthResult whose `permissions` are
+ *     exactly this module's resolved role permissions — that half of the
+ *     "assigning a role has zero effect" bug is fixed for that identity
+ *     path. The built-in `admin` role (permissions: ['*']) is immediately
+ *     equivalent to a master API key, because '*' is the same wildcard
+ *     sentinel lib/auth.ts's hasPermission() already checks.
+ *   - Known gap #1: no route in this app issues an RBAC session token yet —
+ *     there is no SSO login/OIDC-callback endpoint that calls
+ *     issueSessionToken(). Until one exists, this wiring has no observable
+ *     effect in production; it exists so that when a login flow is added,
+ *     RBAC roles take effect immediately instead of needing another PR.
+ *   - Known gap #2: the `operator` and `viewer` built-in roles resolve to
+ *     this module's permission vocabulary (nodes:read, alerts:write, …),
+ *     which is disjoint from the ad hoc strings the rest of the app checks
+ *     via hasPermission() ('admin', 'metrics', 'notifications', …). An
+ *     operator/viewer session authenticates successfully but will not pass
+ *     any existing hasPermission() gate — only 'admin' (via the shared
+ *     wildcard) has real effect today. Bridging the two vocabularies is a
+ *     deliberate follow-up, not done here, so as not to invent an
+ *     under-specified mapping in the same change that closes the wiring gap.
+ *   - Identity model mismatch: API keys (skynet.api_keys — master key or
+ *     node-scoped) have no column linking them to skynet.rbac_users or an
+ *     organization, so RBAC roles can never apply to API-key callers without
+ *     a schema change. That is out of scope here (no migrations in this
+ *     change) — RBAC governs only the SSO-session identity path above.
  */
 
 import crypto from 'crypto';
