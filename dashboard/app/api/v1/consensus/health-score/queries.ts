@@ -37,3 +37,23 @@ export const PARTICIPATION_QUERY = `
   ) current_set
   WHERE status = 'active'
 `;
+
+// #850 (post-review correction): skynet.gap_blocks is a documented
+// KNOWN_PRE_EXISTING_GAPS table in __tests__/lib/table-writer-guard.test.ts —
+// nothing anywhere in the repo (no .ts, .go, or .sql) has ever inserted a row
+// into it. `COUNT(*) ... WHERE detected_at > NOW() - INTERVAL '1 hour'`
+// returning 0 is therefore indistinguishable from "genuinely zero gaps this
+// hour" by looking at the windowed count alone — the original version of
+// this fix made exactly that mistake, converting #850's "absent data read as
+// failure" into its mirror image, "absent data read as perfection" (a
+// misleading green instead of a misleading red).
+//
+// This checks whether the table has EVER held a single row, independent of
+// any time window: if it hasn't, no writer has ever run and gapRate must be
+// unmeasured, no matter what the windowed COUNT(*) says. If it has (once a
+// real writer lands and inserts even one row), an empty *window* on an
+// otherwise-populated table is a legitimate "no gaps recently" and stays
+// measured — no code change needed when the writer ships.
+export const GAP_BLOCKS_EVER_RECORDED_QUERY = `
+  SELECT EXISTS (SELECT 1 FROM skynet.gap_blocks) AS has_ever_recorded
+`;

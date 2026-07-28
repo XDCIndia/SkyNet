@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { queryOne, queryAll } from '@/lib/db';
 import { getCurrentEpoch } from '@/lib/consensus-epoch';
 import { getChainConfig, DEFAULT_CHAIN_ID } from '@/lib/chains';
-import { PARTICIPATION_QUERY } from './queries';
+import { PARTICIPATION_QUERY, GAP_BLOCKS_EVER_RECORDED_QUERY } from './queries';
 
 export const dynamic = 'force-dynamic';
 
@@ -152,6 +152,21 @@ export async function GET(request: NextRequest) {
     const qcScore = qcMeasured ? Math.min(validityPercent, 100) : null;
 
     // --- Gap rate ------------------------------------------------------
+    // #850 (post-review correction): skynet.gap_blocks is a documented
+    // KNOWN_PRE_EXISTING_GAPS table (__tests__/lib/table-writer-guard.test.ts)
+    // — nothing anywhere in the repo has ever written a row to it. A windowed
+    // `COUNT(*) ... WHERE detected_at > NOW() - INTERVAL '1 hour'` of 0 is
+    // indistinguishable, by itself, from "genuinely zero gaps this hour" —
+    // the earlier version of this fix conflated the two and scored a perfect
+    // 100 off a table nothing writes to, trading #850's original "absent data
+    // read as failure" for its mirror image, "absent data read as
+    // perfection". Checking whether the table has EVER held a row (no time
+    // window) tells the two apart; once a real writer lands and inserts even
+    // one row, an empty *window* on an otherwise-populated table again
+    // legitimately means "no gaps recently" with no further code change.
+    const gapBlocksEverRecordedRow = await queryOne<{ has_ever_recorded: boolean }>(GAP_BLOCKS_EVER_RECORDED_QUERY);
+    const gapBlocksHasWriter = gapBlocksEverRecordedRow?.has_ever_recorded === true;
+
     const gapRow = await queryOne<{ gap_count: string }>(`
       SELECT COUNT(*) as gap_count
       FROM skynet.gap_blocks
@@ -170,8 +185,10 @@ export async function GET(request: NextRequest) {
     // #850: totalBlocks === 0 means the collector saw no blocks at all in the
     // window (e.g. it is down), not that the network is gap-free — treat it
     // as unmeasured rather than the old `/ 1` fallback, which silently read
-    // a total telemetry outage as a perfect 100 gap score.
-    const gapMeasured = totalBlocks > 0;
+    // a total telemetry outage as a perfect 100 gap score. gapBlocksHasWriter
+    // guards the numerator the same way: no writer ever, ever means unmeasured
+    // regardless of what the window says.
+    const gapMeasured = gapBlocksHasWriter && totalBlocks > 0;
     const gapRatePercent = gapMeasured ? (gapBlocks / totalBlocks) * 100 : 0;
     const gapScore = gapMeasured ? Math.max(0, 100 - (gapRatePercent * 10)) : null; // Penalize gaps heavily
 
@@ -274,7 +291,13 @@ export async function GET(request: NextRequest) {
           effectiveWeight: gapEffectiveWeight,
           weightedScore: weightedGap === null ? null : Math.round(weightedGap),
           measured: gapMeasured,
-          ...(gapMeasured ? {} : { unmeasuredReason: 'no blocks observed in skynet.node_metrics in the last hour' }),
+          ...(gapMeasured
+            ? {}
+            : {
+                unmeasuredReason: !gapBlocksHasWriter
+                  ? 'no writer for skynet.gap_blocks (table has never been populated)'
+                  : 'no blocks observed in skynet.node_metrics in the last hour'
+              }),
           details: {
             gapBlocks,
             totalBlocks,
