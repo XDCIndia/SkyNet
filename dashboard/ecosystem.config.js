@@ -8,26 +8,79 @@
  *   - skynet-geo-enrich : Node IP geolocation worker (interval GEO_ENRICH_INTERVAL_MS, default 15 min)
  *   - skynet-p2p-crawler : discv4 P2P census worker (interval P2P_CRAWL_INTERVAL_MS, default 5 min)
  *
- * Secrets are NEVER hardcoded here. PM2 inherits the shell's env, so set
- * variables in `dashboard/.env.local` (gitignored) and run:
+ * Secrets are NEVER hardcoded here. This config LOADS them from the env files
+ * itself (.env, then .env.local layered on top), so every process gets the same
+ * configuration regardless of which shell pm2 was invoked from.
  *
- *   set -a; source .env.local; set +a; npx pm2 start ecosystem.config.js
+ *   npx pm2 start ecosystem.config.js
+ *   npx pm2 restart ecosystem.config.js --only skynet-dashboard
  *
- * Or use pm2's --env-file flag when available, or your process supervisor's
- * standard secret-injection mechanism (Kubernetes Secret, systemd
- * EnvironmentFile, etc.) in real deployments.
+ * That second form is the one to use for restarts. It re-reads this file, so the
+ * env files are re-applied.
+ *
+ * Do NOT use `pm2 restart <name> --update-env`: that flag REPLACES the process
+ * environment with the invoking shell's. Running it from a shell without
+ * DATABASE_URL silently stripped it from skynet-dashboard, skynet-ws AND
+ * skynet-ethstats on 2026-07-28. lib/env.ts then fell back to its dev default
+ * of postgresql://localhost:5432/skynet while Postgres listens on 5433, so
+ * every query got ECONNREFUSED, the 'database' circuit breaker latched OPEN,
+ * and the failure looked different in each process: the dashboard 500'd every
+ * route, ws broadcast EMPTY node frames that silently overwrote good
+ * server-rendered data, and ethstats logged 42,316 db errors. Loading the env
+ * files here removes the shell from the equation. See #828.
+ *
+ * Precedence, highest first: real process env (explicit overrides, CI) →
+ * .env.local → .env → the defaults below.
  *
  * Run from the dashboard/ directory.
  */
 
+const fs = require('fs');
 const path = require('path');
+const dotenv = require('dotenv');
 const cwd = __dirname;
 
+/**
+ * Parse .env then .env.local WITHOUT mutating process.env, so precedence stays
+ * explicit and this file has no side effects when required by tooling.
+ */
+function loadEnvFiles() {
+  const merged = {};
+  for (const file of ['.env', '.env.local']) {
+    const full = path.join(cwd, file);
+    if (!fs.existsSync(full)) continue;
+    try {
+      Object.assign(merged, dotenv.parse(fs.readFileSync(full)));
+    } catch (err) {
+      // A malformed env file must not silently yield a half-configured fleet.
+      throw new Error(`Failed to parse ${file}: ${err.message}`);
+    }
+  }
+  return merged;
+}
+
+const fileEnv = loadEnvFiles();
+
+/** Real process env wins over the files; the files win over the defaults. */
+const pick = (key, fallback) => process.env[key] ?? fileEnv[key] ?? fallback;
+
 const baseEnv = {
-  NODE_ENV: process.env.NODE_ENV || 'production',
-  PORT: process.env.PORT || '3005',
-  WS_PORT: process.env.WS_PORT || '3006',
+  ...fileEnv,
+  NODE_ENV: pick('NODE_ENV', 'production'),
+  PORT: pick('PORT', '3005'),
+  WS_PORT: pick('WS_PORT', '3006'),
 };
+
+// Fail loudly at config-load time rather than letting a process boot against
+// the wrong database. This is the specific check that would have prevented the
+// 2026-07-28 outage.
+if (!baseEnv.DATABASE_URL) {
+  throw new Error(
+    'DATABASE_URL is not set and was not found in dashboard/.env or .env.local. ' +
+    'Refusing to generate a pm2 config that would boot against lib/env.ts\'s ' +
+    'dev fallback (localhost:5432) instead of the real database.'
+  );
+}
 
 module.exports = {
   apps: [

@@ -17,7 +17,8 @@
 #      it, and `next start` refuses to boot without it. Restarting pm2
 #      after a build that didn't produce BUILD_ID takes the whole site
 #      down rather than leaving it on the last-good build.
-#   3. Only once the build is verified good: pm2 restart --update-env
+#   3. Only once the build is verified good: pm2 startOrRestart via
+#      ecosystem.config.js (which loads .env/.env.local itself, #828)
 #   4. Poll /api/v1/health until the process responds (bounded timeout)
 #   5. Run the post-deploy asset smoke check (scripts/post-deploy-smoke.mjs)
 #      and fail if any page or referenced chunk is not HTTP 200
@@ -33,6 +34,8 @@
 #   HEALTH_POLL      Poll interval, seconds          (default: 2)
 #   CURL_TIMEOUT     Per-request curl timeout, sec   (default: 10)
 #   SMOKE_PAGES      Space-separated pages to smoke-check (default: script's own defaults)
+#   RESTART_APPS     Space-separated pm2 apps to restart
+#                    (default: skynet-dashboard skynet-ws skynet-ethstats)
 #
 # This script does not pull code, install dependencies, or run migrations —
 # it only makes the build/restart step of a deploy atomic. Wire it in after
@@ -50,6 +53,11 @@ HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-60}"
 HEALTH_POLL="${HEALTH_POLL:-2}"
 CURL_TIMEOUT="${CURL_TIMEOUT:-10}"
 SMOKE_PAGES="${SMOKE_PAGES:-}"
+# Apps to restart. Defaults to all three that serve traffic or ingest:
+# ws-server.ts and ethstats-server.ts run from source via tsx, so they only
+# pick up code AND env changes on restart (#828). Override to narrow, e.g.
+#   RESTART_APPS="skynet-dashboard" ./scripts/deploy.sh
+RESTART_APPS="${RESTART_APPS:-skynet-dashboard skynet-ws skynet-ethstats}"
 
 RED='\033[0;31m'
 GREEN='\033[0;32m'
@@ -92,46 +100,53 @@ build_and_verify() {
 # Step 3 — restart pm2 (only reached if the build was verified above)
 # ---------------------------------------------------------------------------
 restart_pm2() {
-  # `--update-env` REPLACES the pm2 process environment with the current
-  # shell's. ecosystem.config.js builds its env from the shell too ("PM2
-  # inherits the shell's env, so set variables in dashboard/.env.local and run
-  # `set -a; source .env.local; set +a; pm2 start ecosystem.config.js`").
+  # Restart THROUGH the ecosystem config, not by process name with
+  # --update-env. ecosystem.config.js now loads .env/.env.local itself (#828),
+  # so startOrRestart below re-reads the file and applies the
+  # real configuration regardless of which shell this runs from.
   #
-  # So restarting with --update-env from a shell that has no DATABASE_URL
-  # silently strips it from the running app. lib/env.ts then fails validation
-  # and — because NODE_ENV is not exactly 'production' here — falls back to its
-  # dev default of postgresql://localhost:5432/skynet. Postgres listens on
-  # 5433, so every query got ECONNREFUSED, the 'database' circuit breaker
-  # latched OPEN, and every DB-backed route 500'd while /stats served an empty
-  # SSR payload. Health reported `database: down` with psql working fine.
-  #
-  # Source the env file first so --update-env passes the real configuration
-  # through instead of erasing it. Prefer .env.local (the file ecosystem.config
-  # documents) and fall back to .env.
-  # Source BOTH files, in Next.js precedence order: .env first, then .env.local
-  # layered on top so it wins. Do NOT stop at the first file found — this repo
-  # has a .env.local that does NOT define DATABASE_URL while .env does, so
-  # breaking early sourced the partial file, left DATABASE_URL unset, and the
-  # guard below (correctly) refused the whole deploy.
-  for envfile in .env .env.local; do
-    if [[ -f "${DASHBOARD_DIR}/${envfile}" ]]; then
-      log "Sourcing ${envfile} so --update-env preserves configuration"
-      set -a
-      # shellcheck disable=SC1090
-      . "${DASHBOARD_DIR}/${envfile}"
-      set +a
-    fi
-  done
-
-  if [[ -z "${DATABASE_URL:-}" ]]; then
-    error "DATABASE_URL is not set after sourcing env files — refusing to restart."
-    error "Restarting now would strip it from the running app and take the database down."
+  # `--update-env` is deliberately NOT used: it REPLACES the process env with
+  # the invoking shell's, which is how DATABASE_URL was silently stripped from
+  # three processes on 2026-07-28, sending them all to lib/env.ts's dev fallback
+  # on port 5432 while Postgres listens on 5433.
+  local config="${DASHBOARD_DIR}/ecosystem.config.js"
+  if [[ ! -f "${config}" ]]; then
+    error "ecosystem.config.js not found at ${config} — cannot restart safely."
     return 1
   fi
 
-  log "Step 3/5: pm2 restart ${PM2_APP_NAME} --update-env"
-  pm2 restart "${PM2_APP_NAME}" --update-env
-  ok "pm2 restarted: ${PM2_APP_NAME}"
+  # The config throws if DATABASE_URL is absent from both env files, so this
+  # doubles as a pre-flight: if it cannot even be loaded, do not touch pm2.
+  if ! node -e "require('${config}')" 2>/dev/null; then
+    error "ecosystem.config.js failed to load — refusing to restart."
+    error "Most likely DATABASE_URL is missing from .env and .env.local. Details:"
+    node -e "require('${config}')" 2>&1 | tail -3 >&2 || true
+    return 1
+  fi
+  ok "ecosystem.config.js loads cleanly (env files present, DATABASE_URL set)"
+
+  # ws-server.ts and ethstats-server.ts run straight from source via tsx, so
+  # they only pick up changes on restart — and deploy.sh restarting only the
+  # dashboard is exactly how stale code and stale env survived a deploy.
+  # Restart every app named in RESTART_APPS. Browser sockets and node ethstats
+  # sockets both reconnect automatically, so the cost is a brief blip rather
+  # than lost data; running stale code is the worse failure.
+  # Use startOrRestart, NOT restart. `pm2 restart <config> --only <app>`
+  # restarts whatever definition pm2 already has for that name and ignores the
+  # file — so a process started by hand as `npm start -p 3005` stayed on that
+  # stale definition, which does not boot, and the dashboard went down with 15
+  # failed restarts. `startOrRestart` applies the definition from the file
+  # (correct script path, args, cwd and env) and starts the app if it is absent,
+  # which also removes the need to pre-check whether it is running.
+  log "Step 3/5: pm2 startOrRestart via ecosystem.config.js (apps: ${RESTART_APPS})"
+  for app in ${RESTART_APPS}; do
+    if ! pm2 startOrRestart "${config}" --only "${app}"; then
+      error "pm2 startOrRestart failed for '${app}'."
+      error "Check 'pm2 describe ${app}' and logs/${app#skynet-}.err.log before retrying."
+      return 1
+    fi
+    ok "pm2 started/restarted from config: ${app}"
+  done
 }
 
 # ---------------------------------------------------------------------------
