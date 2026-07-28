@@ -19,7 +19,10 @@ import { checkRateLimit, type RateLimitResult } from './rate-limiter';
 
 // Keep in sync with the channel sets in ws-server.ts — that file builds its
 // Sets from these arrays (single source of truth lives here).
-export const WS_PUBLIC_CHANNELS = ['nodes', 'blocks'] as const;
+// #824: 'consensus' (#427 war room) is public — /api/v1/consensus/war-room is
+// already unauthenticated (security: []), so gating the WS channel while the
+// HTTP route serves the same data publicly protects nothing.
+export const WS_PUBLIC_CHANNELS = ['nodes', 'blocks', 'consensus'] as const;
 export const WS_PRIVATE_CHANNELS = ['metrics', 'incidents', 'peers', 'health'] as const;
 export const WS_ALL_CHANNELS: readonly string[] = [...WS_PUBLIC_CHANNELS, ...WS_PRIVATE_CHANNELS];
 
