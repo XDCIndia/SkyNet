@@ -8,10 +8,25 @@
  * Routes (registered in app/api/v2/mesh/):
  *   GET  /api/v2/mesh/topology  → full peer graph
  *   POST /api/v2/mesh/optimize  → suggest optimal peer sets per node
+ *
+ * Issue #814: `recordPeerObservation()` below had zero callers anywhere in
+ * the codebase, so `skynet.peers` stayed empty forever and the topology
+ * graph rendered every node with 0 inbound/outbound edges. Peer telemetry
+ * *is* ingested today — the heartbeat route bulk-inserts each node's
+ * observed peers (ip/client/direction/latency) into skynet.peer_snapshots —
+ * but that data is keyed by remote IP, not by which *fleet* node it belongs
+ * to, and getMeshTopology()'s edge matching only makes sense between two
+ * fleet nodes (it looks up inbound/outbound edges by nodes.id). So the
+ * missing link is: match each observed peer's remote_ip against
+ * skynet.nodes.node_ip to find which edges are fleet-to-fleet, and record
+ * those. `syncPeerMeshFromSnapshots()` below does that on the same interval
+ * cadence as the other lightweight fleet workers, reading the ingestion path
+ * that already exists rather than adding a new one.
  */
 
-import { query } from '@/lib/db';
+import { query, queryAll } from '@/lib/db';
 import { logger } from '@/lib/logger';
+import { scheduleJob } from '@/lib/job-monitor';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
@@ -259,4 +274,88 @@ export async function recordPeerObservation(
       logger.error('[PeerMesh] recordPeerObservation error', { err });
     }
   }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Sync fleet-to-fleet edges from ingested peer telemetry (Issue #814)
+// ─────────────────────────────────────────────────────────────────────────────
+
+interface FleetPeerRow {
+  from_node_id: string;
+  to_node_id: string;
+  to_node_name: string | null;
+  latency_ms: number | string | null;
+}
+
+/**
+ * Read each fleet node's most recently reported peer_snapshots batch and,
+ * for every observed peer whose remote_ip matches another fleet node's
+ * node_ip, record a peer-mesh edge between the two. This is the only place
+ * fleet-to-fleet adjacency can be derived today: peer_snapshots knows which
+ * IPs a node saw, and nodes.node_ip is the fleet's own address book.
+ *
+ * Peers that are not themselves fleet-monitored nodes (the overwhelming
+ * majority of a real XDC node's peer set) are intentionally not recorded —
+ * skynet.peers/getMeshTopology() only has meaning between two rows of
+ * skynet.nodes, matching the "Fleet-Aware Topology Optimization" framing in
+ * services/peer-mesh.ts's own doc comment and issue #71.
+ */
+export async function syncPeerMeshFromSnapshots(): Promise<{ edgesRecorded: number }> {
+  const rows = await queryAll<FleetPeerRow>(`
+    SELECT DISTINCT ON (ps.node_id, n2.id)
+      ps.node_id::text   AS from_node_id,
+      n2.id::text        AS to_node_id,
+      n2.name            AS to_node_name,
+      ps.latency_ms
+    FROM skynet.peer_snapshots ps
+    JOIN (
+      SELECT node_id, MAX(collected_at) AS latest_at
+      FROM skynet.peer_snapshots
+      GROUP BY node_id
+    ) latest ON latest.node_id = ps.node_id AND latest.latest_at = ps.collected_at
+    JOIN skynet.nodes n2 ON n2.node_ip = ps.remote_ip
+    WHERE ps.remote_ip IS NOT NULL
+      AND ps.remote_ip <> ''
+      AND n2.id <> ps.node_id
+    ORDER BY ps.node_id, n2.id, ps.latency_ms ASC NULLS LAST
+  `).catch((err) => {
+    // Tolerant of peer_snapshots/nodes not existing yet, same contract as
+    // getMeshTopology()'s peers-table lookup.
+    logger.error('[PeerMesh] syncPeerMeshFromSnapshots query error', { err });
+    return [] as FleetPeerRow[];
+  });
+
+  let edgesRecorded = 0;
+  for (const row of rows) {
+    const latencyMs = row.latency_ms == null ? null : Number(row.latency_ms);
+    await recordPeerObservation(
+      row.from_node_id,
+      row.to_node_id,
+      row.to_node_name ?? 'unknown',
+      latencyMs,
+      false,
+    );
+    edgesRecorded++;
+  }
+
+  if (edgesRecorded > 0) {
+    logger.info('[PeerMesh] syncPeerMeshFromSnapshots recorded edges', { edgesRecorded });
+  }
+
+  return { edgesRecorded };
+}
+
+export function startPeerMeshSync(
+  intervalMs: number = parseInt(process.env.PEER_MESH_SYNC_INTERVAL_MS || '300000', 10),
+): void {
+  logger.info(`[PeerMesh] Starting peer mesh sync (${Math.round(intervalMs / 1000)}s interval)`);
+  scheduleJob('PeerMeshSync', async () => { await syncPeerMeshFromSnapshots(); }, {
+    intervalMs,
+    runImmediately: true,
+  });
+}
+
+export function stopPeerMeshSync(): void {
+  // Timers are cleared centrally by stopAllManagedJobs() (#375); nothing
+  // module-local to release.
 }
