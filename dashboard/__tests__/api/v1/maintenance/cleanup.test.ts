@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { GET, POST } from '@/app/api/v1/maintenance/cleanup/route';
-import { createMockRequest, mockPgClient } from '@/lib/test-utils';
+import { createMockRequest, mockQuery } from '@/lib/test-utils';
 
 // #445: the cleanup secret must come from the x-cleanup-secret header —
 // the legacy ?secret= query param leaked into access logs and browser
@@ -12,7 +12,10 @@ describe('/api/v1/maintenance/cleanup auth (#445)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     process.env.CLEANUP_SECRET = SECRET;
-    mockPgClient.query.mockResolvedValue({ rows: [{ count: '0' }], rowCount: 0 });
+    // #818: the route previously ran its own ad-hoc pool + local query()
+    // wrapper; it now imports query() from '@/lib/db', which is mocked via
+    // mockQuery (see lib/test-utils.ts).
+    mockQuery.mockResolvedValue({ rows: [{ count: '0' }], rowCount: 0 });
   });
 
   afterEach(() => {

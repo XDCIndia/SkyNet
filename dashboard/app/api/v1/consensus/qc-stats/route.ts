@@ -1,9 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { Pool } from 'pg';
-
-const pool = new Pool({
-  connectionString: process.env.DATABASE_URL || 'postgresql://gateway:gateway@localhost:5433/xdc_gateway'
-});
+import { query } from '@/lib/db';
 
 export const dynamic = 'force-dynamic';
 
@@ -29,13 +25,12 @@ interface QCStats {
  * Returns Quorum Certificate statistics
  */
 export async function GET(request: NextRequest) {
-  const client = await pool.connect();
   try {
     const { searchParams } = new URL(request.url);
     const limit = Math.min(parseInt(searchParams.get('limit') || '20'), 100);
 
     // Get latest QC metrics
-    const latestResult = await client.query(`
+    const latestResult = await query(`
       SELECT 
         block_number,
         qc_valid,
@@ -49,7 +44,7 @@ export async function GET(request: NextRequest) {
     `);
 
     // Get recent QC metrics for statistics
-    const recentResult = await client.query(`
+    const recentResult = await query(`
       SELECT 
         block_number,
         qc_valid,
@@ -62,7 +57,7 @@ export async function GET(request: NextRequest) {
     `, [limit]);
 
     // Get average time to QC
-    const avgResult = await client.query(`
+    const avgResult = await query(`
       SELECT 
         AVG(time_to_qc_ms) as avg_time_to_qc,
         COUNT(*) FILTER (WHERE qc_valid = true) as valid_count,
@@ -113,7 +108,7 @@ export async function GET(request: NextRequest) {
 
     // Fallback to node_metrics if no qc_metrics data
     if (stats.latestBlock === 0) {
-      const fallbackResult = await client.query(`
+      const fallbackResult = await query(`
         SELECT 
           block_height,
           qc_valid,
@@ -156,7 +151,5 @@ export async function GET(request: NextRequest) {
       success: false,
       error: error.message
     }, { status: 500 });
-  } finally {
-    client.release();
   }
 }

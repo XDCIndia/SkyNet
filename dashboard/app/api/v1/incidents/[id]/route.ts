@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { Pool } from 'pg';
+import { query } from '@/lib/db';
 import { authenticateRequest, unauthorizedResponse } from '@/lib/auth';
 import {
   assignIncidentRoles,
@@ -9,10 +9,6 @@ import {
   transitionLifecycle,
   type IncidentRow,
 } from '@/lib/incident-workflow';
-
-const pool = new Pool({
-  connectionString: process.env.DATABASE_URL || 'postgresql://gateway:***@localhost:5433/xdc_gateway',
-});
 
 // PATCH /api/v1/incidents/[id] — update incident status (protected)
 //
@@ -127,7 +123,7 @@ export async function PATCH(
     }
 
     // Update incident
-    const result = await pool.query(
+    const result = await query(
       `UPDATE skynet.incidents 
        SET status = $1,
            resolved_at = CASE WHEN $1 IN ('resolved', 'closed') THEN NOW() ELSE resolved_at END,
@@ -185,7 +181,7 @@ export async function DELETE(
       );
     }
 
-    const result = await pool.query(
+    const result = await query(
       'DELETE FROM skynet.incidents WHERE id = $1 RETURNING *',
       [incidentId]
     );

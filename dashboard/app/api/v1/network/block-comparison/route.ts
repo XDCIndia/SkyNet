@@ -1,18 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { Pool } from 'pg';
+import { query } from '@/lib/db';
 
 // Hits Postgres at request time — must never be pre-rendered at build.
 export const dynamic = 'force-dynamic';
 
-const pool = new Pool({
-  connectionString: process.env.DATABASE_URL || 'postgresql://gateway:gateway@localhost:5433/xdc_gateway'
-});
-
 // GET /api/v1/network/block-comparison?height=<n>
 // Issue #510 - Cross-Client Block Comparison Engine
 export async function GET(request: NextRequest) {
-  const client = await pool.connect();
-  
   try {
     const { searchParams } = new URL(request.url);
     const heightParam = searchParams.get('height');
@@ -33,7 +27,7 @@ export async function GET(request: NextRequest) {
     }
 
     // Query all nodes for their block data at the given height
-    const result = await client.query(`
+    const result = await query(`
       SELECT DISTINCT ON (n.id)
         n.id AS node_id,
         n.name,
@@ -138,7 +132,5 @@ export async function GET(request: NextRequest) {
       { success: false, error: error.message },
       { status: 500 }
     );
-  } finally {
-    client.release();
   }
 }

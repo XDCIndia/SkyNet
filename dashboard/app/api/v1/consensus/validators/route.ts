@@ -1,9 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { Pool } from 'pg';
-
-const pool = new Pool({
-  connectionString: process.env.DATABASE_URL || 'postgresql://gateway:gateway@localhost:5433/xdc_gateway'
-});
+import { query } from '@/lib/db';
 
 export const dynamic = 'force-dynamic';
 
@@ -33,7 +29,6 @@ interface Validator {
  * Returns validator list with performance metrics
  */
 export async function GET(request: NextRequest) {
-  const client = await pool.connect();
   try {
     const { searchParams } = new URL(request.url);
     // #356 — guard against NaN (non-numeric input) and bind values as $n
@@ -47,7 +42,7 @@ export async function GET(request: NextRequest) {
     // Get current epoch if not specified
     let targetEpoch = epoch;
     if (targetEpoch === 0) {
-      const epochResult = await client.query(`
+      const epochResult = await query(`
         SELECT DISTINCT consensus_epoch
         FROM skynet.node_metrics
         WHERE consensus_epoch IS NOT NULL
@@ -68,7 +63,7 @@ export async function GET(request: NextRequest) {
     }
     params.push(limit);
 
-    const validatorResult = await client.query(`
+    const validatorResult = await query(`
       SELECT DISTINCT ON (address)
         address,
         status,
@@ -86,7 +81,7 @@ export async function GET(request: NextRequest) {
     
     let performanceData: any[] = [];
     if (addresses.length > 0) {
-      const perfResult = await client.query(`
+      const perfResult = await query(`
         SELECT DISTINCT ON (address)
           address,
           uptime_percent,
@@ -172,7 +167,5 @@ export async function GET(request: NextRequest) {
       success: false,
       error: error.message
     }, { status: 500 });
-  } finally {
-    client.release();
   }
 }

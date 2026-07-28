@@ -4,10 +4,16 @@
  * NOTE: PATCH requires a master API key since #520 (acknowledge/resolve
  * mutates alert state). GET remains anonymous (dashboard bell icon).
  *
- * The route bypasses @/lib/db and allocates its own `new Pool()` at module
- * load; that Pool is intercepted by the `vi.mock('pg', …)` in lib/test-utils.
- * We reach the underlying client via the exported mockPgClient / mockPgPool
- * helpers.
+ * #818: this route previously bypassed @/lib/db and allocated its own
+ * `new Pool()` at module load (one of 17 API route files doing this, which
+ * together could reach ~170 connections against Postgres's 100-connection
+ * limit). It now uses the shared query()/queryOne() helpers from '@/lib/db',
+ * which are intercepted by the mockQuery helper in lib/test-utils — query()
+ * resolves to the raw {rows: [...]} shape, queryOne() resolves to the
+ * already-unwrapped row (or null), matching their real implementations.
+ * Connection acquire/release is now the shared query() helper's
+ * responsibility, not this route's, so client-release assertions were
+ * dropped along with the route's own pool.connect()/release() calls.
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
@@ -15,7 +21,7 @@ import { GET, PATCH } from '@/app/api/v1/alerts/active/route';
 import {
   createMockRequest,
   createAuthenticatedRequest,
-  mockPgClient,
+  mockQuery,
 } from '@/lib/test-utils';
 
 // ---------------------------------------------------------------------------
@@ -36,15 +42,16 @@ const alertRow = {
 };
 
 // ---------------------------------------------------------------------------
-// Helper: reset the pg client mock between tests
+// Helper: queue the two calls GET makes — query() for the main SELECT, then
+// queryOne() for the COUNT. Both route through the same mockQuery.
 // ---------------------------------------------------------------------------
 
 function mockGetActive(rows: object[] = [alertRow], activeCount = 1) {
-  mockPgClient.query
-    // first call  → main SELECT (with rule join)
+  mockQuery
+    // first call  → query() main SELECT (with rule join) — raw {rows} shape
     .mockResolvedValueOnce({ rows })
-    // second call → COUNT query
-    .mockResolvedValueOnce({ rows: [{ total: String(activeCount) }] });
+    // second call → queryOne() COUNT query — already-unwrapped row
+    .mockResolvedValueOnce({ total: String(activeCount) });
 }
 
 // ===========================================================================
@@ -57,9 +64,8 @@ describe('GET /api/v1/alerts/active — anonymous read (dashboard bell icon)', (
     // mockClear does not drain the mockResolvedValueOnce queue — reset the
     // implementation so queued one-shot values from earlier tests cannot
     // bleed into this one, then re-establish the base behaviour.
-    mockPgClient.query.mockReset();
-    mockPgClient.query.mockResolvedValue({ rows: [] });
-    mockPgClient.release.mockClear();
+    mockQuery.mockReset();
+    mockQuery.mockResolvedValue({ rows: [] });
   });
 
   // ------- anonymous read is intentional ------------------------------------
@@ -112,16 +118,9 @@ describe('GET /api/v1/alerts/active — anonymous read (dashboard bell icon)', (
     mockGetActive([]);
     const req = createMockRequest('GET', '/api/v1/alerts/active');
     await GET(req);
-    const firstCallArgs = mockPgClient.query.mock.calls[0];
+    const firstCallArgs = mockQuery.mock.calls[0];
     const sql = firstCallArgs[0] as string;
     expect(sql).toContain('LEFT JOIN skynet.alert_rules ar ON a.rule_id::text = ar.id::text');
-  });
-
-  it('releases the db client when the query succeeds', async () => {
-    mockGetActive();
-    const req = createMockRequest('GET', '/api/v1/alerts/active');
-    await GET(req);
-    expect(mockPgClient.release).toHaveBeenCalledOnce();
   });
 
   // ------- query-string filters ---------------------------------------------
@@ -132,7 +131,7 @@ describe('GET /api/v1/alerts/active — anonymous read (dashboard bell icon)', (
     const res = await GET(req);
     expect(res.status).toBe(200);
     // The first query should NOT include the status value as a bound parameter
-    const firstCallArgs = mockPgClient.query.mock.calls[0];
+    const firstCallArgs = mockQuery.mock.calls[0];
     // When status=all, values passed are only [limit]; the query text has no $1 for status
     expect(firstCallArgs[1]).toHaveLength(1); // only limit
   });
@@ -144,7 +143,7 @@ describe('GET /api/v1/alerts/active — anonymous read (dashboard bell icon)', (
     const req = createMockRequest('GET', `/api/v1/alerts/active?nodeId=${uuid}`);
     const res = await GET(req);
     expect(res.status).toBe(200);
-    const firstCallArgs = mockPgClient.query.mock.calls[0];
+    const firstCallArgs = mockQuery.mock.calls[0];
     // values: [status('active'), nodeId, limit]
     expect(firstCallArgs[1]).toContain(uuid);
   });
@@ -154,7 +153,7 @@ describe('GET /api/v1/alerts/active — anonymous read (dashboard bell icon)', (
     const uuid = '123e4567-e89b-42d3-a456-426614174000';
     const req = createMockRequest('GET', `/api/v1/alerts/active?nodeId=${uuid}&limit=20`);
     await GET(req);
-    const [sql, params] = mockPgClient.query.mock.calls[0] as [string, unknown[]];
+    const [sql, params] = mockQuery.mock.calls[0] as [string, unknown[]];
     expect(sql).toContain('a.status = $1');
     expect(sql).toContain('a.node_id = $2');
     expect(sql).toContain('LIMIT $3');
@@ -181,20 +180,13 @@ describe('GET /api/v1/alerts/active — anonymous read (dashboard bell icon)', (
   // ------- error handling ---------------------------------------------------
 
   it('returns 500 when the db query throws', async () => {
-    mockPgClient.query.mockRejectedValueOnce(new Error('DB connection lost'));
+    mockQuery.mockRejectedValueOnce(new Error('DB connection lost'));
     const req = createMockRequest('GET', '/api/v1/alerts/active');
     const res = await GET(req);
     expect(res.status).toBe(500);
     const body = await res.json();
     expect(body.success).toBe(false);
     expect(body.error).toMatch(/DB connection lost/);
-  });
-
-  it('releases the db client even when the query throws', async () => {
-    mockPgClient.query.mockRejectedValueOnce(new Error('boom'));
-    const req = createMockRequest('GET', '/api/v1/alerts/active');
-    await GET(req);
-    expect(mockPgClient.release).toHaveBeenCalledOnce();
   });
 });
 
@@ -208,9 +200,8 @@ describe('PATCH /api/v1/alerts/active — master-key gated (#520)', () => {
     // mockClear does not drain the mockResolvedValueOnce queue — reset the
     // implementation so queued one-shot values from earlier tests cannot
     // bleed into this one, then re-establish the base behaviour.
-    mockPgClient.query.mockReset();
-    mockPgClient.query.mockResolvedValue({ rows: [] });
-    mockPgClient.release.mockClear();
+    mockQuery.mockReset();
+    mockQuery.mockResolvedValue({ rows: [] });
   });
 
   // ------- auth gate --------------------------------------------------------
@@ -282,7 +273,7 @@ describe('PATCH /api/v1/alerts/active — master-key gated (#520)', () => {
 
   it('acknowledges an alert and returns 200 with updated row', async () => {
     const updatedRow = { ...alertRow, status: 'acknowledged', acknowledged_at: new Date().toISOString() };
-    mockPgClient.query.mockResolvedValueOnce({ rows: [updatedRow] });
+    mockQuery.mockResolvedValueOnce({ rows: [updatedRow] });
 
     const req = createAuthenticatedRequest('PATCH', '/api/v1/alerts/active', {
       body: { id: 1, action: 'acknowledge' },
@@ -296,7 +287,7 @@ describe('PATCH /api/v1/alerts/active — master-key gated (#520)', () => {
 
   it('resolves an alert and returns 200 with updated row', async () => {
     const updatedRow = { ...alertRow, status: 'resolved', resolved_at: new Date().toISOString() };
-    mockPgClient.query.mockResolvedValueOnce({ rows: [updatedRow] });
+    mockQuery.mockResolvedValueOnce({ rows: [updatedRow] });
 
     const req = createAuthenticatedRequest('PATCH', '/api/v1/alerts/active', {
       body: { id: 1, action: 'resolve' },
@@ -309,7 +300,7 @@ describe('PATCH /api/v1/alerts/active — master-key gated (#520)', () => {
   });
 
   it('returns 404 when the alert is not found or already in target state', async () => {
-    mockPgClient.query.mockResolvedValueOnce({ rows: [] }); // UPDATE RETURNING returns nothing
+    mockQuery.mockResolvedValueOnce({ rows: [] }); // UPDATE RETURNING returns nothing
 
     const req = createAuthenticatedRequest('PATCH', '/api/v1/alerts/active', {
       body: { id: 9999, action: 'acknowledge' },
@@ -321,19 +312,10 @@ describe('PATCH /api/v1/alerts/active — master-key gated (#520)', () => {
     expect(body.error).toMatch(/not found or already in target state/i);
   });
 
-  it('releases the db client after a successful PATCH', async () => {
-    mockPgClient.query.mockResolvedValueOnce({ rows: [{ ...alertRow, status: 'acknowledged' }] });
-    const req = createAuthenticatedRequest('PATCH', '/api/v1/alerts/active', {
-      body: { id: 1, action: 'acknowledge' },
-    });
-    await PATCH(req);
-    expect(mockPgClient.release).toHaveBeenCalledOnce();
-  });
-
   // ------- error handling ---------------------------------------------------
 
   it('returns 500 when the db UPDATE throws', async () => {
-    mockPgClient.query.mockRejectedValueOnce(new Error('constraint violation'));
+    mockQuery.mockRejectedValueOnce(new Error('constraint violation'));
 
     const req = createAuthenticatedRequest('PATCH', '/api/v1/alerts/active', {
       body: { id: 1, action: 'resolve' },
@@ -343,14 +325,5 @@ describe('PATCH /api/v1/alerts/active — master-key gated (#520)', () => {
     const body = await res.json();
     expect(body.success).toBe(false);
     expect(body.error).toMatch(/constraint violation/);
-  });
-
-  it('releases the db client even when the UPDATE throws', async () => {
-    mockPgClient.query.mockRejectedValueOnce(new Error('network error'));
-    const req = createAuthenticatedRequest('PATCH', '/api/v1/alerts/active', {
-      body: { id: 1, action: 'resolve' },
-    });
-    await PATCH(req);
-    expect(mockPgClient.release).toHaveBeenCalledOnce();
   });
 });

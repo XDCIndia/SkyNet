@@ -1,12 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { Pool } from 'pg';
 import { z } from 'zod';
-import { env } from '@/lib/env';
+import { query, queryOne } from '@/lib/db';
 import { authenticateRequest, unauthorizedResponse, forbiddenResponse } from '@/lib/auth';
-
-const pool = new Pool({
-  connectionString: env.DATABASE_URL,
-});
 
 export const dynamic = 'force-dynamic';
 
@@ -45,7 +40,6 @@ export async function GET(request: NextRequest) {
 
   const { status, limit, nodeId } = queryParsed.data;
 
-  const client = await pool.connect();
   try {
     const conditions: string[] = [];
     const values: unknown[] = [];
@@ -65,7 +59,7 @@ export async function GET(request: NextRequest) {
     // Bind limit as a numbered parameter so it never enters the SQL text (#356).
     const dataValues = [...values, limit];
 
-    const result = await client.query(`
+    const result = await query(`
       SELECT
         a.*,
         ar.name as rule_name,
@@ -78,7 +72,7 @@ export async function GET(request: NextRequest) {
     `, dataValues);
 
     // Count active alerts
-    const countResult = await client.query(`
+    const countResult = await queryOne<{ total: string }>(`
       SELECT COUNT(*) as total FROM skynet.alerts WHERE status = 'active'
     `);
 
@@ -86,7 +80,7 @@ export async function GET(request: NextRequest) {
       success: true,
       data: result.rows,
       meta: {
-        activeCount: parseInt(countResult.rows[0]?.total ?? '0', 10),
+        activeCount: parseInt(countResult?.total ?? '0', 10),
         returned: result.rows.length,
       },
     });
@@ -97,8 +91,6 @@ export async function GET(request: NextRequest) {
       { success: false, error: msg },
       { status: 500 }
     );
-  } finally {
-    client.release();
   }
 }
 
@@ -135,7 +127,6 @@ export async function PATCH(request: NextRequest) {
 
   const { id, action } = bodyParsed.data;
 
-  const client = await pool.connect();
   try {
     let updateQuery: string;
     if (action === 'acknowledge') {
@@ -154,7 +145,7 @@ export async function PATCH(request: NextRequest) {
       `;
     }
 
-    const result = await client.query(updateQuery, [id]);
+    const result = await query(updateQuery, [id]);
 
     if (result.rows.length === 0) {
       return NextResponse.json({ success: false, error: 'Alert not found or already in target state' }, { status: 404 });
@@ -168,7 +159,5 @@ export async function PATCH(request: NextRequest) {
       { success: false, error: msg },
       { status: 500 }
     );
-  } finally {
-    client.release();
   }
 }

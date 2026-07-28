@@ -1,22 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { Pool } from 'pg';
+import { query } from '@/lib/db';
 
 // Hits Postgres at request time — must never be pre-rendered at build.
 export const dynamic = 'force-dynamic';
 
-const pool = new Pool({
-  connectionString: process.env.DATABASE_URL || 'postgresql://gateway:gateway@localhost:5433/xdc_gateway'
-});
-
 // GET /api/v1/network/fork-status - Check for network forks
 // Issue #452 - Network Fork Detection System
 export async function GET(request: NextRequest) {
-  const client = await pool.connect();
-  
   try {
     // Find the most recent block height with multiple clients reporting
     // and check for hash divergence
-    const result = await client.query(`
+    const result = await query(`
       WITH recent_metrics AS (
         -- #201 — client_type lives on skynet.nodes, not skynet.node_metrics
         SELECT DISTINCT ON (n.id, m.block_height)
@@ -75,7 +69,7 @@ export async function GET(request: NextRequest) {
 
     if (result.rows.length === 0) {
       // No fork detected - get latest block info from all clients for response
-      const latestResult = await client.query(`
+      const latestResult = await query(`
         SELECT DISTINCT ON (n.id)
           n.name,
           m.block_height AS "blockHeight",
@@ -139,7 +133,5 @@ export async function GET(request: NextRequest) {
       { success: false, error: error.message },
       { status: 500 }
     );
-  } finally {
-    client.release();
   }
 }

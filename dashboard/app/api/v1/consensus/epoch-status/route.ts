@@ -1,10 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
-import { Pool } from 'pg';
-
-const pool = new Pool({
-  connectionString: process.env.DATABASE_URL || 'postgresql://gateway:gateway@localhost:5433/xdc_gateway'
-});
 
 export const dynamic = 'force-dynamic';
 
@@ -31,10 +26,9 @@ interface EpochStatus {
  * Merged: Enhanced epoch boundary monitoring (#690) + XDPoS 2.0 Consensus Dashboard (#693)
  */
 export async function GET(request: NextRequest) {
-  const client = await pool.connect();
   try {
     // Get the latest block from node_metrics (from #693)
-    const blockResult = await client.query(`
+    const blockResult = await query(`
       SELECT block_height, collected_at, 
         LAG(block_height) OVER (ORDER BY collected_at) as prev_height,
         LAG(collected_at) OVER (ORDER BY collected_at) as prev_time
@@ -188,7 +182,5 @@ export async function GET(request: NextRequest) {
       success: false,
       error: 'Failed to compute epoch status'
     }, { status: 500 });
-  } finally {
-    client.release();
   }
 }

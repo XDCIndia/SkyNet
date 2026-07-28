@@ -1,11 +1,13 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { GET } from '@/app/api/v1/consensus/validators/route';
-import { createMockRequest, mockPgClient } from '@/lib/test-utils';
+import { createMockRequest, mockQuery } from '@/lib/test-utils';
 
-// The route instantiates its own pg Pool (mocked in test-utils) and calls
-// client.query directly. All queries resolve to empty rows by default.
+// #818: the route previously instantiated its own pg Pool (mocked via
+// mockPgClient in test-utils) and called client.query directly. It now uses
+// the shared query() helper from '@/lib/db', which routes through mockQuery.
+// All queries resolve to empty rows by default.
 function validatorQueryCall(): [string, unknown[]] {
-  const call = mockPgClient.query.mock.calls.find(
+  const call = mockQuery.mock.calls.find(
     ([sql]) => typeof sql === 'string' && sql.includes('FROM skynet.masternode_snapshots')
   );
   expect(call).toBeDefined();
@@ -14,8 +16,8 @@ function validatorQueryCall(): [string, unknown[]] {
 
 describe('GET /api/v1/consensus/validators parameter binding (#356)', () => {
   beforeEach(() => {
-    mockPgClient.query.mockClear();
-    mockPgClient.query.mockResolvedValue({ rows: [] });
+    mockQuery.mockClear();
+    mockQuery.mockResolvedValue({ rows: [] });
   });
 
   it('binds limit as a $n parameter instead of interpolating it', async () => {
@@ -56,7 +58,7 @@ describe('GET /api/v1/consensus/validators parameter binding (#356)', () => {
     const res = await GET(req);
 
     expect(res.status).toBe(200);
-    const epochLookup = mockPgClient.query.mock.calls.find(
+    const epochLookup = mockQuery.mock.calls.find(
       ([sql]) => typeof sql === 'string' && sql.includes('consensus_epoch')
     );
     expect(epochLookup).toBeDefined();
