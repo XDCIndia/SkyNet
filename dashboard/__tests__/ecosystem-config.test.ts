@@ -54,15 +54,81 @@ describe('ecosystem.config.js — no hardcoded secrets (#190)', () => {
     expect(source).not.toMatch(/WS_AUTH_REQUIRED\s*[:=]\s*['"]?false/);
   });
 
-  it('only passes non-secret settings through env', () => {
-    const config = require(configPath);
+  // ---------------------------------------------------------------------------
+  // #828: this block previously asserted that app.env contained NO sensitive
+  // KEYS at all, on the model that "PM2 inherits them from the shell".
+  //
+  // That model caused a production outage on 2026-07-28. `pm2 restart --update-env`
+  // REPLACES a process's environment with the invoking shell's, so restarting
+  // from a shell that had not sourced .env stripped DATABASE_URL from the
+  // dashboard, ws and ethstats processes at once. lib/env.ts then fell back to
+  // its dev default of localhost:5432 while Postgres listens on 5433, and every
+  // query failed. The config now loads .env/.env.local itself precisely so the
+  // shell cannot be the source of truth — which necessarily means DATABASE_URL
+  // and friends DO appear in app.env.
+  //
+  // The property worth guarding was never "the key is absent from app.env" — it
+  // is "no secret VALUE is committed to git", which the three tests above cover
+  // by reading the source. Note the values were already reaching pm2's state
+  // regardless: ~/.pm2/dump.pm2 contained DATABASE_URL, API_KEYS, JWT_SECRET and
+  // ADMIN_SECRET before this change, from processes started with .env sourced
+  // into the shell. So this is not a new disclosure; see the follow-up issue on
+  // dump.pm2 file permissions.
+  // ---------------------------------------------------------------------------
+
+  /** Load the config fresh, with a controlled process.env. */
+  function loadConfig(env: Record<string, string | undefined>) {
+    const saved = { ...process.env };
+    Object.assign(process.env, env);
+    for (const key of Object.keys(env)) {
+      if (env[key] === undefined) delete process.env[key];
+    }
+    try {
+      delete require.cache[require.resolve(configPath)];
+      return require(configPath);
+    } finally {
+      process.env = saved;
+    }
+  }
+
+  it('reads sensitive values from the environment, never from source literals', () => {
+    const config = loadConfig({ DATABASE_URL: 'postgresql://u:p@127.0.0.1:5433/db' });
     expect(Array.isArray(config.apps)).toBe(true);
     expect(config.apps.length).toBeGreaterThan(0);
+
+    // Every sensitive value present in app.env must have come from the
+    // environment or a gitignored env file — never from the committed source.
     for (const app of config.apps) {
       const env = app.env ?? {};
-      for (const key of Object.keys(env)) {
-        expect(SENSITIVE_VARS).not.toContain(key);
+      for (const name of SENSITIVE_VARS) {
+        if (!(name in env)) continue;
+        const value = String(env[name]);
+        expect(source).not.toContain(value);
       }
     }
+  });
+
+  it('honours a process-env DATABASE_URL when no env file supplies one', () => {
+    // Regression guard: baseEnv originally spread only the parsed env files, so
+    // a shell- or container-provided DATABASE_URL was dropped and the guard
+    // below threw even though the environment was correctly configured. That
+    // breaks CI and any deployment without a .env on disk.
+    const url = 'postgresql://u:p@127.0.0.1:5433/from_process_env';
+    const config = loadConfig({ DATABASE_URL: url });
+    for (const app of config.apps) {
+      expect(app.env?.DATABASE_URL).toBe(url);
+    }
+  });
+
+  it('refuses to load when DATABASE_URL cannot be resolved at all', () => {
+    // The check that would have prevented the 2026-07-28 outage: emitting a
+    // config with no DATABASE_URL lets every process boot against lib/env.ts's
+    // localhost:5432 dev fallback instead of the real database on 5433.
+    // Only meaningful when no env file supplies one, which is the case in CI.
+    const hasEnvFile = ['.env', '.env.local'].some((f) =>
+      fs.existsSync(path.resolve(__dirname, '..', f)),
+    );
+    if (hasEnvFile) return;
+    expect(() => loadConfig({ DATABASE_URL: undefined })).toThrow(/DATABASE_URL is not set/);
   });
 });

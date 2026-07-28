@@ -64,12 +64,35 @@ const fileEnv = loadEnvFiles();
 /** Real process env wins over the files; the files win over the defaults. */
 const pick = (key, fallback) => process.env[key] ?? fileEnv[key] ?? fallback;
 
-const baseEnv = {
-  ...fileEnv,
-  NODE_ENV: pick('NODE_ENV', 'production'),
-  PORT: pick('PORT', '3005'),
-  WS_PORT: pick('WS_PORT', '3006'),
-};
+/**
+ * Keys that must resolve from the real process env even when the env files do
+ * not mention them at all — a container or CI runner supplies configuration
+ * that way, with no .env on disk. Without this, spreading only `fileEnv` meant
+ * a shell-provided DATABASE_URL was silently dropped and the guard below threw
+ * even though the environment was correctly configured.
+ */
+const ALWAYS_FROM_ENV = [
+  'DATABASE_URL',
+  'NODE_ENV',
+  'PORT',
+  'WS_PORT',
+  'ETHSTATS_PORT',
+];
+
+const baseEnv = { ...fileEnv };
+
+// Overlay the real process env so it takes precedence — but only for keys the
+// files already define plus ALWAYS_FROM_ENV, rather than every variable in the
+// invoking shell. Copying the whole shell in would bake PATH, HOME, SSH_* and
+// similar into the pm2 app definition (and therefore into ~/.pm2/dump.pm2),
+// which is both noise and a wider disclosure surface than this needs.
+for (const key of new Set([...Object.keys(fileEnv), ...ALWAYS_FROM_ENV])) {
+  if (process.env[key] !== undefined) baseEnv[key] = process.env[key];
+}
+
+baseEnv.NODE_ENV = pick('NODE_ENV', 'production');
+baseEnv.PORT = pick('PORT', '3005');
+baseEnv.WS_PORT = pick('WS_PORT', '3006');
 
 // Fail loudly at config-load time rather than letting a process boot against
 // the wrong database. This is the specific check that would have prevented the
