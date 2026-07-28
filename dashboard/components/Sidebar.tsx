@@ -117,6 +117,7 @@ const navGroups: NavGroup[] = [
     label: 'Operate',
     items: [
       { id: 'register',       label: 'Register Node',  icon: <ServerCog className="w-5 h-5" />,    path: '/register', isPublic: true },
+      { id: 'onboarding',     label: 'Become Masternode', icon: <Rocket className="w-5 h-5" />,    path: '/onboarding', isPublic: true },
       { id: 'security',       label: 'Security Audit', icon: <ShieldAlert className="w-5 h-5" />,  path: '/security' },
       { id: 'node-scanner',   label: 'Node Scanner',   icon: <ScanLine className="w-5 h-5" />,     path: '/node-scanner' },
       { id: 'upgrade-planner',label: 'Upgrade Planner',icon: <Rocket className="w-5 h-5" />,       path: '/upgrades' },
