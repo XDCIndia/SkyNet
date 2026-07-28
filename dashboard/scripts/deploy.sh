@@ -92,6 +92,43 @@ build_and_verify() {
 # Step 3 — restart pm2 (only reached if the build was verified above)
 # ---------------------------------------------------------------------------
 restart_pm2() {
+  # `--update-env` REPLACES the pm2 process environment with the current
+  # shell's. ecosystem.config.js builds its env from the shell too ("PM2
+  # inherits the shell's env, so set variables in dashboard/.env.local and run
+  # `set -a; source .env.local; set +a; pm2 start ecosystem.config.js`").
+  #
+  # So restarting with --update-env from a shell that has no DATABASE_URL
+  # silently strips it from the running app. lib/env.ts then fails validation
+  # and — because NODE_ENV is not exactly 'production' here — falls back to its
+  # dev default of postgresql://localhost:5432/skynet. Postgres listens on
+  # 5433, so every query got ECONNREFUSED, the 'database' circuit breaker
+  # latched OPEN, and every DB-backed route 500'd while /stats served an empty
+  # SSR payload. Health reported `database: down` with psql working fine.
+  #
+  # Source the env file first so --update-env passes the real configuration
+  # through instead of erasing it. Prefer .env.local (the file ecosystem.config
+  # documents) and fall back to .env.
+  # Source BOTH files, in Next.js precedence order: .env first, then .env.local
+  # layered on top so it wins. Do NOT stop at the first file found — this repo
+  # has a .env.local that does NOT define DATABASE_URL while .env does, so
+  # breaking early sourced the partial file, left DATABASE_URL unset, and the
+  # guard below (correctly) refused the whole deploy.
+  for envfile in .env .env.local; do
+    if [[ -f "${DASHBOARD_DIR}/${envfile}" ]]; then
+      log "Sourcing ${envfile} so --update-env preserves configuration"
+      set -a
+      # shellcheck disable=SC1090
+      . "${DASHBOARD_DIR}/${envfile}"
+      set +a
+    fi
+  done
+
+  if [[ -z "${DATABASE_URL:-}" ]]; then
+    error "DATABASE_URL is not set after sourcing env files — refusing to restart."
+    error "Restarting now would strip it from the running app and take the database down."
+    return 1
+  fi
+
   log "Step 3/5: pm2 restart ${PM2_APP_NAME} --update-env"
   pm2 restart "${PM2_APP_NAME}" --update-env
   ok "pm2 restarted: ${PM2_APP_NAME}"
