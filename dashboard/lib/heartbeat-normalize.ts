@@ -107,6 +107,17 @@ export function normalizeHeartbeatBody(raw: unknown): unknown {
   // The agent sends `os` as a plain string (runtime.GOOS) plus a sibling
   // `arch`, whereas the route expects an object. A string here would fail
   // validation, so lift it into the object form.
+  // #837: the agent's flat top-level `peer_details` object carries the
+  // admin_peers-derived peer list + client-diversity tally the
+  // [id]/heartbeat route's peer_snapshots writer needs. Only the key needs
+  // renaming — its own fields are already the camelCase shape the writer
+  // reads directly (ip/client/clientVersion/caps/direction,
+  // diversity.{geth,erigon,nethermind,reth,unknown}); see agent/xdc_health.go
+  // PeerDetail/PeerDiversity.
+  if (body.peerDetails === undefined && isPlainObject(body.peer_details)) {
+    body.peerDetails = body.peer_details;
+  }
+
   if (typeof body.os === 'string') {
     const osObj: Record<string, unknown> = { type: body.os };
     if (typeof body.arch === 'string') osObj.arch = body.arch;

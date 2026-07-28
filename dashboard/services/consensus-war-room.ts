@@ -13,6 +13,19 @@
  *   skynet.gap_blocks            — missed turns
  *   skynet.consensus_health      — historical health scores (trend)
  *   skynet.incidents             — fork_detected incidents
+ *
+ * #835: node_metrics.consensus_epoch is vestigial — NULL in all 4.7M+ rows
+ * because no agent computes or sends it. getEpochState() below already
+ * never depended on it (currentEpoch is derived from block height /
+ * EPOCH_LENGTH, always real). getConsensusSnapshot()'s `row.consensus_epoch
+ * ?? Math.floor(block / EPOCH_LENGTH)` fallback was already correct for the
+ * same reason and needed no change. getHealthState()'s participation query,
+ * however, filtered node_metrics by `consensus_epoch = $1` — always zero
+ * rows given the always-NULL column. That filter has been removed, but
+ * participationPercent still reads 0 in practice: node_metrics.
+ * vote_participation_percent and block_producer are themselves never
+ * written by anything in the repo either (a separate, wider gap than #835 —
+ * flagged, not fixed, here).
  */
 import { queryOne, queryAll } from '@/lib/db';
 import { toXdcAddress } from '@/lib/ui-utils';
@@ -433,14 +446,20 @@ async function getGapState(): Promise<{ gaps: WarRoomGaps; available: boolean }>
   };
 }
 
-async function getHealthState(currentEpoch: number): Promise<{ health: WarRoomHealth; available: boolean }> {
+async function getHealthState(): Promise<{ health: WarRoomHealth; available: boolean }> {
+  // #835: this used to filter `WHERE consensus_epoch = $1` against
+  // node_metrics — always zero rows, since that column is NULL in every
+  // row (see the module doc comment above). The 1-hour recency window
+  // already scopes this to "the current epoch" well enough (an XDPoS epoch
+  // is ~30 minutes), so the dead epoch filter is simply dropped rather than
+  // repointed at a substitute. Note this still yields 0% in practice today:
+  // vote_participation_percent/block_producer have no writer anywhere in
+  // the repo either — a separate, wider gap, flagged but not fixed here.
   const participation = await queryOne<{ avg_p: string | null }>(
     `SELECT AVG(vote_participation_percent) AS avg_p
      FROM skynet.node_metrics
-     WHERE consensus_epoch = $1
-       AND collected_at > NOW() - INTERVAL '1 hour'
-       AND block_producer IS NOT NULL`,
-    [currentEpoch]
+     WHERE collected_at > NOW() - INTERVAL '1 hour'
+       AND block_producer IS NOT NULL`
   );
 
   const qc = await queryOne<{ valid: string; total: string }>(
@@ -589,7 +608,7 @@ export async function getWarRoomState(): Promise<WarRoomState | null> {
     getQcState(),
     getReadiness(epoch.currentEpoch),
     getGapState(),
-    getHealthState(epoch.currentEpoch),
+    getHealthState(),
     getForkState(),
   ]);
 

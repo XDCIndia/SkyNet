@@ -453,6 +453,7 @@ export async function POST(
       try {
         const peerDetails = body.peerDetails as {
           peers: Array<{
+            enode?: string;
             ip?: string;
             client?: string;
             clientVersion?: string;
@@ -489,14 +490,26 @@ export async function POST(
         // Bulk-insert new peers (up to 50)
         const peerRows = peerDetails.peers.slice(0, 50);
         if (peerRows.length > 0) {
+          // #837: peer_enode is NOT NULL with no default — this INSERT used
+          // to omit the column entirely, so every attempt (even once the
+          // agent started sending peerDetails) failed with "null value in
+          // column peer_enode violates not-null constraint", silently
+          // swallowed by the catch below. The agent's admin_peers probe
+          // always carries a real enode URI (agent/xdc_health.go PeerDetail),
+          // but fall back to a synthetic, still-non-null value for any
+          // sender that omits it rather than let the whole insert fail.
           const valuePlaceholders = peerRows.map((_, i) => {
-            const base = i * 5;
-            return `($1, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6}, NOW())`;
+            const base = i * 6;
+            return `($1, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6}, $${base + 7}, NOW())`;
           }).join(', ');
 
           const flatValues: unknown[] = [resolvedNodeId];
           for (const p of peerRows) {
+            const enode = p.enode && p.enode.length > 0
+              ? p.enode.slice(0, 300)
+              : `unknown://${(p.ip ?? 'unknown').slice(0, 250)}`;
             flatValues.push(
+              enode,
               p.ip ?? '',
               p.client ?? 'unknown',
               (p.clientVersion ?? '').slice(0, 200),
@@ -507,7 +520,7 @@ export async function POST(
 
           await queryWithResilience(
             `INSERT INTO skynet.peer_snapshots
-               (node_id, remote_ip, client_type, client_version, protocols, direction, collected_at)
+               (node_id, peer_enode, remote_ip, client_type, client_version, protocols, direction, collected_at)
              VALUES ${valuePlaceholders}`,
             flatValues,
             { maxRetries: 2, baseDelay: 50 }

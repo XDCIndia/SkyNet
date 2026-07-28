@@ -4,6 +4,7 @@ import { authenticateRequest, unauthorizedResponse, isDashboardReadRequest, notF
 import { computeSyncRate, type MetricSample } from '@/lib/sync-rate';
 import { getChainConfig } from '@/lib/chains';
 import { chainSpecificRpcUrl } from '@/lib/rpc';
+import { getCurrentEpoch } from '@/lib/consensus-epoch';
 
 // Curated extra failover for the two long-established public networks.
 const KNOWN_PUBLIC_RPC_FALLBACKS: Record<number, string[]> = {
@@ -171,6 +172,18 @@ export async function GET(
     const chainId: number | null =
       (latestMetrics?.chain_id != null ? Number(latestMetrics.chain_id) : null) ??
       (node.chain_id != null ? Number(node.chain_id) : null);
+
+    // #835: node_metrics.consensus_epoch is NULL in every row — the Go agent
+    // never computes or sends a consensus_epoch value (agent/main.go has no
+    // epoch/consensus references at all). skynet.masternode_snapshots is a
+    // genuine, populated epoch source (#811's collector), so fall back to
+    // the network's current epoch there rather than surface a stale/null
+    // value that used to look like a live-but-broken column. Only fetched
+    // when the node's own row didn't have one — the common case once a
+    // consumer actually starts sending it, and avoids the extra query for
+    // routes where node_metrics.consensus_epoch already has a value.
+    const networkEpoch = latestMetrics?.consensus_epoch == null ? await getCurrentEpoch() : null;
+
     let networkHeight = 0;
 
     if (chainId != null) {
@@ -315,9 +328,16 @@ export async function GET(
           chaindata: node.db_chaindata_size,
           ancient: node.db_ancient_size,
         } : null,
-        // XDPoS consensus data
+        // XDPoS consensus data. #835: epoch falls back to the network's
+        // current epoch (skynet.masternode_snapshots) when this node's own
+        // row has no consensus_epoch — which is every row today, since
+        // nothing populates that column. round/v2Active/chainId have no
+        // equivalent fallback source (masternode_snapshots' `round` is a
+        // 5-minute-stale snapshot value, not this node's live round, so
+        // surfacing it here would trade one misleading value for another)
+        // and stay as reported.
         consensus: latestMetrics ? {
-          epoch: latestMetrics.consensus_epoch,
+          epoch: latestMetrics.consensus_epoch ?? networkEpoch?.epoch ?? null,
           epochProgress: latestMetrics.epoch_progress,
           v2Active: latestMetrics.consensus_v2,
           round: latestMetrics.consensus_round,

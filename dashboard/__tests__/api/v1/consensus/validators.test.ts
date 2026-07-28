@@ -58,9 +58,18 @@ describe('GET /api/v1/consensus/validators parameter binding (#356)', () => {
     const res = await GET(req);
 
     expect(res.status).toBe(200);
+    // #835: the epoch lookup no longer reads node_metrics.consensus_epoch
+    // (NULL in every row — see lib/consensus-epoch.ts) — it reads the
+    // latest epoch out of skynet.masternode_snapshots instead, with no
+    // `WHERE epoch = $n` filter (that's the *next* query, which fetches the
+    // validators for that epoch).
     const epochLookup = mockQuery.mock.calls.find(
-      ([sql]) => typeof sql === 'string' && sql.includes('consensus_epoch')
+      ([sql]) =>
+        typeof sql === 'string' &&
+        sql.includes('FROM skynet.masternode_snapshots') &&
+        !sql.includes('WHERE epoch')
     );
-    expect(epochLookup).toBeDefined();
+    expect(epochLookup, 'expected a masternode_snapshots epoch lookup with no epoch filter').toBeDefined();
+    expect(epochLookup![0]).not.toContain('consensus_epoch');
   });
 });

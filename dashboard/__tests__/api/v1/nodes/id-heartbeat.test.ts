@@ -194,4 +194,93 @@ describe('POST /api/v1/nodes/[id]/heartbeat', () => {
     expect(res.status).toBe(400);
     expect(mockWithTransaction).not.toHaveBeenCalled();
   });
+
+  // #837: peer_snapshots always had 0 rows because (a) the agent never sent
+  // peer detail and lib/heartbeat-normalize.ts had no mapping for it, and
+  // (b) even once populated, the INSERT never set peer_enode, which is
+  // NOT NULL with no default — every attempt threw and was silently
+  // swallowed by this route's own try/catch. These tests exercise the real
+  // route + real normalizeHeartbeatBody() with a raw, flat, snake_case
+  // `peer_details` body — exactly the shape agent/xdc_health.go now emits —
+  // and inspect the actual SQL/params queryWithResilience issues.
+  describe('#837 peer_snapshots writer', () => {
+    it('inserts peer_snapshots rows with a non-null peer_enode from a raw agent-shaped peer_details payload', async () => {
+      const req = createAuthenticatedRequest('POST', `/api/v1/nodes/${NODE_ID}/heartbeat`, {
+        body: {
+          blockHeight: 1000,
+          clientType: 'geth',
+          network: 'mainnet',
+          // Raw Go-agent shape (flat top-level key, camelCase peer fields —
+          // see agent/xdc_health.go PeerDetail).
+          peer_details: {
+            peers: [
+              { enode: 'enode://aaaa@1.2.3.4:30303', ip: '1.2.3.4', client: 'geth', clientVersion: 'geth/v1.10.26', caps: ['eth/66'], direction: 'outbound' },
+              { enode: 'enode://bbbb@5.6.7.8:30303', ip: '5.6.7.8', client: 'erigon', clientVersion: 'erigon/2.0.0', caps: ['eth/67'], direction: 'inbound' },
+            ],
+            diversity: { geth: 1, erigon: 1, nethermind: 0, reth: 0, unknown: 0 },
+          },
+        },
+      });
+
+      const res = await POST(req, paramsFor(NODE_ID));
+      expect(res.status).toBe(200);
+
+      const peerInsert = mockPgClient.query.mock.calls.find(
+        ([sql]: [string]) => typeof sql === 'string' && sql.includes('INSERT INTO skynet.peer_snapshots')
+      );
+      expect(peerInsert, 'peer_snapshots INSERT should have run').toBeDefined();
+
+      const [sql, values] = peerInsert!;
+      expect(sql).toContain('peer_enode');
+      // node_id, then 6 columns per peer row (peer_enode, remote_ip,
+      // client_type, client_version, protocols, direction) x 2 peers.
+      expect(values).toEqual([
+        NODE_ID,
+        'enode://aaaa@1.2.3.4:30303', '1.2.3.4', 'geth', 'geth/v1.10.26', ['eth/66'], 'outbound',
+        'enode://bbbb@5.6.7.8:30303', '5.6.7.8', 'erigon', 'erigon/2.0.0', ['eth/67'], 'inbound',
+      ]);
+      // Every value bound to peer_enode must be non-null — this is the exact
+      // constraint that used to make every insert throw.
+      const enodeValues = [values[1], values[7]];
+      expect(enodeValues.every((v: unknown) => typeof v === 'string' && v.length > 0)).toBe(true);
+    });
+
+    it('falls back to a synthetic non-null enode when the sender omits it', async () => {
+      const req = createAuthenticatedRequest('POST', `/api/v1/nodes/${NODE_ID}/heartbeat`, {
+        body: {
+          blockHeight: 1000,
+          clientType: 'geth',
+          network: 'mainnet',
+          peerDetails: {
+            peers: [{ ip: '9.9.9.9', client: 'unknown', direction: 'outbound' }],
+          },
+        },
+      });
+
+      const res = await POST(req, paramsFor(NODE_ID));
+      expect(res.status).toBe(200);
+
+      const peerInsert = mockPgClient.query.mock.calls.find(
+        ([sql]: [string]) => typeof sql === 'string' && sql.includes('INSERT INTO skynet.peer_snapshots')
+      );
+      expect(peerInsert).toBeDefined();
+      const enode = peerInsert![1][1];
+      expect(typeof enode).toBe('string');
+      expect((enode as string).length).toBeGreaterThan(0);
+    });
+
+    it('does not attempt a peer_snapshots insert when no peer detail is present (writer stays quiet, not broken)', async () => {
+      const req = createAuthenticatedRequest('POST', `/api/v1/nodes/${NODE_ID}/heartbeat`, {
+        body: { blockHeight: 1000, clientType: 'geth', network: 'mainnet' },
+      });
+
+      const res = await POST(req, paramsFor(NODE_ID));
+      expect(res.status).toBe(200);
+
+      const peerInsert = mockPgClient.query.mock.calls.find(
+        ([sql]: [string]) => typeof sql === 'string' && sql.includes('INSERT INTO skynet.peer_snapshots')
+      );
+      expect(peerInsert).toBeUndefined();
+    });
+  });
 });
