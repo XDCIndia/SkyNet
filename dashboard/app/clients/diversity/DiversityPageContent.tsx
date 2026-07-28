@@ -9,6 +9,7 @@ import { LoadingState } from '@/components/ui/LoadingState';
 import type { ClientDiversityGroup, SuperminorityRisk } from '@/lib/clients';
 import type { DiversityTrendSeries } from '@/lib/client-diversity-history';
 import { ICON_CARD } from '@/lib/design-tokens';
+import { chainLabel } from '@/lib/chains';
 
 // Defer echarts out of the initial bundle — same pattern as StatsNodeMap on /stats.
 const DiversityTrendChart = dynamic(() => import('@/components/clients/DiversityTrendChart'), {
@@ -19,15 +20,8 @@ const DiversityTrendChart = dynamic(() => import('@/components/clients/Diversity
 const POLL_INTERVAL_MS = 60_000;
 const DAY_OPTIONS = [30, 90] as const;
 
-const NETWORK_LABELS: Record<number, string> = {
-  50: 'XDC Mainnet',
-  51: 'XDC Apothem',
-  5151: 'XDC Devnet',
-};
-
-function chainLabel(chainId: number): string {
-  return NETWORK_LABELS[chainId] ?? `Network ${chainId}`;
-}
+// #826: labels come from the single-source-of-truth chain registry
+// (lib/chains.ts) instead of a page-local copy.
 
 interface DiversityResponse {
   scope: { chainId: number | null; days: number };

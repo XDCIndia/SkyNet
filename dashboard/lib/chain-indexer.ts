@@ -31,6 +31,7 @@ import { reportJobRun } from './job-monitor';
 import { parseHexBlockNumber } from './rpc-probes';
 import { jsonRpcCall, rpcUrlForChain } from './contract-watches';
 import { eventTopic0 } from './keccak256';
+import { FAVOURITE_CHAIN_IDS } from './chains';
 
 // ─────────────────────────────────────────────────────────────
 // Types + tuning
@@ -96,8 +97,18 @@ export interface IndexCycleSummary {
   tableMissing: boolean;
 }
 
-/** Chains this indexer follows. */
-export const INDEXED_CHAIN_IDS: readonly number[] = [50, 51];
+/**
+ * Chains this indexer follows by default when a cycle is not given an
+ * explicit `chainIds` override (see IndexerDeps below).
+ *
+ * #826: sourced from the chain registry's favourites (lib/chains.ts)
+ * instead of a hardcoded `[50, 51]` literal — this used to silently drop
+ * 5151 and 34093 (one of the largest fleets on this instance) from the
+ * default set. Still not a gate: any caller can pass whatever chainIds it
+ * discovers (e.g. every distinct chain_id currently reporting) and this
+ * default is only what runs when nobody does.
+ */
+export const INDEXED_CHAIN_IDS: readonly number[] = FAVOURITE_CHAIN_IDS;
 
 /** Confirmations before a block is indexed — protects against short reorgs. */
 export const INDEXER_CONFIRMATIONS = 4;

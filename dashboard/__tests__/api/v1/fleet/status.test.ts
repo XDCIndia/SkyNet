@@ -126,3 +126,67 @@ describe('GET /api/v1/fleet/status — peak_metrics rollup+raw union (#804)', ()
     expect(node.peakBlock).toBe(0);
   });
 });
+
+describe('GET /api/v1/fleet/status — per-chain sync% (#826)', () => {
+  beforeEach(() => {
+    mockQuery.mockReset();
+    memDelPrefix('skynet:fleet:status');
+    // RPC probes always fail in tests, so sync% falls back to the per-chain
+    // fleet max — the exact path that used to silently default to
+    // 'mainnet' for any node without a 'mainnet'/'apothem' network string.
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('network disabled in test')));
+  });
+
+  it('a node on a brand-new/unregistered chain id is admitted and its sync% is computed against its OWN chain, not mainnet', async () => {
+    // Chain 34093 has no 'network' string in the DB today (the real live
+    // bug) and 999999999 has never been seen by this app at all.
+    const novelNode = {
+      ...nodeRow,
+      id: 'node-novel',
+      chain_id: 999999999,
+      network: null,
+      block_height: '42',
+    };
+    const featuredNode = {
+      ...nodeRow,
+      id: 'node-34093',
+      chain_id: 34093,
+      network: null,
+      block_height: '100',
+    };
+    // A real mainnet node at a much higher block height — if the bug were
+    // still present, the two chains above would be measured against THIS
+    // height and show a near-zero sync%.
+    const mainnetNode = { ...nodeRow, id: 'node-mainnet', chain_id: 50, network: 'mainnet', block_height: '5000100' };
+
+    mockFleetStatusQueries([mainnetNode, featuredNode, novelNode]);
+    const req = createMockRequest('GET', '/api/v1/fleet/status');
+    const res = await GET(req);
+    expect(res.status).toBe(200);
+    const body = await res.json();
+
+    const novel = body.data.nodes.find((n: any) => n.id === 'node-novel');
+    const featured = body.data.nodes.find((n: any) => n.id === 'node-34093');
+    expect(novel).toBeDefined();
+    expect(featured).toBeDefined();
+
+    // Each chain's fleet-max fallback height is its OWN single node's block
+    // height, so a fully-synced solo node reports 100% — never measured
+    // against mainnet's much larger height.
+    expect(novel.syncPercent).toBe(100);
+    expect(featured.syncPercent).toBe(100);
+    expect(novel.networkHeight).toBe(42);
+    expect(featured.networkHeight).toBe(100);
+
+    // Network name falls back to the chain registry, not a hardcoded 'mainnet' lie.
+    expect(featured.network).toBe('chain-34093');
+    expect(novel.network).toBe('chain-999999999');
+
+    // chainHeights covers every live chain, not just mainnet/apothem.
+    expect(body.data.chainHeights).toMatchObject({
+      '50': 5000100,
+      '34093': 100,
+      '999999999': 42,
+    });
+  });
+});

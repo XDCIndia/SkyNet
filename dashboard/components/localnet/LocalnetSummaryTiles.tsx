@@ -2,16 +2,7 @@
 
 import { Blocks, Fingerprint, Server, RefreshCw } from 'lucide-react';
 import type { LocalnetStatusPayload } from './types';
-
-export const NETWORK_LABELS: Record<number, string> = {
-  50: 'XDC Mainnet',
-  51: 'XDC Apothem',
-  5151: 'XDC Devnet',
-};
-
-export function networkLabel(chainId: number): string {
-  return NETWORK_LABELS[chainId] ?? `Network ${chainId}`;
-}
+import { chainLabel as networkLabel } from '@/lib/chains';
 
 export interface LocalnetSummaryTilesProps {
   data: LocalnetStatusPayload;

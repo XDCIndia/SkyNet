@@ -15,6 +15,7 @@ import { useWebSocket } from '@/lib/hooks/useWebSocket';
 import type { StatsNodesPayload } from '@/lib/hooks/useWebSocket';
 import { formatAgo } from '@/lib/stats-freshness';
 import { ICON_CARD } from '@/lib/design-tokens';
+import { chainLabel } from '@/lib/chains';
 
 // Defer echarts (~1.13 MB min / 372 KB gzip) out of the initial /stats
 // bundle — the map renders below the fold and the page is WS-driven anyway.
@@ -28,15 +29,10 @@ const StatsNodeMap = dynamic(() => import('@/components/stats/StatsNodeMap'), {
   ),
 });
 
-export const NETWORK_LABELS: Record<number, string> = {
-  50: 'XDC Mainnet',
-  51: 'XDC Apothem',
-  5151: 'XDC Devnet',
-};
-
-export function networkLabel(chainId: number): string {
-  return NETWORK_LABELS[chainId] ?? `Network ${chainId}`;
-}
+// #826: labels come from the single-source-of-truth chain registry
+// (lib/chains.ts) instead of a page-local copy — every chain gets a real
+// label, including ones added to the registry after this page shipped.
+export const networkLabel = chainLabel;
 
 function parseNetParam(raw: string | null): number | 'all' {
   if (raw == null || raw === 'all' || raw === '') return 'all';

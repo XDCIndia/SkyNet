@@ -5,6 +5,10 @@ import {
   chainIdForNetworkName,
   chainLabel,
   DEFAULT_CHAIN_ID,
+  FAVOURITE_CHAIN_IDS,
+  isFavouriteChain,
+  byFavouriteThenId,
+  sortChainIdsByFavourite,
 } from '@/lib/chains';
 
 describe('chain registry (#495)', () => {
@@ -67,6 +71,58 @@ describe('chain registry (#495)', () => {
 
   it('DEFAULT_CHAIN_ID is mainnet', () => {
     expect(DEFAULT_CHAIN_ID).toBe(50);
+  });
+
+  it('34093 has a registry entry so it is no longer indistinguishable from an unknown chain', () => {
+    const cfg = getChainConfig(34093);
+    expect(cfg.chainId).toBe(34093);
+    expect(cfg.favourite).toBe(true);
+    // No fabricated branding — honest fallback-style name/explorer rather
+    // than a guess that could be wrong.
+    expect(cfg.explorerBaseUrl).toBeNull();
+  });
+});
+
+describe('favourites are presentation-only (#826)', () => {
+  it('the four favourites are exactly 50, 51, 5151, 34093', () => {
+    expect([...FAVOURITE_CHAIN_IDS].sort((a, b) => a - b)).toEqual([50, 51, 5151, 34093].sort((a, b) => a - b));
+  });
+
+  it('isFavouriteChain is true only for the pinned set', () => {
+    expect(isFavouriteChain(50)).toBe(true);
+    expect(isFavouriteChain(51)).toBe(true);
+    expect(isFavouriteChain(5151)).toBe(true);
+    expect(isFavouriteChain(34093)).toBe(true);
+    expect(isFavouriteChain(123414)).toBe(false);
+    expect(isFavouriteChain(9999999)).toBe(false);
+  });
+
+  it('an unknown/novel chain id still resolves a full, non-throwing config — never gated', () => {
+    // Issue #826: a brand-new chain id that has never been seen before must
+    // still be admitted and rendered, only without favourite/branding perks.
+    const novel = 777123456;
+    expect(() => getChainConfig(novel)).not.toThrow();
+    const cfg = getChainConfig(novel);
+    expect(cfg.chainId).toBe(novel);
+    expect(cfg.favourite).toBe(false);
+    expect(cfg.features.xdpos).toBe(true); // still gets sane XDPoS defaults
+  });
+
+  it('byFavouriteThenId sorts favourites first, then ascending id — never drops a chain', () => {
+    const ids = [123414, 51, 20118, 50, 9999999, 34093, 20250, 5151];
+    const sorted = sortChainIdsByFavourite(ids);
+    // All input ids survive the sort — favourites never exclude anything.
+    expect(sorted).toHaveLength(ids.length);
+    expect(new Set(sorted)).toEqual(new Set(ids));
+    // Favourites (in ascending id order) come first...
+    expect(sorted.slice(0, 4)).toEqual([50, 51, 5151, 34093]);
+    // ...then every non-favourite chain, also ascending.
+    expect(sorted.slice(4)).toEqual([20118, 20250, 123414, 9999999]);
+  });
+
+  it('byFavouriteThenId never excludes a chain id from a sort', () => {
+    const ids = [5, 50, 999999999];
+    expect([...ids].sort(byFavouriteThenId)).toHaveLength(3);
   });
 });
 

@@ -3,6 +3,8 @@ import { queryAll } from '@/lib/db';
 import { withErrorHandling } from '@/lib/errors';
 import { withCacheMem, CACHE_TTLS, generateCacheKey } from '@/lib/cache';
 import { authenticateRequest } from '@/lib/auth';
+import { getChainConfig } from '@/lib/chains';
+import { rpcUrlForChain } from '@/lib/rpc';
 import { z } from 'zod';
 
 // Parse OS info from client_version string
@@ -240,24 +242,44 @@ async function getHandler(request: NextRequest) {
       return val.slice(0, 2) + '*'.repeat(val.length - 4) + val.slice(-2);
     };
 
-    // Fetch actual chain tip from public RPCs for each network
-    // OpenScan RPCs are primary (faster/more reliable), XinFin RPCs are fallback
-    const networkHeights: Record<string, number> = {};
-    const rpcEndpoints: Record<string, string[]> = {
-      mainnet: [
+    // Fetch actual chain tip per live chain id (#826: was mainnet/apothem
+    // only — every other chain (5151, 34093, ... ~89% of this fleet) fell
+    // through to the 'mainnet' bucket below and had its sync% computed
+    // against XDC MAINNET's height, which is wrong for any chain that isn't
+    // mainnet). Known public endpoints stay as curated extra failover for
+    // the two long-established networks; every OTHER live chain id still
+    // gets a real probe via rpcUrlForChain() (registry/env-driven, #495),
+    // so a brand-new chain's sync% is never silently wrong.
+    const KNOWN_PUBLIC_RPC_FALLBACKS: Record<number, string[]> = {
+      50: [
         'https://rpc.xdc.network',        // XDC Official - Primary
         'https://rpc.xdc.org',            // XDC Org - Backup
         'https://rpc.openscan.ai/50',      // OpenScan - Fallback
       ],
-      apothem: [
+      51: [
         'https://rpc.apothem.network',     // XDC Apothem - Primary
         'https://rpc.openscan.ai/51',      // OpenScan - Fallback
-        'https://erpc.apothem.network'     // XinFin Extended - Fallback
+        'https://erpc.apothem.network',    // XinFin Extended - Fallback
       ],
     };
 
-    for (const [network, rpcs] of Object.entries(rpcEndpoints)) {
-      for (const rpc of rpcs) {
+    function rpcCandidatesForChain(chainId: number): string[] {
+      const configured = rpcUrlForChain(chainId);
+      const known = KNOWN_PUBLIC_RPC_FALLBACKS[chainId] ?? [];
+      return [...new Set([configured, ...known].filter(Boolean))];
+    }
+
+    const liveChainIds = Array.from(
+      new Set(
+        nodeStatusRows
+          .map((n: any) => Number(n.chain_id))
+          .filter((id: number) => Number.isInteger(id) && id > 0)
+      )
+    );
+
+    const networkHeights: Record<number, number> = {};
+    for (const chainId of liveChainIds) {
+      for (const rpc of rpcCandidatesForChain(chainId)) {
         try {
           const resp = await fetch(rpc, {
             method: 'POST',
@@ -267,25 +289,26 @@ async function getHandler(request: NextRequest) {
           });
           const json = await resp.json();
           if (json.result) {
-            networkHeights[network] = parseInt(json.result, 16);
+            networkHeights[chainId] = parseInt(json.result, 16);
             break; // Got it, skip fallback RPC
           }
         } catch { /* try next RPC */ }
       }
     }
 
-    // Fallback: use fleet max per network if RPC failed
-    const fleetMaxByNetwork: Record<string, number> = {};
+    // Fallback: use fleet max per chain id if the RPC probe failed —
+    // correctly scoped per chain, never a cross-chain 'mainnet' default.
+    const fleetMaxByChain: Record<number, number> = {};
     for (const n of nodeStatusRows) {
-      const net = (n.network || 'mainnet').toLowerCase();
+      const chainId = Number(n.chain_id) || 0;
+      if (!chainId) continue;
       const block = Number(n.block_height) || 0;
-      fleetMaxByNetwork[net] = Math.max(fleetMaxByNetwork[net] || 0, block);
+      fleetMaxByChain[chainId] = Math.max(fleetMaxByChain[chainId] || 0, block);
     }
 
-    // Use RPC height if available, otherwise fleet max
-    const getNetworkHeight = (network: string): number => {
-      const net = network.toLowerCase();
-      return networkHeights[net] || fleetMaxByNetwork[net] || 1;
+    // Use RPC height if available, otherwise fleet max for that chain.
+    const getChainHeight = (chainId: number): number => {
+      return networkHeights[chainId] || fleetMaxByChain[chainId] || 1;
     };
 
     // Legacy: fleet-wide max for backward compat
@@ -294,8 +317,8 @@ async function getHandler(request: NextRequest) {
     // Build node list for frontend
     const nodeList = nodeStatusRows.map((n: any) => {
       const nodeBlock = Number(n.block_height) || 0;
-      const nodeNetwork = (n.network || 'mainnet').toLowerCase();
-      const netHeight = getNetworkHeight(nodeNetwork);
+      const chainId = Number(n.chain_id) || null;
+      const netHeight = chainId != null ? getChainHeight(chainId) : maxBlock;
       const accurateSync = netHeight > 0
         ? Math.min(100, Math.round((nodeBlock / netHeight) * 10000) / 100)
         : n.sync_percent ?? 0;
@@ -324,8 +347,11 @@ async function getHandler(request: NextRequest) {
       // New fields
       clientType: n.client_type || 'unknown',
       nodeType: n.node_type || 'fullnode',
-      network: n.network || 'mainnet',
-      chainId: n.chain_id || null,
+      // #826: fall back to the chain registry's network key (e.g.
+      // 'chain-34093') instead of lying that an unrecognised chain is
+      // 'mainnet' — only used when the DB row itself has no network string.
+      network: n.network || (chainId != null ? getChainConfig(chainId).network : 'mainnet'),
+      chainId,
       syncMode: n.sync_mode || 'full',
       chainDataSize: Number(n.chain_data_size) || 0,
       databaseSize: Number(n.database_size) || 0,
@@ -353,10 +379,19 @@ async function getHandler(request: NextRequest) {
       nakamotoCoefficient: health?.nakamoto_coefficient || 0,
       avgSyncPercent: health?.avg_sync_percent || 0,
       avgRpcLatencyMs: health?.avg_rpc_latency_ms || 0,
+      // Back-compat shape for existing consumers (app/page.tsx,
+      // ComparisonPanel.tsx) — kept name-keyed and limited to the two
+      // favourite networks they display.
       networkHeights: {
-        mainnet: networkHeights['mainnet'] || fleetMaxByNetwork['mainnet'] || 0,
-        apothem: networkHeights['apothem'] || fleetMaxByNetwork['apothem'] || 0,
+        mainnet: getChainHeight(50) || 0,
+        apothem: getChainHeight(51) || 0,
       },
+      // #826: every live chain's height, keyed by chain id (string, for
+      // JSON key safety) — not just mainnet/apothem. New UI should read
+      // this instead of the name-keyed field above.
+      chainHeights: Object.fromEntries(
+        liveChainIds.map((id) => [String(id), getChainHeight(id)])
+      ),
       lastUpdated: health?.collected_at || new Date().toISOString(),
     };
   });

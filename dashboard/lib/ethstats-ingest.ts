@@ -9,6 +9,7 @@
  */
 
 import { Pool } from 'pg';
+import { getChainConfig } from './chains';
 
 // =============================================================================
 // Types — wire protocol
@@ -219,14 +220,22 @@ function toInt(v: number | string | undefined | null): number | undefined {
   return isNaN(n) ? undefined : n;
 }
 
-/** Map ethstats net string → { chainId, network } */
+/**
+ * Map ethstats net string → { chainId, network }.
+ *
+ * `net` is the numeric chain id as a string (ethstats convention). The
+ * network *name* comes from the chain registry (#495/#826) so every chain —
+ * not just 50/51 — gets a real network key (`mainnet`, `apothem`, `devnet`,
+ * or the registry's `chain-<id>` fallback) instead of `undefined`. There is
+ * no allowlist here: a chain id that parses is accepted regardless of
+ * whether it has a registry entry.
+ */
 function mapNetwork(net: string | undefined): { chainId?: number; network?: string } {
   if (!net) return {};
   const n = net.trim();
-  if (n === '50') return { chainId: 50, network: 'mainnet' };
-  if (n === '51') return { chainId: 51, network: 'apothem' };
   const id = parseInt(n, 10);
-  return { chainId: isNaN(id) ? undefined : id, network: undefined };
+  if (isNaN(id)) return {};
+  return { chainId: id, network: getChainConfig(id).network };
 }
 
 /** Parse client_type from a geth node-version string */
