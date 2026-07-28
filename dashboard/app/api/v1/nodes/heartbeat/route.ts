@@ -271,11 +271,22 @@ export async function POST(request: NextRequest) {
     // withTransaction() acquires exactly one connection from the shared pool
     // for the lifetime of this callback. The request handler itself does not
     // also call pool.connect() (it used to, which is the bug), so at most
-    // one connection is ever checked out for this request at a time. Truly
-    // best-effort sub-steps (config-drift, per-client heads — both may hit a
-    // not-yet-migrated table) still catch-and-log *inside* the transaction
-    // rather than letting a missing-table error abort a commit that already
-    // logically belongs with the rest of this cycle's writes.
+    // one connection is ever checked out for this request at a time.
+    //
+    // Post-merge fix: a plain JS try/catch around a query does NOT stop a
+    // failed statement from aborting the surrounding Postgres transaction —
+    // catching the error in JS only stops it from propagating out of this
+    // callback. Without a SAVEPOINT, the very next statement on this
+    // connection fails with `25P02 current transaction is aborted`, which
+    // (a) is not itself caught, so it propagates and rolls back everything,
+    // and (b) is not in RETRYABLE_ERROR_CODES, so there's no retry — every
+    // heartbeat from a node hitting this is a 500 until it stops sending the
+    // triggering field. Truly best-effort sub-steps (config-drift,
+    // per-client heads — both may hit a not-yet-migrated table, or a
+    // bigint-overflow value from a client) each open their own SAVEPOINT and
+    // ROLLBACK TO SAVEPOINT on failure, so a sub-step failure can only ever
+    // undo that sub-step's own writes — the transaction itself is never left
+    // aborted and every later statement (including COMMIT) still runs.
     await withTransaction(async (client) => {
       // Upsert node record — update network based on chain_id from heartbeat
       // Fix #29: always set both last_heartbeat AND last_seen to NOW() so API returns the freshest timestamp
@@ -354,8 +365,15 @@ export async function POST(request: NextRequest) {
       }
 
       // #474: persist per-client heads for the multi-client divergence watchdog.
-      // Non-fatal — migration 155 may not be applied yet.
+      // Non-fatal — migration 155 may not be applied yet, and a client's
+      // blockHeight can legitimately overflow node_client_heads.block_height
+      // (bigint) when a client's eth_blockNumber parse goes wrong upstream
+      // (blockHeight is only `z.number().int().nonnegative()`, which admits
+      // values like 1e19). A SAVEPOINT here means that failure — or any
+      // other in this loop — can only roll back this sub-step, never the
+      // whole heartbeat cycle.
       if (body.clients && body.clients.length > 0) {
+        await client.query('SAVEPOINT sp_client_heads');
         try {
           for (const c of body.clients) {
             await client.query(
@@ -379,6 +397,7 @@ export async function POST(request: NextRequest) {
             );
           }
         } catch (clientHeadsErr: any) {
+          await client.query('ROLLBACK TO SAVEPOINT sp_client_heads');
           if (!clientHeadsErr?.message?.includes('does not exist')) {
             console.error('[heartbeat] Failed to persist client heads:', clientHeadsErr?.message);
           }
@@ -387,9 +406,13 @@ export async function POST(request: NextRequest) {
 
       // #730: persist the agent's config drift report (latest status + history
       // on change) and fire/resolve the deduped 'config_drift' alert.
-      // Non-fatal — migration 181 may not be applied yet.
+      // Non-fatal — migration 181 may not be applied yet, and
+      // configDrift.baseline_version can overflow an integer column the same
+      // way clients[].blockHeight can above. SAVEPOINT-scoped for the same
+      // reason: this sub-step must not be able to abort the cycle.
       const configDrift = body.configDrift ?? body.config_drift;
       if (configDrift) {
+        await client.query('SAVEPOINT sp_config_drift');
         try {
           const nameResult = await client.query(
             `SELECT name FROM skynet.nodes WHERE id = $1`,
@@ -403,6 +426,7 @@ export async function POST(request: NextRequest) {
             configDrift
           );
         } catch (driftErr: any) {
+          await client.query('ROLLBACK TO SAVEPOINT sp_config_drift');
           if (!driftErr?.message?.includes('does not exist')) {
             console.error('[heartbeat] Failed to persist config drift:', driftErr?.message);
           }

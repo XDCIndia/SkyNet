@@ -64,14 +64,32 @@ async function postHandler(request: NextRequest) {
       [nodeIds]
     );
 
+    // Postgres always returns uuid columns lowercased, but BulkDeleteSchema
+    // (z.string().uuid()) accepts mixed-case UUIDs, and callers do send them.
+    // Keying/looking up by the raw request-cased nodeId meant an uppercase
+    // UUID's row was deleted (the DELETE itself is case-insensitive — uuid
+    // is a normalized binary type) but the lookup below always missed,
+    // reporting a successful delete as `errors: [{error: 'Node not found'}]`
+    // and — because `deleted` stayed empty — skipping the audit-log entry
+    // entirely. Normalize both sides to lowercase for the lookup.
     const deletedNames = new Map<string, string>(
-      result.rows.map((row: any) => [String(row.id), row.name as string])
+      result.rows.map((row: any) => [String(row.id).toLowerCase(), row.name as string])
     );
 
     const deleted: Array<{ id: string; name: string }> = [];
     const errors: Array<{ id: string; error: string }> = [];
+    // Dedup by normalized id: a caller repeating the same UUID (possibly in
+    // a different case) in the request array must not double-count a single
+    // deleted row into `deleted` twice.
+    const seenIds = new Set<string>();
     for (const nodeId of nodeIds) {
-      const name = deletedNames.get(nodeId);
+      const key = nodeId.toLowerCase();
+      if (seenIds.has(key)) {
+        continue;
+      }
+      seenIds.add(key);
+
+      const name = deletedNames.get(key);
       if (name !== undefined) {
         deleted.push({ id: nodeId, name });
       } else {

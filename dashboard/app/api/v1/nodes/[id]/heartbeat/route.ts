@@ -185,6 +185,12 @@ export async function POST(
     // converted bulk-delete and the sibling heartbeat route: a transient
     // error now rolls back the whole cycle's writes instead of silently
     // retrying one statement while its neighbors already committed.
+    // withTransaction() itself (lib/db/resilient-client.ts) retries the
+    // whole callback on the same transient connection-loss codes
+    // queryWithResilience used to retry per-statement (ECONNRESET etc, not
+    // just serialization failures) — safe here because retrying only
+    // replays BEGIN..COMMIT, none of which had committed on the connection
+    // that was lost.
     //
     // Incident creation, the enode update, fork detection, the Reth FCU
     // check (a network call — must never share a transaction), and peer
@@ -350,13 +356,26 @@ export async function POST(
         ]
       );
 
-      // Record DB size history if database metrics present
+      // Record DB size history if database metrics present. Best-effort — a
+      // savepoint here (this insert lost its `.catch()` in a prior merge) so
+      // a failure can only roll back this one statement instead of aborting
+      // the whole transaction. A bare `.catch()` alone is not enough: if the
+      // insert fails and the error is merely swallowed in JS, the Postgres
+      // transaction stays aborted, and Postgres silently turns the later
+      // COMMIT into a no-op ROLLBACK — the node_metrics row this cycle just
+      // wrote would vanish with no error ever surfacing.
       if (database?.totalSize) {
-        await client.query(
-          `INSERT INTO skynet.db_size_history (node_id, total_size, chaindata_size, ancient_size)
-           VALUES ($1, $2, $3, $4)`,
-          [resolvedId, database.totalSize, database.chaindata ?? null, database.ancient ?? null]
-        );
+        await client.query('SAVEPOINT sp_db_size_history');
+        try {
+          await client.query(
+            `INSERT INTO skynet.db_size_history (node_id, total_size, chaindata_size, ancient_size)
+             VALUES ($1, $2, $3, $4)`,
+            [resolvedId, database.totalSize, database.chaindata ?? null, database.ancient ?? null]
+          );
+        } catch (dbSizeErr: any) {
+          await client.query('ROLLBACK TO SAVEPOINT sp_db_size_history');
+          console.error(`[Heartbeat:${nodeId}] Failed to persist db size history:`, dbSizeErr?.message);
+        }
       }
 
       return resolvedId;

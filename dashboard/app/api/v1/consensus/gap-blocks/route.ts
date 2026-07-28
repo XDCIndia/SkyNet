@@ -51,10 +51,45 @@ function clampHours(raw: string | null): number {
   return Math.min(Math.max(parsed, HOURS_MIN), HOURS_MAX);
 }
 
+// Post-merge fix: `limit` was `Math.min(parseInt(raw || '20'), 100)` with no
+// lower bound and no NaN guard. parseInt('abc') -> NaN, and
+// Math.min(NaN, 100) -> NaN, which gets interpolated as `LIMIT $1` with a
+// NaN parameter -> Postgres throws and the route 500s. parseInt('-5') -> -5,
+// which is a syntactically invalid LIMIT -> 500 as well. Clamp it the same
+// way clampHours() above does: non-numeric falls back to the default,
+// everything else is bounded to [LIMIT_MIN, LIMIT_MAX].
+const LIMIT_DEFAULT = 20;
+const LIMIT_MIN = 1;
+const LIMIT_MAX = 100;
+
+function clampLimit(raw: string | null): number {
+  const parsed = parseInt(raw ?? '', 10);
+  if (!Number.isFinite(parsed)) return LIMIT_DEFAULT;
+  return Math.min(Math.max(parsed, LIMIT_MIN), LIMIT_MAX);
+}
+
+// #819 (follow-up): the "gap rate" denominator needs to be the block count
+// for ONE chain. node_metrics mixes mainnet (chain_id 50, ~65M height),
+// apothem, and several private/devnet chains (chain_id in the low hundred
+// thousands), plus rows where the agent couldn't read a height and coerced
+// to block_height = 0 (see `blockHeight || 0` in both heartbeat routes).
+// node_metrics.chain_id itself is effectively unpopulated in practice
+// (verified against production: 1 non-null row out of ~4.9M), so chain
+// scoping has to go through skynet.nodes, whose chain_id/network columns
+// are reliably populated. gap_blocks (the numerator) has no chain column at
+// all, but it is inherently mainnet data: masternodes/XDPoS sealing only
+// exists on chain 50 in this fleet, matching the `network = 'mainnet'`
+// default already used for consensus scoring elsewhere (services/
+// validator-score.ts). So: bound the denominator to mainnet nodes only, and
+// drop block_height = 0 sentinel rows, which would otherwise pin MIN at 0
+// and inflate the range by orders of magnitude regardless of which
+// aggregate expression is used.
+const MAINNET_CHAIN_ID = 50;
+
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
-    const limit = Math.min(parseInt(searchParams.get('limit') || '20'), 100);
+    const limit = clampLimit(searchParams.get('limit'));
     const hours = clampHours(searchParams.get('hours'));
 
     // Get recent gap blocks
@@ -109,18 +144,25 @@ export async function GET(request: NextRequest) {
     // #819: COUNT(DISTINCT block_height) forced Postgres to materialize and
     // sort every matching row (external merge sort, 33-44MB spilled to disk
     // at the default 24h window — same O(n log n) sort shape as #803).
-    // block_height only increases over time, so the number of distinct
-    // blocks observed in the window is (MAX - MIN + 1) — an aggregate that
-    // needs a single pass with no sort/materialization, and is at least as
-    // accurate as the old DISTINCT count (which already undercounted the
-    // true block range because metrics are sampled, not collected every
-    // block).
+    // MAX - MIN + 1 avoids the sort, but only means "blocks observed" if the
+    // rows going into it are a single monotonically-increasing chain's
+    // heights. Mixing every chain_id together (mainnet ~65M, apothem,
+    // several private chains at ~100k-300k) plus block_height = 0 sentinel
+    // rows made the range meaningless — see MAINNET_CHAIN_ID comment above.
+    // Scoping to mainnet nodes only and dropping the 0-sentinel keeps the
+    // single-pass Hash Join / Index Scan plan (no sort — verified via
+    // EXPLAIN (ANALYZE, BUFFERS) against production) while making the
+    // aggregate answer the right question: mainnet block range in the
+    // window.
     const totalBlocksResult = await query(`
       SELECT COALESCE(MAX(block_height) - MIN(block_height) + 1, 0) as total
       FROM skynet.node_metrics
-      WHERE block_height IS NOT NULL
+      WHERE block_height > 0
         AND collected_at > NOW() - ($1 || ' hours')::interval
-    `, [hours]);
+        AND node_id IN (
+          SELECT id FROM skynet.nodes WHERE chain_id = $2
+        )
+    `, [hours, MAINNET_CHAIN_ID]);
 
     const totalGapBlocks = parseInt(countResult.rows[0]?.total || '0');
     const totalBlocks = parseInt(totalBlocksResult.rows[0]?.total || '1');
