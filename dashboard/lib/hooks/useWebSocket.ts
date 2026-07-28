@@ -245,6 +245,7 @@ export function useWebSocket(initialNodes: StatsNodesPayload | null = null): Use
               break;
             case 'blocks':
               setBlocks(message.data as StatsBlocksPayload);
+              break;
             case 'consensus':
               setConsensus(message.data as ConsensusWsData);
               break;

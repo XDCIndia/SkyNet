@@ -62,6 +62,22 @@ export default [
       'jsx-a11y': jsxA11y,
     },
     rules: {
+      // A `case` that falls into the next one is almost always a dropped
+      // `break`, and it is exactly the kind of damage a keep-both merge
+      // conflict resolution causes: main's branch ended with a statement, the
+      // incoming branch began with the next `case`, and the `break;` between
+      // them vanished at the boundary.
+      //
+      // That happened in lib/hooks/useWebSocket.ts and blanked /stats in
+      // production: `case 'blocks'` fell through into `case 'consensus'`, so
+      // every blocks frame was fed to setConsensus() as if it were consensus
+      // data. tsc, 4219 tests and the whole lint suite all passed — nothing
+      // caught it, because this rule was not enabled.
+      //
+      // Intentional fall-through is still possible with a `// falls through`
+      // comment, which the rule honours.
+      'no-fallthrough': 'error',
+
       // Promoted from 'warn' → 'error' after Track E hex cleanup (META #331).
       // All 1159 violations resolved; zero remaining as of this commit.
       'no-hardcoded-hex/no-hardcoded-hex': 'error',
