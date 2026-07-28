@@ -617,6 +617,23 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    // #474: multi-client heads → server-side divergence watchdog
+    const clientHeads = body.clients;
+    if (clientHeads && clientHeads.length > 0) {
+      try {
+        const { persistClientHeads, evaluateClientDivergence } = await import('@/lib/client-divergence');
+        await persistClientHeads(client, nodeId, clientHeads);
+        const nodeRow = await client.query(
+          `SELECT name FROM skynet.nodes WHERE id = $1`, [nodeId]
+        );
+        await evaluateClientDivergence(client, nodeId, nodeRow.rows[0]?.name || nodeId);
+      } catch (divErr: any) {
+        if (!divErr.message?.includes('does not exist')) {
+          console.error('[heartbeat] client divergence error:', divErr.message);
+        }
+      }
+    }
+
     // Async alert evaluation — fire-and-forget, don't block heartbeat response
     // Evaluate every 5th heartbeat to reduce DB load (use modulo on timestamp minutes)
     const now = new Date();

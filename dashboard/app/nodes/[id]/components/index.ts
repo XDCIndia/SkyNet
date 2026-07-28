@@ -15,6 +15,7 @@ export { default as ContainerPanel } from './ContainerPanel';
 export { default as ConsensusPanel } from './ConsensusPanel';
 export { default as EpochDutyPanel } from './EpochDutyPanel';
 export { default as ForecastPanel } from './ForecastPanel';
+export { default as DivergencePanel } from './DivergencePanel';
 export { default as RestartHistory } from './RestartHistory';
 
 // Phase 4 panels (Issues #6, #7, #8, #9)

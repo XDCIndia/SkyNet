@@ -56,6 +56,7 @@ import {
   ConsensusPanel,
   EpochDutyPanel,
   ForecastPanel,
+  DivergencePanel,
   RestartHistory,
   type NodeDetail,
   type NodeStatus,
@@ -879,6 +880,9 @@ export default function NodeDetailPage() {
 
         {/* Stall Forecast (#478) — self-hides when no open forecast episode */}
         <ForecastPanel nodeId={nodeId} />
+
+        {/* Multi-Client Divergence (#474) — self-hides for single-client nodes */}
+        <DivergencePanel nodeId={nodeId} />
 
         {/* System Information Card with 3D styling */}
         <div className="card-xdc [perspective:1000px]">
