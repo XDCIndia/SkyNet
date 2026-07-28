@@ -35,15 +35,31 @@ interface GapBlockStats {
  * GET /api/v1/consensus/gap-blocks
  * Returns gap block (missed turns) tracking data
  */
+// #819: `hours` used to be parsed with no upper bound and interpolated raw
+// into 5 SQL statements, so a caller could force a full-table scan (e.g.
+// hours=87600 for "10 years"). Clamp it the same way the sibling `limit`
+// param on the line below already is, and fall back to the default on
+// anything non-numeric (including 0/negative) rather than propagating NaN
+// or an out-of-range value into the query.
+const HOURS_DEFAULT = 24;
+const HOURS_MIN = 1;
+const HOURS_MAX = 168; // 7 days
+
+function clampHours(raw: string | null): number {
+  const parsed = parseInt(raw ?? '', 10);
+  if (!Number.isFinite(parsed)) return HOURS_DEFAULT;
+  return Math.min(Math.max(parsed, HOURS_MIN), HOURS_MAX);
+}
+
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
     const limit = Math.min(parseInt(searchParams.get('limit') || '20'), 100);
-    const hours = parseInt(searchParams.get('hours') || '24');
+    const hours = clampHours(searchParams.get('hours'));
 
     // Get recent gap blocks
     const gapsResult = await query(`
-      SELECT 
+      SELECT
         block_number,
         epoch_number,
         round_number,
@@ -53,49 +69,58 @@ export async function GET(request: NextRequest) {
         time_to_next_block_ms,
         detected_at
       FROM skynet.gap_blocks
-      WHERE detected_at > NOW() - INTERVAL '${hours} hours'
+      WHERE detected_at > NOW() - ($2 || ' hours')::interval
       ORDER BY block_number DESC
       LIMIT $1
-    `, [limit]);
+    `, [limit, hours]);
 
     // Get total gap block count
     const countResult = await query(`
       SELECT COUNT(*) as total
       FROM skynet.gap_blocks
-      WHERE detected_at > NOW() - INTERVAL '${hours} hours'
-    `);
+      WHERE detected_at > NOW() - ($1 || ' hours')::interval
+    `, [hours]);
 
     // Get top offenders
     const offendersResult = await query(`
-      SELECT 
+      SELECT
         expected_producer,
         COUNT(*) as missed_count
       FROM skynet.gap_blocks
-      WHERE detected_at > NOW() - INTERVAL '${hours} hours'
+      WHERE detected_at > NOW() - ($1 || ' hours')::interval
       GROUP BY expected_producer
       ORDER BY missed_count DESC
       LIMIT 10
-    `);
+    `, [hours]);
 
     // Get hourly rate
     const hourlyResult = await query(`
-      SELECT 
+      SELECT
         DATE_TRUNC('hour', detected_at) as hour,
         COUNT(*) as count
       FROM skynet.gap_blocks
-      WHERE detected_at > NOW() - INTERVAL '${hours} hours'
+      WHERE detected_at > NOW() - ($1 || ' hours')::interval
       GROUP BY DATE_TRUNC('hour', detected_at)
       ORDER BY hour DESC
       LIMIT 24
-    `);
+    `, [hours]);
 
-    // Calculate gap rate based on expected blocks
+    // Calculate gap rate based on expected blocks.
+    // #819: COUNT(DISTINCT block_height) forced Postgres to materialize and
+    // sort every matching row (external merge sort, 33-44MB spilled to disk
+    // at the default 24h window — same O(n log n) sort shape as #803).
+    // block_height only increases over time, so the number of distinct
+    // blocks observed in the window is (MAX - MIN + 1) — an aggregate that
+    // needs a single pass with no sort/materialization, and is at least as
+    // accurate as the old DISTINCT count (which already undercounted the
+    // true block range because metrics are sampled, not collected every
+    // block).
     const totalBlocksResult = await query(`
-      SELECT COUNT(DISTINCT block_height) as total
+      SELECT COALESCE(MAX(block_height) - MIN(block_height) + 1, 0) as total
       FROM skynet.node_metrics
       WHERE block_height IS NOT NULL
-        AND collected_at > NOW() - INTERVAL '${hours} hours'
-    `);
+        AND collected_at > NOW() - ($1 || ' hours')::interval
+    `, [hours]);
 
     const totalGapBlocks = parseInt(countResult.rows[0]?.total || '0');
     const totalBlocks = parseInt(totalBlocksResult.rows[0]?.total || '1');
@@ -135,10 +160,10 @@ export async function GET(request: NextRequest) {
           collected_at
         FROM skynet.node_metrics
         WHERE gap_block_detected = true
-          AND collected_at > NOW() - INTERVAL '${hours} hours'
+          AND collected_at > NOW() - ($2 || ' hours')::interval
         ORDER BY collected_at DESC
         LIMIT $1
-      `, [limit]);
+      `, [limit, hours]);
 
       fallbackResult.rows.forEach(row => {
         const toXdc = (addr: string | null) => {
