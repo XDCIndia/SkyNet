@@ -1693,8 +1693,28 @@ paths:
   /api/v1/consensus/gap-blocks:
     get:
       summary: List gap blocks in the current epoch
+      description: >-
+        #819: `hours` is clamped server-side to [1, 168] (7 days), falling
+        back to the default (24) for missing/non-numeric/out-of-range values
+        — it is never interpolated raw into the underlying SQL.
       tags: [v1]
       security: []
+      parameters:
+        - name: hours
+          in: query
+          description: Lookback window in hours. Clamped to [1, 168]; defaults to 24.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 168
+            default: 24
+        - name: limit
+          in: query
+          description: Max number of recent gap blocks to return. Clamped to [0, 100].
+          schema:
+            type: integer
+            maximum: 100
+            default: 20
       responses:
         '200':
           description: Success

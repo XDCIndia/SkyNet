@@ -105,11 +105,35 @@ async function getHandler(request: NextRequest) {
         ORDER BY node_id, collected_at DESC
       ),
       peak_metrics AS (
+        -- #804: the 30-day peak used to be a full scan of raw node_metrics
+        -- (395ms parallel seq scan over 2.8M+ rows). skynet.node_metrics_hourly
+        -- (migration 198) rolls up raw samples older than
+        -- METRICS_ROLLUP_AFTER_HOURS (default 24h, see lib/metric-retention.ts)
+        -- into per-node-per-hour max_block_height, so it answers the same
+        -- question in under 1ms — but it lags behind "now" by that rollup
+        -- window, so a naive swap to the rollup alone would silently drop the
+        -- most recent hour(s) of peaks. Union the rollup for the older portion
+        -- of the window with a raw lookup bounded to just the still-unrolled
+        -- tail (from the newest completed rollup bucket to now), so the raw
+        -- side stays a narrow, index-friendly slice regardless of how far
+        -- back the 30-day window reaches.
         SELECT
           node_id,
-          MAX(block_height) as peak_block_height
-        FROM skynet.node_metrics
-        WHERE collected_at > NOW() - INTERVAL '30 days'
+          MAX(peak_block_height) as peak_block_height
+        FROM (
+          SELECT node_id, MAX(max_block_height) as peak_block_height
+          FROM skynet.node_metrics_hourly
+          WHERE bucket > NOW() - INTERVAL '30 days'
+          GROUP BY node_id
+          UNION ALL
+          SELECT node_id, MAX(block_height) as peak_block_height
+          FROM skynet.node_metrics
+          WHERE collected_at > COALESCE(
+            (SELECT MAX(bucket) FROM skynet.node_metrics_hourly),
+            NOW() - INTERVAL '30 days'
+          )
+          GROUP BY node_id
+        ) peak_union
         GROUP BY node_id
       )
       SELECT
