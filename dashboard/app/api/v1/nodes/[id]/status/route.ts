@@ -120,8 +120,9 @@ export async function GET(
     // Bounded to a 15-minute window (matches lib/sync-rate.ts's lookback) and
     // capped with LIMIT so this stays a cheap index-only lookup against the
     // ~3.5M-row node_metrics table — measured 2-5ms against the live index
-    // (node_id, collected_at DESC), see idx_node_metrics_node_collected. The
-    // cap is generous (not e.g. 30-40) because some ingestion paths report
+    // (node_id, collected_at DESC), see idx_metrics_node_time (#800: this
+    // used to cite the now-dropped duplicate idx_node_metrics_node_collected).
+    // The cap is generous (not e.g. 30-40) because some ingestion paths report
     // many samples per second rather than the nominal ~30s agent cadence; a
     // small cap would truncate the window to a few seconds of span for those
     // nodes and starve the rate calculation.
