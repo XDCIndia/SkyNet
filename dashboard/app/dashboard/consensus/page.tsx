@@ -19,6 +19,7 @@ import {
   Award
 } from 'lucide-react';
 import { ICON_CARD } from '@/lib/design-tokens';
+import SectionLabel from '@/components/SectionLabel';
 
 interface EpochStatus {
   currentEpoch: number;
@@ -181,6 +182,42 @@ interface SealingResponse {
   latest?: EpochSealing | null;
 }
 
+/**
+ * Live epoch progress ring (#107 — "live epoch ring" ask). Pure SVG, no
+ * charting dependency: a track circle plus a rotated progress arc sized by
+ * percent complete through the current 900-block epoch.
+ */
+function EpochRing({ percent, size = 76 }: { percent: number; size?: number }) {
+  const stroke = 7;
+  const radius = (size - stroke) / 2;
+  const circumference = 2 * Math.PI * radius;
+  const clamped = Math.max(0, Math.min(100, percent));
+  const dash = (clamped / 100) * circumference;
+
+  return (
+    <div className="relative flex-shrink-0" style={{ width: size, height: size }}>
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="-rotate-90" role="img" aria-label={`Epoch progress: ${clamped.toFixed(1)}%`}>
+        <circle cx={size / 2} cy={size / 2} r={radius} fill="none" stroke="var(--bg-hover)" strokeWidth={stroke} />
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={radius}
+          fill="none"
+          stroke="var(--accent-blue)"
+          strokeWidth={stroke}
+          strokeLinecap="round"
+          strokeDasharray={`${dash} ${circumference - dash}`}
+        />
+      </svg>
+      <div className="absolute inset-0 flex items-center justify-center">
+        <span className="text-xs font-medium text-[var(--text-primary)] font-mono-nums">
+          {clamped.toFixed(0)}%
+        </span>
+      </div>
+    </div>
+  );
+}
+
 export default function ConsensusDashboard() {
   const [epochStatus, setEpochStatus] = useState<EpochStatus | null>(null);
   const [validators, setValidators] = useState<Validator[]>([]);
@@ -328,6 +365,9 @@ export default function ConsensusDashboard() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between mb-6 gap-4">
         <div>
+          <div className="mb-1">
+            <SectionLabel label="consensus" />
+          </div>
           <h1 className="text-2xl font-medium text-[var(--text-primary)] flex items-center gap-2">
             <ShieldCheck className={`${ICON_CARD} text-[var(--accent-blue)]`} />
             XDPoS 2.0 Consensus
@@ -337,7 +377,7 @@ export default function ConsensusDashboard() {
           </p>
         </div>
         <div className="flex items-center gap-3">
-          <span className="text-sm text-[var(--text-muted)]">
+          <span className="text-sm text-[var(--text-muted)] font-mono-nums">
             Last updated: {lastUpdated ? lastUpdated.toLocaleTimeString() : '—'}
           </span>
           <button
@@ -392,7 +432,7 @@ export default function ConsensusDashboard() {
                   <div>
                     <p className="text-sm text-[var(--text-secondary)]">Consensus Health Score</p>
                     <div className="flex items-baseline gap-2">
-                      <span className={`text-2xl font-medium ${getScoreColor(healthScore.overallScore)}`}>
+                      <span className={`text-2xl font-medium font-mono-nums ${getScoreColor(healthScore.overallScore)}`}>
                         {healthScore.overallScore}
                       </span>
                       <span className="text-sm text-[var(--text-muted)]">/ 100</span>
@@ -410,7 +450,7 @@ export default function ConsensusDashboard() {
                       {healthScore.trend.direction === 'improving' && <TrendingUp className="w-4 h-4" />}
                       {healthScore.trend.direction === 'declining' && <TrendingDown className="w-4 h-4" />}
                       {healthScore.trend.direction === 'stable' && <Activity className="w-4 h-4" />}
-                      <span className="font-medium">
+                      <span className="font-medium font-mono-nums">
                         {healthScore.trend.change > 0 ? '+' : ''}{healthScore.trend.change}
                       </span>
                     </div>
@@ -481,26 +521,20 @@ export default function ConsensusDashboard() {
                 <span className="text-sm font-medium text-[var(--text-secondary)]">Epoch Status</span>
               </div>
               {epochStatus ? (
-                <>
-                  <p className="text-2xl font-medium text-[var(--text-primary)]">
-                    #{formatNumber(epochStatus.currentEpoch)}
-                  </p>
-                  <div className="mt-3">
-                    <div className="flex justify-between text-xs mb-1">
-                      <span className="text-[var(--text-muted)]">Progress</span>
-                      <span className="text-[var(--text-secondary)]">{epochStatus.epochProgressPercent.toFixed(1)}%</span>
-                    </div>
-                    <div className="w-full h-2 bg-[var(--bg-hover)] rounded-full overflow-hidden">
-                      <div 
-                        className="h-full bg-[var(--accent-blue)] rounded-full transition-all"
-                        style={{ width: `${epochStatus.epochProgressPercent}%` }}
-                      />
-                    </div>
-                    <p className="text-xs text-[var(--text-muted)] mt-2">
-                      {epochStatus.blocksInEpoch} / 900 blocks • {epochStatus.blocksRemaining} remaining
+                <div className="flex items-center gap-4">
+                  <EpochRing percent={epochStatus.epochProgressPercent} />
+                  <div className="min-w-0">
+                    <p className="text-2xl font-medium text-[var(--text-primary)] font-mono-nums">
+                      #{formatNumber(epochStatus.currentEpoch)}
+                    </p>
+                    <p className="text-xs text-[var(--text-muted)] mt-1 font-mono-nums">
+                      {epochStatus.blocksInEpoch} / 900 blocks
+                    </p>
+                    <p className="text-xs text-[var(--text-muted)] font-mono-nums">
+                      {epochStatus.blocksRemaining} remaining
                     </p>
                   </div>
-                </>
+                </div>
               ) : (
                 <div className="skeleton h-16 rounded-xl" />
               )}
@@ -514,13 +548,13 @@ export default function ConsensusDashboard() {
               </div>
               {epochStatus ? (
                 <>
-                  <p className="text-2xl font-medium text-[var(--text-primary)]">
+                  <p className="text-2xl font-medium text-[var(--text-primary)] font-mono-nums">
                     {formatNumber(epochStatus.currentBlock)}
                   </p>
-                  <p className="text-sm text-[var(--text-muted)] mt-2">
+                  <p className="text-sm text-[var(--text-muted)] mt-2 font-mono-nums">
                     Next epoch: #{formatNumber(epochStatus.epochEndBlock + 1)}
                   </p>
-                  <p className="text-xs text-[var(--text-tertiary)] mt-1">
+                  <p className="text-xs text-[var(--text-tertiary)] mt-1 font-mono-nums">
                     ~{formatTime(epochStatus.estimatedTimeToNextEpoch)} remaining
                   </p>
                 </>
@@ -543,14 +577,14 @@ export default function ConsensusDashboard() {
                     ) : (
                       <XCircle className="w-6 h-6 text-red-500" />
                     )}
-                    <span className="text-2xl font-medium text-[var(--text-primary)]">
+                    <span className="text-2xl font-medium text-[var(--text-primary)] font-mono-nums">
                       {qcStats.signatureCount} / {qcStats.thresholdRequired}
                     </span>
                   </div>
-                  <p className="text-sm text-[var(--text-muted)] mt-2">
+                  <p className="text-sm text-[var(--text-muted)] mt-2 font-mono-nums">
                     Signatures ({qcStats.thresholdPercent}% threshold)
                   </p>
-                  <p className="text-xs text-[var(--text-tertiary)] mt-1">
+                  <p className="text-xs text-[var(--text-tertiary)] mt-1 font-mono-nums">
                     Time to QC: {qcStats.timeToQC}ms (avg: {qcStats.averageTimeToQC}ms)
                   </p>
                 </>
@@ -568,18 +602,18 @@ export default function ConsensusDashboard() {
               {validatorSummary ? (
                 <>
                   <div className="flex items-baseline gap-2">
-                    <span className="text-2xl font-medium text-[var(--text-primary)]">
+                    <span className="text-2xl font-medium text-[var(--text-primary)] font-mono-nums">
                       {validatorSummary.active}
                     </span>
-                    <span className="text-sm text-[var(--text-muted)]">/ {validatorSummary.total}</span>
+                    <span className="text-sm text-[var(--text-muted)] font-mono-nums">/ {validatorSummary.total}</span>
                   </div>
                   <div className="flex items-center gap-4 mt-2">
-                    <span className="text-xs text-green-500">{validatorSummary.highPerformers} high</span>
+                    <span className="text-xs text-green-500 font-mono-nums">{validatorSummary.highPerformers} high</span>
                     {validatorSummary.lowPerformers > 0 && (
-                      <span className="text-xs text-red-500">{validatorSummary.lowPerformers} low</span>
+                      <span className="text-xs text-red-500 font-mono-nums">{validatorSummary.lowPerformers} low</span>
                     )}
                   </div>
-                  <p className="text-xs text-[var(--text-tertiary)] mt-1">
+                  <p className="text-xs text-[var(--text-tertiary)] mt-1 font-mono-nums">
                     Avg score: {validatorSummary.averageScore}
                   </p>
                 </>
@@ -628,22 +662,33 @@ export default function ConsensusDashboard() {
       {/* Validators Tab */}
       {activeTab === 'validators' && (
         <div className="space-y-6">
-          {/* Validator Summary */}
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          {/* Validator Summary — includes a standby/penalized breakdown
+              (#107 "penalty tracker" ask) using fields the API already
+              computes (validatorSummary.standby/penalized) but the page
+              previously left unrendered. */}
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
             <div className="card-xdc text-center">
-              <p className="text-2xl font-medium text-[var(--text-primary)]">{validatorSummary?.total || 0}</p>
+              <p className="text-2xl font-medium text-[var(--text-primary)] font-mono-nums">{validatorSummary?.total || 0}</p>
               <p className="text-sm text-[var(--text-secondary)]">Total Validators</p>
             </div>
             <div className="card-xdc text-center">
-              <p className="text-2xl font-medium text-green-500">{validatorSummary?.active || 0}</p>
+              <p className="text-2xl font-medium text-green-500 font-mono-nums">{validatorSummary?.active || 0}</p>
               <p className="text-sm text-[var(--text-secondary)]">Active</p>
             </div>
             <div className="card-xdc text-center">
-              <p className="text-2xl font-medium text-[var(--warning)]">{highPerformers.length}</p>
+              <p className="text-2xl font-medium text-yellow-500 font-mono-nums">{validatorSummary?.standby || 0}</p>
+              <p className="text-sm text-[var(--text-secondary)]">Standby</p>
+            </div>
+            <div className="card-xdc text-center">
+              <p className="text-2xl font-medium text-red-500 font-mono-nums">{validatorSummary?.penalized || 0}</p>
+              <p className="text-sm text-[var(--text-secondary)]">Penalized</p>
+            </div>
+            <div className="card-xdc text-center">
+              <p className="text-2xl font-medium text-[var(--warning)] font-mono-nums">{highPerformers.length}</p>
               <p className="text-sm text-[var(--text-secondary)]">High Performers (≥80)</p>
             </div>
             <div className="card-xdc text-center">
-              <p className="text-2xl font-medium text-[var(--accent-blue)]">{validatorSummary?.averageScore || 0}</p>
+              <p className="text-2xl font-medium text-[var(--accent-blue)] font-mono-nums">{validatorSummary?.averageScore || 0}</p>
               <p className="text-sm text-[var(--text-secondary)]">Average Score</p>
             </div>
           </div>
@@ -698,25 +743,49 @@ export default function ConsensusDashboard() {
                         </span>
                       </td>
                       <td className="px-4 py-3 text-center">
-                        <span className={`text-sm font-medium ${getScoreColor(validator.overallScore)}`}>
+                        <span className={`text-sm font-medium font-mono-nums ${getScoreColor(validator.overallScore)}`}>
                           {validator.overallScore}
                         </span>
                       </td>
-                      <td className="px-4 py-3 text-center text-sm text-[var(--text-secondary)]">
+                      <td className="px-4 py-3 text-center text-sm text-[var(--text-secondary)] font-mono-nums">
                         {validator.blocksProduced} / {validator.blocksExpected}
                         <span className="text-xs text-[var(--text-muted)] ml-1">
                           ({validator.blockProductionRate.toFixed(0)}%)
                         </span>
                       </td>
-                      <td className="px-4 py-3 text-center text-sm text-[var(--text-secondary)]">
-                        {validator.voteParticipationPercent.toFixed(1)}%
+                      <td className="px-4 py-3 text-center">
+                        <div className="flex items-center justify-center gap-2">
+                          <div className="w-12 h-1.5 bg-[var(--bg-hover)] rounded-full overflow-hidden">
+                            <div
+                              className={`h-full rounded-full ${
+                                validator.voteParticipationPercent >= 80 ? 'bg-green-500' : validator.voteParticipationPercent >= 50 ? 'bg-yellow-500' : 'bg-red-500'
+                              }`}
+                              style={{ width: `${Math.min(validator.voteParticipationPercent, 100)}%` }}
+                            />
+                          </div>
+                          <span className="text-sm text-[var(--text-secondary)] font-mono-nums">
+                            {validator.voteParticipationPercent.toFixed(1)}%
+                          </span>
+                        </div>
                       </td>
-                      <td className="px-4 py-3 text-center text-sm text-[var(--text-secondary)]">
-                        {validator.qcContributionPercent.toFixed(1)}%
+                      <td className="px-4 py-3 text-center">
+                        <div className="flex items-center justify-center gap-2">
+                          <div className="w-12 h-1.5 bg-[var(--bg-hover)] rounded-full overflow-hidden">
+                            <div
+                              className={`h-full rounded-full ${
+                                validator.qcContributionPercent >= 80 ? 'bg-green-500' : validator.qcContributionPercent >= 50 ? 'bg-yellow-500' : 'bg-red-500'
+                              }`}
+                              style={{ width: `${Math.min(validator.qcContributionPercent, 100)}%` }}
+                            />
+                          </div>
+                          <span className="text-sm text-[var(--text-secondary)] font-mono-nums">
+                            {validator.qcContributionPercent.toFixed(1)}%
+                          </span>
+                        </div>
                       </td>
                       <td className="px-4 py-3 text-center">
                         {validator.missedBlocks > 0 ? (
-                          <span className="text-sm text-red-500">{validator.missedBlocks}</span>
+                          <span className="text-sm text-red-500 font-mono-nums">{validator.missedBlocks}</span>
                         ) : (
                           <span className="text-sm text-green-500">-</span>
                         )}
@@ -736,25 +805,25 @@ export default function ConsensusDashboard() {
           {/* Gap Stats */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
             <div className="card-xdc text-center">
-              <p className="text-2xl font-medium text-red-500">{gapStats?.totalGapBlocks || 0}</p>
+              <p className="text-2xl font-medium text-red-500 font-mono-nums">{gapStats?.totalGapBlocks || 0}</p>
               <p className="text-sm text-[var(--text-secondary)]">Total Gap Blocks (24h)</p>
             </div>
             <div className="card-xdc text-center">
-              <p className="text-2xl font-medium text-[var(--warning)]">
+              <p className="text-2xl font-medium text-[var(--warning)] font-mono-nums">
                 {gapStats?.gapRate?.toFixed(2) || 0}%
               </p>
               <p className="text-sm text-[var(--text-secondary)]">Gap Rate</p>
             </div>
             <div className="card-xdc text-center">
-              <p className="text-2xl font-medium text-[var(--text-primary)]">
+              <p className="text-2xl font-medium text-[var(--text-primary)] font-mono-nums">
                 {gapStats?.topOffenders?.length || 0}
               </p>
               <p className="text-sm text-[var(--text-secondary)]">Validators with Gaps</p>
             </div>
             <div className="card-xdc text-center">
-              <p className="text-2xl font-medium text-[var(--accent-blue)]">
-                {gapStats?.recentGapBlocks?.[0]?.blockNumber ? 
-                  `#${gapStats.recentGapBlocks[0].blockNumber.toLocaleString()}` : 
+              <p className="text-2xl font-medium text-[var(--accent-blue)] font-mono-nums">
+                {gapStats?.recentGapBlocks?.[0]?.blockNumber ?
+                  `#${gapStats.recentGapBlocks[0].blockNumber.toLocaleString()}` :
                   '-'
                 }
               </p>
@@ -858,25 +927,25 @@ export default function ConsensusDashboard() {
           {/* Epoch summary cards */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
             <div className="card-xdc text-center">
-              <p className="text-2xl font-medium text-[var(--text-primary)]">
+              <p className="text-2xl font-medium text-[var(--text-primary)] font-mono-nums">
                 {sealing ? `#${sealing.epoch.toLocaleString()}` : '-'}
               </p>
               <p className="text-sm text-[var(--text-secondary)]">Epoch</p>
             </div>
             <div className="card-xdc text-center">
-              <p className={`text-2xl font-medium ${getScoreColor(sealing?.summary.sealRate ?? 0)}`}>
+              <p className={`text-2xl font-medium font-mono-nums ${getScoreColor(sealing?.summary.sealRate ?? 0)}`}>
                 {sealing?.summary.sealRate != null ? `${sealing.summary.sealRate.toFixed(1)}%` : '-'}
               </p>
               <p className="text-sm text-[var(--text-secondary)]">Network Seal Rate</p>
             </div>
             <div className="card-xdc text-center">
-              <p className="text-2xl font-medium text-green-500">
+              <p className="text-2xl font-medium text-green-500 font-mono-nums">
                 {sealing ? `${sealing.summary.sealedSlots}/${sealing.summary.assignedSlots}` : '-'}
               </p>
               <p className="text-sm text-[var(--text-secondary)]">Slots Sealed</p>
             </div>
             <div className="card-xdc text-center">
-              <p className="text-2xl font-medium text-red-500">{sealing?.summary.missedSlots ?? '-'}</p>
+              <p className="text-2xl font-medium text-red-500 font-mono-nums">{sealing?.summary.missedSlots ?? '-'}</p>
               <p className="text-sm text-[var(--text-secondary)]">Slots Missed</p>
             </div>
           </div>
