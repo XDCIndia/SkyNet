@@ -34,8 +34,8 @@
 #   HEALTH_POLL      Poll interval, seconds          (default: 2)
 #   CURL_TIMEOUT     Per-request curl timeout, sec   (default: 10)
 #   SMOKE_PAGES      Space-separated pages to smoke-check (default: script's own defaults)
-#   RESTART_APPS     Space-separated pm2 apps to restart
-#                    (default: skynet-dashboard skynet-ws skynet-ethstats)
+#   RESTART_APPS     Space-separated pm2 apps to restart (order significant)
+#                    (default: skynet-dashboard skynet-worker skynet-ws skynet-ethstats)
 #
 # This script does not pull code, install dependencies, or run migrations —
 # it only makes the build/restart step of a deploy atomic. Wire it in after
@@ -57,7 +57,13 @@ SMOKE_PAGES="${SMOKE_PAGES:-}"
 # ws-server.ts and ethstats-server.ts run from source via tsx, so they only
 # pick up code AND env changes on restart (#828). Override to narrow, e.g.
 #   RESTART_APPS="skynet-dashboard" ./scripts/deploy.sh
-RESTART_APPS="${RESTART_APPS:-skynet-dashboard skynet-ws skynet-ethstats}"
+# ORDER MATTERS. skynet-dashboard must restart BEFORE skynet-worker (#167):
+# the dashboard comes back with RUN_BACKGROUND_JOBS=false, which stops its
+# in-process copy of the 35 jobs, and only then does the worker start running
+# them. Reversing this overlaps the two and double-fires the alert engine,
+# duplicating every notification. A brief gap with no jobs running is the
+# strictly safer failure mode than duplicate alerts.
+RESTART_APPS="${RESTART_APPS:-skynet-dashboard skynet-worker skynet-ws skynet-ethstats}"
 
 RED='\033[0;31m'
 GREEN='\033[0;32m'

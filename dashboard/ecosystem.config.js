@@ -1,10 +1,13 @@
 /**
  * PM2 ecosystem for XDC SkyNet.
  *
- * Five long-running processes:
- *   - skynet-dashboard : Next.js server (port from PORT, default 3005)
+ * Six long-running processes:
+ *   - skynet-dashboard : Next.js server (port from PORT, default 3005).
+ *                        Runs NO background jobs — RUN_BACKGROUND_JOBS=false (#167).
  *   - skynet-ws       : WebSocket server (port from WS_PORT, default 3006)
  *   - skynet-ethstats : Ethstats ingestion server (port from ETHSTATS_PORT, default 3007)
+ *   - skynet-worker   : the 35 scheduled background jobs — alert engine, escalation,
+ *                       divergence detectors, stall predictor, RPC probes (#167)
  *   - skynet-geo-enrich : Node IP geolocation worker (interval GEO_ENRICH_INTERVAL_MS, default 15 min)
  *   - skynet-p2p-crawler : discv4 P2P census worker (interval P2P_CRAWL_INTERVAL_MS, default 5 min)
  *
@@ -120,7 +123,13 @@ module.exports = {
       max_memory_restart: '1G',
       kill_timeout: 10000,
       listen_timeout: 30000,
-      env: baseEnv,
+      // #167: the 35 scheduled jobs (alert engine, escalation, divergence
+      // detectors, stall predictor, RPC probes, ...) now run in skynet-worker
+      // below, NOT here. lib/server-init.ts's shouldRunBackgroundJobsInProcess()
+      // reads this flag, so the web process skips its in-process copy and the
+      // two cannot double-fire. Without it, both processes would run the alert
+      // engine and duplicate every notification.
+      env: { ...baseEnv, RUN_BACKGROUND_JOBS: 'false' },
       out_file: path.join(cwd, 'logs', 'dashboard.out.log'),
       error_file: path.join(cwd, 'logs', 'dashboard.err.log'),
       log_date_format: 'YYYY-MM-DD HH:mm:ss Z',
@@ -162,6 +171,42 @@ module.exports = {
       },
       out_file: path.join(cwd, 'logs', 'ethstats.out.log'),
       error_file: path.join(cwd, 'logs', 'ethstats.err.log'),
+      log_date_format: 'YYYY-MM-DD HH:mm:ss Z',
+      merge_logs: true,
+    },
+    {
+      // #167: the 35 scheduled jobs, moved out of the Next.js web process.
+      // worker.ts and lib/server-init.ts's RUN_BACKGROUND_JOBS guard both
+      // already existed but were never wired to pm2 — the worker had never
+      // run. Verified before wiring: it boots under tsx and starts all 35 jobs
+      // with 0 errors (tested against a schema clone, not production, so the
+      // boot test could not double-fire the alert engine).
+      //
+      // Why a separate process rather than in-process (see #828): a crash or
+      // OOM in either no longer takes the other down. Kill the dashboard and
+      // alerting keeps working; kill the worker and the site stays up with
+      // stale background data. During the metrics double-registration outage
+      // today, ethstats kept ingesting precisely because it was separate.
+      name: 'skynet-worker',
+      script: 'node_modules/.bin/tsx',
+      args: ['worker.ts'],
+      cwd,
+      instances: 1,
+      exec_mode: 'fork',
+      autorestart: true,
+      max_restarts: 10,
+      min_uptime: '30s',
+      max_memory_restart: '512M',
+      kill_timeout: 10000,
+      env: {
+        ...baseEnv,
+        // Must NOT inherit the dashboard's 'false' — this is the process that
+        // is supposed to run them.
+        RUN_BACKGROUND_JOBS: 'true',
+        WORKER_METRICS_PORT: process.env.WORKER_METRICS_PORT || '9108',
+      },
+      out_file: path.join(cwd, 'logs', 'worker.out.log'),
+      error_file: path.join(cwd, 'logs', 'worker.err.log'),
       log_date_format: 'YYYY-MM-DD HH:mm:ss Z',
       merge_logs: true,
     },
