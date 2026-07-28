@@ -332,6 +332,19 @@ export function recordStallPrediction(level: string): void {
   stallPredictions.labels(level).inc();
 }
 
+// ── Disk-full ETA predictions (#426, ADR-004) ──────────────────────────────
+export const diskFullPredictions = counter({
+  name: 'skynet_disk_full_predictions_total',
+  help: 'Total disk-full ETA predictions recorded, by level',
+  labelNames: ['level'] as const,
+  registers: [metricsRegistry],
+});
+
+/** Level is the fixed union 'watch' | 'predicted'. */
+export function recordDiskFullPrediction(level: string): void {
+  diskFullPredictions.labels(level).inc();
+}
+
 // ── SkyNet self-monitoring (#690) ────────────────────────────────────────────
 export const wsQueueDepth = gauge({
   name: 'skynet_ws_queue_depth_bytes',

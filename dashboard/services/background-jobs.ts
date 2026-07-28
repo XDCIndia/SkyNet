@@ -29,6 +29,10 @@
  * Issue: #814 - Peer mesh sync (5-minute sync of fleet-to-fleet peer edges from
  *               skynet.peer_snapshots into skynet.peers; recordPeerObservation() had
  *               zero callers anywhere in the repo)
+ * Issue: #426 - Disk-Full ETA Forecaster (ADR-004; 15-minute job), extending the
+ *               #478 stall-predictor pattern to disk exhaustion — a linear
+ *               projection, not the trained model #426 originally asked for
+ *               (see the ADR for why: raw retention here is ~40h, not 90 days)
  */
 
 import { startAlertEngine, stopAlertEngine, fireContractEventAlert } from '@/lib/alert-engine';
@@ -45,6 +49,7 @@ import {
   type MetricSample,
   type StallRiskAssessment,
 } from '@/lib/stall-predictor';
+import { assessDiskFullEta, type DiskMetricSample } from '@/lib/disk-full-eta';
 import { backfillRecentEpochs } from '@/lib/sealing-accountability';
 import { startRpcProbeRunner, stopRpcProbeRunner } from './rpc-probe-runner';
 import { startContractWatchPoller, stopContractWatchPoller } from '@/lib/contract-watches';
@@ -71,7 +76,7 @@ import { retryDueFailedDeliveries } from '@/lib/blast';
 import { startMasternodeSnapshotCollector, stopMasternodeSnapshotCollector } from '@/lib/masternode-snapshot-collector';
 import { startPeerMeshSync, stopPeerMeshSync } from './peer-mesh';
 import { startWebhookDeliveryWorker, stopWebhookDeliveryWorker } from '@/lib/webhook-queue';
-import { recordStallPrediction as recordStallPredictionMetric } from '@/lib/metrics';
+import { recordStallPrediction as recordStallPredictionMetric, recordDiskFullPrediction as recordDiskFullPredictionMetric } from '@/lib/metrics';
 import {
   getJobState,
   markJobStarted,
@@ -773,6 +778,117 @@ function startStallPredictor(): void {
   });
 }
 
+// ──────────────────────────────────────────────────────────────
+// Issue #426 (ADR-004): Disk-Full ETA Forecaster
+// Runs every 15 minutes. Extends the #478 stall-predictor pattern to disk
+// exhaustion: fits a linear trend over each online node's recent
+// disk_percent history (lib/disk-full-eta.ts) and raises a deduped
+// watch/predicted alert when the projected ETA to 100% falls within the
+// forecaster's horizon.
+//
+// ADR-004: this is a linear projection, not a trained model — #426's "90
+// days of training data" and "Prophet/LSTM/XGBoost" acceptance criteria are
+// not achievable in this environment (raw retention here is ~40h). Unlike
+// the stall predictor (migration 104's skynet.stall_predictions outcome
+// table), this job does not persist predictions for accuracy tracking —
+// that needs a new table, and adding a migration is out of scope for this
+// change (see the #426 PR). Alerts to the existing skynet.alerts table are
+// the only side effect for now.
+// ──────────────────────────────────────────────────────────────
+
+const DISK_FULL_LOOKBACK_HOURS = 6;
+
+async function checkDiskFullEta(): Promise<void> {
+  try {
+    const now = Date.now();
+
+    // One bounded query for the whole fleet's recent disk-percent history,
+    // same shape as checkStallRisk's fleet query — filtered to online nodes
+    // and a fixed lookback window, ordered by (node_id, collected_at) which
+    // idx_metrics_node_time (node_id, collected_at DESC) covers.
+    const metricsResult = await query(`
+      SELECT m.node_id, n.name AS node_name, m.disk_percent, m.collected_at
+        FROM skynet.node_metrics m
+        JOIN skynet.nodes n ON n.id = m.node_id AND n.is_active = true
+       WHERE m.collected_at > NOW() - INTERVAL '${DISK_FULL_LOOKBACK_HOURS} hours'
+         AND n.last_heartbeat > NOW() - INTERVAL '5 minutes'
+         AND m.disk_percent IS NOT NULL
+       ORDER BY m.node_id, m.collected_at ASC
+    `);
+
+    if (metricsResult.rows.length === 0) return;
+
+    const byNode = new Map<string, { name: string; samples: DiskMetricSample[] }>();
+    for (const row of metricsResult.rows) {
+      let entry = byNode.get(row.node_id);
+      if (!entry) {
+        entry = { name: row.node_name, samples: [] };
+        byNode.set(row.node_id, entry);
+      }
+      entry.samples.push({
+        collectedAt: new Date(row.collected_at).getTime(),
+        diskPercent: row.disk_percent === null ? null : Number(row.disk_percent),
+      });
+    }
+
+    for (const [nodeId, { name, samples }] of byNode) {
+      const assessment = assessDiskFullEta(samples, {
+        now,
+        windowMs: DISK_FULL_LOOKBACK_HOURS * 3_600_000,
+      });
+      if (assessment.level === 'none') continue;
+
+      recordDiskFullPredictionMetric(assessment.level);
+
+      // One alert per node+level (fingerprint dedup) — no episode table
+      // (see header note), so a level that stays constant across runs
+      // reuses the same fingerprint and ON CONFLICT DO NOTHING no-ops.
+      const fingerprint = `disk-full-${assessment.level}-${nodeId}`;
+      const severity = assessment.level === 'predicted' ? 'critical' : 'warning';
+      const etaText =
+        assessment.etaHours === null
+          ? 'ETA unknown'
+          : assessment.etaHours === 0
+            ? 'disk is already at capacity'
+            : `disk-full ETA ~${assessment.etaHours}h`;
+      try {
+        await query(
+          `INSERT INTO skynet.alerts
+             (node_id, node_name, rule_type, severity, title, message, status, fingerprint, triggered_at)
+           VALUES ($1, $2, $3, $4, $5, $6, 'active', $7, NOW())
+           ON CONFLICT (fingerprint) DO NOTHING`,
+          [
+            nodeId,
+            name,
+            `disk_full_${assessment.level}`,
+            severity,
+            `${assessment.level === 'predicted' ? 'Predicted disk-full' : 'Disk-full risk'} on ${name}`,
+            `${etaText} (confidence ${Math.round(assessment.confidence * 100)}%). ` +
+              assessment.reasons.join('; '),
+            fingerprint,
+          ]
+        );
+      } catch (insertErr: any) {
+        logger.error(
+          '[DiskFullPredictor] Failed to record alert',
+          insertErr instanceof Error ? insertErr : new Error(String(insertErr))
+        );
+      }
+    }
+  } catch (err: any) {
+    logger.error('[DiskFullPredictor] checkDiskFullEta error', err instanceof Error ? err : new Error(String(err)));
+    throw err; // #375 — let the job monitor record the failure
+  }
+}
+
+function startDiskFullPredictor(): void {
+  logger.info('[DiskFullPredictor] Starting disk-full ETA forecaster (15-min interval)');
+  scheduleJob('DiskFullPredictor', checkDiskFullEta, {
+    intervalMs: 15 * 60_000,
+    initialDelayMs: 3 * 60_000, // let metrics accumulate after boot
+  });
+}
+
 // ─────────────────────────────────────────────────────────────
 // Issue #473: Sealing-Slot Accountability backfill
 // Runs every 5 min. Computes per-epoch per-masternode sealing
@@ -1021,6 +1137,14 @@ const jobs: JobConfig[] = [
     enabled: process.env.ENABLE_STALL_PREDICTOR !== 'false',
     intervalMs: 5 * 60_000,
     startFunction: startStallPredictor,
+  },
+  // Issue #426 (ADR-004): Disk-Full ETA Forecaster — linear projection over
+  // disk_percent, extending the #478 stall-predictor pattern.
+  {
+    name: 'DiskFullPredictor',
+    enabled: process.env.ENABLE_DISK_FULL_PREDICTOR !== 'false',
+    intervalMs: 15 * 60_000,
+    startFunction: startDiskFullPredictor,
   },
   // Issue #473: Sealing-Slot Accountability backfill
   {
