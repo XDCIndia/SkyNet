@@ -3944,6 +3944,89 @@ paths:
       responses:
         '200':
           description: Success
+  /api/v1/nodes/{id}/disk-full-eta:
+    get:
+      summary: Disk-full ETA forecast for a node
+      operationId: getDiskFullEta
+      description: >-
+        Issue #426 (re-scoped per ADR-004: statistical forecasting, not ML —
+        raw metric retention here is ~40h, not the 90 days #426's original
+        acceptance criteria assumed). Fits a linear trend over the node's
+        recent disk_percent history (lib/disk-full-eta.ts, extending the
+        #478 stall-predictor pattern) and returns a level (none/watch/
+        predicted), an ETA to 100% disk usage, and the reason codes behind
+        the verdict. Yields no ETA (etaHours/etaMinutes null, level "none")
+        when there are too few samples, the trend is flat/falling, or the
+        fit is too noisy to trust — a missing ETA is intentional, not a bug.
+        The requested window can span the raw and 1h-rollup retention tiers
+        (skynet.node_metrics_hourly, migration 198) the same way
+        GET /api/v1/nodes/{id}/metrics/history does.
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: windowHours
+          in: query
+          required: false
+          description: >-
+            Lookback window in hours for the trend fit. Clamped to [1, 168].
+            Defaults to 6.
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Disk-full ETA assessment
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      nodeId:
+                        type: string
+                        format: uuid
+                      level:
+                        type: string
+                        enum: [none, watch, predicted]
+                      etaHours:
+                        type: number
+                        nullable: true
+                      etaMinutes:
+                        type: number
+                        nullable: true
+                      confidence:
+                        type: number
+                      reasonCodes:
+                        type: array
+                        items:
+                          type: string
+                      reasons:
+                        type: array
+                        items:
+                          type: string
+                      currentPercent:
+                        type: number
+                        nullable: true
+                      slopePctPerHour:
+                        type: number
+                      r2:
+                        type: number
+                      sampleCount:
+                        type: integer
+                      windowHours:
+                        type: integer
+        '400':
+          description: Invalid node id
+        '404':
+          description: Node not found
   /api/v1/nodes/{id}/divergence:
     get:
       summary: Per-node divergence history
