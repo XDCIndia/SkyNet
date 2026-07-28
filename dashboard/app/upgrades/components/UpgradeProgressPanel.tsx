@@ -1,7 +1,15 @@
 'use client';
 
 import { useEffect, useState, useRef } from 'react';
-import { CheckCircle2, Clock, AlertCircle, Play, RotateCcw, Server, Loader2, Terminal, Pause, Ban, Bell, FileText } from 'lucide-react';
+import { CheckCircle2, Clock, AlertCircle, Play, RotateCcw, Server, Loader2, Terminal, Pause, Ban, Bell, FileText, Info } from 'lucide-react';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { Toast, useToast } from '@/components/ui/Toast';
+import {
+  continueUpgradePlan as continueUpgradePlanRequest,
+  cancelUpgradePlan as cancelUpgradePlanRequest,
+  type GateHistoryEntry,
+} from '@/lib/rollout-gate-client';
+import RolloutGatePanel, { gateStatusMeta } from './RolloutGatePanel';
 
 interface ProgressNode {
   nodeId: string;
@@ -51,6 +59,7 @@ interface AuditEntry {
 interface UpgradeProgressPanelProps {
   planId: number;
   planStatus: string;
+  planStrategy: string;
   authHeader: HeadersInit;
   onPlanUpdated: () => void;
 }
@@ -80,9 +89,31 @@ function StatusIcon({ status }: { status: string }) {
   return <Clock className="w-4 h-4" style={{ color: THEME.planned }} />;
 }
 
+/**
+ * Confirm-dialog copy for "Continue" (#415) — reflects the latest rollout
+ * gate verdict so an operator sees whether the canary cohort actually
+ * passed before advancing the rollout, rather than clicking through blind.
+ * Pure/exported (no React) for the same reason lib/rollout-gate.ts keeps its
+ * evaluation logic pure: it is directly unit-testable without a DOM.
+ */
+export function buildContinueConfirmMessage(gate: GateHistoryEntry | null): string {
+  if (!gate) {
+    return 'No rollout gate has been evaluated for this plan yet. Continue upgrading the next batch of nodes without a health check?';
+  }
+  const meta = gateStatusMeta(gate.status);
+  const prefix = `Latest rollout gate: ${meta.label.toUpperCase()} (${gate.healthy_percent ?? 0}% healthy, ${gate.cohort} cohort). `;
+  return (
+    prefix +
+    (gate.status === 'passed'
+      ? 'Continue upgrading the next batch of nodes?'
+      : 'Continuing will advance to the next batch even though the gate has not passed. Continue anyway?')
+  );
+}
+
 export default function UpgradeProgressPanel({
   planId,
   planStatus,
+  planStrategy,
   authHeader,
   onPlanUpdated,
 }: UpgradeProgressPanelProps) {
@@ -97,6 +128,10 @@ export default function UpgradeProgressPanel({
   const [error, setError] = useState<string | null>(null);
   const [logs, setLogs] = useState<CommandLog[]>([]);
   const [audit, setAudit] = useState<AuditEntry[]>([]);
+  const [latestGate, setLatestGate] = useState<GateHistoryEntry | null>(null);
+  const [confirmContinue, setConfirmContinue] = useState(false);
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  const { toast, showToast, clearToast } = useToast();
   const [showLogs, setShowLogs] = useState(false);
   const [showAudit, setShowAudit] = useState(false);
   const logsEndRef = useRef<HTMLDivElement>(null);
@@ -198,29 +233,34 @@ export default function UpgradeProgressPanel({
     }
   };
 
+  // Continue is a state-changing action (it unlocks the next batch and
+  // enqueues node commands), so it is confirmed rather than fired directly
+  // from the button — see requestContinue/confirmMessage below.
   const continuePlan = async () => {
+    setConfirmContinue(false);
     setContinuing(true);
     setError(null);
     try {
-      const res = await fetch(`/api/upgrades/${planId}/continue`, {
-        method: 'POST',
-        headers: authHeader,
-      });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.error || `HTTP ${res.status}`);
-      }
-      const data = await res.json();
+      const data = await continueUpgradePlanRequest(planId, authHeader);
       await fetchProgress();
+      showToast(
+        data.completed
+          ? 'All nodes upgraded; plan marked completed.'
+          : `Continued: ${data.nextBatchSize ?? 0} node(s) queued, ${data.remaining ?? 0} remaining.`,
+        'success'
+      );
       if (data.completed) {
         onPlanUpdated();
       }
     } catch (e: any) {
       setError(e.message);
+      showToast(e.message, 'error');
     } finally {
       setContinuing(false);
     }
   };
+
+  const requestContinue = () => setConfirmContinue(true);
 
   const pausePlan = async () => {
     setPausing(true);
@@ -264,27 +304,29 @@ export default function UpgradeProgressPanel({
     }
   };
 
+  // Cancel is the destructive action today's UI can offer as "recommend
+  // rollback": it halts forward progress (pending/in-progress nodes are
+  // marked skipped) but does NOT revert any node's software version — there
+  // is no version-rollback primitive yet (ADR-008 item 3, tracked in #845).
+  // Replaces the native confirm() with the shared ConfirmDialog (#381).
   const cancelPlan = async () => {
-    if (!confirm('Cancel this upgrade plan? Pending and in-progress nodes will be skipped.')) return;
+    setConfirmCancel(false);
     setCancelling(true);
     setError(null);
     try {
-      const res = await fetch(`/api/upgrades/${planId}/cancel`, {
-        method: 'POST',
-        headers: authHeader,
-      });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.error || `HTTP ${res.status}`);
-      }
+      await cancelUpgradePlanRequest(planId, authHeader);
       await fetchProgress();
+      showToast('Upgrade plan cancelled. Pending and in-progress nodes were skipped.', 'success');
       onPlanUpdated();
     } catch (e: any) {
       setError(e.message);
+      showToast(e.message, 'error');
     } finally {
       setCancelling(false);
     }
   };
+
+  const requestCancel = () => setConfirmCancel(true);
 
   const completedCount = summary?.completed || 0;
   const totalCount = summary?.total || 0;
@@ -293,6 +335,8 @@ export default function UpgradeProgressPanel({
   const canPause = planStatus === 'in_progress' && ((summary?.inProgress ?? 0) > 0 || (summary?.pending ?? 0) > 0);
   const canResume = planStatus === 'paused';
   const canCancel = planStatus === 'planned' || planStatus === 'in_progress' || planStatus === 'paused';
+
+  const continueConfirmMessage = buildContinueConfirmMessage(latestGate);
 
   return (
     <div style={{ marginTop: 16, paddingTop: 16, borderTop: `1px solid ${THEME.border}` }}>
@@ -363,8 +407,9 @@ export default function UpgradeProgressPanel({
           )}
           {canContinue && (
             <button
-              onClick={continuePlan}
+              onClick={requestContinue}
               disabled={continuing}
+              aria-label="Continue upgrade plan to the next batch of nodes"
               style={{
                 display: 'flex',
                 alignItems: 'center',
@@ -432,8 +477,9 @@ export default function UpgradeProgressPanel({
           )}
           {canCancel && (
             <button
-              onClick={cancelPlan}
+              onClick={requestCancel}
               disabled={cancelling}
+              aria-label="Cancel upgrade plan and halt the rollout"
               style={{
                 display: 'flex',
                 alignItems: 'center',
@@ -455,6 +501,36 @@ export default function UpgradeProgressPanel({
           )}
         </div>
       </div>
+
+      {(canContinue || planStatus === 'in_progress') && (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'flex-start',
+            gap: 8,
+            padding: '8px 12px',
+            marginBottom: 14,
+            borderRadius: 8,
+            background: 'rgba(255,255,255,0.03)',
+            border: `1px solid ${THEME.border}`,
+            fontSize: 12,
+            color: THEME.textMuted,
+          }}
+        >
+          <Info className="w-3.5 h-3.5" style={{ marginTop: 1, flexShrink: 0 }} aria-hidden="true" />
+          <span>
+            Continue queues the upgrade command for each node&apos;s agent but does not execute it there yet —
+            remote node upgrades are not wired up (tracked in #845). Node operators must still apply the update manually.
+          </span>
+        </div>
+      )}
+
+      <RolloutGatePanel
+        planId={planId}
+        strategy={planStrategy}
+        authHeader={authHeader}
+        onLatestGateChange={setLatestGate}
+      />
 
       {summary && (
         <div style={{ display: 'flex', gap: 10, marginBottom: 14, flexWrap: 'wrap' }}>
@@ -737,6 +813,28 @@ export default function UpgradeProgressPanel({
           </div>
         )}
       </div>
+
+      <ConfirmDialog
+        open={confirmContinue}
+        title="Continue rollout?"
+        message={continueConfirmMessage}
+        confirmLabel="Continue"
+        cancelLabel="Cancel"
+        onConfirm={continuePlan}
+        onCancel={() => setConfirmContinue(false)}
+      />
+
+      <ConfirmDialog
+        open={confirmCancel}
+        title="Cancel upgrade plan?"
+        message="Pending and in-progress nodes will be skipped. This halts the rollout but does not revert any node to a previous client version — there is no version-rollback action yet (tracked in #845)."
+        confirmLabel="Cancel Plan"
+        cancelLabel="Keep Going"
+        onConfirm={cancelPlan}
+        onCancel={() => setConfirmCancel(false)}
+      />
+
+      {toast && <Toast message={toast.message} type={toast.type} onClose={clearToast} />}
     </div>
   );
 }

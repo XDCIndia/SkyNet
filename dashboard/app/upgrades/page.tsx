@@ -843,6 +843,7 @@ export default function UpgradesPage() {
                   <UpgradeProgressPanel
                     planId={plan.id}
                     planStatus={plan.status}
+                    planStrategy={plan.strategy}
                     authHeader={{ Authorization: 'Bearer dev-local-key-1' }}
                     onPlanUpdated={fetchPlans}
                   />
