@@ -62,7 +62,18 @@ const MAX_CONNECTIONS = parseInt(process.env.ETHSTATS_MAX_CONN || '200');
 // bounds: a deadline to complete the hello handshake, and a per-IP
 // connection cap so one source can't hold all the slots.
 const HELLO_TIMEOUT_MS  = parseInt(process.env.ETHSTATS_HELLO_TIMEOUT_MS || '15000');
-const MAX_CONN_PER_IP   = parseInt(process.env.ETHSTATS_MAX_CONN_PER_IP || '10');
+// Raised 10 -> 50. Ten was far too tight for the actual deployment shape: XDC
+// operators commonly run a whole fleet — masternodes plus RPC and archive
+// nodes — behind a single NAT egress IP, and every one of them opens its own
+// ethstats socket. The eleventh node onward was refused, so an operator saw
+// part of their fleet simply never appear in /stats with no clear reason.
+//
+// Still bounded: 50 of MAX_CONNECTIONS (200). Unlike the browser-facing
+// ws-server, every connection here is authenticated by the shared secret or a
+// per-node key, so the per-IP cap is protecting against a misbehaving or
+// runaway operator rather than an anonymous abuser — a higher ceiling is the
+// right trade. Override per environment with ETHSTATS_MAX_CONN_PER_IP.
+const MAX_CONN_PER_IP   = parseInt(process.env.ETHSTATS_MAX_CONN_PER_IP || '50');
 // #586: name-squat guard. Ships default-ON (fail-closed): a shared-secret
 // hello for a name that holds an active per-node key is refused. The live
 // rollout sets ETHSTATS_ENFORCE_KEYED_NAMES=0 until the keyed reporters

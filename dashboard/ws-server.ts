@@ -79,7 +79,17 @@ const PRIVATE_CHANNELS = new Set<string>(WS_PRIVATE_CHANNELS);
 const WS_MAX_CONNECTIONS = parseInt(process.env.WS_MAX_CONNECTIONS || '500');
 // #503: per-IP concurrent connection cap — one abusive source must not be
 // able to consume the whole WS_MAX_CONNECTIONS pool.
-const WS_MAX_CONN_PER_IP  = parseInt(process.env.WS_MAX_CONN_PER_IP  || '20');
+//
+// Raised 20 -> 50. The 20 default was too tight for legitimate shared-egress
+// callers: an operator team behind one NAT, or a browser holding several
+// dashboard tabs, each of which opens its own socket. Hitting the cap closes
+// with 1008, which reads to the user as "the dashboard is broken" rather than
+// "you have too many tabs open".
+//
+// Still protective: 50 of WS_MAX_CONNECTIONS (500) is 10% of total capacity,
+// so a single source cannot starve the pool — which is the property this cap
+// exists for. Override per environment with WS_MAX_CONN_PER_IP.
+const WS_MAX_CONN_PER_IP  = parseInt(process.env.WS_MAX_CONN_PER_IP  || '50');
 const PING_INTERVAL_MS    = parseInt(process.env.WS_PING_INTERVAL_MS  || '30000'); // 30 s
 const PONG_TIMEOUT_MS     = parseInt(process.env.WS_PONG_TIMEOUT_MS   || '10000'); // 10 s after ping
 const IDLE_SWEEP_MS       = parseInt(process.env.WS_IDLE_SWEEP_MS     || '60000'); // 60 s sweep

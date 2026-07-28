@@ -117,7 +117,7 @@ of the public contract.
 | Control | Default | Env var |
 | --- | --- | --- |
 | Total connections | 500 | `WS_MAX_CONNECTIONS` |
-| Connections per IP | 20 (close `1008`) | `WS_MAX_CONN_PER_IP` |
+| Connections per IP | 50 (close `1008`) | `WS_MAX_CONN_PER_IP` |
 | Inbound messages per IP | 120/min (`RATE_LIMITED` error frame) | `WS_RATE_LIMIT_MESSAGES` |
 | Heartbeat | ping every 30s, terminate 10s after missed pong | `WS_PING_INTERVAL_MS`, `WS_PONG_TIMEOUT_MS` |
 | Idle close | 5 min without any inbound message/pong (close `1000`) | `WS_IDLE_TIMEOUT_MS` |
