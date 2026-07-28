@@ -1,6 +1,7 @@
 import { Metadata } from 'next';
 import StatsPageContent from './StatsPageContent';
 import { fetchAnonStatsNodesPayload } from '@/lib/stats-payload';
+import { filterNodesPayloadForChain } from '@/lib/ws-chain-filter';
 import { query } from '@/lib/db';
 import { logger, safeForLog } from '@/lib/logger';
 import type { StatsNodesPayload } from '@/lib/hooks/useWebSocket';
@@ -25,7 +26,22 @@ export const revalidate = 10;
  * diverge. A DB failure degrades to initialData=null, which is exactly the
  * pre-SSR behaviour (client waits for the WebSocket).
  */
-export default async function StatsPage() {
+export default async function StatsPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ net?: string }>;
+}) {
+  // `?net=` previously existed only as a client-side WebSocket filter, so the
+  // server-rendered payload carried EVERY chain regardless of the parameter.
+  // /stats?net=123414 painted 53 nodes from chain 5151 and 36 from 20118 until
+  // the second WS frame arrived and narrowed it — and if the socket was slow or
+  // blocked, the wrong chains simply stayed on screen. Apply the same filter
+  // server-side so the first paint is already correct.
+  const params = searchParams ? await searchParams : undefined;
+  const netParam = params?.net?.trim();
+  const requestedChainId =
+    netParam && /^\d+$/.test(netParam) ? Number(netParam) : undefined;
+
   let initialData: StatsNodesPayload | null = null;
   try {
     initialData = await fetchAnonStatsNodesPayload(
@@ -36,6 +52,11 @@ export default async function StatsPage() {
           error: safeForLog(error instanceof Error ? error.message : String(error)),
         }),
     );
+    // Reuse the exact filter the WS server applies, so SSR and the first live
+    // frame cannot disagree about what "net=X" means.
+    if (initialData && requestedChainId !== undefined) {
+      initialData = filterNodesPayloadForChain(initialData, requestedChainId);
+    }
   } catch (error) {
     logger.error('stats_ssr_payload_failed', {
       error: safeForLog(error instanceof Error ? error.message : String(error)),
