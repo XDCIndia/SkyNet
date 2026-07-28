@@ -9,20 +9,31 @@
  * run it against a real Postgres as a regression guard.
  */
 
-// #820: was `SELECT DISTINCT consensus_epoch ... ORDER BY collected_at DESC`,
-// which Postgres rejects outright (every ORDER BY expression must appear in
-// the select list under DISTINCT) — this 500'd on every call. DISTINCT was
-// redundant with LIMIT 1 anyway, so it is simply dropped. Also bounded to the
-// same 1-hour window as the other queries in the route: node_metrics has
-// ~4.5M rows, and an unbounded/24h-bounded scan for a (currently always-
-// absent) non-null consensus_epoch costs 250-320ms because Postgres must scan
-// every row in range to prove none match; the 1h window keeps it at ~30ms
-// (measured against production).
-export const EPOCH_QUERY = `
-  SELECT consensus_epoch
-  FROM skynet.node_metrics
-  WHERE consensus_epoch IS NOT NULL
-    AND collected_at > NOW() - INTERVAL '1 hour'
-  ORDER BY collected_at DESC
-  LIMIT 1
+// #850: the route used to derive "current epoch" from
+// skynet.node_metrics.consensus_epoch, which is NULL in all 5.4M+ rows (the
+// Go agent never computes or sends a consensus object — see #835). That made
+// the epoch lookup, and every query filtered by it, permanently empty. Epoch
+// resolution now goes through lib/consensus-epoch.ts's getCurrentEpoch(),
+// which reads skynet.masternode_snapshots (populated and growing since
+// #811). This file no longer needs its own epoch query.
+
+// #850: participation is sourced from skynet.masternode_snapshots — the same
+// real, populated table getCurrentEpoch() reads — rather than
+// node_metrics.block_producer/vote_participation_percent, which (like
+// consensus_epoch and qc_valid) are NULL in every row because the agent never
+// sends them. "Active" here means the masternode contract currently reports
+// this address as an active (in-rotation) validator for the given epoch;
+// counting DISTINCT ON (address) collapses multiple snapshot rows per epoch
+// down to each address's latest observed status, matching the precedent in
+// services/consensus-war-room.ts's getReadiness() and
+// app/api/v1/consensus/epoch-status/route.ts's masternode readiness calc.
+export const PARTICIPATION_QUERY = `
+  SELECT COUNT(*) AS active_validators
+  FROM (
+    SELECT DISTINCT ON (address) address, status
+    FROM skynet.masternode_snapshots
+    WHERE epoch = $1
+    ORDER BY address, collected_at DESC
+  ) current_set
+  WHERE status = 'active'
 `;

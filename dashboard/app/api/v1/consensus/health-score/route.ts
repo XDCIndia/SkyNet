@@ -1,44 +1,57 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { queryOne, queryAll } from '@/lib/db';
-import { EPOCH_QUERY } from './queries';
+import { getCurrentEpoch } from '@/lib/consensus-epoch';
+import { getChainConfig, DEFAULT_CHAIN_ID } from '@/lib/chains';
+import { PARTICIPATION_QUERY } from './queries';
 
 export const dynamic = 'force-dynamic';
 
+/**
+ * A component the score is built from. `score`/`weightedScore` are `null`
+ * when the underlying table has no data to source them from — #850: a
+ * missing metric must read as "unmeasured", never silently as a 0 (failing
+ * network) or a 100 (perfect network).
+ */
+interface Component<D> {
+  score: number | null;
+  /** Nominal design weight (participation 0.4 / qcValidity 0.3 / gapRate 0.3 — always sums to 1). */
+  weight: number;
+  /**
+   * Weight actually applied to overallScore, after excluding unmeasured
+   * components and renormalizing the rest back up to 1 (services/scoring-engine.ts's
+   * #817 precedent). 0 when this component itself is unmeasured.
+   */
+  effectiveWeight: number;
+  weightedScore: number | null;
+  measured: boolean;
+  /** Present only when measured is false — why there is no data to score. */
+  unmeasuredReason?: string;
+  details: D;
+}
+
 interface HealthScore {
-  overallScore: number;
-  status: 'green' | 'yellow' | 'red';
+  /** null only when every component is unmeasured — no signal to score at all. */
+  overallScore: number | null;
+  status: 'green' | 'yellow' | 'red' | 'unknown';
+  /** Sum of nominal weights actually backed by data this call. 1.0 = fully measured. */
+  measuredWeight: number;
   components: {
-    participation: {
-      score: number;
-      weight: number;
-      weightedScore: number;
-      details: {
-        activeValidators: number;
-        totalValidators: number;
-        participationPercent: number;
-      };
-    };
-    qcValidity: {
-      score: number;
-      weight: number;
-      weightedScore: number;
-      details: {
-        validQCs: number;
-        totalQCs: number;
-        validityPercent: number;
-        avgTimeToQC: number;
-      };
-    };
-    gapRate: {
-      score: number;
-      weight: number;
-      weightedScore: number;
-      details: {
-        gapBlocks: number;
-        totalBlocks: number;
-        gapRatePercent: number;
-      };
-    };
+    participation: Component<{
+      activeValidators: number;
+      totalValidators: number;
+      participationPercent: number;
+    }>;
+    qcValidity: Component<{
+      validQCs: number;
+      totalQCs: number;
+      validityPercent: number;
+      avgTimeToQC: number;
+    }>;
+    gapRate: Component<{
+      gapBlocks: number;
+      totalBlocks: number;
+      gapRatePercent: number;
+    }>;
   };
   epoch: number;
   trend: {
@@ -57,6 +70,12 @@ const WEIGHTS = {
   gapRate: 0.3
 };
 
+// Below this fraction of measured weight, the honest answer is "we don't
+// know", not a score computed from a rump of the components (#850). This
+// also guarantees `status` can never read `red` off less than half the
+// design weight — a majority-unsourced score is `unknown` instead.
+const MIN_MEASURED_WEIGHT_FOR_VERDICT = 0.5;
+
 /**
  * GET /api/v1/consensus/health-score
  * Returns overall consensus health score
@@ -68,33 +87,45 @@ export async function GET(request: NextRequest) {
     // INTERVAL literal below, so it must never be attacker-controlled or NaN.
     const historyHours = Math.min(Math.max(parseInt(searchParams.get('history') || '24', 10) || 24, 1), 168);
 
-    // Get current epoch. #820: was `SELECT DISTINCT ... ORDER BY collected_at`,
-    // which Postgres rejects outright (ORDER BY expressions must appear in the
-    // select list under DISTINCT) — this 500'd on every call. DISTINCT was
-    // redundant with LIMIT 1 anyway, so it is simply dropped. Also bounded to
-    // the same 1-hour window as the other queries below: node_metrics has
-    // ~4.5M rows, and an unbounded/24h-bounded scan for a (currently always-
-    // absent) non-null consensus_epoch costs 250-320ms because Postgres must
-    // scan every row in range to prove none match; the 1h window keeps it
-    // under the index's already-visited range for the rest of this route
-    // (~30ms measured against production).
-    const epochRow = await queryOne<{ consensus_epoch: number }>(EPOCH_QUERY);
-    const currentEpoch = epochRow?.consensus_epoch || 0;
+    // #850: current epoch now comes from lib/consensus-epoch.ts, which reads
+    // the populated skynet.masternode_snapshots table instead of the always-
+    // NULL node_metrics.consensus_epoch (see #835). currentEpochInfo is null
+    // only when masternode_snapshots itself has no rows yet (collector down/
+    // fresh install) — a real "no data" state, not something to paper over.
+    const currentEpochInfo = await getCurrentEpoch();
+    const epoch = currentEpochInfo?.epoch ?? 0;
 
-    // Get participation data
-    const participationRow = await queryOne(`
-      SELECT
-        COUNT(DISTINCT CASE WHEN vote_participation_percent > 0 THEN block_producer END) as active_validators,
-        COUNT(DISTINCT block_producer) as total_validators,
-        AVG(vote_participation_percent) as avg_participation
-      FROM skynet.node_metrics
-      WHERE consensus_epoch = $1
-        AND collected_at > NOW() - INTERVAL '1 hour'
-        AND block_producer IS NOT NULL
-    `, [currentEpoch]);
+    // --- Participation ---------------------------------------------------
+    // #850: sourced from skynet.masternode_snapshots (real, populated),
+    // never from node_metrics.block_producer/vote_participation_percent,
+    // which are NULL in every row (no writer — same root cause as
+    // consensus_epoch and qc_valid). "Participation" is measured against the
+    // network's expected active-masternode-set size (chain config,
+    // masternodeCount) rather than the full candidate pool (active + standby
+    // + penalized): the standby pool is a normal, healthy part of the
+    // masternode design, not a participation shortfall, so counting it in
+    // the denominator would manufacture a permanent ~30% ceiling on this
+    // component the same way the old all-NULL query manufactured a
+    // permanent 0.
+    const participationMeasured = currentEpochInfo !== null;
+    let activeValidators = 0;
+    const expectedMasternodeCount = getChainConfig(DEFAULT_CHAIN_ID).masternodeCount;
+    if (participationMeasured) {
+      const participationRow = await queryOne<{ active_validators: string }>(PARTICIPATION_QUERY, [epoch]);
+      activeValidators = parseInt(participationRow?.active_validators || '0', 10);
+    }
+    const participationPercent = participationMeasured
+      ? Math.min(100, (activeValidators / expectedMasternodeCount) * 100)
+      : 0;
+    const participationScore = participationMeasured ? participationPercent : null;
 
-    // Get QC validity data
-    const qcRow = await queryOne(`
+    // --- QC validity -------------------------------------------------------
+    // #850: there is no writer anywhere for qc_valid/qc_signatures — neither
+    // skynet.qc_metrics nor the node_metrics fallback ever receive data (the
+    // agent never computes a consensus object at all). Do not invent a proxy
+    // for "QC validity" out of unrelated data; when both sources are empty,
+    // this component is explicitly unmeasured rather than scored 0.
+    const qcRow = await queryOne<{ valid_qcs: string; total_qcs: string; avg_time_to_qc: string }>(`
       SELECT
         COUNT(*) FILTER (WHERE qc_valid = true) as valid_qcs,
         COUNT(*) as total_qcs,
@@ -104,7 +135,7 @@ export async function GET(request: NextRequest) {
     `);
 
     // Fallback to node_metrics
-    const qcFallbackRow = await queryOne(`
+    const qcFallbackRow = await queryOne<{ valid_qcs: string; total_qcs: string }>(`
       SELECT
         COUNT(*) FILTER (WHERE qc_valid = true) as valid_qcs,
         COUNT(*) FILTER (WHERE qc_valid IS NOT NULL) as total_qcs
@@ -113,53 +144,74 @@ export async function GET(request: NextRequest) {
         AND qc_valid IS NOT NULL
     `);
 
-    // Get gap block data
-    const gapRow = await queryOne(`
+    const validQCs = parseInt(qcRow?.valid_qcs || qcFallbackRow?.valid_qcs || '0', 10);
+    const totalQCs = parseInt(qcRow?.total_qcs || qcFallbackRow?.total_qcs || '0', 10);
+    const avgTimeToQC = parseFloat(qcRow?.avg_time_to_qc || '0');
+    const qcMeasured = totalQCs > 0;
+    const validityPercent = qcMeasured ? (validQCs / totalQCs) * 100 : 0;
+    const qcScore = qcMeasured ? Math.min(validityPercent, 100) : null;
+
+    // --- Gap rate ------------------------------------------------------
+    const gapRow = await queryOne<{ gap_count: string }>(`
       SELECT COUNT(*) as gap_count
       FROM skynet.gap_blocks
       WHERE detected_at > NOW() - INTERVAL '1 hour'
     `);
 
-    const totalBlocksRow = await queryOne(`
+    const totalBlocksRow = await queryOne<{ total: string }>(`
       SELECT COUNT(DISTINCT block_height) as total
       FROM skynet.node_metrics
       WHERE block_height IS NOT NULL
         AND collected_at > NOW() - INTERVAL '1 hour'
     `);
 
-    // Calculate participation score
-    const activeValidators = parseInt(participationRow?.active_validators || '0');
-    const totalValidators = parseInt(participationRow?.total_validators || '1');
-    const participationPercent = parseFloat(participationRow?.avg_participation || '0');
-    const participationScore = Math.min(participationPercent, 100);
+    const gapBlocks = parseInt(gapRow?.gap_count || '0', 10);
+    const totalBlocks = parseInt(totalBlocksRow?.total || '0', 10);
+    // #850: totalBlocks === 0 means the collector saw no blocks at all in the
+    // window (e.g. it is down), not that the network is gap-free — treat it
+    // as unmeasured rather than the old `/ 1` fallback, which silently read
+    // a total telemetry outage as a perfect 100 gap score.
+    const gapMeasured = totalBlocks > 0;
+    const gapRatePercent = gapMeasured ? (gapBlocks / totalBlocks) * 100 : 0;
+    const gapScore = gapMeasured ? Math.max(0, 100 - (gapRatePercent * 10)) : null; // Penalize gaps heavily
 
-    // Calculate QC validity score
-    const validQCs = parseInt(qcRow?.valid_qcs || qcFallbackRow?.valid_qcs || '0');
-    const totalQCs = parseInt(qcRow?.total_qcs || qcFallbackRow?.total_qcs || '1');
-    const validityPercent = totalQCs > 0 ? (validQCs / totalQCs) * 100 : 0;
-    const avgTimeToQC = parseFloat(qcRow?.avg_time_to_qc || '0');
-    const qcScore = Math.min(validityPercent, 100);
+    // --- Combine: renormalize over measured components (#817 precedent) ---
+    const measuredWeight =
+      (participationScore !== null ? WEIGHTS.participation : 0) +
+      (qcScore !== null ? WEIGHTS.qcValidity : 0) +
+      (gapScore !== null ? WEIGHTS.gapRate : 0);
 
-    // Calculate gap rate score (inverse - lower gap rate is better)
-    const gapBlocks = parseInt(gapRow?.gap_count || '0');
-    const totalBlocks = parseInt(totalBlocksRow?.total || '1');
-    // #820: guard the same "empty window" case as the qcValidity calc above —
-    // when no blocks were observed in the last hour (collector down), this was
-    // (0/0)*100 = NaN, which JSON.stringify silently turns into `null` for
-    // gapRatePercent and poisons overallScore/status via NaN propagation.
-    const gapRatePercent = totalBlocks > 0 ? (gapBlocks / totalBlocks) * 100 : 0;
-    const gapScore = Math.max(0, 100 - (gapRatePercent * 10)); // Penalize gaps heavily
+    const effectiveWeight = (nominal: number, score: number | null): number =>
+      score === null || measuredWeight === 0 ? 0 : nominal / measuredWeight;
 
-    // Calculate weighted overall score
-    const weightedParticipation = participationScore * WEIGHTS.participation;
-    const weightedQC = qcScore * WEIGHTS.qcValidity;
-    const weightedGap = gapScore * WEIGHTS.gapRate;
-    const overallScore = Math.round(weightedParticipation + weightedQC + weightedGap);
+    const participationEffectiveWeight = effectiveWeight(WEIGHTS.participation, participationScore);
+    const qcEffectiveWeight = effectiveWeight(WEIGHTS.qcValidity, qcScore);
+    const gapEffectiveWeight = effectiveWeight(WEIGHTS.gapRate, gapScore);
 
-    // Determine status
-    let status: 'green' | 'yellow' | 'red' = 'red';
-    if (overallScore >= 80) status = 'green';
-    else if (overallScore >= 50) status = 'yellow';
+    const weightedParticipation = participationScore !== null ? participationScore * participationEffectiveWeight : null;
+    const weightedQC = qcScore !== null ? qcScore * qcEffectiveWeight : null;
+    const weightedGap = gapScore !== null ? gapScore * gapEffectiveWeight : null;
+
+    const overallScore =
+      measuredWeight > 0
+        ? Math.round((weightedParticipation ?? 0) + (weightedQC ?? 0) + (weightedGap ?? 0))
+        : null;
+
+    // #850: status is only ever red/yellow/green when a majority of the
+    // design weight is actually backed by data. Otherwise the honest answer
+    // is `unknown` — a health indicator that cannot tell "unhealthy" apart
+    // from "unmeasured" is not usable. A genuinely low score computed from a
+    // measured majority still reads red (this does not make red unreachable).
+    let status: 'green' | 'yellow' | 'red' | 'unknown';
+    if (overallScore === null || measuredWeight < MIN_MEASURED_WEIGHT_FOR_VERDICT) {
+      status = 'unknown';
+    } else if (overallScore >= 80) {
+      status = 'green';
+    } else if (overallScore >= 50) {
+      status = 'yellow';
+    } else {
+      status = 'red';
+    }
 
     // Get historical scores
     const historyRows = await queryAll<{ timestamp: string; score: number }>(`
@@ -187,21 +239,28 @@ export async function GET(request: NextRequest) {
     const health: HealthScore = {
       overallScore,
       status,
+      measuredWeight: parseFloat(measuredWeight.toFixed(2)),
       components: {
         participation: {
-          score: Math.round(participationScore),
+          score: participationScore === null ? null : Math.round(participationScore),
           weight: WEIGHTS.participation,
-          weightedScore: Math.round(weightedParticipation),
+          effectiveWeight: participationEffectiveWeight,
+          weightedScore: weightedParticipation === null ? null : Math.round(weightedParticipation),
+          measured: participationMeasured,
+          ...(participationMeasured ? {} : { unmeasuredReason: 'skynet.masternode_snapshots has no rows yet (collector down or fresh install)' }),
           details: {
             activeValidators,
-            totalValidators,
+            totalValidators: expectedMasternodeCount,
             participationPercent: parseFloat(participationPercent.toFixed(2))
           }
         },
         qcValidity: {
-          score: Math.round(qcScore),
+          score: qcScore === null ? null : Math.round(qcScore),
           weight: WEIGHTS.qcValidity,
-          weightedScore: Math.round(weightedQC),
+          effectiveWeight: qcEffectiveWeight,
+          weightedScore: weightedQC === null ? null : Math.round(weightedQC),
+          measured: qcMeasured,
+          ...(qcMeasured ? {} : { unmeasuredReason: 'no QC data source: skynet.qc_metrics is empty and node_metrics.qc_valid is NULL in every row (no writer)' }),
           details: {
             validQCs,
             totalQCs,
@@ -210,9 +269,12 @@ export async function GET(request: NextRequest) {
           }
         },
         gapRate: {
-          score: Math.round(gapScore),
+          score: gapScore === null ? null : Math.round(gapScore),
           weight: WEIGHTS.gapRate,
-          weightedScore: Math.round(weightedGap),
+          effectiveWeight: gapEffectiveWeight,
+          weightedScore: weightedGap === null ? null : Math.round(weightedGap),
+          measured: gapMeasured,
+          ...(gapMeasured ? {} : { unmeasuredReason: 'no blocks observed in skynet.node_metrics in the last hour' }),
           details: {
             gapBlocks,
             totalBlocks,
@@ -220,7 +282,7 @@ export async function GET(request: NextRequest) {
           }
         }
       },
-      epoch: currentEpoch,
+      epoch,
       trend,
       history: historyRows.map(row => ({
         timestamp: row.timestamp,
