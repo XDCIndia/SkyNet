@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { DEFAULT_CHAIN_ID } from '@/lib/chains';
 import { query } from '@/lib/db';
 
 export const dynamic = 'force-dynamic';
@@ -84,7 +85,11 @@ function clampLimit(raw: string | null): number {
 // drop block_height = 0 sentinel rows, which would otherwise pin MIN at 0
 // and inflate the range by orders of magnitude regardless of which
 // aggregate expression is used.
-const MAINNET_CHAIN_ID = 50;
+// Sourced from the shared registry, not redeclared: #826 removed per-file chain
+// constants precisely so there is one source of truth. gap_blocks itself has no
+// chain column (verified against production), so consensus gap analysis is
+// implicitly single-chain and uses the registry's default chain.
+const MAINNET_CHAIN_ID = DEFAULT_CHAIN_ID;
 
 export async function GET(request: NextRequest) {
   try {
