@@ -8,6 +8,7 @@ import { useDelayedLoading } from '@/lib/hooks/useDelayedLoading';
 import { useWebSocket } from '@/lib/hooks/useWebSocket';
 import { formatTimeAgo } from '@/lib/formatters';
 import AtRiskPanel from './components/AtRiskPanel';
+import PredictedStallsPanel from './components/PredictedStallsPanel';
 import { 
   Server, 
   AlertTriangle, 
@@ -549,6 +550,9 @@ export default function FleetPage() {
 
         {/* At-Risk Masternodes (#471) — self-hides when no node is at risk */}
         <AtRiskPanel />
+
+        {/* Predicted Stalls (#478) — self-hides when no open forecast episodes */}
+        <PredictedStallsPanel />
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <div className="card-xdc lg:col-span-2">

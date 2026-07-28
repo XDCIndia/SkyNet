@@ -55,6 +55,7 @@ import {
   ContainerPanel,
   ConsensusPanel,
   EpochDutyPanel,
+  ForecastPanel,
   RestartHistory,
   type NodeDetail,
   type NodeStatus,
@@ -875,6 +876,9 @@ export default function NodeDetailPage() {
 
         {/* Sealing Duty + Penalty Risk (#471/#473) — self-hides when node has no epoch duty data */}
         <EpochDutyPanel nodeId={nodeId} />
+
+        {/* Stall Forecast (#478) — self-hides when no open forecast episode */}
+        <ForecastPanel nodeId={nodeId} />
 
         {/* System Information Card with 3D styling */}
         <div className="card-xdc [perspective:1000px]">
