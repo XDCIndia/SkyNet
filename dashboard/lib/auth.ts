@@ -1,11 +1,20 @@
 import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
+import { verifySessionToken } from './rbac';
 
 export interface AuthResult {
   valid: boolean;
   nodeId?: string;
   permissions?: string[];
   error?: string;
+  /**
+   * Issue #815: present only when the caller authenticated with an RBAC SSO
+   * session token (lib/rbac.ts issueSessionToken), never for a master or
+   * node-scoped API key. Carried through for audit-log attribution — see
+   * services/audit-log.ts extractRequestMeta, which prefers this identity
+   * over the hashed-credential fallback when present.
+   */
+  rbacIdentity?: { email: string; org: string; roles: string[] };
 }
 
 /**
@@ -49,9 +58,35 @@ export async function authenticateRequest(req: NextRequest): Promise<AuthResult>
     return crypto.timingSafeEqual(tokenBuf, keyBuf);
   });
   if (isValidMasterKey) {
-    return { 
-      valid: true, 
+    return {
+      valid: true,
       permissions: ['*'] // Master keys have all permissions
+    };
+  }
+
+  // Issue #815: RBAC (organizations/roles/SSO, lib/rbac.ts) computed
+  // effective permissions but nothing ever consulted them here — assigning
+  // a role had zero effect on API access. This recognizes a signed RBAC SSO
+  // session token (minted by issueSessionToken after an SSO login) as a
+  // second, additive credential type and folds its resolved role
+  // permissions into the AuthResult that every route's hasPermission()
+  // check already reads. It changes nothing about the master-key or
+  // node-API-key paths above/below: verifySessionToken only returns
+  // non-null for a validly-signed, unexpired session JWT, so a master key,
+  // a node key, or a bogus token all fall straight through to the existing
+  // behavior. A session with no assigned roles resolves to permissions: []
+  // (fails every hasPermission check — fail closed, matching the "no role"
+  // decision documented in lib/auth.ts and issue #815).
+  const rbacSession = verifySessionToken(token);
+  if (rbacSession) {
+    return {
+      valid: true,
+      permissions: rbacSession.permissions,
+      rbacIdentity: {
+        email: rbacSession.email,
+        org: rbacSession.org,
+        roles: rbacSession.roles,
+      },
     };
   }
 

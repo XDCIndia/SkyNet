@@ -127,7 +127,7 @@ export async function PATCH(request: NextRequest) {
   }
 
   const { id, action } = bodyParsed.data;
-  const meta = extractRequestMeta(request);
+  const meta = extractRequestMeta(request, auth);
 
   try {
     let result;

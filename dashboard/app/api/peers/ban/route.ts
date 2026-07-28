@@ -68,7 +68,7 @@ export async function POST(request: NextRequest) {
     // #812: audit trail for a privileged mutation. auditLog() swallows its
     // own errors (logged loudly via logger.error inside the service), so a
     // broken audit write can never fail a ban that already committed.
-    const meta = extractRequestMeta(request);
+    const meta = extractRequestMeta(request, auth);
     await auditLog({
       actor: meta.actor,
       action: 'peer.ban',
@@ -137,7 +137,7 @@ export async function DELETE(request: NextRequest) {
     }
 
     // #812: audit trail for a privileged mutation.
-    const meta = extractRequestMeta(request);
+    const meta = extractRequestMeta(request, auth);
     await auditLog({
       actor: meta.actor,
       action: 'peer.unban',

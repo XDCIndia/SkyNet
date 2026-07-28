@@ -7,12 +7,17 @@
  *
  * POST /api/v1/security-drills/[id]/run
  * Body: { "executed_by": "<operator handle>" } (optional).
+ *
+ * Issue #815: previously any authenticated caller could run a drill (no
+ * hasPermission check at all). Requires 'admin', matching the other
+ * privileged operator actions (node delete, peer ban/inject, upgrade
+ * execution).
  */
 
 import { NextRequest, NextResponse } from 'next/server';
 import { queryOne } from '@/lib/db';
 import { withErrorHandling, validateBody } from '@/lib/errors';
-import { authenticateRequest, unauthorizedResponse } from '@/lib/auth';
+import { authenticateRequest, hasPermission, unauthorizedResponse, forbiddenResponse } from '@/lib/auth';
 import {
   SECURITY_DRILL_COLUMNS,
   runSecurityDrill,
@@ -29,6 +34,9 @@ async function postHandler(request: NextRequest, context: RunContext) {
   const auth = await authenticateRequest(request);
   if (!auth.valid) {
     return unauthorizedResponse(auth.error);
+  }
+  if (!hasPermission(auth, 'admin')) {
+    return forbiddenResponse('Admin access required');
   }
 
   const { id } = await context.params;

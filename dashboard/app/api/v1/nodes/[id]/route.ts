@@ -87,7 +87,7 @@ export async function DELETE(
     // own errors (logged loudly via logger.error inside the service), so a
     // broken audit write can never fail a deactivation that already
     // committed.
-    const meta = extractRequestMeta(request);
+    const meta = extractRequestMeta(request, auth);
     await auditLog({
       actor: meta.actor,
       action: 'node.delete',

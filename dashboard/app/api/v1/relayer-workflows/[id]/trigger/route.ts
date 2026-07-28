@@ -6,11 +6,15 @@
  * workflow before enabling it.
  *
  * POST /api/v1/relayer-workflows/[id]/trigger
+ *
+ * Issue #815: previously any authenticated caller could force a live
+ * relayer dispatch (no hasPermission check at all). Requires 'admin',
+ * matching the other privileged operator actions.
  */
 
 import { NextRequest, NextResponse } from 'next/server';
 import { withErrorHandling } from '@/lib/errors';
-import { authenticateRequest, unauthorizedResponse } from '@/lib/auth';
+import { authenticateRequest, hasPermission, unauthorizedResponse, forbiddenResponse } from '@/lib/auth';
 import { executeRelayerWorkflow } from '@/lib/relayer-workflows';
 
 type RouteContext = { params: Promise<{ id: string }> };
@@ -19,6 +23,9 @@ async function postHandler(request: NextRequest, context: RouteContext) {
   const auth = await authenticateRequest(request);
   if (!auth.valid) {
     return unauthorizedResponse(auth.error);
+  }
+  if (!hasPermission(auth, 'admin')) {
+    return forbiddenResponse('Admin access required');
   }
 
   const { id } = await context.params;

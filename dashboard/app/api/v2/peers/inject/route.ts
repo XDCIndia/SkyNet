@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { logger } from '@/lib/logger';
-import { authenticateRequest, unauthorizedResponse } from '@/lib/auth';
+import { authenticateRequest, hasPermission, unauthorizedResponse, forbiddenResponse } from '@/lib/auth';
 import { auditLog, extractRequestMeta } from '@/services/audit-log';
 
 export const dynamic = 'force-dynamic';
@@ -20,12 +20,21 @@ export const dynamic = 'force-dynamic';
  * Returns: { injected: number, failed: number, enodes: string[] }
  *
  * Auth required (#509): this triggers admin_addPeer on fleet nodes.
+ *
+ * Issue #815: this route checked auth.valid only — any authenticated caller
+ * (including a node-scoped key with only heartbeat/metrics permissions)
+ * could trigger admin_addPeer against any fleet node's RPC. Now requires
+ * 'admin', matching the identical blast radius already gated on
+ * app/api/peers/ban (POST/DELETE) and app/api/v1/nodes/[id] (DELETE).
  */
 export async function POST(request: NextRequest) {
   try {
     const auth = await authenticateRequest(request);
     if (!auth.valid) {
       return unauthorizedResponse(auth.error);
+    }
+    if (!hasPermission(auth, 'admin')) {
+      return forbiddenResponse('Admin access required');
     }
 
     const body = await request.json();
@@ -180,7 +189,7 @@ export async function POST(request: NextRequest) {
     // admin_addPeer against fleet RPC endpoints). auditLog() swallows its
     // own errors (logged loudly via logger.error inside the service), so a
     // broken audit write can never fail an injection that already happened.
-    const meta = extractRequestMeta(request);
+    const meta = extractRequestMeta(request, auth);
     await auditLog({
       actor: meta.actor,
       action: 'peer.inject',

@@ -206,7 +206,15 @@ export async function getAuditLog(filter: AuditLogFilter = {}): Promise<{
 // Middleware helper — extract actor / IP from a Next.js Request
 // ─────────────────────────────────────────────────────────────────────────────
 
-export function extractRequestMeta(req: Request): {
+export function extractRequestMeta(
+  req: Request,
+  // Issue #815: when the caller authenticated via an RBAC SSO session
+  // (lib/auth.ts authenticateRequest → AuthResult.rbacIdentity), attribute
+  // the audit entry to their email instead of a hashed-credential fallback.
+  // Optional and additive — every existing call site that passes only
+  // `req` keeps today's hashed-actor behavior unchanged.
+  authResult?: { rbacIdentity?: { email: string } }
+): {
   actor: string;
   ipAddress: string | null;
   userAgent: string | null;
@@ -218,16 +226,20 @@ export function extractRequestMeta(req: Request): {
 
   const userAgent = req.headers.get('user-agent') ?? null;
 
+  if (authResult?.rbacIdentity?.email) {
+    return { actor: `rbac:${authResult.rbacIdentity.email}`, ipAddress, userAgent };
+  }
+
   // Identify the actor by a short hash of the credential — never persist any
   // prefix of the raw secret in the (readable) audit log.
   const fp = (secret: string) => createHash('sha256').update(secret).digest('hex').slice(0, 12);
   const apiKey = req.headers.get('x-api-key');
-  const auth = req.headers.get('authorization');
+  const authHeader = req.headers.get('authorization');
   const actor =
     apiKey
       ? `api-key:${fp(apiKey)}`
-      : auth
-      ? `bearer:${fp(auth)}`
+      : authHeader
+      ? `bearer:${fp(authHeader)}`
       : 'anonymous';
 
   return { actor, ipAddress, userAgent };
