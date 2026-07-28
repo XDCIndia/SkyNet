@@ -58,7 +58,6 @@ export async function GET(request: NextRequest) {
       ? nodeIdsParam.split(',').map((s) => s.trim()).filter(Boolean)
       : null;
 
-    const nodeFilter = nodeIds?.length ? 'AND nm.node_id = ANY($3::uuid[])' : '';
     const nodeFilterAlerts = nodeIds?.length ? 'AND (a.node_id = ANY($3::uuid[]) OR a.node_id IS NULL)' : '';
     const nodeFilterIncidents = nodeIds?.length ? 'AND (i.node_id = ANY($3::uuid[]) OR i.node_id IS NULL)' : '';
     const nodeFilterCommands = nodeIds?.length ? 'AND cq.node_id = ANY($3::uuid[])' : '';
@@ -70,6 +69,24 @@ export async function GET(request: NextRequest) {
       ? [start, end, nodeIds, granularityMinutes]
       : [start, end, granularityMinutes];
 
+    // #803: this used to be a `DISTINCT ON (b.bucket_end, nm.node_id)` fed by a
+    // JOIN against node_metrics bounded only by a 10-minute lookback (the fix
+    // from the prior attempt at this issue). That bound stops the join from
+    // scanning the whole table, but the join is still *time-driven*: for each
+    // bucket it does an Index Scan on the time-only idx_metrics_collected_at
+    // across every node, producing ~1.9M interim rows that then have to be
+    // sorted by (bucket_end, node_id, collected_at DESC) to compute the
+    // DISTINCT ON — that sort is what spills 79-104MB to disk (verified via
+    // EXPLAIN (ANALYZE, BUFFERS), see PR description). The composite index
+    // idx_metrics_node_time (node_id, collected_at DESC) can serve "latest
+    // sample for this node in this window" directly, but only if the query is
+    // *node-driven*: a LATERAL join, one probe per (bucket, node), each an
+    // index scan bounded by node_id equality + the same time window. That
+    // needs no sort at all — verified via EXPLAIN to produce no Sort node.
+    // A node with no sample inside the lookback is treated as absent for that
+    // bucket (LATERAL, not LEFT LATERAL, so a miss drops the row — same
+    // semantics as the old inner JOIN), matching the 5-minute liveness
+    // convention used by v_stats_nodes and /api/v1/fleet/status.
     const metricsQuery = `
       WITH buckets AS (
         SELECT generate_series(
@@ -78,28 +95,29 @@ export async function GET(request: NextRequest) {
           INTERVAL '1 minute' * $${nodeIds?.length ? 4 : 3}
         ) AS bucket_end
       ),
+      candidate_nodes AS (
+        SELECT id AS node_id
+        FROM skynet.nodes
+        ${nodeIds?.length ? 'WHERE id = ANY($3::uuid[])' : ''}
+      ),
       latest_per_node AS (
-        SELECT DISTINCT ON (b.bucket_end, nm.node_id)
+        SELECT
           b.bucket_end,
-          nm.node_id,
+          n.node_id,
           nm.health_score,
           nm.block_height,
           nm.peer_count
         FROM buckets b
-        JOIN skynet.node_metrics nm
-          -- The lower bound is load-bearing, not cosmetic. Without it each
-          -- bucket joins every node_metrics row since the beginning of time,
-          -- which is O(buckets x table) and hit the statement timeout on a
-          -- 3.5M-row table — the endpoint 500'd for any real range. A node with
-          -- no sample inside the lookback is treated as absent for that bucket,
-          -- which matches the 5-minute liveness convention used by
-          -- v_stats_nodes and /api/v1/fleet/status.
-          ON nm.collected_at <= b.bucket_end
-         AND nm.collected_at > b.bucket_end - INTERVAL '10 minutes'
-        WHERE nm.collected_at <= $2::timestamptz
-          AND nm.collected_at > $1::timestamptz - INTERVAL '10 minutes'
-          ${nodeFilter}
-        ORDER BY b.bucket_end, nm.node_id, nm.collected_at DESC
+        CROSS JOIN candidate_nodes n
+        JOIN LATERAL (
+          SELECT health_score, block_height, peer_count
+          FROM skynet.node_metrics
+          WHERE node_id = n.node_id
+            AND collected_at <= b.bucket_end
+            AND collected_at > b.bucket_end - INTERVAL '10 minutes'
+          ORDER BY collected_at DESC
+          LIMIT 1
+        ) nm ON true
       )
       SELECT
         bucket_end,

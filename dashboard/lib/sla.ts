@@ -409,12 +409,23 @@ export async function sampleCounts(
     : [start.toISOString(), end.toISOString()];
 
   if (def.metric === 'availability') {
+    // #805: a scalar `COUNT(DISTINCT to_timestamp(expr))` forces Postgres to
+    // sort every row in the window to de-duplicate bucket values before it
+    // can count them — verified via EXPLAIN (ANALYZE, BUFFERS) to spill a
+    // ~95-118MB external merge sort for a fleet-wide multi-day window (3.8M+
+    // rows). Grouping in a subquery and counting the groups is the identical
+    // computation (same set of occupied buckets, same count — verified
+    // against the old query on live data), but it lets the planner use a
+    // HashAggregate instead: the number of distinct buckets is bounded by
+    // (window / bucket size), not by row count, so the hash table stays
+    // small and in-memory regardless of how large node_metrics grows.
     const result = await query(
-      `SELECT COUNT(DISTINCT
-               to_timestamp(floor(extract(epoch from collected_at) / ${AVAILABILITY_BUCKET_SECONDS})
-                            * ${AVAILABILITY_BUCKET_SECONDS})) AS occupied_buckets
-         FROM skynet.node_metrics
-        WHERE collected_at >= $1 AND collected_at < $2 ${nodeFilter}`,
+      `SELECT COUNT(*) AS occupied_buckets FROM (
+         SELECT floor(extract(epoch from collected_at) / ${AVAILABILITY_BUCKET_SECONDS}) AS bucket
+           FROM skynet.node_metrics
+          WHERE collected_at >= $1 AND collected_at < $2 ${nodeFilter}
+          GROUP BY bucket
+       ) occupied`,
       params
     );
     const windowSeconds = Math.max(0, (end.getTime() - start.getTime()) / 1000);

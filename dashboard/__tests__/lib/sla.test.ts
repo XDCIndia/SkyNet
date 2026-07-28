@@ -188,6 +188,22 @@ describe('sampleCounts (#435)', () => {
     expect(params[2]).toBe(def.nodeId);
   });
 
+  it('computes occupied buckets via a GROUP BY HashAggregate, not a sorted DISTINCT (#805)', async () => {
+    // #805: `COUNT(DISTINCT to_timestamp(expr))` forces Postgres to sort
+    // every row in the window before it can de-duplicate bucket values —
+    // verified via EXPLAIN (ANALYZE, BUFFERS) to spill a ~95-118MB external
+    // merge sort on a multi-day, fleet-wide window. Grouping in a subquery
+    // lets the planner use a HashAggregate instead (bounded by the number of
+    // distinct buckets, not row count). Assert the query shape directly so a
+    // reintroduced scalar COUNT(DISTINCT ...) fails here even though the
+    // function would still return a correct count.
+    mockQuery.mockResolvedValueOnce({ rows: [{ occupied_buckets: '3' }] });
+    await sampleCounts(slaDef(), new Date('2026-07-26T10:00:00Z'), new Date('2026-07-26T11:00:00Z'));
+    const [sql] = mockQuery.mock.calls[0] as [string, unknown[]];
+    expect(sql).not.toMatch(/COUNT\(\s*DISTINCT/i);
+    expect(sql).toMatch(/GROUP BY/i);
+  });
+
   it('counts threshold-passing samples for value metrics', async () => {
     mockQuery.mockResolvedValueOnce({ rows: [{ sample_count: '20', passing_count: '19' }] });
     const def = slaDef({ metric: 'rpc_latency_ms', comparator: 'lte', threshold: 250 });
