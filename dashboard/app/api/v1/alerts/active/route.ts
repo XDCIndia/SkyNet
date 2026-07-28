@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { query, queryOne } from '@/lib/db';
 import { authenticateRequest, unauthorizedResponse, forbiddenResponse } from '@/lib/auth';
+import { auditLog, extractRequestMeta } from '@/services/audit-log';
 
 export const dynamic = 'force-dynamic';
 
@@ -126,32 +127,52 @@ export async function PATCH(request: NextRequest) {
   }
 
   const { id, action } = bodyParsed.data;
+  const meta = extractRequestMeta(request);
 
   try {
-    let updateQuery: string;
+    let result;
     if (action === 'acknowledge') {
-      updateQuery = `
-        UPDATE skynet.alerts
-        SET status = 'acknowledged', acknowledged_at = NOW()
-        WHERE id = $1 AND status = 'active'
-        RETURNING *
-      `;
+      // #812: stamp who acknowledged it — acknowledged_by was previously
+      // never populated, so there was no way to tell who silenced an alert.
+      result = await query(
+        `UPDATE skynet.alerts
+         SET status = 'acknowledged', acknowledged_at = NOW(), acknowledged_by = $2
+         WHERE id = $1 AND status = 'active'
+         RETURNING *`,
+        [id, meta.actor]
+      );
     } else {
-      updateQuery = `
-        UPDATE skynet.alerts
-        SET status = 'resolved', resolved_at = NOW()
-        WHERE id = $1 AND status != 'resolved'
-        RETURNING *
-      `;
+      result = await query(
+        `UPDATE skynet.alerts
+         SET status = 'resolved', resolved_at = NOW()
+         WHERE id = $1 AND status != 'resolved'
+         RETURNING *`,
+        [id]
+      );
     }
-
-    const result = await query(updateQuery, [id]);
 
     if (result.rows.length === 0) {
       return NextResponse.json({ success: false, error: 'Alert not found or already in target state' }, { status: 404 });
     }
 
-    return NextResponse.json({ success: true, data: result.rows[0] });
+    const alert = result.rows[0];
+
+    // #812: audit trail for a privileged mutation. auditLog() swallows its
+    // own errors (logged loudly via logger.error inside the service), so a
+    // broken audit write can never fail an acknowledge/resolve that already
+    // committed.
+    await auditLog({
+      actor: meta.actor,
+      action: action === 'acknowledge' ? 'alert.acknowledge' : 'alert.resolve',
+      targetType: 'alert',
+      targetId: String(id),
+      targetName: alert.title ?? undefined,
+      metadata: { severity: alert.severity, nodeId: alert.node_id ?? undefined },
+      ipAddress: meta.ipAddress ?? undefined,
+      userAgent: meta.userAgent ?? undefined,
+    });
+
+    return NextResponse.json({ success: true, data: alert });
   } catch (error: unknown) {
     const msg = error instanceof Error ? error.message : 'Unknown error';
     console.error('Alert update error:', error);

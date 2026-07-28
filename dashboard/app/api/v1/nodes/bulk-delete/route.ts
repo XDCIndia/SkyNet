@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { query, withTransaction } from '@/lib/db';
+import { withTransaction } from '@/lib/db';
 import { authenticateRequest, unauthorizedResponse, hasPermission } from '@/lib/auth';
 import { withErrorHandling } from '@/lib/errors';
 import { logger } from '@/lib/logger';
+import { auditLog, extractRequestMeta } from '@/services/audit-log';
 import { z } from 'zod';
 
 const BulkDeleteSchema = z.object({
@@ -40,45 +41,71 @@ async function postHandler(request: NextRequest) {
 
   logger.info('Bulk delete request', { nodeIds, count: nodeIds.length });
 
-  // Delete in transaction
+  // Batched delete in a single transaction (#807). This used to loop 7
+  // per-node DELETE statements (700 sequential round-trips for a 100-node
+  // request) holding row/table locks the whole time. Now it's one batched
+  // `= ANY($1::uuid[])` statement per table — same 7 tables, same order as
+  // before (dependents first, skynet.nodes last: node_metrics/
+  // peer_snapshots/incidents/issues/command_queue all cascade automatically
+  // via their own FK, but api_keys.node_id has no ON DELETE action, so it
+  // must be cleared before the nodes row or the final delete would violate
+  // that FK) — but O(1) queries regardless of how many nodeIds were
+  // requested instead of O(nodeIds.length).
   const results = await withTransaction(async (client) => {
-    const deleted = [];
-    const errors = [];
+    await client.query('DELETE FROM skynet.node_metrics WHERE node_id = ANY($1::uuid[])', [nodeIds]);
+    await client.query('DELETE FROM skynet.peer_snapshots WHERE node_id = ANY($1::uuid[])', [nodeIds]);
+    await client.query('DELETE FROM skynet.incidents WHERE node_id = ANY($1::uuid[])', [nodeIds]);
+    await client.query('DELETE FROM skynet.issues WHERE node_id = ANY($1::uuid[])', [nodeIds]);
+    await client.query('DELETE FROM skynet.command_queue WHERE node_id = ANY($1::uuid[])', [nodeIds]);
+    await client.query('DELETE FROM skynet.api_keys WHERE node_id = ANY($1::uuid[])', [nodeIds]);
 
+    const result = await client.query(
+      'DELETE FROM skynet.nodes WHERE id = ANY($1::uuid[]) RETURNING id, name',
+      [nodeIds]
+    );
+
+    const deletedNames = new Map<string, string>(
+      result.rows.map((row: any) => [String(row.id), row.name as string])
+    );
+
+    const deleted: Array<{ id: string; name: string }> = [];
+    const errors: Array<{ id: string; error: string }> = [];
     for (const nodeId of nodeIds) {
-      try {
-        // Delete related data first (cascading)
-        await client.query('DELETE FROM skynet.node_metrics WHERE node_id = $1', [nodeId]);
-        await client.query('DELETE FROM skynet.peer_snapshots WHERE node_id = $1', [nodeId]);
-        await client.query('DELETE FROM skynet.incidents WHERE node_id = $1', [nodeId]);
-        await client.query('DELETE FROM skynet.issues WHERE node_id = $1', [nodeId]);
-        await client.query('DELETE FROM skynet.command_queue WHERE node_id = $1', [nodeId]);
-        await client.query('DELETE FROM skynet.api_keys WHERE node_id = $1', [nodeId]);
-        
-        // Delete node
-        const result = await client.query(
-          'DELETE FROM skynet.nodes WHERE id = $1 RETURNING name',
-          [nodeId]
-        );
-
-        if (result.rows.length > 0) {
-          deleted.push({ id: nodeId, name: result.rows[0].name });
-        } else {
-          errors.push({ id: nodeId, error: 'Node not found' });
-        }
-      } catch (error: any) {
-        logger.error('Failed to delete node', error.message);
-        errors.push({ id: nodeId, error: error.message });
+      const name = deletedNames.get(nodeId);
+      if (name !== undefined) {
+        deleted.push({ id: nodeId, name });
+      } else {
+        errors.push({ id: nodeId, error: 'Node not found' });
       }
     }
 
     return { deleted, errors };
   });
 
-  logger.info('Bulk delete completed', { 
+  logger.info('Bulk delete completed', {
     deletedCount: results.deleted.length,
-    errorCount: results.errors.length 
+    errorCount: results.errors.length
   });
+
+  // Audit trail (#812) — one entry per node actually deleted. Runs after the
+  // transaction has already committed; auditLog() swallows its own errors
+  // (logged loudly via logger.error inside the service) so a broken audit
+  // write can never undo or fail the delete that already happened.
+  const meta = extractRequestMeta(request);
+  await Promise.all(
+    results.deleted.map((node) =>
+      auditLog({
+        actor: meta.actor,
+        action: 'node.delete',
+        targetType: 'node',
+        targetId: node.id,
+        targetName: node.name,
+        metadata: { bulk: true, requestedCount: nodeIds.length },
+        ipAddress: meta.ipAddress ?? undefined,
+        userAgent: meta.userAgent ?? undefined,
+      })
+    )
+  );
 
   return NextResponse.json({
     success: true,

@@ -299,6 +299,67 @@ describe('PATCH /api/v1/alerts/active — master-key gated (#520)', () => {
     expect(body.data).toMatchObject({ id: 1, status: 'resolved' });
   });
 
+  it('stamps acknowledged_by with the caller identity and writes an audit entry (#812)', async () => {
+    const updatedRow = { ...alertRow, status: 'acknowledged', acknowledged_at: new Date().toISOString() };
+    mockQuery.mockResolvedValueOnce({ rows: [updatedRow] }); // UPDATE ... RETURNING
+    mockQuery.mockResolvedValueOnce({ rows: [] }); // INSERT INTO skynet.audit_log
+
+    const req = createAuthenticatedRequest('PATCH', '/api/v1/alerts/active', {
+      body: { id: 1, action: 'acknowledge' },
+    });
+    const res = await PATCH(req);
+    expect(res.status).toBe(200);
+
+    const updateCall = mockQuery.mock.calls.find(([sql]) => sql.includes('acknowledged_by'));
+    expect(updateCall).toBeDefined();
+    expect(updateCall![0]).toContain("SET status = 'acknowledged', acknowledged_at = NOW(), acknowledged_by = $2");
+    expect(updateCall![1][0]).toBe(1);
+    expect(typeof updateCall![1][1]).toBe('string'); // actor identity, not null
+
+    const auditCall = mockQuery.mock.calls.find(([sql]) => sql.includes('INSERT INTO skynet.audit_log'));
+    expect(auditCall).toBeDefined();
+    expect(auditCall![1]).toEqual(
+      expect.arrayContaining([expect.any(String), 'alert.acknowledge'])
+    );
+  });
+
+  it('writes an alert.resolve audit entry on resolve (#812)', async () => {
+    const updatedRow = { ...alertRow, status: 'resolved', resolved_at: new Date().toISOString() };
+    mockQuery.mockResolvedValueOnce({ rows: [updatedRow] });
+    mockQuery.mockResolvedValueOnce({ rows: [] });
+
+    const req = createAuthenticatedRequest('PATCH', '/api/v1/alerts/active', {
+      body: { id: 1, action: 'resolve' },
+    });
+    const res = await PATCH(req);
+    expect(res.status).toBe(200);
+
+    const auditCall = mockQuery.mock.calls.find(([sql]) => sql.includes('INSERT INTO skynet.audit_log'));
+    expect(auditCall).toBeDefined();
+    expect(auditCall![1]).toEqual(
+      expect.arrayContaining([expect.any(String), 'alert.resolve'])
+    );
+  });
+
+  it('does not fail the acknowledge request when the audit log write fails (#812)', async () => {
+    const updatedRow = { ...alertRow, status: 'acknowledged', acknowledged_at: new Date().toISOString() };
+    mockQuery.mockReset();
+    mockQuery.mockImplementation((sql: string) => {
+      if (sql.includes('INSERT INTO skynet.audit_log')) {
+        return Promise.reject(new Error('audit_log insert failed'));
+      }
+      return Promise.resolve({ rows: [updatedRow] });
+    });
+
+    const req = createAuthenticatedRequest('PATCH', '/api/v1/alerts/active', {
+      body: { id: 1, action: 'acknowledge' },
+    });
+    const res = await PATCH(req);
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.success).toBe(true);
+  });
+
   it('returns 404 when the alert is not found or already in target state', async () => {
     mockQuery.mockResolvedValueOnce({ rows: [] }); // UPDATE RETURNING returns nothing
 

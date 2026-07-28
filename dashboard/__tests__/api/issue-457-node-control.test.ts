@@ -187,6 +187,26 @@ describe('v2/peers/inject (#457)', () => {
     expect(fetchMock).toHaveBeenCalledTimes(25);
   });
 
+  it('writes a peer.inject audit entry (#812)', async () => {
+    mockInjectQueries([VALID_ENODE(1), VALID_ENODE(2)]);
+    vi.stubGlobal('fetch', vi.fn(async () => ({ json: async () => ({ result: true }) })));
+
+    const req = createMockRequest('POST', 'http://localhost/api/v2/peers/inject', {
+      body: { nodeId: 'n1' },
+      headers: { Authorization: 'Bearer test_master_key_12345' },
+    });
+    const res = await injectPeers(req);
+    expect(res.status).toBe(200);
+
+    const auditCall = mockQuery.mock.calls.find(([sql]: [string]) =>
+      sql.includes('INSERT INTO skynet.audit_log')
+    );
+    expect(auditCall).toBeDefined();
+    const [, params] = auditCall as [string, any[]];
+    expect(params[1]).toBe('peer.inject');
+    expect(params[3]).toBe('n1');
+  });
+
   it('skips malformed enode values instead of sending them to the node RPC', async () => {
     mockInjectQueries([
       VALID_ENODE(1),

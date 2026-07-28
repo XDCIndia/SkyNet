@@ -110,6 +110,83 @@ describe('scoring-engine: leaderboard', () => {
   });
 });
 
+describe('scoring-engine: resourceScore (#817)', () => {
+  it('joins the latest node_metrics row instead of using a hardcoded constant', async () => {
+    mockQuery
+      .mockResolvedValueOnce({ rows: [baseNode] })
+      .mockResolvedValueOnce({ rows: [{ max: '1000000' }] });
+
+    await scoreNode(NODE_ID);
+
+    const nodeLookup = mockQuery.mock.calls[0][0] as string;
+    expect(nodeLookup).toContain('skynet.node_metrics');
+    expect(nodeLookup).toContain('ORDER BY collected_at DESC');
+  });
+
+  it('derives resourceScore from cpu/memory/disk headroom, not a fixed 0.7', async () => {
+    mockQuery
+      .mockResolvedValueOnce({
+        rows: [{ ...baseNode, lm_cpu_percent: 20, lm_memory_percent: 40, lm_disk_percent: 60 }],
+      })
+      .mockResolvedValueOnce({ rows: [{ max: '1000000' }] });
+
+    const score = await scoreNode(NODE_ID);
+
+    // headroom = 1 - pct/100 -> 0.8, 0.6, 0.4 -> average 0.6
+    expect(score.resourceScore).toBeCloseTo(0.6);
+    expect(score.resourceScore).not.toBe(0.7);
+  });
+
+  it('falls back to the denormalized nodes.* columns when there is no node_metrics row', async () => {
+    mockQuery
+      .mockResolvedValueOnce({
+        rows: [{ ...baseNode, cpu_percent: 0, memory_percent: 0, disk_percent: 0 }],
+      })
+      .mockResolvedValueOnce({ rows: [{ max: '1000000' }] });
+
+    const score = await scoreNode(NODE_ID);
+
+    expect(score.resourceScore).toBeCloseTo(1); // 0% used everywhere -> full headroom
+  });
+
+  it('clamps out-of-range readings instead of letting them skew the average', async () => {
+    mockQuery
+      .mockResolvedValueOnce({
+        rows: [{ ...baseNode, lm_cpu_percent: 150, lm_memory_percent: -10, lm_disk_percent: 50 }],
+      })
+      .mockResolvedValueOnce({ rows: [{ max: '1000000' }] });
+
+    const score = await scoreNode(NODE_ID);
+
+    // clamped -> 0, 1, 0.5 -> average 0.5
+    expect(score.resourceScore).toBeCloseTo(0.5);
+  });
+
+  it('returns resourceScore: null (not 0) when a node has no resource telemetry at all', async () => {
+    mockQuery
+      .mockResolvedValueOnce({ rows: [baseNode] }) // no lm_* / cpu_percent fields present
+      .mockResolvedValueOnce({ rows: [{ max: '1000000' }] });
+
+    const score = await scoreNode(NODE_ID);
+
+    expect(score.resourceScore).toBeNull();
+  });
+
+  it('renormalizes the remaining weights (sync/peers/uptime) when resourceScore is null', async () => {
+    mockQuery
+      .mockResolvedValueOnce({ rows: [baseNode] }) // at head, full peers, fresh -> 1/1/1, no resource data
+      .mockResolvedValueOnce({ rows: [{ max: '1000000' }] });
+
+    const score = await scoreNode(NODE_ID);
+
+    expect(score.resourceScore).toBeNull();
+    // (0.35 + 0.25 + 0.25) / (0.35 + 0.25 + 0.25) * 1 == 1, not 0.85 (which is
+    // what you'd get if a null resourceScore were silently treated as 0).
+    expect(score.composite).toBeCloseTo(1);
+    expect(score.grade).toBe('A');
+  });
+});
+
 describe('scoring-engine: scoreValidators', () => {
   const ADDR_A = '0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
   const ADDR_B = '0xBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB';
