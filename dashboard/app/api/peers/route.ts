@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { authenticateRequest } from '@/lib/auth';
+import { logger, safeForLog } from '@/lib/logger';
 
 // Geo cache for IPs
 const GEO_CACHE_TTL = 300000; // 5 minutes
@@ -64,22 +65,42 @@ export async function GET(request: NextRequest) {
 
     const RPC_URL = process.env.RPC_URL || 'http://127.0.0.1:8989';
     
-    // Fetch real-time peers from RPC
-    const rpcResponse = await fetch(RPC_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        jsonrpc: '2.0',
-        method: 'admin_peers',
-        params: [],
-        id: 1,
-      }),
-    });
-
+    // Fetch real-time peers from RPC.
+    //
+    // This fetch was previously unguarded and untimed: any RPC failure —
+    // connection refused, DNS, or a hung socket — threw and 500'd the entire
+    // route, even though everything below can serve from the database alone.
+    // It returned 200 only because the local RPC happened to be reachable.
+    // Live peers are an enrichment, not a prerequisite, so a failure here must
+    // degrade to DB-only rather than take the endpoint down. Surfaced by the
+    // open-PR triage (the fix originated in the never-merged #359).
     let livePeers: any[] = [];
-    if (rpcResponse.ok) {
-      const rpcData = await rpcResponse.json();
-      livePeers = rpcData.result || [];
+    try {
+      const rpcResponse = await fetch(RPC_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          method: 'admin_peers',
+          params: [],
+          id: 1,
+        }),
+        // Without this, an unresponsive RPC holds the request open until the
+        // platform's own timeout, tying up a connection for the duration.
+        signal: AbortSignal.timeout(5000),
+      });
+
+      if (rpcResponse.ok) {
+        const rpcData = await rpcResponse.json();
+        livePeers = rpcData.result || [];
+      } else {
+        logger.warn('peers_rpc_non_ok', { status: rpcResponse.status });
+      }
+    } catch (rpcError) {
+      // Logged loudly, but not fatal — the DB-backed response continues below.
+      logger.warn('peers_rpc_unreachable', {
+        error: safeForLog(rpcError instanceof Error ? rpcError.message : String(rpcError)),
+      });
     }
 
     // Enrich with geo data and store in DB
