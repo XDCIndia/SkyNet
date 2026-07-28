@@ -328,7 +328,7 @@ func TestSendHeartbeatIncludesXDCHealth(t *testing.T) {
 	notified := false
 	post := func(p []byte) error { return postHeartbeat(hbServer.URL, "", p) }
 
-	sendHeartbeat(collector, xdc, &failures, &notified, "", "", nil, nil, nil, nil, nil, nil, post, "node-1")
+	sendHeartbeat(collector, xdc, &failures, &notified, "", "", nil, nil, nil, nil, nil, nil, post, "node-1", nil)
 
 	if len(received) != 1 {
 		t.Fatalf("received %d heartbeats, want 1", len(received))
@@ -345,5 +345,68 @@ func TestSendHeartbeatIncludesXDCHealth(t *testing.T) {
 	}
 	if failures != 0 {
 		t.Errorf("rpcFailures = %d, want 0", failures)
+	}
+}
+
+// TestSendHeartbeatPeerDetailsCadence pins #837's cadence: peer detail rides
+// along only on every 5th heartbeat (heartbeatCount%5==0), not every one —
+// the full peer list is far heavier than the rest of the payload. A nil
+// heartbeatCount (as every other test in this file passes) means "always
+// send", which TestSendHeartbeatIncludesXDCHealth implicitly relies on.
+func TestSendHeartbeatPeerDetailsCadence(t *testing.T) {
+	var received []Heartbeat
+	hbServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var hb Heartbeat
+		if err := json.NewDecoder(r.Body).Decode(&hb); err != nil {
+			t.Errorf("decode heartbeat: %v", err)
+		}
+		received = append(received, hb)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer hbServer.Close()
+
+	rpcServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req rpcRequest
+		json.NewDecoder(r.Body).Decode(&req)
+		w.Header().Set("Content-Type", "application/json")
+		switch req.Method {
+		case "eth_blockNumber":
+			json.NewEncoder(w).Encode(rpcResponse{JSONRPC: "2.0", Result: json.RawMessage(`"0x1"`), ID: 1})
+		case "eth_syncing":
+			json.NewEncoder(w).Encode(rpcResponse{JSONRPC: "2.0", Result: json.RawMessage(`false`), ID: 1})
+		case "admin_peers":
+			json.NewEncoder(w).Encode(rpcResponse{JSONRPC: "2.0", Result: json.RawMessage(`[{"name":"geth/v1.0","network":{"remoteAddress":"1.2.3.4:30303"}}]`), ID: 1})
+		}
+	}))
+	defer rpcServer.Close()
+
+	collector := newFakeCollector(baseFake())
+	xdc := newXDCClient(rpcServer.URL)
+	failures := 0
+	notified := false
+	heartbeatCount := 0
+	post := func(p []byte) error { return postHeartbeat(hbServer.URL, "", p) }
+
+	for i := 0; i < 5; i++ {
+		sendHeartbeat(collector, xdc, &failures, &notified, "", "", nil, nil, nil, nil, nil, nil, post, "node-1", &heartbeatCount)
+	}
+
+	if len(received) != 5 {
+		t.Fatalf("received %d heartbeats, want 5", len(received))
+	}
+	for i, hb := range received[:4] {
+		if hb.PeerDetails != nil {
+			t.Errorf("heartbeat %d: PeerDetails = %+v, want nil (not a peer-detail tick)", i+1, hb.PeerDetails)
+		}
+	}
+	fifth := received[4]
+	if fifth.PeerDetails == nil {
+		t.Fatal("heartbeat 5: PeerDetails = nil, want populated (5th tick)")
+	}
+	if len(fifth.PeerDetails.Peers) != 1 || fifth.PeerDetails.Peers[0].IP != "1.2.3.4" {
+		t.Errorf("heartbeat 5: PeerDetails.Peers = %+v, want one peer at 1.2.3.4", fifth.PeerDetails.Peers)
+	}
+	if fifth.PeerDetails.Diversity.Geth != 1 {
+		t.Errorf("heartbeat 5: Diversity.Geth = %d, want 1", fifth.PeerDetails.Diversity.Geth)
 	}
 }

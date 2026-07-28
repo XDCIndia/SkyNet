@@ -71,6 +71,12 @@ type Heartbeat struct {
 	// tier (#667); nil in the standard tier or when no samples were
 	// collected since the previous heartbeat.
 	HighRes *HighResReport `json:"high_res,omitempty"`
+	// PeerDetails carries this node's admin_peers snapshot — ip/client/
+	// version/caps/direction per connected peer, plus a diversity tally
+	// (#837); nil when XDC RPC health checks are disabled, admin_peers
+	// failed, the node has zero peers, or this isn't a peer-detail tick
+	// (sent every 5th heartbeat — see sendHeartbeat's heartbeatCount).
+	PeerDetails *PeerDetails `json:"peer_details,omitempty"`
 }
 
 // HostMetrics is a single host-metric sample. Throughput/rate fields
@@ -483,6 +489,7 @@ func main() {
 	}
 	rpcFailures := 0
 	rpcNotified := false
+	heartbeatCount := 0
 
 	// Snapshot integrity + restore telemetry (#733): when a state file is
 	// configured, each heartbeat reports the last restore outcome and whether
@@ -566,12 +573,12 @@ func main() {
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 
 	// Send initial heartbeat immediately
-	sendHeartbeat(collector, xdc, &rpcFailures, &rpcNotified, *notificationEndpoint, *apiKey, spool, snapMon, driftMon, disco, plugins, highRes, post, *nodeID)
+	sendHeartbeat(collector, xdc, &rpcFailures, &rpcNotified, *notificationEndpoint, *apiKey, spool, snapMon, driftMon, disco, plugins, highRes, post, *nodeID, &heartbeatCount)
 
 	for {
 		select {
 		case <-ticker.C:
-			sendHeartbeat(collector, xdc, &rpcFailures, &rpcNotified, *notificationEndpoint, *apiKey, spool, snapMon, driftMon, disco, plugins, highRes, post, *nodeID)
+			sendHeartbeat(collector, xdc, &rpcFailures, &rpcNotified, *notificationEndpoint, *apiKey, spool, snapMon, driftMon, disco, plugins, highRes, post, *nodeID, &heartbeatCount)
 			if authFailed && autoRegistered {
 				authFailed = false
 				log.Printf("API key rejected; re-registering node")
@@ -688,8 +695,18 @@ func postNotification(endpoint, apiKey string, p notificationPayload) error {
 // fresh sample it replays anything buffered in the spool (oldest first,
 // original timestamps intact); if the fresh heartbeat itself cannot be
 // delivered it is appended to the spool for a later attempt.
-func sendHeartbeat(collector *Collector, xdc *xdcClient, rpcFailures *int, rpcNotified *bool, notificationEndpoint, apiKey string, spool *Spool, snapMon *SnapshotMonitor, driftMon *DriftMonitor, disco *DiscoveryMonitor, plugins *PluginRunner, highRes *HighResSampler, post func(payload []byte) error, nodeID string) {
+func sendHeartbeat(collector *Collector, xdc *xdcClient, rpcFailures *int, rpcNotified *bool, notificationEndpoint, apiKey string, spool *Spool, snapMon *SnapshotMonitor, driftMon *DriftMonitor, disco *DiscoveryMonitor, plugins *PluginRunner, highRes *HighResSampler, post func(payload []byte) error, nodeID string, heartbeatCount *int) {
 	hb := newHeartbeat(nodeID, collector.Collect(time.Now()))
+
+	// Peer detail (#837) is sent every 5th heartbeat, not every one — the
+	// full peer list is far heavier than the rest of the payload and changes
+	// slowly relative to host metrics. heartbeatCount is nil in tests that
+	// don't care about this cadence, in which case every call sends it.
+	sendPeerDetails := true
+	if heartbeatCount != nil {
+		*heartbeatCount++
+		sendPeerDetails = *heartbeatCount%5 == 0
+	}
 	if snapMon != nil {
 		hb.Snapshot = snapMon.Telemetry()
 	}
@@ -720,6 +737,12 @@ func sendHeartbeat(collector *Collector, xdc *xdcClient, rpcFailures *int, rpcNo
 			hb.Syncing = health.Syncing
 			hb.SyncProgress = health.SyncProgress
 			hb.RPCLatencyMs = health.RPCLatencyMs
+			if sendPeerDetails && len(health.Peers) > 0 {
+				hb.PeerDetails = &PeerDetails{
+					Peers:     health.Peers,
+					Diversity: PeerDiversityOf(health.Peers),
+				}
+			}
 		}
 		if *rpcFailures >= 3 && !*rpcNotified && notificationEndpoint != "" {
 			if notifyErr := postNotification(notificationEndpoint, apiKey, notificationPayload{

@@ -19,6 +19,142 @@ type XDCHealth struct {
 	SyncProgress float64 `json:"sync_progress,omitempty"`
 	RPCLatencyMs int64   `json:"rpc_latency_ms,omitempty"`
 	Reachable    bool    `json:"-"`
+	// Peers is the parsed admin_peers detail (#837): ip/client/version/caps/
+	// direction per connected peer. Always populated when admin_peers
+	// succeeds (parsing peers we already fetched is free); sendHeartbeat
+	// decides how often to actually attach it to the outgoing payload.
+	Peers []PeerDetail `json:"-"`
+}
+
+// PeerDetail is one connected peer, as reported by admin_peers. Field names
+// are already the camelCase shape skynet's heartbeat writer
+// (app/api/v1/nodes/[id]/heartbeat/route.ts) reads directly off
+// body.peerDetails.peers[] — see lib/heartbeat-normalize.ts, which only
+// renames the top-level peer_details -> peerDetails key.
+type PeerDetail struct {
+	// Enode is the peer's full enode:// URI (admin_peers' own "enode"
+	// field). skynet.peer_snapshots.peer_enode is NOT NULL with no default
+	// (#837), so the dashboard writer needs this on every row.
+	Enode         string   `json:"enode,omitempty"`
+	IP            string   `json:"ip,omitempty"`
+	Client        string   `json:"client,omitempty"`
+	ClientVersion string   `json:"clientVersion,omitempty"`
+	Caps          []string `json:"caps,omitempty"`
+	Direction     string   `json:"direction,omitempty"`
+}
+
+// PeerDiversity tallies peers by client family, matching the dashboard's
+// skynet.nodes peer_geth/peer_erigon/peer_nm/peer_reth/peer_unknown columns.
+type PeerDiversity struct {
+	Geth       int `json:"geth,omitempty"`
+	Erigon     int `json:"erigon,omitempty"`
+	Nethermind int `json:"nethermind,omitempty"`
+	Reth       int `json:"reth,omitempty"`
+	Unknown    int `json:"unknown,omitempty"`
+}
+
+// PeerDetails is the peer_details section of the heartbeat payload (#837).
+type PeerDetails struct {
+	Peers     []PeerDetail  `json:"peers"`
+	Diversity PeerDiversity `json:"diversity"`
+}
+
+// adminPeerEntry is the subset of geth/XDC's admin_peers response this agent
+// reads. Unrecognised/absent fields are left at zero value rather than
+// failing the whole peer — a single malformed entry must never drop the rest
+// or, worse, the heartbeat itself.
+type adminPeerEntry struct {
+	Enode   string   `json:"enode"`
+	Name    string   `json:"name"`
+	Caps    []string `json:"caps"`
+	Network struct {
+		RemoteAddress string `json:"remoteAddress"`
+		Inbound       bool   `json:"inbound"`
+	} `json:"network"`
+}
+
+// knownPeerClients maps a lowercased admin_peers `name` prefix (everything
+// before the first '/', e.g. "geth" from "geth/v1.10.26-.../linux-amd64/go1.19")
+// to the diversity bucket the dashboard tracks. Anything else is "unknown".
+var knownPeerClients = map[string]string{
+	"geth":       "geth",
+	"erigon":     "erigon",
+	"nethermind": "nethermind",
+	"reth":       "reth",
+	"xdc":        "geth", // the XDC client itself is a geth fork
+}
+
+// peerClientType derives the short client family from admin_peers' `name`
+// field (e.g. "geth/v1.10.26-stable-.../linux-amd64/go1.19" -> "geth").
+func peerClientType(name string) string {
+	head := name
+	if i := strings.Index(name, "/"); i >= 0 {
+		head = name[:i]
+	}
+	if ct, ok := knownPeerClients[strings.ToLower(head)]; ok {
+		return ct
+	}
+	return "unknown"
+}
+
+// peerIP strips the port from admin_peers' network.remoteAddress
+// ("1.2.3.4:30303" -> "1.2.3.4"; "[::1]:30303" -> "::1").
+func peerIP(remoteAddress string) string {
+	addr := strings.TrimPrefix(remoteAddress, "[")
+	if i := strings.LastIndex(addr, "]:"); i >= 0 {
+		return addr[:i]
+	}
+	if i := strings.LastIndex(addr, ":"); i >= 0 && !strings.Contains(addr, "]") {
+		return addr[:i]
+	}
+	return addr
+}
+
+// parseAdminPeers converts raw admin_peers entries into the peer_details
+// shape the dashboard writer expects. Never returns an error: a peer that
+// fails to unmarshal is skipped (best-effort, matching the rest of this
+// agent's fail-quiet contract) rather than dropping the whole heartbeat.
+func parseAdminPeers(raw []json.RawMessage) []PeerDetail {
+	peers := make([]PeerDetail, 0, len(raw))
+	for _, r := range raw {
+		var p adminPeerEntry
+		if err := json.Unmarshal(r, &p); err != nil {
+			continue
+		}
+		direction := "outbound"
+		if p.Network.Inbound {
+			direction = "inbound"
+		}
+		peers = append(peers, PeerDetail{
+			Enode:         p.Enode,
+			IP:            peerIP(p.Network.RemoteAddress),
+			Client:        peerClientType(p.Name),
+			ClientVersion: p.Name,
+			Caps:          p.Caps,
+			Direction:     direction,
+		})
+	}
+	return peers
+}
+
+// PeerDiversityOf tallies a peer list into the diversity bucket counts.
+func PeerDiversityOf(peers []PeerDetail) PeerDiversity {
+	var d PeerDiversity
+	for _, p := range peers {
+		switch p.Client {
+		case "geth":
+			d.Geth++
+		case "erigon":
+			d.Erigon++
+		case "nethermind":
+			d.Nethermind++
+		case "reth":
+			d.Reth++
+		default:
+			d.Unknown++
+		}
+	}
+	return d
 }
 
 // xdcClient queries the XDC node's JSON-RPC.
@@ -142,6 +278,10 @@ func (c *xdcClient) Health(ctx context.Context) (XDCHealth, error) {
 		return h, err
 	}
 	h.PeerCount = len(peers)
+	// Parsing the peer detail we already fetched costs nothing extra over
+	// the wire (#837) — sendHeartbeat decides how often to actually attach
+	// it to the outgoing payload.
+	h.Peers = parseAdminPeers(peers)
 
 	h.Reachable = true
 	h.RPCLatencyMs = time.Since(start).Milliseconds()

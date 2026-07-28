@@ -198,7 +198,18 @@ export async function POST(request: NextRequest) {
     const dockerImg  = body.dockerImage ?? null;
     const healthScore = body.healthScore ?? null;
 
-    // Consensus fields
+    // Consensus fields. #835: consensus_epoch (and this whole `consensus`
+    // sub-object) is vestigial in practice — no agent in the fleet computes
+    // or sends it (agent/main.go has zero epoch/consensus references), so
+    // node_metrics.consensus_epoch has been NULL in all 4.7M+ rows since
+    // inception. Consumers that need "the current epoch" now read
+    // lib/consensus-epoch.ts (sourced from skynet.masternode_snapshots,
+    // which #811 gave a real writer) instead of this column. Left wired
+    // here rather than removed: it's a harmless no-op today, dropping the
+    // column is a migration (out of scope for this change), and a future
+    // sender that does populate `consensus.epoch` would still land here
+    // without further changes — it just wouldn't be read as authoritative
+    // by the routes this fix touched.
     const consensus      = body.consensus ?? {};
     const consensusEpoch = consensus.epoch        ?? null;
     const consensusRound = consensus.round        ?? null;

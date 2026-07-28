@@ -85,6 +85,27 @@ describe('normalizeHeartbeatBody — Go agent flat snake_case payload', () => {
     const out = normalizeHeartbeatBody(AGENT_PAYLOAD) as any;
     expect(out.os).toEqual({ type: 'linux', arch: 'amd64' });
   });
+
+  it('#837: maps peer_details to the peerDetails key the heartbeat writer reads', () => {
+    const peerDetails = {
+      peers: [
+        { ip: '1.2.3.4', client: 'geth', clientVersion: 'geth/v1.10.26', caps: ['eth/66'], direction: 'outbound' },
+      ],
+      diversity: { geth: 1, erigon: 0, nethermind: 0, reth: 0, unknown: 0 },
+    };
+    const out = normalizeHeartbeatBody({ nodeId: 'x', peer_details: peerDetails }) as any;
+    expect(out.peerDetails).toEqual(peerDetails);
+  });
+
+  it('#837: canonical peerDetails wins over a snake_case duplicate', () => {
+    const canonical = { peers: [{ ip: 'canonical' }] };
+    const out = normalizeHeartbeatBody({
+      nodeId: 'x',
+      peerDetails: canonical,
+      peer_details: { peers: [{ ip: 'snake-loses' }] },
+    }) as any;
+    expect(out.peerDetails).toBe(canonical);
+  });
 });
 
 describe('normalizeHeartbeatBody — canonical payloads are not disturbed', () => {
@@ -175,6 +196,9 @@ describe('#772 drift guard — agent/main.go Heartbeat struct', () => {
     'disk_total_gb', 'disk_read_bps', 'disk_write_bps', 'disk_iops',
     'net_rx_bps', 'net_tx_bps', 'block_height', 'peer_count', 'is_syncing',
     'sync_progress', 'rpc_latency_ms', 'config_drift',
+    // #837: peer_details -> peerDetails (key rename only, see the two tests
+    // above and agent/xdc_health.go's PeerDetail/PeerDiversity).
+    'peer_details',
   ]);
 
   function heartbeatStructTags(): string[] {
@@ -215,7 +239,11 @@ describe('#772 drift guard — agent/main.go Heartbeat struct', () => {
     const unmapped: string[] = [];
     for (const tag of HANDLED) {
       if (tag === 'config_drift') continue; // passthrough, dual-accepted by the route schema
-      const out = normalizeHeartbeatBody({ [tag]: tag === 'os' ? 'linux' : 1 }) as any;
+      // peer_details is only renamed when it's a plain object (see the
+      // normalizer's isPlainObject guard); a bare `1` would never "land"
+      // and produce a false failure here, same reasoning as `os`.
+      const value = tag === 'os' ? 'linux' : tag === 'peer_details' ? { peers: [] } : 1;
+      const out = normalizeHeartbeatBody({ [tag]: value }) as any;
       // The raw snake_case key must have produced a canonical destination —
       // either a top-level camelCase key or an entry under system/os.
       const landed =
