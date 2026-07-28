@@ -24,6 +24,11 @@
  * Issue: #681 - Metric retention lifecycle (hourly rollup + S3 cold-tier export sweep)
  * Issue: #669 - OFAC/sanctions screening of validator and peer addresses (6-hour scan)
  * Issue: #499 - Blast broadcast delivery retry (60-second sweep, per-node fan-out backoff)
+ * Issue: #811 - Masternode snapshot collector (5-minute poll of the validator contract;
+ *               skynet.masternode_snapshots had zero writer anywhere in the repo)
+ * Issue: #814 - Peer mesh sync (5-minute sync of fleet-to-fleet peer edges from
+ *               skynet.peer_snapshots into skynet.peers; recordPeerObservation() had
+ *               zero callers anywhere in the repo)
  */
 
 import { startAlertEngine, stopAlertEngine, fireContractEventAlert } from '@/lib/alert-engine';
@@ -63,6 +68,8 @@ import { runDueSnapshots } from '@/lib/historical-exports';
 import { runMetricRetentionLifecycle, retentionConfigFromEnv } from '@/lib/metric-retention';
 import { startSanctionsScreeningMonitor, stopSanctionsScreeningMonitor } from '@/lib/sanctions-screening';
 import { retryDueFailedDeliveries } from '@/lib/blast';
+import { startMasternodeSnapshotCollector, stopMasternodeSnapshotCollector } from '@/lib/masternode-snapshot-collector';
+import { startPeerMeshSync, stopPeerMeshSync } from './peer-mesh';
 import { startWebhookDeliveryWorker, stopWebhookDeliveryWorker } from '@/lib/webhook-queue';
 import { recordStallPrediction as recordStallPredictionMetric } from '@/lib/metrics';
 import {
@@ -1311,6 +1318,37 @@ const jobs: JobConfig[] = [
     enabled: process.env.ENABLE_BROADCAST_RETRY !== 'false',
     intervalMs: parseInt(process.env.BROADCAST_RETRY_INTERVAL_MS || '60000', 10),
     startFunction: startBroadcastDeliveryRetry,
+  },
+  // Issue #811: masternode_snapshots had zero writer anywhere in the repo —
+  // every consumer (stake concentration, decentralization index, sanctions
+  // screening, operator attribution, validator scoring, the consensus war
+  // room, the validators/epoch-status/upgrades APIs) silently degraded to
+  // empty/zero data. Polls the XDC Validator contract (lib/masternode.ts,
+  // the only module that already knows how to read the live masternode set)
+  // every 5 minutes and upserts one row per candidate keyed on (address,
+  // epoch) — the unique constraint migration 122 added for this table.
+  {
+    name: 'MasternodeSnapshotCollector',
+    enabled: process.env.ENABLE_MASTERNODE_SNAPSHOT_COLLECTOR !== 'false',
+    intervalMs: parseInt(process.env.MASTERNODE_SNAPSHOT_INTERVAL_MS || '300000', 10),
+    startFunction: () =>
+      startMasternodeSnapshotCollector(parseInt(process.env.MASTERNODE_SNAPSHOT_INTERVAL_MS || '300000', 10)),
+    stopFunction: stopMasternodeSnapshotCollector,
+  },
+  // Issue #814: recordPeerObservation() (services/peer-mesh.ts) had zero
+  // callers anywhere in the codebase, so skynet.peers stayed empty forever
+  // and the mesh topology graph rendered every node with 0 inbound/outbound
+  // edges. Peer telemetry already arrives via the heartbeat route into
+  // skynet.peer_snapshots; every 5 minutes this matches each observed
+  // peer's remote_ip against skynet.nodes.node_ip to find fleet-to-fleet
+  // adjacency and records those edges.
+  {
+    name: 'PeerMeshSync',
+    enabled: process.env.ENABLE_PEER_MESH_SYNC !== 'false',
+    intervalMs: parseInt(process.env.PEER_MESH_SYNC_INTERVAL_MS || '300000', 10),
+    startFunction: () =>
+      startPeerMeshSync(parseInt(process.env.PEER_MESH_SYNC_INTERVAL_MS || '300000', 10)),
+    stopFunction: stopPeerMeshSync,
   },
 ];
 
