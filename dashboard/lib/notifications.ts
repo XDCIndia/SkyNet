@@ -5,7 +5,12 @@
 
 import { Incident } from '@/lib/db';
 import nodemailer from 'nodemailer';
-import { getTelegramBreaker, getSmtpBreaker } from '@/lib/outbound-breakers';
+import {
+  getTelegramBreaker,
+  getSmtpBreaker,
+  PermanentDestinationError,
+  RateLimitedError,
+} from '@/lib/outbound-breakers';
 import { logger } from '@/lib/logger';
 
 export interface AlertChannel {
@@ -31,12 +36,14 @@ export async function sendTelegramAlert(
     throw new Error('Missing Telegram configuration (botToken/chatId)');
   }
 
-  // #810 — shared breaker with every other Telegram call site (lib/telegram.ts,
-  // lib/alert-delivery.ts): short-circuits after repeated failures instead of
-  // always burning the full 10s timeout. Still throws on failure (same
-  // contract as before) so callers (sendAlert/sendAlertNotification) keep
-  // recording the failure rather than silently swallowing it.
-  await getTelegramBreaker().execute(async () => {
+  // #810 — breaker keyed per (botToken, chatId), not one shared 'telegram'
+  // breaker: short-circuits after repeated failures to THIS destination
+  // instead of always burning the full 10s timeout, without letting a dead
+  // destination mute every other Telegram call site. Still throws on
+  // failure (same contract as before) so callers (sendAlert/
+  // sendAlertNotification) keep recording the failure rather than silently
+  // swallowing it.
+  await getTelegramBreaker(token, chat).execute(async () => {
     const url = `https://api.telegram.org/bot${token}/sendMessage`;
 
     const response = await fetch(url, {
@@ -54,6 +61,15 @@ export async function sendTelegramAlert(
 
     if (!response.ok) {
       const error = await response.text();
+      const status = response.status;
+      // 429 = backpressure, not an outage; a non-429 4xx is a permanent
+      // per-destination problem (wrong chat, bot kicked). Neither should
+      // count toward this breaker tripping — only network errors, timeouts
+      // and 5xx do. See lib/outbound-breakers.ts.
+      if (status === 429) throw new RateLimitedError(`Telegram API error: ${error}`);
+      if (status >= 400 && status < 500) {
+        throw new PermanentDestinationError(`Telegram API error: ${error}`, status);
+      }
       throw new Error(`Telegram API error: ${error}`);
     }
   });
@@ -115,20 +131,38 @@ export async function sendEmailAlert(
     socketTimeout: 10_000,
   });
 
-  // Shared breaker for every outbound SMTP send: short-circuits after
-  // repeated failures instead of retrying the full connect+send sequence on
-  // every alert during an incident. Still throws on failure/OPEN state (same
-  // contract as before) so callers keep recording the failure.
+  // Breaker keyed per (host, account, recipient): short-circuits after
+  // repeated failures to THIS destination instead of retrying the full
+  // connect+send sequence on every alert during an incident, without a
+  // permanently-bouncing recipient muting delivery to anyone else on the
+  // same SMTP account. Still throws on failure/OPEN state (same contract as
+  // before) so callers keep recording the failure.
   try {
-    await getSmtpBreaker().execute(() =>
-      transporter.sendMail({
-        from,
-        to: email,
-        subject,
-        text: message.replace(/<[^>]+>/g, ''), // strip HTML for plain text
-        html: message.replace(/\n/g, '<br>'),
-      })
-    );
+    await getSmtpBreaker(host, user, email).execute(async () => {
+      try {
+        return await transporter.sendMail({
+          from,
+          to: email,
+          subject,
+          text: message.replace(/<[^>]+>/g, ''), // strip HTML for plain text
+          html: message.replace(/\n/g, '<br>'),
+        });
+      } catch (err: any) {
+        // SMTP reply codes are the inverse of HTTP's: 5xx is a PERMANENT
+        // failure (bad recipient, policy rejection, auth), 4xx is a
+        // TEMPORARY negative completion (try again later) — so only the
+        // 5xx case is a per-destination problem that must not trip the
+        // breaker. Connection-level errors (no responseCode: ECONNREFUSED,
+        // ETIMEDOUT, ESOCKET, ...) and 4xx count as real failures.
+        if (typeof err?.responseCode === 'number' && err.responseCode >= 500) {
+          throw new PermanentDestinationError(
+            `SMTP permanent failure (${err.responseCode}): ${err.message}`,
+            err.responseCode
+          );
+        }
+        throw err;
+      }
+    });
   } catch (err) {
     logger.error(
       `SMTP send failed (to=${email}, subject="${subject}")`,

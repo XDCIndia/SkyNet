@@ -11,17 +11,20 @@ import {
   stopAllManagedJobs,
 } from '@/lib/job-monitor';
 import { mockQuery } from '@/lib/test-utils';
+import { logger } from '@/lib/logger';
 
 describe('job-monitor (#375)', () => {
   beforeEach(() => {
     resetJobMonitor();
     mockQuery.mockReset();
     mockQuery.mockResolvedValue({ rows: [] });
+    vi.spyOn(logger, 'error').mockImplementation(() => {});
   });
 
   afterEach(() => {
     vi.useRealTimers();
     resetJobMonitor();
+    vi.restoreAllMocks();
   });
 
   describe('markJobStarted / markJobStopped', () => {
@@ -80,7 +83,7 @@ describe('job-monitor (#375)', () => {
       expect(state.lastSuccessAt).toBeNull();
     });
 
-    it(`raises a deduped alert after ${JOB_FAILURE_ALERT_THRESHOLD} consecutive failures`, () => {
+    it(`raises an alert after ${JOB_FAILURE_ALERT_THRESHOLD} consecutive failures`, () => {
       for (let i = 0; i < JOB_FAILURE_ALERT_THRESHOLD - 1; i++) {
         reportJobRun('TestJob', false, new Error('boom'));
       }
@@ -95,12 +98,60 @@ describe('job-monitor (#375)', () => {
       );
       expect(alertCalls).toHaveLength(1);
       expect(alertCalls[0][1]).toContain('job-failure-TestJob');
+      // The dedup key is the partial unique index's own WHERE predicate, not
+      // an app-side check — see lib/job-monitor.ts's raiseFailureAlert doc
+      // and the real-database proof in job-monitor-alert-db.test.ts.
+      expect(String(alertCalls[0][0])).toMatch(
+        /ON CONFLICT \(fingerprint\) WHERE status = 'active'.*DO NOTHING/s
+      );
+    });
 
-      // 4th failure: no second alert row (fingerprint dedup handled by ON CONFLICT)
-      reportJobRun('TestJob', false, new Error('boom'));
-      expect(
-        mockQuery.mock.calls.filter(([sql]) => String(sql).includes('INSERT INTO skynet.alerts'))
-      ).toHaveLength(1);
+    it(`keeps attempting the alert on every failure past the threshold (>= not ===) — a job failing 50 times in a row must not go quiet after the first alert`, () => {
+      // Defect: with `===` the alert was attempted exactly once per failure
+      // streak, so a job failing well past the threshold alerted once and
+      // then silently stopped trying. With `>=`, every tick past threshold
+      // re-attempts the insert; Postgres's `ON CONFLICT ... DO NOTHING`
+      // (matching the partial unique index's WHERE predicate) is what
+      // actually deduplicates the row when one is already active — proven
+      // against a real database, not this mock, in
+      // job-monitor-alert-db.test.ts.
+      for (let i = 0; i < JOB_FAILURE_ALERT_THRESHOLD; i++) {
+        reportJobRun('TestJob', false, new Error('boom'));
+      }
+      const afterThreshold = mockQuery.mock.calls.filter(([sql]) =>
+        String(sql).includes('INSERT INTO skynet.alerts')
+      ).length;
+      expect(afterThreshold).toBe(1);
+
+      // 47 more consecutive failures (well past the threshold) — each tick
+      // still calls raiseFailureAlert(); the fix is that it is NOT skipped.
+      for (let i = 0; i < 47; i++) {
+        reportJobRun('TestJob', false, new Error('still boom'));
+      }
+      const afterManyMore = mockQuery.mock.calls.filter(([sql]) =>
+        String(sql).includes('INSERT INTO skynet.alerts')
+      ).length;
+      expect(afterManyMore).toBeGreaterThan(afterThreshold);
+
+      const state = getJobState('TestJob')!;
+      expect(state.consecutiveFailures).toBe(JOB_FAILURE_ALERT_THRESHOLD + 47);
+    });
+
+    it('logs loudly (never silently swallows) when the alerts INSERT itself fails', async () => {
+      mockQuery.mockReset();
+      const dbError = new Error('relation "skynet.alerts" does not exist');
+      mockQuery.mockRejectedValue(dbError);
+
+      for (let i = 0; i < JOB_FAILURE_ALERT_THRESHOLD; i++) {
+        reportJobRun('TestJob', false, new Error('boom'));
+      }
+      // Flush the fire-and-forget query()'s rejection handler.
+      await new Promise((r) => setTimeout(r, 0));
+
+      expect(logger.error).toHaveBeenCalledWith(
+        expect.stringContaining('Failed to raise failure alert for "TestJob"'),
+        expect.any(Error)
+      );
     });
 
     it('resolves the failure alert on recovery after an alert was raised', () => {
@@ -121,6 +172,22 @@ describe('job-monitor (#375)', () => {
           params?.[0] === 'job-failure-TestJob'
       );
       expect(resolveCall).toBeDefined();
+    });
+
+    it('logs loudly (never silently swallows) when resolving the failure alert fails', async () => {
+      for (let i = 0; i < JOB_FAILURE_ALERT_THRESHOLD; i++) {
+        reportJobRun('TestJob', false, new Error('boom'));
+      }
+      mockQuery.mockReset();
+      mockQuery.mockRejectedValue(new Error('connection reset'));
+
+      reportJobRun('TestJob', true);
+      await new Promise((r) => setTimeout(r, 0));
+
+      expect(logger.error).toHaveBeenCalledWith(
+        expect.stringContaining('Failed to resolve failure alert for "TestJob"'),
+        expect.any(Error)
+      );
     });
 
     it('does not resolve anything when recovering from sub-threshold failures', () => {

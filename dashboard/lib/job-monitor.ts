@@ -88,19 +88,50 @@ function heartbeat(name: string): void {
 // Failure alerting (deduped by fingerprint)
 // ─────────────────────────────────────────────────────────────
 
+/**
+ * The only unique index on skynet.alerts.fingerprint is partial —
+ * `idx_alerts_fingerprint_active UNIQUE (fingerprint) WHERE status = 'active'
+ * AND fingerprint IS NOT NULL` (migration 038/113) — because a fingerprint
+ * may legitimately be reused across time (fire, resolve, fire again).
+ * Postgres cannot infer that partial index from a bare `ON CONFLICT
+ * (fingerprint)`; it requires a `WHERE` clause on the ON CONFLICT target
+ * that matches the index predicate exactly, or every insert raises 42P10
+ * ("no unique or exclusion constraint matching the ON CONFLICT
+ * specification"). That 42P10 is exactly what silently broke this alert for
+ * every scheduleJob() consumer — verified against a throwaway database with
+ * this table + index: the old `ON CONFLICT (fingerprint) DO UPDATE` errors
+ * every time, this one does not.
+ *
+ * DO NOTHING (rather than DO UPDATE) is deliberate: while the job is still
+ * failing there is already an active alert row for this fingerprint, and
+ * re-touching triggered_at on every tick would re-notify on-call every
+ * scheduleJob interval — noise, not signal. The row is only ever refreshed
+ * once the prior alert resolves (see resolveFailureAlert), which removes it
+ * from the partial index and lets a fresh failure streak insert cleanly.
+ */
 function raiseFailureAlert(state: InternalState): void {
   query(
     `INSERT INTO skynet.alerts
        (severity, title, message, status, fingerprint, triggered_at)
      VALUES ('critical', $1, $2, 'active', $3, NOW())
-     ON CONFLICT (fingerprint) DO UPDATE SET triggered_at = NOW(), status = 'active'`,
+     ON CONFLICT (fingerprint) WHERE status = 'active' AND fingerprint IS NOT NULL
+     DO NOTHING`,
     [
       `Background job failing: ${state.name}`,
       `Job "${state.name}" has failed ${state.consecutiveFailures} consecutive runs. ` +
         `Last error: ${state.lastError ?? 'unknown'}.`,
       `job-failure-${state.name}`,
     ]
-  ).catch(() => {});
+  ).catch((err) => {
+    // This used to be a silent `.catch(() => {})` — the exact reason a
+    // broken INSERT (42P10) went unnoticed while SealingAccountability (and
+    // every other scheduleJob consumer) failed repeatedly with zero alert
+    // rows ever written. Never swallow this quietly again.
+    logger.error(
+      `[JobMonitor] Failed to raise failure alert for "${state.name}"`,
+      err instanceof Error ? err : new Error(String(err))
+    );
+  });
 }
 
 function resolveFailureAlert(name: string): void {
@@ -109,7 +140,12 @@ function resolveFailureAlert(name: string): void {
         SET status = 'resolved', resolved_at = NOW()
       WHERE fingerprint = $1 AND status = 'active'`,
     [`job-failure-${name}`]
-  ).catch(() => {});
+  ).catch((err) => {
+    logger.error(
+      `[JobMonitor] Failed to resolve failure alert for "${name}"`,
+      err instanceof Error ? err : new Error(String(err))
+    );
+  });
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -156,7 +192,12 @@ export function reportJobRun(name: string, ok: boolean, error?: unknown): void {
   logger.error(`[JobMonitor] Background job "${name}" failed (${s.consecutiveFailures} consecutive)`, {
     error: s.lastError,
   });
-  if (s.consecutiveFailures === JOB_FAILURE_ALERT_THRESHOLD) raiseFailureAlert(s);
+  // >= (not ===): with strict equality the alert was attempted exactly once
+  // per failure streak, so a job failing 50 times in a row alerted once and
+  // then went quiet for the remaining 47 runs. raiseFailureAlert() is safe
+  // to call every tick past the threshold — the DO NOTHING upsert above
+  // means only the first call after the streak began actually inserts a row.
+  if (s.consecutiveFailures >= JOB_FAILURE_ALERT_THRESHOLD) raiseFailureAlert(s);
 }
 
 export interface ScheduleJobOptions {

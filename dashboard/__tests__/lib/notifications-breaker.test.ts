@@ -32,7 +32,7 @@ describe('lib/notifications.ts — Telegram circuit breaker (#810)', () => {
     process.env.TELEGRAM_BOT_TOKEN = 'test-token';
     process.env.TELEGRAM_CHAT_ID = 'test-chat';
     // Full isolation from any other suite that touched the shared breaker.
-    getTelegramBreaker().forceClose();
+    getTelegramBreaker('t', 'c').forceClose();
   });
 
   afterEach(() => {
@@ -48,7 +48,7 @@ describe('lib/notifications.ts — Telegram circuit breaker (#810)', () => {
       await expect(sendTelegramAlert('t', 'c', 'msg')).rejects.toThrow();
     }
     expect(mockFetch).toHaveBeenCalledTimes(5);
-    expect(getTelegramBreaker().getState()).toBe(CircuitState.OPEN);
+    expect(getTelegramBreaker('t', 'c').getState()).toBe(CircuitState.OPEN);
 
     // 6th call short-circuits — no network call, no 10s wait.
     mockFetch.mockClear();
@@ -61,7 +61,7 @@ describe('lib/notifications.ts — Telegram circuit breaker (#810)', () => {
     for (let i = 0; i < 5; i++) {
       await expect(sendTelegramAlert('t', 'c', 'msg')).rejects.toThrow();
     }
-    expect(getTelegramBreaker().getState()).toBe(CircuitState.OPEN);
+    expect(getTelegramBreaker('t', 'c').getState()).toBe(CircuitState.OPEN);
 
     const incident = {
       id: 1,
@@ -91,7 +91,7 @@ describe('lib/notifications.ts — Telegram circuit breaker (#810)', () => {
     for (let i = 0; i < 5; i++) {
       await expect(sendTelegramAlert('t', 'c', 'msg')).rejects.toThrow();
     }
-    expect(getTelegramBreaker().getState()).toBe(CircuitState.OPEN);
+    expect(getTelegramBreaker('t', 'c').getState()).toBe(CircuitState.OPEN);
 
     mockFetch.mockClear();
     vi.advanceTimersByTime(60_001); // resetTimeoutMs from lib/outbound-breakers.ts
@@ -100,7 +100,7 @@ describe('lib/notifications.ts — Telegram circuit breaker (#810)', () => {
     mockFetch.mockResolvedValueOnce({ ok: true });
     await sendTelegramAlert('t', 'c', 'recovered');
     expect(mockFetch).toHaveBeenCalledTimes(1);
-    expect(getTelegramBreaker().getState()).toBe(CircuitState.CLOSED);
+    expect(getTelegramBreaker('t', 'c').getState()).toBe(CircuitState.CLOSED);
   });
 });
 
@@ -112,7 +112,7 @@ describe('lib/notifications.ts — SMTP circuit breaker (#810)', () => {
     process.env.SMTP_HOST = 'smtp.example.com';
     process.env.SMTP_USER = 'user';
     process.env.SMTP_PASS = 'pass';
-    getSmtpBreaker().forceClose();
+    getSmtpBreaker('smtp.example.com', 'user', 'ops@example.com').forceClose();
   });
 
   afterEach(() => {
@@ -129,7 +129,7 @@ describe('lib/notifications.ts — SMTP circuit breaker (#810)', () => {
       await expect(sendEmailAlert('ops@example.com', 'Alert', 'body')).rejects.toThrow();
     }
     expect(sendMailMock).toHaveBeenCalledTimes(5);
-    expect(getSmtpBreaker().getState()).toBe(CircuitState.OPEN);
+    expect(getSmtpBreaker('smtp.example.com', 'user', 'ops@example.com').getState()).toBe(CircuitState.OPEN);
 
     sendMailMock.mockClear();
     await expect(sendEmailAlert('ops@example.com', 'Alert', 'body')).rejects.toThrow(/circuit breaker|OPEN/i);
@@ -141,7 +141,7 @@ describe('lib/notifications.ts — SMTP circuit breaker (#810)', () => {
     for (let i = 0; i < 5; i++) {
       await expect(sendEmailAlert('ops@example.com', 'Alert', 'body')).rejects.toThrow();
     }
-    expect(getSmtpBreaker().getState()).toBe(CircuitState.OPEN);
+    expect(getSmtpBreaker('smtp.example.com', 'user', 'ops@example.com').getState()).toBe(CircuitState.OPEN);
 
     const incident = {
       id: 2,
@@ -169,7 +169,7 @@ describe('lib/notifications.ts — SMTP circuit breaker (#810)', () => {
     for (let i = 0; i < 5; i++) {
       await expect(sendEmailAlert('ops@example.com', 'Alert', 'body')).rejects.toThrow();
     }
-    expect(getSmtpBreaker().getState()).toBe(CircuitState.OPEN);
+    expect(getSmtpBreaker('smtp.example.com', 'user', 'ops@example.com').getState()).toBe(CircuitState.OPEN);
 
     sendMailMock.mockClear();
     vi.advanceTimersByTime(60_001);
@@ -177,6 +177,6 @@ describe('lib/notifications.ts — SMTP circuit breaker (#810)', () => {
     sendMailMock.mockResolvedValueOnce({ messageId: 'ok' });
     await sendEmailAlert('ops@example.com', 'Alert', 'recovered');
     expect(sendMailMock).toHaveBeenCalledTimes(1);
-    expect(getSmtpBreaker().getState()).toBe(CircuitState.CLOSED);
+    expect(getSmtpBreaker('smtp.example.com', 'user', 'ops@example.com').getState()).toBe(CircuitState.CLOSED);
   });
 });

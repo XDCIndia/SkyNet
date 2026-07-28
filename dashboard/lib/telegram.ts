@@ -15,7 +15,7 @@
  */
 
 import { logger } from '@/lib/logger';
-import { getTelegramBreaker } from '@/lib/outbound-breakers';
+import { getTelegramBreaker, PermanentDestinationError, RateLimitedError } from '@/lib/outbound-breakers';
 import { CircuitBreakerError } from '@/lib/circuit-breaker';
 
 export interface TelegramConfig {
@@ -81,11 +81,11 @@ export class TelegramBot {
       return false;
     }
 
-    // #810 — shared breaker with every other Telegram call site: a
-    // downstream outage short-circuits future sends instead of burning the
-    // full 10s timeout on each one.
+    // #810 — breaker keyed per (botToken, chatId): a downstream outage
+    // short-circuits future sends to THIS chat instead of burning the full
+    // 10s timeout on each one, without muting delivery to any other chat.
     try {
-      return await getTelegramBreaker().execute(async () => {
+      return await getTelegramBreaker(this.config.botToken, this.config.chatId).execute(async () => {
         const res = await fetch(
           `https://api.telegram.org/bot${this.config.botToken}/sendMessage`,
           {
@@ -103,7 +103,17 @@ export class TelegramBot {
 
         if (!res.ok) {
           const body = await res.text();
-          throw new Error(`Telegram API error: ${res.status} ${body}`);
+          const message = `Telegram API error: ${res.status} ${body}`;
+          // 429 is backpressure (Telegram asking us to slow down), not an
+          // outage; a 4xx other than 429 is a permanent per-destination
+          // problem (wrong chat id, bot removed from the group). Neither
+          // should trip a breaker shared with other, healthy destinations
+          // — see lib/outbound-breakers.ts.
+          if (res.status === 429) throw new RateLimitedError(message);
+          if (res.status >= 400 && res.status < 500) {
+            throw new PermanentDestinationError(message, res.status);
+          }
+          throw new Error(message);
         }
 
         return true;
