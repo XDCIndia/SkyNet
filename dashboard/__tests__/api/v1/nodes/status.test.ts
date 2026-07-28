@@ -40,7 +40,14 @@ function mockStatusQueries({
     .mockResolvedValueOnce({ rows: incidents }) // incidents
     .mockResolvedValueOnce({ rows: peers }) // active peers
     .mockResolvedValueOnce({ rows: commands }) // pending commands
-    .mockResolvedValueOnce({ rows: rateSamples }); // rate samples
+    .mockResolvedValueOnce({ rows: rateSamples }) // rate samples
+    // #835: getCurrentEpoch() (lib/consensus-epoch.ts) runs next, via
+    // queryOne — the same mockQuery queue. It's only skipped when the
+    // metrics row already carries a non-null consensus_epoch, which none of
+    // these fixtures do, so it always fires here. Resolves to undefined (no
+    // masternode_snapshots row) — this suite is about network-height
+    // resolution, not epoch fallback.
+    .mockResolvedValueOnce(undefined);
   if (networkHeightFallback !== undefined) {
     mockQuery.mockResolvedValueOnce({ rows: [{ network_height: String(networkHeightFallback) }] });
   }
