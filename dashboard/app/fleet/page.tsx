@@ -7,6 +7,7 @@ import { SkeletonTableRows } from '@/components/Skeleton';
 import { useDelayedLoading } from '@/lib/hooks/useDelayedLoading';
 import { useWebSocket } from '@/lib/hooks/useWebSocket';
 import { formatTimeAgo } from '@/lib/formatters';
+import AtRiskPanel from './components/AtRiskPanel';
 import { 
   Server, 
   AlertTriangle, 
@@ -545,6 +546,9 @@ export default function FleetPage() {
             <div className="text-2xl font-bold font-mono-nums text-[var(--critical)]">{stats.offlineNodes}</div>
           </div>
         </div>
+
+        {/* At-Risk Masternodes (#471) — self-hides when no node is at risk */}
+        <AtRiskPanel />
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <div className="card-xdc lg:col-span-2">

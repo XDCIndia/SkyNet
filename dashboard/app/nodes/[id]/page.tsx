@@ -54,6 +54,7 @@ import {
   RPCMatrix,
   ContainerPanel,
   ConsensusPanel,
+  EpochDutyPanel,
   RestartHistory,
   type NodeDetail,
   type NodeStatus,
@@ -871,6 +872,9 @@ export default function NodeDetailPage() {
           blockHeight={status.blockHeight}
           chainId={status.consensus?.chainId}
         />
+
+        {/* Sealing Duty + Penalty Risk (#471/#473) — self-hides when node has no epoch duty data */}
+        <EpochDutyPanel nodeId={nodeId} />
 
         {/* System Information Card with 3D styling */}
         <div className="card-xdc [perspective:1000px]">

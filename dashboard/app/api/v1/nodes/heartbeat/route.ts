@@ -539,6 +539,84 @@ export async function POST(request: NextRequest) {
       [blockHeight, nodeId, isSyncing]
     );
 
+    // #471/#473: persist epoch duty report + detect proven slot misses
+    const epochDuty = body.epochDuty;
+    if (epochDuty) {
+      try {
+        const prevDuty = await client.query(
+          `SELECT missed FROM skynet.node_epoch_duty WHERE node_id = $1 AND epoch = $2`,
+          [nodeId, epochDuty.epoch]
+        );
+        await client.query(
+          `INSERT INTO skynet.node_epoch_duty
+             (node_id, epoch, in_set, set_index, set_size, epoch_start_block,
+              assigned, sealed, missed, next_block_in, clock_offset_ms, updated_at)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,NOW())
+           ON CONFLICT (node_id, epoch) DO UPDATE SET
+             in_set            = EXCLUDED.in_set,
+             set_index         = EXCLUDED.set_index,
+             set_size          = EXCLUDED.set_size,
+             epoch_start_block = EXCLUDED.epoch_start_block,
+             assigned          = EXCLUDED.assigned,
+             sealed            = EXCLUDED.sealed,
+             missed            = EXCLUDED.missed,
+             next_block_in     = EXCLUDED.next_block_in,
+             clock_offset_ms   = EXCLUDED.clock_offset_ms,
+             updated_at        = NOW()`,
+          [
+            nodeId, epochDuty.epoch, epochDuty.inSet ?? null, epochDuty.index ?? null,
+            epochDuty.setSize ?? null, epochDuty.epochStart ?? null,
+            epochDuty.assigned ?? 0, epochDuty.sealed ?? 0, epochDuty.missed ?? 0,
+            epochDuty.nextBlockIn ?? null, body.clockOffsetMs ?? null,
+          ]
+        );
+
+        // Miss incremented between heartbeats → one event + one alert per miss.
+        // UNIQUE(node_id, epoch, miss_count) makes this idempotent across retries.
+        const prevMissed: number = prevDuty.rows[0]?.missed ?? 0;
+        const newMissed: number = epochDuty.missed ?? 0;
+        if (newMissed > prevMissed) {
+          const nodeRow = await client.query(
+            `SELECT name FROM skynet.nodes WHERE id = $1`, [nodeId]
+          );
+          const nodeName: string = nodeRow.rows[0]?.name || nodeId;
+          const { fireAlert } = await import('@/lib/alert-trigger-engine');
+
+          for (let mc = prevMissed + 1; mc <= newMissed; mc++) {
+            const ins = await client.query(
+              `INSERT INTO skynet.slot_miss_events (node_id, epoch, miss_count, assigned)
+               VALUES ($1, $2, $3, $4)
+               ON CONFLICT DO NOTHING
+               RETURNING id`,
+              [nodeId, epochDuty.epoch, mc, epochDuty.assigned ?? 0]
+            );
+            if (ins.rows.length === 0) continue; // already alerted for this miss
+
+            // A slot miss is a point-in-time event: resolve prior miss alerts so
+            // the engine cooldown doesn't suppress the new one.
+            await client.query(
+              `UPDATE skynet.alerts SET status = 'resolved', resolved_at = NOW()
+               WHERE rule_type = 'slot_miss' AND node_id = $1 AND status != 'resolved'`,
+              [nodeId]
+            );
+            await fireAlert(client, {
+              ruleType: 'slot_miss',
+              nodeId,
+              nodeName,
+              severity: 'warning',
+              title: `Missed sealing slot on ${nodeName}`,
+              message: `Epoch ${epochDuty.epoch}: miss #${mc} of ${epochDuty.assigned ?? 0} assigned slots (${epochDuty.sealed ?? 0} sealed so far)`,
+            });
+          }
+        }
+      } catch (dutyErr: any) {
+        // epoch duty tables may not exist yet (pre-migration) — never break heartbeats
+        if (!dutyErr.message?.includes('does not exist')) {
+          console.error('[heartbeat] epochDuty persist error:', dutyErr.message);
+        }
+      }
+    }
+
     // Async alert evaluation — fire-and-forget, don't block heartbeat response
     // Evaluate every 5th heartbeat to reduce DB load (use modulo on timestamp minutes)
     const now = new Date();

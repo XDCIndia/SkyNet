@@ -10,6 +10,7 @@
 
 import { startAlertEngine as startLegacyAlertEngine } from './alert-trigger';
 import { startAlertEngine } from '@/lib/alert-trigger-engine';
+import { startPenaltyRadar } from '@/lib/penalty-radar';
 import { query } from '@/lib/db';
 import { logger } from '@/lib/logger';
 import { startNodeDiscovery } from './node-discovery';
@@ -426,6 +427,13 @@ const jobs: JobConfig[] = [
     enabled: process.env.ENABLE_INVALID_ANCESTOR_DETECTOR !== 'false',
     intervalMs: 5 * 60_000,
     startFunction: startInvalidAncestorDetector,
+  },
+  // Issue #471/#473: Penalty radar + epoch sealing summaries
+  {
+    name: 'PenaltyRadar',
+    enabled: process.env.ENABLE_PENALTY_RADAR !== 'false',
+    intervalMs: 60_000,
+    startFunction: () => startPenaltyRadar(parseInt(process.env.PENALTY_RADAR_INTERVAL || '60000', 10)),
   },
 ];
 
