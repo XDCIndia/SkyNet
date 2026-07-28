@@ -85,10 +85,16 @@ interface ByClientRow {
   avg_peers: number | null;
   min_peers: number | null;
   avg_latency_ms: number | null;
-  p50_latency_ms: number | null;
-  p95_latency_ms: number | null;
-  avg_disk_used_gb: number | null;
-  avg_disk_total_gb: number | null;
+  // #854: renamed from p50/p95_latency_ms — these are now the percentile
+  // across nodes' own per-bucket average latency (computed from the
+  // node_metrics_hourly rollup for older data), not across raw per-sample
+  // readings, so the field name says "node" to avoid implying otherwise.
+  p50_node_latency_ms: number | null;
+  p95_node_latency_ms: number | null;
+  // #854: replaces avg_disk_used_gb/avg_disk_total_gb — the hourly rollup
+  // that now backs older buckets never stored per-node disk GB, only
+  // percent, so this is the field both tiers can answer exactly.
+  avg_disk_percent: number | null;
   node_count: string | number;
 }
 
@@ -113,10 +119,10 @@ interface ClientSummary {
   peerDrop: boolean;
   avgP50LatencyMs: number | null;
   avgP95LatencyMs: number | null;
-  /** GB/day disk growth, derived from first vs. last bucket's avg_disk_used_gb. */
-  diskGrowthGbPerDay: number | null;
-  latestDiskUsedGb: number | null;
-  diskTotalGb: number | null;
+  /** %/day disk growth, derived from first vs. last bucket's avg_disk_percent
+   *  (#854: was GB/day off avg_disk_used_gb, which the rollup can't answer). */
+  diskGrowthPctPerDay: number | null;
+  latestDiskPercent: number | null;
   /** Days until disk-full at the current growth rate; null when stable/shrinking. */
   daysUntilFull: number | null;
 }
@@ -797,23 +803,27 @@ export default function AnalyticsPage() {
 
       // RPC latency: average of the per-bucket percentiles (an
       // approximation of the range's p50/p95 — exact would require raw
-      // samples, which we deliberately never pull client-side).
-      const p50Values = sorted.map(b => b.p50_latency_ms).filter((v): v is number => v != null);
-      const p95Values = sorted.map(b => b.p95_latency_ms).filter((v): v is number => v != null);
+      // samples, which we deliberately never pull client-side). #854: these
+      // percentiles are now computed across nodes' own per-bucket averages
+      // rather than raw samples — see p50_node_latency_ms doc above.
+      const p50Values = sorted.map(b => b.p50_node_latency_ms).filter((v): v is number => v != null);
+      const p95Values = sorted.map(b => b.p95_node_latency_ms).filter((v): v is number => v != null);
       const avgP50LatencyMs = p50Values.length > 0 ? p50Values.reduce((a, b) => a + b, 0) / p50Values.length : null;
       const avgP95LatencyMs = p95Values.length > 0 ? p95Values.reduce((a, b) => a + b, 0) / p95Values.length : null;
 
-      // Disk growth: GB/day from first vs. last bucket, then project days
-      // until full at that rate.
-      const firstDisk = first.avg_disk_used_gb;
-      const latestDiskUsedGb = last.avg_disk_used_gb ?? null;
-      const diskTotalGb = last.avg_disk_total_gb ?? null;
+      // Disk growth: %/day from first vs. last bucket, then project days
+      // until full (100%) at that rate. #854: was GB/day off
+      // avg_disk_used_gb/avg_disk_total_gb — the node_metrics_hourly rollup
+      // that now backs older buckets never stored per-node disk GB, only
+      // disk_percent, so the projection is expressed in percent instead.
+      const firstDiskPct = first.avg_disk_percent;
+      const latestDiskPercent = last.avg_disk_percent ?? null;
       const elapsedDays = byClient.totalSeconds / 86400;
-      const diskGrowthGbPerDay = firstDisk != null && latestDiskUsedGb != null && elapsedDays > 0
-        ? (latestDiskUsedGb - firstDisk) / elapsedDays
+      const diskGrowthPctPerDay = firstDiskPct != null && latestDiskPercent != null && elapsedDays > 0
+        ? (latestDiskPercent - firstDiskPct) / elapsedDays
         : null;
-      const daysUntilFull = diskGrowthGbPerDay != null && diskGrowthGbPerDay > 0.001 && diskTotalGb != null && latestDiskUsedGb != null
-        ? Math.max(0, (diskTotalGb - latestDiskUsedGb) / diskGrowthGbPerDay)
+      const daysUntilFull = diskGrowthPctPerDay != null && diskGrowthPctPerDay > 0.001 && latestDiskPercent != null
+        ? Math.max(0, (100 - latestDiskPercent) / diskGrowthPctPerDay)
         : null;
 
       summaries.push({
@@ -826,9 +836,8 @@ export default function AnalyticsPage() {
         peerDrop,
         avgP50LatencyMs,
         avgP95LatencyMs,
-        diskGrowthGbPerDay,
-        latestDiskUsedGb,
-        diskTotalGb,
+        diskGrowthPctPerDay,
+        latestDiskPercent,
         daysUntilFull,
       });
     }
@@ -1213,14 +1222,14 @@ export default function AnalyticsPage() {
                             </span>
                             <div className="text-right">
                               <p className="text-xs text-[var(--text-primary)] font-mono-nums">
-                                {c.diskGrowthGbPerDay != null
-                                  ? `${c.diskGrowthGbPerDay >= 0 ? '+' : ''}${c.diskGrowthGbPerDay.toFixed(2)} GB/day`
+                                {c.diskGrowthPctPerDay != null
+                                  ? `${c.diskGrowthPctPerDay >= 0 ? '+' : ''}${c.diskGrowthPctPerDay.toFixed(2)}%/day`
                                   : 'n/a'}
                               </p>
                               <p className={`text-xs ${critical ? 'text-[var(--critical)]' : 'text-[var(--text-tertiary)]'}`}>
                                 {c.daysUntilFull != null
                                   ? `~${Math.round(c.daysUntilFull)}d until full`
-                                  : c.diskGrowthGbPerDay != null && c.diskGrowthGbPerDay <= 0
+                                  : c.diskGrowthPctPerDay != null && c.diskGrowthPctPerDay <= 0
                                   ? 'stable'
                                   : '—'}
                               </p>

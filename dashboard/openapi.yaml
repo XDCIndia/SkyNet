@@ -1287,10 +1287,15 @@ paths:
     get:
       summary: Per-client-software comparison analytics (#103)
       description: >-
-        Sync speed (block height delta), peer trends, RPC latency (p50/p95)
-        and disk growth, bucketed over 24h/7d/30d/90d and grouped by
+        Sync speed (block height delta), peer trends, RPC latency
+        (p50_node_latency_ms/p95_node_latency_ms — percentile across nodes'
+        own per-bucket average latency, not raw samples) and disk usage
+        (avg_disk_percent), bucketed over 24h/7d/30d/90d and grouped by
         client_type (geth/erigon/reth/besu/nethermind). Powers the
-        /analytics "Performance by Client" section.
+        /analytics "Performance by Client" section. #854: answers the older
+        part of any range from the skynet.node_metrics_hourly rollup, with
+        raw skynet.node_metrics bounded to just the still-unrolled tail, so
+        the query plan never sorts raw rows to disk.
       operationId: getAnalyticsByClient
       tags: [v1, analytics]
       security: []

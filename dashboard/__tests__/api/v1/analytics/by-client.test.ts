@@ -1,17 +1,32 @@
 /**
- * Integration tests for GET /api/v1/analytics/by-client (#103).
+ * Integration tests for GET /api/v1/analytics/by-client (#103, #854).
  *
  * Per-client-software (geth/erigon/reth/besu/nethermind) comparison feed for
  * the /analytics "Performance by Client" section — sync speed, peer trends,
- * RPC latency percentiles and disk growth, bucketed the same way as the
+ * RPC latency percentiles and disk usage, bucketed the same way as the
  * sibling /api/v1/analytics route (#802's portable epoch-floor bucketing,
  * not the TimescaleDB-only time_bucket()).
  *
+ * #854: this route used to GROUP BY (bucket, client_type) directly over raw
+ * skynet.node_metrics, which spilled an external merge sort to disk at every
+ * range. It now UNIONs the skynet.node_metrics_hourly rollup (older portion)
+ * with a raw tail bounded to just the still-unrolled data (#804 shape — see
+ * fleet/status/route.ts's peak_metrics CTE), pre-aggregated to one row per
+ * (bucket, node) before any percentile_cont or outer GROUP BY. The response
+ * shape changed as part of that fix: p50/p95_latency_ms → p50/p95_node_
+ * latency_ms (percentile across nodes' own averages, not raw samples) and
+ * avg_disk_used_gb/avg_disk_total_gb → avg_disk_percent (the rollup has no
+ * per-node disk GB column). See the route's own doc comment for the full
+ * rationale.
+ *
  * These tests mock @/lib/db (via lib/test-utils), so they verify response
  * shape, range handling and query-parameter wiring — not that the SQL is
- * valid against a real Postgres.
+ * valid against a real Postgres (that was verified separately with
+ * EXPLAIN (ANALYZE, BUFFERS) against production, read-only, for the #854 PR).
  */
 
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { GET } from '@/app/api/v1/analytics/by-client/route';
 import { createMockRequest, mockQuery } from '@/lib/test-utils';
@@ -24,10 +39,9 @@ const ROW = {
   avg_peers: 8.5,
   min_peers: 6,
   avg_latency_ms: 42.1,
-  p50_latency_ms: 40,
-  p95_latency_ms: 60,
-  avg_disk_used_gb: 120.5,
-  avg_disk_total_gb: 500,
+  p50_node_latency_ms: 40,
+  p95_node_latency_ms: 60,
+  avg_disk_percent: 62.3,
   node_count: '2',
 };
 
@@ -95,7 +109,7 @@ describe('GET /api/v1/analytics/by-client', () => {
     const req = createMockRequest('GET', '/api/v1/analytics/by-client?range=7d');
     await GET(req);
     const [queryText] = mockQuery.mock.calls[0] as [string, unknown[]];
-    expect(queryText).toContain('JOIN skynet.nodes n ON n.id = nm.node_id');
+    expect(queryText).toContain('JOIN skynet.nodes n ON n.id = nb.node_id');
     expect(queryText).toContain('client_type');
     expect(queryText).toContain('percentile_cont(0.5)');
     expect(queryText).toContain('percentile_cont(0.95)');
@@ -109,5 +123,62 @@ describe('GET /api/v1/analytics/by-client', () => {
     const body = await res.json();
     expect(body.success).toBe(true);
     expect(body.data.timeseries).toEqual([]);
+  });
+
+  // ─────────────────────────────────────────────────────────────
+  // #854 query-shape guard: the whole point of this fix is that the plan
+  // never sorts raw node_metrics rows. We can't run EXPLAIN against a mocked
+  // DB, so — in the style of the migration guard in __tests__/lib/sla.test.ts
+  // — pin the static SQL shape that makes that true: the rollup UNION is
+  // present, percentile_cont orders by the pre-aggregated per-(bucket,node)
+  // CTE column rather than a raw table column, and the raw side is grouped
+  // (never a bare GROUP BY over the whole requested range).
+  // ─────────────────────────────────────────────────────────────
+  describe('#854 — no external-merge-sort query shape', () => {
+    const routeSource = fs.readFileSync(
+      path.resolve(__dirname, '../../../../app/api/v1/analytics/by-client/route.ts'),
+      'utf-8'
+    );
+
+    it('UNIONs the node_metrics_hourly rollup with a bounded raw tail (#804 shape)', () => {
+      expect(routeSource).toContain('FROM skynet.node_metrics_hourly h');
+      expect(routeSource).toContain('UNION ALL');
+      // Raw tail is bounded to what's newer than the newest completed rollup
+      // bucket — never the full requested range.
+      expect(routeSource).toMatch(
+        /collected_at > COALESCE\(\(SELECT MAX\(bucket\) FROM skynet\.node_metrics_hourly\)/
+      );
+    });
+
+    it('never runs percentile_cont ordered by a raw node_metrics column', () => {
+      // The only percentile_cont calls order by the CTE's pre-aggregated
+      // per-node column (nb.avg_rpc_latency_ms), not nm.rpc_latency_ms —
+      // ordering by the latter is exactly what sorted every raw row and
+      // spilled to disk before this fix.
+      const percentileCalls = [...routeSource.matchAll(/percentile_cont\([^)]*\)\s+WITHIN GROUP\s*\(ORDER BY ([^)]+)\)/g)];
+      expect(percentileCalls.length).toBeGreaterThanOrEqual(2);
+      for (const match of percentileCalls) {
+        expect(match[1]).toContain('nb.avg_rpc_latency_ms');
+        expect(match[1]).not.toContain('nm.rpc_latency_ms');
+      }
+    });
+
+    it('pre-aggregates the raw tail to one row per (bucket, node) before the outer query', () => {
+      // GROUP BY 1, nm.node_id inside the raw-tail branch — never a bare
+      // SELECT ... FROM node_metrics GROUP BY bucket, client_type.
+      expect(routeSource).toMatch(/GROUP BY 1, nm\.node_id/);
+    });
+
+    it('response fields are honest about the #854 semantics change', () => {
+      // Renamed rather than left ambiguous: percentile across nodes' own
+      // averages, and a disk field the rollup can actually answer.
+      expect(routeSource).toContain('as p50_node_latency_ms');
+      expect(routeSource).toContain('as p95_node_latency_ms');
+      expect(routeSource).toContain('as avg_disk_percent');
+      // The old GB fields are gone as SELECT column aliases (mentions in doc
+      // comments explaining the #854 rename are expected and fine).
+      expect(routeSource).not.toContain('as avg_disk_used_gb');
+      expect(routeSource).not.toContain('as avg_disk_total_gb');
+    });
   });
 });
