@@ -6,6 +6,7 @@ import {
   assignSlots,
   computeSealingAccountability,
   getEpochSealing,
+  backfillRecentEpochs,
 } from '@/lib/sealing-accountability';
 import { mockQuery } from '@/lib/test-utils';
 
@@ -202,5 +203,85 @@ describe('getEpochSealing', () => {
 
     const result = await getEpochSealing(7004);
     expect(result.status).toBe('no_data');
+  });
+});
+
+// #813: the backfill job (services/background-jobs.ts's 'SealingAccountability',
+// every 5 min) used to swallow every failure unconditionally, so a
+// permanently-failing RPC dependency ran forever without ever tripping the
+// scheduler's own consecutive-failure alert (lib/job-monitor.ts). It must now
+// throw when the RPC dependency is the reason nothing got persisted, so
+// scheduleJob's existing reportJobRun(name, false, err) — and the alert it
+// raises after JOB_FAILURE_ALERT_THRESHOLD consecutive cycles — actually
+// fires.
+describe('backfillRecentEpochs (#813)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('throws when the masternode-set RPC is unavailable, stopping after the first failed epoch', async () => {
+    const blockQuerySqls: string[] = [];
+    mockQuery.mockImplementation(async (sql: string) => {
+      if (sql.includes('MAX(number)')) return [{ max_number: '9000' }];
+      if (sql.includes('skynet.sealing_stats')) return []; // never cached
+      if (sql.includes('skynet.stats_blocks')) {
+        blockQuerySqls.push(sql);
+        return [{ number: '9000', miner: MN_A }];
+      }
+      return [];
+    });
+    const fetchMock = vi.fn().mockRejectedValue(new Error('RPC error: 403'));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(backfillRecentEpochs(3)).rejects.toThrow(
+      /masternode-set RPC unavailable \(stopped after 1 of 3 epoch/
+    );
+    // #813 cost reduction: only the first (failing) epoch's observed-blocks
+    // query and RPC call should have run — the other 2 of 3 are skipped
+    // rather than repeating a call to the same broken endpoint.
+    expect(blockQuerySqls).toHaveLength(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not throw when at least one attempted epoch is genuinely no_data rather than RPC-unavailable', async () => {
+    let blockQueryCalls = 0;
+    mockQuery.mockImplementation(async (sql: string) => {
+      if (sql.includes('MAX(number)')) return [{ max_number: '9000' }];
+      if (sql.includes('skynet.sealing_stats')) return [];
+      if (sql.includes('skynet.stats_blocks')) {
+        blockQueryCalls++;
+        // First attempted epoch has no observed blocks at all (no_data);
+        // the rest do, so they fall through to the (failing) RPC call.
+        return blockQueryCalls === 1 ? [] : [{ number: '9000', miner: MN_A }];
+      }
+      return [];
+    });
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('RPC error: 403')));
+
+    await expect(backfillRecentEpochs(3)).resolves.toBeUndefined();
+  });
+
+  it('does not throw when the RPC succeeds for at least one epoch', async () => {
+    mockQuery.mockImplementation(async (sql: string) => {
+      if (sql.includes('MAX(number)')) return [{ max_number: '9000' }];
+      if (sql.includes('skynet.sealing_stats')) return [];
+      if (sql.includes('skynet.stats_blocks')) return [{ number: '9000', miner: MN_A }];
+      return [];
+    });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(makeRpcResponse([MN_A])));
+
+    await expect(backfillRecentEpochs(3)).resolves.toBeUndefined();
+  });
+
+  it('does nothing and does not throw when no blocks have been observed at all yet', async () => {
+    mockQuery.mockResolvedValueOnce([{ max_number: null }]);
+
+    await expect(backfillRecentEpochs(3)).resolves.toBeUndefined();
+    // Only the maxBlock lookup should have run — no per-epoch queries.
+    expect(mockQuery).toHaveBeenCalledTimes(1);
   });
 });

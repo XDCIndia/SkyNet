@@ -381,27 +381,84 @@ async function computeEpochSealing(epoch: number, network?: string): Promise<Epo
 
 /**
  * Backfill the most recent completed epochs (used by the background job).
- * Skips epochs already cached; never throws.
+ * Skips epochs already cached.
+ *
+ * #813: this used to swallow every error unconditionally ("never throws"),
+ * including the case where the RPC masternode-set lookup fails for every
+ * epoch attempted this cycle. In production `XDPoS_getMasternodesByNumber`
+ * has been failing (RPC 403) on every single invocation, so this job ran
+ * every 5 minutes, attempted the same 3 epochs, got 'unavailable' for all
+ * three every time, persisted nothing (persistEpochSealing is only reached
+ * on success), and reported nothing — forever. Because the scheduler
+ * (services/background-jobs.ts's scheduleJob) only records a job failure
+ * when the callback throws, a job that "succeeds" at doing nothing never
+ * tripped the existing consecutive-failure alert (lib/job-monitor.ts,
+ * JOB_FAILURE_ALERT_THRESHOLD=3): every run was recorded as a clean success.
+ *
+ * Fix, two parts:
+ *
+ * 1. Cost: `fetchMasternodeSet()` hits the *same* RPC endpoint for every
+ *    epoch in this loop. An 'unavailable' result from it is an HTTP/transport
+ *    failure (e.g. 403), not a per-block one — retrying that same endpoint
+ *    for the next (older, nearby) epoch a few milliseconds later is not
+ *    going to behave differently. So the loop now stops at the first
+ *    'unavailable' result instead of always burning a DB read + an RPC round
+ *    trip for all `count` epochs every cycle: at 5-min cadence with 3 epochs,
+ *    that was 1 (max-block query) + 3 × (cache-read + observed-blocks read)
+ *    = 7 DB queries and 3 RPC calls per cycle — 2,016 DB queries/day and 864
+ *    failed RPC calls/day, forever, for zero persisted rows. Stopping at the
+ *    first failure cuts that to 3 DB queries and 1 RPC call per cycle while
+ *    the outage lasts (~57%/~67% fewer respectively) without giving up on
+ *    other epochs when the RPC is actually healthy (no early exit happens on
+ *    a non-'unavailable' result, e.g. legitimate 'no_data').
+ * 2. Visibility: if *every* epoch attempted this cycle came back
+ *    'unavailable' (whether that's `count` epochs on a healthy RPC, or just
+ *    the one the loop stopped at), throw once at the end so scheduleJob's
+ *    existing reportJobRun(name, false, err) path takes over: after
+ *    JOB_FAILURE_ALERT_THRESHOLD consecutive cycles it raises the same
+ *    "Background job failing" critical alert every other background job in
+ *    this file already gets, instead of a bespoke mechanism. "No eligible
+ *    epochs found" (maxBlock === 0) is the only truly benign, non-throwing
+ *    outcome (the stats-blocks feed just hasn't caught up yet).
  */
 export async function backfillRecentEpochs(count: number, network?: string): Promise<void> {
-  try {
-    const rows = await queryAll(
-      `SELECT MAX(number) AS max_number FROM skynet.stats_blocks`,
-    );
-    const maxBlock = parseInt(rows[0]?.max_number ?? '0', 10);
-    if (!maxBlock) return;
+  const rows = await queryAll(
+    `SELECT MAX(number) AS max_number FROM skynet.stats_blocks`,
+  );
+  const maxBlock = parseInt(rows[0]?.max_number ?? '0', 10);
+  if (!maxBlock) return;
 
-    const currentEpoch = Math.floor(maxBlock / EPOCH_LENGTH);
-    const lastCompleted = currentEpoch - 1;
+  const currentEpoch = Math.floor(maxBlock / EPOCH_LENGTH);
+  const lastCompleted = currentEpoch - 1;
 
-    for (let epoch = lastCompleted; epoch > lastCompleted - count && epoch >= 0; epoch--) {
-      try {
-        await getEpochSealing(epoch, network);
-      } catch (error: any) {
-        logger.warn('[Sealing] backfill failed for epoch', { epoch, message: error?.message });
+  let attempted = 0;
+  let unavailable = 0;
+  let lastUnavailableError: string | undefined;
+
+  for (let epoch = lastCompleted; epoch > lastCompleted - count && epoch >= 0; epoch--) {
+    attempted++;
+    try {
+      const result = await getEpochSealing(epoch, network);
+      if (result.status === 'unavailable') {
+        unavailable++;
+        lastUnavailableError = result.error;
+        break; // same RPC endpoint would fail identically for older epochs too
       }
+    } catch (error: any) {
+      // getEpochSealing/computeEpochSealing degrade internally and are not
+      // expected to throw, but treat an unexpected throw the same as
+      // 'unavailable' (and stop the same way) rather than losing the signal.
+      unavailable++;
+      lastUnavailableError = error?.message ?? String(error);
+      logger.warn('[Sealing] backfill failed for epoch', { epoch, message: lastUnavailableError });
+      break;
     }
-  } catch (error: any) {
-    logger.warn('[Sealing] backfill aborted', { message: error?.message });
+  }
+
+  if (attempted > 0 && unavailable === attempted) {
+    throw new Error(
+      `Sealing backfill: masternode-set RPC unavailable (stopped after ${attempted} of ${count} ` +
+      `epoch(s) attempted this cycle). Last error: ${lastUnavailableError ?? 'unknown'}`
+    );
   }
 }

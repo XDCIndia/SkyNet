@@ -6,10 +6,14 @@ import {
   getEpochSealing,
   normalizeAddress,
 } from '@/lib/sealing-accountability';
+import { getJobState } from '@/lib/job-monitor';
 
 export const dynamic = 'force-dynamic';
 
 const MAX_EPOCHS_BACK = 100;
+
+/** Name registered with the job monitor in services/background-jobs.ts. */
+const SEALING_BACKFILL_JOB_NAME = 'SealingAccountability';
 
 /**
  * GET /api/v1/consensus/sealing-accountability?epoch=N&masternode=0x...
@@ -112,12 +116,28 @@ async function handleLatest(masternodeFilter: string | null) {
   }
 
   if (recent.length === 0) {
+    // #813: this used to hardcode "backfill job has not run" whenever the
+    // cache was empty — true on a fresh deploy, but false (and misleading to
+    // an operator) once the backfill job has actually been running every 5
+    // minutes and failing every time (RPC unavailable). Report what the job
+    // monitor actually observed instead of assuming "never started".
+    const jobState = getJobState(SEALING_BACKFILL_JOB_NAME);
+    const status: 'no_data' | 'unavailable' =
+      jobState && jobState.consecutiveFailures > 0 ? 'unavailable' : 'no_data';
+    const error =
+      !jobState || !jobState.lastRunAt
+        ? 'No sealing stats computed yet — backfill job has not run'
+        : jobState.consecutiveFailures > 0
+          ? `Backfill job has run but is failing (${jobState.consecutiveFailures} consecutive ` +
+            `failures, last at ${jobState.lastFailureAt}). Last error: ${jobState.lastError ?? 'unknown'}`
+          : 'Backfill job has run but found no eligible epochs yet (no observed blocks)';
+
     return NextResponse.json(
       {
         success: true,
         data: {
-          status: 'no_data',
-          error: 'No sealing stats computed yet — backfill job has not run',
+          status,
+          error,
           recentEpochs: [],
           latest: null,
         },
