@@ -222,7 +222,9 @@ CREATE TABLE IF NOT EXISTS skynet.alerts (
     acknowledged_at timestamp with time zone,
     acknowledged_by text,
     created_at timestamp with time zone DEFAULT now(),
-    rule_type character varying(50)
+    rule_type character varying(50),
+    CONSTRAINT alerts_severity_check CHECK (((severity)::text = ANY ((ARRAY['critical'::character varying, 'warning'::character varying, 'info'::character varying])::text[]))),
+    CONSTRAINT alerts_status_check CHECK (((status)::text = ANY ((ARRAY['active'::character varying, 'acknowledged'::character varying, 'resolved'::character varying])::text[])))
 );
 
 
@@ -619,7 +621,8 @@ CREATE TABLE IF NOT EXISTS skynet.issues (
     resolved_at timestamp with time zone,
     resolved_by character varying(100),
     created_at timestamp with time zone DEFAULT now(),
-    resolution_note text
+    resolution_note text,
+    CONSTRAINT issues_severity_check CHECK (((severity)::text = ANY ((ARRAY['critical'::character varying, 'high'::character varying, 'medium'::character varying, 'low'::character varying, 'info'::character varying])::text[])))
 );
 
 

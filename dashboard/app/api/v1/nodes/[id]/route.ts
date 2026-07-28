@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query, withTransaction } from '@/lib/db';
 import { authenticateRequest, hasPermission, unauthorizedResponse, forbiddenResponse } from '@/lib/auth';
+import { auditLog, extractRequestMeta } from '@/services/audit-log';
 
 // DELETE /api/v1/nodes/[id] - Remove a node (deactivate/delete)
 // Admin only — #546: this soft-deletes the node AND revokes its API keys, so
@@ -80,6 +81,22 @@ export async function DELETE(
       );
 
       return updateResult.rows[0];
+    });
+
+    // #812: audit trail for a privileged mutation. auditLog() swallows its
+    // own errors (logged loudly via logger.error inside the service), so a
+    // broken audit write can never fail a deactivation that already
+    // committed.
+    const meta = extractRequestMeta(request);
+    await auditLog({
+      actor: meta.actor,
+      action: 'node.delete',
+      targetType: 'node',
+      targetId: result.id,
+      targetName: result.name,
+      metadata: { wasActiveBeforeRemoval: isActive },
+      ipAddress: meta.ipAddress ?? undefined,
+      userAgent: meta.userAgent ?? undefined,
     });
 
     return NextResponse.json({

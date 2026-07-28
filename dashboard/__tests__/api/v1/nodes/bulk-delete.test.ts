@@ -1,12 +1,24 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { POST } from '@/app/api/v1/nodes/bulk-delete/route';
-import { createAuthenticatedRequest, createMockRequest, mockWithTransaction } from '@/lib/test-utils';
+import { createAuthenticatedRequest, createMockRequest, mockWithTransaction, mockQuery } from '@/lib/test-utils';
+
+const TABLES_IN_ORDER = [
+  'skynet.node_metrics',
+  'skynet.peer_snapshots',
+  'skynet.incidents',
+  'skynet.issues',
+  'skynet.command_queue',
+  'skynet.api_keys',
+];
 
 // The fleet page (#462) consumes `summary.{total,deleted,failed}` from this
 // endpoint, so pin that response shape here.
 describe('POST /api/v1/nodes/bulk-delete', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // auditLog() writes through the standalone `query` export — let every
+    // INSERT INTO skynet.audit_log resolve by default.
+    mockQuery.mockResolvedValue({ rows: [] });
   });
 
   it('deletes nodes and returns per-batch summary', async () => {
@@ -15,11 +27,15 @@ describe('POST /api/v1/nodes/bulk-delete', () => {
       '550e8400-e29b-41d4-a716-446655440001',
     ];
 
+    const queries: Array<{ sql: string; params: unknown[] }> = [];
     mockWithTransaction.mockImplementation(async (fn: any) => {
       const mockClient = {
-        query: vi.fn().mockImplementation((sql: string) => {
+        query: vi.fn().mockImplementation((sql: string, params: unknown[]) => {
+          queries.push({ sql, params });
           if (sql.includes('DELETE FROM skynet.nodes')) {
-          return Promise.resolve({ rows: [{ name: 'node-x' }] });
+            return Promise.resolve({
+              rows: ids.map((id) => ({ id, name: `node-${id.slice(-4)}` })),
+            });
           }
           return Promise.resolve({ rows: [] });
         }),
@@ -39,22 +55,44 @@ describe('POST /api/v1/nodes/bulk-delete', () => {
     expect(data.summary).toEqual({ total: 2, deleted: 2, failed: 0 });
     expect(data.deleted).toHaveLength(2);
     expect(data.errors).toHaveLength(0);
+
+    // #807: exactly one batched statement per table (7 total for the
+    // dependent tables + skynet.nodes), never one per node.
+    expect(queries).toHaveLength(7);
+    TABLES_IN_ORDER.forEach((table, i) => {
+      expect(queries[i]!.sql).toContain(`DELETE FROM ${table}`);
+      expect(queries[i]!.sql).toContain('= ANY($1::uuid[])');
+      expect(queries[i]!.params).toEqual([ids]);
+    });
+    expect(queries[6]!.sql).toContain('DELETE FROM skynet.nodes');
+    expect(queries[6]!.sql).toContain('WHERE id = ANY($1::uuid[])');
+    expect(queries[6]!.params).toEqual([ids]);
+
+    // #807: still inside the existing single transaction.
+    expect(mockWithTransaction).toHaveBeenCalledTimes(1);
+
+    // #812: node.delete is audit-logged, once per node actually deleted.
+    const auditCalls = mockQuery.mock.calls.filter(([sql]: [string]) =>
+      sql.includes('INSERT INTO skynet.audit_log')
+    );
+    expect(auditCalls).toHaveLength(2);
+    expect(auditCalls[0]![1]).toEqual(
+      expect.arrayContaining([expect.any(String), 'node.delete'])
+    );
   });
 
-  it('reports per-node failures in the summary', async () => {
+  it('reports per-node failures in the summary and only audit-logs the ones that succeeded', async () => {
     const ids = [
       '550e8400-e29b-41d4-a716-446655440000',
       '550e8400-e29b-41d4-a716-446655440001',
     ];
 
     mockWithTransaction.mockImplementation(async (fn: any) => {
-      let deleteCalls = 0;
       const mockClient = {
         query: vi.fn().mockImplementation((sql: string) => {
           if (sql.includes('DELETE FROM skynet.nodes')) {
-            deleteCalls++;
-            // Second node does not exist
-            return Promise.resolve({ rows: deleteCalls === 1 ? [{ name: 'node-x' }] : [] });
+            // Only the first id actually existed.
+            return Promise.resolve({ rows: [{ id: ids[0], name: 'node-x' }] });
           }
           return Promise.resolve({ rows: [] });
         }),
@@ -72,6 +110,47 @@ describe('POST /api/v1/nodes/bulk-delete', () => {
     expect(res.status).toBe(200);
     expect(data.summary).toEqual({ total: 2, deleted: 1, failed: 1 });
     expect(data.errors[0].error).toBe('Node not found');
+
+    const auditCalls = mockQuery.mock.calls.filter(([sql]: [string]) =>
+      sql.includes('INSERT INTO skynet.audit_log')
+    );
+    expect(auditCalls).toHaveLength(1);
+  });
+
+  it('does not fail the request when the audit log write fails (#812)', async () => {
+    const ids = ['550e8400-e29b-41d4-a716-446655440000'];
+
+    mockWithTransaction.mockImplementation(async (fn: any) => {
+      const mockClient = {
+        query: vi.fn().mockImplementation((sql: string) => {
+          if (sql.includes('DELETE FROM skynet.nodes')) {
+            return Promise.resolve({ rows: [{ id: ids[0], name: 'node-x' }] });
+          }
+          return Promise.resolve({ rows: [] });
+        }),
+      };
+      return fn(mockClient);
+    });
+
+    // auditLog() catches this internally (services/audit-log.ts) and logs
+    // loudly instead of throwing — simulate that failure mode here.
+    mockQuery.mockImplementation((sql: string) => {
+      if (sql.includes('INSERT INTO skynet.audit_log')) {
+        return Promise.reject(new Error('audit_log insert failed'));
+      }
+      return Promise.resolve({ rows: [] });
+    });
+
+    const req = createAuthenticatedRequest('POST', '/api/v1/nodes/bulk-delete', {
+      body: { nodeIds: ids, confirm: true },
+    });
+
+    const res = await POST(req, {} as never);
+    const data = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(data.success).toBe(true);
+    expect(data.summary).toEqual({ total: 1, deleted: 1, failed: 0 });
   });
 
   it('rejects when confirm is not true', async () => {

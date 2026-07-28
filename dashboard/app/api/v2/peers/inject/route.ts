@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { logger } from '@/lib/logger';
 import { authenticateRequest, unauthorizedResponse } from '@/lib/auth';
+import { auditLog, extractRequestMeta } from '@/services/audit-log';
 
 export const dynamic = 'force-dynamic';
 
@@ -173,6 +174,22 @@ export async function POST(request: NextRequest) {
       injected,
       failed,
       source,
+    });
+
+    // #812: audit trail for a privileged mutation (this triggers
+    // admin_addPeer against fleet RPC endpoints). auditLog() swallows its
+    // own errors (logged loudly via logger.error inside the service), so a
+    // broken audit write can never fail an injection that already happened.
+    const meta = extractRequestMeta(request);
+    await auditLog({
+      actor: meta.actor,
+      action: 'peer.inject',
+      targetType: 'node',
+      targetId: nodeId,
+      targetName: targetNode.name,
+      metadata: { total: enodes.length, injected, failed, source },
+      ipAddress: meta.ipAddress ?? undefined,
+      userAgent: meta.userAgent ?? undefined,
     });
 
     return NextResponse.json({

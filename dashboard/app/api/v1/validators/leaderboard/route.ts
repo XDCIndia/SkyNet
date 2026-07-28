@@ -11,7 +11,7 @@ interface PerformanceSummary {
   syncScore: number;
   peerScore: number;
   uptimeScore: number;
-  resourceScore: number;
+  resourceScore: number | null;
 }
 
 interface LeaderboardEntry extends MasternodeInfo {

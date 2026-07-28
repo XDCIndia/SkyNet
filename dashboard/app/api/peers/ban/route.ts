@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { authenticateRequest, hasPermission, unauthorizedResponse, forbiddenResponse } from '@/lib/auth';
+import { auditLog, extractRequestMeta } from '@/services/audit-log';
 import { z } from 'zod';
 
 const BanPeerBodySchema = z.object({
@@ -64,6 +65,21 @@ export async function POST(request: NextRequest) {
       // RPC call failure is non-critical
     }
 
+    // #812: audit trail for a privileged mutation. auditLog() swallows its
+    // own errors (logged loudly via logger.error inside the service), so a
+    // broken audit write can never fail a ban that already committed.
+    const meta = extractRequestMeta(request);
+    await auditLog({
+      actor: meta.actor,
+      action: 'peer.ban',
+      targetType: 'peer',
+      targetId: enode,
+      targetName: enode,
+      metadata: { ip: ip ?? undefined, reason: reason ?? undefined },
+      ipAddress: meta.ipAddress ?? undefined,
+      userAgent: meta.userAgent ?? undefined,
+    });
+
     return NextResponse.json({
       banned: result.rows[0],
       message: 'Peer banned successfully',
@@ -119,6 +135,19 @@ export async function DELETE(request: NextRequest) {
         { status: 404 }
       );
     }
+
+    // #812: audit trail for a privileged mutation.
+    const meta = extractRequestMeta(request);
+    await auditLog({
+      actor: meta.actor,
+      action: 'peer.unban',
+      targetType: 'peer',
+      targetId: String(result.rows[0].enode ?? id ?? enode),
+      targetName: result.rows[0].enode ?? undefined,
+      metadata: {},
+      ipAddress: meta.ipAddress ?? undefined,
+      userAgent: meta.userAgent ?? undefined,
+    });
 
     return NextResponse.json({
       unbanned: result.rows[0],
