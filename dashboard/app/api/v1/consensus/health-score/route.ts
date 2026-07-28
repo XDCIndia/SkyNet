@@ -1,12 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { Pool } from 'pg';
-
-if (!process.env.DATABASE_URL) {
-  throw new Error('DATABASE_URL is required');
-}
-const pool = new Pool({
-  connectionString: process.env.DATABASE_URL,
-});
+import { queryOne, queryAll } from '@/lib/db';
+import { EPOCH_QUERY } from './queries';
 
 export const dynamic = 'force-dynamic';
 
@@ -68,26 +62,28 @@ const WEIGHTS = {
  * Returns overall consensus health score
  */
 export async function GET(request: NextRequest) {
-  const client = await pool.connect();
   try {
     const { searchParams } = new URL(request.url);
     // Clamp to a sane integer window (1h–7d). This value is interpolated into an
     // INTERVAL literal below, so it must never be attacker-controlled or NaN.
     const historyHours = Math.min(Math.max(parseInt(searchParams.get('history') || '24', 10) || 24, 1), 168);
 
-    // Get current epoch
-    const epochResult = await client.query(`
-      SELECT DISTINCT consensus_epoch
-      FROM skynet.node_metrics
-      WHERE consensus_epoch IS NOT NULL
-      ORDER BY collected_at DESC
-      LIMIT 1
-    `);
-    const currentEpoch = epochResult.rows[0]?.consensus_epoch || 0;
+    // Get current epoch. #820: was `SELECT DISTINCT ... ORDER BY collected_at`,
+    // which Postgres rejects outright (ORDER BY expressions must appear in the
+    // select list under DISTINCT) — this 500'd on every call. DISTINCT was
+    // redundant with LIMIT 1 anyway, so it is simply dropped. Also bounded to
+    // the same 1-hour window as the other queries below: node_metrics has
+    // ~4.5M rows, and an unbounded/24h-bounded scan for a (currently always-
+    // absent) non-null consensus_epoch costs 250-320ms because Postgres must
+    // scan every row in range to prove none match; the 1h window keeps it
+    // under the index's already-visited range for the rest of this route
+    // (~30ms measured against production).
+    const epochRow = await queryOne<{ consensus_epoch: number }>(EPOCH_QUERY);
+    const currentEpoch = epochRow?.consensus_epoch || 0;
 
     // Get participation data
-    const participationResult = await client.query(`
-      SELECT 
+    const participationRow = await queryOne(`
+      SELECT
         COUNT(DISTINCT CASE WHEN vote_participation_percent > 0 THEN block_producer END) as active_validators,
         COUNT(DISTINCT block_producer) as total_validators,
         AVG(vote_participation_percent) as avg_participation
@@ -98,8 +94,8 @@ export async function GET(request: NextRequest) {
     `, [currentEpoch]);
 
     // Get QC validity data
-    const qcResult = await client.query(`
-      SELECT 
+    const qcRow = await queryOne(`
+      SELECT
         COUNT(*) FILTER (WHERE qc_valid = true) as valid_qcs,
         COUNT(*) as total_qcs,
         AVG(time_to_qc_ms) as avg_time_to_qc
@@ -108,8 +104,8 @@ export async function GET(request: NextRequest) {
     `);
 
     // Fallback to node_metrics
-    const qcFallbackResult = await client.query(`
-      SELECT 
+    const qcFallbackRow = await queryOne(`
+      SELECT
         COUNT(*) FILTER (WHERE qc_valid = true) as valid_qcs,
         COUNT(*) FILTER (WHERE qc_valid IS NOT NULL) as total_qcs
       FROM skynet.node_metrics
@@ -118,13 +114,13 @@ export async function GET(request: NextRequest) {
     `);
 
     // Get gap block data
-    const gapResult = await client.query(`
+    const gapRow = await queryOne(`
       SELECT COUNT(*) as gap_count
       FROM skynet.gap_blocks
       WHERE detected_at > NOW() - INTERVAL '1 hour'
     `);
 
-    const totalBlocksResult = await client.query(`
+    const totalBlocksRow = await queryOne(`
       SELECT COUNT(DISTINCT block_height) as total
       FROM skynet.node_metrics
       WHERE block_height IS NOT NULL
@@ -132,22 +128,26 @@ export async function GET(request: NextRequest) {
     `);
 
     // Calculate participation score
-    const activeValidators = parseInt(participationResult.rows[0]?.active_validators || '0');
-    const totalValidators = parseInt(participationResult.rows[0]?.total_validators || '1');
-    const participationPercent = parseFloat(participationResult.rows[0]?.avg_participation || '0');
+    const activeValidators = parseInt(participationRow?.active_validators || '0');
+    const totalValidators = parseInt(participationRow?.total_validators || '1');
+    const participationPercent = parseFloat(participationRow?.avg_participation || '0');
     const participationScore = Math.min(participationPercent, 100);
 
     // Calculate QC validity score
-    const validQCs = parseInt(qcResult.rows[0]?.valid_qcs || qcFallbackResult.rows[0]?.valid_qcs || '0');
-    const totalQCs = parseInt(qcResult.rows[0]?.total_qcs || qcFallbackResult.rows[0]?.total_qcs || '1');
+    const validQCs = parseInt(qcRow?.valid_qcs || qcFallbackRow?.valid_qcs || '0');
+    const totalQCs = parseInt(qcRow?.total_qcs || qcFallbackRow?.total_qcs || '1');
     const validityPercent = totalQCs > 0 ? (validQCs / totalQCs) * 100 : 0;
-    const avgTimeToQC = parseFloat(qcResult.rows[0]?.avg_time_to_qc || '0');
+    const avgTimeToQC = parseFloat(qcRow?.avg_time_to_qc || '0');
     const qcScore = Math.min(validityPercent, 100);
 
     // Calculate gap rate score (inverse - lower gap rate is better)
-    const gapBlocks = parseInt(gapResult.rows[0]?.gap_count || '0');
-    const totalBlocks = parseInt(totalBlocksResult.rows[0]?.total || '1');
-    const gapRatePercent = (gapBlocks / totalBlocks) * 100;
+    const gapBlocks = parseInt(gapRow?.gap_count || '0');
+    const totalBlocks = parseInt(totalBlocksRow?.total || '1');
+    // #820: guard the same "empty window" case as the qcValidity calc above —
+    // when no blocks were observed in the last hour (collector down), this was
+    // (0/0)*100 = NaN, which JSON.stringify silently turns into `null` for
+    // gapRatePercent and poisons overallScore/status via NaN propagation.
+    const gapRatePercent = totalBlocks > 0 ? (gapBlocks / totalBlocks) * 100 : 0;
     const gapScore = Math.max(0, 100 - (gapRatePercent * 10)); // Penalize gaps heavily
 
     // Calculate weighted overall score
@@ -162,8 +162,8 @@ export async function GET(request: NextRequest) {
     else if (overallScore >= 50) status = 'yellow';
 
     // Get historical scores
-    const historyResult = await client.query(`
-      SELECT 
+    const historyRows = await queryAll<{ timestamp: string; score: number }>(`
+      SELECT
         calculated_at as timestamp,
         health_score as score
       FROM skynet.consensus_health
@@ -174,10 +174,10 @@ export async function GET(request: NextRequest) {
 
     // Calculate trend
     let trend: { direction: 'improving' | 'stable' | 'declining'; change: number } = { direction: 'stable', change: 0 };
-    if (historyResult.rows.length >= 2) {
-      const first = historyResult.rows[0].score;
-      const last = historyResult.rows[historyResult.rows.length - 1].score;
-      const change = last - first;
+    const firstHistoryRow = historyRows[0];
+    const lastHistoryRow = historyRows[historyRows.length - 1];
+    if (historyRows.length >= 2 && firstHistoryRow && lastHistoryRow) {
+      const change = lastHistoryRow.score - firstHistoryRow.score;
       trend = {
         direction: change > 5 ? 'improving' : change < -5 ? 'declining' : 'stable',
         change: Math.round(change)
@@ -222,7 +222,7 @@ export async function GET(request: NextRequest) {
       },
       epoch: currentEpoch,
       trend,
-      history: historyResult.rows.map(row => ({
+      history: historyRows.map(row => ({
         timestamp: row.timestamp,
         score: row.score
       }))
@@ -243,7 +243,5 @@ export async function GET(request: NextRequest) {
       success: false,
       error: error.message
     }, { status: 500 });
-  } finally {
-    client.release();
   }
 }
