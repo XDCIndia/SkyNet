@@ -86,6 +86,30 @@ const HeartbeatSchema = z.object({
   chainId: z.union([z.string(), z.number()]).optional(),
   genesisHash: z.string().optional(),
   healthScore: z.number().optional(),
+  clockOffsetMs: z.number().optional(),
+  stallHours: z.number().optional(),
+  // #471/#473: XDPoS epoch duty report from the SkyOne agent — drives the
+  // penalty radar and sealing-slot accountability features.
+  epochDuty: z.object({
+    epoch: z.number().int().nonnegative(),
+    inSet: z.boolean().optional(),
+    index: z.number().int().optional(),
+    setSize: z.number().int().optional(),
+    epochStart: z.number().optional(),
+    assigned: z.number().int().nonnegative().optional().default(0),
+    sealed: z.number().int().nonnegative().optional().default(0),
+    missed: z.number().int().nonnegative().optional().default(0),
+    nextBlockIn: z.number().optional(),
+  }).optional(),
+  // #474: multi-client setups report each client's head for the
+  // server-side divergence watchdog.
+  clients: z.array(z.object({
+    clientType: z.string().optional(),
+    clientVersion: z.string().optional(),
+    blockHeight: z.number().int().nonnegative().optional(),
+    headHash: z.string().optional(),
+    hashAgrees: z.boolean().optional(),
+  })).optional(),
   rpcLatencyMs: z.number().optional(),
   syncProgress: z.number().optional(),
   gasPrice: z.string().optional(),

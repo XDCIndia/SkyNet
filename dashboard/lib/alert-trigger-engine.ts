@@ -12,12 +12,10 @@
  * Alerts are stored in skynet.alerts and broadcast via WebSocket.
  */
 
-import { Pool } from 'pg';
+import { getSharedPool } from '@/lib/db/shared-pool';
 import { broadcastAlert } from './websocket';
 
-const pool = new Pool({
-  connectionString: process.env.DATABASE_URL || 'postgresql://gateway:gateway@localhost:5433/xdc_gateway',
-});
+const pool = getSharedPool();
 
 // ─────────────────────────────────────────────────────────────
 // Thresholds (Issue #35 — make configurable, default 10 min)
@@ -208,14 +206,15 @@ interface AlertPayload {
   extraKey?: string; // used as dedup key when nodeId isn't unique enough
 }
 
-async function fireAlert(client: any, payload: AlertPayload): Promise<void> {
+export async function fireAlert(client: any, payload: AlertPayload): Promise<void> {
   const dedupKey = payload.extraKey ?? payload.nodeId;
 
   // Cooldown: don't re-fire the same rule+node within ALERT_COOLDOWN_MINUTES
+  // (node_id::text cast keeps non-UUID extraKeys comparable)
   const existing = await client.query(`
     SELECT id FROM skynet.alerts
     WHERE rule_type = $1
-      AND (node_id = $2 OR $3 = node_id)
+      AND (node_id = $2 OR $3 = node_id::text)
       AND status != 'resolved'
       AND triggered_at > NOW() - INTERVAL '${ALERT_COOLDOWN_MINUTES} minutes'
     LIMIT 1
@@ -264,6 +263,27 @@ async function fireAlert(client: any, payload: AlertPayload): Promise<void> {
   }
 
   console.log(`[AlertEngine] fired ${payload.ruleType} on ${payload.nodeName}: ${payload.title}`);
+
+  // Deliver to external channels (Telegram / webhook). Fire-and-forget —
+  // delivery failure must never break alerting.
+  try {
+    const { deliverAlert } = await import('@/lib/alert-delivery');
+    deliverAlert(
+      {
+        id: alertId,
+        node_id: payload.nodeId,
+        type: payload.ruleType,
+        severity: payload.severity,
+        title: payload.title,
+        description: payload.message,
+        detected_at: new Date().toISOString(),
+        status: 'active',
+      },
+      { id: payload.nodeId, name: payload.nodeName }
+    ).catch(err => console.error('[AlertEngine] delivery error:', (err as Error).message));
+  } catch (err) {
+    console.error('[AlertEngine] delivery wiring error:', (err as Error).message);
+  }
 
   // Runbook engine: start a run if an active runbook matches this trigger.
   // Fire-and-forget — a runbook failure must never break alerting.
