@@ -15,6 +15,8 @@
  */
 
 import { logger } from '@/lib/logger';
+import { getTelegramBreaker } from '@/lib/outbound-breakers';
+import { CircuitBreakerError } from '@/lib/circuit-breaker';
 
 export interface TelegramConfig {
   botToken: string;
@@ -79,31 +81,39 @@ export class TelegramBot {
       return false;
     }
 
+    // #810 — shared breaker with every other Telegram call site: a
+    // downstream outage short-circuits future sends instead of burning the
+    // full 10s timeout on each one.
     try {
-      const res = await fetch(
-        `https://api.telegram.org/bot${this.config.botToken}/sendMessage`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            chat_id: this.config.chatId,
-            text,
-            parse_mode: parseMode,
-            disable_web_page_preview: true,
-          }),
-          signal: AbortSignal.timeout(10_000),
+      return await getTelegramBreaker().execute(async () => {
+        const res = await fetch(
+          `https://api.telegram.org/bot${this.config.botToken}/sendMessage`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              chat_id: this.config.chatId,
+              text,
+              parse_mode: parseMode,
+              disable_web_page_preview: true,
+            }),
+            signal: AbortSignal.timeout(10_000),
+          }
+        );
+
+        if (!res.ok) {
+          const body = await res.text();
+          throw new Error(`Telegram API error: ${res.status} ${body}`);
         }
-      );
 
-      if (!res.ok) {
-        const body = await res.text();
-        logger.error(`Telegram API error: ${res.status} ${body}`);
-        return false;
-      }
-
-      return true;
+        return true;
+      });
     } catch (err) {
-      logger.error(`Telegram send failed: ${err}`);
+      if (err instanceof CircuitBreakerError) {
+        logger.error(`Telegram circuit breaker OPEN — send skipped (retry in ${err.retryAfterMs}ms)`);
+      } else {
+        logger.error(`Telegram send failed: ${err}`);
+      }
       return false;
     }
   }

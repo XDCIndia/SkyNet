@@ -5,6 +5,8 @@
 
 import { Incident } from '@/lib/db';
 import nodemailer from 'nodemailer';
+import { getTelegramBreaker, getSmtpBreaker } from '@/lib/outbound-breakers';
+import { logger } from '@/lib/logger';
 
 export interface AlertChannel {
   type: 'telegram' | 'webhook' | 'email';
@@ -29,25 +31,32 @@ export async function sendTelegramAlert(
     throw new Error('Missing Telegram configuration (botToken/chatId)');
   }
 
-  const url = `https://api.telegram.org/bot${token}/sendMessage`;
+  // #810 — shared breaker with every other Telegram call site (lib/telegram.ts,
+  // lib/alert-delivery.ts): short-circuits after repeated failures instead of
+  // always burning the full 10s timeout. Still throws on failure (same
+  // contract as before) so callers (sendAlert/sendAlertNotification) keep
+  // recording the failure rather than silently swallowing it.
+  await getTelegramBreaker().execute(async () => {
+    const url = `https://api.telegram.org/bot${token}/sendMessage`;
 
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    // #460 — never let an alert delivery hang the alert loop indefinitely
-    signal: AbortSignal.timeout(10_000),
-    body: JSON.stringify({
-      chat_id: chat,
-      text: message,
-      parse_mode: 'HTML',
-      disable_web_page_preview: true,
-    }),
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      // #460 — never let an alert delivery hang the alert loop indefinitely
+      signal: AbortSignal.timeout(10_000),
+      body: JSON.stringify({
+        chat_id: chat,
+        text: message,
+        parse_mode: 'HTML',
+        disable_web_page_preview: true,
+      }),
+    });
+
+    if (!response.ok) {
+      const error = await response.text();
+      throw new Error(`Telegram API error: ${error}`);
+    }
   });
-
-  if (!response.ok) {
-    const error = await response.text();
-    throw new Error(`Telegram API error: ${error}`);
-  }
 }
 
 /**
@@ -93,20 +102,40 @@ export async function sendEmailAlert(
     return;
   }
 
+  // #810 — bound the SMTP round-trip so a hanging server can actually be
+  // counted as a breaker failure instead of hanging the alert loop
+  // indefinitely (nodemailer has no timeout by default).
   const transporter = nodemailer.createTransport({
     host,
     port,
     secure: port === 465,
     auth: { user, pass },
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 10_000,
   });
 
-  await transporter.sendMail({
-    from,
-    to: email,
-    subject,
-    text: message.replace(/<[^>]+>/g, ''), // strip HTML for plain text
-    html: message.replace(/\n/g, '<br>'),
-  });
+  // Shared breaker for every outbound SMTP send: short-circuits after
+  // repeated failures instead of retrying the full connect+send sequence on
+  // every alert during an incident. Still throws on failure/OPEN state (same
+  // contract as before) so callers keep recording the failure.
+  try {
+    await getSmtpBreaker().execute(() =>
+      transporter.sendMail({
+        from,
+        to: email,
+        subject,
+        text: message.replace(/<[^>]+>/g, ''), // strip HTML for plain text
+        html: message.replace(/\n/g, '<br>'),
+      })
+    );
+  } catch (err) {
+    logger.error(
+      `SMTP send failed (to=${email}, subject="${subject}")`,
+      err instanceof Error ? err : new Error(String(err))
+    );
+    throw err;
+  }
 }
 
 /**

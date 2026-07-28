@@ -127,8 +127,12 @@ const RPC_FALLBACKS = {
     'https://rpc.xdcrpc.com',
   ],
   apothem: [
-    'https://apothem.xdcrpc.com',
+    // #827: apothem.xdcrpc.com returns HTTP 502 on every real RPC call
+    // (confirmed 2026-07-28) — moved after the confirmed-working host so it
+    // is not the first (wasted) attempt on every call; kept in the list in
+    // case it recovers.
     'https://rpc.apothem.network',
+    'https://apothem.xdcrpc.com',
   ],
 };
 

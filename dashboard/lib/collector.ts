@@ -5,6 +5,10 @@ import { resolveTimeHostError } from './public-host';
 // error counters) after every collection tick.
 import { recordSelfMetric, SELF_METRIC } from './self-monitor';
 import { recordCollectorCycle, recordCollectorErrors } from './metrics';
+// #810: one circuit breaker per node RPC host — a single unresponsive node
+// must never throttle collection for the rest of the fleet.
+import { getNodeRpcBreaker } from './outbound-breakers';
+import { CircuitBreakerError } from './circuit-breaker';
 
 const RPC_URL = process.env.RPC_URL || 'http://127.0.0.1:8989';
 const COLLECTOR_INTERVAL = parseInt(process.env.COLLECTOR_INTERVAL || '30000'); // 30 seconds
@@ -71,27 +75,39 @@ function normalizeRpcUrl(raw: string, defaultPort = 8545): string {
 async function rpcCall(method: string, params: unknown[] = [], url: string = RPC_URL, opts: { nodeSupplied?: boolean } = {}): Promise<unknown> {
   const normalizedUrl = normalizeRpcUrl(url);
   try {
-    const res = await fetch(normalizedUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ jsonrpc: '2.0', method, params, id: 1 }),
-      signal: AbortSignal.timeout(5000),
-      // #605: node-supplied hosts must not be allowed to redirect — a 302 to
-      // an internal address would bypass every host check (SSRF).
-      redirect: opts.nodeSupplied ? 'manual' : 'follow',
+    // #810 — per-host breaker: a network error, timeout, or a non-JSON
+    // error body (e.g. a gateway's HTML/plaintext 502 page) throws below and
+    // counts against it. A well-formed JSON-RPC error response means the
+    // endpoint is reachable and healthy — that's an application-level
+    // result, not an infra failure, so it must not trip the breaker and is
+    // returned as `null` exactly as before.
+    return await getNodeRpcBreaker(normalizedUrl).execute(async () => {
+      const res = await fetch(normalizedUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', method, params, id: 1 }),
+        signal: AbortSignal.timeout(5000),
+        // #605: node-supplied hosts must not be allowed to redirect — a 302 to
+        // an internal address would bypass every host check (SSRF).
+        redirect: opts.nodeSupplied ? 'manual' : 'follow',
+      });
+      if (opts.nodeSupplied && res.status >= 300 && res.status < 400) {
+        console.error(`RPC redirect refused for node-supplied host (${res.status})`);
+        return null;
+      }
+      const data: RPCResponse = await res.json();
+      if (data.error) {
+        console.error(`RPC error for ${method}:`, data.error.message);
+        return null;
+      }
+      return data.result;
     });
-    if (opts.nodeSupplied && res.status >= 300 && res.status < 400) {
-      console.error(`RPC redirect refused for node-supplied host (${res.status})`);
-      return null;
-    }
-    const data: RPCResponse = await res.json();
-    if (data.error) {
-      console.error(`RPC error for ${method}:`, data.error.message);
-      return null;
-    }
-    return data.result;
   } catch (error) {
-    console.error(`RPC call failed for ${method}:`, error);
+    if (error instanceof CircuitBreakerError) {
+      console.error(`RPC circuit breaker OPEN for ${normalizedUrl} — skipping ${method} (retry in ${error.retryAfterMs}ms)`);
+    } else {
+      console.error(`RPC call failed for ${method}:`, error);
+    }
     return null;
   }
 }
@@ -598,3 +614,9 @@ export function getCollectorStatus(): {
 
 // Export for manual triggering
 export { collectAndStoreMetrics, calculateNetworkHealth };
+
+// #810 — exported for tests: verifies the per-node RPC circuit breaker
+// (opens after N failures, HALF_OPEN retry, graceful null-degradation)
+// without standing up the full collectAndStoreMetrics pipeline (DB,
+// Prometheus, self-monitor).
+export { rpcCall as _rpcCallForTests, normalizeRpcUrl as _normalizeRpcUrlForTests };
