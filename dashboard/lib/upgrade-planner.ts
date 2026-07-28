@@ -1,4 +1,51 @@
 import { query, withTransaction } from './db';
+import { logger } from './logger';
+
+/**
+ * The command name enqueued for a node to act on an upgrade plan.
+ *
+ * IMPORTANT — this is currently a no-op at the node, deliberately left visible
+ * rather than silently "fixed". `agents/skyone/agent.sh` handles `restart`,
+ * `update` and `add_peers`; anything else falls through to its `*)` branch and
+ * replies "Unknown command". There is no `upgrade` case, so every row this
+ * module enqueues is fetched, not understood, and discarded.
+ *
+ * It is NOT correct to simply rename this to `update`: that handler was
+ * deliberately disabled as a remote-code-execution vector (issue #450 —
+ * "Remote auto-update disabled"). Routing upgrade plans through it would
+ * reintroduce exactly the risk that change removed.
+ *
+ * So the enqueue below stays, and `assertAgentExecutableCommand()` makes the
+ * gap loud at write time instead of letting operators believe a scheduled
+ * upgrade will execute. Making upgrades genuinely executable needs a design
+ * decision about safe remote upgrade (signed artefacts, operator approval at
+ * the node, or a pull-based flow) — see the follow-up issue.
+ */
+const UPGRADE_COMMAND = 'upgrade';
+
+/** Commands agents/skyone/agent.sh actually implements. Keep in sync with its case block. */
+const AGENT_EXECUTABLE_COMMANDS = new Set(['restart', 'update', 'add_peers']);
+
+/**
+ * Log loudly when we enqueue something no agent will execute.
+ *
+ * Non-throwing on purpose: the plan rows, batching and audit trail are all still
+ * useful, and throwing here would break upgrade planning entirely rather than
+ * merely marking it unexecutable. But it must never be silent — a queued
+ * command that is fetched and dropped is indistinguishable from success.
+ */
+function assertAgentExecutableCommand(command: string, planId: number): void {
+  if (AGENT_EXECUTABLE_COMMANDS.has(command)) return;
+  logger.warn('upgrade_command_not_agent_executable', {
+    command,
+    planId,
+    detail:
+      'agents/skyone/agent.sh has no handler for this command and will reply ' +
+      '"Unknown command". The queued row will be fetched and discarded, so the ' +
+      'upgrade will NOT execute at the node. See #450 for why `update` is disabled.',
+  });
+}
+
 
 export type PlanStatus = 'planned' | 'in_progress' | 'paused' | 'completed' | 'failed' | 'cancelled';
 
@@ -125,10 +172,11 @@ export async function executeUpgradePlan(
     }
 
     for (const nodeId of firstBatch) {
+      assertAgentExecutableCommand(UPGRADE_COMMAND, planId);
       await client.query(
         `INSERT INTO skynet.command_queue
            (node_id, command, params, status, source, upgrade_plan_id)
-         VALUES ($1, 'upgrade', $2, 'pending', 'upgrade_plan', $3)`,
+         VALUES ($1, $4, $2, 'pending', 'upgrade_plan', $3)`,
         [
           nodeId,
           {
@@ -137,6 +185,7 @@ export async function executeUpgradePlan(
             planId,
           },
           planId,
+          UPGRADE_COMMAND,
         ]
       );
     }
@@ -249,10 +298,11 @@ export async function continueUpgradePlan(
         [planId, node.node_id]
       );
 
+      assertAgentExecutableCommand(UPGRADE_COMMAND, planId);
       await client.query(
         `INSERT INTO skynet.command_queue
            (node_id, command, params, status, source, upgrade_plan_id)
-         VALUES ($1, 'upgrade', $2, 'pending', 'upgrade_plan', $3)`,
+         VALUES ($1, $4, $2, 'pending', 'upgrade_plan', $3)`,
         [
           node.node_id,
           {
@@ -261,6 +311,7 @@ export async function continueUpgradePlan(
             planId,
           },
           planId,
+          UPGRADE_COMMAND,
         ]
       );
     }
