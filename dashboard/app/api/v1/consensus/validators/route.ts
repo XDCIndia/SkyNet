@@ -42,10 +42,28 @@ export async function GET(request: NextRequest) {
     // Get current epoch if not specified
     let targetEpoch = epoch;
     if (targetEpoch === 0) {
+      // `SELECT DISTINCT consensus_epoch ... ORDER BY collected_at DESC` is
+      // invalid Postgres — DISTINCT deduplicates the projected row, so it
+      // cannot order by a column that is not projected. Every call to this
+      // endpoint returned HTTP 500 with "for SELECT DISTINCT, ORDER BY
+      // expressions must appear in select list". This is the same defect #820
+      // fixed in the sibling health-score route; this call site was missed.
+      //
+      // DISTINCT was redundant regardless: LIMIT 1 already yields one row, and
+      // the intent is simply "the most recently reported epoch". Dropping it
+      // makes the statement valid and lets the planner satisfy the ORDER BY
+      // from idx_metrics_collected_at.
+      // Bounded to a recent window. Unbounded, this scanned all 4.7M rows —
+      // 357ms — because consensus_epoch is currently NULL in every row, so the
+      // planner had to read the whole table to discover there is nothing to
+      // return. "Most recently reported epoch" is inherently a recent-data
+      // question, so the bound is a correctness improvement as well as a cost
+      // one, and it lets idx_metrics_collected_at drive the scan.
       const epochResult = await query(`
-        SELECT DISTINCT consensus_epoch
+        SELECT consensus_epoch
         FROM skynet.node_metrics
         WHERE consensus_epoch IS NOT NULL
+          AND collected_at > NOW() - INTERVAL '1 hour'
         ORDER BY collected_at DESC
         LIMIT 1
       `);
