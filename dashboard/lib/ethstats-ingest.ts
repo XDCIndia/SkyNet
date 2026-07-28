@@ -329,45 +329,95 @@ export function makeNodePong(payload: NodePingPayload): NodePongResponse {
 // =============================================================================
 
 /**
- * Chains permitted to ingest via the ethstats WS. Without this, any holder of
- * the shared ETHSTATS_WS_SECRET can hello with a forged `net` (e.g. 999999)
- * and have it render as a phantom network on the public /stats page
- * (v_stats_network groups by any non-null chain_id).
+ * Chain admission for the ethstats WS.
  *
- * ETHSTATS_ALLOWED_CHAINS: comma-separated chain ids. Unset → DEFAULT set,
- * which covers every fleet observed live as of 2026-07-25 (mainnet/apothem/
- * devnet + external fleets on 20118/20250/34093 + local test chains). '*' →
- * allow all (transition/emergency escape hatch).
+ * **Chain discovery is dynamic by default.** Any holder of a valid credential
+ * — the shared ETHSTATS_WS_SECRET or a per-node api_keys key — may report any
+ * chain, and it becomes visible on /stats without an allowlist edit. This is a
+ * deliberate product decision: SkyNet is a public-good telemetry service for
+ * an ecosystem whose chains (devnets, private nets, new testnets) appear
+ * faster than a hardcoded list can track, and a curated list silently drops
+ * legitimate fleets. Upstream eth-netstats behaves the same way.
+ *
+ * This reverses the earlier #549 default, which shipped
+ * '50,51,5151,12345,5551,20118,20250,34093'. That list was observed rejecting
+ * real operator nodes: three `anilchinchawale-MasterNode-*` nodes reporting
+ * net 123414 were refused at hello and never appeared anywhere, and because
+ * the refusal was only a server-side log line the operator could not tell a
+ * rejected node from an offline one.
+ *
+ * ETHSTATS_ALLOWED_CHAINS is retained as an OPT-IN restriction for anyone who
+ * wants a closed deployment: set it to a comma-separated list to admit only
+ * those chains. Unset, empty, or '*' → admit any valid chain id.
+ *
+ * The trade-off, stated plainly: a leaked shared secret can now introduce a
+ * phantom network on the public page, and a node with a mistyped `--networkid`
+ * creates a junk chain row rather than being turned away. Mitigations that do
+ * NOT re-close the door: chain ids are still range-validated below (a hostile
+ * or garbage value cannot corrupt the column), and first-sighting of a chain is
+ * logged at info level so new networks are observable as they appear. Operators
+ * wanting the old behaviour set ETHSTATS_ALLOWED_CHAINS explicitly.
  */
-export const DEFAULT_ALLOWED_CHAINS = '50,51,5151,12345,5551,20118,20250,34093';
+export const DEFAULT_ALLOWED_CHAINS = '*';
+
+/**
+ * Upper bound for a plausible EVM chain id. EIP-155 permits very large values,
+ * but `skynet.nodes.chain_id` is a BIGINT and anything beyond this is a bug or
+ * an attack rather than a network. This is type-safety, not an allowlist — it
+ * rejects values that cannot be a chain, never values that merely are not on a
+ * curated list.
+ */
+export const MAX_PLAUSIBLE_CHAIN_ID = 9_007_199_254_740_991; // Number.MAX_SAFE_INTEGER
+
+/** True when a chain id is structurally usable (positive, integral, in range). */
+export function isPlausibleChainId(chainId: number | undefined): boolean {
+  if (chainId === undefined) return true; // chainless rows cannot write stats_blocks anyway
+  return Number.isInteger(chainId) && chainId > 0 && chainId <= MAX_PLAUSIBLE_CHAIN_ID;
+}
 
 let cachedAllowedChains: { raw: string; set: Set<number> | null } | undefined;
 
-/** Returns null for "allow all", otherwise the allowed chain-id set. */
+/**
+ * Returns null for "admit any chain" (the default), otherwise the explicit
+ * opt-in allowed set. An empty or whitespace-only value is treated as unset
+ * rather than as "admit nothing" — a blank env var in a deploy config must not
+ * silently black-hole the entire fleet.
+ */
 export function allowedChainIds(): Set<number> | null {
   const raw = (process.env.ETHSTATS_ALLOWED_CHAINS ?? DEFAULT_ALLOWED_CHAINS).trim();
   if (cachedAllowedChains && cachedAllowedChains.raw === raw) {
     return cachedAllowedChains.set;
   }
   let set: Set<number> | null = null;
-  if (raw !== '*') {
+  if (raw !== '*' && raw !== '') {
     set = new Set<number>();
     for (const part of raw.split(',')) {
       const n = parseInt(part.trim(), 10);
       if (!isNaN(n)) set.add(n);
     }
+    // A non-empty value that parsed to zero usable ids is a malformed config
+    // (e.g. "abc" or ",,"). Admit everything rather than nothing — failing
+    // open is correct here because the credential check is the real gate and
+    // failing closed would drop every node on a typo.
+    if (set.size === 0) set = null;
   }
   cachedAllowedChains = { raw, set };
   return set;
 }
 
 /**
- * True when a record's chain may ingest. An undefined chainId is allowed at
- * this layer — chainless rows already cannot write stats_blocks (the guard
- * requires a chainId) — but a DEFINED chain outside the allowlist is a forged
- * network and is refused everywhere.
+ * True when a record's chain may ingest.
+ *
+ * Dynamic by default: any structurally valid chain id is admitted, so a new
+ * network becomes visible on /stats as soon as a credentialed node reports it.
+ * The credential (shared secret or per-node key) is the gate; the chain id is
+ * only range-checked so a garbage value cannot land in the column.
+ *
+ * If ETHSTATS_ALLOWED_CHAINS is set explicitly, it is enforced as an opt-in
+ * restriction for closed deployments.
  */
 export function isChainAllowed(chainId: number | undefined): boolean {
+  if (!isPlausibleChainId(chainId)) return false;
   const allowed = allowedChainIds();
   if (allowed === null) return true;
   if (chainId === undefined) return true;

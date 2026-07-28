@@ -1039,22 +1039,42 @@ describe('shouldRecordStatsBlock', () => {
     expect(shouldRecordStatsBlock({ ...base, blockHash: '' }, NOW_MS)).toBe(false);
   });
 
-  it('rejects forged chains outside the allowlist (#549)', () => {
-    expect(shouldRecordStatsBlock({ ...base, chainId: 999999 }, NOW_MS)).toBe(false);
+  // Chain discovery is dynamic by default now: the credential is the gate, not
+  // a curated list. The old #549 default rejected real operator nodes (net
+  // 123414) at hello, and the refusal was invisible outside a server log.
+  it('admits an unlisted chain by default so new networks self-register', () => {
+    expect(shouldRecordStatsBlock({ ...base, chainId: 999999 }, NOW_MS)).toBe(true);
+    expect(shouldRecordStatsBlock({ ...base, chainId: 123414 }, NOW_MS)).toBe(true);
   });
 
-  it('accepts chains from the default allowlist', () => {
+  it('still admits the previously hardcoded chains', () => {
     for (const chainId of [50, 51, 5151, 12345, 20118, 20250, 34093]) {
       expect(shouldRecordStatsBlock({ ...base, chainId }, NOW_MS), String(chainId)).toBe(true);
     }
   });
 
-  it('honours ETHSTATS_ALLOWED_CHAINS overrides', () => {
+  it('rejects structurally impossible chain ids — range check, not allowlist', () => {
+    for (const chainId of [0, -1, 1.5, Number.NaN, Number.MAX_SAFE_INTEGER + 2]) {
+      expect(shouldRecordStatsBlock({ ...base, chainId }, NOW_MS), String(chainId)).toBe(false);
+    }
+  });
+
+  it('honours ETHSTATS_ALLOWED_CHAINS as an opt-in restriction', () => {
     process.env.ETHSTATS_ALLOWED_CHAINS = '50,51';
     expect(shouldRecordStatsBlock({ ...base, chainId: 34093 }, NOW_MS)).toBe(false);
     expect(shouldRecordStatsBlock({ ...base, chainId: 51 }, NOW_MS)).toBe(true);
     process.env.ETHSTATS_ALLOWED_CHAINS = '*';
     expect(shouldRecordStatsBlock({ ...base, chainId: 999999 }, NOW_MS)).toBe(true);
+    delete process.env.ETHSTATS_ALLOWED_CHAINS;
+  });
+
+  it('treats a blank or malformed restriction as unset rather than admit-nothing', () => {
+    // A blank env var in a deploy config must not black-hole the whole fleet,
+    // and neither must a typo like ETHSTATS_ALLOWED_CHAINS=abc.
+    for (const raw of ['', '   ', 'abc', ',,']) {
+      process.env.ETHSTATS_ALLOWED_CHAINS = raw;
+      expect(shouldRecordStatsBlock({ ...base, chainId: 34093 }, NOW_MS), JSON.stringify(raw)).toBe(true);
+    }
     delete process.env.ETHSTATS_ALLOWED_CHAINS;
   });
 
