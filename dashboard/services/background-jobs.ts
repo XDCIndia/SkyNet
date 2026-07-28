@@ -11,6 +11,7 @@
 import { startAlertEngine as startLegacyAlertEngine } from './alert-trigger';
 import { startAlertEngine } from '@/lib/alert-trigger-engine';
 import { startPenaltyRadar } from '@/lib/penalty-radar';
+import { startPromotionTracker } from '@/lib/promotion-tracker';
 import { query } from '@/lib/db';
 import { logger } from '@/lib/logger';
 import { startNodeDiscovery } from './node-discovery';
@@ -434,6 +435,13 @@ const jobs: JobConfig[] = [
     enabled: process.env.ENABLE_PENALTY_RADAR !== 'false',
     intervalMs: 60_000,
     startFunction: () => startPenaltyRadar(parseInt(process.env.PENALTY_RADAR_INTERVAL || '60000', 10)),
+  },
+  // Issue #472: Standby → masternode promotion tracker (chain-reads only)
+  {
+    name: 'PromotionTracker',
+    enabled: process.env.ENABLE_PROMOTION_TRACKER !== 'false',
+    intervalMs: 10 * 60_000,
+    startFunction: () => startPromotionTracker(parseInt(process.env.PROMOTION_TRACKER_INTERVAL || '600000', 10)),
   },
 ];
 

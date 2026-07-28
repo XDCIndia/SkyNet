@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { EmptyState } from '@/components/ui';
 import { Term } from '@/components/ui/Glossary';
+import PromotionLeaderboard from './components/PromotionLeaderboard';
 
 interface MasternodeInfo {
   address: string;
@@ -478,6 +479,11 @@ export default function MasternodesPage() {
         
         {/* Main Content */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          {/* Promotion Leaderboard (#472) — self-hides until snapshots exist */}
+          <div className="lg:col-span-3">
+            <PromotionLeaderboard />
+          </div>
+
           {/* Masternode Lists */}
           <div className="card-xdc lg:col-span-2">
             {/* Tabs */}

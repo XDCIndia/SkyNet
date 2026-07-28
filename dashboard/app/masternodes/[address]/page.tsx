@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import DashboardLayout from '@/components/DashboardLayout';
+import PromotionStatusCard from '../components/PromotionStatusCard';
 import {
   Pickaxe,
   Copy,
@@ -656,6 +657,9 @@ export default function MasternodeDetailPage() {
             </div>
           </div>
         </div>
+
+        {/* Promotion Tracker (#472) — self-hides until snapshots exist */}
+        <PromotionStatusCard address={address} />
         
         {/* Voters Section */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
