@@ -32,8 +32,15 @@ function makeNode(overrides: Partial<StatsNode> = {}): StatsNode {
 
 describe('nodeRowKey', () => {
   it('combines name and ip, tolerating a null ip', () => {
-    expect(nodeRowKey(makeNode())).toBe('node-a|1.2.3.4');
-    expect(nodeRowKey(makeNode({ ip: null }))).toBe('node-a|');
+    // #848: chainId is part of the key. /stats serves the IP-masked anon
+    // payload, so name+ip alone collided (156 rows -> 130 keys), and duplicate
+    // React keys left stale rows in the DOM on every push.
+    expect(nodeRowKey(makeNode())).toBe('node-a|1.2.3.4|50');
+    expect(nodeRowKey(makeNode({ ip: null }))).toBe('node-a||50');
+    // The collision the old key could not express:
+    expect(nodeRowKey(makeNode({ ip: null, chainId: 51 }))).not.toBe(
+      nodeRowKey(makeNode({ ip: null, chainId: 50 }))
+    );
   });
 });
 
@@ -57,7 +64,7 @@ describe('diffChangedNodeKeys', () => {
       makeNode({ name: 'node-b', ip: '5.6.7.8', peers: 11, pending: 9 }),
     ];
     const changed = diffChangedNodeKeys(prev, next);
-    expect(changed).toEqual(new Set(['node-a|1.2.3.4', 'node-b|5.6.7.8']));
+    expect(changed).toEqual(new Set(['node-a|1.2.3.4|50', 'node-b|5.6.7.8|50']));
   });
 
   it('does not flag rows where only non-diffed fields moved (latency, uptime…)', () => {
@@ -69,19 +76,19 @@ describe('diffChangedNodeKeys', () => {
   it('treats a newly appeared node as changed so its row flashes in', () => {
     const prev = [makeNode()];
     const next = [makeNode(), makeNode({ name: 'node-new', ip: '9.9.9.9' })];
-    expect(diffChangedNodeKeys(prev, next)).toEqual(new Set(['node-new|9.9.9.9']));
+    expect(diffChangedNodeKeys(prev, next)).toEqual(new Set(['node-new|9.9.9.9|50']));
   });
 
   it('distinguishes nodes with the same name but different ips', () => {
     const prev = [makeNode({ ip: '1.1.1.1' }), makeNode({ ip: '2.2.2.2' })];
     const next = [makeNode({ ip: '1.1.1.1' }), makeNode({ ip: '2.2.2.2', blockNumber: 200 })];
-    expect(diffChangedNodeKeys(prev, next)).toEqual(new Set(['node-a|2.2.2.2']));
+    expect(diffChangedNodeKeys(prev, next)).toEqual(new Set(['node-a|2.2.2.2|50']));
   });
 
   it('flags null ↔ value transitions on diffed fields', () => {
     const prev = [makeNode({ peers: null })];
     const next = [makeNode({ peers: 0 })];
-    expect(diffChangedNodeKeys(prev, next)).toEqual(new Set(['node-a|1.2.3.4']));
+    expect(diffChangedNodeKeys(prev, next)).toEqual(new Set(['node-a|1.2.3.4|50']));
   });
 });
 

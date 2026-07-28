@@ -8,9 +8,34 @@ import type { StatsNode } from '@/lib/hooks/useWebSocket';
  * diff consecutive payloads and format the real last-push latency.
  */
 
-/** Stable identity for a table row (mirrors the row key in StatsNodeTable). */
+/**
+ * Stable, UNIQUE identity for a table row (used as the React key in
+ * StatsNodeTable and as the diff key below).
+ *
+ * #848: this was `${name}|${ip ?? ''}`, which is not unique on /stats. That
+ * page serves the ANONYMOUS payload, where IPs are masked — measured live, 156
+ * entries carried only 13 distinct `ip` values and most were null. So the key
+ * collapsed to the node name, and names collide: the same operator runs the
+ * same-named node on several chains, giving 156 entries but only 130 distinct
+ * keys — 26 duplicates, one name appearing 3x.
+ *
+ * Duplicate React keys break reconciliation: React cannot tell which row is
+ * which across a re-render, so stale rows are left in the DOM and the tbody
+ * grows on every WS push while the footer (computed from the array length, not
+ * the DOM) keeps reporting the correct total. That is exactly the reported
+ * symptom — rows climbing past 300 with only ~24 unique names visible.
+ *
+ * chainId disambiguates completely: verified against the live payload, 156/156
+ * keys unique. It is also stable for the life of a node, so the flash/diff
+ * semantics below are unaffected — a node never migrates between chains, and if
+ * it did, that is a genuinely different row.
+ *
+ * Note the payload carries no node id; `name`+`chainId` is the only identity
+ * available client-side. If a stable id is ever added to the anon frame, prefer
+ * it outright.
+ */
 export function nodeRowKey(node: StatsNode): string {
-  return `${node.name}|${node.ip ?? ''}`;
+  return `${node.name}|${node.ip ?? ''}|${node.chainId ?? ''}`;
 }
 
 /**
