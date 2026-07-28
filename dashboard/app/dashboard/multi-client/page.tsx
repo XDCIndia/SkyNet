@@ -1,18 +1,21 @@
 'use client';
 
 import { useState, useEffect, useMemo } from 'react';
-import { 
-  Server, 
-  Cpu, 
-  HardDrive, 
-  Users, 
+import {
+  Server,
+  Cpu,
+  HardDrive,
+  Users,
   Activity,
   AlertTriangle,
   CheckCircle,
   RefreshCw,
   Layers
 } from 'lucide-react';
-import { ICON_CARD } from '@/lib/design-tokens';
+import { ICON_CARD, ICON_EMPTY } from '@/lib/design-tokens';
+import SectionLabel from '@/components/SectionLabel';
+import DivergenceWatchdog from '@/components/DivergenceWatchdog';
+import { EmptyState, LoadingState } from '@/components/ui';
 
 interface Node {
   id: string;
@@ -115,6 +118,37 @@ export default function MultiClientPage() {
     return grouped;
   }, [nodes]);
 
+  // Client health matrix — one card per client type, aggregated across the
+  // whole fleet (not scoped to a single server). Computed client-side from
+  // the nodes already fetched for the per-server tables above; no extra
+  // request needed. Satisfies the "side-by-side client cards" / "client
+  // health matrix" asks from #107 without duplicating divergence-detection
+  // logic that already lives in DivergenceWatchdog.
+  const clientHealthMatrix = useMemo(() => {
+    const byType = new Map<string, { total: number; healthy: number; warning: number; critical: number; maxHeight: number }>();
+    CLIENT_TYPES.forEach(type => byType.set(type, { total: 0, healthy: 0, warning: 0, critical: 0, maxHeight: 0 }));
+
+    nodes.forEach(node => {
+      const clientType = node.client_type?.toLowerCase() || 'unknown';
+      let normalizedType = clientType;
+      if (clientType.includes('geth') || clientType === 'xdc') normalizedType = 'geth';
+      else if (clientType.includes('erigon')) normalizedType = 'erigon';
+      else if (clientType.includes('nethermind') || clientType === 'nm') normalizedType = 'nethermind';
+      else if (clientType.includes('reth')) normalizedType = 'reth';
+
+      const entry = byType.get(normalizedType);
+      if (!entry) return; // client type outside the tracked set
+
+      entry.total += 1;
+      if (node.status === 'healthy') entry.healthy += 1;
+      else if (node.status === 'warning') entry.warning += 1;
+      else entry.critical += 1;
+      if (node.latest_block && node.latest_block > entry.maxHeight) entry.maxHeight = node.latest_block;
+    });
+
+    return CLIENT_TYPES.map(type => ({ clientType: type, ...byType.get(type)! }));
+  }, [nodes]);
+
   // Calculate block height differences for a server group
   const getBlockHeightStats = (clients: { [clientType: string]: Node | null }) => {
     const heights: number[] = [];
@@ -160,6 +194,9 @@ export default function MultiClientPage() {
       {/* Header */}
       <div className="flex items-center justify-between mb-6">
         <div>
+          <div className="mb-1">
+            <SectionLabel label="multi-client" />
+          </div>
           <h1 className="text-2xl font-medium text-[var(--text-primary)] flex items-center gap-2">
             <Layers className={`${ICON_CARD} text-[var(--accent-blue)]`} />
             Multi-Client Comparison
@@ -169,7 +206,7 @@ export default function MultiClientPage() {
           </p>
         </div>
         <div className="flex items-center gap-3">
-          <span className="text-sm text-[var(--text-muted)]">
+          <span className="text-sm text-[var(--text-muted)] font-mono-nums">
             Last updated: {lastUpdated ? lastUpdated.toLocaleTimeString() : '—'}
           </span>
           <button
@@ -190,6 +227,50 @@ export default function MultiClientPage() {
         </div>
       )}
 
+      {/* Block hash comparison — reuses the fleet-wide divergence watchdog
+          (services/background-jobs.ts BlockHashDivergenceDetector) instead of
+          re-deriving hash agreement here; "View details" links to the full
+          /network/consensus breakdown. */}
+      <DivergenceWatchdog />
+
+      {/* Client Health Matrix — side-by-side card per client type */}
+      <div className="mb-3">
+        <SectionLabel label="client health matrix" />
+      </div>
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+        {clientHealthMatrix.map(client => (
+          <div key={client.clientType} className="card-xdc">
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-sm font-medium text-[var(--text-primary)]">
+                {CLIENT_LABELS[client.clientType]}
+              </span>
+              {client.total === 0 ? (
+                <span className="w-3 h-3 rounded-full bg-[var(--bg-hover)]" aria-label="no nodes reporting" />
+              ) : client.critical > 0 ? (
+                <span className="w-3 h-3 rounded-full bg-red-500" aria-label="critical" />
+              ) : client.warning > 0 ? (
+                <span className="w-3 h-3 rounded-full bg-yellow-500" aria-label="warning" />
+              ) : (
+                <span className="w-3 h-3 rounded-full bg-green-500" aria-label="healthy" />
+              )}
+            </div>
+            {client.total === 0 ? (
+              <p className="text-xs text-[var(--text-muted)]">No nodes reporting</p>
+            ) : (
+              <>
+                <p className="text-2xl font-medium text-[var(--text-primary)] font-mono-nums">
+                  {client.healthy} <span className="text-sm text-[var(--text-muted)]">/ {client.total}</span>
+                </p>
+                <p className="text-xs text-[var(--text-muted)] mt-1">healthy nodes</p>
+                <p className="text-xs text-[var(--text-tertiary)] font-mono-nums mt-2">
+                  best height #{formatNumber(client.maxHeight)}
+                </p>
+              </>
+            )}
+          </div>
+        ))}
+      </div>
+
       {/* Legend */}
       <div className="mb-6 flex flex-wrap items-center gap-4 text-sm">
         <span className="text-[var(--text-muted)]">Block height difference:</span>
@@ -209,9 +290,16 @@ export default function MultiClientPage() {
 
       {/* Comparison Tables */}
       {Object.keys(groupedNodes).length === 0 ? (
-        <div className="text-center py-12 text-[var(--text-muted)]">
-          {loading ? 'Loading nodes...' : 'No nodes found with matching client types'}
-        </div>
+        loading ? (
+          <LoadingState variant="skeleton" rows={3} height={160} />
+        ) : (
+          <EmptyState
+            icon={<Layers className={ICON_EMPTY} />}
+            title="No nodes found with matching client types"
+            description="Nodes report their client type via the heartbeat payload. Register a node to start comparing clients."
+            action={{ label: 'Register a node', href: '/register' }}
+          />
+        )
       ) : (
         <div className="space-y-8">
           {Object.entries(groupedNodes).map(([serverName, clients]) => {
@@ -232,7 +320,7 @@ export default function MultiClientPage() {
                   {hasMultipleClients && (
                     <div className="flex items-center gap-2">
                       <span className="text-sm text-[var(--text-secondary)]">Height diff:</span>
-                      <span className={`text-sm font-medium ${diff > 100 ? 'text-red-500' : diff > 10 ? 'text-yellow-500' : 'text-green-500'}`}>
+                      <span className={`text-sm font-medium font-mono-nums ${diff > 100 ? 'text-red-500' : diff > 10 ? 'text-yellow-500' : 'text-green-500'}`}>
                         {diff.toLocaleString()} blocks
                       </span>
                       {getHealthIcon(diff)}
@@ -265,7 +353,7 @@ export default function MultiClientPage() {
                           const node = clients[type];
                           return (
                             <td key={type} className="px-4 py-3 text-center">
-                              <span className={getBlockHeightClass(node?.latest_block ?? null, diff)}>
+                              <span className={`font-mono-nums ${getBlockHeightClass(node?.latest_block ?? null, diff)}`}>
                                 {formatNumber(node?.latest_block)}
                               </span>
                             </td>
@@ -291,7 +379,7 @@ export default function MultiClientPage() {
                                 : 'text-green-500';
                           return (
                             <td key={type} className="px-4 py-3 text-center">
-                              <span className={peerClass}>
+                              <span className={`font-mono-nums ${peerClass}`}>
                                 {formatNumber(peers)}
                               </span>
                             </td>
@@ -312,7 +400,7 @@ export default function MultiClientPage() {
                           return (
                             <td key={type} className="px-4 py-3 text-center">
                               {node ? (
-                                <span className={isSyncing ? 'text-yellow-500' : sync === 100 ? 'text-green-500' : 'text-[var(--text-secondary)]'}>
+                                <span className={`font-mono-nums ${isSyncing ? 'text-yellow-500' : sync === 100 ? 'text-green-500' : 'text-[var(--text-secondary)]'}`}>
                                   {isSyncing ? (sync ? `${sync.toFixed(1)}%` : 'Syncing...') : '100%'}
                                 </span>
                               ) : (
@@ -341,7 +429,7 @@ export default function MultiClientPage() {
                                 : 'text-green-500';
                           return (
                             <td key={type} className="px-4 py-3 text-center">
-                              <span className={cpuClass}>
+                              <span className={`font-mono-nums ${cpuClass}`}>
                                 {formatPercent(cpu)}
                               </span>
                             </td>
@@ -367,7 +455,7 @@ export default function MultiClientPage() {
                                 : 'text-green-500';
                           return (
                             <td key={type} className="px-4 py-3 text-center">
-                              <span className={memClass}>
+                              <span className={`font-mono-nums ${memClass}`}>
                                 {formatPercent(mem)}
                               </span>
                             </td>
