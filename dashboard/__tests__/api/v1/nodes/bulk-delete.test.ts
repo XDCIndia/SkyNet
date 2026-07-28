@@ -153,6 +153,82 @@ describe('POST /api/v1/nodes/bulk-delete', () => {
     expect(data.summary).toEqual({ total: 1, deleted: 1, failed: 0 });
   });
 
+  // Post-merge fix: Postgres always returns uuid columns lowercased, but
+  // BulkDeleteSchema (z.string().uuid()) accepts uppercase UUIDs, and the
+  // lookup used to key/match on the caller's original casing. An uppercase
+  // UUID's row was genuinely deleted but reported as 'Node not found', and
+  // because `deleted` stayed empty, no audit entry was written either.
+  it('deletes and audit-logs a node requested with an uppercase UUID', async () => {
+    const upper = '550E8400-E29B-41D4-A716-446655440000';
+    const lower = upper.toLowerCase();
+
+    mockWithTransaction.mockImplementation(async (fn: any) => {
+      const mockClient = {
+        query: vi.fn().mockImplementation((sql: string) => {
+          if (sql.includes('DELETE FROM skynet.nodes')) {
+            // Postgres returns uuid columns lowercased regardless of the
+            // case supplied in the query parameter.
+            return Promise.resolve({ rows: [{ id: lower, name: 'node-upper' }] });
+          }
+          return Promise.resolve({ rows: [] });
+        }),
+      };
+      return fn(mockClient);
+    });
+
+    const req = createAuthenticatedRequest('POST', '/api/v1/nodes/bulk-delete', {
+      body: { nodeIds: [upper], confirm: true },
+    });
+
+    const res = await POST(req, {} as never);
+    const data = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(data.summary).toEqual({ total: 1, deleted: 1, failed: 0 });
+    expect(data.errors).toHaveLength(0);
+    expect(data.deleted).toEqual([{ id: upper, name: 'node-upper' }]);
+
+    const auditCalls = mockQuery.mock.calls.filter(([sql]: [string]) =>
+      sql.includes('INSERT INTO skynet.audit_log')
+    );
+    expect(auditCalls).toHaveLength(1);
+  });
+
+  it('does not double-count a duplicate id (possibly re-cased) into deleted', async () => {
+    const lower = '550e8400-e29b-41d4-a716-446655440000';
+    const upper = lower.toUpperCase();
+
+    mockWithTransaction.mockImplementation(async (fn: any) => {
+      const mockClient = {
+        query: vi.fn().mockImplementation((sql: string) => {
+          if (sql.includes('DELETE FROM skynet.nodes')) {
+            return Promise.resolve({ rows: [{ id: lower, name: 'node-dup' }] });
+          }
+          return Promise.resolve({ rows: [] });
+        }),
+      };
+      return fn(mockClient);
+    });
+
+    const req = createAuthenticatedRequest('POST', '/api/v1/nodes/bulk-delete', {
+      body: { nodeIds: [lower, upper], confirm: true },
+    });
+
+    const res = await POST(req, {} as never);
+    const data = await res.json();
+
+    expect(res.status).toBe(200);
+    // Only one row was ever deleted — the duplicate request entry must not
+    // inflate `deleted` to 2.
+    expect(data.summary).toEqual({ total: 2, deleted: 1, failed: 0 });
+    expect(data.deleted).toHaveLength(1);
+
+    const auditCalls = mockQuery.mock.calls.filter(([sql]: [string]) =>
+      sql.includes('INSERT INTO skynet.audit_log')
+    );
+    expect(auditCalls).toHaveLength(1);
+  });
+
   it('rejects when confirm is not true', async () => {
     const req = createAuthenticatedRequest('POST', '/api/v1/nodes/bulk-delete', {
       body: { nodeIds: ['550e8400-e29b-41d4-a716-446655440000'], confirm: false },

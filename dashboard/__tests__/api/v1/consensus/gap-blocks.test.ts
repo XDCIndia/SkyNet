@@ -129,3 +129,95 @@ describe('GET /api/v1/consensus/gap-blocks — hours clamp (#819)', () => {
     expect(params[0]).toBe(100);
   });
 });
+
+/**
+ * Regression tests for the post-merge `limit` 500s: `Math.min(parseInt(raw
+ * || '20'), 100)` had no NaN guard and no lower bound. `limit=abc` ->
+ * parseInt -> NaN -> Math.min(NaN, 100) -> NaN -> `LIMIT $1` with a NaN
+ * parameter -> Postgres throws -> 500. `limit=-5` -> Math.min(-5, 100) -> -5
+ * -> a syntactically invalid LIMIT -> 500. Verified live and unauthenticated
+ * against production. Fixed by clamping the same way `hours` already is.
+ */
+describe('GET /api/v1/consensus/gap-blocks — limit clamp (post-merge fix)', () => {
+  beforeEach(() => {
+    mockQuery.mockReset();
+  });
+
+  it('returns 200 (not 500) for a non-numeric limit, falling back to the default', async () => {
+    mockGapBlocksQueries();
+    const req = createMockRequest('GET', '/api/v1/consensus/gap-blocks?limit=abc');
+    const res = await GET(req);
+    expect(res.status).toBe(200);
+    const [, params] = mockQuery.mock.calls[0] as [string, unknown[]];
+    expect(params[0]).toBe(20);
+  });
+
+  it('returns 200 (not 500) for a negative limit, clamped up to the floor', async () => {
+    mockGapBlocksQueries();
+    const req = createMockRequest('GET', '/api/v1/consensus/gap-blocks?limit=-5');
+    const res = await GET(req);
+    expect(res.status).toBe(200);
+    const [, params] = mockQuery.mock.calls[0] as [string, unknown[]];
+    expect(params[0]).toBe(1);
+  });
+
+  it('clamps a zero limit up to 1', async () => {
+    mockGapBlocksQueries();
+    const req = createMockRequest('GET', '/api/v1/consensus/gap-blocks?limit=0');
+    const res = await GET(req);
+    expect(res.status).toBe(200);
+    const [, params] = mockQuery.mock.calls[0] as [string, unknown[]];
+    expect(params[0]).toBe(1);
+  });
+
+  it('clamps an over-max limit down to 100', async () => {
+    mockGapBlocksQueries();
+    const req = createMockRequest('GET', '/api/v1/consensus/gap-blocks?limit=99999');
+    const res = await GET(req);
+    expect(res.status).toBe(200);
+    const [, params] = mockQuery.mock.calls[0] as [string, unknown[]];
+    expect(params[0]).toBe(100);
+  });
+
+  it('defaults to 20 when no limit param is given', async () => {
+    mockGapBlocksQueries();
+    const req = createMockRequest('GET', '/api/v1/consensus/gap-blocks');
+    await GET(req);
+    const [, params] = mockQuery.mock.calls[0] as [string, unknown[]];
+    expect(params[0]).toBe(20);
+  });
+});
+
+/**
+ * Regression tests for the gap-rate denominator (totalBlocks). node_metrics
+ * mixes mainnet, apothem, and private/devnet chains, plus block_height = 0
+ * sentinel rows from `blockHeight || 0` coercion in both heartbeat routes.
+ * MAX(block_height) - MIN(block_height) + 1 across all of that is not a
+ * meaningful "blocks in window" count for any single chain. Verified against
+ * production (read-only): mixed-chain range was ~65,013,265 for a 24h
+ * window vs ~3,606,199 once scoped to mainnet (chain_id 50) nodes only and
+ * 0-sentinel rows excluded — roughly 18x smaller and dimensionally sane.
+ */
+describe('GET /api/v1/consensus/gap-blocks — totalBlocks denominator (gap-rate fix)', () => {
+  beforeEach(() => {
+    mockQuery.mockReset();
+  });
+
+  it('scopes the totalBlocks query to a single chain (mainnet) via skynet.nodes', async () => {
+    mockGapBlocksQueries();
+    const req = createMockRequest('GET', '/api/v1/consensus/gap-blocks');
+    await GET(req);
+    const totalBlocksCall = mockQuery.mock.calls[4] as [string, unknown[]];
+    expect(totalBlocksCall[0]).toMatch(/node_id IN\s*\(\s*SELECT id FROM skynet\.nodes WHERE chain_id = \$2/i);
+    expect(totalBlocksCall[1]).toEqual([24, 50]);
+  });
+
+  it('excludes block_height = 0 sentinel rows from the totalBlocks query', async () => {
+    mockGapBlocksQueries();
+    const req = createMockRequest('GET', '/api/v1/consensus/gap-blocks');
+    await GET(req);
+    const totalBlocksCall = mockQuery.mock.calls[4] as [string, unknown[]];
+    expect(totalBlocksCall[0]).toMatch(/block_height > 0/);
+    expect(totalBlocksCall[0]).not.toMatch(/block_height IS NOT NULL/);
+  });
+});

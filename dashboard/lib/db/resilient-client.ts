@@ -229,10 +229,20 @@ export async function withTransaction<T>(
         await client.query('ROLLBACK').catch(() => {});
         lastError = error as Error;
 
-        // Retry on serialization failures (deadlocks)
-        if ((error as any)?.code === '40001' && attempt < maxRetries) {
+        // Retry on serialization failures (deadlocks, code 40001) AND on the
+        // same transient connection-loss codes queryWithResilience already
+        // retries per-statement (ECONNRESET/ETIMEDOUT/admin_shutdown/etc —
+        // see RETRYABLE_ERROR_CODES above). Retrying the whole callback here
+        // is safe specifically because nothing in it has committed: BEGIN
+        // was issued but COMMIT was not reached, so if the connection was
+        // lost mid-transaction, Postgres has already discarded any work done
+        // on it. This restores the per-statement retry callers had via
+        // queryWithResilience before their writes were moved into a single
+        // withTransaction() (#806/#807) — a transient reset no longer means
+        // a guaranteed 500 with zero retry.
+        if (isRetryableError(error) && attempt < maxRetries) {
           const delay = 100 * Math.pow(2, attempt - 1);
-          logger.warn(`Transaction deadlock, retrying in ${delay}ms`, {
+          logger.warn(`Transaction failed with retryable error (${(error as any)?.code}), retrying in ${delay}ms`, {
             requestId: getRequestId(),
             attempt,
           });
