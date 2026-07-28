@@ -14,6 +14,7 @@ import { startPenaltyRadar } from '@/lib/penalty-radar';
 import { startPromotionTracker } from '@/lib/promotion-tracker';
 import { startStallForecaster } from '@/lib/stall-forecaster';
 import { startRewardWatcher } from '@/lib/reward-ledger';
+import { startDiversityRadar } from '@/lib/diversity-radar';
 import { query } from '@/lib/db';
 import { logger } from '@/lib/logger';
 import { startNodeDiscovery } from './node-discovery';
@@ -458,6 +459,13 @@ const jobs: JobConfig[] = [
     enabled: process.env.ENABLE_REWARD_WATCHER !== 'false',
     intervalMs: 30 * 60_000,
     startFunction: () => startRewardWatcher(parseInt(process.env.REWARD_WATCHER_INTERVAL || '1800000', 10)),
+  },
+  // Issue #476: Client diversity snapshots + concentration warnings
+  {
+    name: 'DiversityRadar',
+    enabled: process.env.ENABLE_DIVERSITY_RADAR !== 'false',
+    intervalMs: 6 * 60 * 60_000,
+    startFunction: () => startDiversityRadar(parseInt(process.env.DIVERSITY_RADAR_INTERVAL || '21600000', 10)),
   },
 ];
 

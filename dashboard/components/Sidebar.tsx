@@ -33,6 +33,7 @@ import {
   BrainCircuit,
   Swords,
   Fingerprint,
+  PieChart,
   Workflow,
 } from 'lucide-react';
 import { Button } from './ui';
@@ -126,6 +127,7 @@ const navGroups: NavGroup[] = [
     label: 'Public',
     items: [
       { id: 'explorer', label: 'Explorer', icon: <Globe className="w-5 h-5" />, path: '/explorer', isPublic: true },
+      { id: 'diversity', label: 'Client Diversity', icon: <PieChart className="w-5 h-5" />, path: '/diversity', isPublic: true },
     ],
   },
 ];
