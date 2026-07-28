@@ -3,6 +3,7 @@
 import { Layers, Zap, RotateCcw, TrendingUp } from 'lucide-react';
 import { Term } from '@/components/ui/Glossary';
 import { ICON_CARD } from '@/lib/design-tokens';
+import { chainLabel, getChainConfig } from '@/lib/chains';
 
 interface ConsensusPanelProps {
   epoch?: number;
@@ -13,9 +14,13 @@ interface ConsensusPanelProps {
   chainId?: number;
 }
 
+// V2 hardfork activation blocks: legitimately chain-specific historical
+// constants (not a registry field — a one-time activation height per chain,
+// distinct from the ongoing epochLength/quorum config in lib/chains.ts).
+// Chains without a known activation target simply show no V2 countdown
+// (blocksToV2 stays null below) — never a gate on the rest of the panel.
 const V2_MAINNET = 55296900;
 const V2_APOTHEM = 455000;
-const EPOCH_SIZE = 900;
 
 export function ConsensusPanel({
   epoch,
@@ -32,6 +37,10 @@ export function ConsensusPanel({
   const progress = epochProgress ?? 0;
   const isMainnet = chainId === 50;
   const isApothem = chainId === 51;
+  // #826: epoch length is a per-chain registry value (lib/chains.ts), not a
+  // literal — every chain reported so far uses 900, but a future chain need
+  // not, and this panel must render it correctly rather than assume.
+  const EPOCH_SIZE = chainId != null ? getChainConfig(chainId).epochLength : 900;
 
   // For V1 nodes: compute blocks until V2 activation
   let blocksToV2: number | null = null;
@@ -150,7 +159,7 @@ export function ConsensusPanel({
             {chainId ?? '—'}
           </div>
           <div className="text-xs text-[var(--text-muted)] mt-0.5">
-            {isMainnet ? 'XDC Mainnet' : isApothem ? 'Apothem Testnet' : 'Unknown Network'}
+            {chainId != null ? chainLabel(chainId) : 'Unknown Network'}
           </div>
         </div>
       </div>

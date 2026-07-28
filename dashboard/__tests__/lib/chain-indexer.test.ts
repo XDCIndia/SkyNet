@@ -13,9 +13,24 @@ import {
   decodeEventLog,
   runChainIndexer,
   INDEXER_CONFIRMATIONS,
+  INDEXED_CHAIN_IDS,
   type AbiEventDef,
 } from '@/lib/chain-indexer';
 import { eventTopic0 } from '@/lib/keccak256';
+import { FAVOURITE_CHAIN_IDS } from '@/lib/chains';
+
+describe('INDEXED_CHAIN_IDS default (#826)', () => {
+  it('follows the chain registry favourites, not a hardcoded [50, 51] pair', () => {
+    // Before the fix this was literally [50, 51], silently dropping 5151
+    // and 34093 (one of the largest fleets on this instance) from the
+    // indexer's default chain set.
+    expect([...INDEXED_CHAIN_IDS].sort((a, b) => a - b)).toEqual(
+      [...FAVOURITE_CHAIN_IDS].sort((a, b) => a - b)
+    );
+    expect(INDEXED_CHAIN_IDS).toContain(34093);
+    expect(INDEXED_CHAIN_IDS).toContain(5151);
+  });
+});
 
 // ─────────────────────────────────────────────────────────────
 // ABI decoding (pure)

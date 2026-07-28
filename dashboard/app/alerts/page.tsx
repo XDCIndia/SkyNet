@@ -41,7 +41,7 @@ import {
   MissingAdminTokenError,
 } from '@/lib/admin-token';
 import { explainError } from '@/lib/error-dictionary';
-import { getChainConfig } from '@/lib/chains';
+import { getChainConfig, listChains, DEFAULT_CHAIN_ID } from '@/lib/chains';
 import { ICON_CARD, ICON_EMPTY } from '@/lib/design-tokens';
 
 interface AlertRule {
@@ -1330,7 +1330,7 @@ function WatchModal({ onClose, onSave }: {
     address: '',
     eventSignature: '',
     topic0: '',
-    chainId: 50,
+    chainId: DEFAULT_CHAIN_ID,
     severity: 'warning' as 'critical' | 'warning' | 'info',
   });
   const [saving, setSaving] = useState(false);
@@ -1478,8 +1478,16 @@ function WatchModal({ onClose, onSave }: {
                 onChange={e => setForm({ ...form, chainId: Number(e.target.value) })}
                 className={inputClass}
               >
-                <option value={50}>XDC Mainnet (50)</option>
-                <option value={51}>Apothem (51)</option>
+                {/* #826: options come from the chain registry (lib/chains.ts)
+                    instead of a hardcoded pair — every registered chain is
+                    offered, not just mainnet/apothem. A watch still requires
+                    a chain with a configured RPC endpoint; the server
+                    validates that and reports a clear error otherwise. */}
+                {listChains().map((cfg) => (
+                  <option key={cfg.chainId} value={cfg.chainId}>
+                    {cfg.name} ({cfg.chainId})
+                  </option>
+                ))}
               </select>
             </div>
             <div>

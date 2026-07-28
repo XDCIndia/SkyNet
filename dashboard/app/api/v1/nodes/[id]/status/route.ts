@@ -2,6 +2,22 @@ import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { authenticateRequest, unauthorizedResponse, isDashboardReadRequest, notFoundResponse } from '@/lib/auth';
 import { computeSyncRate, type MetricSample } from '@/lib/sync-rate';
+import { getChainConfig } from '@/lib/chains';
+import { rpcUrlForChain } from '@/lib/rpc';
+
+// Curated extra failover for the two long-established public networks —
+// every OTHER chain still gets a real probe via rpcUrlForChain() (#826:
+// registry/env-driven, never hardcoded to a fixed pair).
+const KNOWN_PUBLIC_RPC_FALLBACKS: Record<number, string[]> = {
+  50: ['https://rpc.xdc.network', 'https://rpc.xdc.org', 'https://rpc.openscan.ai/50'],
+  51: ['https://rpc.apothem.network', 'https://rpc.openscan.ai/51'],
+};
+
+function rpcCandidatesForChain(chainId: number): string[] {
+  const configured = rpcUrlForChain(chainId);
+  const known = KNOWN_PUBLIC_RPC_FALLBACKS[chainId] ?? [];
+  return [...new Set([configured, ...known].filter(Boolean))];
+}
 
 // UUID regex validator per RFC 4122
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -48,13 +64,14 @@ export async function GET(
 
     // Get node info with new fields
     const nodeResult = await query(
-      `SELECT 
+      `SELECT
         id, name, host, role, is_active, created_at, updated_at,
         location_city, location_country, location_lat, location_lng,
         tags, ipv4, ipv6, os_info, client_type, node_type, sync_mode, network,
+        chain_id,
         docker_image, startup_params, state_scheme,
         db_engine, db_total_size, db_chaindata_size, db_ancient_size
-       FROM skynet.nodes 
+       FROM skynet.nodes
        WHERE id = $1`,
       [id]
     );
@@ -138,40 +155,53 @@ export async function GET(
 
     const latestMetrics = metricsResult.rows[0] || null;
 
-    // Get network height from public RPCs (OpenScan primary, XinFin fallback)
-    // Then fall back to fleet max if RPCs fail
-    const nodeNetwork = (node.network || 'mainnet').toLowerCase();
+    // Get network height from public RPCs, then fall back to the fleet max
+    // for this node's OWN chain if RPCs fail.
+    //
+    // #826: chain_id (numeric, from node_metrics or skynet.nodes) is the
+    // key — not the 'network' name string, which used to default any
+    // unrecognised value to 'mainnet' and query mainnet's RPC/fleet-max for
+    // chains that are not mainnet at all. rpcUrlForChain() (lib/rpc.ts) is
+    // registry/env-driven (#495) and works for any chain id, known or not.
+    const chainId: number | null =
+      (latestMetrics?.chain_id != null ? Number(latestMetrics.chain_id) : null) ??
+      (node.chain_id != null ? Number(node.chain_id) : null);
     let networkHeight = 0;
-    
-    const rpcEndpoints: Record<string, string[]> = {
-      mainnet: ['https://rpc.xdc.network', 'https://rpc.xdc.org', 'https://rpc.openscan.ai/50'],
-      apothem: ['https://rpc.apothem.network', 'https://rpc.openscan.ai/51'],
-    };
-    
-    const rpcs = (rpcEndpoints[nodeNetwork] ?? rpcEndpoints['mainnet'])!;
-    for (const rpc of rpcs) {
-      try {
-        const resp = await fetch(rpc, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ jsonrpc: '2.0', method: 'eth_blockNumber', id: 1 }),
-          signal: AbortSignal.timeout(3000),
-        });
-        const json = await resp.json();
-        if (json.result) {
-          networkHeight = parseInt(json.result, 16);
-          break;
-        }
-      } catch { /* try next RPC */ }
+
+    if (chainId != null) {
+      for (const rpc of rpcCandidatesForChain(chainId)) {
+        try {
+          const resp = await fetch(rpc, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ jsonrpc: '2.0', method: 'eth_blockNumber', id: 1 }),
+            signal: AbortSignal.timeout(3000),
+          });
+          const json = await resp.json();
+          if (json.result) {
+            networkHeight = parseInt(json.result, 16);
+            break;
+          }
+        } catch { /* try next RPC */ }
+      }
     }
-    
-    // Fallback to fleet max if all RPCs failed
+
+    // Fallback to THIS chain's fleet max if all RPCs failed or the chain id
+    // is unknown — never the whole fleet's max across every chain.
     if (networkHeight === 0) {
-      const networkHeightResult = await query(
-        `SELECT COALESCE(MAX(block_height), 0) as network_height
-         FROM skynet.node_metrics
-         WHERE collected_at > NOW() - INTERVAL '5 minutes'`
-      );
+      const networkHeightResult = chainId != null
+        ? await query(
+            `SELECT COALESCE(MAX(block_height), 0) as network_height
+             FROM skynet.node_metrics
+             WHERE collected_at > NOW() - INTERVAL '5 minutes'
+               AND chain_id = $1`,
+            [chainId]
+          )
+        : await query(
+            `SELECT COALESCE(MAX(block_height), 0) as network_height
+             FROM skynet.node_metrics
+             WHERE collected_at > NOW() - INTERVAL '5 minutes'`
+          );
       networkHeight = parseInt(networkHeightResult.rows[0]?.network_height || '0');
     }
 

@@ -164,10 +164,10 @@ describe('mapHello', () => {
     expect(r.network).toBe('apothem');
   });
 
-  it('maps unknown net → chainId only, network undefined', () => {
+  it('maps unknown net → chainId AND a registry-fallback network key (#826: no chain is left without a network name)', () => {
     const r = mapHello({ ...baseHello, info: { ...baseHello.info, net: '99' } });
     expect(r.chainId).toBe(99);
-    expect(r.network).toBeUndefined();
+    expect(r.network).toBe('chain-99');
   });
 
   it('parses clientType=geth from XDC version string', () => {

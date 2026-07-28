@@ -390,7 +390,9 @@ export default function HeroSection({ node, status, metrics }: HeroSectionProps)
             <div className="p-4 rounded-xl bg-[var(--bg-hover)]">
               <div className="section-header mb-1">Network</div>
               <div className="text-base font-medium font-mono-nums text-[var(--text-primary)]">
-                {status.chainId || '50'}
+                {/* #826: an unset chainId must never display as "50" —
+                    that would misrepresent an unknown chain as mainnet. */}
+                {status.chainId ?? '—'}
               </div>
             </div>
           </div>

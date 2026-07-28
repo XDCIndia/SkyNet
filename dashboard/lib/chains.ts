@@ -28,6 +28,9 @@ export interface ChainConfig {
   network: string;
   /** Human display label (UI). */
   name: string;
+  /** Native currency symbol (UI). Defaults to 'XDC' — every chain in this
+   *  fleet is an XDC-family chain; there is no evidence any is not. */
+  symbol: string;
   /**
    * Name of the env var holding the primary RPC URL for this chain
    * ('' when no env-configured endpoint is known — callers fall back).
@@ -42,6 +45,14 @@ export interface ChainConfig {
   /** Block explorer base URL, or null when none is known. */
   explorerBaseUrl: string | null;
   features: ChainFeatures;
+  /**
+   * Presentation-only pin (#826): featured/pinned ordering and default
+   * selection in UI pickers. NEVER a gate — a chain with favourite=false is
+   * still admitted, filtered, indexed and rendered identically; it only
+   * sorts after the favourites and gets plainer default branding when no
+   * further metadata is known.
+   */
+  favourite: boolean;
 }
 
 /** Chain used whenever the caller does not (or cannot) specify one. */
@@ -52,34 +63,59 @@ const REGISTRY: Readonly<Record<number, ChainConfig>> = {
     chainId: 50,
     network: 'mainnet',
     name: 'XDC Mainnet',
+    symbol: 'XDC',
     rpcEnvKey: 'XDC_RPC_URL',
     epochLength: 900,
     quorum: 73, // 2/3 of 108 masternodes
     masternodeCount: 108,
     explorerBaseUrl: 'https://xdcscan.com',
     features: { xdpos: true, masternodes: true, explorer: true },
+    favourite: true,
   },
   51: {
     chainId: 51,
     network: 'apothem',
     name: 'XDC Apothem',
+    symbol: 'TXDC',
     rpcEnvKey: 'XDC_APOTHEM_RPC_URL',
     epochLength: 900,
     quorum: 73,
     masternodeCount: 108,
     explorerBaseUrl: 'https://explorer.apothem.network',
     features: { xdpos: true, masternodes: true, explorer: true },
+    favourite: true,
   },
   5151: {
     chainId: 5151,
     network: 'devnet',
     name: 'XDC Devnet',
+    symbol: 'XDC',
     rpcEnvKey: '',
     epochLength: 900,
     quorum: 73,
     masternodeCount: 108,
     explorerBaseUrl: null,
     features: { xdpos: true, masternodes: true, explorer: false },
+    favourite: true,
+  },
+  // #826: favourite per the repo owner's explicit list, but with no
+  // authoritative name/explorer/symbol source found in this repo or its
+  // docs. Rather than fabricate branding (a wrong explorer link is worse
+  // than none — see fallbackConfig()), this gets pinned ordering and a
+  // slightly friendlier label than a totally unknown chain, nothing more.
+  // Update this entry in place if/when real branding is confirmed.
+  34093: {
+    chainId: 34093,
+    network: 'chain-34093',
+    name: 'XDC Network 34093',
+    symbol: 'XDC',
+    rpcEnvKey: '',
+    epochLength: 900,
+    quorum: 73,
+    masternodeCount: 108,
+    explorerBaseUrl: null,
+    features: { xdpos: true, masternodes: true, explorer: false },
+    favourite: true,
   },
 };
 
@@ -93,12 +129,14 @@ function fallbackConfig(chainId: number): ChainConfig {
     chainId,
     network: `chain-${chainId}`,
     name: `Network ${chainId}`,
+    symbol: 'XDC',
     rpcEnvKey: '',
     epochLength: 900,
     quorum: 73,
     masternodeCount: 108,
     explorerBaseUrl: null,
     features: { xdpos: true, masternodes: true, explorer: false },
+    favourite: false,
   };
 }
 
@@ -113,6 +151,39 @@ export function getChainConfig(chainId: number): ChainConfig {
 /** All chains with explicit registry entries. */
 export function listChains(): ChainConfig[] {
   return Object.values(REGISTRY);
+}
+
+/**
+ * Chain ids pinned as favourites (#826): `50, 51, 5151, 34093` today.
+ * Presentation only — pinned ordering and default selection. Never used to
+ * gate ingestion, filtering or API access; a non-favourite chain id is
+ * treated identically everywhere else in the app.
+ */
+export const FAVOURITE_CHAIN_IDS: readonly number[] = Object.values(REGISTRY)
+  .filter((cfg) => cfg.favourite)
+  .map((cfg) => cfg.chainId);
+
+/** Whether a chain id is a pinned favourite. Presentation only — see FAVOURITE_CHAIN_IDS. */
+export function isFavouriteChain(chainId: number): boolean {
+  return FAVOURITE_CHAIN_IDS.includes(chainId);
+}
+
+/**
+ * Sort comparator: favourites first (by chain id ascending within that
+ * group), then every other chain sorted after, also by chain id ascending.
+ * Use to order any live chain-id list for UI display — it never removes a
+ * chain, it only orders it.
+ */
+export function byFavouriteThenId(a: number, b: number): number {
+  const af = isFavouriteChain(a) ? 0 : 1;
+  const bf = isFavouriteChain(b) ? 0 : 1;
+  if (af !== bf) return af - bf;
+  return a - b;
+}
+
+/** Sort a list of live chain ids favourites-first, ascending id within each group. */
+export function sortChainIdsByFavourite(chainIds: readonly number[]): number[] {
+  return [...chainIds].sort(byFavouriteThenId);
 }
 
 /**

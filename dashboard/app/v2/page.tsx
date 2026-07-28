@@ -5,14 +5,19 @@ import { timeAgo, fetchErrorMessage, sparklineGradientId } from "@/lib/v2-helper
 import { startVisibilityPolling } from "@/lib/hooks/useVisibilityPolling";
 import { ErrorState } from "@/components/ui";
 import TerminalHero from "@/components/TerminalHero";
+import { chainLabel, sortChainIdsByFavourite } from "@/lib/chains";
 
 interface NodeData {
   id: string; name: string; host: string; clientType: string; nodeType: string;
   status: string; blockHeight: number; peakBlock?: number; fleetMaxBlock?: number;
   syncPercent: number; peerCount: number; cpuPercent: number; memoryPercent: number;
   diskPercent: number; clientVersion?: string; os_info?: { type?: string; release?: string };
-  lastSeen: string; network?: string;
+  lastSeen: string; network?: string; chainId?: number | null;
 }
+
+// Cosmetic-only palette for the per-chain rows below — cycles rather than
+// gating on a fixed set, so a 5th/6th/... chain still gets a distinct dot.
+const CHAIN_DOT_PALETTE = ["#0AD4FF", "#BF5AF2", "#30D158", "#FF9F0A", "#FF453A", "#64D2FF"];
 interface FleetData { healthScore: number; totalNodes: number; nodes: NodeData[]; }
 
 // ── Shared UI primitives ────────────────────────────────────
@@ -212,10 +217,23 @@ export default function SkyNetV2Dashboard() {
   nodes.forEach(n => { const os = n.os_info?.release?.includes('Ubuntu') ? 'Ubuntu' : n.os_info?.release?.includes('Alpine') ? 'Alpine' : 'Linux'; osCounts[os] = (osCounts[os] || 0) + 1; });
   const osData = Object.entries(osCounts).map(([name, value]) => ({ name, value, color: name === 'Ubuntu' ? "#0AD4FF" : "#30D158" }));
 
-  const mainnetNodes = nodes.filter(n => n.network === 'mainnet' || !n.network);
-  const mainnetTip = mainnetNodes.reduce((m, n) => Math.max(m, n.fleetMaxBlock || n.blockHeight || 0), 0);
-  const apothemTip = nodes.filter(n => n.network === 'apothem').reduce((m, n) => Math.max(m, n.blockHeight || 0), 0);
-  const mainnetSyncAvg = mainnetNodes.length > 0 ? mainnetNodes.reduce((s, n) => s + (n.syncPercent || 0), 0) / mainnetNodes.length : 0;
+  // #826: one group per chain id actually present in the fleet — favourites
+  // (50/51/5151/34093) sort first, but every other reported chain still
+  // gets its own row instead of being invisible or folded into 'mainnet'.
+  const chainNodesById = new Map<number, NodeData[]>();
+  for (const n of nodes) {
+    if (n.chainId == null) continue;
+    const list = chainNodesById.get(n.chainId);
+    if (list) list.push(n); else chainNodesById.set(n.chainId, [n]);
+  }
+  const chainGroups = sortChainIdsByFavourite([...chainNodesById.keys()]).map((chainId, i) => {
+    const chainNodes = chainNodesById.get(chainId)!;
+    const tip = chainNodes.reduce((m, n) => Math.max(m, n.fleetMaxBlock || n.blockHeight || 0), 0);
+    const syncAvg = chainNodes.length > 0
+      ? chainNodes.reduce((s, n) => s + (n.syncPercent || 0), 0) / chainNodes.length
+      : 0;
+    return { chainId, label: chainLabel(chainId), count: chainNodes.length, tip, syncAvg, color: CHAIN_DOT_PALETTE[i % CHAIN_DOT_PALETTE.length] };
+  });
   const filteredNodes = nodes.filter(n => activeFilter === 'all' || n.status === activeFilter);
   const secondsAgo = lastRefresh == null ? null : Math.floor((Date.now() - lastRefresh) / 1000);
 
@@ -310,32 +328,40 @@ export default function SkyNetV2Dashboard() {
         <GlassCard delay={0.4} style={{ padding: 20 }}>
           <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 16, color: "rgba(255,255,255,0.9)" }}>Fleet by Network</div>
           <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
-            {[{ name: "Mainnet", count: mainnetNodes.length, color: "#0AD4FF" }, { name: "Apothem", count: nodes.filter(n => n.network === 'apothem').length, color: "#BF5AF2" }, { name: "Devnet", count: nodes.filter(n => n.network === 'devnet').length, color: "#30D158" }].map((net, i) => (
-              <div key={i} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "10px 13px", borderRadius: 11, background: net.count > 0 ? `${net.color}08` : "rgba(255,255,255,0.012)", border: `1px solid ${net.count > 0 ? `${net.color}14` : "rgba(255,255,255,0.03)"}` }}>
+            {/* #826: one row per chain id actually reporting (favourites
+                first), not a fixed Mainnet/Apothem/Devnet triple — a chain
+                like 34093 used to have no row here at all. */}
+            {chainGroups.length === 0 ? (
+              <div style={{ fontSize: 12, color: "rgba(255,255,255,0.22)" }}>No chains reporting</div>
+            ) : chainGroups.map((g) => (
+              <div key={g.chainId} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "10px 13px", borderRadius: 11, background: `${g.color}08`, border: `1px solid ${g.color}14` }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
-                  <div style={{ width: 6, height: 6, borderRadius: 2, background: net.color, opacity: net.count > 0 ? 1 : 0.2 }} />
-                  <span style={{ fontSize: 12, color: net.count > 0 ? "rgba(255,255,255,0.8)" : "rgba(255,255,255,0.22)" }}>{net.name}</span>
+                  <div style={{ width: 6, height: 6, borderRadius: 2, background: g.color }} />
+                  <span style={{ fontSize: 12, color: "rgba(255,255,255,0.8)" }}>{g.label}</span>
                 </div>
-                <span style={{ fontSize: 17, fontWeight: 800, color: net.count > 0 ? "white" : "rgba(255,255,255,0.12)" }}>{net.count}</span>
+                <span style={{ fontSize: 17, fontWeight: 800, color: "white" }}>{g.count}</span>
               </div>
             ))}
           </div>
-          <div style={{ marginTop: 11 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 5 }}><span style={{ fontSize: 9, color: "rgba(255,255,255,0.25)" }}>Mainnet Sync</span><span style={{ fontSize: 10, fontWeight: 700, color: "#FF9F0A", fontFamily: "'JetBrains Mono',monospace" }}>{mainnetSyncAvg.toFixed(1)}%</span></div>
-            <div style={{ height: 4, borderRadius: 2, background: "rgba(255,255,255,0.04)", overflow: "hidden" }}><div style={{ width: `${Math.max(mainnetSyncAvg, 0.5)}%`, minWidth: 6, height: "100%", borderRadius: 2, background: "linear-gradient(90deg,#FF9F0A,#FFD60A)", animation: "barGrow 1.5s ease forwards", transformOrigin: "left" }} /></div>
-          </div>
+          {chainGroups[0] && (
+            <div style={{ marginTop: 11 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 5 }}><span style={{ fontSize: 9, color: "rgba(255,255,255,0.25)" }}>{chainGroups[0].label} Sync</span><span style={{ fontSize: 10, fontWeight: 700, color: "#FF9F0A", fontFamily: "'JetBrains Mono',monospace" }}>{chainGroups[0].syncAvg.toFixed(1)}%</span></div>
+              <div style={{ height: 4, borderRadius: 2, background: "rgba(255,255,255,0.04)", overflow: "hidden" }}><div style={{ width: `${Math.max(chainGroups[0].syncAvg, 0.5)}%`, minWidth: 6, height: "100%", borderRadius: 2, background: "linear-gradient(90deg,#FF9F0A,#FFD60A)", animation: "barGrow 1.5s ease forwards", transformOrigin: "left" }} /></div>
+            </div>
+          )}
         </GlassCard>
       </div>
 
-      {/* Block Tips */}
+      {/* Block Tips — #826: one tile per live chain id, favourites first,
+          instead of a fixed Mainnet/Apothem pair. */}
       <div className="v2-grid-2" style={{ marginBottom: 22, opacity: 0, animation: "fadeUp .7s ease .45s forwards" }}>
-        {[{ label: "Mainnet Tip", value: mainnetTip.toLocaleString(), hash: "chain:50" }, { label: "Apothem Tip", value: apothemTip > 0 ? apothemTip.toLocaleString() : "—", hash: "chain:51" }].map((tip, i) => (
-          <div key={i} style={{ background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.05)", borderRadius: 14, padding: "13px 18px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        {chainGroups.map((g) => (
+          <div key={g.chainId} style={{ background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.05)", borderRadius: 14, padding: "13px 18px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
               <svg width="13" height="13" viewBox="0 0 16 16"><polygon points="8,1 14,5 14,11 8,15 2,11 2,5" fill="none" stroke="rgba(0,212,255,0.3)" strokeWidth="1" /></svg>
-              <div><div style={{ fontSize: 10, color: "rgba(255,255,255,0.3)", marginBottom: 1 }}>{tip.label}</div><span style={{ fontSize: 9, fontFamily: "'JetBrains Mono',monospace", color: "rgba(0,212,255,0.35)" }}>{tip.hash}</span></div>
+              <div><div style={{ fontSize: 10, color: "rgba(255,255,255,0.3)", marginBottom: 1 }}>{g.label} Tip</div><span style={{ fontSize: 9, fontFamily: "'JetBrains Mono',monospace", color: "rgba(0,212,255,0.35)" }}>{`chain:${g.chainId}`}</span></div>
             </div>
-            <span style={{ fontSize: 17, fontWeight: 800, letterSpacing: "-0.03em" }}>{tip.value}</span>
+            <span style={{ fontSize: 17, fontWeight: 800, letterSpacing: "-0.03em" }}>{g.tip > 0 ? g.tip.toLocaleString() : "—"}</span>
           </div>
         ))}
       </div>
