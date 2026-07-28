@@ -208,15 +208,16 @@ export function useWebSocket(initialNodes: StatsNodesPayload | null = null): Use
           socket.send(JSON.stringify({ type: 'auth', token }));
           socket.send(JSON.stringify({
             type: 'subscribe',
-            // 'consensus' (#427 war room) is an operator channel, so it rides
-            // the authenticated subscribe alongside the other private ones.
             channels: ['metrics', 'incidents', 'peers', 'health', 'nodes', 'blocks', 'consensus'],
             chainId,
           }));
         } else {
           socket.send(JSON.stringify({
             type: 'subscribe',
-            channels: ['nodes', 'blocks'],
+            // #824: 'consensus' (#427 war room) is a public channel — the
+            // war room's HTTP route is already unauthenticated, so anonymous
+            // sockets must get live frames too, not just nodes/blocks.
+            channels: ['nodes', 'blocks', 'consensus'],
             chainId,
           }));
         }

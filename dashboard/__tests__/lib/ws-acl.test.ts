@@ -7,6 +7,8 @@
  */
 
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import path from 'path';
 import {
   WS_PUBLIC_CHANNELS,
   WS_PRIVATE_CHANNELS,
@@ -220,5 +222,80 @@ describe('checkWsMessageRate', () => {
     for (let i = 0; i < 120; i++) checkWsMessageRate(a);
     expect(checkWsMessageRate(a).limited).toBe(true);
     expect(checkWsMessageRate(b).limited).toBe(false);
+  });
+});
+
+// =============================================================================
+// #824 drift guard — every channel the client subscribes to must be known
+// =============================================================================
+
+/**
+ * #824: the war room subscribed to a 'consensus' channel that WS_ALL_CHANNELS
+ * did not know about. partitionSubscribe silently drops unknown/unauthorized
+ * channels (by design, so one bad name doesn't fail a whole subscribe
+ * request) — which is exactly why the bug shipped without a single failing
+ * test. This guard reads the actual subscribe channel lists out of
+ * lib/hooks/useWebSocket.ts (the same drift-guard style as the agent/main.go
+ * parse in __tests__/lib/heartbeat-normalize.test.ts) so a client-side channel
+ * name can never again reference a server-side channel that doesn't exist —
+ * a hardcoded expected-list here would not have caught the original bug.
+ */
+function clientSubscribeChannels(): string[] {
+  const src = readFileSync(
+    path.resolve(__dirname, '../../lib/hooks/useWebSocket.ts'),
+    'utf8'
+  );
+  // Matches the literal `channels: [...]` arrays passed in `subscribe` frames
+  // (not the `channels: string[]` type annotations on the subscribe()
+  // callback, which have no `[` immediately after the colon).
+  const matches = [...src.matchAll(/channels:\s*\[([^\]]*)\]/g)];
+  expect(matches.length, 'expected to find literal subscribe channel arrays in useWebSocket.ts')
+    .toBeGreaterThan(0);
+  const all = new Set<string>();
+  for (const m of matches) {
+    const body = m[1] ?? '';
+    for (const name of extractQuotedNames(body)) all.add(name);
+  }
+  return Array.from(all);
+}
+
+/** Pulls quoted string literals out of a regex capture body, e.g. `'nodes', 'blocks'`. */
+function extractQuotedNames(body: string): string[] {
+  return [...body.matchAll(/'([^']+)'|"([^"]+)"/g)]
+    .map((m) => m[1] ?? m[2])
+    .filter((name): name is string => typeof name === 'string');
+}
+
+describe('#824 drift guard — useWebSocket.ts subscribe lists vs WS_ALL_CHANNELS', () => {
+  it('every channel the client ever subscribes to is a known server channel', () => {
+    const clientChannels = clientSubscribeChannels();
+    const unknown = clientChannels.filter((ch) => !isKnownChannel(ch));
+    expect(
+      unknown,
+      `useWebSocket.ts subscribes to channel(s) ${JSON.stringify(unknown)} that ` +
+        'lib/ws-acl.ts does not know about (missing from WS_PUBLIC_CHANNELS/' +
+        'WS_PRIVATE_CHANNELS) — see #824. partitionSubscribe silently drops ' +
+        'these, so the client would connect but never receive a frame.'
+    ).toEqual([]);
+  });
+
+  it('the anonymous (unauthenticated) subscribe list is a subset of WS_PUBLIC_CHANNELS', () => {
+    // #824: the war room's HTTP route (/api/v1/consensus/war-room) is public,
+    // so its WS channel must be reachable by anonymous sockets too — the
+    // client's anonymous-branch channel list must resolve entirely against
+    // resolveAllowedChannels({ kind: 'anonymous' }), not merely be "known".
+    const src = readFileSync(
+      path.resolve(__dirname, '../../lib/hooks/useWebSocket.ts'),
+      'utf8'
+    );
+    const elseBlock = src.slice(src.indexOf('} else {'), src.indexOf('}\n      };'));
+    const anonMatch = elseBlock.match(/channels:\s*\[([^\]]*)\]/);
+    expect(anonMatch, 'expected to find the anonymous subscribe channel array').not.toBeNull();
+    const anonChannels = extractQuotedNames(anonMatch?.[1] ?? '');
+    expect(anonChannels).toContain('consensus');
+    const allowed = resolveAllowedChannels({ kind: 'anonymous' });
+    for (const ch of anonChannels) {
+      expect(allowed.has(ch), `anonymous channel '${ch}' is not in WS_PUBLIC_CHANNELS`).toBe(true);
+    }
   });
 });
