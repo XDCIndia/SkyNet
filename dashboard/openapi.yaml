@@ -5326,6 +5326,46 @@ paths:
       responses:
         '200':
           description: Success
+  /api/v1/search:
+    get:
+      summary: Global entity search across nodes, validators and addresses
+      description: >-
+        Global entity search (#374, ADR-007). Aggregates `q` across
+        `skynet.nodes` (name/host/IP), `skynet.masternode_snapshots`
+        (address/ethstats name, latest snapshot per address), and the
+        curated entity-label registry (`/api/v1/labels`), returning grouped,
+        typed results: `{ nodes, validators, addresses }`. `limit` caps
+        results per entity type (clamped 1-20, default 5) — not a combined
+        total. An empty/missing `q` returns empty groups without querying
+        the database. Deliberately out of scope by design (ADR-007): block
+        and transaction search — deferred to #794, which is expected to
+        evaluate a deep-link-out to an external explorer before considering
+        a chain-data index. Optional auth: anonymous callers get node
+        results with `nodeIp`/`host` stripped (same policy as
+        `/api/v1/nodes`); validators and labelled addresses are already
+        public elsewhere in this API and are never gated here.
+      operationId: globalSearch
+      tags: [v1, search]
+      security: []
+      parameters:
+        - name: q
+          in: query
+          schema:
+            type: string
+          description: Search term matched against node/validator/address fields.
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 5
+            minimum: 1
+            maximum: 20
+          description: Max results per entity type (clamped server-side).
+      responses:
+        '200':
+          description: Grouped search results (nodes, validators, addresses)
+        '500':
+          description: Search failed
   /api/v1/security-drills:
     get:
       summary: List security-response drills (#742)

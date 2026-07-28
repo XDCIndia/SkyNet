@@ -1,5 +1,6 @@
 import Sidebar from './Sidebar';
 import BroadcastBanner from './BroadcastBanner';
+import GlobalSearch from './GlobalSearch';
 
 interface DashboardLayoutProps {
   children: React.ReactNode;
@@ -31,6 +32,9 @@ export default function DashboardLayout({
         <div className="max-w-[1440px] mx-auto px-4 lg:px-6 py-4">
           {/* Foundation network-wide announcements (#499) */}
           <BroadcastBanner />
+          {/* Global entity search (#374, ADR-007) — distinct from Sidebar's
+              Cmd+K nav filter: this one queries real data. */}
+          <GlobalSearch />
           {children}
         </div>
       </main>
