@@ -14,8 +14,11 @@ const NETWORKS: Record<string, { name: string; rpc: string; fallbacks: string[] 
   },
   apothem: {
     name: 'Apothem Testnet',
-    rpc: 'https://apothem.xdcrpc.com',
-    fallbacks: ['https://rpc.apothem.network', 'https://rpc.ankr.com/xdc_testnet'],
+    // #827: apothem.xdcrpc.com returns HTTP 502 on every real RPC call
+    // (confirmed 2026-07-28) — kept as a fallback in case it recovers, but
+    // rpc.apothem.network (confirmed working) is now primary.
+    rpc: 'https://rpc.apothem.network',
+    fallbacks: ['https://apothem.xdcrpc.com', 'https://rpc.ankr.com/xdc_testnet'],
   },
 };
 

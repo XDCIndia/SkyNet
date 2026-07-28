@@ -12,13 +12,13 @@ The canonical environment variable for the primary XDC RPC endpoint is now `RPC_
 #### Before
 
 ```bash
-XDC_RPC_URL=https://new.xdcrpc.com
+XDC_RPC_URL=https://rpc.xdc.network
 ```
 
 #### After
 
 ```bash
-RPC_URL=https://new.xdcrpc.com
+RPC_URL=https://rpc.xdc.network
 ```
 
 #### What SkyNet does

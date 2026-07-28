@@ -17,6 +17,8 @@ import {
 } from '@/lib/webhook-queue';
 import { publishEvent } from '@/lib/event-subscriptions';
 import { logger } from '@/lib/logger';
+import { getTelegramBreaker } from '@/lib/outbound-breakers';
+import { CircuitBreakerError } from '@/lib/circuit-breaker';
 
 /**
  * Fan the alert lifecycle out to user-defined event subscriptions (#755).
@@ -91,20 +93,36 @@ export async function sendTelegramAlert(
   chatId: string,
   message: string
 ): Promise<boolean> {
+  // #810 — short-circuit after repeated Telegram failures instead of always
+  // burning the full 10s timeout on every alert (worst exactly when a fleet
+  // incident fires many alerts at once). The caller (deliverAlert /
+  // deliverResolution) always logs the outcome to alert_history regardless
+  // of the return value here, so a tripped breaker degrades to "recorded as
+  // failed", never a silently dropped alert.
   try {
-    const res = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        chat_id: chatId,
-        text: message,
-        parse_mode: 'HTML',
-        disable_web_page_preview: true,
-      }),
-      signal: AbortSignal.timeout(10000),
+    return await getTelegramBreaker().execute(async () => {
+      const res = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          chat_id: chatId,
+          text: message,
+          parse_mode: 'HTML',
+          disable_web_page_preview: true,
+        }),
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!res.ok) {
+        throw new Error(`Telegram API error: HTTP ${res.status}`);
+      }
+      return true;
     });
-    return res.ok;
-  } catch {
+  } catch (err) {
+    if (err instanceof CircuitBreakerError) {
+      logger.error(`Telegram circuit breaker OPEN — send skipped (retry in ${err.retryAfterMs}ms)`);
+    } else {
+      logger.error('Telegram send failed', err instanceof Error ? err : new Error(String(err)));
+    }
     return false;
   }
 }

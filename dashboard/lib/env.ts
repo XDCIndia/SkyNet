@@ -27,8 +27,25 @@ const envSchema = z.object({
   DB_SCHEMA: z.string().default('skynet'),
 
   // RPC endpoints
-  XDC_RPC_URL: z.string().url().default('https://new.xdcrpc.com'),
-  XDC_APOTHEM_RPC_URL: z.string().url().default('https://apothem.xdcrpc.com'),
+  //
+  // #827: these previously defaulted to 'https://new.xdcrpc.com' and
+  // 'https://apothem.xdcrpc.com', both of which return HTTP 502 on every
+  // real JSON-RPC call (confirmed 2026-07-28 with POST eth_chainId, not just
+  // a GET — the hosts serve a misleading 200 on bare GET, so a naive
+  // liveness check misses the outage entirely). Because these are zod
+  // `.default()` values they do not merely cover an unset var — they
+  // actively win whenever the var is absent, so a fresh clone, CI run, or
+  // container without an explicit override silently talked to a dead
+  // upstream and 502'd at request time instead of failing at startup.
+  //
+  // We keep defaults (rather than making the vars required) to stay
+  // consistent with this codebase's existing degrade-gracefully posture
+  // (DB circuit breaker, multi-endpoint RPC failover in nodes/status and
+  // fleet/status, etc.) and to avoid a startup crash in any fresh clone, CI
+  // run, or preview deploy that never set these vars — the defaults now
+  // point at hosts confirmed working with a real POST eth_chainId call.
+  XDC_RPC_URL: z.string().url().default('https://rpc.xdc.network'),
+  XDC_APOTHEM_RPC_URL: z.string().url().default('https://rpc.apothem.network'),
   RPC_URL: z.string().optional(),
   ERIGON_RPC_URL: z.string().optional(),
   GETH_RPC_URL: z.string().optional(),
@@ -192,14 +209,20 @@ function parseEnv(): ValidatedEnv {
     console.warn('Running with partial configuration in development/test mode\n');
 
     return {
-      DATABASE_URL: 'postgresql://localhost:5432/skynet',
+      // #828/#827: this dev-mode fallback caused a production outage on
+      // 2026-07-28 — Postgres here listens on 5433, not the pg default 5432,
+      // and a stripped DATABASE_URL (see ecosystem.config.js history) fell
+      // all the way through to this literal. Matching the real local port
+      // means an accidental fallback in dev/test still points somewhere
+      // connectable instead of guaranteeing ECONNREFUSED.
+      DATABASE_URL: 'postgresql://localhost:5433/skynet',
       API_KEYS: 'dev_key_not_for_production',
       NODE_ENV: 'development',
       PORT: 3005,
       WS_PORT: 3006,
       DB_SCHEMA: 'skynet',
-      XDC_RPC_URL: 'https://new.xdcrpc.com',
-      XDC_APOTHEM_RPC_URL: 'https://apothem.xdcrpc.com',
+      XDC_RPC_URL: 'https://rpc.xdc.network',
+      XDC_APOTHEM_RPC_URL: 'https://rpc.apothem.network',
       RATE_LIMIT_WINDOW_MS: 60000,
       RATE_LIMIT_MAX_REQUESTS: 120,
       RATE_LIMIT_PUBLIC: 600,

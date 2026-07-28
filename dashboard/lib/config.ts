@@ -88,8 +88,11 @@ function loadConfig(): EnvConfig {
     console.warn('⚠️  Running with partial configuration in development mode');
     
     // Return partial config with defaults
+    // #827/#828: sibling of the same lib/env.ts dev fallback that caused the
+    // 2026-07-28 outage — match the real local Postgres port (5433), not the
+    // pg default (5432).
     return {
-      DATABASE_URL: process.env.DATABASE_URL || 'postgresql://localhost:5432/skynet',
+      DATABASE_URL: process.env.DATABASE_URL || 'postgresql://localhost:5433/skynet',
       API_KEYS: process.env.API_KEYS || 'dev_key_not_for_production',
       NODE_ENV: 'development',
       RATE_LIMIT_WINDOW_MS: 60000,
