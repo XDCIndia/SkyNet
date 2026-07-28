@@ -1,20 +1,23 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { POST } from '@/app/api/v1/nodes/heartbeat/route';
-import { createAuthenticatedRequest, mockQuery, mockWithTransaction, mockPgClient } from '@/lib/test-utils';
+import { createAuthenticatedRequest, mockQuery, mockWithTransaction } from '@/lib/test-utils';
+
+// #806: this route's writes now run inside a single withTransaction() call
+// instead of a bare pool.connect() client, so every test drives the mocked
+// transaction through one shared `txClient` — the same object `fn` receives
+// each time withTransaction() is invoked — rather than the pool-level
+// `mockPgClient` (which nothing in this route touches directly anymore).
+let txClient: any;
 
 describe('POST /api/v1/nodes/heartbeat', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    txClient = { query: vi.fn().mockResolvedValue({ rows: [] }) };
+    mockWithTransaction.mockImplementation(async (fn: any) => fn(txClient));
   });
 
   it('should process heartbeat with valid data', async () => {
     mockQuery.mockResolvedValue([]);
-    mockWithTransaction.mockImplementation(async (fn) => {
-      const mockClient = {
-        query: vi.fn().mockResolvedValue({ rows: [] }),
-      };
-      return fn(mockClient);
-    });
 
     const req = createAuthenticatedRequest('POST', '/api/v1/nodes/heartbeat', {
       body: {
@@ -36,15 +39,13 @@ describe('POST /api/v1/nodes/heartbeat', () => {
     expect(res.status).toBe(200);
     expect(data.success).toBe(true);
     expect(data.data.ok).toBe(true);
+    // #806: the whole write sequence for this heartbeat runs inside exactly
+    // one transaction.
+    expect(mockWithTransaction).toHaveBeenCalledTimes(1);
   });
 
   it('accepts a verbatim Go agent flat snake_case body and persists host I/O metrics (#772)', async () => {
     mockQuery.mockResolvedValue([]);
-    mockPgClient.query.mockResolvedValue({ rows: [] });
-    mockWithTransaction.mockImplementation(async (fn) => {
-      const mockClient = { query: vi.fn().mockResolvedValue({ rows: [] }) };
-      return fn(mockClient);
-    });
 
     // Field names/nesting mirror the `Heartbeat` struct json tags in
     // agent/main.go: flat, snake_case, `os` as a bare string. Before #772 this
@@ -80,7 +81,7 @@ describe('POST /api/v1/nodes/heartbeat', () => {
     expect(res.status).toBe(200);
     expect(data.success).toBe(true);
 
-    const metricsInsert = mockPgClient.query.mock.calls.find(
+    const metricsInsert = txClient.query.mock.calls.find(
       ([sql]: [string]) => sql.includes('INSERT INTO skynet.node_metrics')
     );
     expect(metricsInsert, 'expected a node_metrics insert').toBeDefined();
@@ -113,6 +114,8 @@ describe('POST /api/v1/nodes/heartbeat', () => {
     // field is emitted (INVALID_NODE_ID never existed outside this test).
     expect(data.success).toBe(false);
     expect(data.error).toBe('Validation failed');
+    // Validation fails before any transaction is opened.
+    expect(mockWithTransaction).not.toHaveBeenCalled();
   });
 
   it('returns 400 when nodeId is missing entirely', async () => {
@@ -122,6 +125,7 @@ describe('POST /api/v1/nodes/heartbeat', () => {
 
     const res = await POST(req);
     expect(res.status).toBe(400);
+    expect(mockWithTransaction).not.toHaveBeenCalled();
   });
 
   it('should return 403 for unauthorized node', async () => {
@@ -184,12 +188,6 @@ describe('POST /api/v1/nodes/heartbeat', () => {
 
   it('accepts arbitrary network names and numeric chain ids (#544)', async () => {
     mockQuery.mockResolvedValue([]);
-    mockWithTransaction.mockImplementation(async (fn) => {
-      const mockClient = {
-        query: vi.fn().mockResolvedValue({ rows: [] }),
-      };
-      return fn(mockClient);
-    });
 
     const req = createAuthenticatedRequest('POST', '/api/v1/nodes/heartbeat', {
       body: {
@@ -227,7 +225,7 @@ describe('POST /api/v1/nodes/heartbeat', () => {
     expect(res.status).toBe(200);
     expect(data.success).toBe(true);
 
-    const upsertCalls = mockPgClient.query.mock.calls.filter(([sql]: [string]) =>
+    const upsertCalls = txClient.query.mock.calls.filter(([sql]: [string]) =>
       typeof sql === 'string' && sql.includes('skynet.node_client_heads')
     );
     expect(upsertCalls).toHaveLength(2);
@@ -254,7 +252,7 @@ describe('POST /api/v1/nodes/heartbeat', () => {
   });
 
   it('still returns 200 when the node_client_heads table is missing (#474)', async () => {
-    mockPgClient.query.mockImplementation(async (sql: string) => {
+    txClient.query.mockImplementation(async (sql: string) => {
       if (typeof sql === 'string' && sql.includes('skynet.node_client_heads')) {
         throw new Error('relation "skynet.node_client_heads" does not exist');
       }
@@ -274,9 +272,6 @@ describe('POST /api/v1/nodes/heartbeat', () => {
 
     expect(res.status).toBe(200);
     expect(data.success).toBe(true);
-
-    // Restore the default implementation for subsequent tests.
-    mockPgClient.query.mockResolvedValue({ rows: [] });
   });
 
   // #730: the agent's config drift report is persisted (latest upsert +
@@ -305,7 +300,7 @@ describe('POST /api/v1/nodes/heartbeat', () => {
     expect(res.status).toBe(200);
     expect(data.success).toBe(true);
 
-    const calls = mockPgClient.query.mock.calls;
+    const calls = txClient.query.mock.calls;
     const upserts = calls.filter(([sql]: [string]) =>
       typeof sql === 'string' && sql.includes('INSERT INTO skynet.node_config_drift') && sql.includes('ON CONFLICT')
     );
@@ -347,7 +342,7 @@ describe('POST /api/v1/nodes/heartbeat', () => {
     expect(res.status).toBe(200);
     expect(data.success).toBe(true);
 
-    const calls = mockPgClient.query.mock.calls;
+    const calls = txClient.query.mock.calls;
     const upserts = calls.filter(([sql]: [string]) =>
       typeof sql === 'string' && sql.includes('INSERT INTO skynet.node_config_drift') && sql.includes('ON CONFLICT')
     );
@@ -384,7 +379,7 @@ describe('POST /api/v1/nodes/heartbeat', () => {
   });
 
   it('still returns 200 when the config drift tables are missing (#730)', async () => {
-    mockPgClient.query.mockImplementation(async (sql: string) => {
+    txClient.query.mockImplementation(async (sql: string) => {
       if (typeof sql === 'string' && sql.includes('skynet.node_config_drift')) {
         throw new Error('relation "skynet.node_config_drift" does not exist');
       }
@@ -409,8 +404,85 @@ describe('POST /api/v1/nodes/heartbeat', () => {
 
     expect(res.status).toBe(200);
     expect(data.success).toBe(true);
+  });
 
-    // Restore the default implementation for subsequent tests.
-    mockPgClient.query.mockResolvedValue({ rows: [] });
+  // #806: a mid-sequence failure inside the transaction must leave no
+  // partial state — i.e. withTransaction() must be given the chance to roll
+  // back rather than the route catching/swallowing the error itself and
+  // still reporting success.
+  describe('transactional rollback (#806)', () => {
+    it('propagates a failure from the node_metrics insert as a 500 without acking success', async () => {
+      txClient.query.mockImplementation(async (sql: string) => {
+        if (typeof sql === 'string' && sql.includes('INSERT INTO skynet.node_metrics')) {
+          throw new Error('connection terminated unexpectedly');
+        }
+        return { rows: [] };
+      });
+
+      const req = createAuthenticatedRequest('POST', '/api/v1/nodes/heartbeat', {
+        body: {
+          nodeId: '550e8400-e29b-41d4-a716-446655440000',
+          blockHeight: 1000,
+        },
+      });
+
+      const res = await POST(req);
+      const data = await res.json();
+
+      expect(res.status).toBe(500);
+      expect(data.success).toBe(false);
+      // The nodes upsert ran before the failing statement, but because both
+      // live in the same withTransaction() callback, a real Postgres
+      // connection would roll the upsert back too — this route must not
+      // catch the error internally and report `success: true` regardless.
+      const nodesUpsert = txClient.query.mock.calls.find(([sql]: [string]) =>
+        typeof sql === 'string' && sql.includes('INSERT INTO skynet.nodes')
+      );
+      expect(nodesUpsert, 'nodes upsert should still have been attempted before the failure').toBeDefined();
+    });
+
+    it('surfaces a failure from the nodes upsert (first statement) as a 500', async () => {
+      txClient.query.mockImplementation(async (sql: string) => {
+        if (typeof sql === 'string' && sql.includes('INSERT INTO skynet.nodes')) {
+          throw new Error('deadlock detected');
+        }
+        return { rows: [] };
+      });
+
+      const req = createAuthenticatedRequest('POST', '/api/v1/nodes/heartbeat', {
+        body: {
+          nodeId: '550e8400-e29b-41d4-a716-446655440000',
+          blockHeight: 1000,
+        },
+      });
+
+      const res = await POST(req);
+      const data = await res.json();
+
+      expect(res.status).toBe(500);
+      expect(data.success).toBe(false);
+      // Nothing after the failing statement in the same transaction callback
+      // should have run.
+      const metricsInsert = txClient.query.mock.calls.find(([sql]: [string]) =>
+        typeof sql === 'string' && sql.includes('INSERT INTO skynet.node_metrics')
+      );
+      expect(metricsInsert).toBeUndefined();
+    });
+
+    it('acquires the transaction exactly once per request (single connection)', async () => {
+      const req = createAuthenticatedRequest('POST', '/api/v1/nodes/heartbeat', {
+        body: {
+          nodeId: '550e8400-e29b-41d4-a716-446655440000',
+          blockHeight: 1000,
+        },
+      });
+
+      const res = await POST(req);
+      expect(res.status).toBe(200);
+      // withTransaction() itself acquires exactly one pooled connection
+      // internally; the route must call it exactly once and must not also
+      // acquire a separate client of its own for the same request.
+      expect(mockWithTransaction).toHaveBeenCalledTimes(1);
+    });
   });
 });

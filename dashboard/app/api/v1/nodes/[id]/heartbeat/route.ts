@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { query } from '@/lib/db';
+import { query, withTransaction } from '@/lib/db';
 import { queryWithResilience } from '@/lib/db/resilient-client';
 import { authenticateRequest, unauthorizedResponse, forbiddenResponse } from '@/lib/auth';
 import { chainIdForNetwork } from '@/lib/chain-id';
@@ -164,185 +164,203 @@ export async function POST(
 
     // Check if node exists — support both UUID and name lookups
     const isUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(nodeId);
-    let resolvedNodeId = nodeId;
 
     // #544 (migration 035): node identity is (name, chain_id) — a name lookup
     // must be scoped to the heartbeat's chain or it can resolve to the wrong
     // chain's row. IS NOT DISTINCT FROM matches NULL chain_id correctly.
     const effectiveChainId = chainId ?? chainIdForNetwork(network) ?? null;
 
-    let nodeResult;
-    if (isUUID) {
-      nodeResult = await queryWithResilience(
-        'SELECT id FROM skynet.nodes WHERE id = $1',
-        [nodeId],
-        { maxRetries: 3, baseDelay: 100 }
-      );
-    } else {
-      // nodeId is a name string, look up by (name, chain_id)
-      nodeResult = await queryWithResilience(
-        'SELECT id FROM skynet.nodes WHERE name = $1 AND chain_id IS NOT DISTINCT FROM $2',
-        [nodeId, effectiveChainId],
-        { maxRetries: 3, baseDelay: 100 }
-      );
-      if (nodeResult.rows.length > 0) {
-        resolvedNodeId = nodeResult.rows[0].id;
+    // #806: node resolution/auto-create, the metrics insert, the node's
+    // last_seen/last_heartbeat update, and the DB-size-history snapshot are
+    // the same core write sequence flagged in #806 for the sibling
+    // /api/v1/nodes/heartbeat route — a mid-sequence failure here has the
+    // identical torn-state failure mode (metrics land but last_heartbeat
+    // doesn't advance, or vice versa). All four now run inside one
+    // withTransaction() (@/lib/db), which acquires exactly one connection
+    // from the shared pool for this callback — this handler does not also
+    // hold a separate connection, so still at most one per request.
+    //
+    // Per-statement retry (queryWithResilience's maxRetries/baseDelay) is
+    // dropped in favor of transactional atomicity, matching how #807/#806
+    // converted bulk-delete and the sibling heartbeat route: a transient
+    // error now rolls back the whole cycle's writes instead of silently
+    // retrying one statement while its neighbors already committed.
+    //
+    // Incident creation, the enode update, fork detection, the Reth FCU
+    // check (a network call — must never share a transaction), and peer
+    // detail collection all stay outside: they are independently
+    // best-effort/error-contained (createIncident and
+    // checkForForkAndCreateIncident already catch-and-log internally) and
+    // not part of the "healthy but missing metrics" failure mode this issue
+    // is about.
+    const resolvedNodeId: string = await withTransaction(async (client) => {
+      let resolvedId = nodeId;
+      let nodeResult;
+      if (isUUID) {
+        nodeResult = await client.query(
+          'SELECT id FROM skynet.nodes WHERE id = $1',
+          [nodeId]
+        );
+      } else {
+        // nodeId is a name string, look up by (name, chain_id)
+        nodeResult = await client.query(
+          'SELECT id FROM skynet.nodes WHERE name = $1 AND chain_id IS NOT DISTINCT FROM $2',
+          [nodeId, effectiveChainId]
+        );
+        if (nodeResult.rows.length > 0) {
+          resolvedId = nodeResult.rows[0].id;
+        }
       }
-    }
 
-    if (nodeResult.rows.length === 0) {
-      // Auto-create node if it doesn't exist (chain_id included — #544:
-      // chainless auto-creates were a source of NULL chain_id rows)
-      const newNode = await queryWithResilience(
-        `INSERT INTO skynet.nodes (name, network, chain_id, status, is_active, last_seen, client_type)
-         VALUES ($1, $2, $3, 'active', true, NOW(), $4)
-         RETURNING id`,
-        [nodeId, network || 'mainnet', effectiveChainId, clientType || 'unknown'],
-        { maxRetries: 2, baseDelay: 100 }
+      if (nodeResult.rows.length === 0) {
+        // Auto-create node if it doesn't exist (chain_id included — #544:
+        // chainless auto-creates were a source of NULL chain_id rows)
+        const newNode = await client.query(
+          `INSERT INTO skynet.nodes (name, network, chain_id, status, is_active, last_seen, client_type)
+           VALUES ($1, $2, $3, 'active', true, NOW(), $4)
+           RETURNING id`,
+          [nodeId, network || 'mainnet', effectiveChainId, clientType || 'unknown']
+        );
+        resolvedId = newNode.rows[0].id;
+      }
+
+      // Insert metrics with system resources
+      await client.query(
+        `INSERT INTO skynet.node_metrics
+         (node_id, block_height, block_hash, peer_count, is_syncing, client_type, client_version,
+          cpu_percent, memory_percent, disk_percent, disk_used_gb, disk_total_gb,
+          storage_type, os_type, os_release, os_arch, kernel_version, ipv4,
+          security_score, security_issues,
+          disk_read_bps, disk_write_bps, disk_iops, net_rx_bps, net_tx_bps,
+          collected_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, NOW())`,
+        [
+          resolvedId,
+          blockHeight || 0,
+          blockHash || null,
+          peerCount || 0,
+          isSyncing || false,
+          clientType || 'unknown',
+          version || '',
+          system?.cpuPercent ?? null,
+          system?.memoryPercent ?? null,
+          system?.diskPercent ?? null,
+          system?.diskUsedGb ?? null,
+          system?.diskTotalGb ?? null,
+          storageType || null,
+          os?.type || null,
+          os?.release || null,
+          os?.arch || null,
+          os?.kernel || null,
+          os?.ipv4 || null,
+          security?.score ?? null,
+          security?.issues ? JSON.stringify(security.issues) : null,
+          // #699: host I/O & bandwidth rates from the gopsutil-based Agent v2
+          system?.diskReadBps ?? null,
+          system?.diskWriteBps ?? null,
+          system?.diskIops ?? null,
+          system?.netRxBps ?? null,
+          system?.netTxBps ?? null
+        ]
       );
-      resolvedNodeId = newNode.rows[0].id;
-    }
 
-    // Insert metrics with system resources (with retry)
-    await queryWithResilience(
-      `INSERT INTO skynet.node_metrics 
-       (node_id, block_height, block_hash, peer_count, is_syncing, client_type, client_version, 
-        cpu_percent, memory_percent, disk_percent, disk_used_gb, disk_total_gb,
-        storage_type, os_type, os_release, os_arch, kernel_version, ipv4,
-        security_score, security_issues,
-        disk_read_bps, disk_write_bps, disk_iops, net_rx_bps, net_tx_bps,
-        collected_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, NOW())`,
-      [
-        resolvedNodeId,
-        blockHeight || 0,
-        blockHash || null,
-        peerCount || 0,
-        isSyncing || false,
-        clientType || 'unknown',
-        version || '',
-        system?.cpuPercent ?? null,
-        system?.memoryPercent ?? null,
-        system?.diskPercent ?? null,
-        system?.diskUsedGb ?? null,
-        system?.diskTotalGb ?? null,
-        storageType || null,
-        os?.type || null,
-        os?.release || null,
-        os?.arch || null,
-        os?.kernel || null,
-        os?.ipv4 || null,
-        security?.score ?? null,
-        security?.issues ? JSON.stringify(security.issues) : null,
-        // #699: host I/O & bandwidth rates from the gopsutil-based Agent v2
-        system?.diskReadBps ?? null,
-        system?.diskWriteBps ?? null,
-        system?.diskIops ?? null,
-        system?.netRxBps ?? null,
-        system?.netTxBps ?? null
-      ],
-      { maxRetries: 3, baseDelay: 100 }
-    );
-
-    // Update node's last_seen and network info
-    await queryWithResilience(
-      `UPDATE skynet.nodes 
-       SET last_seen = NOW(),
-           last_heartbeat = NOW(),
-           is_active = true,
-           block_height = COALESCE($2, block_height),
-           peer_count = COALESCE($3, peer_count),
-           is_syncing = COALESCE($4, is_syncing),
-           client_type = CASE
-                           WHEN client_type IN ('reth','nethermind','erigon') THEN client_type
-                           ELSE COALESCE($5, client_type)
-                         END,
-           client_version = CASE
-                              WHEN client_type IN ('reth','nethermind','erigon')
-                                   AND $5 IS NOT NULL AND $5 != client_type THEN client_version
-                              ELSE COALESCE($6, client_version)
-                            END,
-           network = CASE
-                      WHEN network = 'apothem' THEN 'apothem'
-                      ELSE COALESCE($7, network)
-                    END,
-           chain_id = CASE
-                        WHEN network = 'apothem' THEN 51
-                        WHEN network = 'mainnet'  THEN 50
-                        ELSE COALESCE($8, chain_id)
+      // Update node's last_seen and network info
+      await client.query(
+        `UPDATE skynet.nodes
+         SET last_seen = NOW(),
+             last_heartbeat = NOW(),
+             is_active = true,
+             block_height = COALESCE($2, block_height),
+             peer_count = COALESCE($3, peer_count),
+             is_syncing = COALESCE($4, is_syncing),
+             client_type = CASE
+                             WHEN client_type IN ('reth','nethermind','erigon') THEN client_type
+                             ELSE COALESCE($5, client_type)
+                           END,
+             client_version = CASE
+                                WHEN client_type IN ('reth','nethermind','erigon')
+                                     AND $5 IS NOT NULL AND $5 != client_type THEN client_version
+                                ELSE COALESCE($6, client_version)
+                              END,
+             network = CASE
+                        WHEN network = 'apothem' THEN 'apothem'
+                        ELSE COALESCE($7, network)
                       END,
-           coinbase = COALESCE($9, coinbase),
-           fingerprint = COALESCE($10, fingerprint),
-           os_info = COALESCE($11, os_info),
-           os_type = COALESCE($12, os_type),
-           os_release = COALESCE($13, os_release),
-           os_arch = COALESCE($14, os_arch),
-           kernel_version = COALESCE($15, kernel_version),
-           cpu_percent = COALESCE($16, cpu_percent),
-           memory_percent = COALESCE($17, memory_percent),
-           disk_percent = COALESCE($18, disk_percent),
-           disk_used_gb = COALESCE($19, disk_used_gb),
-           disk_total_gb = COALESCE($20, disk_total_gb),
-           storage_type = COALESCE($21, storage_type),
-           security_score = COALESCE($22, security_score),
-           security_issues = COALESCE($23, security_issues),
-           ipv4 = COALESCE($24, ipv4),
-           docker_image = COALESCE($25, docker_image),
-           state_scheme = COALESCE($26, state_scheme),
-           startup_params = COALESCE($27, startup_params),
-           db_engine = COALESCE($28, db_engine),
-           db_total_size = COALESCE($29, db_total_size),
-           db_chaindata_size = COALESCE($30, db_chaindata_size),
-           db_ancient_size = COALESCE($31, db_ancient_size)
-       WHERE id = $1`,
-      [
-        resolvedNodeId,
-        blockHeight !== undefined && blockHeight !== null ? Number(blockHeight) : null,
-        peerCount !== undefined && peerCount !== null ? Number(peerCount) : null,
-        isSyncing ?? null,
-        clientType || null, 
-        version || null, 
-        network || null, 
-        chainId ?? null, 
-        coinbase || null, 
-        fingerprint || null,
-        os ? JSON.stringify(os) : null,
-        os?.type || null,
-        os?.release || null,
-        os?.arch || null,
-        os?.kernel || null,
-        system?.cpuPercent ?? null,
-        system?.memoryPercent ?? null,
-        system?.diskPercent ?? null,
-        system?.diskUsedGb ?? null,
-        system?.diskTotalGb ?? null,
-        storageType || null,
-        security?.score ?? null,
-        security?.issues ? JSON.stringify(security.issues) : null,
-        os?.ipv4 || null,
-        dockerImage || null,
-        stateScheme || null,
-        startupParams || null,
-        dbEngine || database?.engine || null,
-        database?.totalSize ?? null,
-        database?.chaindata ?? null,
-        database?.ancient ?? null,
-      ],
-      { maxRetries: 3, baseDelay: 100 }
-    );
+             chain_id = CASE
+                          WHEN network = 'apothem' THEN 51
+                          WHEN network = 'mainnet'  THEN 50
+                          ELSE COALESCE($8, chain_id)
+                        END,
+             coinbase = COALESCE($9, coinbase),
+             fingerprint = COALESCE($10, fingerprint),
+             os_info = COALESCE($11, os_info),
+             os_type = COALESCE($12, os_type),
+             os_release = COALESCE($13, os_release),
+             os_arch = COALESCE($14, os_arch),
+             kernel_version = COALESCE($15, kernel_version),
+             cpu_percent = COALESCE($16, cpu_percent),
+             memory_percent = COALESCE($17, memory_percent),
+             disk_percent = COALESCE($18, disk_percent),
+             disk_used_gb = COALESCE($19, disk_used_gb),
+             disk_total_gb = COALESCE($20, disk_total_gb),
+             storage_type = COALESCE($21, storage_type),
+             security_score = COALESCE($22, security_score),
+             security_issues = COALESCE($23, security_issues),
+             ipv4 = COALESCE($24, ipv4),
+             docker_image = COALESCE($25, docker_image),
+             state_scheme = COALESCE($26, state_scheme),
+             startup_params = COALESCE($27, startup_params),
+             db_engine = COALESCE($28, db_engine),
+             db_total_size = COALESCE($29, db_total_size),
+             db_chaindata_size = COALESCE($30, db_chaindata_size),
+             db_ancient_size = COALESCE($31, db_ancient_size)
+         WHERE id = $1`,
+        [
+          resolvedId,
+          blockHeight !== undefined && blockHeight !== null ? Number(blockHeight) : null,
+          peerCount !== undefined && peerCount !== null ? Number(peerCount) : null,
+          isSyncing ?? null,
+          clientType || null,
+          version || null,
+          network || null,
+          chainId ?? null,
+          coinbase || null,
+          fingerprint || null,
+          os ? JSON.stringify(os) : null,
+          os?.type || null,
+          os?.release || null,
+          os?.arch || null,
+          os?.kernel || null,
+          system?.cpuPercent ?? null,
+          system?.memoryPercent ?? null,
+          system?.diskPercent ?? null,
+          system?.diskUsedGb ?? null,
+          system?.diskTotalGb ?? null,
+          storageType || null,
+          security?.score ?? null,
+          security?.issues ? JSON.stringify(security.issues) : null,
+          os?.ipv4 || null,
+          dockerImage || null,
+          stateScheme || null,
+          startupParams || null,
+          dbEngine || database?.engine || null,
+          database?.totalSize ?? null,
+          database?.chaindata ?? null,
+          database?.ancient ?? null,
+        ]
+      );
 
-    // Record DB size history if database metrics present
-    if (database?.totalSize) {
-      await queryWithResilience(
-        `INSERT INTO skynet.db_size_history (node_id, total_size, chaindata_size, ancient_size)
-         VALUES ($1, $2, $3, $4)`,
-        [resolvedNodeId, database.totalSize, database.chaindata ?? null, database.ancient ?? null],
-        { maxRetries: 2, baseDelay: 50 }
-      ).catch((err: unknown) => {
-        // Non-fatal: don't break heartbeats for history writes
-        console.error(`[Heartbeat:${nodeId}] DB history insert failed:`, err);
-      });
-    }
+      // Record DB size history if database metrics present
+      if (database?.totalSize) {
+        await client.query(
+          `INSERT INTO skynet.db_size_history (node_id, total_size, chaindata_size, ancient_size)
+           VALUES ($1, $2, $3, $4)`,
+          [resolvedId, database.totalSize, database.chaindata ?? null, database.ancient ?? null]
+        );
+      }
+
+      return resolvedId;
+    });
 
     // Update enode if provided
     if (enode) {

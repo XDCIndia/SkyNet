@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getPool } from '@/lib/db/pool';
+import { withTransaction } from '@/lib/db';
 import { broadcastNewBlock, broadcastNodeStatus } from '@/lib/websocket';
 import { authenticateRequest, unauthorizedResponse, forbiddenResponse } from '@/lib/auth';
 import { safeForLog } from '@/lib/logger';
@@ -105,6 +106,12 @@ type HeartbeatBody = z.infer<typeof HeartbeatSchema>;
 // — together capable of ~170 connections against a 100-connection Postgres
 // limit, which is what caused the "sorry, too many clients already" errors
 // in production.
+//
+// #806: POST's own writes now go through withTransaction() (@/lib/db), which
+// draws from this same shared pool internally — `pool` itself is only used
+// directly below by evaluateAlertsAsync()/loadLatestClientVersions(), each of
+// which acquires (and releases) its own connection strictly after POST's
+// transaction has already committed and released its connection.
 const pool = getPool();
 
 export async function POST(request: NextRequest) {
@@ -115,7 +122,6 @@ export async function POST(request: NextRequest) {
     return unauthorizedResponse(auth.error);
   }
 
-  const client = await pool.connect();
   try {
     // Issue #38 / #164: parse JSON and validate via zod schema
     let rawBody: unknown;
@@ -244,176 +250,190 @@ export async function POST(request: NextRequest) {
       return forbiddenResponse('API key does not belong to this node');
     }
 
-    // Upsert node record — update network based on chain_id from heartbeat
-    // Fix #29: always set both last_heartbeat AND last_seen to NOW() so API returns the freshest timestamp
-    // #207 — `host` is NOT NULL in skynet.nodes. Include it with an empty
-    // default; the ON CONFLICT path intentionally does NOT touch host, so
-    // existing rows keep the value set at registration.
-    await client.query(
-      `INSERT INTO skynet.nodes
-         (id, name, host, role, network, status, last_heartbeat, last_seen, client_type, ipv4, coinbase, is_active, docker_image, health_score, chain_id)
-       VALUES ($1, $2, '', 'fullnode', $3, 'active', NOW(), NOW(), $4, $5, $6, true, $10, $11, $12)
-       ON CONFLICT (id) DO UPDATE SET
-         network        = COALESCE(NULLIF($3, 'unknown'), NULLIF($3, ''), skynet.nodes.network),
-         status         = 'active',
-         last_heartbeat = NOW(),
-         last_seen      = NOW(),
-         block_height   = $7,
-         peer_count     = $8,
-         is_syncing     = $9,
-         client_type    = EXCLUDED.client_type,
-         ipv4           = COALESCE(EXCLUDED.ipv4, skynet.nodes.ipv4),
-         coinbase       = COALESCE(EXCLUDED.coinbase, skynet.nodes.coinbase),
-         docker_image   = COALESCE(EXCLUDED.docker_image, skynet.nodes.docker_image),
-         health_score   = COALESCE(EXCLUDED.health_score, skynet.nodes.health_score),
-         chain_id       = COALESCE(EXCLUDED.chain_id, skynet.nodes.chain_id)`,
-      [nodeId, nodeId, network, clientType, ipv4, coinbase, blockHeight, peerCount, isSyncing, dockerImg, healthScore, chainId]
-    );
-
-    // Insert full metrics row (including DB size columns)
-    await client.query(
-      `INSERT INTO skynet.node_metrics (
-         node_id, block_height, peer_count, is_syncing, sync_percent,
-         cpu_percent, memory_percent, disk_percent, disk_used_gb, disk_total_gb,
-         tx_pool_pending, tx_pool_queued, gas_price, rpc_latency_ms,
-         client_type, client_version, node_type, coinbase,
-         ipv4, os_type, os_release, os_arch, kernel_version,
-         db_engine, db_total_size, db_chaindata_size, db_ancient_size, db_state_size,
-         consensus_epoch, consensus_round, consensus_v2, epoch_progress, chain_id,
-         health_score,
-         disk_read_bps, disk_write_bps, disk_iops, net_rx_bps, net_tx_bps,
-         collected_at
-       ) VALUES (
-         $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,
-         $11,$12,$13,$14,$15,$16,$17,$18,
-         $19,$20,$21,$22,$23,
-         $24,$25,$26,$27,$28,
-         $29,$30,$31,$32,$33,
-         $34,
-         $35,$36,$37,$38,$39,
-         NOW()
-       )`,
-      [
-        nodeId, blockHeight, peerCount, isSyncing, syncPct,
-        cpuPct, memPct, diskPct, diskUsed, diskTotal,
-        txPending, txQueued, gasPrice, rpcLatency,
-        clientType, clientVer, nodeType, coinbase,
-        ipv4, osType, osRelease, osArch, kernelVer,
-        dbEngine, dbTotal, dbChaindata, dbAncient, dbState,
-        consensusEpoch, consensusRound, consensusV2, epochProgress, chainId,
-        healthScore,
-        diskReadBps, diskWriteBps, diskIops, netRxBps, netTxBps,
-      ]
-    );
-
-    // Record DB history snapshot (max 1 per 10 min per node) when DB data is present
-    if (dbTotal !== null) {
+    // #806: the node upsert, metrics insert, and every same-cycle write that
+    // must be consistent with them run inside one withTransaction() so a
+    // mid-sequence failure (dropped connection, an exception in the
+    // config-drift/client-heads handling below, etc.) leaves NO partial
+    // state — never a node whose last_heartbeat/status say "healthy" while
+    // this cycle's node_metrics row is missing, or vice versa.
+    //
+    // withTransaction() acquires exactly one connection from the shared pool
+    // for the lifetime of this callback. The request handler itself does not
+    // also call pool.connect() (it used to, which is the bug), so at most
+    // one connection is ever checked out for this request at a time. Truly
+    // best-effort sub-steps (config-drift, per-client heads — both may hit a
+    // not-yet-migrated table) still catch-and-log *inside* the transaction
+    // rather than letting a missing-table error abort a commit that already
+    // logically belongs with the rest of this cycle's writes.
+    await withTransaction(async (client) => {
+      // Upsert node record — update network based on chain_id from heartbeat
+      // Fix #29: always set both last_heartbeat AND last_seen to NOW() so API returns the freshest timestamp
+      // #207 — `host` is NOT NULL in skynet.nodes. Include it with an empty
+      // default; the ON CONFLICT path intentionally does NOT touch host, so
+      // existing rows keep the value set at registration.
       await client.query(
-        `INSERT INTO skynet.db_size_history (node_id, total_size, chaindata_size, ancient_size)
-         SELECT $1, $2, $3, $4
-         WHERE NOT EXISTS (
-           SELECT 1 FROM skynet.db_size_history
-           WHERE node_id = $1
-             AND recorded_at > NOW() - INTERVAL '10 minutes'
-         )`,
-        [nodeId, dbTotal, dbChaindata, dbAncient]
+        `INSERT INTO skynet.nodes
+           (id, name, host, role, network, status, last_heartbeat, last_seen, client_type, ipv4, coinbase, is_active, docker_image, health_score, chain_id)
+         VALUES ($1, $2, '', 'fullnode', $3, 'active', NOW(), NOW(), $4, $5, $6, true, $10, $11, $12)
+         ON CONFLICT (id) DO UPDATE SET
+           network        = COALESCE(NULLIF($3, 'unknown'), NULLIF($3, ''), skynet.nodes.network),
+           status         = 'active',
+           last_heartbeat = NOW(),
+           last_seen      = NOW(),
+           block_height   = $7,
+           peer_count     = $8,
+           is_syncing     = $9,
+           client_type    = EXCLUDED.client_type,
+           ipv4           = COALESCE(EXCLUDED.ipv4, skynet.nodes.ipv4),
+           coinbase       = COALESCE(EXCLUDED.coinbase, skynet.nodes.coinbase),
+           docker_image   = COALESCE(EXCLUDED.docker_image, skynet.nodes.docker_image),
+           health_score   = COALESCE(EXCLUDED.health_score, skynet.nodes.health_score),
+           chain_id       = COALESCE(EXCLUDED.chain_id, skynet.nodes.chain_id)`,
+        [nodeId, nodeId, network, clientType, ipv4, coinbase, blockHeight, peerCount, isSyncing, dockerImg, healthScore, chainId]
       );
-    }
 
-    // #474: persist per-client heads for the multi-client divergence watchdog.
-    // Non-fatal — migration 155 may not be applied yet.
-    if (body.clients && body.clients.length > 0) {
-      try {
-        for (const c of body.clients) {
-          await client.query(
-            `INSERT INTO skynet.node_client_heads
-               (node_id, client_type, client_version, block_height, block_hash, is_syncing, reported_at)
-             VALUES ($1, $2, $3, $4, $5, $6, NOW())
-             ON CONFLICT (node_id, client_type) DO UPDATE SET
-               client_version = COALESCE(EXCLUDED.client_version, skynet.node_client_heads.client_version),
-               block_height   = EXCLUDED.block_height,
-               block_hash     = COALESCE(EXCLUDED.block_hash, skynet.node_client_heads.block_hash),
-               is_syncing     = EXCLUDED.is_syncing,
-               reported_at    = NOW()`,
-            [
-              nodeId,
-              c.clientType.toLowerCase(),
-              c.clientVersion ?? null,
-              c.blockHeight,
-              c.blockHash ?? null,
-              c.syncing ?? false,
-            ]
+      // Insert full metrics row (including DB size columns)
+      await client.query(
+        `INSERT INTO skynet.node_metrics (
+           node_id, block_height, peer_count, is_syncing, sync_percent,
+           cpu_percent, memory_percent, disk_percent, disk_used_gb, disk_total_gb,
+           tx_pool_pending, tx_pool_queued, gas_price, rpc_latency_ms,
+           client_type, client_version, node_type, coinbase,
+           ipv4, os_type, os_release, os_arch, kernel_version,
+           db_engine, db_total_size, db_chaindata_size, db_ancient_size, db_state_size,
+           consensus_epoch, consensus_round, consensus_v2, epoch_progress, chain_id,
+           health_score,
+           disk_read_bps, disk_write_bps, disk_iops, net_rx_bps, net_tx_bps,
+           collected_at
+         ) VALUES (
+           $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,
+           $11,$12,$13,$14,$15,$16,$17,$18,
+           $19,$20,$21,$22,$23,
+           $24,$25,$26,$27,$28,
+           $29,$30,$31,$32,$33,
+           $34,
+           $35,$36,$37,$38,$39,
+           NOW()
+         )`,
+        [
+          nodeId, blockHeight, peerCount, isSyncing, syncPct,
+          cpuPct, memPct, diskPct, diskUsed, diskTotal,
+          txPending, txQueued, gasPrice, rpcLatency,
+          clientType, clientVer, nodeType, coinbase,
+          ipv4, osType, osRelease, osArch, kernelVer,
+          dbEngine, dbTotal, dbChaindata, dbAncient, dbState,
+          consensusEpoch, consensusRound, consensusV2, epochProgress, chainId,
+          healthScore,
+          diskReadBps, diskWriteBps, diskIops, netRxBps, netTxBps,
+        ]
+      );
+
+      // Record DB history snapshot (max 1 per 10 min per node) when DB data is present
+      if (dbTotal !== null) {
+        await client.query(
+          `INSERT INTO skynet.db_size_history (node_id, total_size, chaindata_size, ancient_size)
+           SELECT $1, $2, $3, $4
+           WHERE NOT EXISTS (
+             SELECT 1 FROM skynet.db_size_history
+             WHERE node_id = $1
+               AND recorded_at > NOW() - INTERVAL '10 minutes'
+           )`,
+          [nodeId, dbTotal, dbChaindata, dbAncient]
+        );
+      }
+
+      // #474: persist per-client heads for the multi-client divergence watchdog.
+      // Non-fatal — migration 155 may not be applied yet.
+      if (body.clients && body.clients.length > 0) {
+        try {
+          for (const c of body.clients) {
+            await client.query(
+              `INSERT INTO skynet.node_client_heads
+                 (node_id, client_type, client_version, block_height, block_hash, is_syncing, reported_at)
+               VALUES ($1, $2, $3, $4, $5, $6, NOW())
+               ON CONFLICT (node_id, client_type) DO UPDATE SET
+                 client_version = COALESCE(EXCLUDED.client_version, skynet.node_client_heads.client_version),
+                 block_height   = EXCLUDED.block_height,
+                 block_hash     = COALESCE(EXCLUDED.block_hash, skynet.node_client_heads.block_hash),
+                 is_syncing     = EXCLUDED.is_syncing,
+                 reported_at    = NOW()`,
+              [
+                nodeId,
+                c.clientType.toLowerCase(),
+                c.clientVersion ?? null,
+                c.blockHeight,
+                c.blockHash ?? null,
+                c.syncing ?? false,
+              ]
+            );
+          }
+        } catch (clientHeadsErr: any) {
+          if (!clientHeadsErr?.message?.includes('does not exist')) {
+            console.error('[heartbeat] Failed to persist client heads:', clientHeadsErr?.message);
+          }
+        }
+      }
+
+      // #730: persist the agent's config drift report (latest status + history
+      // on change) and fire/resolve the deduped 'config_drift' alert.
+      // Non-fatal — migration 181 may not be applied yet.
+      const configDrift = body.configDrift ?? body.config_drift;
+      if (configDrift) {
+        try {
+          const nameResult = await client.query(
+            `SELECT name FROM skynet.nodes WHERE id = $1`,
+            [nodeId]
           );
-        }
-      } catch (clientHeadsErr: any) {
-        if (!clientHeadsErr?.message?.includes('does not exist')) {
-          console.error('[heartbeat] Failed to persist client heads:', clientHeadsErr?.message);
-        }
-      }
-    }
-
-    // #730: persist the agent's config drift report (latest status + history
-    // on change) and fire/resolve the deduped 'config_drift' alert.
-    // Non-fatal — migration 181 may not be applied yet.
-    const configDrift = body.configDrift ?? body.config_drift;
-    if (configDrift) {
-      try {
-        const nameResult = await client.query(
-          `SELECT name FROM skynet.nodes WHERE id = $1`,
-          [nodeId]
-        );
-        const nodeName = nameResult.rows[0]?.name || nodeId;
-        await recordConfigDrift(
-          (text: string, params?: unknown[]) => client.query(text, params),
-          nodeId,
-          nodeName,
-          configDrift
-        );
-      } catch (driftErr: any) {
-        if (!driftErr?.message?.includes('does not exist')) {
-          console.error('[heartbeat] Failed to persist config drift:', driftErr?.message);
+          const nodeName = nameResult.rows[0]?.name || nodeId;
+          await recordConfigDrift(
+            (text: string, params?: unknown[]) => client.query(text, params),
+            nodeId,
+            nodeName,
+            configDrift
+          );
+        } catch (driftErr: any) {
+          if (!driftErr?.message?.includes('does not exist')) {
+            console.error('[heartbeat] Failed to persist config drift:', driftErr?.message);
+          }
         }
       }
-    }
 
-    // Sync timing: start tracking when node begins syncing
-    await client.query(
-      `UPDATE skynet.nodes
-       SET sync_started_at = NOW(), sync_start_block = $1, sync_target_block = $2
-       WHERE id = $3 AND sync_started_at IS NULL AND $4 = true`,
-      [blockHeight, blockHeight, nodeId, isSyncing]
-    );
+      // Sync timing: start tracking when node begins syncing
+      await client.query(
+        `UPDATE skynet.nodes
+         SET sync_started_at = NOW(), sync_start_block = $1, sync_target_block = $2
+         WHERE id = $3 AND sync_started_at IS NULL AND $4 = true`,
+        [blockHeight, blockHeight, nodeId, isSyncing]
+      );
 
-    // Sync timing: mark complete when node finishes syncing
-    await client.query(
-      `UPDATE skynet.nodes
-       SET sync_completed_at = NOW(),
-           sync_duration_seconds = EXTRACT(EPOCH FROM NOW() - sync_started_at)::BIGINT
-       WHERE id = $1 AND sync_started_at IS NOT NULL AND sync_completed_at IS NULL AND $2 = false AND $3 > 0`,
-      [nodeId, isSyncing, blockHeight]
-    );
+      // Sync timing: mark complete when node finishes syncing
+      await client.query(
+        `UPDATE skynet.nodes
+         SET sync_completed_at = NOW(),
+             sync_duration_seconds = EXTRACT(EPOCH FROM NOW() - sync_started_at)::BIGINT
+         WHERE id = $1 AND sync_started_at IS NOT NULL AND sync_completed_at IS NULL AND $2 = false AND $3 > 0`,
+        [nodeId, isSyncing, blockHeight]
+      );
 
-    // Sync timing: keep target block updated while syncing
-    await client.query(
-      `UPDATE skynet.nodes SET sync_target_block = $1
-       WHERE id = $2 AND $3 = true AND $1 > COALESCE(sync_target_block, 0)`,
-      [blockHeight, nodeId, isSyncing]
-    );
+      // Sync timing: keep target block updated while syncing
+      await client.query(
+        `UPDATE skynet.nodes SET sync_target_block = $1
+         WHERE id = $2 AND $3 = true AND $1 > COALESCE(sync_target_block, 0)`,
+        [blockHeight, nodeId, isSyncing]
+      );
+    });
 
     // Async alert evaluation — fire-and-forget, don't block heartbeat response
     // Evaluate every 5th heartbeat to reduce DB load (use modulo on timestamp minutes)
     //
-    // #818 — IMPORTANT: evaluateAlertsAsync must NOT be handed this request's
-    // `client`. It is fire-and-forget (not awaited), so the `finally` below
-    // releases `client` back to the pool as soon as this request's handler
-    // returns — typically *before* this background query finishes. Once
-    // released, the pool is free to hand that same physical connection to a
-    // completely unrelated concurrent request. Passing `client` in here would
-    // let two independent callers issue queries on one connection at the same
-    // time (a connection-safety race, not just a leak) — a latent bug in the
-    // pre-#818 code that this migration would otherwise have silently carried
-    // forward. Fixed by having evaluateAlertsAsync acquire and release its
-    // own connection from the shared pool.
+    // #818 / #806 — IMPORTANT: evaluateAlertsAsync must NOT be handed the
+    // transaction's client. It is fire-and-forget (not awaited) and by this
+    // point withTransaction() above has already committed and released its
+    // connection back to the pool — evaluateAlertsAsync acquires its own,
+    // strictly afterwards, so this request never holds more than one
+    // connection at a time. (Sharing a connection across two independent,
+    // possibly-concurrent callers was the pre-#818 bug; keeping this a
+    // separate acquire-after-commit avoids reintroducing it.)
     const now = new Date();
     if (now.getMinutes() % 5 === 0) {
       evaluateAlertsAsync(nodeId).catch(err =>
@@ -443,8 +463,6 @@ export async function POST(request: NextRequest) {
       { success: false, error: error.message },
       { status: 500 }
     );
-  } finally {
-    client.release();
   }
 }
 

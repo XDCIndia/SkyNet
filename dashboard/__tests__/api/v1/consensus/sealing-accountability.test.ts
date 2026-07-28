@@ -1,6 +1,7 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { GET } from '@/app/api/v1/consensus/sealing-accountability/route';
 import { createMockRequest, mockQuery } from '@/lib/test-utils';
+import { markJobStarted, reportJobRun, resetJobMonitor } from '@/lib/job-monitor';
 
 const mockGetEpochSealing = vi.fn();
 
@@ -68,7 +69,59 @@ describe('GET /api/v1/consensus/sealing-accountability', () => {
 
     expect(res.status).toBe(200);
     expect(data.data.status).toBe('no_data');
+    expect(data.data.error).toBe('No sealing stats computed yet — backfill job has not run');
     expect(data.data.latest).toBeNull();
+  });
+
+  // #813: the cache-empty branch used to always claim the backfill job
+  // "has not run", even once it had been running (and failing) every 5
+  // minutes. It must now reflect what the job monitor actually observed.
+  describe('honest no_data/unavailable status (#813)', () => {
+    afterEach(() => {
+      resetJobMonitor();
+    });
+
+    it('reports unavailable (not no_data) when the backfill job has run but is currently failing', async () => {
+      // job-monitor's own bookkeeping (registerWatchdogEntry/heartbeat/
+      // raiseFailureAlert) writes through the same query()/queryAll() mock —
+      // give it a harmless default and only special-case the route's own
+      // "recent epochs" read (still empty: nothing has ever been persisted).
+      mockQuery.mockImplementation(async (sql: string) =>
+        typeof sql === 'string' && sql.includes('skynet.sealing_stats') ? [] : { rows: [] }
+      );
+
+      markJobStarted('SealingAccountability', 5 * 60_000);
+      reportJobRun('SealingAccountability', false, new Error('RPC error: 403'));
+      reportJobRun('SealingAccountability', false, new Error('RPC error: 403'));
+      reportJobRun('SealingAccountability', false, new Error('RPC error: 403'));
+
+      const req = createMockRequest('GET', '/api/v1/consensus/sealing-accountability', { headers: readHeaders });
+      const res = await GET(req);
+      const data = await res.json();
+
+      expect(res.status).toBe(200);
+      expect(data.data.status).toBe('unavailable');
+      expect(data.data.error).toContain('Backfill job has run but is failing');
+      expect(data.data.error).toContain('3 consecutive');
+      expect(data.data.error).toContain('RPC error: 403');
+    });
+
+    it('reports no_data (job ran, found nothing, but is not failing) once the job has run cleanly with an empty cache', async () => {
+      mockQuery.mockImplementation(async (sql: string) =>
+        typeof sql === 'string' && sql.includes('skynet.sealing_stats') ? [] : { rows: [] }
+      );
+
+      markJobStarted('SealingAccountability', 5 * 60_000);
+      reportJobRun('SealingAccountability', true);
+
+      const req = createMockRequest('GET', '/api/v1/consensus/sealing-accountability', { headers: readHeaders });
+      const res = await GET(req);
+      const data = await res.json();
+
+      expect(res.status).toBe(200);
+      expect(data.data.status).toBe('no_data');
+      expect(data.data.error).toBe('Backfill job has run but found no eligible epochs yet (no observed blocks)');
+    });
   });
 
   it('returns a specific epoch when ?epoch=N is given', async () => {

@@ -770,8 +770,13 @@ function startStallPredictor(): void {
 // Issue #473: Sealing-Slot Accountability backfill
 // Runs every 5 min. Computes per-epoch per-masternode sealing
 // stats for the last 3 completed epochs and caches them in
-// skynet.sealing_stats. Never throws; degrades gracefully on
-// RPC/DB failure.
+// skynet.sealing_stats. Per-epoch RPC/DB hiccups still degrade
+// gracefully without losing progress on the other epochs, but
+// (#813) backfillRecentEpochs() now throws if the RPC masternode-
+// set lookup failed for every epoch attempted this cycle, so this
+// scheduleJob() call's own consecutive-failure tracking (job-monitor.ts)
+// — and the alert it raises after 3 consecutive cycles — actually
+// fires instead of every cycle being recorded as a silent success.
 // ─────────────────────────────────────────────────────────────
 
 function startSealingBackfill(): void {
