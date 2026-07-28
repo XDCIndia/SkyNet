@@ -1740,6 +1740,23 @@ paths:
   /api/v1/consensus/health-score:
     get:
       summary: Get consensus health score
+      description: >-
+        #850: participation is sourced from skynet.masternode_snapshots (via
+        lib/consensus-epoch.ts) rather than the always-NULL
+        node_metrics.consensus_epoch/block_producer columns. qcValidity has
+        no writer anywhere and is excluded — not scored 0 — when unmeasured.
+        gapRate is likewise excluded when skynet.gap_blocks has never had a
+        row written to it (checked independent of any time window, since a
+        windowed COUNT(*) of 0 cannot distinguish "no gaps" from "no
+        writer") — a fix for the same false-positive shape after the initial
+        pass over-corrected it into a false `green`. Excluded components'
+        weights are renormalized across the remaining measured components so
+        they still sum to 1 (components.*.effectiveWeight, top-level
+        measuredWeight). `status` is `unknown` (rather than
+        green/yellow/red) whenever a majority of the design weight is
+        unmeasured, so absent telemetry can never read as a false `red` (or
+        `green`). Each component reports `measured: boolean` and, when false,
+        `unmeasuredReason`.
       tags: [v1]
       security: []
       responses:

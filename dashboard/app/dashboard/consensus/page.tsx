@@ -85,41 +85,40 @@ interface GapBlock {
   detectedAt: string;
 }
 
+// #850: score/weightedScore are null and measured is false when a component
+// has no data source (e.g. qcValidity has no writer at all) — the card must
+// render that as "not measured", never as a failing 0.
+interface HealthScoreComponent<D> {
+  score: number | null;
+  weight: number;
+  effectiveWeight: number;
+  weightedScore: number | null;
+  measured: boolean;
+  unmeasuredReason?: string;
+  details: D;
+}
+
 interface HealthScore {
-  overallScore: number;
-  status: 'green' | 'yellow' | 'red';
+  overallScore: number | null;
+  status: 'green' | 'yellow' | 'red' | 'unknown';
+  measuredWeight: number;
   components: {
-    participation: {
-      score: number;
-      weight: number;
-      weightedScore: number;
-      details: {
-        activeValidators: number;
-        totalValidators: number;
-        participationPercent: number;
-      };
-    };
-    qcValidity: {
-      score: number;
-      weight: number;
-      weightedScore: number;
-      details: {
-        validQCs: number;
-        totalQCs: number;
-        validityPercent: number;
-        avgTimeToQC: number;
-      };
-    };
-    gapRate: {
-      score: number;
-      weight: number;
-      weightedScore: number;
-      details: {
-        gapBlocks: number;
-        totalBlocks: number;
-        gapRatePercent: number;
-      };
-    };
+    participation: HealthScoreComponent<{
+      activeValidators: number;
+      totalValidators: number;
+      participationPercent: number;
+    }>;
+    qcValidity: HealthScoreComponent<{
+      validQCs: number;
+      totalQCs: number;
+      validityPercent: number;
+      avgTimeToQC: number;
+    }>;
+    gapRate: HealthScoreComponent<{
+      gapBlocks: number;
+      totalBlocks: number;
+      gapRatePercent: number;
+    }>;
   };
   epoch: number;
   trend: {
@@ -356,6 +355,24 @@ export default function ConsensusDashboard() {
     return 'bg-red-500/10 border-red-500/30';
   };
 
+  // #850: the health score's `status` can be `unknown` when a majority of
+  // its weight is unmeasured — that must render as a distinct neutral state,
+  // never fall through to the red styling `getScoreColor`/`getScoreBg` would
+  // otherwise pick for a low/absent number.
+  const getHealthStatusColor = (status: HealthScore['status']) => {
+    if (status === 'unknown') return 'text-[var(--text-muted)]';
+    if (status === 'green') return 'text-green-500';
+    if (status === 'yellow') return 'text-yellow-500';
+    return 'text-red-500';
+  };
+
+  const getHealthStatusBg = (status: HealthScore['status']) => {
+    if (status === 'unknown') return 'bg-[var(--bg-hover)] border-[var(--border-subtle)]';
+    if (status === 'green') return 'bg-green-500/10 border-green-500/30';
+    if (status === 'yellow') return 'bg-yellow-500/10 border-yellow-500/30';
+    return 'bg-red-500/10 border-red-500/30';
+  };
+
   const activeValidators = validators.filter(v => v.status === 'active');
   const highPerformers = validators.filter(v => v.overallScore >= 80);
   const lowPerformers = validators.filter(v => v.overallScore < 50 && v.overallScore > 0);
@@ -423,17 +440,17 @@ export default function ConsensusDashboard() {
         <div className="space-y-6">
           {/* Health Score Card */}
           {healthScore && (
-            <div className={`card-xdc ${getScoreBg(healthScore.overallScore)}`}>
+            <div className={`card-xdc ${getHealthStatusBg(healthScore.status)}`}>
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div className="flex items-center gap-4">
-                  <div className={`w-16 h-16 rounded-xl flex items-center justify-center ${getScoreBg(healthScore.overallScore)}`}>
-                    <Gauge className={`w-8 h-8 ${getScoreColor(healthScore.overallScore)}`} />
+                  <div className={`w-16 h-16 rounded-xl flex items-center justify-center ${getHealthStatusBg(healthScore.status)}`}>
+                    <Gauge className={`w-8 h-8 ${getHealthStatusColor(healthScore.status)}`} />
                   </div>
                   <div>
                     <p className="text-sm text-[var(--text-secondary)]">Consensus Health Score</p>
                     <div className="flex items-baseline gap-2">
-                      <span className={`text-2xl font-medium font-mono-nums ${getScoreColor(healthScore.overallScore)}`}>
-                        {healthScore.overallScore}
+                      <span className={`text-2xl font-medium font-mono-nums ${getHealthStatusColor(healthScore.status)}`}>
+                        {healthScore.overallScore ?? '—'}
                       </span>
                       <span className="text-sm text-[var(--text-muted)]">/ 100</span>
                     </div>
@@ -455,11 +472,20 @@ export default function ConsensusDashboard() {
                       </span>
                     </div>
                   </div>
-                  <div className={`px-3 py-1.5 rounded-full text-sm font-medium ${getScoreBg(healthScore.overallScore)} ${getScoreColor(healthScore.overallScore)}`}>
+                  <div className={`px-3 py-1.5 rounded-full text-sm font-medium ${getHealthStatusBg(healthScore.status)} ${getHealthStatusColor(healthScore.status)}`}>
                     {healthScore.status?.toUpperCase()}
                   </div>
                 </div>
               </div>
+
+              {/* #850: status `unknown` means a majority of the components below
+                  are unmeasured — call that out explicitly instead of leaving the
+                  operator to infer it from a blank/zero-looking card. */}
+              {healthScore.status === 'unknown' && (
+                <p className="mt-4 text-sm text-[var(--text-muted)]">
+                  Not enough measured data to score consensus health yet ({Math.round(healthScore.measuredWeight * 100)}% of components have a data source) — this is a telemetry gap, not a reported network problem.
+                </p>
+              )}
 
               {/* Score Components */}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mt-6 pt-6 border-t border-[var(--border-subtle)]">
@@ -468,45 +494,78 @@ export default function ConsensusDashboard() {
                     <span className="text-sm text-[var(--text-secondary)]">Participation</span>
                     <span className="text-sm font-medium">{healthScore.components.participation.weight * 100}% weight</span>
                   </div>
-                  <div className="w-full h-2 bg-[var(--bg-hover)] rounded-full overflow-hidden">
-                    <div 
-                      className="h-full bg-[var(--accent-blue)] rounded-full"
-                      style={{ width: `${healthScore.components.participation.score}%` }}
-                    />
-                  </div>
-                  <p className="text-xs text-[var(--text-muted)] mt-1">
-                    {healthScore.components.participation.details.activeValidators} / {healthScore.components.participation.details.totalValidators} validators active
-                  </p>
+                  {healthScore.components.participation.measured ? (
+                    <>
+                      <div className="w-full h-2 bg-[var(--bg-hover)] rounded-full overflow-hidden">
+                        <div
+                          className="h-full bg-[var(--accent-blue)] rounded-full"
+                          style={{ width: `${healthScore.components.participation.score}%` }}
+                        />
+                      </div>
+                      <p className="text-xs text-[var(--text-muted)] mt-1">
+                        {healthScore.components.participation.details.activeValidators} / {healthScore.components.participation.details.totalValidators} validators active
+                      </p>
+                    </>
+                  ) : (
+                    <>
+                      <div className="w-full h-2 bg-[var(--bg-hover)] rounded-full overflow-hidden" />
+                      <p className="text-xs text-[var(--text-muted)] mt-1">
+                        Not measured — {healthScore.components.participation.unmeasuredReason}
+                      </p>
+                    </>
+                  )}
                 </div>
                 <div>
                   <div className="flex items-center justify-between mb-2">
                     <span className="text-sm text-[var(--text-secondary)]">QC Validity</span>
                     <span className="text-sm font-medium">{healthScore.components.qcValidity.weight * 100}% weight</span>
                   </div>
-                  <div className="w-full h-2 bg-[var(--bg-hover)] rounded-full overflow-hidden">
-                    <div 
-                      className="h-full bg-[var(--success)] rounded-full"
-                      style={{ width: `${healthScore.components.qcValidity.score}%` }}
-                    />
-                  </div>
-                  <p className="text-xs text-[var(--text-muted)] mt-1">
-                    {healthScore.components.qcValidity.details.validQCs} / {healthScore.components.qcValidity.details.totalQCs} valid QCs
-                  </p>
+                  {healthScore.components.qcValidity.measured ? (
+                    <>
+                      <div className="w-full h-2 bg-[var(--bg-hover)] rounded-full overflow-hidden">
+                        <div
+                          className="h-full bg-[var(--success)] rounded-full"
+                          style={{ width: `${healthScore.components.qcValidity.score}%` }}
+                        />
+                      </div>
+                      <p className="text-xs text-[var(--text-muted)] mt-1">
+                        {healthScore.components.qcValidity.details.validQCs} / {healthScore.components.qcValidity.details.totalQCs} valid QCs
+                      </p>
+                    </>
+                  ) : (
+                    <>
+                      <div className="w-full h-2 bg-[var(--bg-hover)] rounded-full overflow-hidden" />
+                      <p className="text-xs text-[var(--text-muted)] mt-1">
+                        Not measured — {healthScore.components.qcValidity.unmeasuredReason}
+                      </p>
+                    </>
+                  )}
                 </div>
                 <div>
                   <div className="flex items-center justify-between mb-2">
                     <span className="text-sm text-[var(--text-secondary)]">Gap Rate</span>
                     <span className="text-sm font-medium">{healthScore.components.gapRate.weight * 100}% weight</span>
                   </div>
-                  <div className="w-full h-2 bg-[var(--bg-hover)] rounded-full overflow-hidden">
-                    <div 
-                      className="h-full bg-[var(--warning)] rounded-full"
-                      style={{ width: `${healthScore.components.gapRate.score}%` }}
-                    />
-                  </div>
-                  <p className="text-xs text-[var(--text-muted)] mt-1">
-                    {healthScore.components.gapRate.details.gapRatePercent.toFixed(2)}% gap rate
-                  </p>
+                  {healthScore.components.gapRate.measured ? (
+                    <>
+                      <div className="w-full h-2 bg-[var(--bg-hover)] rounded-full overflow-hidden">
+                        <div
+                          className="h-full bg-[var(--warning)] rounded-full"
+                          style={{ width: `${healthScore.components.gapRate.score}%` }}
+                        />
+                      </div>
+                      <p className="text-xs text-[var(--text-muted)] mt-1">
+                        {healthScore.components.gapRate.details.gapRatePercent.toFixed(2)}% gap rate
+                      </p>
+                    </>
+                  ) : (
+                    <>
+                      <div className="w-full h-2 bg-[var(--bg-hover)] rounded-full overflow-hidden" />
+                      <p className="text-xs text-[var(--text-muted)] mt-1">
+                        Not measured — {healthScore.components.gapRate.unmeasuredReason}
+                      </p>
+                    </>
+                  )}
                 </div>
               </div>
             </div>

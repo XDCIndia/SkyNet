@@ -1,43 +1,54 @@
 /**
- * Tests for GET /api/v1/consensus/health-score (#820)
+ * Tests for GET /api/v1/consensus/health-score (#820, #850)
  *
- * The route previously ran:
- *   SELECT DISTINCT consensus_epoch FROM skynet.node_metrics
- *   WHERE consensus_epoch IS NOT NULL ORDER BY collected_at DESC LIMIT 1
- * which Postgres rejects outright — with SELECT DISTINCT every ORDER BY
- * expression must appear in the select list, and collected_at does not. This
- * 500'd on every single request. The mocked tests below cannot catch that
- * class of bug by themselves (the mock happily "executes" any SQL string you
- * hand it) — that is precisely how this shipped. Real-DB verification:
+ * #850: the route used to source "current epoch" from
+ * skynet.node_metrics.consensus_epoch, which is NULL in all 5.4M+ rows (the
+ * Go agent never computes or sends a consensus object — #835). That pinned
+ * `participation` (weight 0.4) and `qcValidity` (weight 0.3) at a hardcoded
+ * score of 0 forever, sitting the total at 30 and `status` at a permanent,
+ * false `red` — a health indicator that cannot tell "unhealthy" apart from
+ * "unmeasured" is not usable. The route now:
+ *   - sources the current epoch (and participation) from
+ *     skynet.masternode_snapshots via lib/consensus-epoch.ts (#835's own
+ *     migration target — populated and growing since #811);
+ *   - excludes any component with no real data source instead of scoring it
+ *     0, renormalizing the remaining weights back up to 1 (the
+ *     services/scoring-engine.ts #817 precedent);
+ *   - reports `status: 'unknown'` rather than `red` whenever a majority of
+ *     the design weight is unmeasured, while still allowing `red` when a
+ *     measured majority is genuinely unhealthy.
  *
- *   docker exec skynet-postgres psql -U skynet -d skynet -c "<old query>"
- *   ERROR:  for SELECT DISTINCT, ORDER BY expressions must appear in select list
+ * qcValidity has no writer anywhere (skynet.qc_metrics is empty and
+ * node_metrics.qc_valid is NULL in every row) — there is no substitute
+ * source for it, so it stays excluded rather than backed by an invented
+ * proxy.
  *
- *   docker exec skynet-postgres psql -U skynet -d skynet -c "\timing on" -c "<new query>"
- *   Time: ~30ms (bounded to the last hour; unbounded/24h versions cost
- *   250-320ms against the live ~4.5M-row table because no row currently has
- *   consensus_epoch set, so Postgres must scan the whole window to prove it).
- *
- * The `real Postgres` describe block below re-runs that same verification as
- * an automated regression guard: it executes the route's exported EPOCH_QUERY
- * constant (read-only SELECT, no writes/DDL) against a real database when
- * TEST_DATABASE_URL (or a credentialed DATABASE_URL) is available, and is
- * skipped otherwise so CI without DB access stays green.
+ * Post-review correction: the first version of this fix made the mirror-image
+ * mistake on gapRate. skynet.gap_blocks is *also* a documented
+ * KNOWN_PRE_EXISTING_GAPS table (__tests__/lib/table-writer-guard.test.ts) —
+ * nothing anywhere in the repo has ever written a row to it — so a windowed
+ * `COUNT(*) = 0` there is indistinguishable from "genuinely zero gaps" and
+ * was being scored a perfect 100, turning #850's false red into an equally
+ * false green. gapRate is now measured only when gap_blocks has EVER held a
+ * row (checked with no time window) *and* there is block visibility in the
+ * current window; an empty window on an otherwise-populated table still
+ * legitimately means "no gaps recently".
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { GET } from '@/app/api/v1/consensus/health-score/route';
-import { EPOCH_QUERY } from '@/app/api/v1/consensus/health-score/queries';
+import { PARTICIPATION_QUERY, GAP_BLOCKS_EVER_RECORDED_QUERY } from '@/app/api/v1/consensus/health-score/queries';
 import { createMockRequest, mockQuery } from '@/lib/test-utils';
 
-const EPOCH_ROW = { consensus_epoch: 12345 };
-const PARTICIPATION_ROW = {
-  active_validators: '18',
-  total_validators: '20',
-  avg_participation: '92.5',
-};
+const EPOCH_ROW = { epoch: 117157, round: 25368058, block_number: 105440945 };
+const PARTICIPATION_ROW = { active_validators: '108' }; // mainnet masternodeCount is 108 -> 100%
 const QC_ROW = { valid_qcs: '95', total_qcs: '100', avg_time_to_qc: '250' };
 const QC_FALLBACK_ROW = { valid_qcs: '0', total_qcs: '0' };
+// Default assumes gap_blocks DOES have a writer, so the "everything measured"
+// happy-path tests below exercise a genuinely fully-measured response. The
+// real production state today (gap_blocks has never been written to) is
+// covered explicitly by its own test further down.
+const GAP_EVER_RECORDED_ROW = { has_ever_recorded: true };
 const GAP_ROW = { gap_count: '2' };
 const TOTAL_BLOCKS_ROW = { total: '900' };
 const HISTORY_ROWS = [
@@ -45,21 +56,31 @@ const HISTORY_ROWS = [
   { timestamp: '2026-07-27T12:00:00Z', score: 85 },
 ];
 
-/** Queues the 7 sequential queryOne/queryAll calls the route issues, in order. */
+/**
+ * Queues the sequential queryOne/queryAll calls the route issues, in order:
+ * epoch (via getCurrentEpoch), participation (skipped entirely when epoch is
+ * null — the route never queries masternode_snapshots for a non-existent
+ * epoch), qc, qcFallback, gapEverRecorded, gap, totalBlocks, history.
+ */
 function mockHealthScoreQueries(overrides: {
   epoch?: object | null;
   participation?: object | null;
   qc?: object | null;
   qcFallback?: object | null;
+  gapEverRecorded?: object | null;
   gap?: object | null;
   totalBlocks?: object | null;
   history?: object[];
 } = {}) {
+  const epoch = 'epoch' in overrides ? overrides.epoch : EPOCH_ROW;
+  mockQuery.mockResolvedValueOnce(epoch ?? undefined);
+  if (epoch !== null) {
+    mockQuery.mockResolvedValueOnce('participation' in overrides ? overrides.participation : PARTICIPATION_ROW);
+  }
   mockQuery
-    .mockResolvedValueOnce('epoch' in overrides ? overrides.epoch : EPOCH_ROW)
-    .mockResolvedValueOnce('participation' in overrides ? overrides.participation : PARTICIPATION_ROW)
     .mockResolvedValueOnce('qc' in overrides ? overrides.qc : QC_ROW)
     .mockResolvedValueOnce('qcFallback' in overrides ? overrides.qcFallback : QC_FALLBACK_ROW)
+    .mockResolvedValueOnce('gapEverRecorded' in overrides ? overrides.gapEverRecorded : GAP_EVER_RECORDED_ROW)
     .mockResolvedValueOnce('gap' in overrides ? overrides.gap : GAP_ROW)
     .mockResolvedValueOnce('totalBlocks' in overrides ? overrides.totalBlocks : TOTAL_BLOCKS_ROW)
     .mockResolvedValueOnce('history' in overrides ? overrides.history : HISTORY_ROWS);
@@ -71,7 +92,7 @@ describe('GET /api/v1/consensus/health-score', () => {
     mockQuery.mockReset();
   });
 
-  it('returns 200 with the full response shape and correct weighted math', async () => {
+  it('returns 200 with the full response shape and correct weighted math when every component is measured', async () => {
     mockHealthScoreQueries();
 
     const req = createMockRequest('GET', '/api/v1/consensus/health-score');
@@ -82,31 +103,43 @@ describe('GET /api/v1/consensus/health-score', () => {
     expect(body.success).toBe(true);
 
     const { data } = body;
-    expect(data.epoch).toBe(12345);
+    expect(data.epoch).toBe(117157);
 
-    // participation: avg 92.5%, weight 0.4 -> weighted 37.0
-    expect(data.components.participation.score).toBe(93); // Math.round(92.5)
+    // participation: 108 active / 108 expected masternodeCount -> 100%, weight 0.4
+    expect(data.components.participation.measured).toBe(true);
+    expect(data.components.participation.score).toBe(100);
     expect(data.components.participation.details).toEqual({
-      activeValidators: 18,
-      totalValidators: 20,
-      participationPercent: 92.5,
+      activeValidators: 108,
+      totalValidators: 108,
+      participationPercent: 100,
     });
 
     // qc validity: 95/100 = 95%, weight 0.3
+    expect(data.components.qcValidity.measured).toBe(true);
     expect(data.components.qcValidity.score).toBe(95);
     expect(data.components.qcValidity.details.validQCs).toBe(95);
     expect(data.components.qcValidity.details.totalQCs).toBe(100);
     expect(data.components.qcValidity.details.avgTimeToQC).toBe(250);
 
     // gap rate: 2 gaps / 900 blocks = 0.222% -> score 100 - 2.22 ~= 98
+    expect(data.components.gapRate.measured).toBe(true);
     expect(data.components.gapRate.details.gapBlocks).toBe(2);
     expect(data.components.gapRate.details.totalBlocks).toBe(900);
     expect(data.components.gapRate.score).toBeGreaterThan(90);
 
-    // overallScore = round(92.5*0.4 + 95*0.3 + (100 - (2/900*100)*10)*0.3)
-    //              = round(37 + 28.5 + 29.333...) = round(94.833...) = 95
-    expect(data.overallScore).toBe(95);
-    expect(['green', 'yellow', 'red']).toContain(data.status);
+    // Every component measured -> renormalization is a no-op: effectiveWeight
+    // equals nominal weight and the three sum to 1.
+    expect(data.measuredWeight).toBe(1);
+    const weightSum =
+      data.components.participation.effectiveWeight +
+      data.components.qcValidity.effectiveWeight +
+      data.components.gapRate.effectiveWeight;
+    expect(weightSum).toBeCloseTo(1, 10);
+
+    // overallScore = round(100*0.4 + 95*0.3 + (100 - (2/900*100)*10)*0.3)
+    //              = round(40 + 28.5 + 29.333...) = round(97.833...) = 98
+    expect(data.overallScore).toBe(98);
+    expect(data.status).toBe('green');
 
     // trend: history goes 70 -> 85, an improvement > 5
     expect(data.trend.direction).toBe('improving');
@@ -125,25 +158,65 @@ describe('GET /api/v1/consensus/health-score', () => {
     const { data } = await res.json();
 
     expect(res.status).toBe(200);
-    // qcResult.total_qcs is the string '0' (truthy in JS), so the real query's
+    // qcRow.total_qcs is the string '0' (truthy in JS), so the real query's
     // own zero wins over the fallback — this documents existing behavior
     // rather than asserting an intent the code doesn't implement.
     expect(data.components.qcValidity.details.totalQCs).toBe(0);
+    expect(data.components.qcValidity.measured).toBe(false);
   });
 
-  it('degrades gracefully with a neutral score (no NaN/null) when every table is empty', async () => {
-    // Regression: with the un-guarded `(gapBlocks / totalBlocks) * 100`, a
-    // totalBlocks of 0 produced NaN, which JSON.stringify silently turns into
-    // `null` for gapRatePercent and poisons overallScore/status via NaN
-    // propagation. This is the real state of several tables in production
-    // right now (qc_metrics, gap_blocks, consensus_health are all empty; no
-    // node_metrics row has consensus_epoch set) — this test locks in that the
-    // route still returns clean numbers rather than 500ing or going NaN.
+  it('excludes qcValidity when unmeasured and renormalizes the remaining weights to sum to 1 (partially-sourced case scores on what exists)', async () => {
     mockHealthScoreQueries({
-      epoch: null,
-      participation: { active_validators: '0', total_validators: '0', avg_participation: null },
+      participation: { active_validators: '54' }, // 54/108 -> 50%
       qc: { valid_qcs: '0', total_qcs: '0', avg_time_to_qc: null },
       qcFallback: { valid_qcs: '0', total_qcs: '0' },
+      gap: { gap_count: '0' },
+      totalBlocks: { total: '900' }, // gapScore = 100
+    });
+
+    const req = createMockRequest('GET', '/api/v1/consensus/health-score');
+    const res = await GET(req);
+    const { data } = await res.json();
+
+    expect(res.status).toBe(200);
+
+    // qcValidity has no data -> excluded, not scored 0.
+    expect(data.components.qcValidity.measured).toBe(false);
+    expect(data.components.qcValidity.score).toBeNull();
+    expect(data.components.qcValidity.weightedScore).toBeNull();
+    expect(data.components.qcValidity.effectiveWeight).toBe(0);
+    expect(typeof data.components.qcValidity.unmeasuredReason).toBe('string');
+
+    // participation (measured, 50) and gapRate (measured, 100) carry all the weight.
+    expect(data.components.participation.score).toBe(50);
+    expect(data.components.gapRate.score).toBe(100);
+    expect(data.measuredWeight).toBeCloseTo(0.7, 10);
+
+    // Renormalized weights (0.4/0.7, 0.3/0.7) still sum to 1 across all three components.
+    const weightSum =
+      data.components.participation.effectiveWeight +
+      data.components.qcValidity.effectiveWeight +
+      data.components.gapRate.effectiveWeight;
+    expect(weightSum).toBeCloseTo(1, 10);
+
+    // overallScore = round(50*(0.4/0.7) + 100*(0.3/0.7)) = round(28.57 + 42.86) = 71
+    expect(data.overallScore).toBe(71);
+    // Measured majority (0.7 >= 0.5) -> a real verdict is still rendered, not 'unknown'.
+    expect(data.status).toBe('yellow');
+  });
+
+  it('yields unknown — not a red zero — when every component is unmeasured (all-null telemetry, matching production today)', async () => {
+    // Regression for #850: this is the real state of production right now for
+    // all three components — qc_metrics/node_metrics.qc_valid have no writer,
+    // gap_blocks has no writer either (0 rows, ever — table-writer-guard's
+    // KNOWN_PRE_EXISTING_GAPS), and (in this scenario) masternode_snapshots is
+    // also empty — collectively pinning the score at 30/red before this fix.
+    // Model the full outage: no epoch, no QC data, gap_blocks never written to.
+    mockHealthScoreQueries({
+      epoch: null,
+      qc: { valid_qcs: '0', total_qcs: '0', avg_time_to_qc: null },
+      qcFallback: { valid_qcs: '0', total_qcs: '0' },
+      gapEverRecorded: { has_ever_recorded: false },
       gap: { gap_count: '0' },
       totalBlocks: { total: '0' },
       history: [],
@@ -155,25 +228,130 @@ describe('GET /api/v1/consensus/health-score', () => {
 
     expect(res.status).toBe(200);
     expect(data.epoch).toBe(0);
-    expect(data.components.gapRate.details.gapRatePercent).toBe(0);
-    expect(data.components.gapRate.details.totalBlocks).toBe(0);
-    expect(Number.isFinite(data.overallScore)).toBe(true);
-    expect(data.overallScore).not.toBeNull();
-    expect(['green', 'yellow', 'red']).toContain(data.status);
+
+    expect(data.components.participation.measured).toBe(false);
+    expect(data.components.qcValidity.measured).toBe(false);
+    expect(data.components.gapRate.measured).toBe(false);
+    expect(data.measuredWeight).toBe(0);
+
+    expect(data.overallScore).toBeNull();
+    // The critical assertion this issue exists for: never a red false alarm
+    // purely because telemetry is absent.
+    expect(data.status).toBe('unknown');
+    expect(data.status).not.toBe('red');
+
     expect(data.trend).toEqual({ direction: 'stable', change: 0 });
     expect(data.history).toEqual([]);
   });
 
+  it('reports the real production state today: participation measured, qcValidity and gapRate both unmeasured (no writer for either) -> unknown at measuredWeight 0.4', async () => {
+    // This is the actual live shape as of this fix: masternode_snapshots is
+    // populated (participation measured), but qc_metrics and gap_blocks both
+    // have zero rows and no writer anywhere in the repo. Only 0.4 of the 1.0
+    // design weight is backed by data — a minority — so status must be
+    // `unknown`, not a score computed off that rump (and certainly not the
+    // `green` a naive "0 gaps observed" reading of gap_blocks would produce).
+    mockHealthScoreQueries({
+      qc: { valid_qcs: '0', total_qcs: '0', avg_time_to_qc: null },
+      qcFallback: { valid_qcs: '0', total_qcs: '0' },
+      gapEverRecorded: { has_ever_recorded: false },
+      gap: { gap_count: '0' },
+      totalBlocks: { total: '900' }, // real block visibility; gap_blocks itself is still never-written
+    });
+
+    const req = createMockRequest('GET', '/api/v1/consensus/health-score');
+    const res = await GET(req);
+    const { data } = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(data.components.participation.measured).toBe(true);
+    expect(data.components.qcValidity.measured).toBe(false);
+    expect(data.components.gapRate.measured).toBe(false);
+    expect(data.components.gapRate.unmeasuredReason).toMatch(/no writer.*gap_blocks/i);
+    expect(data.measuredWeight).toBeCloseTo(0.4, 10);
+    expect(data.status).toBe('unknown');
+    expect(data.status).not.toBe('green');
+    expect(data.status).not.toBe('red');
+  });
+
+  it('does not score gapRate a perfect 100 off an all-time-empty gap_blocks table, even when the window read is a clean zero', async () => {
+    // The exact bug this test guards against: COUNT(*) over the windowed
+    // query alone cannot tell "0 gaps genuinely occurred" apart from "nothing
+    // has ever written to this table". gap_count='0' and totalBlocks='900'
+    // here look identical to a perfectly healthy window — the only signal
+    // that distinguishes them is GAP_BLOCKS_EVER_RECORDED_QUERY.
+    mockHealthScoreQueries({
+      gapEverRecorded: { has_ever_recorded: false },
+      gap: { gap_count: '0' },
+      totalBlocks: { total: '900' },
+    });
+
+    const req = createMockRequest('GET', '/api/v1/consensus/health-score');
+    const res = await GET(req);
+    const { data } = await res.json();
+
+    expect(data.components.gapRate.measured).toBe(false);
+    expect(data.components.gapRate.score).toBeNull();
+    expect(data.components.gapRate.weightedScore).toBeNull();
+    expect(data.components.gapRate.effectiveWeight).toBe(0);
+    expect(data.components.gapRate.unmeasuredReason).toBe(
+      'no writer for skynet.gap_blocks (table has never been populated)'
+    );
+  });
+
+  it('still measures gapRate once gap_blocks has ever recorded a row, treating an empty window as a real "no gaps recently"', async () => {
+    // Once a real writer lands and inserts even a single historical row,
+    // gap_blocks having zero rows in the *current* window is a legitimate
+    // "no gaps recently" — this must stay measured, not regress to always-
+    // unmeasured.
+    mockHealthScoreQueries({
+      gapEverRecorded: { has_ever_recorded: true },
+      gap: { gap_count: '0' },
+      totalBlocks: { total: '900' },
+    });
+
+    const req = createMockRequest('GET', '/api/v1/consensus/health-score');
+    const res = await GET(req);
+    const { data } = await res.json();
+
+    expect(data.components.gapRate.measured).toBe(true);
+    expect(data.components.gapRate.score).toBe(100);
+  });
+
+  it('still reports red for a genuinely unhealthy, majority-measured network (red stays reachable)', async () => {
+    mockHealthScoreQueries({
+      participation: { active_validators: '0' }, // 0/108 -> 0%
+      qc: { valid_qcs: '0', total_qcs: '0', avg_time_to_qc: null },
+      qcFallback: { valid_qcs: '0', total_qcs: '0' }, // qcValidity stays unmeasured
+      gap: { gap_count: '50' },
+      totalBlocks: { total: '100' }, // 50% gap rate -> gapScore floors at 0
+    });
+
+    const req = createMockRequest('GET', '/api/v1/consensus/health-score');
+    const res = await GET(req);
+    const { data } = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(data.components.qcValidity.measured).toBe(false);
+    expect(data.measuredWeight).toBeCloseTo(0.7, 10); // majority measured
+    expect(data.components.participation.score).toBe(0);
+    expect(data.components.gapRate.score).toBe(0);
+    expect(data.overallScore).toBe(0);
+    expect(data.status).toBe('red');
+  });
+
   it('clamps the ?history= window to [1, 168] hours', async () => {
+    // Query order with a resolved epoch: epoch, participation, qc,
+    // qcFallback, gapEverRecorded, gap, totalBlocks, history -> index 7.
     mockHealthScoreQueries({ history: [] });
     await GET(createMockRequest('GET', '/api/v1/consensus/health-score?history=99999'));
-    const historyCall = mockQuery.mock.calls[6];
+    const historyCall = mockQuery.mock.calls[7];
     expect(historyCall[0]).toContain("INTERVAL '168 hours'");
 
     mockQuery.mockReset();
     mockHealthScoreQueries({ history: [] });
     await GET(createMockRequest('GET', '/api/v1/consensus/health-score?history=abc'));
-    const defaultCall = mockQuery.mock.calls[6];
+    const defaultCall = mockQuery.mock.calls[7];
     expect(defaultCall[0]).toContain("INTERVAL '24 hours'");
   });
 
@@ -193,14 +371,24 @@ describe('GET /api/v1/consensus/health-score', () => {
   // Regression guard: the exported query string itself
   // ---------------------------------------------------------------------------
 
-  it('EPOCH_QUERY never re-introduces SELECT DISTINCT with an ORDER BY column absent from the select list', () => {
-    // A precise regex for "DISTINCT + ORDER BY on a non-selected column" is
-    // brittle in general, but this route has exactly one epoch-lookup query,
-    // it selects exactly one column, and DISTINCT is redundant with LIMIT 1 —
-    // so asserting DISTINCT is simply gone is a meaningful, low-noise guard
-    // here. The authoritative check is the real-Postgres block below.
-    expect(EPOCH_QUERY).not.toMatch(/\bDISTINCT\b/i);
-    expect(EPOCH_QUERY).toContain('LIMIT 1');
+  it('PARTICIPATION_QUERY sources activity from masternode_snapshots, never node_metrics', () => {
+    // #850: participation used to be structurally pinned at 0 because it read
+    // node_metrics.block_producer/vote_participation_percent, which — like
+    // consensus_epoch and qc_valid — are NULL in every row (no writer). This
+    // guards against silently reintroducing that dead source.
+    expect(PARTICIPATION_QUERY).toContain('FROM skynet.masternode_snapshots');
+    expect(PARTICIPATION_QUERY).not.toContain('node_metrics');
+    expect(PARTICIPATION_QUERY).not.toContain('consensus_epoch');
+  });
+
+  it('GAP_BLOCKS_EVER_RECORDED_QUERY checks all-time existence, not a time-windowed count', () => {
+    // Guards against silently reintroducing the mirror-image bug: a windowed
+    // COUNT(*) on gap_blocks cannot tell "zero gaps" apart from "no writer
+    // has ever run" — this query must have no WHERE/INTERVAL clause at all.
+    expect(GAP_BLOCKS_EVER_RECORDED_QUERY).toContain('FROM skynet.gap_blocks');
+    expect(GAP_BLOCKS_EVER_RECORDED_QUERY).toContain('EXISTS');
+    expect(GAP_BLOCKS_EVER_RECORDED_QUERY).not.toContain('INTERVAL');
+    expect(GAP_BLOCKS_EVER_RECORDED_QUERY).not.toContain('WHERE');
   });
 });
 
@@ -228,15 +416,19 @@ const HAS_REAL_TEST_DB = (() => {
   }
 })();
 
-describe.skipIf(!HAS_REAL_TEST_DB)('EPOCH_QUERY against a real Postgres', () => {
-  it('executes without error and returns at most one row', async () => {
+describe.skipIf(!HAS_REAL_TEST_DB)('PARTICIPATION_QUERY against a real Postgres', () => {
+  it('executes without error for a real epoch and returns a numeric count', async () => {
     const { Pool: RealPool } = await vi.importActual<typeof import('pg')>('pg');
     const pool = new RealPool({ connectionString: TEST_DATABASE_URL });
     try {
-      const result = await pool.query(EPOCH_QUERY);
+      const epochResult = await pool.query(
+        'SELECT epoch FROM skynet.masternode_snapshots ORDER BY epoch DESC LIMIT 1'
+      );
+      const epoch = epochResult.rows[0]?.epoch ?? 0;
+      const result = await pool.query(PARTICIPATION_QUERY, [epoch]);
       expect(result.rows.length).toBeLessThanOrEqual(1);
       if (result.rows.length === 1) {
-        expect(typeof result.rows[0].consensus_epoch).toBe('number');
+        expect(Number.isFinite(Number(result.rows[0].active_validators))).toBe(true);
       }
     } finally {
       await pool.end();
