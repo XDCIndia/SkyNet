@@ -12,6 +12,7 @@ import {
   ChevronUp,
 } from 'lucide-react';
 import { ICON_CARD, ICON_EMPTY } from '@/lib/design-tokens';
+import { EmptyState, ErrorState } from '@/components/ui';
 
 const ChevronDownIcon = ChevronDown;
 
@@ -219,7 +220,7 @@ function KycGovernanceSection({ data }: { data: AuditData }) {
           </div>
           <div className="flex items-end gap-4 mb-3">
             <div className="text-center">
-              <div className="text-2xl font-medium tabular-nums text-[var(--accent-blue)]">{kyc.candidateCount}</div>
+              <div className="text-2xl font-medium font-mono-nums text-[var(--accent-blue)]">{kyc.candidateCount}</div>
               <div className="text-xs text-[var(--text-tertiary)] mt-0.5">Max possible votes</div>
             </div>
             <div className="flex-1 pb-2">
@@ -242,7 +243,7 @@ function KycGovernanceSection({ data }: { data: AuditData }) {
               </div>
             </div>
             <div className="text-center">
-              <div className="text-2xl font-medium tabular-nums text-[var(--critical)]">{kyc.threshold75pct.toLocaleString()}</div>
+              <div className="text-2xl font-medium font-mono-nums text-[var(--critical)]">{kyc.threshold75pct.toLocaleString()}</div>
               <div className="text-xs text-[var(--text-tertiary)] mt-0.5">Votes needed</div>
             </div>
           </div>
@@ -450,7 +451,7 @@ function KycGovernanceSection({ data }: { data: AuditData }) {
           ].map(m => (
             <div key={m.label} className="bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-xl p-3 text-center">
               <div className="text-xs text-[var(--text-tertiary)] mb-1">{m.label}</div>
-              <div className={`text-2xl font-medium tabular-nums ${m.color}`}>{m.value}</div>
+              <div className={`text-2xl font-medium font-mono-nums ${m.color}`}>{m.value}</div>
               <div className="text-xs text-[var(--text-tertiary)] mt-0.5">{m.sub}</div>
             </div>
           ))}
@@ -739,13 +740,13 @@ function NodeScannerTab() {
 
       {/* Empty / prompt */}
       {!scanData && !loading && (
-        <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl flex flex-col items-center justify-center py-20 gap-4 text-[var(--text-tertiary)]">
-          <ShieldOff className={`${ICON_EMPTY} opacity-30`} />
-          <div className="text-center">
-            <div className="text-base font-medium mb-1">No scan data</div>
-            <div className="text-sm">Click "Start Scan" to probe all masternodes for security issues.</div>
-            <div className="text-xs mt-1 opacity-70">Scan takes 30–60 seconds. Results cached for 10 minutes.</div>
-          </div>
+        <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl">
+          <EmptyState
+            icon={<ShieldOff className={ICON_EMPTY} />}
+            title="No scan data"
+            description="Probes all masternodes for security issues. Scan takes 30–60 seconds; results cached for 10 minutes."
+            action={{ label: 'Start Scan', onClick: () => fetchScan(false) }}
+          />
         </div>
       )}
 
@@ -784,7 +785,7 @@ function NodeScannerTab() {
           ].map(m => (
             <div key={m.label} className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl p-3 text-center">
               <div className={`flex items-center justify-center gap-1 mb-1 ${m.color} opacity-70`}>{m.icon}</div>
-              <div className={`text-base font-medium tabular-nums ${m.color}`}>{m.value}</div>
+              <div className={`text-base font-medium font-mono-nums ${m.color}`}>{m.value}</div>
               <div className="text-xs text-[var(--text-tertiary)] mt-0.5">{m.label}</div>
             </div>
           ))}
@@ -980,7 +981,7 @@ function ExpiryCountdown({ monitor }: { monitor: ExpiryMonitor }) {
     : d === 0 ? 'expires today'
     : `${d}d left`;
   return (
-    <span className={`text-xs font-medium px-2 py-0.5 rounded-xl border tabular-nums ${EXPIRY_COUNTDOWN_STYLE[status]}`}>
+    <span className={`text-xs font-medium px-2 py-0.5 rounded-xl border font-mono-nums ${EXPIRY_COUNTDOWN_STYLE[status]}`}>
       {text}
     </span>
   );
@@ -1074,7 +1075,7 @@ function ExpiryMonitorsSection() {
                   </td>
                   <td className="px-3 py-2.5">
                     {m.expires_at ? (
-                      <span className="text-xs text-[var(--text-secondary)] tabular-nums">
+                      <span className="text-xs text-[var(--text-secondary)] font-mono-nums">
                         {new Date(m.expires_at).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })}
                       </span>
                     ) : (
@@ -1229,7 +1230,7 @@ function FrontendIntegritySection() {
                     </div>
                   </td>
                   <td className="px-3 py-2.5">
-                    <span className={`text-xs tabular-nums ${m.overdue ? 'text-[var(--warning)] font-medium' : 'text-[var(--text-secondary)]'}`}>
+                    <span className={`text-xs font-mono-nums ${m.overdue ? 'text-[var(--warning)] font-medium' : 'text-[var(--text-secondary)]'}`}>
                       {formatInterval(m.interval_seconds)}{m.overdue ? ' (overdue)' : ''}
                     </span>
                   </td>
@@ -1254,14 +1255,32 @@ function FrontendIntegritySection() {
 export default function SecurityPage() {
   const [mainnetData, setMainnetData] = useState<AuditData | null>(null);
   const [apothemData, setApothemData] = useState<AuditData | null>(null);
+  // #83 fix: a network/parse failure used to be silently swallowed (.catch(() => {})),
+  // leaving the KYC panel stuck on "Loading…" forever with no way to tell the user it
+  // actually failed. Track fetch failures explicitly so we can show a real error + retry.
+  const [kycFetchError, setKycFetchError] = useState<Partial<Record<'mainnet' | 'apothem', string>>>({});
   const [selectedNetwork, setSelectedNetwork] = useState<'mainnet' | 'apothem'>('mainnet');
 
-  useEffect(() => {
-    fetch('/api/security/audit?network=mainnet').then(r => r.json()).then(setMainnetData).catch(() => {});
-    fetch('/api/security/audit?network=apothem').then(r => r.json()).then(setApothemData).catch(() => {});
+  const loadKyc = useCallback((network: 'mainnet' | 'apothem') => {
+    setKycFetchError(prev => ({ ...prev, [network]: undefined }));
+    fetch(`/api/security/audit?network=${network}`)
+      .then(r => r.json())
+      .then(network === 'mainnet' ? setMainnetData : setApothemData)
+      .catch((e) => {
+        setKycFetchError(prev => ({
+          ...prev,
+          [network]: e instanceof Error ? e.message : 'Failed to load KYC governance data',
+        }));
+      });
   }, []);
 
+  useEffect(() => {
+    loadKyc('mainnet');
+    loadKyc('apothem');
+  }, [loadKyc]);
+
   const kycData = selectedNetwork === 'mainnet' ? mainnetData : apothemData;
+  const kycError = kycData?.error || kycFetchError[selectedNetwork];
 
   return (
     <DashboardLayout>
@@ -1328,6 +1347,10 @@ export default function SecurityPage() {
               </div>
               {kycData && !kycData.error ? (
                 <KycGovernanceSection data={kycData} />
+              ) : kycError ? (
+                <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl">
+                  <ErrorState message={kycError} onRetry={() => loadKyc(selectedNetwork)} />
+                </div>
               ) : (
                 <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl flex items-center justify-center py-16 text-[var(--text-tertiary)]">
                   <RefreshCw className="w-5 h-5 animate-spin mr-2" /> Loading KYC governance data…

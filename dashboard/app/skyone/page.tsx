@@ -90,7 +90,7 @@ export default function SkyOnePage() {
                       {client.name}
                     </h3>
                     <p className="text-sm text-[var(--text-tertiary)]">
-                      Port: {client.port}
+                      Port: <span className="font-mono-nums">{client.port}</span>
                     </p>
                   </div>
                 </div>

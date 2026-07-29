@@ -19,6 +19,8 @@ import {
   Zap
 } from 'lucide-react';
 import { ICON_CARD, ICON_EMPTY } from '@/lib/design-tokens';
+import { DashboardPageSkeleton } from '@/components/Skeleton';
+import { EmptyState, ErrorState } from '@/components/ui';
 
 interface PerformanceSummary {
   nodeId: string;
@@ -365,31 +367,19 @@ export default function ExplorerPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[var(--bg-body)] p-6">
-        <div className="max-w-7xl mx-auto">
-          <div className="animate-pulse space-y-6">
-            <div className="h-8 bg-[var(--bg-hover)] rounded-xl w-64"></div>
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-              {[1,2,3,4].map(i => (
-                <div key={i} className="h-24 bg-[var(--bg-hover)] rounded-xl"></div>
-              ))}
-            </div>
-            <div className="h-96 bg-[var(--bg-hover)] rounded-xl"></div>
-          </div>
-        </div>
-      </div>
+      <DashboardLayout>
+        <DashboardPageSkeleton />
+      </DashboardLayout>
     );
   }
 
   if (error) {
     return (
-      <div className="min-h-screen bg-[var(--bg-body)] p-6">
-        <div className="max-w-7xl mx-auto">
-          <div className="p-4 rounded-xl bg-[rgba(239,68,68,0.1)] border border-[rgba(239,68,68,0.3)] text-[var(--critical)]">
-            {error}
-          </div>
+      <DashboardLayout>
+        <div className="p-6">
+          <ErrorState message={error} onRetry={() => { setLoading(true); fetchData(); }} />
         </div>
-      </div>
+      </DashboardLayout>
     );
   }
 
@@ -659,10 +649,12 @@ export default function ExplorerPage() {
           </table>
           
           {filteredValidators.length === 0 && (
-            <div className="text-center py-12 text-[var(--text-tertiary)]">
-              <Search className={`${ICON_EMPTY} mx-auto mb-4 opacity-50`} />
-              <p>No validators found matching your search</p>
-            </div>
+            <EmptyState
+              icon={<Search className={ICON_EMPTY} />}
+              title="No validators found"
+              description={searchQuery ? `No validators match "${searchQuery}".` : 'No validator data available yet.'}
+              action={searchQuery ? { label: 'Clear search', onClick: () => setSearchQuery('') } : undefined}
+            />
           )}
         </div>
 
