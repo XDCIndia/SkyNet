@@ -85,7 +85,7 @@ export default function RecentBlocks({ blocks, chainLabel, stale }: RecentBlocks
                     key={`${b.number}-${b.hash ?? idx}`}
                     className="hover:bg-[var(--bg-hover)] transition-colors"
                   >
-                    <td className="px-3 py-1.5 tabular-nums font-medium text-[var(--text-primary)] whitespace-nowrap">
+                    <td className="px-3 py-1.5 font-mono-nums font-medium text-[var(--text-primary)] whitespace-nowrap">
                       #{b.number.toLocaleString()}
                     </td>
                     <td
@@ -100,15 +100,15 @@ export default function RecentBlocks({ blocks, chainLabel, stale }: RecentBlocks
                     >
                       {b.miner ? truncateMiddle(b.miner, 8, 6) : '—'}
                     </td>
-                    <td className="px-3 py-1.5 tabular-nums text-[var(--text-secondary)]">
+                    <td className="px-3 py-1.5 font-mono-nums text-[var(--text-secondary)]">
                       {b.txCount ?? '—'}
                     </td>
-                    <td className="px-3 py-1.5 tabular-nums text-[var(--text-secondary)] whitespace-nowrap">
+                    <td className="px-3 py-1.5 font-mono-nums text-[var(--text-secondary)] whitespace-nowrap">
                       {b.gasUsed != null ? formatCompactNumber(b.gasUsed) : '—'}
                     </td>
                     {/* aria-live="off": the age ticks every second — a polite
                         live region would re-announce it forever. */}
-                    <td aria-live="off" className="px-3 py-1.5 tabular-nums text-[var(--text-secondary)] whitespace-nowrap">
+                    <td aria-live="off" className="px-3 py-1.5 font-mono-nums text-[var(--text-secondary)] whitespace-nowrap">
                       {ageSec != null && Number.isFinite(ageSec) ? formatAge(ageSec) : '—'}
                     </td>
                   </tr>

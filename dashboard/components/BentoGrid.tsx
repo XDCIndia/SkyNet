@@ -51,7 +51,7 @@ function BentoCard({
             <div className="w-10 h-10 rounded-xl bg-[var(--accent-blue)]/10 flex items-center justify-center text-[var(--accent-blue)] group-hover:bg-[var(--accent-blue)]/20 transition-colors">
               {icon}
             </div>
-            <span className="text-xs font-mono uppercase tracking-wider text-[var(--text-dimmed)]">
+            <span className="text-xs font-mono-nums uppercase tracking-wider text-[var(--text-dimmed)]">
               {tag}
             </span>
           </div>
@@ -153,7 +153,7 @@ export default function BentoGrid({
   return (
     <section className="mb-6">
       <div className="mb-4">
-        <span className="text-xs font-mono uppercase tracking-wider text-[var(--text-dimmed)]">// capabilities</span>
+        <span className="text-xs font-mono-nums uppercase tracking-wider text-[var(--text-dimmed)]">// capabilities</span>
       </div>
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-4">
         <BentoCard

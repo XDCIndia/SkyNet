@@ -74,6 +74,8 @@ interface NetworkStatus {
 interface NetworkHealth {
   healthScore: number;
   status: 'green' | 'yellow' | 'red';
+  totalNodes?: number;
+  totalPeers?: number;
 }
 
 // ─── IA: Task-centric groups (Issue #129) ────────────────────────────────────
@@ -335,6 +337,7 @@ interface CollapsibleGroupProps {
   pathname: string;
   activeAlertCount: number;
   openIssueCount: number;
+  networkHealth: NetworkHealth | null;
   onNavClick: (path: string) => void;
   searchQuery: string;
 }
@@ -346,6 +349,7 @@ function CollapsibleGroup({
   pathname,
   activeAlertCount,
   openIssueCount,
+  networkHealth,
   onNavClick,
   searchQuery,
 }: CollapsibleGroupProps) {
@@ -379,10 +383,10 @@ function CollapsibleGroup({
               key={item.id}
               onClick={() => onNavClick(item.path)}
               title={item.label}
-              className={`w-full flex items-center justify-center px-3 py-2.5 rounded-xl mb-0.5 transition-all border ${
+              className={`w-full flex items-center justify-center px-3 py-2.5 rounded-xl mb-0.5 transition-all border-l-2 ${
                 isActive
-                  ? 'bg-[var(--bg-active)] text-[var(--accent-blue)] border-[var(--accent-blue)]/30 shadow-[0_0_12px_var(--accent-blue-glow)]'
-                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] border-transparent'
+                  ? 'bg-[var(--bg-active)] text-[var(--accent-blue)] border-l-[var(--accent-blue)] shadow-[0_0_12px_var(--accent-blue-glow)]'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] border-l-transparent'
               }`}
             >
               <span className="relative flex-shrink-0">
@@ -411,7 +415,7 @@ function CollapsibleGroup({
         aria-controls={`sidebar-group-${group.id}`}
         className="w-full flex items-center justify-between px-3 py-1.5 mb-0.5 rounded-xl text-[var(--text-dimmed)] hover:text-[var(--text-tertiary)] transition-colors group"
       >
-        <span className="text-xs font-medium tracking-wide font-mono">
+        <span className="text-xs font-medium tracking-wide font-mono-nums">
           {group.label}
         </span>
         {!searchQuery && (
@@ -433,10 +437,10 @@ function CollapsibleGroup({
             <button
               key={item.id}
               onClick={() => onNavClick(item.path)}
-              className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl mb-0.5 transition-all text-left border ${
+              className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl mb-0.5 transition-all text-left border-l-2 ${
                 isActive
-                  ? 'bg-[var(--bg-active)] text-[var(--accent-blue)] border-[var(--accent-blue)]/30 shadow-[0_0_12px_var(--accent-blue-glow)]'
-                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] border-transparent'
+                  ? 'bg-[var(--bg-active)] text-[var(--accent-blue)] border-l-[var(--accent-blue)] shadow-[0_0_12px_var(--accent-blue-glow)]'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] border-l-transparent'
               }`}
             >
               <span className="flex-shrink-0">{item.icon}</span>
@@ -451,6 +455,20 @@ function CollapsibleGroup({
               {item.id === 'alerts' && activeAlertCount > 0 && (
                 <span className="ml-auto text-xs font-medium px-1.5 py-0.5 rounded-full bg-[var(--critical)]/20 text-[var(--critical)]">
                   {activeAlertCount > 99 ? '99+' : activeAlertCount}
+                </span>
+              )}
+              {/* #82: live node/peer counts, sourced from the same
+                  /api/v1/network/health poll already driving the header's
+                  fleet summary — neutral styling (not the critical/red
+                  treatment reserved for alerts and open issues). */}
+              {item.id === 'nodes' && networkHealth?.totalNodes != null && (
+                <span className="ml-auto text-xs font-medium px-1.5 py-0.5 rounded-full bg-[var(--bg-hover)] text-[var(--text-tertiary)]">
+                  {networkHealth.totalNodes}
+                </span>
+              )}
+              {item.id === 'peers' && networkHealth?.totalPeers != null && (
+                <span className="ml-auto text-xs font-medium px-1.5 py-0.5 rounded-full bg-[var(--bg-hover)] text-[var(--text-tertiary)]">
+                  {networkHealth.totalPeers}
                 </span>
               )}
               {item.badge && (
@@ -562,6 +580,12 @@ function SidebarContent({
             <span className={networkStatus.online ? 'text-[var(--success)]' : networkStatus.stale ? 'text-[var(--warning)]' : 'text-[var(--critical)]'}>
               {networkStatus.online ? 'Online' : networkStatus.stale ? 'Stale' : 'Offline'}
             </span>
+            {networkHealth?.totalNodes != null && (
+              <>
+                <span className="mx-1">•</span>
+                {networkHealth.totalNodes} nodes
+              </>
+            )}
           </div>
           {statsError && (
             <div className="mt-1.5 text-xs text-[var(--warning)] leading-tight">
@@ -630,6 +654,7 @@ function SidebarContent({
             pathname={pathname}
             activeAlertCount={activeAlertCount}
             openIssueCount={openIssueCount}
+            networkHealth={networkHealth}
             onNavClick={onNavClick}
             searchQuery={searchQuery}
           />
@@ -696,6 +721,18 @@ export default function Sidebar() {
   // identical theme-neutral markup (#389).
   useEffect(() => { setMounted(true); }, []);
 
+  // #82: restore the persisted collapse state. Deliberately done in an effect
+  // (not a useState lazy initializer, the pattern the per-group `open` state
+  // above uses) — collapsed directly drives the sidebar's width class on the
+  // very first paint, so reading localStorage during the initial render would
+  // make the server render (window undefined → expanded) diverge from the
+  // client's first render (possibly collapsed), reintroducing the class of
+  // hydration mismatch #389 fixed for the theme toggle. Reading it post-mount
+  // means the first client render matches the server, then collapses once.
+  useEffect(() => {
+    if (readLS('skynet-sidebar-collapsed') === 'true') setCollapsed(true);
+  }, []);
+
   // ── Data fetching ───────────────────────────────────────────────────────────
 
   const fetchNetworkStatus = useCallback(async () => {
@@ -729,7 +766,16 @@ export default function Sidebar() {
           ? Math.round((data.data.healthyNodes / data.data.totalNodes) * 100)
           : 0;
         const status: 'green' | 'yellow' | 'red' = score >= 75 ? 'green' : score >= 50 ? 'yellow' : 'red';
-        setNetworkHealth({ healthScore: score, status });
+        // #82: totalNodes/totalPeers ride along on the same response already
+        // being fetched for the health score — reused for the header's fleet
+        // summary and the live Nodes/Peers nav badges instead of adding
+        // another polling call.
+        setNetworkHealth({
+          healthScore: score,
+          status,
+          totalNodes: data.data?.totalNodes,
+          totalPeers: data.data?.totalPeers,
+        });
       }
     } catch { /* Ignore */ }
   }, []);
@@ -816,7 +862,13 @@ export default function Sidebar() {
   }, [router]);
 
   const handleCloseMobile = useCallback(() => setMobileOpen(false), []);
-  const handleToggleCollapsed = useCallback(() => setCollapsed(c => !c), []);
+  const handleToggleCollapsed = useCallback(() => {
+    setCollapsed(c => {
+      const next = !c;
+      writeLS('skynet-sidebar-collapsed', next ? 'true' : 'false');
+      return next;
+    });
+  }, []);
 
   // ── Render ───────────────────────────────────────────────────────────────────
 
