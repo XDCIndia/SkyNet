@@ -245,7 +245,7 @@ export default function NodeScannerPage() {
               ].map(({ label, value, color, sub }) => (
                 <div key={label} className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl p-3 text-center">
                   <div className="text-xs text-[var(--text-tertiary)] mb-1">{label}</div>
-                  <div className={`text-base font-medium tabular-nums ${color}`}>{value}</div>
+                  <div className={`text-base font-medium font-mono-nums ${color}`}>{value}</div>
                 </div>
               ))}
             </div>
@@ -284,20 +284,20 @@ export default function NodeScannerPage() {
                       const isStale = behind > 100;
                       return (
                         <tr key={node.name} className={`hover:bg-[var(--bg-hover)] transition-colors ${isStale ? 'bg-[var(--warning)]/5' : ''}`}>
-                          <td className="px-3 py-1.5 text-[var(--text-tertiary)] tabular-nums">{idx + 1}</td>
+                          <td className="px-3 py-1.5 text-[var(--text-tertiary)] font-mono-nums">{idx + 1}</td>
                           <td className="px-3 py-1.5 font-mono text-[var(--text-primary)] max-w-[220px] truncate" title={node.name}>{node.name}</td>
-                          <td className="px-3 py-1.5 tabular-nums">{node.blockNumber.toLocaleString()}</td>
-                          <td className="px-3 py-1.5 tabular-nums">
+                          <td className="px-3 py-1.5 font-mono-nums">{node.blockNumber.toLocaleString()}</td>
+                          <td className="px-3 py-1.5 font-mono-nums">
                             {behind === 0 ? <span className="text-[var(--success)]">0</span> : <span className={isStale ? 'text-[var(--critical)]' : 'text-[var(--warning)]'}>-{behind.toLocaleString()}</span>}
                           </td>
-                          <td className="px-3 py-1.5 tabular-nums">{node.peers}</td>
+                          <td className="px-3 py-1.5 font-mono-nums">{node.peers}</td>
                           <td className="px-3 py-1.5">
                             {node.active && !node.syncing ? <span className="text-[var(--success)]">● Active</span>
                               : node.syncing ? <span className="text-[var(--warning)]">◐ Syncing</span>
                               : <span className="text-[var(--critical)]">○ Offline</span>}
                           </td>
-                          <td className="px-3 py-1.5 tabular-nums text-[var(--text-tertiary)]">{node.latency}ms</td>
-                          <td className="px-3 py-1.5 tabular-nums text-[var(--text-tertiary)]">{node.uptime}%</td>
+                          <td className="px-3 py-1.5 font-mono-nums text-[var(--text-tertiary)]">{node.latency}ms</td>
+                          <td className="px-3 py-1.5 font-mono-nums text-[var(--text-tertiary)]">{node.uptime}%</td>
                         </tr>
                       );
                     })}
@@ -333,7 +333,7 @@ export default function NodeScannerPage() {
                     <tbody className="divide-y divide-[var(--border-subtle)]">
                       {data.masternodeList.map((mn, idx) => (
                         <tr key={mn.address} className={`hover:bg-[var(--bg-hover)] transition-colors ${mn.role === 'penalized' ? 'bg-[var(--critical)]/5' : ''}`}>
-                          <td className="px-3 py-1.5 text-[var(--text-tertiary)] tabular-nums">{idx + 1}</td>
+                          <td className="px-3 py-1.5 text-[var(--text-tertiary)] font-mono-nums">{idx + 1}</td>
                           <td className="px-3 py-1.5">
                             <span className={`px-2 py-0.5 rounded-xl border text-xs font-medium ${
                               mn.role === 'active' ? 'bg-[var(--success)]/15 text-[var(--success)] border-[var(--success)]/25' :
@@ -354,7 +354,7 @@ export default function NodeScannerPage() {
                               <CopyBtn text={mn.owner} />
                             </div>
                           </td>
-                          <td className="px-3 py-1.5 tabular-nums font-mono text-right">{mn.stakeXDC.toLocaleString()}</td>
+                          <td className="px-3 py-1.5 font-mono-nums text-right">{mn.stakeXDC.toLocaleString()}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -409,7 +409,7 @@ export default function NodeScannerPage() {
                     {filteredNodes.map(node => (
                       <tr key={node.ip} className={`hover:bg-[var(--bg-hover)] transition-colors ${node.securityLabel === 'risk' ? 'bg-[var(--critical)]/3' : ''}`} title={node.validatorName || ''}>
                         <td className="px-3 py-2.5 whitespace-nowrap">
-                          <span className={`font-medium text-sm tabular-nums ${scoreColor(node.securityScore)}`}>{node.securityScore}</span>
+                          <span className={`font-medium text-sm font-mono-nums ${scoreColor(node.securityScore)}`}>{node.securityScore}</span>
                           <span className={`ml-1.5 text-xs px-1.5 py-0.5 rounded-xl border ${scoreBg(node.securityLabel)}`}>
                             {node.securityLabel === 'secure' ? '✓' : node.securityLabel === 'caution' ? '⚠' : '✗'}
                           </span>
