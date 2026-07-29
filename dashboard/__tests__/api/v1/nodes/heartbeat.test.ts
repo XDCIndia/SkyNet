@@ -99,6 +99,64 @@ describe('POST /api/v1/nodes/heartbeat', () => {
     expect(params).toContain(91234567); // block_height
   });
 
+  // #852: disk_percent was populated in 0.262% of node_metrics rows, and
+  // where present it never changed — min == max per node across the entire
+  // table. A single-heartbeat assertion (like the #772 test above) cannot
+  // catch that failure mode: it would pass even if every *subsequent*
+  // heartbeat silently reused the first sampled value instead of the
+  // freshly-computed one, because it only ever looks at one call. This test
+  // drives the real route + real normalizeHeartbeatBody() with three
+  // consecutive, verbatim Go-agent-shaped bodies (agent/main.go recomputes
+  // DiskPct from a fresh gopsutil disk.Usage() call every single heartbeat —
+  // see Collector.Collect()) carrying three different disk_pct samples, and
+  // asserts the bound node_metrics.disk_percent parameter tracks each one
+  // rather than collapsing to a single frozen constant.
+  it('#852: disk_percent tracks each heartbeat\'s own sample instead of freezing at one value', async () => {
+    mockQuery.mockResolvedValue([]);
+    const NODE_ID = '550e8400-e29b-41d4-a716-446655440000';
+    const DISK_PERCENT_PARAM_INDEX = 7; // node_id, block_height, peer_count, is_syncing, sync_percent, cpu_percent, memory_percent, disk_percent, ...
+
+    const samples = [41.7, 52.9, 63.4];
+    const observed: unknown[] = [];
+
+    for (const diskPct of samples) {
+      txClient.query.mockClear();
+      const req = createAuthenticatedRequest('POST', '/api/v1/nodes/heartbeat', {
+        body: {
+          node_id: NODE_ID,
+          timestamp: new Date().toISOString(),
+          os: 'linux',
+          arch: 'amd64',
+          cpu_pct: 12.3,
+          mem_pct: 45.6,
+          disk_pct: diskPct,
+          disk_used_gb: (diskPct / 100) * 500,
+          disk_total_gb: 500,
+          disk_iops: 42,
+          version: 'v2.3.1',
+          block_height: 1000,
+          peer_count: 25,
+          is_syncing: false,
+        },
+      });
+
+      const res = await POST(req);
+      expect(res.status).toBe(200);
+
+      const metricsInsert = txClient.query.mock.calls.find(
+        ([sql]: [string]) => sql.includes('INSERT INTO skynet.node_metrics')
+      );
+      expect(metricsInsert, `expected a node_metrics insert for disk_pct=${diskPct}`).toBeDefined();
+      const params = metricsInsert![1] as unknown[];
+      expect(params[DISK_PERCENT_PARAM_INDEX]).toBe(diskPct);
+      observed.push(params[DISK_PERCENT_PARAM_INDEX]);
+    }
+
+    // The guard: three different upstream samples must not collapse into a
+    // single repeated value (the exact min==max symptom #852 reported live).
+    expect(new Set(observed).size).toBe(samples.length);
+  });
+
   it('returns 400 with a malformed (non-UUID) nodeId — #177', async () => {
     const req = createAuthenticatedRequest('POST', '/api/v1/nodes/heartbeat', {
       body: {
