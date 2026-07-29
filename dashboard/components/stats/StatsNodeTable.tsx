@@ -13,6 +13,20 @@ export interface StatsNodeTableProps {
   bestBlocks: Record<number, number>;
   /** #768: number of rows rendered per page (default 25). */
   pageSize?: number;
+  /**
+   * #872: identifies which logical list `nodes` represents — e.g. the
+   * selected chain filter ('all' or a chainId). `nodes` itself is not a
+   * reliable identity signal: the WS `nodes` channel replaces the whole
+   * array roughly every 10s even when nothing meaningful changed, so keying
+   * a page reset off the array reference (or a deep-equality diff of it, an
+   * expensive check on this hot path) resets pagination on every routine
+   * telemetry push — that was the root cause of #872. `listId` only changes
+   * when the caller actually swaps to a different logical list, which is
+   * the real "am I looking at a new list" signal. Defaults to 'all' for
+   * callers (e.g. the share-snapshot page) that never change which list
+   * they show.
+   */
+  listId?: string | number;
 }
 
 /** Pure helper: slice a sorted list into a page window. */
@@ -20,6 +34,39 @@ export function paginateNodes<T>(items: T[], page: number, pageSize: number): T[
   if (pageSize <= 0) return items;
   const start = (page - 1) * pageSize;
   return items.slice(start, start + pageSize);
+}
+
+/** The inputs that determine "is this still the same logical list?" (#872). */
+export interface ListIdentity {
+  listId: string | number;
+  pageSize: number;
+}
+
+/**
+ * Pure helper (#872): should switching from `prev` to `next` hard-reset the
+ * page to 1? True exactly when the selected list changed (a different
+ * chain filter) or the page size changed — never when only the row count
+ * changed, since a shrinking-but-same-list case is handled separately by
+ * `clampPage` below (landing on the last valid page, not jumping to page 1).
+ *
+ * Extracted as a pure function so the actual reset decision is unit
+ * testable without a DOM — this project's vitest runs in 'node' (no
+ * jsdom), so interactive behaviour is verified via extracted pure helpers;
+ * see `paginateNodes` above for the same precedent.
+ */
+export function listIdentityChanged(prev: ListIdentity, next: ListIdentity): boolean {
+  return prev.listId !== next.listId || prev.pageSize !== next.pageSize;
+}
+
+/**
+ * Pure helper (#872): clamp `page` into the valid [1, totalPages] range.
+ * Used to land on the last valid page when the list shrinks (fewer rows on
+ * the current chain, nodes dropping off between broadcasts, etc.) instead
+ * of stranding the user on a now-empty page.
+ */
+export function clampPage(page: number, totalPages: number): number {
+  const safeTotalPages = Math.max(1, totalPages);
+  return Math.min(Math.max(page, 1), safeTotalPages);
 }
 
 function networkLabel(node: StatsNode): string {
@@ -113,7 +160,7 @@ const COLUMNS = [
 
 const DEFAULT_PAGE_SIZE = 25;
 
-export default function StatsNodeTable({ nodes, bestBlocks, pageSize = DEFAULT_PAGE_SIZE }: StatsNodeTableProps) {
+export default function StatsNodeTable({ nodes, bestBlocks, pageSize = DEFAULT_PAGE_SIZE, listId = 'all' }: StatsNodeTableProps) {
   // Default sort: blockNumber descending, nulls last.
   const sorted = useMemo(
     () =>
@@ -129,9 +176,44 @@ export default function StatsNodeTable({ nodes, bestBlocks, pageSize = DEFAULT_P
   // #768: paginate the node list so the DOM never grows unbounded.
   const totalPages = Math.max(1, Math.ceil(sorted.length / pageSize));
   const [page, setPage] = useState(1);
+
+  // #872: reset to page 1 only when the *logical list* changes — the
+  // selected chain filter, or the page size — never on `nodes` itself.
+  // `nodes` (filteredNodes upstream) is a brand-new array reference on
+  // every ~10s WS broadcast even when the same rows are being redelivered,
+  // so keying the reset effect on it (the pre-fix behaviour) snapped the
+  // page back to 1 on every routine telemetry push and made page 3+
+  // unreachable. `listId` is a cheap, stable proxy for "is this actually a
+  // different list": it changes exactly when the caller switches to a
+  // different chain (a real identity change — different rows), and stays
+  // put across telemetry refreshes of the same chain. The decision itself
+  // (listIdentityChanged) deliberately excludes row count: a shrinking list
+  // must land on the last valid page (the clamp effect below), not jump
+  // back to page 1, so folding "count changed" into this key would fight
+  // that behaviour.
+  const identityRef = useRef<ListIdentity>({ listId, pageSize });
   useEffect(() => {
-    setPage(1);
-  }, [nodes, pageSize]);
+    const prev = identityRef.current;
+    const next: ListIdentity = { listId, pageSize };
+    if (listIdentityChanged(prev, next)) {
+      setPage(1);
+    }
+    identityRef.current = next;
+  }, [listId, pageSize]);
+
+  // #872: independent safety net — if the list shrank (fewer rows on this
+  // chain, nodes dropping off between broadcasts, etc.) enough that the
+  // current page no longer exists, clamp down to the last valid page
+  // instead of stranding the user on an empty one. Keyed on `totalPages`
+  // (already computed for the "Page X / Y" label — no extra cost) rather
+  // than `sorted.length` directly; same thing, but this is the value that
+  // actually bounds `page`. The functional updater reads the latest `page`
+  // when applied, so this is correct regardless of effect ordering relative
+  // to the reset effect above.
+  useEffect(() => {
+    setPage(p => clampPage(p, totalPages));
+  }, [totalPages]);
+
   const pageNodes = useMemo(() => paginateNodes(sorted, page, pageSize), [sorted, page, pageSize]);
 
   // RT-UI-2: diff this payload against the previous one to find rows whose

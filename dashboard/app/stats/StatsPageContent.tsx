@@ -277,7 +277,13 @@ export default function StatsPageContent({
 
             {/* ④ Node table */}
             <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl overflow-hidden">
-              <StatsNodeTable nodes={filteredNodes} bestBlocks={bestBlocks} />
+              {/* #872: listId={selected} is the chain-filter identity signal
+                  StatsNodeTable uses to decide when to reset its pagination
+                  to page 1 — see the comment on StatsNodeTableProps.listId.
+                  filteredNodes is a new array reference on every ~10s WS
+                  broadcast regardless of whether the filter changed, so it
+                  is not itself a safe reset trigger. */}
+              <StatsNodeTable nodes={filteredNodes} bestBlocks={bestBlocks} listId={selected} />
             </div>
 
             {/* ⑤ Charts (T11) */}
