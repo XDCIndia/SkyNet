@@ -114,7 +114,7 @@ export default function StatsSummaryTiles({ nodes, selected, networkCount }: Sta
         <div
           key={label}
           title={title}
-          className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl p-4"
+          className="card-xdc"
         >
           <div className="flex items-center gap-2 mb-2 text-[var(--text-secondary)]">
             {icon}

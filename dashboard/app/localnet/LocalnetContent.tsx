@@ -77,7 +77,7 @@ export default function LocalnetContent() {
         </p>
 
         {!data ? (
-          <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl py-8">
+          <div className="card-xdc !py-8">
             <LoadingState variant="spinner" />
             <p className="text-center text-sm text-[var(--text-tertiary)] -mt-4 pb-4">
               {error ? 'Status endpoint unreachable — retrying…' : 'Probing local nodes…'}
@@ -85,7 +85,7 @@ export default function LocalnetContent() {
           </div>
         ) : allDown ? (
           /* Empty state — no local network detected */
-          <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl p-6 sm:p-8">
+          <div className="card-xdc">
             <div className="flex items-center gap-2.5 mb-3">
               <Terminal className={`${ICON_CARD} text-[var(--warning)]`} aria-hidden="true" />
               <h2 className="text-base font-medium text-[var(--text-primary)]">

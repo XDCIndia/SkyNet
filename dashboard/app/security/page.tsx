@@ -449,7 +449,7 @@ function KycGovernanceSection({ data }: { data: AuditData }) {
             { label: 'Ghost Entries', value: kyc.ghostEntries.toString(), color: kyc.ghostEntries > 0 ? 'text-[var(--warning)]' : 'text-[var(--success)]', sub: 'address(0) in candidates[]' },
             { label: 'Active Candidates', value: kyc.candidateCount.toString(), color: 'text-[var(--accent-blue)]', sub: 'can vote in governance' },
           ].map(m => (
-            <div key={m.label} className="bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-xl p-3 text-center">
+            <div key={m.label} className="card-xdc text-center">
               <div className="text-xs text-[var(--text-tertiary)] mb-1">{m.label}</div>
               <div className={`text-2xl font-medium font-mono-nums ${m.color}`}>{m.value}</div>
               <div className="text-xs text-[var(--text-tertiary)] mt-0.5">{m.sub}</div>
@@ -752,7 +752,7 @@ function NodeScannerTab() {
 
       {/* Loading */}
       {loading && (
-        <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl flex flex-col items-center justify-center py-20 gap-4 text-[var(--text-tertiary)]">
+        <div className="card-xdc !py-20 flex flex-col items-center justify-center gap-4 text-[var(--text-tertiary)]">
           <RefreshCw className={`${ICON_EMPTY} animate-spin opacity-60`} />
           <div className="text-center">
             <div className="text-base font-medium">Scanning nodes…</div>
@@ -783,7 +783,7 @@ function NodeScannerTab() {
             { label: 'Debug Exposed', value: `${s.debugExposedCount}`, color: s.debugExposedCount > 0 ? 'text-[var(--critical)]' : 'text-[var(--success)]', icon: <AlertOctagon className="w-4 h-4" /> },
             { label: 'Unique Providers', value: s.uniqueProviders.toString(), color: 'text-[var(--text-secondary)]', icon: <Database className="w-4 h-4" /> },
           ].map(m => (
-            <div key={m.label} className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl p-3 text-center">
+            <div key={m.label} className="card-xdc text-center">
               <div className={`flex items-center justify-center gap-1 mb-1 ${m.color} opacity-70`}>{m.icon}</div>
               <div className={`text-base font-medium font-mono-nums ${m.color}`}>{m.value}</div>
               <div className="text-xs text-[var(--text-tertiary)] mt-0.5">{m.label}</div>

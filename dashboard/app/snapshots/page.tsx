@@ -48,7 +48,7 @@ const DEFAULT_BADGE = STATUS_BADGE.unknown!;
 function SnapshotCard({ entry }: { entry: SnapshotRegistryEntry }) {
   const badge = STATUS_BADGE[entry.status] ?? DEFAULT_BADGE;
   return (
-    <div className="rounded-xl border border-[var(--border-card)] bg-[var(--bg-card)] p-5 space-y-4">
+    <div className="card-xdc space-y-4">
       <div className="flex items-center justify-between gap-4">
         <h2 className="text-base font-medium text-[var(--text-primary)] capitalize">
           {entry.network}
@@ -156,7 +156,7 @@ export default async function SnapshotsPage() {
 
         <section aria-label="Bootstrap a node" className="space-y-3">
           <h2 className="text-sm font-medium text-[var(--text-primary)] px-1">Bootstrap a node</h2>
-          <div className="rounded-xl border border-[var(--border-card)] bg-[var(--bg-card)] px-5 py-4 space-y-3">
+          <div className="card-xdc space-y-3">
             <p className="text-sm text-[var(--text-secondary)]">
               Each network has a bootstrap bundle endpoint that returns the snapshot URL, its
               freshness state, and a ready-to-run script that downloads and extracts the snapshot

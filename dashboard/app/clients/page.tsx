@@ -27,7 +27,7 @@ function ChainCard({ chain, staleDays }: { chain: ChainAdoption; staleDays: numb
   return (
     <section
       aria-label={`Client versions on ${chain.label}`}
-      className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl p-4"
+      className="card-xdc"
     >
       <div className="flex items-center justify-between gap-3 mb-3 flex-wrap">
         <h2 className="text-base font-medium text-[var(--text-primary)]">{chain.label}</h2>
@@ -134,7 +134,7 @@ export default function ClientsPage() {
             <div className="h-48 bg-[var(--bg-hover)] rounded-xl animate-pulse" />
           </div>
         ) : report && report.chains.length === 0 ? (
-          <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl p-6 text-center text-sm text-[var(--text-tertiary)]">
+          <div className="card-xdc text-center text-sm text-[var(--text-tertiary)]">
             No live nodes reporting client versions right now.
           </div>
         ) : report ? (

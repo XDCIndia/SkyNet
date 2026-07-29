@@ -48,7 +48,7 @@ export default function RecentBlocks({ blocks, chainLabel, stale }: RecentBlocks
   return (
     <section
       aria-label="Recent blocks"
-      className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl p-4"
+      className="card-xdc"
     >
       <h2 className="text-base font-medium text-[var(--text-primary)] mb-2">
         Recent Blocks{chainLabel ? ` — ${chainLabel}` : ''}

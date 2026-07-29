@@ -163,7 +163,7 @@ export default function IncidentsPanel({ refreshInterval = 30000, defaultCollaps
 
   if (loading) {
     return (
-      <div className="bg-[var(--bg-card)] rounded-xl p-6 border border-[var(--border-card)]">
+      <div className="card-xdc">
         <div className="flex items-center justify-center h-40">
           <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-[var(--accent-blue)]"></div>
         </div>

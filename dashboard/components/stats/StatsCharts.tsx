@@ -102,7 +102,7 @@ function ChartCard({
   const { data, labels: xLabels } = cleanSeries(values, labels);
 
   return (
-    <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl p-4">
+    <div className="card-xdc">
       <h3 className="text-base font-medium text-[var(--text-primary)] mb-2">{title}</h3>
       <div ref={ref} className="w-full overflow-hidden">
         {width > 0 && data.length >= 2 ? (
@@ -206,7 +206,7 @@ export default function StatsCharts({ series, histogram, topMiners, chainLabel, 
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {/* Propagation histogram */}
-        <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl p-4">
+        <div className="card-xdc">
           <h3 className="text-base font-medium text-[var(--text-primary)] mb-2">
             Block Propagation
           </h3>
@@ -244,7 +244,7 @@ export default function StatsCharts({ series, histogram, topMiners, chainLabel, 
         </div>
 
         {/* Top miners */}
-        <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl p-4">
+        <div className="card-xdc">
           <h3 className="text-base font-medium text-[var(--text-primary)] mb-2">Top Miners</h3>
           {miners.length === 0 ? (
             <div className="h-[150px] flex items-center justify-center text-center px-4 text-xs text-[var(--text-secondary)]">

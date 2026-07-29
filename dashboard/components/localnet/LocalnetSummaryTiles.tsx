@@ -45,7 +45,7 @@ export default function LocalnetSummaryTiles({ data }: LocalnetSummaryTilesProps
       {tiles.map(({ label, value, sub, icon }) => (
         <div
           key={label}
-          className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl p-4"
+          className="card-xdc"
         >
           <div className="flex items-center gap-2 mb-2 text-[var(--text-secondary)]">
             {icon}
