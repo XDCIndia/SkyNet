@@ -1,10 +1,11 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Check, X, HelpCircle } from 'lucide-react';
 import type { StatsNode } from '@/lib/hooks/useWebSocket';
 import { parseClient } from '@/lib/clients';
 import { diffChangedNodeKeys, nodeRowKey } from '@/lib/stats-freshness';
+import { getChainConfig, listChains } from '@/lib/chains';
 
 export interface StatsNodeTableProps {
   nodes: StatsNode[];
@@ -24,6 +25,66 @@ export function paginateNodes<T>(items: T[], page: number, pageSize: number): T[
 function networkLabel(node: StatsNode): string {
   // Per operator request: the Network column shows the bare chain id only.
   return node.chainId != null ? String(node.chainId) : '—';
+}
+
+/**
+ * #869: does the node's self-reported `network` string agree with its
+ * chainId?
+ *
+ * `unknown` is deliberately its own state, distinct from `mismatched`. Chain
+ * admission is dynamic (#826) — any chain presenting a valid secret is
+ * admitted, so the live fleet carries chain ids with no registry entry
+ * (375 nodes across 35 distinct chain ids at last count). A chain id absent
+ * from the registry is *unrecognized*, not *wrong* — flagging it as an error
+ * would put a cross against most of the fleet.
+ */
+export type NetworkConsistency = 'consistent' | 'mismatched' | 'unknown';
+
+const KNOWN_CHAIN_IDS = new Set(listChains().map(cfg => cfg.chainId));
+
+/** Exported for direct unit testing (#869) — see paginateNodes for precedent. */
+export function networkConsistency(node: StatsNode): NetworkConsistency {
+  if (node.chainId == null) return 'unknown';
+  if (!KNOWN_CHAIN_IDS.has(node.chainId)) return 'unknown';
+  return node.network === getChainConfig(node.chainId).network ? 'consistent' : 'mismatched';
+}
+
+/**
+ * Per-row tick/cross/question indicator for the Network column (#869).
+ * Never colour-only: each state also carries a distinct glyph shape and an
+ * accessible label/title describing the actual comparison.
+ */
+function NetworkConsistencyBadge({ node }: { node: StatsNode }) {
+  const state = networkConsistency(node);
+
+  if (state === 'consistent') {
+    const label = `Network consistent: "${node.network}" matches chain id ${node.chainId}`;
+    return (
+      <span role="img" aria-label={label} title={label}>
+        <Check className="w-3.5 h-3.5 text-[var(--success)]" aria-hidden="true" />
+      </span>
+    );
+  }
+
+  if (state === 'mismatched') {
+    const expected = getChainConfig(node.chainId as number).network;
+    const label = `Network mismatch: node reports "${node.network ?? '—'}" but chain id ${node.chainId} expects "${expected}"`;
+    return (
+      <span role="img" aria-label={label} title={label}>
+        <X className="w-3.5 h-3.5 text-[var(--critical)]" aria-hidden="true" />
+      </span>
+    );
+  }
+
+  const label =
+    node.chainId == null
+      ? 'Network unknown: node reported no chain id'
+      : `Chain id ${node.chainId} is not in the registry — dynamically admitted (#826), not necessarily wrong`;
+  return (
+    <span role="img" aria-label={label} title={label}>
+      <HelpCircle className="w-3.5 h-3.5 text-[var(--text-tertiary)]" aria-hidden="true" />
+    </span>
+  );
 }
 
 function truncateAddress(addr: string): string {
@@ -180,7 +241,10 @@ export default function StatsNodeTable({ nodes, bestBlocks, pageSize = DEFAULT_P
                   })()}
                 </td>
                 <td className="px-3 py-1.5 text-[var(--text-secondary)] whitespace-nowrap">
-                  {networkLabel(node)}
+                  <span className="inline-flex items-center gap-1.5">
+                    <NetworkConsistencyBadge node={node} />
+                    {networkLabel(node)}
+                  </span>
                 </td>
                 <td className="px-3 py-1.5 font-mono text-sm text-[var(--text-secondary)] whitespace-nowrap">
                   {node.ip ?? '—'}

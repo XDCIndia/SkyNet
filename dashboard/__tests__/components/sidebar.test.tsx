@@ -10,8 +10,11 @@
  * very first render — and asserts the markup is still theme-neutral.
  */
 import React from 'react';
+import fs from 'fs';
+import path from 'path';
 import { describe, it, expect, vi } from 'vitest';
 import { renderToString } from 'react-dom/server';
+import { getNextTheme } from '@/lib/theme-cycle';
 
 vi.mock('next/navigation', () => ({
   usePathname: () => '/',
@@ -32,6 +35,61 @@ describe('Sidebar mobile theme toggle hydration (#389)', () => {
     expect(html).not.toContain('Current theme: undefined');
     // Neutral placeholder label/icon matches what the server renders.
     expect(html).toContain('aria-label="Change theme"');
+  });
+});
+
+describe('theme cycle (#868): decision uses `theme`, not `resolvedTheme`', () => {
+  // Before the fix, the desktop toggle's if/else keyed off `resolvedTheme` —
+  // next-themes' OS-resolved appearance — so on a dark-mode OS, `theme ===
+  // 'system'` produced `resolvedTheme === 'dark'`, the 'dark' branch matched
+  // first, and the click set 'light'. Explicit 'dark' was unreachable. The
+  // fix (lib/theme-cycle.ts) decides purely from `theme`, so it does not even
+  // accept a resolvedTheme argument — the six cases below (three starting
+  // states x both OS appearances) prove the OS preference cannot change the
+  // outcome, which is the actual regression check for #868.
+  //
+  // This project's vitest environment is 'node' (no jsdom/testing-library —
+  // see the top-of-file comment in stats-node-table.test.tsx for the same
+  // constraint), so interactive click behaviour is verified via this
+  // extracted pure helper rather than a simulated DOM click, mirroring how
+  // paginateNodes is tested for StatsNodeTable.
+  it.each([
+    ['dark', 'dark', 'light'],
+    ['dark', 'light', 'light'],
+    ['light', 'dark', 'system'],
+    ['light', 'light', 'system'],
+    ['system', 'dark', 'dark'],
+    ['system', 'light', 'dark'],
+  ] as const)(
+    'theme=%s with OS resolvedTheme=%s -> next theme is %s',
+    (theme, _osResolvedTheme, expected) => {
+      expect(getNextTheme(theme)).toBe(expected);
+    }
+  );
+
+  it('reaches explicit dark from system regardless of what resolvedTheme is', () => {
+    expect(getNextTheme('system')).toBe('dark');
+  });
+
+  it('falls back to the start of the cycle for an unset/unrecognized theme', () => {
+    expect(getNextTheme(undefined)).toBe('dark');
+    expect(getNextTheme(null)).toBe('dark');
+  });
+
+  it('both the desktop and mobile toggles delegate to the single shared getNextTheme helper', () => {
+    // Regression guard for the actual defect described in #868: the desktop
+    // and mobile toggles had independently duplicated cycle logic and
+    // diverged (mobile was correct, desktop was not). Source inspection
+    // confirms both onClick sites now call the one shared implementation
+    // instead of re-deriving their own — the divergence itself was the bug.
+    const source = fs.readFileSync(
+      path.join(process.cwd(), 'components/Sidebar.tsx'),
+      'utf8'
+    );
+    const callSites = source.match(/setTheme\(getNextTheme\(theme\)\)/g) ?? [];
+    expect(callSites).toHaveLength(2);
+    // No leftover independent cycle-array logic from either toggle.
+    expect(source).not.toContain("['dark', 'light', 'system']");
   });
 });
 

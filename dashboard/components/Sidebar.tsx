@@ -47,6 +47,7 @@ import {
 } from 'lucide-react';
 import { Button } from './ui';
 import { ICON_NAV } from '@/lib/design-tokens';
+import { getNextTheme } from '@/lib/theme-cycle';
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
@@ -197,11 +198,11 @@ function ThemeToggle({ collapsed }: { collapsed: boolean }) {
 
   const currentTheme = resolvedTheme || theme;
 
-  const toggleTheme = () => {
-    if (currentTheme === 'dark') setTheme('light');
-    else if (currentTheme === 'light') setTheme('system');
-    else setTheme('dark');
-  };
+  // #868: the decision must be made on `theme` (the stored setting), not
+  // `resolvedTheme` (the OS-resolved appearance) — see lib/theme-cycle.ts.
+  // `currentTheme` above is still used for the icon/label, which should
+  // reflect what the user currently sees, not the setting driving the cycle.
+  const toggleTheme = () => setTheme(getNextTheme(theme));
 
   const getIcon = () => {
     if (theme === 'system') return <Monitor className={ICON_NAV} />;
@@ -918,12 +919,7 @@ export default function Sidebar() {
             {/* Mobile Theme Toggle */}
             {mounted ? (
               <button
-                onClick={() => {
-                  const themes = ['dark', 'light', 'system'];
-                  const currentIndex = themes.indexOf(theme || 'system');
-                  const nextTheme = themes[(currentIndex + 1) % themes.length] ?? 'system';
-                  setTheme(nextTheme);
-                }}
+                onClick={() => setTheme(getNextTheme(theme))}
                 className="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-[var(--bg-hover)] rounded-xl transition-colors"
                 aria-label={`Current theme: ${theme || 'system'}. Click to change.`}
               >

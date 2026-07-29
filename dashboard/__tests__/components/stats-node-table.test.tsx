@@ -8,7 +8,7 @@
 import React from 'react';
 import { describe, it, expect } from 'vitest';
 import { renderToString } from 'react-dom/server';
-import StatsNodeTable, { paginateNodes } from '@/components/stats/StatsNodeTable';
+import StatsNodeTable, { paginateNodes, networkConsistency } from '@/components/stats/StatsNodeTable';
 import type { StatsNode } from '@/lib/hooks/useWebSocket';
 
 function makeNode(overrides: Partial<StatsNode> = {}): StatsNode {
@@ -83,5 +83,48 @@ describe('StatsNodeTable', () => {
     expect(html).toContain('>1<');
     expect(html).toContain('>25<');
     expect(html).not.toContain('>26<');
+  });
+});
+
+// #869: Network column tick/cross/question indicator.
+describe('networkConsistency', () => {
+  it('is "consistent" when the reported network agrees with the registered chain id', () => {
+    expect(networkConsistency(makeNode({ chainId: 50, network: 'mainnet' }))).toBe('consistent');
+    expect(networkConsistency(makeNode({ chainId: 51, network: 'apothem' }))).toBe('consistent');
+    expect(networkConsistency(makeNode({ chainId: 34093, network: 'chain-34093' }))).toBe('consistent');
+  });
+
+  it('is "mismatched" when a registered chain id disagrees with the reported network', () => {
+    // The #826 failure mode: network string says mainnet, chain id says otherwise.
+    expect(networkConsistency(makeNode({ chainId: 5151, network: 'mainnet' }))).toBe('mismatched');
+    expect(networkConsistency(makeNode({ chainId: 50, network: 'apothem' }))).toBe('mismatched');
+  });
+
+  it('is "unknown" — not "mismatched" — for a chain id with no registry entry', () => {
+    // Chain admission is dynamic (#826): an id absent from the registry is
+    // unrecognized, not wrong. This must never fall through to "mismatched".
+    expect(networkConsistency(makeNode({ chainId: 999999, network: 'chain-999999' }))).toBe('unknown');
+    expect(networkConsistency(makeNode({ chainId: 999999, network: 'anything-else' }))).toBe('unknown');
+  });
+
+  it('is "unknown" when chainId is null', () => {
+    expect(networkConsistency(makeNode({ chainId: null, network: null }))).toBe('unknown');
+  });
+
+  it('renders a cross for a mismatch and never a cross for an unknown chain', () => {
+    const nodes = [
+      makeNode({ name: 'good', chainId: 50, network: 'mainnet' }),
+      makeNode({ name: 'bad', chainId: 5151, network: 'mainnet' }),
+      makeNode({ name: 'novel-chain', chainId: 999999, network: 'chain-999999' }),
+    ];
+    const html = renderToString(<StatsNodeTable nodes={nodes} bestBlocks={{}} pageSize={25} />);
+
+    expect(html).toContain('Network consistent: &quot;mainnet&quot; matches chain id 50');
+    expect(html).toContain('Network mismatch: node reports &quot;mainnet&quot; but chain id 5151 expects &quot;devnet&quot;');
+    expect(html).toContain('not in the registry');
+
+    // The unknown-chain row's accessible label must never contain "mismatch".
+    const novelChainLabelStart = html.indexOf('not in the registry');
+    expect(html.slice(Math.max(0, novelChainLabelStart - 200), novelChainLabelStart)).not.toContain('mismatch');
   });
 });
