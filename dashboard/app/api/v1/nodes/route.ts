@@ -85,6 +85,11 @@ export async function GET(request: NextRequest) {
         n.storage_type,
         n.docker_image,
         n.startup_params,
+        -- Refs #852/#837/#814: agent-managed iff this node has an
+        -- skynet.api_keys row (see lib/node-source.ts). api_keys is a
+        -- handful of rows fleet-wide — cheap nested-loop against n.id
+        -- (primary key), never a scan of node_metrics.
+        EXISTS (SELECT 1 FROM skynet.api_keys ak WHERE ak.node_id = n.id) AS has_api_key,
         COALESCE(m.block_height, n.block_height) AS latest_block,
         m.peer_count,
         m.is_syncing,

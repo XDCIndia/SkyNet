@@ -5,10 +5,18 @@ import { formatBytes } from '@/lib/formatters';
 import { Sparkline } from '@/components/charts/Sparkline';
 import type { NodeStatus, MetricHistory } from './types';
 import { ICON_CARD } from '@/lib/design-tokens';
+import { deriveNodeSource } from '@/lib/node-source';
 
 interface StoragePanelProps {
   status: NodeStatus;
   metrics: MetricHistory[];
+  /**
+   * Refs #852/#837/#814: true iff this node has a skynet.api_keys row
+   * (agent-managed). Changes the "no storage data" fallback message below —
+   * a peer was never onboarded with an agent, so telling its operator to
+   * "ensure the agent is running" is actively misleading. See lib/node-source.ts.
+   */
+  hasApiKey?: boolean;
 }
 
 function StorageTypeIcon({ type }: { type: string }) {
@@ -167,8 +175,9 @@ function ChainBreakdownBar({ breakdown }: { breakdown?: ChainBreakdown }) {
   );
 }
 
-export default function StoragePanel({ status, metrics }: StoragePanelProps) {
+export default function StoragePanel({ status, metrics, hasApiKey }: StoragePanelProps) {
   const storage = status.storage;
+  const source = deriveNodeSource(Boolean(hasApiKey));
 
   // Check if we have real storage data
   const diskUsedGb = storage?.diskUsedGb ?? 0;
@@ -220,16 +229,23 @@ export default function StoragePanel({ status, metrics }: StoragePanelProps) {
         </div>
       </div>
 
-      {/* No data fallback */}
+      {/* No data fallback — refs #852/#837/#814: distinguish "no agent
+          exists to report this" (peer) from "agent hasn't reported yet"
+          (managed node). Telling a peer's operator to check an agent that
+          was never installed is exactly the false diagnosis this fixes. */}
       {!hasRealData ? (
         <div className="flex flex-col items-center justify-center py-8 text-center gap-3">
           <div className="w-12 h-12 rounded-xl bg-[var(--warning)]/10 flex items-center justify-center">
             <AlertCircle className="w-6 h-6 text-[var(--warning)]" />
           </div>
           <div>
-            <p className="text-[var(--text-secondary)] font-medium">Storage metrics unavailable</p>
+            <p className="text-[var(--text-secondary)] font-medium">
+              {source === 'peer' ? 'Storage metrics not applicable' : 'Storage metrics unavailable'}
+            </p>
             <p className="text-sm text-[var(--text-tertiary)] mt-1">
-              Ensure SkyOne agent v2 is running on this node
+              {source === 'peer'
+                ? 'This is an ethstats-discovered peer with no SkyNet agent — disk telemetry cannot arrive through the ethstats protocol.'
+                : 'Ensure SkyOne agent v2 is running on this node'}
             </p>
           </div>
         </div>

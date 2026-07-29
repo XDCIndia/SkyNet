@@ -5,6 +5,7 @@ import { withCacheMem, CACHE_TTLS, generateCacheKey } from '@/lib/cache';
 import { authenticateRequest } from '@/lib/auth';
 import { getChainConfig } from '@/lib/chains';
 import { chainSpecificRpcUrl } from '@/lib/rpc';
+import { countNodesBySource } from '@/lib/node-source';
 import { z } from 'zod';
 
 // Parse OS info from client_version string
@@ -155,6 +156,11 @@ async function getHandler(request: NextRequest) {
         n.ipv4,
         n.ipv6,
         n.docker_image,
+        -- Refs #852/#837/#814: agent-managed iff this node has an
+        -- skynet.api_keys row (see lib/node-source.ts). api_keys is a
+        -- handful of rows fleet-wide, so this is a cheap nested-loop against
+        -- n.id (primary key), never a scan of node_metrics.
+        EXISTS (SELECT 1 FROM skynet.api_keys ak WHERE ak.node_id = n.id) AS has_api_key,
         m.block_height,
         m.sync_percent,
         m.peer_count,
@@ -342,9 +348,16 @@ async function getHandler(request: NextRequest) {
       networkHeight: netHeight,
       syncPercent: accurateSync,
       peerCount: n.peer_count ?? 0,
-      cpuPercent: n.cpu_percent ?? 0,
-      memoryPercent: n.memory_percent ?? 0,
-      diskPercent: n.disk_percent ?? 0,
+      // Refs #852/#837/#814: host-resource metrics come from the SkyNet
+      // agent, not the ethstats protocol — preserved as null (never
+      // coerced to 0) so the UI can tell "no agent to report this"
+      // (peer) apart from "agent hasn't reported yet" (managed, no data)
+      // apart from a genuine 0. See lib/node-source.ts's
+      // presentAgentOnlyMetric().
+      cpuPercent: n.cpu_percent === null || n.cpu_percent === undefined ? null : Number(n.cpu_percent),
+      memoryPercent: n.memory_percent === null || n.memory_percent === undefined ? null : Number(n.memory_percent),
+      diskPercent: n.disk_percent === null || n.disk_percent === undefined ? null : Number(n.disk_percent),
+      hasApiKey: Boolean(n.has_api_key),
       lastSeen: n.collected_at || n.created_at,
       email: mask(n.email),
       telegram: mask(n.telegram),
@@ -363,7 +376,8 @@ async function getHandler(request: NextRequest) {
       chainDataSize: Number(n.chain_data_size) || 0,
       databaseSize: Number(n.database_size) || 0,
       storageType: n.storage_type || null,
-      iopsEstimate: Number(n.iops_estimate) || 0,
+      // Agent-only (host-level IOPS) — same null-preservation as cpu/memory/disk above.
+      iopsEstimate: n.iops_estimate === null || n.iops_estimate === undefined ? null : Number(n.iops_estimate),
       clientVersion: n.client_version || 'Unknown',
       dockerImage: n.docker_image || null,
       os_info: parseOsInfo(n),
@@ -380,6 +394,12 @@ async function getHandler(request: NextRequest) {
       totalNodes,
       nodes: nodeList,
       nodeCounts: statusCounts,
+      // Refs #852/#837/#814: totalNodes/nodeCounts above count BOTH
+      // populations together (unchanged semantics — not a breaking change
+      // for existing consumers). This additive field is how a page can
+      // tell a reader that "totalNodes" isn't one uniform, fully-
+      // instrumented fleet. See lib/node-source.ts.
+      nodeSourceCounts: countNodesBySource(nodeList.map((n) => ({ hasApiKey: n.hasApiKey }))),
       incidents,
       avgBlockHeight: health?.avg_block_height || 0,
       maxBlockHeight: health?.max_block_height || 0,

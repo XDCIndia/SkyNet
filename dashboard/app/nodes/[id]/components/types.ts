@@ -32,6 +32,13 @@ export interface NodeDetail {
   docker_image?: string;
   startup_params?: string;
   state_scheme?: string;
+  /**
+   * Refs #852/#837/#814: true iff this node has a skynet.api_keys row —
+   * agent-managed, not an ethstats-discovered peer. Host-resource metrics
+   * (CPU/memory/disk/IOPS) and peer detail are structurally unavailable
+   * (not merely missing) when this is false. See lib/node-source.ts.
+   */
+  hasApiKey?: boolean;
 }
 
 export interface NodeStatus {

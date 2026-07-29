@@ -119,7 +119,11 @@ describe('fetchAnonStatsNodesPayload (SSR snapshot)', () => {
     });
     const out = await fetchAnonStatsNodesPayload(queryFn, onError);
     expect(out).toEqual({ network: [], nodes: [] });
-    expect(onError).toHaveBeenCalledTimes(2);
+    // v_stats_nodes, v_stats_network, and (refs #852/#837/#814) the
+    // managed-node-keys lookup — each fails independently and degrades to
+    // empty rather than throwing.
+    expect(onError).toHaveBeenCalledTimes(3);
+    expect(onError).toHaveBeenCalledWith('skynet.api_keys', expect.any(Error));
   });
 });
 
