@@ -125,7 +125,7 @@ export default function StatsSummaryTiles({ nodes, selected, networkCount }: Sta
               </span>
             )}
           </div>
-          <div className="text-2xl font-medium tabular-nums text-[var(--text-primary)]">
+          <div className="text-2xl font-medium font-mono-nums text-[var(--text-primary)]">
             {value}
           </div>
         </div>

@@ -24,6 +24,8 @@ import {
 import DashboardLayout from '@/components/DashboardLayout';
 import ClientDistributionChart from '@/components/ClientDistributionChart';
 import NetworkFilter from '@/components/NetworkFilter';
+import { DashboardPageSkeleton } from '@/components/Skeleton';
+import { EmptyState, ErrorState } from '@/components/ui';
 import type { SkyNetNode, FleetStatus } from '@/lib/types';
 import { getClientDisplayName } from '@/lib/formatters';
 import { ICON_EMPTY } from '@/lib/design-tokens';
@@ -328,37 +330,30 @@ export default function NodesPageContent() {
   };
 
   if (loading) {
+    // #83: a bare centered spinner previously replaced the whole page,
+    // including the sidebar/header chrome DashboardLayout provides — the nav
+    // disappeared during every load. Rendering the skeleton inside
+    // DashboardLayout keeps navigation present and approximates the loaded
+    // page's stat-tiles + list layout instead of a content-free spinner.
     return (
-      <div className="flex items-center justify-center min-h-[60vh]">
-        <div className="flex flex-col items-center gap-3">
-          <RefreshCw className={`${ICON_EMPTY} text-[var(--accent-blue)] animate-spin`} />
-          <p className="text-sm text-[var(--text-secondary)]">Loading fleet status...</p>
-        </div>
-      </div>
+      <DashboardLayout>
+        <DashboardPageSkeleton />
+      </DashboardLayout>
     );
   }
 
   if (error) {
     return (
-      <div className="flex items-center justify-center min-h-[60vh]">
-        <div className="flex flex-col items-center gap-3 max-w-md text-center">
-          <div className="w-16 h-16 rounded-xl bg-[rgba(239,68,68,0.15)] flex items-center justify-center">
-            <AlertTriangle className={`${ICON_EMPTY} text-[var(--critical)]`} />
-          </div>
-          <h3 className="text-base font-medium text-[var(--text-primary)]">Failed to Load Fleet Status</h3>
-          <p className="text-sm text-[var(--text-secondary)]">{error}</p>
-          <button
-            onClick={() => {
-              setLoading(true);
-              fetchFleetStatus();
-            }}
-            className="flex items-center gap-2 px-4 py-2 rounded-xl bg-[var(--accent-blue)] text-[var(--text-primary)] hover:bg-[var(--accent-blue)]/90 transition-colors"
-          >
-            <RefreshCw className="w-4 h-4" />
-            Retry
-          </button>
-        </div>
-      </div>
+      <DashboardLayout>
+        <ErrorState
+          title="Failed to Load Fleet Status"
+          message={error}
+          onRetry={() => {
+            setLoading(true);
+            fetchFleetStatus();
+          }}
+        />
+      </DashboardLayout>
     );
   }
 
@@ -594,17 +589,15 @@ export default function NodesPageContent() {
         </h3>
         
         {filteredNodes.length === 0 ? (
-          <div className="flex flex-col items-center justify-center py-12 rounded-xl border bg-[var(--bg-card)] border-[rgba(255,255,255,0.06)]">
-            <Search className={`${ICON_EMPTY} text-[var(--text-muted)] mb-3`} />
-            <p className="text-sm text-[var(--text-secondary)]">
-              No nodes match your search {filterNetwork !== 'all' && `on ${filterNetwork}`}
-            </p>
-            <button
-              onClick={() => { setSearchQuery(''); setStatusFilter('all'); setClientFilter('all'); setFilterNetwork('all'); }}
-              className="mt-2 px-3 py-1.5 bg-[var(--accent-blue)] text-[var(--text-primary)] rounded-xl text-sm hover:bg-[var(--accent-blue)]/90 transition-colors"
-            >
-              Clear Filters
-            </button>
+          <div className="rounded-xl border bg-[var(--bg-card)] border-[rgba(255,255,255,0.06)]">
+            <EmptyState
+              icon={<Search className={ICON_EMPTY} />}
+              title={`No nodes match your search${filterNetwork !== 'all' ? ` on ${filterNetwork}` : ''}`}
+              action={{
+                label: 'Clear Filters',
+                onClick: () => { setSearchQuery(''); setStatusFilter('all'); setClientFilter('all'); setFilterNetwork('all'); },
+              }}
+            />
           </div>
         ) : viewMode === 'grid' ? (
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4">

@@ -62,4 +62,32 @@ describe('Sidebar navigation (#769/#770/#82)', () => {
     expect(html).toContain('aria-label="Collapse sidebar"');
     expect(html).toContain('XDC SkyNet');
   });
+
+  it('#82: restoring persisted collapse state does not crash SSR and defaults to expanded', () => {
+    // The collapsed flag now survives reloads via localStorage
+    // ("skynet-sidebar-collapsed"), but — mirroring the #389 hydration fix
+    // above — it is restored in a post-mount effect, never read during the
+    // initial render. renderToString has no `window`/`localStorage` at all,
+    // so this also guards against a regression where the restore logic moved
+    // into a lazy useState initializer and started touching localStorage
+    // during SSR.
+    const html = renderToString(<Sidebar />);
+    expect(html).toContain('w-[220px]');
+    expect(html).not.toContain('w-[68px]');
+  });
+
+  it('#82: live node/peer count badges are absent until the health poll resolves', () => {
+    // totalNodes/totalPeers arrive from an effect-driven fetch
+    // (/api/v1/network/health), which never runs during renderToString —
+    // networkHealth stays null, so the nav must render without a stray badge
+    // for the Nodes/Peers items on the very first (server) render. The
+    // node/peer badge className combo (rounded-full + bg-hover + text-tertiary)
+    // is distinct from the "Public" tag (rounded-xl + text-muted) and the
+    // alert/issue badges (bg-critical), so its absence is a reliable signal
+    // that the conditional badge JSX didn't render.
+    const html = renderToString(<Sidebar />);
+    expect(html).toContain('SkyNet Nodes');
+    expect(html).toContain('Peers');
+    expect(html).not.toContain('rounded-full bg-[var(--bg-hover)] text-[var(--text-tertiary)]');
+  });
 });

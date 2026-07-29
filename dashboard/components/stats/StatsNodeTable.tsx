@@ -130,7 +130,7 @@ export default function StatsNodeTable({ nodes, bestBlocks, pageSize = DEFAULT_P
                 key={`${node.name}-${node.ip ?? idx}-${flashGen}`}
                 className={`hover:bg-[var(--bg-hover)] transition-colors${flashing ? ' animate-node-row-flash' : ''}`}
               >
-                <td className="px-3 py-1.5 text-[var(--text-tertiary)] tabular-nums">
+                <td className="px-3 py-1.5 text-[var(--text-tertiary)] font-mono-nums">
                   <span className="inline-flex items-center gap-1.5">
                     {flashing && (
                       <span
@@ -186,12 +186,12 @@ export default function StatsNodeTable({ nodes, bestBlocks, pageSize = DEFAULT_P
                   {node.ip ?? '—'}
                 </td>
                 <td
-                  className="px-3 py-1.5 tabular-nums"
+                  className="px-3 py-1.5 font-mono-nums"
                   title={node.blockHash ? `Self-reported tip: ${node.blockHash}` : undefined}
                 >
                   {node.blockNumber != null ? node.blockNumber.toLocaleString() : '—'}
                 </td>
-                <td className="px-3 py-1.5 tabular-nums">
+                <td className="px-3 py-1.5 font-mono-nums">
                   {behind == null ? (
                     <span className="text-[var(--text-tertiary)]">—</span>
                   ) : behind === 0 ? (
@@ -202,25 +202,25 @@ export default function StatsNodeTable({ nodes, bestBlocks, pageSize = DEFAULT_P
                     </span>
                   )}
                 </td>
-                <td className="px-3 py-1.5 tabular-nums">{node.peers ?? '—'}</td>
-                <td className="px-3 py-1.5 tabular-nums">{node.pending ?? '—'}</td>
+                <td className="px-3 py-1.5 font-mono-nums">{node.peers ?? '—'}</td>
+                <td className="px-3 py-1.5 font-mono-nums">{node.pending ?? '—'}</td>
                 <td
                   className="px-3 py-1.5 font-mono text-sm text-[var(--text-secondary)] whitespace-nowrap"
                   title={node.coinbase ?? undefined}
                 >
                   {node.coinbase ? truncateAddress(node.coinbase) : '—'}
                 </td>
-                <td className="px-3 py-1.5 tabular-nums text-[var(--text-tertiary)]">
+                <td className="px-3 py-1.5 font-mono-nums text-[var(--text-tertiary)]">
                   {node.latencyMs != null ? `${node.latencyMs}ms` : '—'}
                 </td>
-                <td className="px-3 py-1.5 tabular-nums text-[var(--text-tertiary)]">
+                <td className="px-3 py-1.5 font-mono-nums text-[var(--text-tertiary)]">
                   {node.propagationMs != null
                     ? node.propagationMs > 60000
                       ? '>60s' // beyond the view's plausibility bound — don't render raw hours
                       : `${(Math.max(0, node.propagationMs) / 1000).toFixed(1)}s`
                     : '—'}
                 </td>
-                <td className="px-3 py-1.5 tabular-nums text-[var(--text-tertiary)]">
+                <td className="px-3 py-1.5 font-mono-nums text-[var(--text-tertiary)]">
                   {/* #609: self-reported uptime is meaningless on a dead node
                       (live fleet read 100% on ○ Offline rows) — show — instead */}
                   {node.active && node.uptimePercent != null ? `${node.uptimePercent}%` : '—'}
@@ -234,7 +234,7 @@ export default function StatsNodeTable({ nodes, bestBlocks, pageSize = DEFAULT_P
                     <span className="text-[var(--success)]">● Active</span>
                   )}
                 </td>
-                <td className="px-3 py-1.5 tabular-nums whitespace-nowrap">
+                <td className="px-3 py-1.5 font-mono-nums whitespace-nowrap">
                   {node.lastCommitted && node.lastCommitted.number != null ? (
                     <>
                       #{node.lastCommitted.number.toLocaleString()}{' '}
@@ -269,7 +269,7 @@ export default function StatsNodeTable({ nodes, bestBlocks, pageSize = DEFAULT_P
               <ChevronLeft className="w-4 h-4" aria-hidden="true" />
               Prev
             </button>
-            <span className="text-[var(--text-secondary)] tabular-nums" aria-live="polite">
+            <span className="text-[var(--text-secondary)] font-mono-nums" aria-live="polite">
               Page {page} / {totalPages}
             </span>
             <button

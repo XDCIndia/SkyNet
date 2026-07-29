@@ -134,7 +134,7 @@ export default function ClientDiversity({ entries, groups: groupsProp, context, 
               <span className="text-sm font-medium text-[var(--text-primary)] truncate">
                 {g.name}
               </span>
-              <span className="ml-auto text-xs tabular-nums text-[var(--text-secondary)] whitespace-nowrap">
+              <span className="ml-auto text-xs font-mono-nums text-[var(--text-secondary)] whitespace-nowrap">
                 {g.count} · {g.pct}%
               </span>
             </div>

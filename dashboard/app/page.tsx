@@ -9,6 +9,7 @@ import NetworkFilter from '@/components/NetworkFilter';
 import { DashboardPageSkeleton } from '@/components/Skeleton';
 import { formatTimeAgo } from '@/lib/formatters';
 import { Term } from '@/components/ui/Glossary';
+import { EmptyState } from '@/components/ui';
 import { Toast, useToast } from '@/components/ui/Toast';
 import { fetchWithAdminAuth, MissingAdminTokenError } from '@/lib/admin-token';
 import ScrollReveal from '@/components/ScrollReveal';
@@ -1576,13 +1577,20 @@ function HomeContent() {
             />
 
             {filteredNodes.length === 0 ? (
-              <div className="text-center py-12 text-[var(--text-tertiary)]">
-                <Server className={`${ICON_EMPTY} mx-auto mb-4 opacity-50`} />
-                <p>No nodes match the selected filter</p>
-                {filter === 'active' && (
-                  <p className="text-sm mt-2">Try switching to &quot;All&quot; to see all nodes including offline ones</p>
-                )}
-              </div>
+              <EmptyState
+                icon={<Server className={ICON_EMPTY} />}
+                title="No nodes match the selected filter"
+                description={
+                  filter === 'active'
+                    ? 'Try switching to "All" to see all nodes, including offline ones.'
+                    : undefined
+                }
+                action={
+                  filter === 'active'
+                    ? { label: 'Show all nodes', onClick: () => setFilter('all') }
+                    : undefined
+                }
+              />
             ) : viewMode === 'grid' ? (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
                 {filteredNodes.map((node) => (

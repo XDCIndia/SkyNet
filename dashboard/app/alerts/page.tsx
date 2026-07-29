@@ -34,7 +34,7 @@ import {
   Lightbulb,
 } from 'lucide-react';
 import DashboardLayout from '@/components/DashboardLayout';
-import { Button, EmptyState } from '@/components/ui';
+import { Button, EmptyState, LoadingState } from '@/components/ui';
 import { Toast, useToast } from '@/components/ui/Toast';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import {
@@ -993,7 +993,16 @@ export default function AlertsPage() {
                 </div>
               ))}
 
-              {activeAlerts.length === 0 && (
+              {/* #83: the initial fetch used to leave activeAlerts as its
+                  empty-array default, so "All clear — no active alerts" (a
+                  claim about live operator-facing alert state) rendered
+                  immediately on every page load, before the real data even
+                  arrived. Gate it behind !loading and show a skeleton for the
+                  in-flight window instead of a false-positive "all clear". */}
+              {loading && activeAlerts.length === 0 && (
+                <LoadingState variant="skeleton" rows={3} height={84} />
+              )}
+              {!loading && activeAlerts.length === 0 && (
                 <EmptyState
                   icon={<CheckCircle className={`${ICON_EMPTY} text-[var(--success)]`} />}
                   title="All clear — no active alerts"
@@ -1473,7 +1482,7 @@ export default function AlertsPage() {
                             <span>attempt {delivery.attempts}/{delivery.maxAttempts}</span>
                             {delivery.signed && <span>· HMAC signed</span>}
                             {delivery.responseStatus !== null && <span>· HTTP {delivery.responseStatus}</span>}
-                            {delivery.durationMs !== null && <span>· {delivery.durationMs}ms</span>}
+                            {delivery.durationMs !== null && <span>· <span className="font-mono-nums">{delivery.durationMs}ms</span></span>}
                             <span>· {new Date(delivery.createdAt).toLocaleString()}</span>
                             {delivery.status === 'pending' && delivery.attempts > 0 && (
                               <span>· next retry {new Date(delivery.nextAttemptAt).toLocaleTimeString()}</span>
@@ -1597,7 +1606,10 @@ export default function AlertsPage() {
 
                     <div className="flex flex-wrap gap-x-4 gap-y-0.5 mt-2 text-xs text-[var(--text-tertiary)]">
                       <span>
-                        Cursor: block {watch.last_checked_block != null ? watch.last_checked_block.toLocaleString() : 'not started'}
+                        Cursor: block{' '}
+                        <span className="font-mono-nums">
+                          {watch.last_checked_block != null ? watch.last_checked_block.toLocaleString() : 'not started'}
+                        </span>
                       </span>
                       {watch.last_match_at && (
                         <span>Last match: {new Date(watch.last_match_at).toLocaleString()}</span>
