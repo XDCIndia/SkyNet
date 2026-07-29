@@ -171,8 +171,23 @@ describe('buildNodesMessageData (nodes channel)', () => {
     ]);
   });
 
-  it('network entry maps snake_case rows to typed camelCase values', () => {
-    const data = helpers.buildNodesMessageData([], [networkRow]);
+  it('network entry maps snake_case rows to typed camelCase values, with #878 nodeCount/active/syncing derived from the node rows (not networkRow.node_count/active_count/syncing_count)', () => {
+    // networkRow's node_count/active_count/syncing_count ('3'/'2'/'1') are
+    // the view's own unfiltered aggregates — #878 requires nodeCount/active/
+    // syncing to instead reflect whatever rows are actually in `nodes` (the
+    // rows STATS_NODES_SQL's staleness filter already let through), or the
+    // tiles and the table could disagree. Supply node rows that add up to
+    // the same numbers the old passthrough test hardcoded, so bestBlock/
+    // avgBlockTime/avgPropagationMs/blocksFresh (which are NOT part of
+    // #878's node-count reconciliation) keep asserting straight from
+    // networkRow as before.
+    const chain50Active = { ...fullNodeRow, name: 'n1', chain_id: '50', is_active: true, is_syncing: false };
+    const chain50Syncing = { ...fullNodeRow, name: 'n2', chain_id: '50', is_active: true, is_syncing: true };
+    const chain50Offline = { ...fullNodeRow, name: 'n3', chain_id: '50', is_active: false, is_syncing: false };
+    const data = helpers.buildNodesMessageData(
+      [chain50Active, chain50Syncing, chain50Offline],
+      [networkRow]
+    );
     expect(data.network[0]).toEqual({
       chainId: 50,
       name: 'XDC Mainnet',
@@ -184,6 +199,11 @@ describe('buildNodesMessageData (nodes channel)', () => {
       avgPropagationMs: 225,
       blocksFresh: true,
     });
+  });
+
+  it('#878: a chain with zero surviving node rows still gets a network summary entry, but with nodeCount/active/syncing all 0 (never the stale view totals)', () => {
+    const data = helpers.buildNodesMessageData([], [networkRow]);
+    expect(data.network[0]).toMatchObject({ nodeCount: 0, active: 0, syncing: 0 });
   });
 
   it('node entries carry the exact frozen camelCase key set', () => {
@@ -472,6 +492,14 @@ describe('v_stats_* query helpers (mocked pool)', () => {
     expect(rows).toEqual([{ name: 'n1' }]);
     const lastCall = dbQueryMock.mock.calls[dbQueryMock.mock.calls.length - 1];
     expect(String(lastCall[0])).toContain('SELECT * FROM skynet.v_stats_nodes');
+  });
+
+  it('#878: getStatsNodes (WS) runs the literal STATS_NODES_SQL constant exported by lib/stats-payload, including the staleness filter — proving the WS broadcast cannot diverge from the SSR snapshot, which is built from the same constant', async () => {
+    dbQueryMock.mockResolvedValueOnce({ rows: [] });
+    await helpers.getStatsNodes();
+    const lastCall = dbQueryMock.mock.calls[dbQueryMock.mock.calls.length - 1];
+    expect(lastCall[0]).toBe(STATS_NODES_SQL);
+    expect(String(lastCall[0])).toMatch(/last_seen\s+IS\s+NOT\s+NULL/i);
   });
 
   it('getStatsCharts queries skynet.v_stats_charts ordered oldest → newest', async () => {

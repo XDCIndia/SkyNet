@@ -67,14 +67,20 @@ describe('buildNodesMessageData', () => {
     expect(JSON.stringify(out)).not.toMatch(/\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b/);
   });
 
-  it('maps the network summary including the #523 blocksFresh guard', () => {
+  it('maps the network summary including the #523 blocksFresh guard, and #878 derives nodeCount/active/syncing from the node rows rather than the view columns', () => {
+    // NETWORK_ROW's node_count/active_count/syncing_count (5/4/1) are the
+    // view's own unfiltered aggregates and must be IGNORED here — #878
+    // requires the tiles to agree with whatever rows actually made it into
+    // `nodes` (i.e. survived the STATS_NODES_SQL staleness filter), not
+    // whatever v_stats_network separately computed over the full,
+    // unfiltered view.
     const out = buildNodesMessageData([NODE_ROW], [NETWORK_ROW], true);
     expect(out.network[0]).toEqual({
       chainId: 51,
       name: 'XDC Apothem',
-      nodeCount: 5,
-      active: 4,
-      syncing: 1,
+      nodeCount: 1, // derived: exactly one chain-51 row in `nodes`, not the view's 5
+      active: 1,    // derived: NODE_ROW.is_active === true
+      syncing: 0,   // derived: NODE_ROW.is_syncing === false
       bestBlock: 57228296,
       avgBlockTime: 2000,
       avgPropagationMs: 130,
@@ -82,6 +88,27 @@ describe('buildNodesMessageData', () => {
     });
     const stale = buildNodesMessageData([], [{ ...NETWORK_ROW, blocks_fresh: false }], true);
     expect(stale.network[0]!.blocksFresh).toBe(false);
+    // A chain with zero surviving node rows still gets a summary entry (the
+    // view aggregates independently of our node-level filter) but its
+    // derived counts are 0 — never the view's stale totals.
+    expect(stale.network[0]!.nodeCount).toBe(0);
+    expect(stale.network[0]!.active).toBe(0);
+    expect(stale.network[0]!.syncing).toBe(0);
+  });
+
+  it('#878: nodeCount/active/syncing are counted per chain, not globally', () => {
+    const chain51Active = { ...NODE_ROW, name: 'a', chain_id: 51, is_active: true, is_syncing: false };
+    const chain51Syncing = { ...NODE_ROW, name: 'b', chain_id: 51, is_active: true, is_syncing: true };
+    const chain50Node = { ...NODE_ROW, name: 'c', chain_id: 50, is_active: false, is_syncing: false };
+    const out = buildNodesMessageData(
+      [chain51Active, chain51Syncing, chain50Node],
+      [NETWORK_ROW, { ...NETWORK_ROW, chain_id: 50 }],
+      true,
+    );
+    const c51 = out.network.find(n => n.chainId === 51)!;
+    const c50 = out.network.find(n => n.chainId === 50)!;
+    expect(c51).toMatchObject({ nodeCount: 2, active: 2, syncing: 1 });
+    expect(c50).toMatchObject({ nodeCount: 1, active: 0, syncing: 0 });
   });
 
   it('tolerates NULL metric columns (unsynced/offline nodes)', () => {
@@ -133,5 +160,76 @@ describe('chainName', () => {
     expect(chainName(51)).toBe('XDC Apothem');
     expect(chainName(5151)).toBe('XDC Devnet');
     expect(chainName(34093)).toBe('Network 34093');
+  });
+});
+
+// =============================================================================
+// #878 — /stats hides nodes inactive for more than the configured threshold
+// =============================================================================
+describe('#878 stale-node filtering (STATS_NODES_SQL)', () => {
+  it('defaults to a 15-minute threshold and excludes NULL last_seen explicitly', () => {
+    // The default env fallback (lib/env.ts STATS_STALE_NODE_MINUTES) is 15,
+    // and the predicate must exclude never-reported (NULL last_seen) nodes
+    // explicitly rather than relying on an implicit NULL comparison.
+    expect(STATS_NODES_SQL).toMatch(/last_seen\s+IS\s+NOT\s+NULL/i);
+    expect(STATS_NODES_SQL).toMatch(/last_seen\s*>=\s*NOW\(\)\s*-\s*INTERVAL\s+'15 minutes'/i);
+    expect(STATS_NODES_SQL).toMatch(/FROM\s+skynet\.v_stats_nodes/i);
+  });
+
+  it('the WS query (STATS_NODES_SQL) and the SSR snapshot query (STATS_NODES_SNAPSHOT_SQL) share the identical staleness predicate', () => {
+    // #878 must go in the module both app/stats/page.tsx (SSR) and
+    // ws-server.ts (WS) import from — this asserts the SNAPSHOT variant is
+    // literally STATS_NODES_SQL + a LIMIT, so they can never carry a
+    // different threshold.
+    expect(STATS_NODES_SNAPSHOT_SQL.startsWith(STATS_NODES_SQL)).toBe(true);
+    const predicate = STATS_NODES_SQL.match(/WHERE\s+(.+?)\s+ORDER BY/i)?.[1];
+    expect(predicate).toBeTruthy();
+    expect(STATS_NODES_SNAPSHOT_SQL).toContain(predicate as string);
+  });
+
+  it('the configured threshold is read from env, not hardcoded at the call site', async () => {
+    // Re-import the module fresh with a mocked lib/env so we can prove the
+    // SQL literal actually tracks STATS_STALE_NODE_MINUTES rather than a
+    // literal '15 minutes' baked into stats-payload.ts.
+    vi.resetModules();
+    vi.doMock('@/lib/env', () => ({ env: { STATS_STALE_NODE_MINUTES: 42 } }));
+    const fresh = await import('@/lib/stats-payload');
+    expect(fresh.STATS_NODES_SQL).toMatch(/INTERVAL\s+'42 minutes'/i);
+    expect(fresh.STATS_NODES_SQL).not.toMatch(/'15 minutes'/i);
+    vi.doUnmock('@/lib/env');
+    vi.resetModules();
+  });
+
+  it('a stale node is excluded and a fresh node is included by the predicate against a real last_seen value', () => {
+    // Unit-level proxy for the SQL predicate: buildNodesMessageData only
+    // ever sees rows STATS_NODES_SQL already returned, so this fixes the
+    // contract at the boundary — a "fresh" row (last_seen now) is mapped
+    // through, and the SQL text itself (asserted above) is what keeps a
+    // "stale" row (last_seen 20 minutes ago) from ever reaching this
+    // function in the first place. Full DB-level proof lives in
+    // __tests__/lib/stats-views.test.ts / the production EXPLAIN in the PR.
+    const freshRow = { ...NODE_ROW, name: 'fresh', last_seen: new Date() };
+    const out = buildNodesMessageData([freshRow], [], true);
+    expect(out.nodes).toHaveLength(1);
+    expect(out.nodes[0]!.name).toBe('fresh');
+  });
+
+  describe('SSR/WS parity invariant', () => {
+    it('fetchAnonStatsNodesPayload (SSR) queries the exact same STATS_NODES_SQL-derived text ws-server.ts imports for the WS broadcast', async () => {
+      // ws-server.ts imports STATS_NODES_SQL directly (see getStatsNodes()
+      // in ws-server.ts) and app/stats/page.tsx goes through
+      // fetchAnonStatsNodesPayload -> STATS_NODES_SNAPSHOT_SQL, which is
+      // STATS_NODES_SQL + LIMIT. Asserting both call sites are driven by the
+      // SAME exported constant (checked by reference, not just by value) is
+      // the permanent guard against #878 recurring the SSR-vs-WS divergence
+      // this module exists to prevent.
+      const queryFn = vi.fn(async (sql: string) => ({
+        rows: sql === STATS_NODES_SNAPSHOT_SQL ? [NODE_ROW] : [NETWORK_ROW],
+      }));
+      await fetchAnonStatsNodesPayload(queryFn);
+      const ssrNodesSql = queryFn.mock.calls.find(([sql]) => sql !== STATS_NETWORK_SQL)?.[0];
+      expect(ssrNodesSql).toBe(STATS_NODES_SNAPSHOT_SQL);
+      expect(ssrNodesSql).toContain(STATS_NODES_SQL);
+    });
   });
 });

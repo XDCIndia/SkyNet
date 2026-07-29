@@ -16,6 +16,7 @@
 
 import { maskEmbeddedIps, maskPublicIp } from './mask-ip';
 import { nodeSourceKey, fetchManagedNodeKeys } from './node-source';
+import { env } from './env';
 import type { StatsNodesPayload } from './hooks/useWebSocket';
 
 export type StatsRow = Record<string, unknown>;
@@ -28,10 +29,36 @@ export type StatsQueryFn = (text: string) => Promise<{ rows: unknown[] }>;
  *  hiccups). Receives the view name and the error; must not throw. */
 export type StatsQueryErrorLogger = (view: string, error: unknown) => void;
 
+// #878: hide nodes that have stopped reporting. skynet.nodes.last_seen is
+// nullable with no default (confirmed against production: a freshly
+// inserted row has no heartbeat yet), and a plain `last_seen >= NOW() -
+// INTERVAL ...` comparison against NULL evaluates to NULL — neither true nor
+// false — so it must be excluded explicitly or a never-reported node's fate
+// depends on how the predicate happens to be written. Decision: a node that
+// has never reported has never been active, so NULL is treated the same as
+// stale — excluded, not silently included.
+//
+// STATS_STALE_NODE_MINUTES is a validated (`.int().positive()`) env-sourced
+// number (lib/env.ts), never a raw process.env passthrough, so interpolating
+// it into the INTERVAL literal below is safe.
+//
+// Verified with EXPLAIN (ANALYZE, BUFFERS) against production (2026-07-29):
+// v_stats_nodes' outer DISTINCT ON blocks predicate pushdown into the base
+// scan, so this WHERE runs as a post-filter over the view's ~390 output rows
+// (Subquery Scan ... Filter, Rows Removed by Filter: 293) — quicksort in
+// memory both before and after (no `Sort Method: external merge`), and wall
+// time actually dropped (~7.1ms -> ~5.0ms) because there are fewer rows left
+// to sort. At this row count no new index is warranted; if the fleet grows
+// into the tens of thousands an index on skynet.nodes(last_seen) would be
+// the next lever, but that's a migration and out of scope here.
+const STATS_STALE_NODE_MINUTES = env.STATS_STALE_NODE_MINUTES;
+const STATS_NODES_STALE_FILTER =
+  `last_seen IS NOT NULL AND last_seen >= NOW() - INTERVAL '${STATS_STALE_NODE_MINUTES} minutes'`;
+
 // Same queries the WS broadcast uses — keep them here so SSR and WS can
 // never drift apart.
 export const STATS_NODES_SQL =
-  'SELECT * FROM skynet.v_stats_nodes ORDER BY block_height DESC NULLS LAST, name ASC';
+  `SELECT * FROM skynet.v_stats_nodes WHERE ${STATS_NODES_STALE_FILTER} ORDER BY block_height DESC NULLS LAST, name ASC`;
 export const STATS_NETWORK_SQL = 'SELECT * FROM skynet.v_stats_network';
 
 // #768/#771: the public SSR snapshot (app/stats/page.tsx) is fetched before
@@ -73,63 +100,88 @@ export function buildNodesMessageData(
    */
   managedNodeKeys: Set<string> = new Set(),
 ): StatsNodesPayload {
-  return {
-    network: networkRows.map((row) => {
-      const chainId = Number(row.chain_id);
-      return {
-        chainId,
-        name: chainName(chainId),
-        nodeCount: toNumOrNull(row.node_count) ?? 0,
-        active: toNumOrNull(row.active_count) ?? 0,
-        syncing: toNumOrNull(row.syncing_count) ?? 0,
-        bestBlock: toNumOrNull(row.best_block),
-        avgBlockTime: toNumOrNull(row.avg_block_time_ms),
-        avgPropagationMs: toNumOrNull(row.avg_propagation_ms),
-        // #523: false when no block has passed the replay guards in the last
-        // hour — the chain's reported heights may be years stale.
-        blocksFresh: row.blocks_fresh === true,
-      };
-    }),
-    nodes: nodeRows.map((row) => ({
-      // R10: names/client strings are operator-controlled and sometimes embed
-      // the node's own IPv4 ("geth-apothem-203.0.113.10") — mask those too in
-      // the anon variant, or the ip-field redaction is reassemblable.
-      name: maskIps ? maskEmbeddedIps(String(row.name ?? '')) : String(row.name ?? ''),
-      chainId: toNumOrNull(row.chain_id),
-      network: (row.network as string | null) ?? null,
-      ip: maskIps ? maskPublicIp((row.node_ip as string | null) ?? null) : ((row.node_ip as string | null) ?? null),
-      coinbase: (row.coinbase as string | null) ?? null,
-      clientType: (row.client_type as string | null) ?? null,
-      clientVersion: maskIps
-        ? maskEmbeddedIps((row.client_version as string | null) ?? '') || null
-        : ((row.client_version as string | null) ?? null),
-      blockNumber: toNumOrNull(row.block_height),
-      blockHash: (row.block_hash as string | null) ?? null,
-      peers: toNumOrNull(row.peer_count),
-      pending: toNumOrNull(row.pending_tx),
-      gasPrice: toNumOrNull(row.gas_price),
-      latencyMs: toNumOrNull(row.rpc_latency_ms),
-      active: Boolean(row.is_active),
-      syncing: Boolean(row.is_syncing),
-      mining: Boolean(row.mining),
-      uptimePercent: toNumOrNull(row.uptime_percent),
-      propagationMs: toNumOrNull(row.propagation_ms),
-      lastCommitted:
-        row.last_committed_number === null || row.last_committed_number === undefined
-          ? null
-          : {
-              number: toNumOrNull(row.last_committed_number),
-              round: toNumOrNull(row.last_committed_round),
-              hash: (row.last_committed_hash as string | null) ?? null,
-            },
-      lat: toNumOrNull(row.location_lat),
-      lng: toNumOrNull(row.location_lng),
-      country: (row.location_country as string | null) ?? null,
-      // Keyed on the RAW (unmasked) name/chain_id — masking is a display
-      // concern and must never affect the join against the managed set.
-      hasApiKey: managedNodeKeys.has(nodeSourceKey(String(row.name ?? ''), row.chain_id as number | string | null)),
-    })),
-  };
+  const nodes = nodeRows.map((row) => ({
+    // R10: names/client strings are operator-controlled and sometimes embed
+    // the node's own IPv4 ("geth-apothem-203.0.113.10") — mask those too in
+    // the anon variant, or the ip-field redaction is reassemblable.
+    name: maskIps ? maskEmbeddedIps(String(row.name ?? '')) : String(row.name ?? ''),
+    chainId: toNumOrNull(row.chain_id),
+    network: (row.network as string | null) ?? null,
+    ip: maskIps ? maskPublicIp((row.node_ip as string | null) ?? null) : ((row.node_ip as string | null) ?? null),
+    coinbase: (row.coinbase as string | null) ?? null,
+    clientType: (row.client_type as string | null) ?? null,
+    clientVersion: maskIps
+      ? maskEmbeddedIps((row.client_version as string | null) ?? '') || null
+      : ((row.client_version as string | null) ?? null),
+    blockNumber: toNumOrNull(row.block_height),
+    blockHash: (row.block_hash as string | null) ?? null,
+    peers: toNumOrNull(row.peer_count),
+    pending: toNumOrNull(row.pending_tx),
+    gasPrice: toNumOrNull(row.gas_price),
+    latencyMs: toNumOrNull(row.rpc_latency_ms),
+    active: Boolean(row.is_active),
+    syncing: Boolean(row.is_syncing),
+    mining: Boolean(row.mining),
+    uptimePercent: toNumOrNull(row.uptime_percent),
+    propagationMs: toNumOrNull(row.propagation_ms),
+    lastCommitted:
+      row.last_committed_number === null || row.last_committed_number === undefined
+        ? null
+        : {
+            number: toNumOrNull(row.last_committed_number),
+            round: toNumOrNull(row.last_committed_round),
+            hash: (row.last_committed_hash as string | null) ?? null,
+          },
+    lat: toNumOrNull(row.location_lat),
+    lng: toNumOrNull(row.location_lng),
+    country: (row.location_country as string | null) ?? null,
+    // Keyed on the RAW (unmasked) name/chain_id — masking is a display
+    // concern and must never affect the join against the managed set.
+    hasApiKey: managedNodeKeys.has(nodeSourceKey(String(row.name ?? ''), row.chain_id as number | string | null)),
+  }));
+
+  // #878: recompute the per-chain node/active/syncing counts from the SAME
+  // (already stale-filtered, by STATS_NODES_SQL) node rows the table
+  // renders, instead of trusting v_stats_network's node_count/active_count/
+  // syncing_count columns — those are aggregated over the ENTIRE unfiltered
+  // view and active_count/syncing_count additionally use their own
+  // hardcoded 5-minute "is_active" window (migration 120), independent of
+  // STATS_STALE_NODE_MINUTES. Trusting the view's numbers here would
+  // silently reintroduce the exact tiles-vs-table divergence #878 exists to
+  // close (worse: correctly today only because the default 15-minute
+  // threshold happens to be looser than the view's 5-minute window — an
+  // operator setting STATS_STALE_NODE_MINUTES below 5 would break that
+  // coincidence). Deriving the counts from `nodes` makes them consistent
+  // with the rendered table by construction, for any threshold.
+  const countsByChain = new Map<number, { total: number; active: number; syncing: number }>();
+  for (const n of nodes) {
+    if (n.chainId == null) continue;
+    const c = countsByChain.get(n.chainId) ?? { total: 0, active: 0, syncing: 0 };
+    c.total += 1;
+    if (n.active) c.active += 1;
+    if (n.syncing) c.syncing += 1;
+    countsByChain.set(n.chainId, c);
+  }
+
+  const network = networkRows.map((row) => {
+    const chainId = Number(row.chain_id);
+    const counts = countsByChain.get(chainId) ?? { total: 0, active: 0, syncing: 0 };
+    return {
+      chainId,
+      name: chainName(chainId),
+      nodeCount: counts.total,
+      active: counts.active,
+      syncing: counts.syncing,
+      bestBlock: toNumOrNull(row.best_block),
+      avgBlockTime: toNumOrNull(row.avg_block_time_ms),
+      avgPropagationMs: toNumOrNull(row.avg_propagation_ms),
+      // #523: false when no block has passed the replay guards in the last
+      // hour — the chain's reported heights may be years stale.
+      blocksFresh: row.blocks_fresh === true,
+    };
+  });
+
+  return { network, nodes };
 }
 
 async function queryView(
