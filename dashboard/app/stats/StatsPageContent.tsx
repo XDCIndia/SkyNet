@@ -214,7 +214,7 @@ export default function StatsPageContent({
 
         {!nodes ? (
           /* Empty / loading state — no data yet (disconnected or first broadcast pending) */
-          <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl p-6 space-y-4">
+          <div className="card-xdc space-y-4">
             {error ? (
               <div role="alert" className="text-center space-y-3 py-6">
                 <p className="text-base font-medium text-[var(--critical)]">
@@ -296,7 +296,7 @@ export default function StatsPageContent({
             />
 
             {/* ⑥ World map (T11) */}
-            <section aria-label="Node world map" className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl p-4">
+            <section aria-label="Node world map" className="card-xdc">
               <h2 className="text-base font-medium text-[var(--text-primary)] mb-3">Node Map</h2>
               <StatsNodeMap nodes={filteredNodes} />
             </section>

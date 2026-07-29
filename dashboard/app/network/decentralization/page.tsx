@@ -53,7 +53,7 @@ function levelBadge(level: ConcentrationReport['level']) {
 
 function StatCard({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
-    <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl p-4">
+    <div className="card-xdc">
       <p className="text-xs text-[var(--text-secondary)]">{label}</p>
       <p className="mt-1 text-2xl font-medium tabular-nums text-[var(--text-primary)]">{value}</p>
       {hint && <p className="mt-1 text-xs text-[var(--text-muted)]">{hint}</p>}
@@ -131,7 +131,7 @@ export default function DecentralizationPage() {
           <>
             {/* Headline metrics */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-              <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl p-4">
+              <div className="card-xdc">
                 <p className="text-xs text-[var(--text-secondary)]">Censorship Resistance</p>
                 <p className={`mt-1 text-2xl font-medium tabular-nums ${scoreColor(censorship.score)}`}>
                   {censorship.score}
@@ -177,7 +177,7 @@ export default function DecentralizationPage() {
             {/* Client diversity */}
             <section
               aria-label="Client diversity"
-              className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl p-4"
+              className="card-xdc"
             >
               <h2 className="text-base font-medium text-[var(--text-primary)] mb-3">
                 Client Diversity
@@ -209,7 +209,7 @@ export default function DecentralizationPage() {
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
               <section
                 aria-label="Geographic concentration"
-                className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl p-4"
+                className="card-xdc"
               >
                 <div className="flex items-center justify-between gap-2 mb-3">
                   <h2 className="text-base font-medium text-[var(--text-primary)]">
@@ -232,7 +232,7 @@ export default function DecentralizationPage() {
 
               <section
                 aria-label="ISP and ASN concentration"
-                className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl p-4"
+                className="card-xdc"
               >
                 <div className="flex items-center justify-between gap-2 mb-3">
                   <h2 className="text-base font-medium text-[var(--text-primary)]">
@@ -256,7 +256,7 @@ export default function DecentralizationPage() {
             {stake && stake.topHolders.length > 0 && (
               <section
                 aria-label="Top stake holders"
-                className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl p-4"
+                className="card-xdc"
               >
                 <h2 className="text-base font-medium text-[var(--text-primary)] mb-1">
                   Stake Distribution
@@ -287,7 +287,7 @@ export default function DecentralizationPage() {
             {report.sanctionsScreening && (
               <section
                 aria-label="Sanctions screening"
-                className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl p-4"
+                className="card-xdc"
               >
                 <div className="flex items-center justify-between gap-2 mb-3">
                   <h2 className="text-base font-medium text-[var(--text-primary)]">
@@ -345,7 +345,7 @@ export default function DecentralizationPage() {
             {/* Historical trend */}
             <section
               aria-label="Historical trends"
-              className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl p-4"
+              className="card-xdc"
             >
               <h2 className="text-base font-medium text-[var(--text-primary)] mb-3">
                 Historical Trends

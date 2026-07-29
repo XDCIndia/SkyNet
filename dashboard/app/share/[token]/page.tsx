@@ -77,7 +77,7 @@ function computeBestBlocks(payload: StatsNodesPayload): Record<number, number> {
 function Unavailable({ reason }: { reason: 'revoked' | 'expired' }) {
   return (
     <div className="min-h-screen bg-[var(--bg-body)] flex items-center justify-center p-6">
-      <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl p-8 max-w-md text-center space-y-3">
+      <div className="card-xdc max-w-md text-center space-y-3">
         <Link2Off className={`${ICON_EMPTY} mx-auto text-[var(--text-tertiary)]`} aria-hidden="true" />
         <h1 className="text-base font-medium text-[var(--text-primary)]">
           This shared dashboard is no longer available

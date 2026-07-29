@@ -222,7 +222,7 @@ export default function NodeScannerPage() {
         )}
 
         {loading && !data && (
-          <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl flex flex-col items-center justify-center py-20 gap-3 text-[var(--text-tertiary)]">
+          <div className="card-xdc !py-20 flex flex-col items-center justify-center gap-3 text-[var(--text-tertiary)]">
             <RefreshCw className={`${ICON_EMPTY} animate-spin`} />
             <div className="text-sm">Connecting to ethstats + discovering peers…</div>
             <div className="text-xs">First scan takes ~30 seconds</div>
@@ -243,7 +243,7 @@ export default function NodeScannerPage() {
                 { label: 'Debug Exposed', value: data.debugExposed, color: data.debugExposed > 0 ? 'text-[var(--critical)]' : 'text-[var(--success)]' },
                 { label: 'Ethstats Nodes', value: data.ethstats?.totalNodes || 0, color: 'text-[var(--accent-blue)]' },
               ].map(({ label, value, color, sub }) => (
-                <div key={label} className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl p-3 text-center">
+                <div key={label} className="card-xdc text-center">
                   <div className="text-xs text-[var(--text-tertiary)] mb-1">{label}</div>
                   <div className={`text-base font-medium font-mono-nums ${color}`}>{value}</div>
                 </div>
@@ -452,7 +452,7 @@ export default function NodeScannerPage() {
             </div>
 
             {/* Source note */}
-            <div className="text-xs text-[var(--text-tertiary)] bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-xl p-3">
+            <div className="card-xdc text-xs text-[var(--text-tertiary)]">
               <span className="font-medium">Data sources:</span> Ethstats WS (ws://45.82.64.150:3000) for {data.ethstats?.totalNodes || 0} node names + block data.
               P2P peer lists from local XDC clients for {data.totalIPs} IP addresses. Geolocation via ip-api.com.
               Results cached for 10 minutes.

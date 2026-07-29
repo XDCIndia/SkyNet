@@ -56,7 +56,7 @@ export default function ClientDiversity({ entries, groups: groupsProp, context, 
   return (
     <section
       aria-label="Client diversity"
-      className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl p-4"
+      className="card-xdc"
     >
       <div className="flex items-center justify-between gap-3 mb-3 flex-wrap">
         <div className="flex items-center gap-2">

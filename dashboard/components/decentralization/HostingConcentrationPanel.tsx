@@ -62,7 +62,7 @@ export default function HostingConcentrationPanel() {
   return (
     <section
       aria-label="Hosting and ASN concentration"
-      className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl p-4"
+      className="card-xdc"
     >
       <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
         <h2 className="text-base font-medium text-[var(--text-primary)]">

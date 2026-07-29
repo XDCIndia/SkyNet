@@ -124,7 +124,7 @@ export default function DiversityPageContent() {
             <LoadingState variant="skeleton" height={360} />
           </div>
         ) : error && !data ? (
-          <div role="alert" className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl p-6 text-center space-y-3">
+          <div role="alert" className="card-xdc text-center space-y-3">
             <p className="text-base font-medium text-[var(--critical)]">
               Failed to load client diversity data
             </p>
@@ -145,7 +145,7 @@ export default function DiversityPageContent() {
             {/* Historical trend */}
             <section
               aria-label="Client diversity trend"
-              className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl p-4"
+              className="card-xdc"
             >
               <div className="flex items-center justify-between gap-3 mb-3 flex-wrap">
                 <h2 className="text-base font-medium text-[var(--text-primary)]">
