@@ -46,7 +46,8 @@
 #
 # STRONGLY RECOMMENDED: run with --host against ONE node first, confirm with
 # --verify that its disk_percent starts varying, and only then run the full pass.
-# 45 nodes at once with an unverified command is how a fleet-wide outage happens.
+# The fleet is 43 active nodes on 7 hosts, so a full pass is ~7 SSH operations —
+# but one host carries 21 nodes, so a bad refresh there is not a small blast radius.
 
 set -euo pipefail
 
@@ -109,22 +110,32 @@ WHERE n.last_seen > NOW() - INTERVAL '10 minutes'
   AND (m.samples IS NULL OR m.samples = 0 OR m.mn = m.mx)
 GROUP BY n.node_ip
 ORDER BY n.node_ip;"
+# NOTE: the per-node staleness test above (m.mn = m.mx) is evaluated BEFORE the
+# collapse to distinct hosts, which is the correct order — a host is a refresh
+# target if ANY node on it is stale. 43 active nodes sit on 7 hosts, so the pass
+# is ~7 SSH operations, not 43.
 
 if [[ "$VERIFY" == "1" ]]; then
   log "Telemetry check — is disk_percent varying yet?"
   db "
-    SELECT '  ' || COALESCE(n.node_ip,'?') || '  samples=' || COUNT(m.disk_percent)
-           || '  min=' || COALESCE(MIN(m.disk_percent)::text,'-')
-           || '  max=' || COALESCE(MAX(m.disk_percent)::text,'-')
+    -- Per-NODE, not per-host. 43 active nodes share only 7 distinct node_ip
+    -- values (21/6/5/5/3/2/1), so grouping by IP conflates several nodes: a set
+    -- of nodes each frozen at a DIFFERENT constant aggregates to min<>max and
+    -- reads as VARYING when every one of them is actually stuck. Group by node.
+    SELECT '  ' || COALESCE(n.node_ip,'(no ip)') || '  ' || LEFT(COALESCE(n.name,'?'), 28)
+           || '  samples=' || COUNT(m.disk_percent)
            || CASE WHEN COUNT(m.disk_percent) = 0 THEN '   STILL SILENT'
-                   WHEN MIN(m.disk_percent) = MAX(m.disk_percent) THEN '   STILL FROZEN'
-                   ELSE '   VARYING (fixed)' END
+                   WHEN MIN(m.disk_percent) = MAX(m.disk_percent) THEN '   STILL FROZEN at ' || MIN(m.disk_percent)
+                   ELSE '   VARYING ' || MIN(m.disk_percent) || '-' || MAX(m.disk_percent) || ' (fixed)' END
     FROM skynet.nodes n
     JOIN skynet.node_metrics m ON m.node_id = n.id
       AND m.collected_at > NOW() - INTERVAL '1 hour'
     WHERE n.last_seen > NOW() - INTERVAL '10 minutes'
-    GROUP BY n.node_ip
+    GROUP BY n.id, n.node_ip, n.name
     ORDER BY 1;"
+
+  echo
+  log "A host is only fixed when EVERY node on it reports VARYING — one host runs 21 nodes."
   exit 0
 fi
 
