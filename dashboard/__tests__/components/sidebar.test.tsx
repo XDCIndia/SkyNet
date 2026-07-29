@@ -14,7 +14,7 @@ import fs from 'fs';
 import path from 'path';
 import { describe, it, expect, vi } from 'vitest';
 import { renderToString } from 'react-dom/server';
-import { getNextTheme } from '@/lib/theme-cycle';
+import { getNextTheme, formatThemeLabel } from '@/lib/theme-cycle';
 
 vi.mock('next/navigation', () => ({
   usePathname: () => '/',
@@ -90,6 +90,60 @@ describe('theme cycle (#868): decision uses `theme`, not `resolvedTheme`', () =>
     expect(callSites).toHaveLength(2);
     // No leftover independent cycle-array logic from either toggle.
     expect(source).not.toContain("['dark', 'light', 'system']");
+  });
+});
+
+/**
+ * #871: after switching to Light, the selector showed "System" and a further
+ * click appeared "stuck" in Light. #868 (above) already fixed the *decision*
+ * (getNextTheme correctly reaches every state, including explicit 'dark');
+ * re-testing the reported steps against that fix shows the click behaviour
+ * is correct — dark -> light -> system -> dark, verified above. What's still
+ * true: from 'light', one click legitimately lands on 'system', not 'dark'
+ * (one more click is needed), and — worse — on a light-mode OS, 'system'
+ * *resolves* to the same appearance as 'light', so that click produces no
+ * visible change at all. A bare "System" label reads as identical in
+ * meaning to "Light" in that situation, which is the reported "stuck"
+ * sensation.
+ *
+ * formatThemeLabel fixes this by naming the resolved appearance inline
+ * whenever the setting is 'system', so it can never be mistaken for the
+ * appearance it happens to currently render as.
+ */
+describe('formatThemeLabel (#871): system is never mistaken for its resolved appearance', () => {
+  it('labels explicit dark/light plainly, regardless of resolvedTheme', () => {
+    expect(formatThemeLabel('dark', 'dark')).toBe('Dark');
+    expect(formatThemeLabel('light', 'light')).toBe('Light');
+  });
+
+  it('names the resolved appearance inline when the setting is system', () => {
+    expect(formatThemeLabel('system', 'light')).toBe('System (Light)');
+    expect(formatThemeLabel('system', 'dark')).toBe('System (Dark)');
+  });
+
+  it('is textually distinguishable from the theme it currently resolves to', () => {
+    // The actual regression: on a light-mode OS, 'system' must never render
+    // a label equal to the plain 'light' label — that equality is exactly
+    // what made the click feel like a no-op.
+    expect(formatThemeLabel('system', 'light')).not.toBe(formatThemeLabel('light', 'light'));
+    expect(formatThemeLabel('system', 'dark')).not.toBe(formatThemeLabel('dark', 'dark'));
+  });
+
+  it('falls back to system-resolved-light for an unset/unrecognized theme', () => {
+    expect(formatThemeLabel(undefined, 'light')).toBe('System (Light)');
+    expect(formatThemeLabel(null, 'dark')).toBe('System (Dark)');
+  });
+
+  it('both toggles delegate to the single shared formatThemeLabel helper', () => {
+    // Mirrors the getNextTheme call-site guard above (#868's actual defect
+    // was the two toggles diverging) — the label must come from one place
+    // too, not two independently-written label strings.
+    const source = fs.readFileSync(
+      path.join(process.cwd(), 'components/Sidebar.tsx'),
+      'utf8'
+    );
+    const callSites = source.match(/formatThemeLabel\(/g) ?? [];
+    expect(callSites.length).toBeGreaterThanOrEqual(2);
   });
 });
 

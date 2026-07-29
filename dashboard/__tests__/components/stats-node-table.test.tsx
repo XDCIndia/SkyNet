@@ -8,7 +8,12 @@
 import React from 'react';
 import { describe, it, expect } from 'vitest';
 import { renderToString } from 'react-dom/server';
-import StatsNodeTable, { paginateNodes, networkConsistency } from '@/components/stats/StatsNodeTable';
+import StatsNodeTable, {
+  paginateNodes,
+  networkConsistency,
+  listIdentityChanged,
+  clampPage,
+} from '@/components/stats/StatsNodeTable';
 import type { StatsNode } from '@/lib/hooks/useWebSocket';
 
 function makeNode(overrides: Partial<StatsNode> = {}): StatsNode {
@@ -60,6 +65,64 @@ describe('paginateNodes', () => {
   });
 });
 
+/**
+ * #872: pagination auto-reverted to page 1 within seconds of clicking Next,
+ * because the page-reset effect was keyed on the `nodes` prop itself —
+ * useWebSocket replaces that array wholesale on every ~10s broadcast even
+ * when the same rows come back, so the effect fired on every routine
+ * telemetry push and page 3+ was never reachable.
+ *
+ * The fix keys the reset decision on `listIdentityChanged` (list identity —
+ * the selected chain filter and page size — never row count or the `nodes`
+ * reference) and handles a genuinely shrinking list separately via
+ * `clampPage`. Both are pure functions extracted from StatsNodeTable's two
+ * pagination effects, tested directly here per this project's no-jsdom
+ * precedent (see paginateNodes above).
+ */
+describe('listIdentityChanged (#872)', () => {
+  it('is false for a telemetry refresh that keeps the same chain filter and page size', () => {
+    // This is the exact case that regressed: a new `nodes` array reference
+    // arrives every ~10s, but the logical list (chain filter) and page size
+    // are unchanged, so the page must be preserved.
+    expect(listIdentityChanged({ listId: 'all', pageSize: 25 }, { listId: 'all', pageSize: 25 })).toBe(false);
+    expect(listIdentityChanged({ listId: 51, pageSize: 25 }, { listId: 51, pageSize: 25 })).toBe(false);
+  });
+
+  it('is true when the chain filter (?net=) changes', () => {
+    expect(listIdentityChanged({ listId: 'all', pageSize: 25 }, { listId: 51, pageSize: 25 })).toBe(true);
+    expect(listIdentityChanged({ listId: 50, pageSize: 25 }, { listId: 51, pageSize: 25 })).toBe(true);
+  });
+
+  it('is true when pageSize changes', () => {
+    expect(listIdentityChanged({ listId: 'all', pageSize: 25 }, { listId: 'all', pageSize: 50 })).toBe(true);
+  });
+
+  it('is false when only the row count would have changed (row count is not part of the identity)', () => {
+    // listIdentityChanged never even sees row count — a shrinking list on
+    // the same chain filter must NOT hard-reset to page 1; that case is
+    // clampPage's job (tested below), so it can land on the last valid
+    // page instead of jumping back to page 1.
+    expect(listIdentityChanged({ listId: 'all', pageSize: 25 }, { listId: 'all', pageSize: 25 })).toBe(false);
+  });
+});
+
+describe('clampPage (#872)', () => {
+  it('leaves an in-range page untouched', () => {
+    expect(clampPage(2, 3)).toBe(2);
+  });
+
+  it('clamps down to the last valid page when the list shrinks', () => {
+    // e.g. user was on page 3 of 3, then the fleet drops enough nodes that
+    // only 2 pages remain — land on page 2, not page 1.
+    expect(clampPage(3, 2)).toBe(2);
+  });
+
+  it('never returns less than page 1, even for a totalPages of 0', () => {
+    expect(clampPage(1, 0)).toBe(1);
+    expect(clampPage(5, 0)).toBe(1);
+  });
+});
+
 describe('StatsNodeTable', () => {
   it('renders pagination controls when nodes exceed the page size', () => {
     const nodes = Array.from({ length: 30 }, (_, i) => makeNode({ name: `node-${i}`, blockNumber: 200 - i }));
@@ -75,6 +138,16 @@ describe('StatsNodeTable', () => {
     const html = renderToString(<StatsNodeTable nodes={nodes} bestBlocks={{}} pageSize={25} />);
     expect(html).not.toContain('Page 1');
     expect(html).not.toContain('Next');
+  });
+
+  it('#872: accepts an explicit listId (chain filter identity) and still renders normally', () => {
+    // No behavioural assertion beyond "still renders" here — listId only
+    // affects the client-side reset effect (covered by listIdentityChanged
+    // above), which renderToString never runs. This just guards against a
+    // prop-wiring regression (e.g. a typo'd default breaking the initial render).
+    const nodes = Array.from({ length: 30 }, (_, i) => makeNode({ name: `node-${i}`, blockNumber: 200 - i }));
+    const html = renderToString(<StatsNodeTable nodes={nodes} bestBlocks={{}} pageSize={25} listId={51} />);
+    expect(html).toMatch(/Page\s*<!--\s*-->\s*1/);
   });
 
   it('renders the first page of row numbers', () => {

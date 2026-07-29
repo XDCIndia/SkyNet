@@ -47,7 +47,7 @@ import {
 } from 'lucide-react';
 import { Button } from './ui';
 import { ICON_NAV } from '@/lib/design-tokens';
-import { getNextTheme } from '@/lib/theme-cycle';
+import { getNextTheme, formatThemeLabel } from '@/lib/theme-cycle';
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
@@ -210,20 +210,21 @@ function ThemeToggle({ collapsed }: { collapsed: boolean }) {
     return <Sun className={ICON_NAV} />;
   };
 
-  const getLabel = () => {
-    if (theme === 'system') return 'System';
-    return currentTheme === 'dark' ? 'Dark' : 'Light';
-  };
+  // #871: 'system' must read as visibly distinct from whatever it currently
+  // resolves to (e.g. "System (Light)"), not a bare "System" that's
+  // textually identical in meaning to "Light" whenever the OS is light — see
+  // formatThemeLabel in lib/theme-cycle.ts for the full rationale.
+  const label = formatThemeLabel(theme, currentTheme);
 
   return (
     <button
       onClick={toggleTheme}
       className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl transition-all text-left text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] border border-transparent"
-      title={collapsed ? `Theme: ${getLabel()}` : undefined}
+      title={collapsed ? `Theme: ${label}` : undefined}
     >
       <span className="flex-shrink-0">{getIcon()}</span>
       {!collapsed && (
-        <span className="text-sm font-medium truncate">{getLabel()}</span>
+        <span className="text-sm font-medium truncate">{label}</span>
       )}
     </button>
   );
@@ -921,7 +922,9 @@ export default function Sidebar() {
               <button
                 onClick={() => setTheme(getNextTheme(theme))}
                 className="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-[var(--bg-hover)] rounded-xl transition-colors"
-                aria-label={`Current theme: ${theme || 'system'}. Click to change.`}
+                // #871: name the resolved appearance too, so 'system' never
+                // reads as an unlabelled no-op click — see formatThemeLabel.
+                aria-label={`Current theme: ${formatThemeLabel(theme, resolvedTheme || theme)}. Click to change.`}
               >
                 {theme === 'system' ? (
                   <Monitor className={`${ICON_NAV} text-[var(--text-secondary)]`} aria-hidden="true" />
