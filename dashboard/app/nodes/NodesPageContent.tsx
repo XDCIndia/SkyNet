@@ -29,6 +29,12 @@ import { EmptyState, ErrorState } from '@/components/ui';
 import type { SkyNetNode, FleetStatus } from '@/lib/types';
 import { getClientDisplayName } from '@/lib/formatters';
 import { ICON_EMPTY } from '@/lib/design-tokens';
+import {
+  deriveNodeSource,
+  nodeSourceInfo,
+  presentAgentOnlyMetric,
+  countNodesBySource,
+} from '@/lib/node-source';
 
 // Issue #98: exported helpers for unit testing
 export function getScoreGrade(node: Pick<SkyNetNode, 'status' | 'syncPercent' | 'peerCount'>): string {
@@ -115,9 +121,14 @@ export default function NodesPageContent() {
         region: node.region || 'unknown',
         lastSeen: node.lastSeen || new Date().toISOString(),
         uptime: node.uptime || 0,
-        cpuPercent: node.cpuPercent ?? 0,
-        memoryPercent: node.memoryPercent ?? 0,
-        diskPercent: node.diskPercent ?? 0,
+        // Refs #852/#837/#814: preserve null (never coerce to 0) — the API
+        // route (app/api/v1/fleet/status/route.ts) already stopped defaulting
+        // these to 0, and collapsing them back here would recreate the exact
+        // "0% looks healthy" ambiguity this change fixes.
+        cpuPercent: node.cpuPercent ?? null,
+        memoryPercent: node.memoryPercent ?? null,
+        diskPercent: node.diskPercent ?? null,
+        hasApiKey: Boolean(node.hasApiKey),
         ipv4: node.ipv4 || node.host || undefined,
         ipv6: node.ipv6 || undefined,
         networkHeight: node.networkHeight || undefined,
@@ -177,6 +188,8 @@ export default function NodesPageContent() {
         offlineNodes: offlineCount,
         fleetMaxBlock,
         clientDistribution,
+        // Refs #852/#837/#814 — see the field doc on FleetStatus.
+        nodeSourceCounts: countNodesBySource(mappedNodes.map(n => ({ hasApiKey: n.hasApiKey }))),
       });
       
       setLastUpdated(new Date());
@@ -481,6 +494,18 @@ export default function NodesPageContent() {
                   <div className="text-base font-medium text-[var(--text-primary)]">
                     {fleetStatus.totalNodes}
                   </div>
+                  {fleetStatus.nodeSourceCounts && (
+                    // Refs #852/#837/#814: "Total Nodes" mixes agent-managed
+                    // nodes and ethstats-discovered peers — say so, rather
+                    // than let a bare count imply one uniform, fully-
+                    // instrumented fleet.
+                    <div
+                      className="text-xs text-[var(--text-secondary)] mt-0.5"
+                      title="Managed nodes have a SkyNet API key and report host metrics (disk, CPU, memory). Peers are ethstats-discovered network participants with no agent — host metrics are not applicable for them."
+                    >
+                      {fleetStatus.nodeSourceCounts.managed} managed · {fleetStatus.nodeSourceCounts.peers} peers
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
@@ -635,6 +660,16 @@ export default function NodesPageContent() {
                   </div>
                 </div>
 
+                {/* Refs #852/#837/#814: node source (agent-managed vs ethstats peer) */}
+                <div className="mb-3">
+                  <span
+                    className="inline-flex items-center px-2 py-0.5 rounded-xl text-xs font-medium border border-[rgba(255,255,255,0.08)] text-[var(--text-secondary)] bg-[rgba(255,255,255,0.03)]"
+                    title={nodeSourceInfo(deriveNodeSource(node.hasApiKey)).description}
+                  >
+                    {nodeSourceInfo(deriveNodeSource(node.hasApiKey)).label}
+                  </span>
+                </div>
+
                 {/* IPv4 Address */}
                 {node.ipv4 && (
                   <div className="mb-2 flex items-center gap-1 text-xs font-mono text-[var(--accent-blue)]">
@@ -780,23 +815,34 @@ export default function NodesPageContent() {
                 )}
 
                 {/* Compact Resource + OS Row */}
-                <div className="mb-3 flex items-center gap-1.5 flex-wrap">
-                  <span className="flex items-center gap-1 px-1.5 py-0.5 rounded-xl bg-[rgba(255,255,255,0.05)] text-xs">
-                    <Cpu className="w-2.5 h-2.5 text-[var(--text-secondary)]" />
-                    <span style={{ color: getResourceColor(node.cpuPercent) }}>{node.cpuPercent.toFixed(0)}%</span>
-                  </span>
-                  <span className="flex items-center gap-1 px-1.5 py-0.5 rounded-xl bg-[rgba(255,255,255,0.05)] text-xs">
-                    <MemoryStick className="w-2.5 h-2.5 text-[var(--text-secondary)]" />
-                    <span style={{ color: getResourceColor(node.memoryPercent) }}>{node.memoryPercent.toFixed(0)}%</span>
-                  </span>
-                  <span className="flex items-center gap-1 px-1.5 py-0.5 rounded-xl bg-[rgba(255,255,255,0.05)] text-xs">
-                    <HardDrive className="w-2.5 h-2.5 text-[var(--text-secondary)]" />
-                    <span style={{ color: getResourceColor(node.diskPercent) }}>{node.diskPercent.toFixed(0)}%</span>
-                  </span>
-                  <span className="px-1.5 py-0.5 rounded-xl bg-[rgba(255,255,255,0.05)] text-xs text-[var(--text-secondary)]" title={node.osType || 'Linux'}>
-                    {getOSIcon(node.osType)} {node.osType ? node.osType.split(' ')[0] : 'Linux'}
-                  </span>
-                </div>
+                {/* Refs #852/#837/#814: these are agent-only host metrics —
+                    a peer with no SkyNet agent renders '—' with a "not
+                    applicable" tooltip rather than a misleading 0%. */}
+                {(() => {
+                  const source = deriveNodeSource(node.hasApiKey);
+                  const cpu = presentAgentOnlyMetric(source, node.cpuPercent, (v) => `${v.toFixed(0)}%`);
+                  const mem = presentAgentOnlyMetric(source, node.memoryPercent, (v) => `${v.toFixed(0)}%`);
+                  const disk = presentAgentOnlyMetric(source, node.diskPercent, (v) => `${v.toFixed(0)}%`);
+                  return (
+                    <div className="mb-3 flex items-center gap-1.5 flex-wrap">
+                      <span className="flex items-center gap-1 px-1.5 py-0.5 rounded-xl bg-[rgba(255,255,255,0.05)] text-xs" title={cpu.tooltip || undefined}>
+                        <Cpu className="w-2.5 h-2.5 text-[var(--text-secondary)]" />
+                        <span style={{ color: cpu.availability === 'value' ? getResourceColor(node.cpuPercent as number) : 'var(--text-muted)' }}>{cpu.display}</span>
+                      </span>
+                      <span className="flex items-center gap-1 px-1.5 py-0.5 rounded-xl bg-[rgba(255,255,255,0.05)] text-xs" title={mem.tooltip || undefined}>
+                        <MemoryStick className="w-2.5 h-2.5 text-[var(--text-secondary)]" />
+                        <span style={{ color: mem.availability === 'value' ? getResourceColor(node.memoryPercent as number) : 'var(--text-muted)' }}>{mem.display}</span>
+                      </span>
+                      <span className="flex items-center gap-1 px-1.5 py-0.5 rounded-xl bg-[rgba(255,255,255,0.05)] text-xs" title={disk.tooltip || undefined}>
+                        <HardDrive className="w-2.5 h-2.5 text-[var(--text-secondary)]" />
+                        <span style={{ color: disk.availability === 'value' ? getResourceColor(node.diskPercent as number) : 'var(--text-muted)' }}>{disk.display}</span>
+                      </span>
+                      <span className="px-1.5 py-0.5 rounded-xl bg-[rgba(255,255,255,0.05)] text-xs text-[var(--text-secondary)]" title={node.osType || 'Linux'}>
+                        {getOSIcon(node.osType)} {node.osType ? node.osType.split(' ')[0] : 'Linux'}
+                      </span>
+                    </div>
+                  );
+                })()}
 
                 {/* Block Diff */}
                 {node.blockDiff !== undefined && node.blockDiff > 0 && (
@@ -885,7 +931,16 @@ export default function NodesPageContent() {
                     >
                       <td className="py-3 px-4">
                         <div className="font-medium text-[var(--text-primary)]">{node.name}</div>
-                        <div className="text-xs text-[var(--text-secondary)]">{node.ipv4 || node.id.slice(0, 8)}</div>
+                        <div className="text-xs text-[var(--text-secondary)] flex items-center gap-1.5">
+                          <span>{node.ipv4 || node.id.slice(0, 8)}</span>
+                          {/* Refs #852/#837/#814: node source badge */}
+                          <span
+                            className="px-1.5 py-0 rounded-xl border border-[rgba(255,255,255,0.08)] bg-[rgba(255,255,255,0.03)]"
+                            title={nodeSourceInfo(deriveNodeSource(node.hasApiKey)).description}
+                          >
+                            {nodeSourceInfo(deriveNodeSource(node.hasApiKey)).label}
+                          </span>
+                        </div>
                       </td>
                       <td className="py-3 px-4">
                         <span className={`inline-flex items-center gap-1 px-2 py-1 rounded-xl text-xs font-medium border ${getStatusColor(node.status)}`}>

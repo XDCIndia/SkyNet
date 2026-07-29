@@ -57,6 +57,17 @@ export interface StatsNode {
   lat: number | null;
   lng: number | null;
   country: string | null;
+  /**
+   * True when this node has a skynet.api_keys row — i.e. it is agent-managed,
+   * not an ethstats-discovered peer. Refs #852/#837/#814: the ethstats
+   * protocol has no disk/IOPS/peer-detail fields, so those are structurally
+   * N/A (not merely missing) whenever this is false or absent. See
+   * lib/node-source.ts. Optional (rather than defaulted to false at this
+   * type) so existing fixtures/snapshots that predate this field keep
+   * compiling; callers should treat a missing value as "not known to be
+   * managed" (i.e. render as a peer) via `Boolean(node.hasApiKey)`.
+   */
+  hasApiKey?: boolean;
 }
 
 export interface StatsNodesPayload {

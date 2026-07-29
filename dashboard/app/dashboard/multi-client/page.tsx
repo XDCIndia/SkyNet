@@ -16,6 +16,7 @@ import { ICON_CARD, ICON_EMPTY } from '@/lib/design-tokens';
 import SectionLabel from '@/components/SectionLabel';
 import DivergenceWatchdog from '@/components/DivergenceWatchdog';
 import { EmptyState, LoadingState } from '@/components/ui';
+import { deriveNodeSource, nodeSourceInfo, presentAgentOnlyMetric } from '@/lib/node-source';
 
 interface Node {
   id: string;
@@ -29,6 +30,8 @@ interface Node {
   memory_percent?: number;
   status: string;
   last_heartbeat: string;
+  /** Refs #852/#837/#814: true iff this node has a skynet.api_keys row (agent-managed, not an ethstats peer). See lib/node-source.ts. */
+  has_api_key?: boolean;
 }
 
 interface GroupedNodes {
@@ -169,11 +172,6 @@ export default function MultiClientPage() {
   const formatNumber = (num: number | null | undefined) => {
     if (num === null || num === undefined) return '-';
     return num.toLocaleString();
-  };
-
-  const formatPercent = (num: number | null | undefined) => {
-    if (num === null || num === undefined) return '-';
-    return `${num.toFixed(1)}%`;
   };
 
   const getBlockHeightClass = (height: number | null, diff: number) => {
@@ -411,7 +409,11 @@ export default function MultiClientPage() {
                         })}
                       </tr>
 
-                      {/* CPU % */}
+                      {/* CPU % — refs #852/#837/#814: agent-only metric. An
+                          ethstats-discovered peer (no api_keys row) reads as
+                          '—' with a "not applicable" tooltip, never 0%/'-'
+                          indistinguishable from a managed node with no
+                          sample yet. */}
                       <tr>
                         <td className="px-4 py-3 text-sm font-medium text-[var(--text-secondary)] sticky left-0 bg-[var(--bg-card)] flex items-center gap-2">
                           <Cpu className="w-4 h-4" />
@@ -419,25 +421,26 @@ export default function MultiClientPage() {
                         </td>
                         {CLIENT_TYPES.map(type => {
                           const node = clients[type];
-                          const cpu = node?.cpu_percent;
-                          const cpuClass = cpu === null || cpu === undefined 
-                            ? 'text-[var(--text-secondary)]' 
-                            : cpu > 80 
-                              ? 'text-red-500' 
-                              : cpu > 50 
-                                ? 'text-yellow-500' 
+                          const source = deriveNodeSource(Boolean(node?.has_api_key));
+                          const cpu = presentAgentOnlyMetric(source, node?.cpu_percent, (v) => `${v.toFixed(1)}%`);
+                          const cpuClass = cpu.availability !== 'value'
+                            ? 'text-[var(--text-secondary)]'
+                            : (node!.cpu_percent as number) > 80
+                              ? 'text-red-500'
+                              : (node!.cpu_percent as number) > 50
+                                ? 'text-yellow-500'
                                 : 'text-green-500';
                           return (
                             <td key={type} className="px-4 py-3 text-center">
-                              <span className={`font-mono-nums ${cpuClass}`}>
-                                {formatPercent(cpu)}
+                              <span className={`font-mono-nums ${cpuClass}`} title={cpu.tooltip || undefined}>
+                                {cpu.display}
                               </span>
                             </td>
                           );
                         })}
                       </tr>
 
-                      {/* Memory % */}
+                      {/* Memory % — same agent-only N/A treatment as CPU above. */}
                       <tr>
                         <td className="px-4 py-3 text-sm font-medium text-[var(--text-secondary)] sticky left-0 bg-[var(--bg-card)] flex items-center gap-2">
                           <HardDrive className="w-4 h-4" />
@@ -445,18 +448,48 @@ export default function MultiClientPage() {
                         </td>
                         {CLIENT_TYPES.map(type => {
                           const node = clients[type];
-                          const mem = node?.memory_percent;
-                          const memClass = mem === null || mem === undefined 
-                            ? 'text-[var(--text-secondary)]' 
-                            : mem > 90 
-                              ? 'text-red-500' 
-                              : mem > 70 
-                                ? 'text-yellow-500' 
+                          const source = deriveNodeSource(Boolean(node?.has_api_key));
+                          const mem = presentAgentOnlyMetric(source, node?.memory_percent, (v) => `${v.toFixed(1)}%`);
+                          const memClass = mem.availability !== 'value'
+                            ? 'text-[var(--text-secondary)]'
+                            : (node!.memory_percent as number) > 90
+                              ? 'text-red-500'
+                              : (node!.memory_percent as number) > 70
+                                ? 'text-yellow-500'
                                 : 'text-green-500';
                           return (
                             <td key={type} className="px-4 py-3 text-center">
-                              <span className={`font-mono-nums ${memClass}`}>
-                                {formatPercent(mem)}
+                              <span className={`font-mono-nums ${memClass}`} title={mem.tooltip || undefined}>
+                                {mem.display}
+                              </span>
+                            </td>
+                          );
+                        })}
+                      </tr>
+
+                      {/* Source — refs #852/#837/#814: which of these
+                          per-client rows are agent-managed vs ethstats
+                          peers, so the CPU/RAM N/A above is explained
+                          in-context rather than left to guesswork. */}
+                      <tr>
+                        <td className="px-4 py-3 text-sm font-medium text-[var(--text-secondary)] sticky left-0 bg-[var(--bg-card)]">
+                          Source
+                        </td>
+                        {CLIENT_TYPES.map(type => {
+                          const node = clients[type];
+                          if (!node) {
+                            return (
+                              <td key={type} className="px-4 py-3 text-center text-[var(--text-secondary)]">-</td>
+                            );
+                          }
+                          const info = nodeSourceInfo(deriveNodeSource(Boolean(node.has_api_key)));
+                          return (
+                            <td key={type} className="px-4 py-3 text-center">
+                              <span
+                                className="inline-flex items-center px-2 py-0.5 rounded-xl text-xs border border-[var(--border-subtle)] text-[var(--text-secondary)]"
+                                title={info.description}
+                              >
+                                {info.label}
                               </span>
                             </td>
                           );

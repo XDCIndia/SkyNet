@@ -1243,7 +1243,7 @@ export default function NodeDetailPage() {
           {/* Grid: Sync & Server Stats */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <SyncPanel status={status} metrics={metrics} />
-            <ServerStats status={status} />
+            <ServerStats status={status} hasApiKey={node.hasApiKey} />
           </div>
 
           {/* Container Info Panel (#870) */}
@@ -1252,7 +1252,7 @@ export default function NodeDetailPage() {
           {/* Grid: TxPool & Storage */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <TxPoolPanel status={status} />
-            <StoragePanel status={status} metrics={metrics} />
+            <StoragePanel status={status} metrics={metrics} hasApiKey={node.hasApiKey} />
           </div>
 
           {/* Database Deep-Dive Panel — boundary contains panel crashes (#160) */}

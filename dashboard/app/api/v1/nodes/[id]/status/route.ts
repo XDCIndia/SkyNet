@@ -76,7 +76,13 @@ export async function GET(
         tags, ipv4, ipv6, os_info, client_type, node_type, sync_mode, network,
         chain_id,
         docker_image, startup_params, state_scheme,
-        db_engine, db_total_size, db_chaindata_size, db_ancient_size
+        db_engine, db_total_size, db_chaindata_size, db_ancient_size,
+        -- Refs #852/#837/#814: agent-managed iff this node has an
+        -- skynet.api_keys row (see lib/node-source.ts). api_keys is a
+        -- handful of rows fleet-wide; qualifying via the schema-qualified
+        -- table name (rather than an alias) avoids the subquery's own id
+        -- column (api_keys has one) shadowing the outer node id.
+        EXISTS (SELECT 1 FROM skynet.api_keys ak WHERE ak.node_id = skynet.nodes.id) AS has_api_key
        FROM skynet.nodes
        WHERE id = $1`,
       [id]
@@ -270,6 +276,9 @@ export async function GET(
         docker_image: isAnon ? null : node.docker_image,
         startup_params: isAnon ? null : node.startup_params,
         state_scheme: isAnon ? null : node.state_scheme,
+        // Refs #852/#837/#814: agent-managed vs ethstats-discovered peer.
+        // Not sensitive — exposed to anonymous callers too. See lib/node-source.ts.
+        hasApiKey: Boolean(node.has_api_key),
       },
       status: {
         blockHeight: parseInt(latestMetrics?.block_height || '0', 10),

@@ -39,8 +39,13 @@ interface WsHelpers {
   getStatsNetwork(): Promise<StatsRow[]>;
   getStatsCharts(): Promise<StatsRow[]>;
   chainName(chainId: number): string;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  buildNodesMessageData(nodeRows: StatsRow[], networkRows: StatsRow[]): any;
+  buildNodesMessageData(
+    nodeRows: StatsRow[],
+    networkRows: StatsRow[],
+    maskIps?: boolean,
+    managedNodeKeys?: Set<string>,
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  ): any;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   buildBlocksMessageData(
     chartRows: StatsRow[],
@@ -193,6 +198,7 @@ describe('buildNodesMessageData (nodes channel)', () => {
       'coinbase',
       'country',
       'gasPrice',
+      'hasApiKey',
       'ip',
       'lastCommitted',
       'lat',
@@ -234,6 +240,9 @@ describe('buildNodesMessageData (nodes channel)', () => {
       lat: 1.35,
       lng: 103.8,
       country: 'SG',
+      // No managedNodeKeys arg was passed — refs #852/#837/#814, defaults to
+      // "not known to be managed" rather than guessing.
+      hasApiKey: false,
     });
   });
 
@@ -262,7 +271,14 @@ describe('buildNodesMessageData (nodes channel)', () => {
       lat: null,
       lng: null,
       country: null,
+      hasApiKey: false,
     });
+  });
+
+  it('marks a node present in managedNodeKeys as hasApiKey=true, keyed on the raw (unmasked) name', () => {
+    const managedKeys = new Set([`${fullNodeRow.name}|${fullNodeRow.chain_id}`]);
+    const data = helpers.buildNodesMessageData([fullNodeRow], [], false, managedKeys);
+    expect(data.nodes[0].hasApiKey).toBe(true);
   });
 
   it('chainName covers known chains and falls back for unknown ones', () => {

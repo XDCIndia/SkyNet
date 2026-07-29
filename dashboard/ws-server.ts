@@ -21,6 +21,9 @@ import {
   STATS_NODES_SQL,
   STATS_NETWORK_SQL,
 } from './lib/stats-payload';
+// Refs #852/#837/#814 — peer-vs-agent-managed classification (see the
+// getManagedNodeKeysCached() comment below for why this is cached).
+import { fetchManagedNodeKeys } from './lib/node-source';
 // #503: per-key channel ACL + per-IP abuse controls. All policy decisions
 // live in lib/ws-acl (pure, unit-tested); this file only wires them in.
 import {
@@ -321,6 +324,32 @@ async function getStatsNetwork(): Promise<StatsRow[]> {
   } catch (error) {
     logStatsQueryErrorOnce('skynet.v_stats_network', error);
     return [];
+  }
+}
+
+// Refs #852/#837/#814 — (name, chain_id) keys of agent-managed nodes, so the
+// 'nodes' broadcast can tell an ethstats-discovered peer apart from a node
+// with a skynet.api_keys row (see lib/node-source.ts). api_keys is a handful
+// of rows fleet-wide and this changes only on registration/deprovisioning,
+// so it's cached briefly rather than re-queried on every broadcast tick
+// (same TTL-cache shape as topMinersCache below).
+const MANAGED_NODE_KEYS_CACHE_MS = 30_000;
+let managedNodeKeysCache: { value: Set<string>; at: number } | null = null;
+
+async function getManagedNodeKeysCached(): Promise<Set<string>> {
+  const now = Date.now();
+  if (managedNodeKeysCache !== null && now - managedNodeKeysCache.at <= MANAGED_NODE_KEYS_CACHE_MS) {
+    return managedNodeKeysCache.value;
+  }
+  try {
+    const value = await fetchManagedNodeKeys((text) => dbQuery(text));
+    managedNodeKeysCache = { value, at: now };
+    return value;
+  } catch (error) {
+    logStatsQueryErrorOnce('skynet.api_keys', error);
+    // Fail closed to the previous value (if any) rather than momentarily
+    // relabeling every managed node as a peer on a transient DB hiccup.
+    return managedNodeKeysCache?.value ?? new Set<string>();
   }
 }
 
@@ -710,7 +739,7 @@ async function broadcastUpdates(wss: WebSocketServer): Promise<void> {
   // moment a subscriber appears.
   if (wss.clients.size === 0) return;
   try {
-    const [metrics, incidents, peers, health, statsNodes, statsNetwork, statsCharts] = await Promise.all([
+    const [metrics, incidents, peers, health, statsNodes, statsNetwork, statsCharts, managedNodeKeys] = await Promise.all([
       getLatestMetrics(),
       getActiveIncidents(),
       getPeersOverview(),
@@ -718,6 +747,7 @@ async function broadcastUpdates(wss: WebSocketServer): Promise<void> {
       getStatsNodes(),
       getStatsNetwork(),
       getStatsCharts(),
+      getManagedNodeKeysCached(),
     ]);
     broadcastToChannel(wss, 'metrics',   { nodes: (metrics as unknown[]).length, data: metrics });
     broadcastToChannel(wss, 'incidents', { count: (incidents as unknown[]).length, data: incidents });
@@ -726,8 +756,8 @@ async function broadcastUpdates(wss: WebSocketServer): Promise<void> {
     broadcastToChannel(
       wss,
       'nodes',
-      buildNodesMessageData(statsNodes, statsNetwork),
-      buildNodesMessageData(statsNodes, statsNetwork, true) // R9 anon variant: masked IPs
+      buildNodesMessageData(statsNodes, statsNetwork, false, managedNodeKeys),
+      buildNodesMessageData(statsNodes, statsNetwork, true, managedNodeKeys) // R9 anon variant: masked IPs
     );
     // RT-SERVER-2(b): the 10s tick always computes topMiners fresh and
     // re-primes the cache the frequent notify rebroadcast reuses.
@@ -1378,15 +1408,16 @@ function main(): void {
     // regardless of whether anyone is watching.
     if (wss.clients.size === 0) return;
     (async () => {
-      const [statsNodes, statsNetwork] = await Promise.all([
+      const [statsNodes, statsNetwork, managedNodeKeys] = await Promise.all([
         getStatsNodes(),
         getStatsNetwork(),
+        getManagedNodeKeysCached(),
       ]);
       broadcastToChannel(
         wss,
         'nodes',
-        buildNodesMessageData(statsNodes, statsNetwork),
-        buildNodesMessageData(statsNodes, statsNetwork, true) // R9 anon variant: masked IPs
+        buildNodesMessageData(statsNodes, statsNetwork, false, managedNodeKeys),
+        buildNodesMessageData(statsNodes, statsNetwork, true, managedNodeKeys) // R9 anon variant: masked IPs
       );
     })().catch((err) =>
       jsonLog('error', 'ws_node_notify_error', {

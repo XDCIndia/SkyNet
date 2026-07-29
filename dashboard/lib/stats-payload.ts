@@ -15,6 +15,7 @@
  */
 
 import { maskEmbeddedIps, maskPublicIp } from './mask-ip';
+import { nodeSourceKey, fetchManagedNodeKeys } from './node-source';
 import type { StatsNodesPayload } from './hooks/useWebSocket';
 
 export type StatsRow = Record<string, unknown>;
@@ -65,6 +66,12 @@ export function buildNodesMessageData(
   nodeRows: StatsRow[],
   networkRows: StatsRow[],
   maskIps = false,
+  /**
+   * (name, chain_id) keys of agent-managed nodes (lib/node-source.ts).
+   * Defaults to empty — every node reads as a peer — so existing callers
+   * that don't (yet) pass this keep working, just without the distinction.
+   */
+  managedNodeKeys: Set<string> = new Set(),
 ): StatsNodesPayload {
   return {
     network: networkRows.map((row) => {
@@ -118,6 +125,9 @@ export function buildNodesMessageData(
       lat: toNumOrNull(row.location_lat),
       lng: toNumOrNull(row.location_lng),
       country: (row.location_country as string | null) ?? null,
+      // Keyed on the RAW (unmasked) name/chain_id — masking is a display
+      // concern and must never affect the join against the managed set.
+      hasApiKey: managedNodeKeys.has(nodeSourceKey(String(row.name ?? ''), row.chain_id as number | string | null)),
     })),
   };
 }
@@ -148,9 +158,15 @@ export async function fetchAnonStatsNodesPayload(
   queryFn: StatsQueryFn,
   onQueryError?: StatsQueryErrorLogger,
 ): Promise<StatsNodesPayload> {
-  const [nodeRows, networkRows] = await Promise.all([
+  const [nodeRows, networkRows, managedNodeKeys] = await Promise.all([
     queryView(queryFn, 'skynet.v_stats_nodes', STATS_NODES_SNAPSHOT_SQL, onQueryError),
     queryView(queryFn, 'skynet.v_stats_network', STATS_NETWORK_SQL, onQueryError),
+    // Bounded, single-query lookup (api_keys is a handful of rows fleet-wide;
+    // see lib/node-source.ts) — never joined against node_metrics.
+    fetchManagedNodeKeys(queryFn).catch((error) => {
+      onQueryError?.('skynet.api_keys', error);
+      return new Set<string>();
+    }),
   ]);
-  return buildNodesMessageData(nodeRows, networkRows, true);
+  return buildNodesMessageData(nodeRows, networkRows, true, managedNodeKeys);
 }

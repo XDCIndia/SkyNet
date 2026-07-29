@@ -47,6 +47,7 @@ let wssStub: { clients: { size: number } };
 let getStatsNodesMock: Mock;
 let getStatsNetworkMock: Mock;
 let getStatsChartsMock: Mock;
+let getManagedNodeKeysCachedMock: Mock;
 let buildNodesMessageDataMock: Mock;
 let buildBlocksMessageDataMock: Mock;
 let broadcastToChannelMock: Mock;
@@ -67,6 +68,10 @@ beforeEach(() => {
   getStatsNodesMock = vi.fn().mockResolvedValue([{ name: 'n1' }]);
   getStatsNetworkMock = vi.fn().mockResolvedValue([{ chain_id: '50' }]);
   getStatsChartsMock = vi.fn().mockResolvedValue([]);
+  // Refs #852/#837/#814: the nodes-channel schedulers now also fetch the
+  // agent-managed (name, chain_id) key set — see getManagedNodeKeysCached()
+  // in ws-server.ts — and pass it through to buildNodesMessageData.
+  getManagedNodeKeysCachedMock = vi.fn().mockResolvedValue(new Set());
   buildNodesMessageDataMock = vi.fn(
     (nodes: unknown, network: unknown, mask?: boolean) => ({ nodes, network, masked: !!mask })
   );
@@ -78,6 +83,7 @@ beforeEach(() => {
     'getStatsNodes',
     'getStatsNetwork',
     'getStatsCharts',
+    'getManagedNodeKeysCached',
     'buildNodesMessageData',
     'buildBlocksMessageData',
     'buildBlocksDataReusingTopMiners',
@@ -94,6 +100,7 @@ beforeEach(() => {
     getStatsNodesMock,
     getStatsNetworkMock,
     getStatsChartsMock,
+    getManagedNodeKeysCachedMock,
     buildNodesMessageDataMock,
     buildBlocksMessageDataMock,
     buildBlocksDataReusingTopMiners,

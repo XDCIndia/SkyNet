@@ -120,9 +120,15 @@ export interface SkyNetNode {
   region: string;
   lastSeen: string;
   uptime: number;
-  cpuPercent: number;
-  memoryPercent: number;
-  diskPercent: number;
+  // Refs #852/#837/#814: agent-only host metrics. null means "no value" —
+  // callers must not coerce this to 0 before checking `hasApiKey`; use
+  // lib/node-source.ts's presentAgentOnlyMetric() to render it, which tells
+  // a peer's structural N/A apart from a managed node's missing sample.
+  cpuPercent: number | null;
+  memoryPercent: number | null;
+  diskPercent: number | null;
+  /** True iff this node has a skynet.api_keys row (agent-managed, not an ethstats-discovered peer). See lib/node-source.ts. */
+  hasApiKey: boolean;
   ipv4?: string;
   ipv6?: string;
   networkHeight?: number;
@@ -157,4 +163,11 @@ export interface FleetStatus {
   offlineNodes: number;
   fleetMaxBlock: number;
   clientDistribution: ClientDistributionItem[];
+  /**
+   * Refs #852/#837/#814: totalNodes above counts BOTH agent-managed nodes
+   * and ethstats-discovered peers together (unchanged semantics). This is
+   * an additive breakdown so a page can say which — never silently mix them
+   * back into one undifferentiated count. See lib/node-source.ts.
+   */
+  nodeSourceCounts?: { total: number; managed: number; peers: number };
 }
