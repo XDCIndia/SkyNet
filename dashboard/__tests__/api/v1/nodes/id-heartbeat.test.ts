@@ -283,4 +283,49 @@ describe('POST /api/v1/nodes/[id]/heartbeat', () => {
       expect(peerInsert).toBeUndefined();
     });
   });
+
+  // #852: disk_percent was populated in 0.262% of node_metrics rows and,
+  // where present, never changed (min == max per node across the whole
+  // table). This sibling route shares the same disk_pct -> system.diskPercent
+  // mapping (via normalizeHeartbeatBody) and INSERT shape as
+  // /api/v1/nodes/heartbeat, so it needs the same writer-value guard: three
+  // consecutive, verbatim Go-agent-shaped bodies with three different
+  // disk_pct samples must land as three different bound values, not one
+  // frozen constant.
+  describe('#852 disk_percent writer', () => {
+    it("tracks each heartbeat's own sample instead of freezing at one value", async () => {
+      const DISK_PERCENT_PARAM_INDEX = 9; // resolvedId, blockHeight, blockHash, peerCount, isSyncing, clientType, version, cpu_percent, memory_percent, disk_percent, ...
+      const samples = [41.7, 52.9, 63.4];
+      const observed: unknown[] = [];
+
+      for (const diskPct of samples) {
+        txClient.query.mockClear();
+        const req = createAuthenticatedRequest('POST', `/api/v1/nodes/${NODE_ID}/heartbeat`, {
+          body: {
+            node_id: NODE_ID,
+            clientType: 'geth',
+            network: 'mainnet',
+            block_height: 1000,
+            disk_pct: diskPct,
+            disk_used_gb: (diskPct / 100) * 500,
+            disk_total_gb: 500,
+            disk_iops: 42,
+          },
+        });
+
+        const res = await POST(req, paramsFor(NODE_ID));
+        expect(res.status).toBe(200);
+
+        const metricsInsert = txClient.query.mock.calls.find(([sql]: [string]) =>
+          sql.includes('INSERT INTO skynet.node_metrics')
+        );
+        expect(metricsInsert, `expected a node_metrics insert for disk_pct=${diskPct}`).toBeDefined();
+        const params = metricsInsert![1] as unknown[];
+        expect(params[DISK_PERCENT_PARAM_INDEX]).toBe(diskPct);
+        observed.push(params[DISK_PERCENT_PARAM_INDEX]);
+      }
+
+      expect(new Set(observed).size).toBe(samples.length);
+    });
+  });
 });
