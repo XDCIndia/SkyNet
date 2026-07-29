@@ -169,6 +169,18 @@ const envSchema = z.object({
   // Share of transaction fees treated as burned (0..1); burn behavior is
   // network/version specific so operators pin it explicitly. Default 0.
   XDC_FEE_BURN_FRACTION: z.coerce.number().min(0).max(1).optional().default(0),
+
+  // Optional /stats stale-node threshold (#878)
+  // Nodes whose `last_seen` is older than this are hidden from the /stats
+  // node list AND excluded from the recomputed network-summary tiles (see
+  // lib/stats-payload.ts) — deletion isn't durable (lib/ethstats-ingest.ts
+  // upserts on (name, chain_id), so a reconnecting peer recreates its own
+  // stale row), so this is a read-time filter, not a cleanup job. One value
+  // consumed by both the /stats SSR snapshot and the WS broadcast so they
+  // can't apply different thresholds. `.int().positive()` because it is
+  // interpolated straight into an `INTERVAL 'N minutes'` SQL literal (see
+  // STATS_NODES_SQL) — never a raw process.env passthrough.
+  STATS_STALE_NODE_MINUTES: z.coerce.number().int().positive().optional().default(15),
 });
 
 export type ValidatedEnv = z.infer<typeof envSchema>;
@@ -250,6 +262,7 @@ function parseEnv(): ValidatedEnv {
       HEALTH_INTERVAL: 60000,
       GITHUB_ORG: 'XDCIndia',
       XDC_FEE_BURN_FRACTION: 0,
+      STATS_STALE_NODE_MINUTES: 15,
     };
   }
 
