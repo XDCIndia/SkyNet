@@ -13,14 +13,27 @@
 #
 # That is the single root cause behind three open issues:
 #   #852  disk_percent populated in 0.262% of rows and frozen where present.
-#         Verified by value shape: whole numbers (0, 55, 79, 80, 83, 84, 85) come
-#         from agent.sh's `df -h`; one-decimal values (41.2, 63.8) come from the
-#         Go agent's gopsutil. Two agent generations coexist in the fleet.
-#   #837  peer_snapshots empty — the agent never sends peer detail.
+#   #837  peer_snapshots empty — no peer detail arriving.
 #   #814  peer mesh has zero edges, downstream of #837.
 #
-# The dashboard-side write paths for all three are already merged and were proven
-# working end to end against a throwaway database. Only the agents are stale.
+# IMPORTANT CORRECTION (2026-07-29, from probing a real node before applying):
+# "stale agents across the fleet" was the WRONG diagnosis. Measured reality:
+#
+#     45 active nodes; only 2 have an api_keys row (agent-provisioned)
+#     the other 43 are ethstats-DISCOVERED peers
+#     lib/ethstats-ingest.ts carries 0 disk references — the protocol has none
+#     the 2 agent-provisioned nodes DO report disk correctly (226/232 samples)
+#
+# The first host probed (xdc01, ssh port 12141) had NO agent service, NO process,
+# NO cron entry and NO script at /usr/local/bin/skynet-agent.sh — only a stale
+# skynet.conf from March. It is an ethstats peer, not a managed node.
+#
+# So the disk/peer gaps are NOT a rollout problem for most of the fleet: those
+# nodes have no agent to refresh, and telemetry the ethstats protocol does not
+# carry can never arrive through it. This script now targets ONLY nodes with an
+# api_keys row, which is the sole set where "refresh the agent" is meaningful.
+# Onboarding an ethstats peer is a different operation (it needs an API key and
+# config) and is deliberately out of scope here.
 #
 # WHAT THIS DOES, AND DELIBERATELY DOES NOT DO
 #
@@ -40,7 +53,7 @@
 #
 # Environment:
 #   SSH_USER   (default: root)
-#   SSH_PORT   (default: 22)
+#   SSH_PORT   (default: 12141 — verified; port 22 is refused on these hosts)
 #   SSH_KEY    (default: ~/.ssh/id_ed25519)
 #   AGENT_URL  (default: the raw main URL used by lib/onboarding.ts)
 #
@@ -52,7 +65,7 @@
 set -euo pipefail
 
 SSH_USER="${SSH_USER:-root}"
-SSH_PORT="${SSH_PORT:-22}"
+SSH_PORT="${SSH_PORT:-12141}"  # this fleet uses a non-standard port; 22 is refused
 SSH_KEY="${SSH_KEY:-$HOME/.ssh/id_ed25519}"
 AGENT_URL="${AGENT_URL:-https://raw.githubusercontent.com/XDCIndia/SkyNet/main/agents/skyone/agent.sh}"
 AGENT_PATH="/usr/local/bin/skynet-agent.sh"
@@ -96,6 +109,14 @@ db() {
 # NULL means the agent predates disk collection entirely. Both need the refresh.
 # ---------------------------------------------------------------------------
 STALE_SQL="
+-- ONLY agent-provisioned nodes. Verified 2026-07-29: of 45 active nodes, just 2
+-- have an api_keys row, i.e. were actually onboarded with the SkyNet agent. The
+-- other 43 are ethstats-DISCOVERED peers — lib/ethstats-ingest.ts writes
+-- skynet.nodes rows for them, and the ethstats protocol carries ZERO disk fields
+-- (grep: 0 disk references in that module). They have no agent to refresh, so
+-- targeting them would INSTALL a new agent on a node that was never onboarded,
+-- with no API key and no config. That is provisioning, not refreshing, and it is
+-- not what this script is for.
 SELECT n.node_ip
 FROM skynet.nodes n
 LEFT JOIN (
@@ -107,6 +128,7 @@ LEFT JOIN (
 ) m ON m.node_id = n.id
 WHERE n.last_seen > NOW() - INTERVAL '10 minutes'
   AND n.node_ip IS NOT NULL
+  AND EXISTS (SELECT 1 FROM skynet.api_keys k WHERE k.node_id = n.id)
   AND (m.samples IS NULL OR m.samples = 0 OR m.mn = m.mx)
 GROUP BY n.node_ip
 ORDER BY n.node_ip;"
@@ -148,7 +170,32 @@ fi
 
 COUNT="$(echo "$TARGETS" | grep -cv '^$' || true)"
 if [[ "$COUNT" == "0" ]]; then
-  ok "No stale nodes found — every active node is already reporting varying disk telemetry."
+  # An empty target list is NOT the same as "nothing is wrong". Distinguish the
+  # two explicitly — reporting success because a query returned no rows is the
+  # false-green failure mode fixed in #850, and it would hide the real state.
+  log "No reachable targets. Checking whether that means healthy or unreachable:"
+  db "
+    SELECT '    ' || LEFT(COALESCE(n.name,'?'), 26)
+           || '  node_ip=' || COALESCE(n.node_ip,'NULL')
+           || '  disk_samples=' || COUNT(m.disk_percent)
+           || CASE WHEN COUNT(m.disk_percent) = 0 THEN '   SILENT'
+                   WHEN MIN(m.disk_percent) = MAX(m.disk_percent) THEN '   FROZEN at ' || MIN(m.disk_percent)
+                   ELSE '   VARYING (healthy)' END
+    FROM skynet.nodes n
+    LEFT JOIN skynet.node_metrics m ON m.node_id = n.id
+      AND m.collected_at > NOW() - INTERVAL '1 hour'
+    WHERE EXISTS (SELECT 1 FROM skynet.api_keys k WHERE k.node_id = n.id)
+    GROUP BY n.id, n.name, n.node_ip
+    ORDER BY 1;"
+  echo
+  warn "If any node above is SILENT or FROZEN but shows node_ip=NULL, this script"
+  warn "CANNOT reach it — skynet.nodes has no address for it, and SSH needs one."
+  warn "That is the state as of 2026-07-29: agent-provisioned nodes are frozen or"
+  warn "silent, and all of them have node_ip=NULL. Refreshing them requires an"
+  warn "address from somewhere other than the database (an inventory, or the"
+  warn "operator who onboarded them), then: $0 --apply --host <ip>"
+  echo
+  warn "Do NOT read an empty target list as a healthy fleet."
   exit 0
 fi
 
