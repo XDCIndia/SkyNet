@@ -108,6 +108,57 @@ export function parseClient(
   return { key: 'unknown', name: 'Unknown', version: null };
 }
 
+/**
+ * Per-client accent colors + lettermark glyphs (issue #870).
+ *
+ * No third-party client logos are embedded anywhere in this app: they are
+ * trademarked marks we have no way to verify a usage licence for from this
+ * environment (no network access), so every client — known or newly-arrived
+ * — gets a neutral single-glyph lettermark instead of a copied brand logo.
+ * See PR #870 for the per-asset provenance note.
+ *
+ * Colors are CSS custom-property references (var(--token)), never literal
+ * hex, so they pass the no-hardcoded-hex lint gate and stay theme-aware.
+ */
+const CLIENT_ACCENT_COLORS: Record<string, string> = {
+  xdc: 'var(--accent-blue)',
+  geth: 'var(--purple)',
+  besu: 'var(--warning)',
+  erigon: 'var(--orange)',
+  reth: 'var(--success)',
+  nethermind: 'var(--pink)',
+  xone: 'var(--cyan)',
+  // Neutral, not part of the rotating fallback palette below — the unknown
+  // bucket should always read as "no data", not as if it were a real client.
+  unknown: 'var(--text-muted)',
+};
+
+/** Stable-by-rank colors for client keys with no fixed accent above. */
+const CLIENT_ACCENT_FALLBACKS = ['var(--critical)', 'var(--accent-blue-light)'];
+
+/**
+ * Accent color for a client key. `rank` (0-based position in a
+ * count-sorted group list) keeps an unrecognized client's color stable
+ * across a single render even though it has no fixed assignment.
+ */
+export function clientAccentColor(key: string, rank = 0): string {
+  return CLIENT_ACCENT_COLORS[key] ?? CLIENT_ACCENT_FALLBACKS[rank % CLIENT_ACCENT_FALLBACKS.length] ?? 'var(--critical)';
+}
+
+/**
+ * Single-glyph lettermark for a client's neutral avatar mark. `unknown`
+ * always renders '?' regardless of its display name (so it can never be
+ * confused with a real client whose name happens to start with "U"); any
+ * other key — including ones this app has never seen before, since client
+ * types arrive dynamically from node telemetry — uses the first letter of
+ * its display name, falling back to '?' if the name is empty.
+ */
+export function clientMarkGlyph(key: string, name: string): string {
+  if (key === 'unknown') return '?';
+  const label = name.trim();
+  return label.length > 0 ? label.charAt(0).toUpperCase() : '?';
+}
+
 export interface ClientDiversityEntry {
   /** Raw client type (may be null — falls back to parsing clientVersion). */
   clientType: string | null;

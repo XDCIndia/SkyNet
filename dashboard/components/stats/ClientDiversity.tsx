@@ -5,11 +5,13 @@ import Link from 'next/link';
 import { AlertTriangle, Boxes } from 'lucide-react';
 import {
   aggregateClientDiversity,
+  clientAccentColor,
   findSuperminorityRisk,
   SUPERMINORITY_THRESHOLD_PCT,
   type ClientDiversityEntry,
   type ClientDiversityGroup,
 } from '@/lib/clients';
+import ClientLogo from '@/components/clients/ClientLogo';
 
 export interface ClientDiversityProps {
   /** Nodes to count — pass only the ones that should represent the live fleet. */
@@ -22,24 +24,12 @@ export interface ClientDiversityProps {
   trendLink?: boolean;
 }
 
-/**
- * Stable per-client colors (CSS vars from globals.css). Known clients get a
- * fixed color so the bar doesn't reshuffle between polls; anything new falls
- * back to the rotation by rank.
- */
-const KEY_COLORS: Record<string, string> = {
-  xdc: 'var(--accent-blue)',
-  geth: 'var(--purple)',
-  besu: 'var(--warning)',
-  erigon: 'var(--orange)',
-  reth: 'var(--success)',
-  nethermind: 'var(--pink)',
-  xone: 'var(--cyan)',
-};
-const FALLBACK_COLORS = ['var(--critical)', 'var(--accent-blue-light)'];
-
+// Per-client accent colors + lettermarks (issue #870) live in lib/clients.ts
+// as clientAccentColor()/clientMarkGlyph() — shared with ClientLogo so the
+// legend dot, the stacked bar segment and the lettermark avatar are always
+// the same color for a given client.
 function groupColor(group: ClientDiversityGroup, rank: number): string {
-  return KEY_COLORS[group.key] ?? FALLBACK_COLORS[rank % FALLBACK_COLORS.length] ?? 'var(--critical)';
+  return clientAccentColor(group.key, rank);
 }
 
 function versionSummary(group: ClientDiversityGroup): string {
@@ -126,11 +116,11 @@ export default function ClientDiversity({ entries, groups: groupsProp, context, 
         {groups.map((g, i) => (
           <li key={g.key} className="min-w-0">
             <div className="flex items-center gap-2">
-              <span
-                aria-hidden="true"
-                className="inline-block w-2.5 h-2.5 rounded-xl shrink-0"
-                style={{ backgroundColor: groupColor(g, i) }}
-              />
+              {/* #870: per-client lettermark, same accent color as the bar
+                  segment above. Additive only — the text label right next
+                  to it is what actually names the client (colour alone,
+                  and colour-blind readers, aren't relied on). */}
+              <ClientLogo clientKey={g.key} name={g.name} rank={i} />
               <span className="text-sm font-medium text-[var(--text-primary)] truncate">
                 {g.name}
               </span>
@@ -138,7 +128,7 @@ export default function ClientDiversity({ entries, groups: groupsProp, context, 
                 {g.count} · {g.pct}%
               </span>
             </div>
-            <p className="mt-0.5 pl-[18px] text-xs font-mono text-[var(--text-tertiary)] truncate">
+            <p className="mt-0.5 pl-7 text-xs font-mono text-[var(--text-tertiary)] truncate">
               {versionSummary(g)}
             </p>
           </li>
