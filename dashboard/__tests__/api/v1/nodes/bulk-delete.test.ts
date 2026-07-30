@@ -117,7 +117,7 @@ describe('POST /api/v1/nodes/bulk-delete', () => {
     expect(auditCalls).toHaveLength(1);
   });
 
-  it('does not fail the request when the audit log write fails (#812)', async () => {
+  it('does not fail the request when the audit log write fails, but surfaces it (#812/#892)', async () => {
     const ids = ['550e8400-e29b-41d4-a716-446655440000'];
 
     mockWithTransaction.mockImplementation(async (fn: any) => {
@@ -133,12 +133,14 @@ describe('POST /api/v1/nodes/bulk-delete', () => {
     });
 
     // auditLog() catches this internally (services/audit-log.ts) and logs
-    // loudly instead of throwing — simulate that failure mode here.
+    // loudly instead of throwing — the deletes already committed inside
+    // withTransaction() above, so aborting here would misreport a delete
+    // that already succeeded as a failure (#892). Simulate that failure mode.
     mockQuery.mockImplementation((sql: string) => {
       if (sql.includes('INSERT INTO skynet.audit_log')) {
         return Promise.reject(new Error('audit_log insert failed'));
       }
-      return Promise.resolve({ rows: [] });
+      return Promise.resolve({ rows: [] }); // includes the fallback INSERT INTO skynet.alerts
     });
 
     const req = createAuthenticatedRequest('POST', '/api/v1/nodes/bulk-delete', {
@@ -151,6 +153,17 @@ describe('POST /api/v1/nodes/bulk-delete', () => {
     expect(res.status).toBe(200);
     expect(data.success).toBe(true);
     expect(data.summary).toEqual({ total: 1, deleted: 1, failed: 0 });
+    // #892: the deletion succeeded regardless, but the response must say the
+    // audit trail is degraded rather than pretending it landed.
+    expect(data.auditWarning).toMatch(/1 of 1 deletions failed to record an audit log entry/);
+
+    // #892: failure is also raised as a critical, deduped alert.
+    const alertCall = mockQuery.mock.calls.find(([sql]: [string]) =>
+      sql.includes('INSERT INTO skynet.alerts')
+    );
+    expect(alertCall).toBeDefined();
+    const [, alertParams] = alertCall as [string, any[]];
+    expect(alertParams[2]).toBe('audit-log-failure-node.delete');
   });
 
   // Post-merge fix: Postgres always returns uuid columns lowercased, but

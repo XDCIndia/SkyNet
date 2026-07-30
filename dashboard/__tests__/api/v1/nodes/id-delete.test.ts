@@ -58,7 +58,7 @@ describe('DELETE /api/v1/nodes/[id] — deactivate + audit trail (#812)', () => 
     expect(params[4]).toBe('victim'); // target_name
   });
 
-  it('does not fail the deactivation when the audit log write fails', async () => {
+  it('does not fail the deactivation when the audit log write fails, but surfaces it (#892)', async () => {
     mockQuery.mockReset();
     mockQuery.mockImplementation((sql: string) => {
       if (sql.includes('INSERT INTO skynet.audit_log')) {
@@ -67,6 +67,7 @@ describe('DELETE /api/v1/nodes/[id] — deactivate + audit trail (#812)', () => 
       if (sql.includes('SELECT id, name, is_active FROM skynet.nodes')) {
         return Promise.resolve({ rows: [{ id: NODE_ID, name: 'victim', is_active: true }], rowCount: 1 });
       }
+      // includes the fallback INSERT INTO skynet.alerts
       return Promise.resolve({ rows: [], rowCount: 0 });
     });
 
@@ -84,5 +85,14 @@ describe('DELETE /api/v1/nodes/[id] — deactivate + audit trail (#812)', () => 
 
     expect(res.status).toBe(200);
     expect(body.success).toBe(true);
+    // #892: deactivation already committed inside withTransaction() above —
+    // aborting here would misreport that as a failure. The response instead
+    // says the audit trail is degraded.
+    expect(body.auditWarning).toMatch(/audit log entry failed to record/);
+
+    const alertCall = mockQuery.mock.calls.find(([sql]: [string]) =>
+      sql.includes('INSERT INTO skynet.alerts')
+    );
+    expect(alertCall).toBeDefined();
   });
 });

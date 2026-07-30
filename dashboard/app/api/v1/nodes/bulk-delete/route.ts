@@ -106,11 +106,15 @@ async function postHandler(request: NextRequest) {
   });
 
   // Audit trail (#812) — one entry per node actually deleted. Runs after the
-  // transaction has already committed; auditLog() swallows its own errors
-  // (logged loudly via logger.error inside the service) so a broken audit
-  // write can never undo or fail the delete that already happened.
+  // transaction has already committed, so a broken audit write cannot undo
+  // or fail the delete that already happened — that already-committed rows
+  // are what makes fail-closed wrong here (#892): aborting would report
+  // failure for deletes that already succeeded. auditLog() never throws; it
+  // logs, raises a critical skynet.alerts row (deduped, so 75 failures page
+  // once, not 75 times), and returns `{ ok }` so we can count and surface
+  // any that failed instead of only logging them.
   const meta = extractRequestMeta(request, auth);
-  await Promise.all(
+  const auditResults = await Promise.all(
     results.deleted.map((node) =>
       auditLog({
         actor: meta.actor,
@@ -124,6 +128,13 @@ async function postHandler(request: NextRequest) {
       })
     )
   );
+  const auditFailures = auditResults.filter((r) => !r.ok).length;
+  if (auditFailures > 0) {
+    logger.error('Bulk delete: audit log entries failed to record', {
+      auditFailures,
+      deletedCount: results.deleted.length,
+    });
+  }
 
   return NextResponse.json({
     success: true,
@@ -134,6 +145,9 @@ async function postHandler(request: NextRequest) {
       deleted: results.deleted.length,
       failed: results.errors.length,
     },
+    // #892: nodes above are already deleted regardless of this count — it
+    // only flags how many are missing an audit-log entry (see alerts).
+    ...(auditFailures > 0 ? { auditWarning: `${auditFailures} of ${results.deleted.length} deletions failed to record an audit log entry.` } : {}),
   });
 }
 
