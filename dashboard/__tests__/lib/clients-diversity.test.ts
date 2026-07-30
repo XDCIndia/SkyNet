@@ -1,7 +1,9 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
   aggregateClientDiversity,
+  computeClientCoverage,
   findSuperminorityRisk,
+  KNOWN_CLIENT_KEYS,
   SUPERMINORITY_THRESHOLD_PCT,
   type ClientDiversityEntry,
 } from '@/lib/clients';
@@ -234,5 +236,146 @@ describe('fetchDiversityTrend', () => {
       throw err;
     });
     expect(await fetchDiversityTrend(queryFn, 90)).toEqual([]);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────
+// Per-network client coverage (#909) — computeClientCoverage
+// ─────────────────────────────────────────────────────────────
+
+describe('computeClientCoverage', () => {
+  it('counts present clients correctly, with a measured value', () => {
+    const chain = aggregateClientDiversity([...entriesOf('geth', 8), ...entriesOf('erigon', 1)]);
+    const fleet = chain; // this chain IS the whole fleet in this scenario
+    const coverage = computeClientCoverage(chain, fleet);
+
+    const geth = coverage.find(c => c.key === 'geth')!;
+    expect(geth.state).toBe('present');
+    expect(geth.presence).toEqual({ measured: true, value: { count: 8, pct: 88.9 } });
+
+    const erigon = coverage.find(c => c.key === 'erigon')!;
+    expect(erigon.state).toBe('present');
+    expect(erigon.presence).toEqual({ measured: true, value: { count: 1, pct: 11.1 } });
+  });
+
+  it('distinguishes "absent here, present elsewhere" from "absent everywhere"', () => {
+    // The issue's own worked example: chain 20931 has erigon + geth; nethermind
+    // and reth run elsewhere in the fleet; besu runs nowhere at all.
+    const chain20931 = aggregateClientDiversity([...entriesOf('erigon', 1), ...entriesOf('geth', 8)]);
+    const fleet = aggregateClientDiversity([
+      ...entriesOf('erigon', 5),
+      ...entriesOf('geth', 20),
+      ...entriesOf('nethermind', 4),
+      ...entriesOf('reth', 3),
+      // no besu anywhere
+    ]);
+
+    const coverage = computeClientCoverage(chain20931, fleet);
+    const byKey = Object.fromEntries(coverage.map(c => [c.key, c]));
+
+    expect(byKey.erigon?.state).toBe('present');
+    expect(byKey.geth?.state).toBe('present');
+    expect(byKey.nethermind?.state).toBe('absent-elsewhere');
+    expect(byKey.reth?.state).toBe('absent-elsewhere');
+    expect(byKey.besu?.state).toBe('absent-fleet');
+
+    // The two absent states must read differently — never collapsed into one bucket.
+    expect(byKey.nethermind?.presence.measured).toBe(false);
+    expect(byKey.besu?.presence.measured).toBe(false);
+    if (!byKey.nethermind!.presence.measured && !byKey.besu!.presence.measured) {
+      expect(byKey.nethermind!.presence.reason).not.toEqual(byKey.besu!.presence.reason);
+      expect(byKey.nethermind!.presence.reason).toMatch(/not yet syncing here/i);
+      expect(byKey.besu!.presence.reason).toMatch(/not deployed/i);
+    }
+  });
+
+  it('never fabricates a count/pct for an absent client — presence is unmeasured, not zero', () => {
+    const chain = aggregateClientDiversity(entriesOf('geth', 5));
+    const fleet = aggregateClientDiversity([...entriesOf('geth', 5), ...entriesOf('besu', 2)]);
+    const coverage = computeClientCoverage(chain, fleet);
+
+    const besu = coverage.find(c => c.key === 'besu')!;
+    expect(besu.state).toBe('absent-elsewhere');
+    expect(besu.presence.measured).toBe(false);
+    // The discriminated union must not expose count/pct at all on this branch.
+    expect(besu.presence).not.toHaveProperty('value.count');
+    expect((besu.presence as { value: null }).value).toBeNull();
+    expect(typeof (besu.presence as { reason: string }).reason).toBe('string');
+    expect((besu.presence as { reason: string }).reason.length).toBeGreaterThan(0);
+  });
+
+  it('renders a novel client_type present on the chain even though it is not in KNOWN_CLIENT_KEYS', () => {
+    const chain = aggregateClientDiversity([...entriesOf('geth', 3), ...entriesOf('quantumclient', 2)]);
+    const fleet = chain;
+    const coverage = computeClientCoverage(chain, fleet);
+
+    expect(KNOWN_CLIENT_KEYS).not.toContain('quantumclient');
+    const novel = coverage.find(c => c.key === 'quantumclient')!;
+    expect(novel).toBeDefined();
+    expect(novel.state).toBe('present');
+    expect(novel.presence).toEqual({ measured: true, value: { count: 2, pct: 40 } });
+  });
+
+  it('works for a single-client chain without special-casing', () => {
+    const chain919191 = aggregateClientDiversity(entriesOf('geth', 5));
+    const fleet = aggregateClientDiversity([
+      ...entriesOf('geth', 20),
+      ...entriesOf('erigon', 5),
+      ...entriesOf('nethermind', 4),
+      ...entriesOf('reth', 3),
+      ...entriesOf('besu', 5),
+    ]);
+    const coverage = computeClientCoverage(chain919191, fleet);
+    const byKey = Object.fromEntries(coverage.map(c => [c.key, c]));
+
+    expect(byKey.geth?.state).toBe('present');
+    for (const key of ['erigon', 'nethermind', 'reth', 'besu']) {
+      expect(byKey[key]?.state).toBe('absent-elsewhere');
+      expect(byKey[key]?.presence.measured).toBe(false);
+    }
+  });
+
+  it('degenerates correctly for an all-networks scope: absent-elsewhere never fires', () => {
+    // When chainGroups IS the fleet (the "All networks" view), there is no
+    // "elsewhere" left — every known-but-missing client must be absent-fleet.
+    const all = aggregateClientDiversity([...entriesOf('geth', 10), ...entriesOf('erigon', 2)]);
+    const coverage = computeClientCoverage(all, all);
+    const missing = coverage.filter(c => c.state !== 'present');
+    expect(missing.length).toBeGreaterThan(0);
+    for (const m of missing) expect(m.state).toBe('absent-fleet');
+  });
+
+  it('a client whose only node went stale counts as absent, consistently with #878', () => {
+    // Staleness filtering happens upstream (lib/stats-payload.ts's 15-minute
+    // filter): a stale node is simply never in the entries handed to
+    // aggregateClientDiversity(). Simulate that here — besu had a node once,
+    // but it is not in either the chain or fleet entries anymore.
+    const chain = aggregateClientDiversity(entriesOf('geth', 4));
+    const fleet = aggregateClientDiversity(entriesOf('geth', 4)); // besu's only node went stale fleet-wide too
+    const coverage = computeClientCoverage(chain, fleet);
+    const besu = coverage.find(c => c.key === 'besu')!;
+    expect(besu.state).toBe('absent-fleet');
+    expect(besu.presence.measured).toBe(false);
+  });
+
+  it('sorts present clients by count descending, then absent-elsewhere, then absent-fleet', () => {
+    const chain = aggregateClientDiversity([...entriesOf('geth', 2), ...entriesOf('erigon', 9)]);
+    const fleet = aggregateClientDiversity([
+      ...entriesOf('geth', 2),
+      ...entriesOf('erigon', 9),
+      ...entriesOf('nethermind', 1),
+    ]);
+    const coverage = computeClientCoverage(chain, fleet);
+    const states = coverage.map(c => c.state);
+    // present entries (sorted by count desc) precede absent-elsewhere, which
+    // precedes absent-fleet.
+    const firstNonPresent = states.findIndex(s => s !== 'present');
+    expect(states.slice(0, firstNonPresent)).toEqual(
+      states.slice(0, firstNonPresent).slice().sort((a, b) => (a === 'present' ? -1 : 1))
+    );
+    expect(coverage[0]?.key).toBe('erigon'); // 9 nodes > geth's 2
+    expect(coverage.findIndex(c => c.key === 'nethermind')).toBeGreaterThan(
+      coverage.findIndex(c => c.key === 'geth')
+    );
   });
 });

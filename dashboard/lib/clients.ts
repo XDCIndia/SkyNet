@@ -13,6 +13,8 @@
  * count clients ethernodes.org-style.
  */
 
+import { measuredValue, unmeasured, type Measured } from './measured-contract';
+
 export interface ParsedClient {
   /** Lowercase stable grouping key: 'xdc', 'geth', 'besu', 'erigon', ... */
   key: string;
@@ -241,4 +243,115 @@ export function findSuperminorityRisk(
   const top = groups.find(g => g.pct > thresholdPct);
   if (!top) return null;
   return { key: top.key, name: top.name, count: top.count, pct: top.pct };
+}
+
+/**
+ * The execution client implementations XDC's multi-client fleet is designed
+ * to run (issue #909) — geth, erigon, reth, besu, nethermind.
+ *
+ * This is NOT an admission allowlist: chain and client admission are both
+ * deliberately dynamic (#826), so a client_type this app has never seen
+ * still parses (parseClient), colors (clientAccentColor) and lettermarks
+ * (clientMarkGlyph) normally, and a novel client that DOES have nodes on a
+ * chain shows up as present in aggregateClientDiversity() regardless of
+ * whether its key is listed here.
+ *
+ * This list exists for exactly one purpose: computeClientCoverage() below
+ * needs an a-priori idea of "what clients could be running" to ever say a
+ * client is missing. Telemetry only ever reports what IS deployed — there is
+ * no signal at all for a client that was never deployed anywhere, so
+ * "besu has never run in this fleet" can only be known by checking recent
+ * telemetry for besu against a list of clients we expect to care about, not
+ * by inferring it from data that (by definition) doesn't exist.
+ *
+ * The legacy 'xdc' client (the original XDC v2.x node, still deployed
+ * alongside the modern fork — see parseClient()'s oldxdc handling) and the
+ * 'xone' fork brand are deliberately excluded: they are not part of the
+ * geth/erigon/reth/besu/nethermind multi-client-diversity story this view
+ * reports on.
+ */
+export const KNOWN_CLIENT_KEYS: readonly string[] = ['besu', 'erigon', 'geth', 'nethermind', 'reth'];
+
+export type ClientCoverageState = 'present' | 'absent-elsewhere' | 'absent-fleet';
+
+export interface ClientCoverageEntry {
+  key: string;
+  name: string;
+  state: ClientCoverageState;
+  /**
+   * Node count + share for this scope. `measured: true` only in the
+   * 'present' state — there is nothing to measure for a client with zero
+   * nodes here (#909's hard requirement: no fabricated sync value for an
+   * absent client). The `reason` on the unmeasured branches doubles as the
+   * user-facing distinction between the two absent cases.
+   */
+  presence: Measured<{ count: number; pct: number }>;
+}
+
+/**
+ * Per-network client coverage (#909): which known client implementations
+ * are present on this chain, and — for the ones that aren't — whether they
+ * are running elsewhere in the fleet ("not yet syncing here") or nowhere at
+ * all ("not deployed in this fleet"). Collapsing those two into one generic
+ * "missing" bucket would tell a viewer that a client with zero nodes
+ * anywhere, ever, is merely mid-rollout on this chain, which is false.
+ *
+ * `chainGroups` and `fleetGroups` are both `aggregateClientDiversity()`
+ * output — `chainGroups` scoped to the network being viewed, `fleetGroups`
+ * across the whole (already staleness-filtered, #878) fleet. Passing the
+ * same value for both (e.g. an "All networks" view) degenerates correctly:
+ * every known client is either present or absent-fleet, never
+ * absent-elsewhere, since there is no "elsewhere" left to be present in.
+ *
+ * A client present on this chain but not in `knownKeys` (a novel
+ * `client_type`, #826) still appears, in the 'present' state — the union of
+ * `knownKeys` and `chainGroups`' own keys is what gets ranked, not
+ * `knownKeys` alone.
+ */
+export function computeClientCoverage(
+  chainGroups: ClientDiversityGroup[],
+  fleetGroups: ClientDiversityGroup[],
+  knownKeys: readonly string[] = KNOWN_CLIENT_KEYS
+): ClientCoverageEntry[] {
+  const chainByKey = new Map(chainGroups.map(g => [g.key, g]));
+  const fleetKeys = new Set(fleetGroups.map(g => g.key));
+  const allKeys = new Set<string>([...knownKeys, ...chainGroups.map(g => g.key)]);
+
+  const entries: ClientCoverageEntry[] = Array.from(allKeys).map((key) => {
+    const present = chainByKey.get(key);
+    if (present) {
+      return {
+        key,
+        name: present.name,
+        state: 'present',
+        presence: measuredValue({ count: present.count, pct: present.pct }),
+      };
+    }
+
+    const name = parseClient(null, key).name;
+    const onFleet = fleetKeys.has(key);
+    return {
+      key,
+      name,
+      state: onFleet ? 'absent-elsewhere' : 'absent-fleet',
+      presence: unmeasured<{ count: number; pct: number }>(
+        onFleet
+          ? `${name} is running on other networks but has no recent node on this one — not yet syncing here.`
+          : `${name} has no recent node anywhere in this fleet — not deployed on any network.`
+      ),
+    };
+  });
+
+  const stateRank = (s: ClientCoverageState): number =>
+    s === 'present' ? 0 : s === 'absent-elsewhere' ? 1 : 2;
+
+  return entries.sort((a, b) => {
+    const rankDiff = stateRank(a.state) - stateRank(b.state);
+    if (rankDiff !== 0) return rankDiff;
+    if (a.state === 'present' && a.presence.measured && b.presence.measured) {
+      const countDiff = b.presence.value.count - a.presence.value.count;
+      if (countDiff !== 0) return countDiff;
+    }
+    return a.name.localeCompare(b.name);
+  });
 }
