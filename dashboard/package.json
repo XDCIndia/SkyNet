@@ -27,6 +27,7 @@
     "openapi:check": "node scripts/openapi-check.mjs",
     "schema:dump": "pg_dump -U skynet -d skynet --schema-only --no-owner --no-privileges --schema=skynet > lib/db/schema.sql",
     "schema:check": "node scripts/schema-check.mjs",
+    "migrations:check-ids": "node scripts/check-migration-ids.mjs",
     "stats:parity": "tsx scripts/stats-parity.ts",
     "smoke": "node scripts/post-deploy-smoke.mjs"
   },

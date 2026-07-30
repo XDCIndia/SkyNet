@@ -5,10 +5,15 @@
 #   bash dashboard/scripts/install-hooks.sh
 #
 # Hooks installed:
-#   pre-push (advisory schema-drift warning)
+#   pre-push   (advisory schema-drift warning)
+#   pre-commit (BLOCKING migration-id gate, #885 — only runs when the commit
+#               touches dashboard/migrations/)
 #
-# All hooks are advisory by default (exit 0 even on failure) — CI is the
-# authoritative enforcement point. See each hook script for details.
+# Most hooks here are advisory by default (exit 0 even on failure) — CI is
+# the authoritative enforcement point. pre-commit is the one exception: it
+# blocks on a colliding/missing/loose migration id, since that bug class has
+# caused three production incidents (#778, #774, #228). See each hook script
+# for details.
 
 set -euo pipefail
 
@@ -36,6 +41,7 @@ install_hook() {
 }
 
 install_hook "pre-push.hook" "pre-push"
+install_hook "pre-commit.hook" "pre-commit"
 
 echo ""
 echo "Git hooks installed. To skip a hook on a specific operation use --no-verify."

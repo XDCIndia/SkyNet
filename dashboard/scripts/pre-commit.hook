@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# pre-commit hook — migration-id gate (#885).
+#
+# Blocks a commit that stages a colliding, missing-down, orphan-down, or
+# loose migration file — i.e. the same check as
+# scripts/check-migration-ids.mjs / dashboard/__tests__/scripts/check-migration-ids.test.ts,
+# run locally at commit time instead of waiting for CI or a deploy.
+#
+# Install via: bash dashboard/scripts/install-hooks.sh
+# To skip on a specific commit: git commit --no-verify
+#
+# Unlike pre-push.hook this one is NOT advisory: a duplicate migration id has
+# caused three production incidents (#778, #774, #228), so this hook exits
+# non-zero and blocks the commit. It only runs at all when the commit
+# actually touches dashboard/migrations/, so it costs nothing on unrelated
+# commits.
+
+REPO_ROOT="$(git rev-parse --show-toplevel)"
+DASHBOARD_DIR="${REPO_ROOT}/dashboard"
+
+if ! git diff --cached --name-only | grep -q '^dashboard/migrations/'; then
+  exit 0
+fi
+
+if ! command -v node &>/dev/null; then
+  echo "[pre-commit] node not found — skipping migration-id gate (CI will still enforce it)"
+  exit 0
+fi
+
+echo "[pre-commit] Checking migration ids (#885)..."
+
+if node "${DASHBOARD_DIR}/scripts/check-migration-ids.mjs"; then
+  exit 0
+fi
+
+echo ""
+echo "BLOCKED: migration id gate failed (see errors above)."
+echo "Fix the colliding/missing/loose id(s), or run:"
+echo "  git commit --no-verify"
+echo "to bypass locally (CI's migration-id-gate job will still catch it)."
+exit 1
