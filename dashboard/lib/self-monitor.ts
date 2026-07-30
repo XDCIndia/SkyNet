@@ -221,11 +221,45 @@ export interface IngestorLag {
 /** Last block ingested and how far the ingest pipeline lags behind wall-clock. */
 export async function computeIngestorLag(): Promise<IngestorLag> {
   try {
-    const result = await query<{ last_block: string | null; last_ingest: string | null }>(
-      `SELECT MAX(block_height) AS last_block, MAX(collected_at) AS last_ingest
-         FROM skynet.node_metrics`
+    // Two queries on purpose — the fields need different treatment, and the
+    // single unbounded aggregate they replace was the slowest thing in
+    // /api/v1/health by an order of magnitude.
+    //
+    // `SELECT MAX(block_height), MAX(collected_at) FROM node_metrics` with no
+    // WHERE was a Parallel Seq Scan over 12.28M rows: measured 903ms, and
+    // growing with the table (5.4M rows one day earlier). buildHealthPayload
+    // runs this inside a Promise.all, so it set the floor for the whole health
+    // endpoint — ~700ms of an ~720ms response, while the four reported checks
+    // summed to 21ms. The beacon is polled, so that cost is paid constantly.
+    //
+    // 1. lastIngestAt is deliberately NOT bounded to a window. It drives
+    //    lagSeconds, and a stale ingestor must report "3 hours behind", not
+    //    null — bounding it would turn very-stale into unknown, the same
+    //    absent-vs-unhealthy conflation fixed in #850. ORDER BY + LIMIT 1 walks
+    //    idx_metrics_collected_at and returns in 0.042ms, giving a value
+    //    identical to the old MAX.
+    const ingestResult = await query<{ last_ingest: string | null }>(
+      `SELECT collected_at AS last_ingest
+         FROM skynet.node_metrics
+         ORDER BY collected_at DESC
+         LIMIT 1`
     );
-    const row = result.rows[0];
+    // 2. lastBlockIngested DOES need a bounded MAX, and cannot use the latest
+    //    row's own block_height: some nodes report block_height = 0 as a
+    //    sentinel, and the newest row is currently one of them, so the latest
+    //    row would report 0 while the real recent tip is ~83.7M. A 15-minute
+    //    MAX is index-driven (24ms) and is what "last block ingested" means —
+    //    a global MAX across all retained history is no more correct, just
+    //    slower and potentially staler.
+    const blockResult = await query<{ last_block: string | null }>(
+      `SELECT MAX(block_height) AS last_block
+         FROM skynet.node_metrics
+         WHERE collected_at > NOW() - INTERVAL '15 minutes'`
+    );
+    const row = {
+      last_block: blockResult.rows[0]?.last_block ?? null,
+      last_ingest: ingestResult.rows[0]?.last_ingest ?? null,
+    };
     const lastIngestAt = row?.last_ingest ?? null;
     return {
       lastBlockIngested: row?.last_block != null ? Number(row.last_block) : null,

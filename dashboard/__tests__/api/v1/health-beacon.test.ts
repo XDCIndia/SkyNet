@@ -34,8 +34,16 @@ function mockHealthyDb() {
         ],
       };
     }
+    // #health-perf: computeIngestorLag now issues TWO queries — an
+    // index-driven ORDER BY/LIMIT 1 for last_ingest (so a stale
+    // ingestor still reports a real lag rather than null) and a
+    // 15-minute bounded MAX for last_block. The old single unbounded
+    // aggregate scanned 12.28M rows at 903ms.
+    if (sql.includes('ORDER BY collected_at DESC')) {
+      return { rows: [{ last_ingest: now }] };
+    }
     if (sql.includes('MAX(block_height)')) {
-      return { rows: [{ last_block: '89234567', last_ingest: now }] };
+      return { rows: [{ last_block: '89234567' }] };
     }
     return { rows: [] };
   });
@@ -61,8 +69,16 @@ function mockHealthyReadsBrokenWrite(writeError: Error) {
         ],
       };
     }
+    // #health-perf: computeIngestorLag now issues TWO queries — an
+    // index-driven ORDER BY/LIMIT 1 for last_ingest (so a stale
+    // ingestor still reports a real lag rather than null) and a
+    // 15-minute bounded MAX for last_block. The old single unbounded
+    // aggregate scanned 12.28M rows at 903ms.
+    if (sql.includes('ORDER BY collected_at DESC')) {
+      return { rows: [{ last_ingest: now }] };
+    }
     if (sql.includes('MAX(block_height)')) {
-      return { rows: [{ last_block: '89234567', last_ingest: now }] };
+      return { rows: [{ last_block: '89234567' }] };
     }
     return { rows: [] };
   });
@@ -143,7 +159,9 @@ describe('GET /api/v1/health beacon (#690)', () => {
       if (sql.includes('FROM skynet.nodes')) return { rows: [{ node_count: '3' }] };
       if (sql.includes('MAX(collected_at) AS last_heartbeat')) return { rows: [{ last_heartbeat: stale }] };
       if (sql.includes('skynet.self_metrics')) return { rows: [] };
-      if (sql.includes('MAX(block_height)')) return { rows: [{ last_block: '100', last_ingest: stale }] };
+      // #health-perf: two queries now — index-driven last_ingest, bounded MAX for last_block.
+      if (sql.includes('ORDER BY collected_at DESC')) return { rows: [{ last_ingest: stale }] };
+      if (sql.includes('MAX(block_height)')) return { rows: [{ last_block: '100' }] };
       return { rows: [] };
     });
 
