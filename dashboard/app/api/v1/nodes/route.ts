@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query, queryOne } from '@/lib/db';
 import { authenticateRequest } from '@/lib/auth';
-import { HOST_TELEMETRY_SQL } from '@/lib/node-metrics-stream';
 
 // Hits Postgres at request time — must never be pre-rendered at build.
 export const dynamic = 'force-dynamic';
@@ -95,20 +94,20 @@ export async function GET(request: NextRequest) {
         m.peer_count,
         m.is_syncing,
         m.sync_percent,
-        h.cpu_percent,
-        h.memory_percent,
-        h.disk_percent,
-        h.disk_used_gb,
-        h.disk_total_gb,
+        m.cpu_percent,
+        m.memory_percent,
+        m.disk_percent,
+        m.disk_used_gb,
+        m.disk_total_gb,
         m.tx_pool_pending,
         m.tx_pool_queued,
         m.rpc_latency_ms,
         m.client_version,
         m.node_type,
-        h.os_type,
-        h.os_release,
-        h.os_arch,
-        h.kernel_version,
+        m.os_type,
+        m.os_release,
+        m.os_arch,
+        m.kernel_version,
         m.collected_at   AS metrics_at,
         n.sync_started_at,
         n.sync_completed_at,
@@ -116,34 +115,12 @@ export async function GET(request: NextRequest) {
         n.sync_start_block,
         n.sync_target_block
       FROM skynet.nodes n
-      -- #886: node_metrics holds two streams sharing one schema — ethstats
-      -- per-block chain events (block_height/peer_count/is_syncing/
-      -- sync_percent/tx_pool/rpc_latency_ms, never cpu/memory/disk/OS) and
-      -- collector/agent host telemetry (adds cpu/memory/disk/OS/storage,
-      -- and is the only stream to set them). A single "SELECT * ... ORDER BY
-      -- collected_at DESC LIMIT 1" lateral join would silently null the
-      -- host-only columns the moment the two streams' node_id sets stop
-      -- being disjoint (they are today — verified 2026-07-30 — but nothing
-      -- enforces it, see lib/node-metrics-stream.ts), so this is split into
-      -- one lateral join per stream instead.
       LEFT JOIN LATERAL (
-        SELECT block_height, peer_count, is_syncing, sync_percent,
-               tx_pool_pending, tx_pool_queued, rpc_latency_ms,
-               client_version, node_type, collected_at
-        FROM skynet.node_metrics
+        SELECT * FROM skynet.node_metrics
         WHERE node_id = n.id
         ORDER BY collected_at DESC
         LIMIT 1
       ) m ON true
-      LEFT JOIN LATERAL (
-        SELECT cpu_percent, memory_percent, disk_percent, disk_used_gb,
-               disk_total_gb, os_type, os_release, os_arch, kernel_version
-        FROM skynet.node_metrics
-        WHERE node_id = n.id
-          AND ${HOST_TELEMETRY_SQL}
-        ORDER BY collected_at DESC
-        LIMIT 1
-      ) h ON true
       ${where}
       ORDER BY n.last_heartbeat DESC NULLS LAST
       LIMIT $${params.length - 1}
