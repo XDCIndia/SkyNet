@@ -24,4 +24,10 @@ describe('NodeComparison', () => {
     const html = renderToStaticMarkup(<NodeComparison nodes={nodes} />);
     expect(html).toContain('Select at least 2 nodes');
   });
+
+  it('#889: renders a distinct empty state for zero fleet nodes, not the selection prompt', () => {
+    const html = renderToStaticMarkup(<NodeComparison nodes={[]} />);
+    expect(html).toContain('No fleet nodes available to compare.');
+    expect(html).not.toContain('Select at least 2 nodes');
+  });
 });

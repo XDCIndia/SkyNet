@@ -12,7 +12,7 @@ import {
   ChevronUp,
 } from 'lucide-react';
 import { ICON_CARD, ICON_EMPTY } from '@/lib/design-tokens';
-import { EmptyState, ErrorState } from '@/components/ui';
+import { EmptyState, DataState } from '@/components/ui';
 
 const ChevronDownIcon = ChevronDown;
 
@@ -1345,17 +1345,33 @@ export default function SecurityPage() {
                 </div>
                 <span className="text-xs text-[var(--text-tertiary)]">Select network for KYC flow analysis</span>
               </div>
-              {kycData && !kycData.error ? (
-                <KycGovernanceSection data={kycData} />
-              ) : kycError ? (
-                <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl">
-                  <ErrorState message={kycError} onRetry={() => loadKyc(selectedNetwork)} />
-                </div>
-              ) : (
-                <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl flex items-center justify-center py-16 text-[var(--text-tertiary)]">
-                  <RefreshCw className="w-5 h-5 animate-spin mr-2" /> Loading KYC governance data…
-                </div>
-              )}
+              {/* #889: was a hand-rolled loading/error/ready ternary (the #83
+                  fix added the error branch after a `.catch(() => {})` left
+                  this stuck on "Loading…" forever with no way to tell the
+                  user the fetch had actually failed). Now uses the shared
+                  DataState contract so this panel's three states share the
+                  same distinguishable presentation as every other adopter.
+                  Only the error/loading branches get the card wrapper here —
+                  KycGovernanceSection already renders its own, so wrapping
+                  the ready branch too would double it up. */}
+              <DataState
+                state={
+                  kycError
+                    ? { status: 'error', message: kycError }
+                    : kycData && !kycData.error
+                      ? { status: 'ready' }
+                      : { status: 'loading' }
+                }
+                onRetry={() => loadKyc(selectedNetwork)}
+                className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl"
+                loading={
+                  <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl flex items-center justify-center py-16 text-[var(--text-tertiary)]">
+                    <RefreshCw className="w-5 h-5 animate-spin mr-2" /> Loading KYC governance data…
+                  </div>
+                }
+              >
+                {kycData && !kycData.error && <KycGovernanceSection data={kycData} />}
+              </DataState>
             </div>
 
 

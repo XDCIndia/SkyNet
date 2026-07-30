@@ -11,6 +11,8 @@ import SecurityFindings from '@/components/scorecard/SecurityFindings';
 import EconomicsPanel from '@/components/scorecard/EconomicsPanel';
 import ShareButtons from '@/components/scorecard/ShareButtons';
 import ScoreTrendChart from '@/components/scorecard/ScoreTrendChart';
+import { DataState } from '@/components/ui';
+import { unmeasuredState, READY_STATE } from '@/lib/data-state';
 
 export const revalidate = 60;
 
@@ -187,38 +189,49 @@ export default async function ValidatorScorecardPage({ params }: PageProps) {
               </span>
             )}
           </div>
-          {components.performance.available ? (
-            <>
-              <PerformanceRadar
-                uptime={perf.uptimePercent}
-                blockProduction={perf.blockProductionRate}
-                voteParticipation={perf.voteParticipationPercent}
-                qcContribution={perf.qcContributionPercent}
-              />
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-4 text-center">
-                <div className="p-3 rounded-xl bg-white/5">
-                  <div className="text-base font-medium font-mono-nums">{perf.uptimePercent}%</div>
-                  <div className="text-xs text-[var(--text-secondary)]">Uptime</div>
-                </div>
-                <div className="p-3 rounded-xl bg-white/5">
-                  <div className="text-base font-medium font-mono-nums">{perf.blockProductionRate}%</div>
-                  <div className="text-xs text-[var(--text-secondary)]">Blocks</div>
-                </div>
-                <div className="p-3 rounded-xl bg-white/5">
-                  <div className="text-base font-medium font-mono-nums">{perf.voteParticipationPercent}%</div>
-                  <div className="text-xs text-[var(--text-secondary)]">Votes</div>
-                </div>
-                <div className="p-3 rounded-xl bg-white/5">
-                  <div className="text-base font-medium font-mono-nums text-red-400">{perf.missedBlocks}</div>
-                  <div className="text-xs text-[var(--text-secondary)]">Missed</div>
-                </div>
+          {/* #883/#889: components.performance is unavailable for every
+              validator right now — skynet.validator_performance is a
+              confirmed no-writer gap table (services/validator-score.ts's
+              getPerformanceBreakdown), not a per-validator absence. Render
+              that as 'unmeasured' with the reason, not a generic "no history
+              yet" that reads as if this validator specifically lacks data
+              while others have it. */}
+          <DataState
+            state={
+              components.performance.available
+                ? READY_STATE
+                : unmeasuredState(
+                    components.performance.unmeasuredReason ??
+                      'No consensus performance data source for this validator.'
+                  )
+            }
+            unmeasuredTitle="Consensus performance not measured"
+          >
+            <PerformanceRadar
+              uptime={perf.uptimePercent}
+              blockProduction={perf.blockProductionRate}
+              voteParticipation={perf.voteParticipationPercent}
+              qcContribution={perf.qcContributionPercent}
+            />
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-4 text-center">
+              <div className="p-3 rounded-xl bg-white/5">
+                <div className="text-base font-medium font-mono-nums">{perf.uptimePercent}%</div>
+                <div className="text-xs text-[var(--text-secondary)]">Uptime</div>
               </div>
-            </>
-          ) : (
-            <p className="text-sm text-[var(--text-secondary)]">
-              No consensus performance history recorded for this validator yet.
-            </p>
-          )}
+              <div className="p-3 rounded-xl bg-white/5">
+                <div className="text-base font-medium font-mono-nums">{perf.blockProductionRate}%</div>
+                <div className="text-xs text-[var(--text-secondary)]">Blocks</div>
+              </div>
+              <div className="p-3 rounded-xl bg-white/5">
+                <div className="text-base font-medium font-mono-nums">{perf.voteParticipationPercent}%</div>
+                <div className="text-xs text-[var(--text-secondary)]">Votes</div>
+              </div>
+              <div className="p-3 rounded-xl bg-white/5">
+                <div className="text-base font-medium font-mono-nums text-red-400">{perf.missedBlocks}</div>
+                <div className="text-xs text-[var(--text-secondary)]">Missed</div>
+              </div>
+            </div>
+          </DataState>
         </div>
 
         {/* History */}

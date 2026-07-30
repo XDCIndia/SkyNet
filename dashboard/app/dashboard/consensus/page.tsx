@@ -51,7 +51,13 @@ interface Validator {
   qcContributionPercent: number;
   missedBlocks: number;
   gapBlocks: number;
-  overallScore: number;
+  // #883: skynet.validator_performance is a confirmed no-writer gap table —
+  // `overallScore` is `null` and `measured` is `false` when this validator
+  // has no performance row, instead of the fabricated `0` this endpoint used
+  // to send (which read as "scored, worst possible" for every validator).
+  overallScore: number | null;
+  measured: boolean;
+  unmeasuredReason?: string;
   lastSeen: string;
 }
 
@@ -354,6 +360,12 @@ export default function ConsensusDashboard() {
     return 'text-red-500';
   };
 
+  // #883: mirrors getHealthStatusColor's neutral-for-unmeasured principle
+  // below — a `null` overallScore (skynet.validator_performance has no row
+  // for this validator) is not a bad score, it is no score, and must not
+  // fall through to the red styling a genuinely low number would get.
+  const getValidatorScoreColor = (score: number | null) => (score === null ? 'text-[var(--text-muted)]' : getScoreColor(score));
+
   const getScoreBg = (score: number) => {
     if (score >= 80) return 'bg-green-500/10 border-green-500/30';
     if (score >= 50) return 'bg-yellow-500/10 border-yellow-500/30';
@@ -379,8 +391,11 @@ export default function ConsensusDashboard() {
   };
 
   const activeValidators = validators.filter(v => v.status === 'active');
-  const highPerformers = validators.filter(v => v.overallScore >= 80);
-  const lowPerformers = validators.filter(v => v.overallScore < 50 && v.overallScore > 0);
+  // #883: `overallScore` is `null` (not a fabricated 0) when unmeasured —
+  // exclude it explicitly rather than relying on `null >= 80`/`null < 50`
+  // coercion, so an unmeasured validator can never silently count as either.
+  const highPerformers = validators.filter(v => v.overallScore !== null && v.overallScore >= 80);
+  const lowPerformers = validators.filter(v => v.overallScore !== null && v.overallScore < 50 && v.overallScore > 0);
 
   return (
     <div className="p-6 max-w-[1600px] mx-auto">
@@ -690,8 +705,8 @@ export default function ConsensusDashboard() {
                       <span className="text-xs text-red-500 font-mono-nums">{validatorSummary.lowPerformers} low</span>
                     )}
                   </div>
-                  <p className="text-xs text-[var(--text-tertiary)] mt-1 font-mono-nums">
-                    Avg score: {validatorSummary.averageScore}
+                  <p className="text-xs text-[var(--text-tertiary)] mt-1 font-mono-nums" title={validatorSummary.unmeasuredReason}>
+                    Avg score: {validatorSummary.averageScore === null ? 'Unmeasured' : validatorSummary.averageScore}
                   </p>
                 </>
               ) : (
@@ -765,7 +780,9 @@ export default function ConsensusDashboard() {
               <p className="text-sm text-[var(--text-secondary)]">High Performers (≥80)</p>
             </div>
             <div className="card-xdc text-center">
-              <p className="text-2xl font-medium text-[var(--accent-blue)] font-mono-nums">{validatorSummary?.averageScore || 0}</p>
+              <p className="text-2xl font-medium text-[var(--accent-blue)] font-mono-nums" title={validatorSummary?.unmeasuredReason}>
+                {validatorSummary?.averageScore == null ? 'Unmeasured' : validatorSummary.averageScore}
+              </p>
               <p className="text-sm text-[var(--text-secondary)]">Average Score</p>
             </div>
           </div>
@@ -820,8 +837,11 @@ export default function ConsensusDashboard() {
                         </span>
                       </td>
                       <td className="px-4 py-3 text-center">
-                        <span className={`text-sm font-medium font-mono-nums ${getScoreColor(validator.overallScore)}`}>
-                          {validator.overallScore}
+                        <span
+                          className={`text-sm font-medium font-mono-nums ${getValidatorScoreColor(validator.overallScore)}`}
+                          title={validator.measured ? undefined : validator.unmeasuredReason}
+                        >
+                          {validator.measured ? validator.overallScore : 'Unmeasured'}
                         </span>
                       </td>
                       <td className="px-4 py-3 text-center text-sm text-[var(--text-secondary)] font-mono-nums">
