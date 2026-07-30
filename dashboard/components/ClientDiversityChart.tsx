@@ -108,7 +108,7 @@ export default function ClientDiversityChart({ data, total, className = '' }: Cl
         {chartData.segments.map((segment) => (
           <div 
             key={segment.type}
-            className="flex items-center justify-between p-2 rounded-xl bg-[rgba(255,255,255,0.03)] hover:bg-[rgba(255,255,255,0.06)] transition-colors"
+            className="flex items-center justify-between p-2 rounded-xl bg-[rgba(255,255,255,0.03)] hover:bg-[var(--border-subtle)] transition-colors"
           >
             <div className="flex items-center gap-2">
               <span className="text-base">{segment.icon}</span>

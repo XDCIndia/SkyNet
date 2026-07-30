@@ -38,7 +38,7 @@ function NodesPageSkeleton() {
         {[1, 2, 3, 4].map((i) => (
           <div
             key={i}
-            className="p-4 rounded-xl border bg-[var(--bg-card)] border-[rgba(255,255,255,0.06)] animate-pulse"
+            className="p-4 rounded-xl border bg-[var(--bg-card)] border-[var(--border-subtle)] animate-pulse"
           >
             <div className="h-4 bg-[rgba(255,255,255,0.1)] rounded-xl mb-3 w-2/3" />
             <div className="h-8 bg-[rgba(255,255,255,0.1)] rounded-xl mb-2" />
@@ -52,7 +52,7 @@ function NodesPageSkeleton() {
         {[1, 2].map((i) => (
           <div
             key={i}
-            className="p-4 rounded-xl border bg-[var(--bg-card)] border-[rgba(255,255,255,0.06)] animate-pulse"
+            className="p-4 rounded-xl border bg-[var(--bg-card)] border-[var(--border-subtle)] animate-pulse"
           >
             <div className="h-5 bg-[rgba(255,255,255,0.1)] rounded-xl mb-4 w-1/3" />
             <div className="h-48 bg-[rgba(255,255,255,0.1)] rounded-xl" />
@@ -65,7 +65,7 @@ function NodesPageSkeleton() {
         {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
           <div
             key={i}
-            className="p-4 rounded-xl border bg-[var(--bg-card)] border-[rgba(255,255,255,0.06)] animate-pulse"
+            className="p-4 rounded-xl border bg-[var(--bg-card)] border-[var(--border-subtle)] animate-pulse"
           >
             <div className="h-4 bg-[rgba(255,255,255,0.1)] rounded-xl mb-3 w-2/3" />
             <div className="h-3 bg-[rgba(255,255,255,0.1)] rounded-xl mb-2" />

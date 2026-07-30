@@ -16,7 +16,7 @@ function EpochProgressBar({ progress }: { progress: number }) {
         <span className="section-header">Epoch Progress</span>
         <span className="text-sm font-medium text-[var(--text-primary)]">{progress.toFixed(1)}%</span>
       </div>
-      <div className="w-full h-2 bg-[rgba(255,255,255,0.06)] rounded-full overflow-hidden">
+      <div className="w-full h-2 bg-[var(--border-subtle)] rounded-full overflow-hidden">
         <div 
           className="h-full rounded-full transition-all duration-500 ease-out"
           style={{
@@ -49,7 +49,7 @@ function ParticipationRing({ rate }: { rate: number }) {
           cy={size / 2}
           r={radius}
           fill="none"
-          stroke="rgba(255, 255, 255, 0.06)"
+          stroke="var(--border-subtle)"
           strokeWidth={strokeWidth}
         />
         <circle

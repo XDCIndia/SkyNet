@@ -35,7 +35,7 @@ function CircularGauge({
             cy={size / 2}
             r={radius}
             fill="none"
-            stroke="rgba(255, 255, 255, 0.06)"
+            stroke="var(--border-subtle)"
             strokeWidth={strokeWidth}
           />
           <circle
@@ -81,7 +81,7 @@ function ResourceBar({ label, used, total, icon: Icon }: { label: string; used: 
           <span className="text-xs text-[var(--text-secondary)] ml-1">/ {formatBytes(total)}</span>
         </div>
       </div>
-      <div className="w-full h-2 bg-[rgba(255,255,255,0.06)] rounded-full overflow-hidden">
+      <div className="w-full h-2 bg-[var(--border-subtle)] rounded-full overflow-hidden">
         <div 
           className="h-full rounded-full transition-all duration-500"
           style={{

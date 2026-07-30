@@ -185,7 +185,7 @@ export default function SocialCard() {
             className={`px-4 py-2 rounded-xl text-sm font-medium transition-colors ${
               activeCard === type
                 ? 'bg-[var(--accent-blue)] text-[var(--text-primary)]'
-                : 'bg-[var(--bg-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-[rgba(255,255,255,0.06)]'
+                : 'bg-[var(--bg-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-[var(--border-subtle)]'
             }`}
           >
             {type.charAt(0).toUpperCase() + type.slice(1)} Card
@@ -235,7 +235,7 @@ export default function SocialCard() {
       </div>
 
       {/* Hashtag Suggestions */}
-      <div className="mt-6 p-4 rounded-xl bg-[var(--bg-card)] border border-[rgba(255,255,255,0.06)]">
+      <div className="mt-6 p-4 rounded-xl bg-[var(--bg-card)] border border-[var(--border-subtle)]">
         <div className="text-xs text-[var(--text-secondary)] mb-2">Suggested Hashtags</div>
         <div className="flex flex-wrap gap-2">
           {['#XDC', '#XDCNetwork', '#WeAreXDC', '#Blockchain', '#EnterpriseBlockchain', '#Validator', '#DeFi', '#Web3'].map(tag => (
@@ -279,7 +279,7 @@ function StatsCard({ stats }: { stats: NetworkStats }) {
       </div>
 
       {/* Footer */}
-      <div className="flex items-center justify-between pt-4 border-t border-[rgba(255,255,255,0.06)]">
+      <div className="flex items-center justify-between pt-4 border-t border-[var(--border-subtle)]">
         <span className="text-xs text-[var(--text-secondary)]">
           🌍 {stats.countryCount} Countries • 🔗 {stats.ispCount} ISPs • 🏆 {stats.masternodeCount} Validators
         </span>
@@ -317,7 +317,7 @@ function GrowthCard({ stats }: { stats: GrowthStats }) {
 
       {/* Metrics Table */}
       <div className="space-y-3">
-        <div className="grid grid-cols-4 gap-2 text-xs text-[var(--text-secondary)] pb-2 border-b border-[rgba(255,255,255,0.06)]">
+        <div className="grid grid-cols-4 gap-2 text-xs text-[var(--text-secondary)] pb-2 border-b border-[var(--border-subtle)]">
           <span>Metric</span>
           <span className="text-center">Last Month</span>
           <span className="text-center">This Month</span>
@@ -391,7 +391,7 @@ function MilestoneCard({ data, stats }: { data: MilestoneData; stats: NetworkSta
       </div>
 
       {/* Thank You */}
-      <div className="text-center mt-6 pt-4 border-t border-[rgba(255,255,255,0.06)]">
+      <div className="text-center mt-6 pt-4 border-t border-[var(--border-subtle)]">
         <p className="text-sm text-[var(--text-secondary)]">Thank you to our incredible validator community! 🙏</p>
       </div>
 

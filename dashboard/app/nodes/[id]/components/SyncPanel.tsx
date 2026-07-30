@@ -153,7 +153,7 @@ export default function SyncPanel({ status, metrics }: SyncPanelProps) {
             </span>
           </div>
           <div
-            className="w-full h-2 bg-[rgba(255,255,255,0.06)] rounded-full overflow-hidden"
+            className="w-full h-2 bg-[var(--border-subtle)] rounded-full overflow-hidden"
             role="progressbar"
             aria-valuenow={Math.round(status.syncPercent || 0)}
             aria-valuemin={0}

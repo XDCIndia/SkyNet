@@ -400,7 +400,7 @@ export default function NodesPageContent() {
 
       {/* Stats Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="p-4 rounded-xl border bg-[var(--bg-card)] border-[rgba(255,255,255,0.06)]">
+        <div className="p-4 rounded-xl border bg-[var(--bg-card)] border-[var(--border-subtle)]">
           <div className="flex items-center gap-3 mb-2">
             <Server className="w-5 h-5 text-[var(--accent-blue)]" />
             <span className="text-sm text-[var(--text-secondary)]">Total Nodes</span>
@@ -408,7 +408,7 @@ export default function NodesPageContent() {
           <div className="text-2xl font-medium text-[var(--text-primary)]">{stats.total}</div>
         </div>
 
-        <div className="p-4 rounded-xl border bg-[var(--bg-card)] border-[rgba(255,255,255,0.06)]">
+        <div className="p-4 rounded-xl border bg-[var(--bg-card)] border-[var(--border-subtle)]">
           <div className="flex items-center gap-3 mb-2">
             <CheckCircle2 className="w-5 h-5 text-[var(--success)]" />
             <span className="text-sm text-[var(--text-secondary)]">Healthy</span>
@@ -419,7 +419,7 @@ export default function NodesPageContent() {
           </div>
         </div>
 
-        <div className="p-4 rounded-xl border bg-[var(--bg-card)] border-[rgba(255,255,255,0.06)]">
+        <div className="p-4 rounded-xl border bg-[var(--bg-card)] border-[var(--border-subtle)]">
           <div className="flex items-center gap-3 mb-2">
             <Activity className="w-5 h-5 text-[var(--warning)]" />
             <span className="text-sm text-[var(--text-secondary)]">Syncing</span>
@@ -430,7 +430,7 @@ export default function NodesPageContent() {
           </div>
         </div>
 
-        <div className="p-4 rounded-xl border bg-[var(--bg-card)] border-[rgba(255,255,255,0.06)]">
+        <div className="p-4 rounded-xl border bg-[var(--bg-card)] border-[var(--border-subtle)]">
           <div className="flex items-center gap-3 mb-2">
             <AlertTriangle className="w-5 h-5 text-[var(--critical)]" />
             <span className="text-sm text-[var(--text-secondary)]">Offline</span>
@@ -445,7 +445,7 @@ export default function NodesPageContent() {
       {/* Client Distribution Chart */}
       {fleetStatus && fleetStatus.clientDistribution.length > 0 && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <div className="p-4 rounded-xl border bg-[var(--bg-card)] border-[rgba(255,255,255,0.06)]">
+          <div className="p-4 rounded-xl border bg-[var(--bg-card)] border-[var(--border-subtle)]">
             <h3 className="text-base font-medium text-[var(--text-primary)] mb-4">Client Distribution</h3>
             <ClientDistributionChart
               data={fleetStatus.clientDistribution}
@@ -454,7 +454,7 @@ export default function NodesPageContent() {
           </div>
 
           {/* Fleet Max Block */}
-          <div className="p-4 rounded-xl border bg-[var(--bg-card)] border-[rgba(255,255,255,0.06)]">
+          <div className="p-4 rounded-xl border bg-[var(--bg-card)] border-[var(--border-subtle)]">
             <h3 className="text-base font-medium text-[var(--text-primary)] mb-4">Fleet Status</h3>
             <div className="space-y-4">
               <div className="flex items-center justify-between p-3 rounded-xl bg-[rgba(30,144,255,0.1)]">
@@ -524,7 +524,7 @@ export default function NodesPageContent() {
               placeholder="Search by name, IP, or client type…"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-9 pr-4 py-2 bg-[var(--bg-card)] border border-[rgba(255,255,255,0.06)] rounded-xl text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-blue)]"
+              className="w-full pl-9 pr-4 py-2 bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-xl text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-blue)]"
             />
           </div>
 
@@ -538,7 +538,7 @@ export default function NodesPageContent() {
                 setSortDirection(dir as typeof sortDirection);
               }}
               aria-label="Sort nodes"
-              className="bg-[var(--bg-card)] border border-[rgba(255,255,255,0.06)] rounded-xl px-3 py-2 text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)]"
+              className="bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-xl px-3 py-2 text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)]"
             >
               <option value="blockHeight-desc">Block Height (high–low)</option>
               <option value="blockHeight-asc">Block Height (low–high)</option>
@@ -550,7 +550,7 @@ export default function NodesPageContent() {
               <option value="lastSeen-asc">Last Seen (oldest)</option>
             </select>
 
-            <div className="flex items-center bg-[var(--bg-card)] border border-[rgba(255,255,255,0.06)] rounded-xl p-1">
+            <div className="flex items-center bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-xl p-1">
               <button
                 onClick={() => setViewMode('grid')}
                 className={`p-2 rounded-xl transition-colors ${viewMode === 'grid' ? 'bg-[var(--accent-blue)]/20 text-[var(--accent-blue)]' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'}`}
@@ -583,7 +583,7 @@ export default function NodesPageContent() {
               className={`px-3 py-1.5 rounded-full text-xs font-medium transition-colors ${
                 statusFilter === pill.id
                   ? 'bg-[var(--accent-blue)] text-[var(--text-primary)]'
-                  : 'bg-[var(--bg-card)] text-[var(--text-secondary)] border border-[rgba(255,255,255,0.06)] hover:border-[rgba(255,255,255,0.12)]'
+                  : 'bg-[var(--bg-card)] text-[var(--text-secondary)] border border-[var(--border-subtle)] hover:border-[rgba(255,255,255,0.12)]'
               }`}
             >
               {pill.label}
@@ -597,7 +597,7 @@ export default function NodesPageContent() {
               className={`px-3 py-1.5 rounded-full text-xs font-medium transition-colors ${
                 clientFilter === client
                   ? 'bg-[var(--accent-blue)] text-[var(--text-primary)]'
-                  : 'bg-[var(--bg-card)] text-[var(--text-secondary)] border border-[rgba(255,255,255,0.06)] hover:border-[rgba(255,255,255,0.12)]'
+                  : 'bg-[var(--bg-card)] text-[var(--text-secondary)] border border-[var(--border-subtle)] hover:border-[rgba(255,255,255,0.12)]'
               }`}
             >
               {client}
@@ -614,7 +614,7 @@ export default function NodesPageContent() {
         </h3>
         
         {filteredNodes.length === 0 ? (
-          <div className="rounded-xl border bg-[var(--bg-card)] border-[rgba(255,255,255,0.06)]">
+          <div className="rounded-xl border bg-[var(--bg-card)] border-[var(--border-subtle)]">
             <EmptyState
               icon={<Search className={ICON_EMPTY} />}
               title={`No nodes match your search${filterNetwork !== 'all' ? ` on ${filterNetwork}` : ''}`}
@@ -630,7 +630,7 @@ export default function NodesPageContent() {
               <div
                 key={node.id}
                 onClick={() => router.push(`/nodes/${node.id}`)}
-                className="p-4 rounded-xl border bg-[var(--bg-card)] border-[rgba(255,255,255,0.06)] hover:border-[rgba(255,255,255,0.12)] transition-all cursor-pointer"
+                className="p-4 rounded-xl border bg-[var(--bg-card)] border-[var(--border-subtle)] hover:border-[rgba(255,255,255,0.12)] transition-all cursor-pointer"
               >
                 {/* Node Header */}
                 <div className="flex items-start justify-between mb-3">
@@ -772,7 +772,7 @@ export default function NodesPageContent() {
 
                 {/* Sync Timing */}
                 {node.syncStartedAt && (
-                  <div className="mb-3 p-2 rounded-xl bg-[rgba(255,255,255,0.03)] border border-[rgba(255,255,255,0.06)] text-xs space-y-1">
+                  <div className="mb-3 p-2 rounded-xl bg-[rgba(255,255,255,0.03)] border border-[var(--border-subtle)] text-xs space-y-1">
                     <div className="flex items-center gap-1 text-[var(--text-secondary)] mb-1.5">
                       <Clock className="w-3 h-3" />
                       <span className="font-medium text-[var(--text-secondary)]">Sync Timing</span>
@@ -780,7 +780,7 @@ export default function NodesPageContent() {
                     {/* Sync Started */}
                     <div className="flex items-center justify-between">
                       <span className="text-[var(--text-secondary)]">Started</span>
-                      <span className="text-[var(--text-[var(--text-secondary)])] font-mono">
+                      <span className="text-[var(--text-secondary)] font-mono">
                         {formatDateTime(node.syncStartedAt)}{' '}
                         <span className="text-[var(--text-secondary)]">({formatTimeAgo(node.syncStartedAt)})</span>
                       </span>
@@ -801,7 +801,7 @@ export default function NodesPageContent() {
                     {(node.syncStartBlock !== undefined || node.syncTargetBlock !== undefined) && (
                       <div className="flex items-center justify-between">
                         <span className="text-[var(--text-secondary)]">Blocks</span>
-                        <span className="text-[var(--text-[var(--text-secondary)])] font-mono text-xs">
+                        <span className="text-[var(--text-secondary)] font-mono text-xs">
                           {node.syncStartBlock !== undefined ? node.syncStartBlock.toLocaleString() : '?'}
                           {' → '}
                           <span className="text-[var(--accent-blue)]">{node.blockHeight.toLocaleString()}</span>
@@ -879,7 +879,7 @@ export default function NodesPageContent() {
                 })()}
 
                 {/* Footer */}
-                <div className="pt-3 border-t border-[rgba(255,255,255,0.06)] flex items-center justify-between text-xs text-[var(--text-secondary)]">
+                <div className="pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between text-xs text-[var(--text-secondary)]">
                   {!node.peakBlock || node.peakBlock === 0 ? (
                     <span className="flex items-center gap-1">
                       <Clock className="w-3 h-3" />
@@ -897,10 +897,10 @@ export default function NodesPageContent() {
             ))}
           </div>
         ) : (
-          <div className="rounded-xl border bg-[var(--bg-card)] border-[rgba(255,255,255,0.06)] overflow-hidden">
+          <div className="rounded-xl border bg-[var(--bg-card)] border-[var(--border-subtle)] overflow-hidden">
             <table className="w-full min-w-[700px]">
               <thead>
-                <tr className="border-b border-[rgba(255,255,255,0.06)]">
+                <tr className="border-b border-[var(--border-subtle)]">
                   <th className="text-left py-3 px-4 text-xs font-medium text-[var(--text-muted)]">Node</th>
                   <th className="text-left py-3 px-4 text-xs font-medium text-[var(--text-muted)]">Status</th>
                   <th className="text-left py-3 px-4 text-xs font-medium text-[var(--text-muted)]">Client</th>
@@ -919,7 +919,7 @@ export default function NodesPageContent() {
                   <th className="text-left py-3 px-4 text-xs font-medium text-[var(--text-muted)]">Grade</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[rgba(255,255,255,0.06)]">
+              <tbody className="divide-y divide-[var(--border-subtle)]">
                 {filteredNodes.map((node) => {
                   const client = getClientBadge(node.clientType, node.clientVersion);
                   const grade = getScoreGrade(node);

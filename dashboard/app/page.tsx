@@ -1342,7 +1342,7 @@ function HomeContent() {
                 <p className="text-xs text-[var(--text-tertiary)] uppercase tracking-wider mb-3">
                   Avg disk used
                 </p>
-                <div className="w-full h-1.5 bg-[rgba(255,255,255,0.06)] rounded-full overflow-hidden mb-3">
+                <div className="w-full h-1.5 bg-[var(--border-subtle)] rounded-full overflow-hidden mb-3">
                   <div
                     className="h-full rounded-full transition-all"
                     style={{
@@ -1441,7 +1441,7 @@ function HomeContent() {
                           <span className="text-sm text-[var(--text-primary)] capitalize font-medium">{net}</span>
                           <span className="text-sm font-mono-nums font-medium" style={{ color: syncColor }}>{avgSync.toFixed(1)}%</span>
                         </div>
-                        <div className="w-full h-1.5 bg-[rgba(255,255,255,0.06)] rounded-full overflow-hidden">
+                        <div className="w-full h-1.5 bg-[var(--border-subtle)] rounded-full overflow-hidden">
                           <div className="h-full rounded-full transition-all" style={{ width: `${Math.min(100, avgSync)}%`, backgroundColor: syncColor }} />
                         </div>
                         <div className="flex justify-between mt-1 text-xs text-[var(--text-tertiary)]">

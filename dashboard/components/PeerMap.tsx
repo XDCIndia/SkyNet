@@ -272,7 +272,7 @@ export default function PeerMap({ peers }: PeerMapProps) {
 
       {/* Scoring Overview Cards */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
-        <div className="p-4 rounded-xl bg-[var(--bg-card)] border border-[rgba(255,255,255,0.06)]">
+        <div className="p-4 rounded-xl bg-[var(--bg-card)] border border-[var(--border-subtle)]">
           <div className="flex items-center gap-2 mb-2">
             <Signal className="w-4 h-4 text-[var(--accent-blue)]" />
             <span className="text-xs text-[var(--text-secondary)]">Avg Latency</span>
@@ -282,7 +282,7 @@ export default function PeerMap({ peers }: PeerMapProps) {
           </div>
         </div>
         
-        <div className="p-4 rounded-xl bg-[var(--bg-card)] border border-[rgba(255,255,255,0.06)]">
+        <div className="p-4 rounded-xl bg-[var(--bg-card)] border border-[var(--border-subtle)]">
           <div className="flex items-center gap-2 mb-2">
             <Star className="w-4 h-4 text-[var(--warning)]" />
             <span className="text-xs text-[var(--text-secondary)]">Avg Score</span>
@@ -292,7 +292,7 @@ export default function PeerMap({ peers }: PeerMapProps) {
           </div>
         </div>
         
-        <div className="p-4 rounded-xl bg-[var(--bg-card)] border border-[rgba(255,255,255,0.06)]">
+        <div className="p-4 rounded-xl bg-[var(--bg-card)] border border-[var(--border-subtle)]">
           <div className="flex items-center gap-2 mb-2">
             <MapPin className="w-4 h-4 text-[var(--success)]" />
             <span className="text-xs text-[var(--text-secondary)]">Geo Diversity</span>
@@ -302,7 +302,7 @@ export default function PeerMap({ peers }: PeerMapProps) {
           </div>
         </div>
         
-        <div className="p-4 rounded-xl bg-[var(--bg-card)] border border-[rgba(255,255,255,0.06)]">
+        <div className="p-4 rounded-xl bg-[var(--bg-card)] border border-[var(--border-subtle)]">
           <div className="flex items-center gap-2 mb-2">
             <Network className="w-4 h-4 text-[var(--accent-blue)]" />
             <span className="text-xs text-[var(--text-secondary)]">Protocol</span>
@@ -385,7 +385,7 @@ export default function PeerMap({ peers }: PeerMapProps) {
           <div className="overflow-x-auto">
             <table className="w-full">
               <thead>
-                <tr className="border-b border-[rgba(255,255,255,0.06)]">
+                <tr className="border-b border-[var(--border-subtle)]">
                   <th className="text-left py-2 px-3 text-xs font-medium text-[var(--text-secondary)]">IP Address</th>
                   <th className="text-left py-2 px-3 text-xs font-medium text-[var(--text-secondary)]">Reason</th>
                   <th className="text-left py-2 px-3 text-xs font-medium text-[var(--text-secondary)]">Banned At</th>
@@ -420,11 +420,11 @@ export default function PeerMap({ peers }: PeerMapProps) {
         <div className="lg:col-span-3 relative">
           {/* Legend */}
           <div className="absolute top-2 left-2 z-10 flex flex-wrap gap-2 text-xs">
-            <div className="flex items-center gap-1.5 bg-[var(--bg-card)] px-2 py-1 rounded-full border border-[rgba(255,255,255,0.06)]">
+            <div className="flex items-center gap-1.5 bg-[var(--bg-card)] px-2 py-1 rounded-full border border-[var(--border-subtle)]">
               <span className="w-2 h-2 rounded-full bg-[var(--success)] animate-pulse"></span>
               <span className="text-[var(--text-secondary)]">In</span>
             </div>
-            <div className="flex items-center gap-1.5 bg-[var(--bg-card)] px-2 py-1 rounded-full border border-[rgba(255,255,255,0.06)]">
+            <div className="flex items-center gap-1.5 bg-[var(--bg-card)] px-2 py-1 rounded-full border border-[var(--border-subtle)]">
               <span className="w-2 h-2 rounded-full bg-[var(--accent-blue)] animate-pulse"></span>
               <span className="text-[var(--text-secondary)]">Out</span>
             </div>
@@ -435,7 +435,7 @@ export default function PeerMap({ peers }: PeerMapProps) {
 
         {/* Country List */}
         <div className="lg:col-span-1">
-          <div className="bg-[var(--bg-card)] rounded-xl p-4 h-full border border-[rgba(255,255,255,0.06)]">
+          <div className="bg-[var(--bg-card)] rounded-xl p-4 h-full border border-[var(--border-subtle)]">
             <div className="section-header mb-4">Top Countries</div>
 
             {sortedCountries.length === 0 ? (
@@ -532,10 +532,10 @@ export default function PeerMap({ peers }: PeerMapProps) {
           </div>
         </div>
 
-        <div className="overflow-x-auto -mx-4 sm:mx-0 rounded-xl border border-[rgba(255,255,255,0.06)]">
+        <div className="overflow-x-auto -mx-4 sm:mx-0 rounded-xl border border-[var(--border-subtle)]">
           <table className="w-full min-w-[800px]">
             <thead className="bg-[var(--bg-card)]">
-              <tr className="border-b border-[rgba(255,255,255,0.06)]">
+              <tr className="border-b border-[var(--border-subtle)]">
                 <th className="text-left py-3 px-4 text-xs font-medium text-[var(--text-secondary)]">Trust</th>
                 <th className="text-left py-3 px-4 text-xs font-medium text-[var(--text-secondary)]">IP Address</th>
                 <th className="text-left py-3 px-4 text-xs font-medium text-[var(--text-secondary)]">Country</th>

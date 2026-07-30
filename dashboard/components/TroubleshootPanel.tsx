@@ -479,7 +479,7 @@ export default function TroubleshootPanel() {
       </div>
 
       {/* Tabs */}
-      <div className="flex flex-wrap gap-2 mb-6 border-b border-[rgba(255,255,255,0.06)] pb-4">
+      <div className="flex flex-wrap gap-2 mb-6 border-b border-[var(--border-subtle)] pb-4">
         {[
           { id: 'alerts', label: 'Active Alerts', icon: AlertCircle, count: mockAlerts.filter(a => a.status === 'active').length },
           { id: 'issues', label: 'Auto-Detected Issues', icon: Zap, count: mockDetectedIssues.length },
@@ -492,7 +492,7 @@ export default function TroubleshootPanel() {
             className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition-colors ${
               activeTab === tab.id
                 ? 'bg-[var(--accent-blue)] text-[var(--text-primary)]'
-                : 'bg-[var(--bg-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-[rgba(255,255,255,0.06)]'
+                : 'bg-[var(--bg-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-[var(--border-subtle)]'
             }`}
           >
             <tab.icon className="w-4 h-4" />
@@ -517,7 +517,7 @@ export default function TroubleshootPanel() {
             placeholder="Search alerts, logs, or issues..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full pl-10 pr-4 py-2 rounded-xl bg-[var(--bg-card)] border border-[rgba(255,255,255,0.06)] text-[var(--text-primary)] placeholder-[var(--text-secondary)] text-sm focus:outline-none focus:border-[var(--accent-blue)]"
+            className="w-full pl-10 pr-4 py-2 rounded-xl bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[var(--text-primary)] placeholder-[var(--text-secondary)] text-sm focus:outline-none focus:border-[var(--accent-blue)]"
           />
         </div>
       </div>
@@ -574,7 +574,7 @@ export default function TroubleshootPanel() {
                       </div>
 
                       {alert.suggestedFix && (
-                        <div className="p-3 rounded-xl bg-[rgba(0,0,0,0.2)] border border-[rgba(255,255,255,0.06)]">
+                        <div className="p-3 rounded-xl bg-[rgba(0,0,0,0.2)] border border-[var(--border-subtle)]">
                           <div className="text-xs text-[var(--text-secondary)] mb-1">Suggested Fix:</div>
                           <p className="text-sm text-[var(--text-primary)]">{alert.suggestedFix}</p>
                         </div>
@@ -648,13 +648,13 @@ export default function TroubleshootPanel() {
 
                 {/* Expanded Content */}
                 {isExpanded && (
-                  <div className="p-4 bg-[var(--bg-card)] border-t border-[rgba(255,255,255,0.06)]">
+                  <div className="p-4 bg-[var(--bg-card)] border-t border-[var(--border-subtle)]">
                     <h5 className="text-sm font-medium text-[var(--text-primary)] mb-3">Suggested Fixes</h5>
                     <div className="space-y-2">
                       {issue.suggestedFixes.map((fix, i) => (
                         <div 
                           key={i} 
-                          className="flex items-start justify-between p-3 rounded-xl bg-[rgba(255,255,255,0.02)] border border-[rgba(255,255,255,0.06)]"
+                          className="flex items-start justify-between p-3 rounded-xl bg-[rgba(255,255,255,0.02)] border border-[var(--border-subtle)]"
                         >
                           <div className="flex-1">
                             <p className="text-sm text-[var(--text-primary)]">{fix.description}</p>
@@ -727,8 +727,8 @@ export default function TroubleshootPanel() {
           </div>
 
           {/* Log List */}
-          <div className="rounded-xl border border-[rgba(255,255,255,0.06)] overflow-hidden">
-            <div className="bg-[var(--bg-card)] p-3 flex items-center justify-between border-b border-[rgba(255,255,255,0.06)]">
+          <div className="rounded-xl border border-[var(--border-subtle)] overflow-hidden">
+            <div className="bg-[var(--bg-card)] p-3 flex items-center justify-between border-b border-[var(--border-subtle)]">
               <span className="text-xs text-[var(--text-secondary)]">Recent Logs (Last 5 minutes)</span>
               <button className="flex items-center gap-1.5 text-xs text-[var(--accent-blue)] hover:underline">
                 <RefreshCw className="w-3.5 h-3.5" />
@@ -787,7 +787,7 @@ export default function TroubleshootPanel() {
                   {commands.map((cmd) => (
                     <div 
                       key={cmd.id} 
-                      className="p-4 rounded-xl bg-[var(--bg-card)] border border-[rgba(255,255,255,0.06)] hover:border-[rgba(30,144,255,0.3)] transition-colors"
+                      className="p-4 rounded-xl bg-[var(--bg-card)] border border-[var(--border-subtle)] hover:border-[rgba(30,144,255,0.3)] transition-colors"
                     >
                       <div className="flex items-start justify-between mb-2">
                         <div>
