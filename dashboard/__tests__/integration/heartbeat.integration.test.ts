@@ -120,39 +120,41 @@ describe('POST /api/v1/nodes/[id]/heartbeat against a real, fully-migrated schem
   });
 
   // ───────────────────────────────────────────────────────────────────────
-  // NEWLY DISCOVERED by this tier (out of scope to fix here — app/** is not
-  // owned by this PR; see __tests__/integration/README.md).
+  // #904 — was pinned with `test.fails` after this tier (#884) discovered
+  // that a heartbeat for a NAME-based nodeId with no existing skynet.nodes
+  // row took the auto-create branch (route.ts, INSERT INTO skynet.nodes
+  // inside the `if (nodeResult.rows.length === 0)` block) and omitted
+  // `host`/`role`, both NOT NULL with no default (migration 001) — role
+  // additionally has a CHECK constraint. Against a real schema this threw
+  // "null value in column host of relation nodes violates not-null
+  // constraint" every single time, caught by the route's outer catch and
+  // returned as a 500.
   //
-  // A heartbeat for a NAME-based nodeId with no existing skynet.nodes row
-  // takes the auto-create branch (route.ts ~line 220): `INSERT INTO
-  // skynet.nodes (name, network, chain_id, status, is_active, last_seen,
-  // client_type) VALUES (...)`. That statement omits `host` and `role`,
-  // both NOT NULL with no default (migration 001) — role additionally has a
-  // CHECK constraint. Against a real schema this throws "null value in
-  // column host of relation nodes violates not-null constraint" every
-  // single time, caught by the route's outer catch and returned as a 500.
-  //
-  // The sibling bulk route (app/api/v1/nodes/heartbeat/route.ts, ~line 297)
-  // gets this right — its own auto-create INSERT supplies host='' and
-  // role='fullnode'. This is exactly the incident class #884 describes: a
-  // mocked `mockQuery` unit test cannot see a NOT NULL/CHECK constraint that
-  // doesn't exist in the mock, so this has apparently never been caught.
-  // `test.fails` pins it as a known, currently-real failure — this test
-  // flips to a hard failure (green->red) the moment someone fixes the route
-  // without updating this file, which is the intended signal to delete the
-  // pin. Filed for follow-up rather than fixed here.
+  // Fixed by supplying host='' and role='fullnode' on that INSERT, matching
+  // the sibling bulk route (app/api/v1/nodes/heartbeat/route.ts, ~line 297)
+  // and lib/ethstats-ingest.ts's existing convention for discovered rows.
+  // This is exactly the incident class #884 describes: a mocked `mockQuery`
+  // unit test cannot see a NOT NULL/CHECK constraint that doesn't exist in
+  // the mock, so this had apparently never been caught. The `test.fails`
+  // pin is removed now that the route is fixed — this runs as a normal
+  // assertion so a regression here fails the suite again.
   // ───────────────────────────────────────────────────────────────────────
-  it.fails(
-    'KNOWN BUG (discovered by this tier, not fixed here): auto-create-by-name 500s on a real schema (host/role NOT NULL omitted)',
-    async () => {
-      const nodeName = uniqueNodeName('autocreate');
-      const res = await postHeartbeat(nodeName, {
-        clientType: 'geth',
-        network: 'mainnet',
-        blockHeight: 1,
-        peerCount: 0,
-      });
-      expect(res.status).toBe(200);
-    }
-  );
+  it('auto-creates a node by name on a real schema (host/role NOT NULL satisfied — #904)', async () => {
+    const nodeName = uniqueNodeName('autocreate');
+    const res = await postHeartbeat(nodeName, {
+      clientType: 'geth',
+      network: 'mainnet',
+      blockHeight: 1,
+      peerCount: 0,
+    });
+    expect(res.status).toBe(200);
+
+    const nodeRow = await query(
+      `SELECT host, role, name, network FROM skynet.nodes WHERE name = $1`,
+      [nodeName]
+    );
+    expect(nodeRow.rows).toHaveLength(1);
+    expect(nodeRow.rows[0].host).toBe('');
+    expect(nodeRow.rows[0].role).toBe('fullnode');
+  });
 });

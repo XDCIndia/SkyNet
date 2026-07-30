@@ -221,9 +221,16 @@ export async function POST(
       if (nodeResult.rows.length === 0) {
         // Auto-create node if it doesn't exist (chain_id included — #544:
         // chainless auto-creates were a source of NULL chain_id rows)
+        // #904 — `host` and `role` are both NOT NULL in skynet.nodes with no
+        // default. The sibling /api/v1/nodes/heartbeat route (and
+        // lib/ethstats-ingest.ts) already handle this: host = '' since this
+        // path has no host/IP info about the caller, role = 'fullnode' since
+        // that's the only safe default (role also has a CHECK constraint
+        // limiting it to masternode/fullnode/archive/rpc — an operator can
+        // reclassify a node after it registers).
         const newNode = await client.query(
-          `INSERT INTO skynet.nodes (name, network, chain_id, status, is_active, last_seen, client_type)
-           VALUES ($1, $2, $3, 'active', true, NOW(), $4)
+          `INSERT INTO skynet.nodes (name, host, role, network, chain_id, status, is_active, last_seen, client_type)
+           VALUES ($1, '', 'fullnode', $2, $3, 'active', true, NOW(), $4)
            RETURNING id`,
           [nodeId, network || 'mainnet', effectiveChainId, clientType || 'unknown']
         );
