@@ -265,6 +265,17 @@ export default function StatsPageContent({
                 clientType: n.clientType,
                 clientVersion: n.clientVersion,
               }))}
+              // #909: whole-fleet entries (every chain, not just `selected`)
+              // so the panel can tell "not yet syncing on this network" (the
+              // client runs elsewhere) apart from "not deployed anywhere in
+              // this fleet" (besu, at time of writing). Degenerates
+              // correctly when selected === 'all': entries === fleetEntries,
+              // so every known client is either present or absent-fleet —
+              // there is no "elsewhere" left once the scope IS the fleet.
+              fleetEntries={(nodes.nodes ?? []).filter(n => n.active).map(n => ({
+                clientType: n.clientType,
+                clientVersion: n.clientVersion,
+              }))}
               context={selected === 'all' ? 'All networks' : networkLabel(selected)}
               trendLink
             />

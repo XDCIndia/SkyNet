@@ -2,12 +2,14 @@
 
 import { useMemo } from 'react';
 import Link from 'next/link';
-import { AlertTriangle, Boxes } from 'lucide-react';
+import { AlertTriangle, Boxes, Clock, CircleOff } from 'lucide-react';
 import {
   aggregateClientDiversity,
   clientAccentColor,
+  computeClientCoverage,
   findSuperminorityRisk,
   SUPERMINORITY_THRESHOLD_PCT,
+  type ClientCoverageEntry,
   type ClientDiversityEntry,
   type ClientDiversityGroup,
 } from '@/lib/clients';
@@ -22,6 +24,15 @@ export interface ClientDiversityProps {
   context?: string | null;
   /** Link the panel header to the standalone /clients/diversity trend page (#476). */
   trendLink?: boolean;
+  /**
+   * Whole-fleet entries (every network, not just the one `entries`/`groups`
+   * is scoped to) — enables the "missing clients" panel (#909): which known
+   * client implementations (lib/clients.ts KNOWN_CLIENT_KEYS) have no recent
+   * node on this network, split into "running elsewhere" vs "nowhere in the
+   * fleet". Omit to skip that panel entirely (e.g. /clients/diversity, which
+   * has no separate all-chains fetch on hand for a per-network scope).
+   */
+  fleetEntries?: ClientDiversityEntry[];
 }
 
 // Per-client accent colors + lettermarks (issue #870) live in lib/clients.ts
@@ -43,13 +54,29 @@ function versionSummary(group: ClientDiversityGroup): string {
  * fleet plus a legend with per-client counts, percentages and the version
  * breakdown underneath.
  */
-export default function ClientDiversity({ entries, groups: groupsProp, context, trendLink = false }: ClientDiversityProps) {
+export default function ClientDiversity({
+  entries,
+  groups: groupsProp,
+  context,
+  trendLink = false,
+  fleetEntries,
+}: ClientDiversityProps) {
   const groups = useMemo(
     () => groupsProp ?? aggregateClientDiversity(entries ?? []),
     [groupsProp, entries]
   );
   const total = useMemo(() => groups.reduce((sum, g) => sum + g.count, 0), [groups]);
   const superminority = useMemo(() => findSuperminorityRisk(groups), [groups]);
+
+  // #909: fleet-wide groups (undefined when the caller has no all-networks
+  // data to hand in) drive the missing-clients panel below. Only the two
+  // absent states are shown here — clients already in `groups` are covered
+  // by the legend above, not duplicated.
+  const missing = useMemo((): ClientCoverageEntry[] => {
+    if (!fleetEntries) return [];
+    const fleetGroups = aggregateClientDiversity(fleetEntries);
+    return computeClientCoverage(groups, fleetGroups).filter(c => c.state !== 'present');
+  }, [groups, fleetEntries]);
 
   if (total === 0) return null;
 
@@ -134,6 +161,46 @@ export default function ClientDiversity({ entries, groups: groupsProp, context, 
           </li>
         ))}
       </ul>
+
+      {/* #909: known clients with no recent node on this network — the two
+          absent cases are never collapsed into one generic "missing" bucket.
+          "Not yet syncing here" (Clock) means the client runs elsewhere in
+          the fleet, so this chain is plausibly mid-rollout for it. "Not
+          deployed" (CircleOff, muted) means the client has no recent node
+          anywhere at all — calling that "yet to sync" would imply a rollout
+          that doesn't exist. Neither badge carries a count/percentage: there
+          is nothing measured to show (lib/measured-contract.ts's
+          Measured<T> — `presence` is `unmeasured` for both cases here). */}
+      {missing.length > 0 && (
+        <div className="mt-4 pt-3 border-t border-[var(--border-card)]">
+          <h3 className="text-xs font-medium text-[var(--text-secondary)] uppercase tracking-wide mb-2">
+            Not yet represented{context ? ` on ${context}` : ''}
+          </h3>
+          <ul className="flex flex-wrap gap-2">
+            {missing.map((c) => (
+              <li
+                key={c.key}
+                title={c.presence.measured ? undefined : c.presence.reason}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-card)] bg-[var(--bg-input)] px-2.5 py-1 text-xs text-[var(--text-secondary)]"
+              >
+                <ClientLogo clientKey={c.key} name={c.name} className="opacity-50" />
+                <span className="font-medium text-[var(--text-primary)]">{c.name}</span>
+                {c.state === 'absent-elsewhere' ? (
+                  <span className="inline-flex items-center gap-1 text-[var(--warning)]">
+                    <Clock className="w-3 h-3" aria-hidden="true" />
+                    not yet syncing here
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 text-[var(--text-tertiary)]">
+                    <CircleOff className="w-3 h-3" aria-hidden="true" />
+                    not deployed
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </section>
   );
 }
