@@ -26,6 +26,7 @@
 
 import { query } from '@/lib/db';
 import { logger } from '@/lib/logger';
+import { HOST_TELEMETRY_SQL } from '@/lib/node-metrics-stream';
 
 // ─────────────────────────────────────────────────────────────
 // Types & constants
@@ -408,6 +409,24 @@ export async function sampleCounts(
     ? [start.toISOString(), end.toISOString(), def.nodeId]
     : [start.toISOString(), end.toISOString()];
 
+  // #886: node_metrics is two streams (ethstats per-block chain events +
+  // collector/agent host telemetry) sharing one schema. A per-node SLA
+  // (nodeFilter set) is already scoped correctly — a node currently writes
+  // only one stream, so filtering by node_id naturally isolates it. A
+  // FLEET-WIDE SLA (node_id NULL, nodeFilter empty) has no such anchor: an
+  // unfiltered scan mixes ~4.7M/day chain-event rows from ~400+ ethstats
+  // peers with a few hundred/day host-telemetry rows from a handful of
+  // agent-managed nodes. Two concrete failures this caused before this
+  // filter: (1) a fleet-wide "availability" SLA would read ~100% even if
+  // every agent-managed node were completely down, because ethstats keeps
+  // writing regardless; (2) a fleet-wide sync_percent/peer_count/
+  // rpc_latency_ms SLA's attainment was ~99.98% determined by ethstats'
+  // per-block values, silently swamping any signal from the actual
+  // monitored hosts. An SLA is inherently an operational/host-health
+  // question, so fleet-wide SLAs are scoped to the host-telemetry stream;
+  // this has no effect on per-node SLAs (see above).
+  const streamFilter = def.nodeId ? '' : `AND ${HOST_TELEMETRY_SQL}`;
+
   if (def.metric === 'availability') {
     // #805: a scalar `COUNT(DISTINCT to_timestamp(expr))` forces Postgres to
     // sort every row in the window to de-duplicate bucket values before it
@@ -423,7 +442,7 @@ export async function sampleCounts(
       `SELECT COUNT(*) AS occupied_buckets FROM (
          SELECT floor(extract(epoch from collected_at) / ${AVAILABILITY_BUCKET_SECONDS}) AS bucket
            FROM skynet.node_metrics
-          WHERE collected_at >= $1 AND collected_at < $2 ${nodeFilter}
+          WHERE collected_at >= $1 AND collected_at < $2 ${nodeFilter} ${streamFilter}
           GROUP BY bucket
        ) occupied`,
       params
@@ -441,7 +460,7 @@ export async function sampleCounts(
     `SELECT COUNT(${column}) AS sample_count,
             COUNT(*) FILTER (WHERE ${column} ${op} $${thresholdParam}) AS passing_count
        FROM skynet.node_metrics
-      WHERE collected_at >= $1 AND collected_at < $2 ${nodeFilter}`,
+      WHERE collected_at >= $1 AND collected_at < $2 ${nodeFilter} ${streamFilter}`,
     [...params, def.threshold]
   );
   return {

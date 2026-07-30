@@ -3,6 +3,7 @@ import { queryAll } from '@/lib/db';
 import { withErrorHandling } from '@/lib/errors';
 import { withCache, CACHE_TTLS, generateCacheKey } from '@/lib/cache';
 import { authenticateRequest } from '@/lib/auth';
+import { HOST_TELEMETRY_SQL } from '@/lib/node-metrics-stream';
 import { z } from 'zod';
 
 // Normalize raw client_type from DB to canonical key
@@ -77,20 +78,38 @@ async function getHandler(request: NextRequest) {
 
     // Get latest metrics for all active nodes
     const nodeStatusRows = await queryAll(
-      `WITH latest_metrics AS (
+      `WITH latest_chain AS (
+        -- #886: chain-progress fields are written by BOTH node_metrics
+        -- streams (ethstats per-block events + collector/agent host
+        -- telemetry) and both correctly represent the node's current state.
         SELECT DISTINCT ON (node_id)
           node_id,
           block_height,
           sync_percent,
           peer_count,
           is_syncing,
-          cpu_percent,
-          memory_percent,
-          disk_percent,
           client_version,
           collected_at
         FROM skynet.node_metrics
         WHERE collected_at > NOW() - INTERVAL '5 minutes'
+        ORDER BY node_id, collected_at DESC
+      ),
+      latest_host AS (
+        -- #886: cpu/memory/disk exist ONLY on the host-telemetry stream —
+        -- ethstats never sets them. Filtering to ${HOST_TELEMETRY_SQL} means
+        -- "the latest row that actually reported these fields", so a fresher
+        -- chain-event row can never mask a real, recent resource reading
+        -- with null in the 'degraded' classification below (dormant today
+        -- since the two streams' node_id sets are disjoint — verified
+        -- 2026-07-30 — but not guaranteed, see lib/node-metrics-stream.ts).
+        SELECT DISTINCT ON (node_id)
+          node_id,
+          cpu_percent,
+          memory_percent,
+          disk_percent
+        FROM skynet.node_metrics
+        WHERE collected_at > NOW() - INTERVAL '5 minutes'
+          AND ${HOST_TELEMETRY_SQL}
         ORDER BY node_id, collected_at DESC
       )
       SELECT
@@ -112,19 +131,20 @@ async function getHandler(request: NextRequest) {
         m.sync_percent,
         m.peer_count,
         m.is_syncing,
-        m.cpu_percent,
-        m.memory_percent,
-        m.disk_percent,
+        h.cpu_percent,
+        h.memory_percent,
+        h.disk_percent,
         m.client_version as last_client_version,
         m.collected_at,
         CASE
           WHEN m.collected_at IS NULL OR m.collected_at < NOW() - INTERVAL '2 minutes' THEN 'offline'
           WHEN m.is_syncing = true OR m.sync_percent < 100 THEN 'syncing'
-          WHEN m.peer_count < 3 OR m.cpu_percent > 90 OR m.disk_percent > 90 THEN 'degraded'
+          WHEN m.peer_count < 3 OR h.cpu_percent > 90 OR h.disk_percent > 90 THEN 'degraded'
           ELSE 'healthy'
         END as status
       FROM skynet.nodes n
-      LEFT JOIN latest_metrics m ON n.id = m.node_id
+      LEFT JOIN latest_chain m ON n.id = m.node_id
+      LEFT JOIN latest_host h ON n.id = h.node_id
       WHERE n.is_active = true ${networkFilter}
       ORDER BY n.created_at DESC`,
       queryParams
