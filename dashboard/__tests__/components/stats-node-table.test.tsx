@@ -159,6 +159,71 @@ describe('StatsNodeTable', () => {
   });
 });
 
+/**
+ * #888: badge every node with its data source (agent-managed vs
+ * ethstats-discovered peer). Reuses lib/node-source.ts's already-shipped
+ * `deriveNodeSource`/`nodeSourceInfo` (#877) rather than new logic.
+ *
+ * Of ~393 nodes on /stats, 3 are agent-managed and ~390 are ethstats peers;
+ * peers must be labelled, never hidden or fabricated as 0/blank (#888
+ * acceptance: "Do not hide peers ... this is labelling, not filtering").
+ * None of this table's existing columns (block/peers/pending/latency/
+ * propagation/uptime) are agent-only — they are all populated by the
+ * ethstats ingest path (lib/ethstats-ingest.ts) — so this suite also pins
+ * that peers keep their real values alongside the new badge.
+ */
+describe('NodeSourceBadge (#888)', () => {
+  it('labels an agent-managed node "Managed"', () => {
+    const nodes = [makeNode({ name: 'agent-node', hasApiKey: true })];
+    const html = renderToString(<StatsNodeTable nodes={nodes} bestBlocks={{}} pageSize={25} />);
+    expect(html).toContain('Managed');
+    expect(html).toContain('Agent-managed');
+  });
+
+  it('labels an ethstats-discovered peer "Peer" — never 0/blank for the classification itself', () => {
+    const nodes = [makeNode({ name: 'peer-node', hasApiKey: false })];
+    const html = renderToString(<StatsNodeTable nodes={nodes} bestBlocks={{}} pageSize={25} />);
+    expect(html).toContain('Peer');
+    expect(html).toContain('Ethstats-discovered peer');
+  });
+
+  it('treats a missing hasApiKey (payloads predating the field) as a peer, not managed', () => {
+    // makeNode's base template does not set hasApiKey at all, matching a
+    // wire payload from before the field existed.
+    const nodes = [makeNode({ name: 'legacy-node' })];
+    const html = renderToString(<StatsNodeTable nodes={nodes} bestBlocks={{}} pageSize={25} />);
+    expect(html).toContain('Peer');
+  });
+
+  it('a peer keeps its real, non-agent-only telemetry values — badging is labelling, not filtering', () => {
+    const nodes = [
+      makeNode({ name: 'peer-with-data', hasApiKey: false, peers: 37, pending: 4, latencyMs: 88, blockNumber: 555 }),
+    ];
+    const html = renderToString(<StatsNodeTable nodes={nodes} bestBlocks={{}} pageSize={25} />);
+    // Real ethstats-sourced values must still render, not '—'.
+    expect(html).toContain('>37<');
+    expect(html).toContain('>4<');
+    expect(html).toContain('88ms');
+    expect(html).toContain('555');
+  });
+
+  it('a managed node also shows its real telemetry values (badge does not gate ordinary columns)', () => {
+    const nodes = [
+      makeNode({ name: 'managed-with-data', hasApiKey: true, peers: 12, pending: 0, latencyMs: 15 }),
+    ];
+    const html = renderToString(<StatsNodeTable nodes={nodes} bestBlocks={{}} pageSize={25} />);
+    expect(html).toContain('Managed');
+    expect(html).toContain('>12<');
+    expect(html).toContain('15ms');
+  });
+
+  it('renders a Source column header', () => {
+    const nodes = [makeNode({ name: 'n' })];
+    const html = renderToString(<StatsNodeTable nodes={nodes} bestBlocks={{}} pageSize={25} />);
+    expect(html).toContain('>Source<');
+  });
+});
+
 // #869: Network column tick/cross/question indicator.
 describe('networkConsistency', () => {
   it('is "consistent" when the reported network agrees with the registered chain id', () => {
