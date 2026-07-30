@@ -241,7 +241,7 @@ export default function BroadcastsAdminPage() {
         </div>
 
         {/* Admin token panel (#184 pattern) */}
-        <div className="flex items-center justify-between gap-3 px-3 py-2 rounded-xl border border-[var(--border-default)] bg-[var(--bg-elevated)] text-sm">
+        <div className="flex items-center justify-between gap-3 px-3 py-2 rounded-xl border border-[var(--border-card)] bg-[var(--bg-elevated)] text-sm">
           <div className="flex items-center gap-2 text-[var(--text-secondary)]">
             <span className={`inline-block w-2 h-2 rounded-full ${hasAdminToken ? 'bg-[var(--success)]' : 'bg-[var(--text-tertiary)]'}`} />
             <span>
@@ -258,21 +258,21 @@ export default function BroadcastsAdminPage() {
                   clearAdminToken();
                   setHasAdminToken(false);
                 }}
-                className="px-2 py-1 text-xs rounded-xl border border-[var(--border-default)] hover:bg-[var(--bg-hover)] text-[var(--text-tertiary)]"
+                className="px-2 py-1 text-xs rounded-xl border border-[var(--border-card)] hover:bg-[var(--bg-hover)] text-[var(--text-tertiary)]"
               >
                 Clear
               </button>
             )}
             <button
               onClick={() => setShowTokenInput((s) => !s)}
-              className="px-2 py-1 text-xs rounded-xl border border-[var(--border-default)] hover:bg-[var(--bg-hover)] text-[var(--text-primary)]"
+              className="px-2 py-1 text-xs rounded-xl border border-[var(--border-card)] hover:bg-[var(--bg-hover)] text-[var(--text-primary)]"
             >
               {showTokenInput ? 'Cancel' : hasAdminToken ? 'Update' : 'Set token'}
             </button>
           </div>
         </div>
         {showTokenInput && (
-          <div className="flex items-center gap-2 px-3 py-2 rounded-xl border border-[var(--border-default)] bg-[var(--bg-base)]">
+          <div className="flex items-center gap-2 px-3 py-2 rounded-xl border border-[var(--border-card)] bg-[var(--bg-base)]">
             <input
               type="password"
               autoComplete="off"
@@ -315,7 +315,7 @@ export default function BroadcastsAdminPage() {
             maxLength={200}
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            className="w-full px-3 py-2 rounded-xl border border-[var(--border-default)] bg-[var(--bg-base)] text-sm text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)]"
+            className="w-full px-3 py-2 rounded-xl border border-[var(--border-card)] bg-[var(--bg-base)] text-sm text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)]"
           />
           <textarea
             aria-label="Broadcast body"
@@ -324,7 +324,7 @@ export default function BroadcastsAdminPage() {
             rows={4}
             value={body}
             onChange={(e) => setBody(e.target.value)}
-            className="w-full px-3 py-2 rounded-xl border border-[var(--border-default)] bg-[var(--bg-base)] text-sm text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)]"
+            className="w-full px-3 py-2 rounded-xl border border-[var(--border-card)] bg-[var(--bg-base)] text-sm text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)]"
           />
           <div className="flex flex-wrap items-center gap-3">
             <label className="text-sm text-[var(--text-secondary)] flex items-center gap-2">
@@ -333,7 +333,7 @@ export default function BroadcastsAdminPage() {
                 aria-label="Broadcast severity"
                 value={severity}
                 onChange={(e) => setSeverity(e.target.value as BroadcastRow['severity'])}
-                className="px-2 py-1 rounded-xl border border-[var(--border-default)] bg-[var(--bg-base)] text-sm text-[var(--text-primary)]"
+                className="px-2 py-1 rounded-xl border border-[var(--border-card)] bg-[var(--bg-base)] text-sm text-[var(--text-primary)]"
               >
                 <option value="info">info</option>
                 <option value="warning">warning</option>
@@ -346,7 +346,7 @@ export default function BroadcastsAdminPage() {
               placeholder="Details link (optional)"
               value={link}
               onChange={(e) => setLink(e.target.value)}
-              className="flex-1 min-w-[200px] px-3 py-1 rounded-xl border border-[var(--border-default)] bg-[var(--bg-base)] text-sm text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)]"
+              className="flex-1 min-w-[200px] px-3 py-1 rounded-xl border border-[var(--border-card)] bg-[var(--bg-base)] text-sm text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)]"
             />
             <button
               onClick={dispatch}
@@ -382,7 +382,7 @@ export default function BroadcastsAdminPage() {
             return (
               <div
                 key={b.id}
-                className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-card)]"
+                className="rounded-xl border border-[var(--border-card)] bg-[var(--bg-card)]"
                 style={{ borderLeftWidth: '4px', borderLeftColor: style.color }}
               >
                 <div className="flex items-center gap-3 px-4 py-3">
@@ -407,7 +407,7 @@ export default function BroadcastsAdminPage() {
                     <button
                       onClick={() => resendFailed(b.id)}
                       disabled={resendingId === b.id}
-                      className="px-2 py-1 text-xs rounded-xl border border-[var(--border-default)] hover:bg-[var(--bg-hover)] text-[var(--text-primary)] disabled:opacity-50"
+                      className="px-2 py-1 text-xs rounded-xl border border-[var(--border-card)] hover:bg-[var(--bg-hover)] text-[var(--text-primary)] disabled:opacity-50"
                     >
                       {resendingId === b.id ? 'Resending…' : 'Resend failed'}
                     </button>
@@ -421,7 +421,7 @@ export default function BroadcastsAdminPage() {
                   </button>
                 </div>
                 {expanded && (
-                  <div className="border-t border-[var(--border-default)] px-4 py-2">
+                  <div className="border-t border-[var(--border-card)] px-4 py-2">
                     {!deliveries[b.id] ? (
                       <p className="text-xs text-[var(--text-tertiary)] py-2">Loading deliveries…</p>
                     ) : (deliveries[b.id] ?? []).length === 0 ? (
@@ -441,7 +441,7 @@ export default function BroadcastsAdminPage() {
                         </thead>
                         <tbody>
                           {(deliveries[b.id] ?? []).map((d) => (
-                            <tr key={d.id} className="border-t border-[var(--border-default)]">
+                            <tr key={d.id} className="border-t border-[var(--border-card)]">
                               <td className="py-1 pr-3 text-[var(--text-primary)]">
                                 {d.node_name ?? d.node_id}
                               </td>

@@ -1,10 +1,12 @@
 import tsParser from '@typescript-eslint/parser';
 import noHardcodedHex from './eslint-rules/no-hardcoded-hex.js';
+import noHardcodedColor from './eslint-rules/no-hardcoded-color.js';
 import noHexInClassnames from './eslint-rules/no-hex-in-classnames.js';
 import fontSizeScale from './eslint-rules/font-size-scale.js';
 import fontWeightScale from './eslint-rules/font-weight-scale.js';
 import iconSizeTokens from './eslint-rules/icon-size-tokens.js';
 import borderRadiusTokens from './eslint-rules/border-radius-tokens.js';
+import noUndefinedCssVar from './eslint-rules/no-undefined-css-var.js';
 import jsxA11y from 'eslint-plugin-jsx-a11y';
 
 export default [
@@ -57,6 +59,8 @@ export default [
           'font-weight-scale': fontWeightScale,
           'icon-size-tokens': iconSizeTokens,
           'border-radius-tokens': borderRadiusTokens,
+          'no-hardcoded-color': noHardcodedColor,
+          'no-undefined-css-var': noUndefinedCssVar,
         },
       },
       'jsx-a11y': jsxA11y,
@@ -92,6 +96,26 @@ export default [
       'design-system/font-weight-scale': 'warn',
       'design-system/icon-size-tokens': 'warn',
       'design-system/border-radius-tokens': 'warn',
+      // #907: no-hardcoded-hex only ever matched hex literals — it does
+      // not match rgb()/rgba()/hsl()/hsla(), so 34+ files went through
+      // that hole using e.g. `rgba(255,255,255,0.06)` (the literal form of
+      // --border-subtle). This is a *sibling* to no-hardcoded-hex, not an
+      // extension of it: the hex rule is already 'error' with zero
+      // violations, and folding the broader color-function net into it at
+      // 'error' before that backlog was clean would have broken every
+      // deploy. Stays 'warn' until it, too, is clean — remaining
+      // violations are documented in the PR body (app/v2/** is out of
+      // scope per ADR-002; a handful of echarts chart options render via
+      // canvas, where CSS custom properties do not reliably resolve; one
+      // hover-state border shade has no equivalent token yet).
+      'design-system/no-hardcoded-color': 'warn',
+      // #907: a referenced CSS custom property (var(--x)) that is not
+      // defined anywhere in app/globals.css never gets caught by the
+      // color-literal rules above, since they only look at literal colors.
+      // `var(--border-default)` shipped this way in several files. 'warn'
+      // for the same reason as no-hardcoded-color: the same undefined
+      // token is used in files beyond this PR's fix scope (see PR body).
+      'design-system/no-undefined-css-var': 'warn',
 
       // ── jsx-a11y (#149) ─────────────────────────────────────────────────────
       // Plugin added Sprint 14; codebase already clean so using 'error' severity

@@ -111,7 +111,7 @@ export default function PeerDistribution({ peers }: PeerDistributionProps) {
       {viewMode === 'map' ? (
         <div className="relative">
           {/* SVG World Map */}
-          <div className="h-[300px] bg-gradient-to-b from-[var(--bg-body)] to-[var(--bg-card)] rounded-xl border border-[rgba(255,255,255,0.06)] overflow-hidden">
+          <div className="h-[300px] bg-gradient-to-b from-[var(--bg-body)] to-[var(--bg-card)] rounded-xl border border-[var(--border-subtle)] overflow-hidden">
             <svg viewBox="0 0 1000 500" className="w-full h-full" preserveAspectRatio="xMidYMid meet">
               {/* Grid lines */}
               {[...Array(9)].map((_, i) => (
@@ -159,7 +159,7 @@ export default function PeerDistribution({ peers }: PeerDistributionProps) {
 
             {/* No geo warning */}
             {!hasGeo && peers.length > 0 && (
-              <div className="absolute bottom-2 left-2 px-2 py-1 rounded-xl bg-[var(--bg-card)]/80 text-xs text-[var(--text-secondary)] border border-[rgba(255,255,255,0.06)]">
+              <div className="absolute bottom-2 left-2 px-2 py-1 rounded-xl bg-[var(--bg-card)]/80 text-xs text-[var(--text-secondary)] border border-[var(--border-subtle)]">
                 ⓘ Approximate positions — geo-location pending
               </div>
             )}
@@ -184,7 +184,7 @@ export default function PeerDistribution({ peers }: PeerDistributionProps) {
                     </div>
                     <span className="text-sm font-medium font-mono-nums text-[var(--accent-blue)]">{stat.count}</span>
                   </div>
-                  <div className="mt-1 w-full h-1 rounded-full bg-[rgba(255,255,255,0.06)]">
+                  <div className="mt-1 w-full h-1 rounded-full bg-[var(--border-subtle)]">
                     <div className="h-full rounded-full bg-[var(--accent-blue)]"
                       style={{ width: `${Math.min(100, (stat.count / peers.length) * 100)}%` }} />
                   </div>
@@ -215,7 +215,7 @@ export default function PeerDistribution({ peers }: PeerDistributionProps) {
                     </div>
                   </div>
                   <div className="flex items-center gap-3">
-                    <div className="w-24 h-2 rounded-full bg-[rgba(255,255,255,0.06)]">
+                    <div className="w-24 h-2 rounded-full bg-[var(--border-subtle)]">
                       <div className="h-full rounded-full bg-gradient-to-r from-[var(--accent-blue)] to-[var(--success)]"
                         style={{ width: `${Math.min(100, (stat.count / peers.length) * 100)}%` }} />
                     </div>

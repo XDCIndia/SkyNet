@@ -53,7 +53,7 @@ const THEME = {
   bg: '#0B0F19',
   card: '#111827',
   cardHover: '#161F2E',
-  border: 'rgba(255,255,255,0.06)',
+  border: 'var(--border-subtle)',
   borderHover: 'rgba(255,255,255,0.12)',
   textPrimary: '#F8FAFC',
   textSecondary: '#94A3B8',
@@ -136,7 +136,7 @@ function ResourceBar({ label, value }: { label: string; value: number }) {
         <span>{label}</span>
         <span style={{ color, fontWeight: 600 }}>{Math.round(value)}%</span>
       </div>
-      <div style={{ height: 5, background: 'rgba(255,255,255,0.06)', borderRadius: 3, overflow: 'hidden' }}>
+      <div style={{ height: 5, background: 'var(--border-subtle)', borderRadius: 3, overflow: 'hidden' }}>
         <div
           style={{
             height: '100%',

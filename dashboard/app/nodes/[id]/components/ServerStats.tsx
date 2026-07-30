@@ -54,7 +54,7 @@ function CircularGauge({
             cy={size / 2}
             r={radius}
             fill="none"
-            stroke="rgba(255, 255, 255, 0.06)"
+            stroke="var(--border-subtle)"
             strokeWidth={strokeWidth}
           />
           {!unavailable && (
@@ -123,7 +123,7 @@ function ResourceBar({
           )}
         </div>
       </div>
-      <div className="w-full h-2 bg-[rgba(255,255,255,0.06)] rounded-full overflow-hidden">
+      <div className="w-full h-2 bg-[var(--border-subtle)] rounded-full overflow-hidden">
         {!unavailable && (
           <div
             className="h-full rounded-full transition-all duration-500"

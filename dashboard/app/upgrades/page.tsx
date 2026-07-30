@@ -54,7 +54,7 @@ const THEME = {
   bg: '#0B0F19',
   card: '#111827',
   cardHover: '#161F2E',
-  border: 'rgba(255,255,255,0.06)',
+  border: 'var(--border-subtle)',
   textPrimary: '#F8FAFC',
   textSecondary: '#94A3B8',
   textMuted: '#64748B',

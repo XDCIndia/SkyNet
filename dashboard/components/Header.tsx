@@ -69,7 +69,7 @@ export default function Header({
         </div>
 
         {/* Center: Live Status Pill */}
-        <div className="hidden md:flex items-center gap-3 px-4 py-2 rounded-full bg-[var(--bg-card)] border border-[rgba(255,255,255,0.06)]">
+        <div className="hidden md:flex items-center gap-3 px-4 py-2 rounded-full bg-[var(--bg-card)] border border-[var(--border-subtle)]">
           <div className="flex items-center gap-2">
             <span className={`status-dot ${isSyncing ? 'syncing' : connected ? 'active' : 'inactive'}`} />
             <span className={`text-sm font-medium ${isSyncing ? 'text-[var(--warning)]' : connected ? 'text-[var(--success)]' : 'text-[var(--critical)]'}`}>
@@ -106,7 +106,7 @@ export default function Header({
           </div>
 
           {/* Peers badge */}
-          <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[var(--bg-card)] border border-[rgba(255,255,255,0.06)]">
+          <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[var(--bg-card)] border border-[var(--border-subtle)]">
             <Users className={`${ICON_NAV} text-[var(--accent-blue)]`} />
             <span className="text-sm font-medium text-[var(--text-primary)]">{peers || '—'}</span>
           </div>

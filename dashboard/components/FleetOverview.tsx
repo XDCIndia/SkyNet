@@ -688,7 +688,7 @@ export default function FleetOverview() {
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4">
           {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
             <div key={i} className="animate-pulse">
-              <div className="p-4 rounded-xl border bg-[var(--bg-card)] border-[rgba(255,255,255,0.06)]">
+              <div className="p-4 rounded-xl border bg-[var(--bg-card)] border-[var(--border-subtle)]">
                 <div className="h-4 bg-[rgba(255,255,255,0.1)] rounded-xl mb-3 w-2/3"></div>
                 <div className="h-3 bg-[rgba(255,255,255,0.1)] rounded-xl mb-2"></div>
                 <div className="h-3 bg-[rgba(255,255,255,0.1)] rounded-xl mb-4 w-1/2"></div>
@@ -851,7 +851,7 @@ export default function FleetOverview() {
       {clientDistribution.length > 0 && (
         <div className="mb-6 grid grid-cols-1 lg:grid-cols-2 gap-4">
           {/* Client Diversity Chart */}
-          <div className="p-4 rounded-xl border border-[rgba(255,255,255,0.06)] bg-[var(--bg-card)]">
+          <div className="p-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)]">
             <div className="flex items-center gap-3 mb-4">
               <PieChart className="w-5 h-5 text-[var(--accent-blue)]" />
               <h3 className="text-sm font-medium text-[var(--text-primary)]">Client Diversity</h3>
@@ -863,7 +863,7 @@ export default function FleetOverview() {
           </div>
 
           {/* Network Distribution */}
-          <div className="p-4 rounded-xl border border-[rgba(255,255,255,0.06)] bg-[var(--bg-card)]">
+          <div className="p-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)]">
             <div className="flex items-center gap-3 mb-4">
               <Globe className="w-5 h-5 text-[var(--accent-blue)]" />
               <h3 className="text-sm font-medium text-[var(--text-primary)]">Network Distribution</h3>
@@ -901,7 +901,7 @@ export default function FleetOverview() {
             
             {/* Fleet Max Block */}
             {fleetMaxBlock > 0 && (
-              <div className="mt-4 pt-4 border-t border-[rgba(255,255,255,0.06)]">
+              <div className="mt-4 pt-4 border-t border-[var(--border-subtle)]">
                 <div className="flex items-center justify-between">
                   <span className="text-xs text-[var(--text-secondary)]">Fleet Max Block</span>
                   <span className="text-sm font-medium font-mono text-[var(--success)]">
@@ -915,7 +915,7 @@ export default function FleetOverview() {
       )}
 
       {/* Filters */}
-      <div className="flex flex-col gap-3 mb-6 p-3 sm:p-4 rounded-xl bg-[var(--bg-card)] border border-[rgba(255,255,255,0.06)]">
+      <div className="flex flex-col gap-3 mb-6 p-3 sm:p-4 rounded-xl bg-[var(--bg-card)] border border-[var(--border-subtle)]">
         <div className="flex items-center gap-2 text-[var(--text-secondary)]">
           <Filter className="w-4 h-4" />
           <span className="text-sm">Filters:</span>
@@ -1052,7 +1052,7 @@ export default function FleetOverview() {
                 className={`relative p-3 sm:p-4 rounded-xl border transition-all cursor-pointer ${
                   isSelected 
                     ? 'bg-[rgba(30,144,255,0.15)] border-[var(--accent-blue)]' 
-                    : 'bg-[var(--bg-card)] border-[rgba(255,255,255,0.06)] hover:border-[rgba(255,255,255,0.12)]'
+                    : 'bg-[var(--bg-card)] border-[var(--border-subtle)] hover:border-[rgba(255,255,255,0.12)]'
                 }`}
                 onClick={() => handleSelectNode(node.id)}
               >
@@ -1299,7 +1299,7 @@ export default function FleetOverview() {
                 </div>
                 
                 {/* Footer info with Last Seen */}
-                <div className="flex items-center justify-between text-xs text-[var(--text-secondary)] pt-3 border-t border-[rgba(255,255,255,0.06)]">
+                <div className="flex items-center justify-between text-xs text-[var(--text-secondary)] pt-3 border-t border-[var(--border-subtle)]">
                   <span className="flex items-center gap-1">
                     <Clock className="w-3 h-3" />
                     {formatTimeAgo(node.lastSeen)}
@@ -1327,12 +1327,12 @@ export default function FleetOverview() {
       {/* List View */}
       {viewMode === 'list' && (
         <div 
-          className="overflow-x-auto rounded-xl border border-[rgba(255,255,255,0.06)]" 
+          className="overflow-x-auto rounded-xl border border-[var(--border-subtle)]" 
           style={{ contain: 'layout', willChange: 'transform' }}
         >
           <table className="w-full" style={{ tableLayout: 'fixed', minWidth: '1400px' }}>
             <thead className="bg-[var(--bg-card)]">
-              <tr className="border-b border-[rgba(255,255,255,0.06)]">
+              <tr className="border-b border-[var(--border-subtle)]">
                 <th className="text-left py-3 px-2" style={{ width: '40px' }}>
                   <button onClick={handleSelectAll} className="flex items-center gap-2">
                     <div className={`w-4 h-4 rounded-xl border flex items-center justify-center ${

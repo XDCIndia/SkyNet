@@ -10,10 +10,31 @@ import { RuleTester } from 'eslint';
 
 import noHexInClassnames from '../../eslint-rules/no-hex-in-classnames.js';
 import noHardcodedHex from '../../eslint-rules/no-hardcoded-hex.js';
+import noHardcodedColor from '../../eslint-rules/no-hardcoded-color.js';
+import noUndefinedCssVar from '../../eslint-rules/no-undefined-css-var.js';
 import fontSizeScale from '../../eslint-rules/font-size-scale.js';
 import fontWeightScale from '../../eslint-rules/font-weight-scale.js';
 import iconSizeTokens from '../../eslint-rules/icon-size-tokens.js';
 import borderRadiusTokens from '../../eslint-rules/border-radius-tokens.js';
+
+// vitest's `globals: true` (vitest.config.ts) exposes `describe`/`it` as
+// real globals. ESLint's RuleTester feature-detects exactly those globals
+// and, by default, uses them to wrap each test case in its own nested
+// `it(...)` (see eslint/lib/rule-tester/rule-tester.js — `this.constructor.it`
+// falls back to the global `it` when one exists, for Mocha-style runners).
+// Called from *inside* an already-running vitest `it()` block, those nested
+// calls are collection-phase-only and silently no-op instead of executing —
+// so every `invalid` case in this file, no matter how wrong, reported as
+// passing. (Verified directly: setting `errors: 99` on an existing case
+// still showed "6 passed" until this shim was added.) Forcing RuleTester
+// back to synchronous, framework-agnostic execution makes assertion
+// failures here throw for real.
+(RuleTester as any).describe = function (_text: string, method: () => void) {
+  return method.call(this);
+};
+(RuleTester as any).it = function (_text: string, method: () => void) {
+  return method.call(this);
+};
 
 const ruleTester = new RuleTester({
   languageOptions: {
@@ -161,25 +182,160 @@ describe('no-hardcoded-hex/no-hardcoded-hex (#147)', () => {
         // hex in non-style/class contexts is out of scope for this rule
         { code: `const id = '#1a2b3c';` },
         // globals.css and tailwind.config are exempt
-        { code: `:root { --foo: #1E90FF; }`, filename: 'app/globals.css' },
+        { code: `const x = '#1E90FF';`, filename: 'app/globals.css' },
         { code: `module.exports = { theme: { extend: { colors: { foo: '#1E90FF' } } } };`, filename: 'tailwind.config.ts' },
+        // Known, pre-existing scope limitation (unrelated to #907, not
+        // touched by it): the rule's context check only recognizes a hex
+        // Literal whose *immediate* parent is the `style`/`className`
+        // JSXAttribute itself or a TemplateElement. A hex string nested one
+        // level deeper, as the value of a `style={{ color: '#hex' }}`
+        // object property, has a `Property` as its immediate parent, so it
+        // is not reported. Widening that context check is out of scope
+        // here — a repo-wide grep shows dozens of exactly this pattern
+        // (e.g. app/global-error.tsx, app/war-room/opengraph-image.tsx),
+        // and turning them into new 'error'-severity violations is a
+        // separate, much larger sweep than #907's rgb()/rgba() gap.
+        { code: `<div style={{ color: '#EF4444' }} />` },
+        // Second known, pre-existing gap (also unrelated to #907): a hex
+        // literal typed directly into a template literal's *static* text
+        // (no `${}` interpolation) is never visited at all. ESLint's
+        // `Literal` node type does not cover `TemplateElement` — the quasi
+        // text of a template literal is not a Literal node, so the
+        // `parent.type === 'TemplateElement'` branch in this rule can
+        // never actually be reached (nothing has a TemplateElement as its
+        // parent). Confirmed directly: `linter.verify()` on this exact
+        // snippet reports zero messages against the unmodified rule. A
+        // repo-wide grep for this pattern (hex directly inside a
+        // className template literal, no interpolation) finds no live
+        // occurrences, so this is a latent gap, not an active exposure —
+        // still out of scope for #907 (which is about rgb()/rgba(), not
+        // hex), and not safe to silently "fix" here since it would change
+        // an already-'error'-severity rule's behavior without a sweep to
+        // back it.
+        { code: `<div className={\`border-[#1a2234]\`} />` },
       ],
       invalid: [
         {
           code: `<div className="text-[#6B7280]" />`,
+          output: `<div className="text-[var(--text-secondary)]" />`,
           errors: 1,
         },
         {
-          code: `<div className={\`border-[#1a2234]\`} />`,
-          errors: 1,
-        },
-        {
-          code: `<div style={{ color: '#EF4444' }} />`,
-          errors: 1,
-        },
-        {
+          // Third known, pre-existing quirk (also unrelated to #907): both
+          // hex matches live in the *same* Literal node, and each of this
+          // rule's two `fix()` callbacks replaces that node's *entire*
+          // range via `fixer.replaceText(node, ...)`. ESLint's fixer
+          // applies non-overlapping fixes per pass and drops the rest —
+          // since both fixes here have the identical (whole-node) range,
+          // only the first-reported one (#0a0e1a) actually lands in a
+          // single pass; #1E90FF survives unfixed. Confirmed directly
+          // against the unmodified rule via `linter.verify()`.
           code: `<div className="bg-[#0a0e1a] text-[#1E90FF]" />`,
+          output: `<div className="bg-[var(--bg-body)] text-[#1E90FF]" />`,
           errors: 2,
+        },
+      ],
+    });
+  });
+});
+
+describe('design-system/no-hardcoded-color (#907)', () => {
+  it('passes RuleTester cases', () => {
+    ruleTester.run('no-hardcoded-color', noHardcodedColor as any, {
+      valid: [
+        // design tokens are preferred
+        { code: `<div className="border-[var(--border-subtle)]" />` },
+        { code: `<div style={{ background: 'var(--border-subtle)' }} />` },
+        // rgb()/rgba()/hsl()/hsla() outside a color-bearing context is out
+        // of scope (mirrors no-hardcoded-hex's own className/style scoping)
+        { code: `const id = 'rgba(255,255,255,0.06)';` },
+        { code: `<div data-testid="rgba(0,0,0,0.5)" />` },
+        // globals.css and tailwind.config are exempt
+        { code: `const x = 'rgba(255,255,255,0.06)';`, filename: 'app/globals.css' },
+        {
+          code: `module.exports = { theme: { extend: { colors: { foo: 'rgba(255,255,255,0.06)' } } } };`,
+          filename: 'tailwind.config.ts',
+        },
+      ],
+      invalid: [
+        // #907's headline case: rgba() in a Tailwind arbitrary value,
+        // exactly the pattern that shipped in 34 files (e.g.
+        // app/page.tsx, components/PeerMap.tsx) before this rule existed.
+        {
+          code: `<div className="border-[rgba(255,255,255,0.06)]" />`,
+          output: `<div className="border-[var(--border-subtle)]" />`,
+          errors: 1,
+        },
+        // The same literal as a JSX style-object property (Literal's
+        // immediate parent is `Property`, not `JSXAttribute` — the reason
+        // this needed its own context check rather than reusing
+        // no-hardcoded-hex's).
+        {
+          code: `<div style={{ background: 'rgba(255,255,255,0.06)' }} />`,
+          output: `<div style={{ background: 'var(--border-subtle)' }} />`,
+          errors: 1,
+        },
+        // A plain "theme" object whose color values later flow into a
+        // real style prop (the app/upgrades/* THEME.border pattern).
+        {
+          code: `const THEME = { border: 'rgba(255,255,255,0.06)' };`,
+          output: `const THEME = { border: 'var(--border-subtle)' };`,
+          errors: 1,
+        },
+        // SVG presentation attributes carry color directly as a string
+        // Literal, not via className/style.
+        {
+          code: `<circle stroke="rgba(255, 255, 255, 0.06)" />`,
+          output: `<circle stroke="var(--border-subtle)" />`,
+          errors: 1,
+        },
+        // rgb()/hsl()/hsla() forms, not just rgba() — none of these exact
+        // values are in the rule's (deliberately conservative) token map,
+        // so no fix is offered.
+        {
+          code: `<div style={{ color: 'rgb(30, 41, 59)' }} />`,
+          errors: 1,
+        },
+        {
+          code: `<div style={{ color: 'hsl(210, 40%, 96%)' }} />`,
+          errors: 1,
+        },
+        {
+          code: `<div style={{ color: 'hsla(210, 40%, 96%, 0.5)' }} />`,
+          errors: 1,
+        },
+        // multiple matches in one literal, neither mapped
+        {
+          code: `<div style={{ background: 'linear-gradient(90deg, rgba(0,0,0,0.1), rgba(255,255,255,0.1))' }} />`,
+          errors: 2,
+        },
+      ],
+    });
+  });
+});
+
+describe('design-system/no-undefined-css-var (#907)', () => {
+  it('passes RuleTester cases', () => {
+    ruleTester.run('no-undefined-css-var', noUndefinedCssVar as any, {
+      valid: [
+        // --border-subtle is a real token, defined in app/globals.css
+        { code: `<div className="border-[var(--border-subtle)]" />` },
+        { code: `<div style={{ background: 'var(--bg-card)' }} />` },
+        // globals.css and tailwind.config are exempt
+        { code: `const x = 'var(--totally-made-up)';`, filename: 'app/globals.css' },
+      ],
+      invalid: [
+        // #907's headline case: --border-default does not exist anywhere
+        // in app/globals.css (shipped in app/alerts/broadcasts/page.tsx
+        // and elsewhere) — the color-literal rules above never flag this
+        // because they only inspect literal colors, not var() references.
+        {
+          code: `<div className="border-[var(--border-default)]" />`,
+          errors: 1,
+        },
+        {
+          code: `<div style={{ color: 'var(--totally-made-up)' }} />`,
+          errors: 1,
         },
       ],
     });

@@ -20,7 +20,7 @@ import {
 
 const THEME = {
   card: 'rgba(255,255,255,0.03)',
-  border: 'rgba(255,255,255,0.06)',
+  border: 'var(--border-subtle)',
   textPrimary: '#F8FAFC',
   textSecondary: '#94A3B8',
   textMuted: '#64748B',

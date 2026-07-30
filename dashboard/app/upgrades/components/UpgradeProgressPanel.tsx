@@ -67,7 +67,7 @@ interface UpgradeProgressPanelProps {
 const THEME = {
   bg: '#0B0F19',
   card: '#111827',
-  border: 'rgba(255,255,255,0.06)',
+  border: 'var(--border-subtle)',
   textPrimary: '#F8FAFC',
   textSecondary: '#94A3B8',
   textMuted: '#64748B',
@@ -366,7 +366,7 @@ export default function UpgradeProgressPanel({
             style={{
               height: 8,
               borderRadius: 4,
-              background: 'rgba(255,255,255,0.06)',
+              background: 'var(--border-subtle)',
               overflow: 'hidden',
             }}
           >

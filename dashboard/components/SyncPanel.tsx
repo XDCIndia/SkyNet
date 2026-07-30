@@ -185,7 +185,7 @@ export default function SyncPanel({ data, blockchain }: SyncPanelProps) {
               {blockchain.syncPercent.toFixed(2)}%
             </span>
           </div>
-          <div className="w-full h-2 bg-[rgba(255,255,255,0.06)] rounded-full overflow-hidden">
+          <div className="w-full h-2 bg-[var(--border-subtle)] rounded-full overflow-hidden">
             <div 
               className="h-full rounded-full transition-all duration-500"
               style={{
