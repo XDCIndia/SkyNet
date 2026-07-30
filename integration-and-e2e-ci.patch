@@ -1,0 +1,160 @@
+# integration-and-e2e-ci.patch (#884, #893)
+#
+# Wires the new real-Postgres integration tier (dashboard/__tests__/
+# integration/**, `npm run test:integration`) and the two new Playwright
+# specs (dashboard/tests/journeys.spec.ts, dashboard/tests/regressions.spec.ts)
+# into CI:
+#
+#   1. Adds a new ADVISORY job, "integration-tests" (#884): spins up its own
+#      postgres:16-alpine service container (same pattern the existing
+#      "tests" advisory job already uses), then runs
+#      `npm run test:integration` against it. The tier migrates that
+#      container's database from 001 to head using the real runner
+#      (lib/db/migrate.ts) before any assertion runs — see
+#      dashboard/__tests__/integration/README.md for full design and
+#      coverage notes. Starts advisory (continue-on-error), matching how
+#      the existing vitest "tests" job itself started before being
+#      considered for promotion — promote once proven stable in real CI.
+#      Does NOT touch the "docker" job's `needs:` list; it stays a pure
+#      signal job for now.
+#
+#   2. Extends the existing REQUIRED "a11y-axe" job (#149) to also run
+#      tests/journeys.spec.ts and tests/regressions.spec.ts (#893) — same
+#      build + start on :3005 that job already does, no new infrastructure.
+#      dashboard/tests/a11y.spec.ts itself already gained a dark-theme pass
+#      over the same routes plus a keyboard-nav smoke test — those changes
+#      live inside that file (not under .github/workflows/), so they need no
+#      workflow edit and already run automatically once this job's existing
+#      `npx playwright test tests/a11y.spec.ts` line executes.
+#
+# NOT applied under .github/workflows/ in this branch — the push token used
+# for this worktree lacks the `workflow` OAuth scope, and GitHub rejects any
+# push that touches .github/workflows/* with such a token (see
+# secret-scanning.patch / migration-id-gate.patch at the repo root for the
+# existing precedent of this restriction). Apply with:
+#   git apply integration-and-e2e-ci.patch
+# from a session with a workflow-scoped token, then commit
+# .github/workflows/ci.yml normally.
+#
+# IMPORTANT — before promoting a11y-axe's dark-theme additions from "these
+# new assertions exist" to "trust their pass/fail": tests/README.md documents
+# a PRE-EXISTING a11y failure (color-contrast on sidebar labels, select-name
+# on /issues) reproduced with the UNMODIFIED tests/a11y.spec.ts from
+# origin/main against a real `npm run build && npm start` with no working
+# Postgres (this job's own conditions). That is not introduced by this
+# patch or by #893's changes — but it means the a11y-axe job may already be
+# red on main for reasons unrelated to this work. Verify against the actual
+# CI runner before assuming a red integration-tests or a11y-axe run here
+# means this patch is broken.
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 0b9fc57..b65fcec 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -2,9 +2,12 @@ name: CI/CD Pipeline
+ 
+ # Sprint 7 Day 2 — schema-drift gate + typecheck baseline + a11y + bundle-budget
+ # Sprint 14 Track C — #149: a11y-axe promoted to REQUIRED; eslint-plugin-jsx-a11y added
++# #884/#893 — added integration-tests (advisory) and extended a11y-axe with
++# journeys.spec.ts/regressions.spec.ts + a dark-theme pass + keyboard-nav smoke.
+ # Required gates:  migration-smoke, typecheck, a11y-axe, bundle-budget
+-# Advisory gates:  tests
+-# Closes/advances: #142 (bundle-budget), #137 (typecheck-baseline), #149 (a11y-axe)
++# Advisory gates:  tests, integration-tests
++# Closes/advances: #142 (bundle-budget), #137 (typecheck-baseline), #149 (a11y-axe),
++#                  #884 (integration-tests), #893 (a11y-axe extensions)
+ # Schema-drift gate from: #145
+ 
+ on:
+@@ -230,14 +233,82 @@ jobs:
+           token: ${{ secrets.CODECOV_TOKEN }}
+           files: dashboard/coverage/coverage-final.json
+ 
++# ─────────────────────────────────────────────────────────────────────────────
++# ADVISORY — integration-tests (#884)
++# 123/433 test files mock `@/lib/db` — this job runs real SQL against a real,
++# disposable Postgres database (this job's own `postgres` service, migrated
++# from 001 to head by the REAL runner, lib/db/migrate.ts) so a broken
++# migration, a missing table, or a NOT NULL/CHECK constraint the mocked
++# suite can't see all fail here instead of shipping silently (the #812
++# failure mode: `skynet.audit_log` didn't exist, the mocked unit test never
++# noticed, CI stayed green for weeks). See dashboard/__tests__/integration/
++# README.md for exactly what's covered, what deliberately isn't, and how to
++# extend it. Starts ADVISORY (continue-on-error) like `tests` above did —
++# promote once it's proven stable in CI.
++# ─────────────────────────────────────────────────────────────────────────────
++  integration-tests:
++    name: "ADVISORY | integration-tests (#884)"
++    runs-on: ubuntu-latest
++    timeout-minutes: 10
++    continue-on-error: true
++
++    services:
++      postgres:
++        image: postgres:16-alpine
++        env:
++          POSTGRES_USER: test
++          POSTGRES_PASSWORD: test
++          POSTGRES_DB: postgres
++        ports:
++          - 5432:5432
++        options: >-
++          --health-cmd pg_isready
++          --health-interval 5s
++          --health-timeout 3s
++          --health-retries 10
++
++    steps:
++      - uses: actions/checkout@v4
++
++      - name: Setup Node.js
++        uses: actions/setup-node@v4
++        with:
++          node-version: ${{ env.NODE_VERSION }}
++          cache: 'npm'
++          cache-dependency-path: dashboard/package-lock.json
++
++      - name: Install dependencies
++        working-directory: dashboard
++        run: npm ci
++
++      - name: Run integration tier
++        working-directory: dashboard
++        env:
++          # This job's own postgres service — NOT the live skynet database.
++          # The tier creates/drops its own disposable database(s) inside it
++          # (see __tests__/integration/setup/pg-admin.ts); nothing here ever
++          # names a database called "skynet".
++          ITEST_PG_HOST: localhost
++          ITEST_PG_PORT: '5432'
++          ITEST_PG_USER: test
++          ITEST_PG_PASSWORD: test
++          ITEST_PG_ADMIN_DB: postgres
++        run: npm run test:integration
++
+ # ─────────────────────────────────────────────────────────────────────────────
+ # REQUIRED GATE 4 — a11y-axe (#149)
+ # Promoted from advisory to REQUIRED in Sprint 14 Track C.
+ # Builds the dashboard, starts it on :3005, runs @axe-core/playwright.
+ # Fails on serious/critical violations; warns on moderate.
+ # Routes tested: /, /alerts, /fleet, /nodes/[uuid], /register,
+-#                /masternodes, /peers, /issues
++#                /masternodes, /peers, /issues, /stats, /war-room (#893)
+ # eslint-plugin-jsx-a11y also wired in dashboard/eslint.config.mjs.
++# #893: also runs journeys.spec.ts (page-load/structure journeys for the
++# public pages) and regressions.spec.ts (a pack pinning specific, previously
++# -shipped UX bugs) — same build/start, no new infra. a11y.spec.ts itself
++# gained a dark-theme pass over the same routes and a keyboard-nav smoke
++# test (additive changes inside that file, not shown in this patch's diff
++# noise below since the file isn't under .github/workflows/).
+ # ─────────────────────────────────────────────────────────────────────────────
+   a11y-axe:
+     name: "REQUIRED | a11y-axe (#149)"
+@@ -299,7 +370,7 @@ jobs:
+         working-directory: dashboard
+         env:
+           BASE_URL: http://localhost:3005
+-        run: npx playwright test tests/a11y.spec.ts --reporter=list
++        run: npx playwright test tests/a11y.spec.ts tests/journeys.spec.ts tests/regressions.spec.ts --reporter=list
+ 
+ # ─────────────────────────────────────────────────────────────────────────────
+ # REQUIRED GATE 3 — bundle-budget (#142)
