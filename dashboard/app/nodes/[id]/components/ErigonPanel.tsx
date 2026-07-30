@@ -125,7 +125,7 @@ export default function ErigonPanel({ status, metrics }: Props) {
   const totalPeers = sentry63.peerCount + sentry68.peerCount;
 
   return (
-    <div className="bg-[var(--bg-card)] rounded-xl p-5">
+    <div className="card-xdc">
       <div className="flex items-center gap-2 mb-4">
         <div className="w-2 h-6 rounded-full bg-purple-500" />
         <h2 className="text-base font-medium text-[var(--text-primary)] flex items-center gap-2">Erigon Dual-Sentry <span className="ml-2 px-2 py-0.5 text-xs font-medium bg-gradient-to-r from-blue-500 to-purple-500 text-[var(--text-primary)] rounded-full uppercase tracking-wide">New</span></h2>

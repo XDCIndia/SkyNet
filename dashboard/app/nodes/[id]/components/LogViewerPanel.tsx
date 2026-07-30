@@ -123,7 +123,7 @@ export default function LogViewerPanel({ nodeId, skyonePort = 7070 }: LogViewerP
   });
 
   return (
-    <div className="bg-[var(--bg-card)] rounded-xl p-5">
+    <div className="card-xdc">
       <div className="flex items-center justify-between mb-3 flex-wrap gap-2">
         <h2 className="text-base font-medium text-[var(--text-primary)]">Log Viewer</h2>
         <div className="flex gap-2 flex-wrap">

@@ -85,7 +85,7 @@ export default function TopologyMap({
   const activeNode = selected ?? hovered;
 
   return (
-    <div className="bg-[var(--bg-card)] rounded-xl p-5">
+    <div className="card-xdc">
       <div className="flex items-center justify-between mb-4">
         <h2 className="text-base font-medium text-[var(--text-primary)]">Network Topology</h2>
         <div className="flex gap-4 text-xs text-[var(--text-secondary)]">

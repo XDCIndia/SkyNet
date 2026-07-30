@@ -53,7 +53,7 @@ export default function PeerListPanel({ peers }: PeerListPanelProps) {
     });
 
   return (
-    <div className="bg-[var(--bg-card)] rounded-xl p-5">
+    <div className="card-xdc">
       <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
         <h2 className="text-base font-medium text-[var(--text-primary)]">
           Connected Peers{' '}

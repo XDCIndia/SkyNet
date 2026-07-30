@@ -69,7 +69,7 @@ function MiniChart({ data }: { data: { t: string; v: number }[] }) {
 export default function SyncProgressPanel({ status, history }: SyncProgressPanelProps) {
   if (!status) {
     return (
-      <div className="bg-[var(--bg-card)] rounded-xl p-5">
+      <div className="card-xdc">
         <h2 className="text-base font-medium text-[var(--text-primary)] mb-2">Sync Progress</h2>
         <p className="text-[var(--text-secondary)] text-sm">No data available.</p>
       </div>
@@ -134,7 +134,7 @@ export default function SyncProgressPanel({ status, history }: SyncProgressPanel
       : 'bg-yellow-500';
 
   return (
-    <div className="bg-[var(--bg-card)] rounded-xl p-5">
+    <div className="card-xdc">
       <h2 className="text-base font-medium text-[var(--text-primary)] mb-4">Sync Progress</h2>
 
       {/* Big progress bar */}
