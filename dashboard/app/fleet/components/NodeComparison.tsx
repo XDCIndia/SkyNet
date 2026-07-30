@@ -6,6 +6,8 @@
  */
 
 import { useEffect, useState } from 'react';
+import { DataState } from '@/components/ui';
+import { deriveListDataState } from '@/lib/data-state';
 
 interface NodeSummary {
   id: string;
@@ -68,16 +70,30 @@ export default function NodeComparison({ nodes: propNodes }: Props) {
   const [allNodes, setAllNodes] = useState<NodeSummary[]>(propNodes ?? []);
   const [selected, setSelected] = useState<string[]>([]);
   const [loading, setLoading] = useState(!propNodes);
+  // #889 — this fetch used to `.catch(() => {})`: a failed request left
+  // `allNodes` empty, which then rendered the same "select at least 2 nodes"
+  // prompt as a fleet that genuinely has zero nodes registered — the user
+  // has no way to tell "there's nothing to select" from "the request to
+  // fetch the selectable nodes failed".
+  const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
+  const load = () => {
     if (propNodes) return;
     setLoading(true);
+    setError(null);
     fetch('/api/fleet')
-      .then((r) => r.json())
+      .then((r) => {
+        if (!r.ok) throw new Error(`Failed to load fleet nodes (HTTP ${r.status}).`);
+        return r.json();
+      })
       .then((json) => setAllNodes(json.nodes ?? json ?? []))
-      .catch(() => {})
+      .catch((err) => {
+        setError(err instanceof Error ? err.message : 'Failed to load fleet nodes.');
+      })
       .finally(() => setLoading(false));
-  }, [propNodes]);
+  };
+
+  useEffect(load, [propNodes]);
 
   const toggleSelect = (id: string) => {
     setSelected((prev) => {
@@ -89,18 +105,14 @@ export default function NodeComparison({ nodes: propNodes }: Props) {
 
   const comparedNodes = allNodes.filter((n) => selected.includes(n.id));
 
-  if (loading) {
-    return (
-      <div className="bg-[var(--bg-card)] rounded-xl p-5">
-        <h2 className="text-base font-medium text-[var(--text-primary)] mb-3">Node Comparison</h2>
-        <p className="text-[var(--text-secondary)] text-sm">Loading…</p>
-      </div>
-    );
-  }
-
   return (
     <div className="bg-[var(--bg-card)] rounded-xl p-5">
       <h2 className="text-base font-medium text-[var(--text-primary)] mb-4">Node Comparison</h2>
+      <DataState
+        state={deriveListDataState({ loading, error, items: allNodes })}
+        onRetry={load}
+        empty={{ title: 'No fleet nodes available to compare.' }}
+      >
       <p className="text-xs text-[var(--text-secondary)] mb-3">
         Select up to {MAX_SELECT} nodes to compare side-by-side.
       </p>
@@ -210,6 +222,7 @@ export default function NodeComparison({ nodes: propNodes }: Props) {
           </p>
         </div>
       )}
+      </DataState>
     </div>
   );
 }

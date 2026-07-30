@@ -34,9 +34,10 @@ import {
   Lightbulb,
 } from 'lucide-react';
 import DashboardLayout from '@/components/DashboardLayout';
-import { Button, EmptyState, LoadingState } from '@/components/ui';
+import { Button, EmptyState, LoadingState, DataState } from '@/components/ui';
 import { Toast, useToast } from '@/components/ui/Toast';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { deriveListDataState } from '@/lib/data-state';
 import {
   fetchWithAdminAuth,
   getAdminToken,
@@ -435,6 +436,13 @@ export default function AlertsPage() {
   const [activeAlerts, setActiveAlerts] = useState<ActiveAlert[]>([]);
   const [activeAlertCount, setActiveAlertCount] = useState(0);
   const [loading, setLoading] = useState(true);
+  // #889 — the active-alerts fetch used to have no error path at all: a
+  // failed/erroring response just left activeAlerts at its empty-array
+  // default, which then rendered as "All clear — no active alerts" (the same
+  // error-conflated-with-empty shape as the /security KYC panel's
+  // `.catch(() => {})` bug). Track it explicitly so a fetch failure renders
+  // as an error with retry, never a false all-clear.
+  const [activeAlertsError, setActiveAlertsError] = useState<string | null>(null);
   const [showRuleModal, setShowRuleModal] = useState(false);
   const [showChannelModal, setShowChannelModal] = useState(false);
   const [editingRule, setEditingRule] = useState<AlertRule | null>(null);
@@ -523,6 +531,7 @@ export default function AlertsPage() {
   }, []);
 
   const fetchData = useCallback(async (offset = 0) => {
+    setActiveAlertsError(null);
     try {
       // #505 — /api/v1/watches is auth-gated; attach the admin token when set,
       // otherwise the tab shows an empty list (same posture as other tabs on 401).
@@ -560,7 +569,11 @@ export default function AlertsPage() {
         if (data.success) {
           setActiveAlerts(data.data);
           setActiveAlertCount(data.meta?.activeCount || 0);
+        } else {
+          setActiveAlertsError(data.error || 'Failed to load active alerts.');
         }
+      } else {
+        setActiveAlertsError(`Failed to load active alerts (HTTP ${activeRes.status}).`);
       }
 
       if (watchesRes.ok) {
@@ -574,6 +587,7 @@ export default function AlertsPage() {
       }
     } catch (err) {
       console.error('Error fetching alert data:', err);
+      setActiveAlertsError('Network error — could not reach the alerts service.');
     } finally {
       setLoading(false);
     }
@@ -993,23 +1007,34 @@ export default function AlertsPage() {
                 </div>
               ))}
 
-              {/* #83: the initial fetch used to leave activeAlerts as its
+              {/* #83/#889: the initial fetch used to leave activeAlerts as its
                   empty-array default, so "All clear — no active alerts" (a
                   claim about live operator-facing alert state) rendered
                   immediately on every page load, before the real data even
-                  arrived. Gate it behind !loading and show a skeleton for the
-                  in-flight window instead of a false-positive "all clear". */}
-              {loading && activeAlerts.length === 0 && (
-                <LoadingState variant="skeleton" rows={3} height={84} />
-              )}
-              {!loading && activeAlerts.length === 0 && (
-                <EmptyState
-                  icon={<CheckCircle className={`${ICON_EMPTY} text-[var(--success)]`} />}
-                  title="All clear — no active alerts"
-                  description="Your nodes are healthy. Alert evaluation runs every 5 minutes. Set up rules to get notified when something needs attention."
-                  action={{ label: 'Create an alert rule', onClick: () => { setActiveTab('rules'); } }}
-                />
-              )}
+                  arrived — and a fetch failure had no error path at all, so
+                  it degraded to the same false "all clear" (the /security
+                  KYC panel's `.catch(() => {})` shape). The shared DataState
+                  contract makes loading/error/empty explicit: only the
+                  'empty' branch can show the "all clear" copy, and it is
+                  unreachable while loading or on a fetch error. */}
+              <DataState
+                state={deriveListDataState({
+                  loading,
+                  error: activeAlertsError,
+                  items: activeAlerts,
+                })}
+                onRetry={() => fetchData(historyOffset)}
+                loading={<LoadingState variant="skeleton" rows={3} height={84} />}
+                empty={{
+                  icon: <CheckCircle className={`${ICON_EMPTY} text-[var(--success)]`} />,
+                  title: 'All clear — no active alerts',
+                  description:
+                    'Your nodes are healthy. Alert evaluation runs every 5 minutes. Set up rules to get notified when something needs attention.',
+                  action: { label: 'Create an alert rule', onClick: () => { setActiveTab('rules'); } },
+                }}
+              >
+                <></>
+              </DataState>
             </div>
           </div>
         )}

@@ -6,6 +6,8 @@
  */
 
 import { useEffect, useState, type ReactElement } from 'react';
+import { DataState } from '@/components/ui';
+import { deriveListDataState } from '@/lib/data-state';
 
 interface VersionBucket {
   clientType: string;
@@ -33,13 +35,23 @@ function clientColor(type: string): string {
 export default function VersionDistribution({ data: propData }: Props) {
   const [data, setData] = useState<VersionBucket[]>(propData ?? []);
   const [loading, setLoading] = useState(!propData);
+  // #889 — this fetch used to `.catch(() => {})`: a failed request left
+  // `data` at its empty-array default and rendered the exact same "No data
+  // available." copy as a genuinely empty fleet, indistinguishable from
+  // each other. Track the failure explicitly so it renders as an error
+  // with retry instead.
+  const [error, setError] = useState<string | null>(null);
   const [view, setView] = useState<'bar' | 'pie'>('bar');
 
-  useEffect(() => {
+  const load = () => {
     if (propData) return;
     setLoading(true);
+    setError(null);
     fetch('/api/fleet')
-      .then((r) => r.json())
+      .then((r) => {
+        if (!r.ok) throw new Error(`Failed to load fleet data (HTTP ${r.status}).`);
+        return r.json();
+      })
       .then((json) => {
         // Aggregate client_type + client_version from fleet nodes
         const buckets = new Map<string, number>();
@@ -55,9 +67,13 @@ export default function VersionDistribution({ data: propData }: Props) {
           })
         );
       })
-      .catch(() => {})
+      .catch((err) => {
+        setError(err instanceof Error ? err.message : 'Failed to load fleet version data.');
+      })
       .finally(() => setLoading(false));
-  }, [propData]);
+  };
+
+  useEffect(load, [propData]);
 
   const total = data.reduce((s, b) => s + b.count, 0);
 
@@ -67,78 +83,66 @@ export default function VersionDistribution({ data: propData }: Props) {
     byType.set(b.clientType, (byType.get(b.clientType) ?? 0) + b.count);
   }
 
-  if (loading) {
-    return (
-      <div className="bg-[var(--bg-card)] rounded-xl p-5">
-        <h2 className="text-base font-medium text-[var(--text-primary)] mb-3">Client Version Distribution</h2>
-        <p className="text-[var(--text-secondary)] text-sm">Loading…</p>
-      </div>
-    );
-  }
-
-  if (data.length === 0) {
-    return (
-      <div className="bg-[var(--bg-card)] rounded-xl p-5">
-        <h2 className="text-base font-medium text-[var(--text-primary)] mb-3">Client Version Distribution</h2>
-        <p className="text-[var(--text-secondary)] text-sm">No data available.</p>
-      </div>
-    );
-  }
-
   return (
     <div className="bg-[var(--bg-card)] rounded-xl p-5">
-      {/* Header */}
-      <div className="flex items-center justify-between mb-4">
-        <h2 className="text-base font-medium text-[var(--text-primary)]">Client Version Distribution</h2>
-        <div className="flex gap-2">
-          <button
-            onClick={() => setView('bar')}
-            className={`px-3 py-1 rounded-xl text-xs ${view === 'bar' ? 'bg-cyan-600 text-[var(--text-primary)]' : 'bg-[var(--bg-card-hover)] text-[var(--text-secondary)]'}`}
-          >
-            Bar
-          </button>
-          <button
-            onClick={() => setView('pie')}
-            className={`px-3 py-1 rounded-xl text-xs ${view === 'pie' ? 'bg-cyan-600 text-[var(--text-primary)]' : 'bg-[var(--bg-card-hover)] text-[var(--text-secondary)]'}`}
-          >
-            Pie
-          </button>
+      <h2 className="text-base font-medium text-[var(--text-primary)] mb-3">Client Version Distribution</h2>
+      <DataState
+        state={deriveListDataState({ loading, error, items: data })}
+        onRetry={load}
+        empty={{ title: 'No version data available.' }}
+      >
+        {/* Header */}
+        <div className="flex items-center justify-between mb-4">
+          <div className="flex gap-2">
+            <button
+              onClick={() => setView('bar')}
+              className={`px-3 py-1 rounded-xl text-xs ${view === 'bar' ? 'bg-cyan-600 text-[var(--text-primary)]' : 'bg-[var(--bg-card-hover)] text-[var(--text-secondary)]'}`}
+            >
+              Bar
+            </button>
+            <button
+              onClick={() => setView('pie')}
+              className={`px-3 py-1 rounded-xl text-xs ${view === 'pie' ? 'bg-cyan-600 text-[var(--text-primary)]' : 'bg-[var(--bg-card-hover)] text-[var(--text-secondary)]'}`}
+            >
+              Pie
+            </button>
+          </div>
         </div>
-      </div>
 
-      {view === 'bar' ? (
-        <BarView data={data} total={total} />
-      ) : (
-        <PieView byType={byType} total={total} />
-      )}
+        {view === 'bar' ? (
+          <BarView data={data} total={total} />
+        ) : (
+          <PieView byType={byType} total={total} />
+        )}
 
-      {/* Version breakdown table */}
-      <div className="mt-4">
-        <p className="text-xs text-[var(--text-secondary)] mb-2 uppercase tracking-wide">Version Breakdown</p>
-        <div className="space-y-1 max-h-40 overflow-y-auto">
-          {data
-            .sort((a, b) => b.count - a.count)
-            .map((b) => (
-              <div
-                key={`${b.clientType}-${b.clientVersion}`}
-                className="flex items-center justify-between text-xs"
-              >
-                <div className="flex items-center gap-2">
-                  <span
-                    className="w-2 h-2 rounded-full flex-shrink-0"
-                    style={{ background: clientColor(b.clientType) }}
-                  />
-                  <span className="text-[var(--text-secondary)] font-mono">
-                    {b.clientType}@{b.clientVersion}
+        {/* Version breakdown table */}
+        <div className="mt-4">
+          <p className="text-xs text-[var(--text-secondary)] mb-2 uppercase tracking-wide">Version Breakdown</p>
+          <div className="space-y-1 max-h-40 overflow-y-auto">
+            {data
+              .sort((a, b) => b.count - a.count)
+              .map((b) => (
+                <div
+                  key={`${b.clientType}-${b.clientVersion}`}
+                  className="flex items-center justify-between text-xs"
+                >
+                  <div className="flex items-center gap-2">
+                    <span
+                      className="w-2 h-2 rounded-full flex-shrink-0"
+                      style={{ background: clientColor(b.clientType) }}
+                    />
+                    <span className="text-[var(--text-secondary)] font-mono">
+                      {b.clientType}@{b.clientVersion}
+                    </span>
+                  </div>
+                  <span className="text-[var(--text-primary)] font-mono">
+                    {b.count} ({((b.count / total) * 100).toFixed(0)}%)
                   </span>
                 </div>
-                <span className="text-[var(--text-primary)] font-mono">
-                  {b.count} ({((b.count / total) * 100).toFixed(0)}%)
-                </span>
-              </div>
-            ))}
+              ))}
+          </div>
         </div>
-      </div>
+      </DataState>
     </div>
   );
 }

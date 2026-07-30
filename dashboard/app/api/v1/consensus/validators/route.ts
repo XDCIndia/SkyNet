@@ -21,7 +21,17 @@ interface Validator {
   qcContributionPercent: number;
   missedBlocks: number;
   gapBlocks: number;
-  overallScore: number;
+  /**
+   * #883: skynet.validator_performance is a confirmed no-writer gap table —
+   * `null`, never a fabricated `0`, when this validator has no performance
+   * row (currently true for every validator; see the table-writer-guard
+   * allowlist entry). `0` here would read as "scored, and scored the worst
+   * possible" — exactly the #850 defect shape this fixes.
+   */
+  overallScore: number | null;
+  /** false when there is no skynet.validator_performance row for this validator/epoch. */
+  measured: boolean;
+  unmeasuredReason?: string;
   lastSeen: string;
 }
 
@@ -112,12 +122,22 @@ export async function GET(request: NextRequest) {
       performanceData = perfResult.rows;
     }
 
-    // Merge validator data with performance metrics
+    // Merge validator data with performance metrics.
+    //
+    // #883: skynet.validator_performance is a confirmed no-writer gap table
+    // (table-writer-guard.test.ts) — `perf` is `undefined` for every
+    // validator right now. The route used to default overallScore to `0`
+    // in that case (`perf?.overall_score || 0`), which read as "measured and
+    // scored worst possible" for every single validator — the #850 defect
+    // shape. `measured`/`unmeasuredReason` follow lib/measured-contract.ts's
+    // convention so a consumer can render "not measured" instead of a false
+    // failing score.
     const validators: Validator[] = validatorResult.rows.map((v, index) => {
       const perf = performanceData.find(p => p.address.toLowerCase() === v.address.toLowerCase());
-      const xdcAddress = v.address.startsWith('0x') 
+      const xdcAddress = v.address.startsWith('0x')
         ? v.address.replace('0x', 'xdc')
         : v.address;
+      const measured = perf != null;
 
       return {
         address: v.address.toLowerCase(),
@@ -136,17 +156,26 @@ export async function GET(request: NextRequest) {
         qcContributionPercent: perf?.qc_contribution_percent ? parseFloat(perf.qc_contribution_percent.toFixed(2)) : 0,
         missedBlocks: perf?.missed_blocks || 0,
         gapBlocks: perf?.gap_blocks_created || 0,
-        overallScore: perf?.overall_score || 0,
+        overallScore: measured ? (perf?.overall_score ?? null) : null,
+        measured,
+        ...(measured ? {} : { unmeasuredReason: 'No skynet.validator_performance row for this validator/epoch (#883 — table has no writer).' }),
         lastSeen: v.collected_at
       };
     });
 
-    // Calculate summary stats
+    // Calculate summary stats. Averages/perf-tier counts are computed only
+    // over *measured* validators — averaging in a null-turned-0 for every
+    // unmeasured validator would silently drag the average to 0 and mark
+    // every validator a "low performer", which is exactly the false-red
+    // mirror of the false-green #850 shape. `red`/`lowPerformers` must stay
+    // reachable for validators that are genuinely measured and scoring
+    // low — this only withholds a verdict when there is no measured data.
     const activeCount = validators.filter(v => v.status === 'active').length;
     const totalCount = validators.length;
-    const avgScore = validators.length > 0 
-      ? validators.reduce((sum, v) => sum + v.overallScore, 0) / validators.length 
-      : 0;
+    const measuredValidators = validators.filter(v => v.measured && v.overallScore !== null);
+    const avgScore = measuredValidators.length > 0
+      ? measuredValidators.reduce((sum, v) => sum + (v.overallScore as number), 0) / measuredValidators.length
+      : null;
 
     return NextResponse.json({
       success: true,
@@ -158,9 +187,13 @@ export async function GET(request: NextRequest) {
           active: activeCount,
           standby: validators.filter(v => v.status === 'standby').length,
           penalized: validators.filter(v => v.status === 'penalized').length,
-          averageScore: parseFloat(avgScore.toFixed(2)),
-          highPerformers: validators.filter(v => v.overallScore >= 80).length,
-          lowPerformers: validators.filter(v => v.overallScore < 50).length
+          measuredCount: measuredValidators.length,
+          averageScore: avgScore === null ? null : parseFloat(avgScore.toFixed(2)),
+          highPerformers: measuredValidators.filter(v => (v.overallScore as number) >= 80).length,
+          lowPerformers: measuredValidators.filter(v => (v.overallScore as number) < 50).length,
+          ...(measuredValidators.length === 0
+            ? { unmeasuredReason: 'No validator in this epoch has a skynet.validator_performance row (#883 — table has no writer).' }
+            : {}),
         }
       },
       timestamp: new Date().toISOString()

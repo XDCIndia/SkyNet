@@ -73,3 +73,95 @@ describe('GET /api/v1/consensus/validators parameter binding (#356)', () => {
     expect(epochLookup![0]).not.toContain('consensus_epoch');
   });
 });
+
+describe('GET /api/v1/consensus/validators measured/unmeasured contract (#883)', () => {
+  beforeEach(() => {
+    mockQuery.mockClear();
+  });
+
+  it('reports overallScore: null and measured: false when validator_performance has no row (the confirmed #883 gap), never a fabricated 0', async () => {
+    mockQuery.mockImplementation(async (sql: string) => {
+      if (typeof sql === 'string' && sql.includes('FROM skynet.validator_performance')) {
+        // #883: validator_performance is confirmed empty in production —
+        // every validator/epoch lookup returns zero rows.
+        return { rows: [] };
+      }
+      if (typeof sql === 'string' && sql.includes('FROM skynet.masternode_snapshots')) {
+        return {
+          rows: [
+            { address: '0xaaa', status: 'active', epoch: 7, stake_xdc: '1000', collected_at: '2026-01-01T00:00:00Z' },
+            { address: '0xbbb', status: 'active', epoch: 7, stake_xdc: '2000', collected_at: '2026-01-01T00:00:00Z' },
+          ],
+        };
+      }
+      return { rows: [] };
+    });
+
+    const req = createMockRequest('GET', '/api/v1/consensus/validators?epoch=7');
+    const res = await GET(req);
+    const body = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(body.data.validators).toHaveLength(2);
+    for (const v of body.data.validators) {
+      expect(v.measured).toBe(false);
+      expect(v.overallScore).toBeNull();
+      expect(v.unmeasuredReason).toMatch(/validator_performance/);
+    }
+    // The summary must not silently average unmeasured validators in as 0s —
+    // that would report every validator a "low performer".
+    expect(body.data.summary.measuredCount).toBe(0);
+    expect(body.data.summary.averageScore).toBeNull();
+    expect(body.data.summary.lowPerformers).toBe(0);
+    expect(body.data.summary.highPerformers).toBe(0);
+    expect(body.data.summary.unmeasuredReason).toMatch(/validator_performance/);
+  });
+
+  it('reports measured: true and the real score for a validator with a performance row, and keeps a genuinely low score reachable (red must not become unreachable)', async () => {
+    mockQuery.mockImplementation(async (sql: string) => {
+      if (typeof sql === 'string' && sql.includes('FROM skynet.validator_performance')) {
+        return {
+          rows: [
+            {
+              address: '0xaaa',
+              uptime_percent: 12.5,
+              blocks_produced: 1,
+              blocks_expected: 100,
+              block_production_rate: 1,
+              votes_participated: 1,
+              votes_expected: 100,
+              vote_participation_percent: 1,
+              qc_contributions: 0,
+              qc_contribution_percent: 0,
+              missed_blocks: 99,
+              gap_blocks_created: 5,
+              overall_score: 8,
+              calculated_at: '2026-01-01T00:00:00Z',
+            },
+          ],
+        };
+      }
+      if (typeof sql === 'string' && sql.includes('FROM skynet.masternode_snapshots')) {
+        return {
+          rows: [{ address: '0xaaa', status: 'active', epoch: 7, stake_xdc: '1000', collected_at: '2026-01-01T00:00:00Z' }],
+        };
+      }
+      return { rows: [] };
+    });
+
+    const req = createMockRequest('GET', '/api/v1/consensus/validators?epoch=7');
+    const res = await GET(req);
+    const body = await res.json();
+
+    expect(res.status).toBe(200);
+    const validator = body.data.validators[0];
+    expect(validator.measured).toBe(true);
+    expect(validator.overallScore).toBe(8);
+    expect(validator.unmeasuredReason).toBeUndefined();
+    // A genuinely measured, genuinely bad score must still surface as a low
+    // performer — the contract only withholds a verdict when unmeasured.
+    expect(body.data.summary.measuredCount).toBe(1);
+    expect(body.data.summary.lowPerformers).toBe(1);
+    expect(body.data.summary.averageScore).toBe(8);
+  });
+});

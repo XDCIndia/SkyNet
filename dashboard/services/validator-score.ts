@@ -15,9 +15,11 @@ import { queryOne, queryAll } from '@/lib/db';
 import { fetchMasternodeData, type MasternodeInfo } from '@/lib/masternode';
 import { toXdcAddress, fromXdcAddress } from '@/lib/ui-utils';
 import { scoreGrade, type ScoreGrade } from '@/lib/score-grades';
+import { combineComponents, DEFAULT_STATUS_THRESHOLDS, type HealthStatus } from '@/lib/measured-contract';
 
 export { scoreGrade };
 export type { ScoreGrade };
+export type { HealthStatus };
 
 export const SCORE_WEIGHTS = {
   performance: 0.30,
@@ -86,6 +88,13 @@ export interface ScoreComponent<T> {
   available: boolean;
   score: number | null;
   weight: number;
+  /**
+   * Required (by convention, mirrors lib/measured-contract.ts's
+   * ComponentInput) whenever `available` is false — why there is nothing to
+   * score. #883: skynet.validator_performance is a confirmed no-writer gap
+   * table, so `performance.available === false` always carries one.
+   */
+  unmeasuredReason?: string;
   breakdown: T;
 }
 
@@ -99,6 +108,16 @@ export interface ValidatorScorecard {
   rank: number | null;
   composite: number;
   grade: ScoreGrade;
+  /**
+   * #883: combineComponents()'s honest verdict over the same five
+   * components as `composite`/`grade` — 'unknown' when a majority of the
+   * design weight is unmeasured (e.g. an unmonitored validator, where
+   * performance is also always unmeasured per #883), never a verdict
+   * computed from a measured minority. Named distinctly from `status`
+   * above (that one is the validator's on-chain active/standby/penalized
+   * state, not a data-confidence signal).
+   */
+  scoreHealth: HealthStatus;
   monitored: boolean;
   components: {
     performance: ScoreComponent<PerformanceBreakdown>;
@@ -182,6 +201,13 @@ async function getPerformanceBreakdown(address: string): Promise<ScoreComponent<
       available: false,
       score: null,
       weight: SCORE_WEIGHTS.performance,
+      // #883: skynet.validator_performance has no writer anywhere in the
+      // repo (app code, migrations, or a DB function) — confirmed empty in
+      // production. This is never "this validator has no history yet" (a
+      // per-validator fact); it is true for every validator, always, until
+      // the agent's consensus-metrics collection is actually implemented.
+      unmeasuredReason:
+        'validator_performance has no writer — no epoch performance data has ever been recorded for any validator (#883).',
       breakdown: {
         epochsAnalyzed: 0,
         uptimePercent: 0,
@@ -468,6 +494,22 @@ export async function getValidatorScorecard(
   }
   const composite = weightSum > 0 ? clamp(scoreSum / weightSum) : 0;
 
+  // #883: run the same five components through the shared measured/unmeasured
+  // contract (lib/measured-contract.ts) to derive an honest 'unknown' verdict
+  // when most of the design weight is unmeasured — additive to `composite`/
+  // `grade` above (kept as-is, at their original 1-decimal rounding, so no
+  // existing consumer's numeric output changes), not a replacement for them.
+  const combined = combineComponents(
+    Object.entries(components).map(([key, c]) => ({
+      key,
+      weight: c.weight,
+      score: c.available ? c.score : null,
+      unmeasuredReason: c.unmeasuredReason,
+      details: c.breakdown,
+    })),
+    DEFAULT_STATUS_THRESHOLDS
+  );
+
   const result: ValidatorScorecard = {
     address,
     xdcAddress: toXdcAddress(address),
@@ -478,6 +520,7 @@ export async function getValidatorScorecard(
     rank: stakeRank(data, address),
     composite: Math.round(composite * 10) / 10,
     grade: scoreGrade(composite),
+    scoreHealth: combined.status,
     monitored: infrastructure.available || security.available,
     components,
     generatedAt: new Date().toISOString(),
