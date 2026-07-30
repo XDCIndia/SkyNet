@@ -306,7 +306,7 @@ export default function BroadcastsAdminPage() {
         )}
 
         {/* Compose form */}
-        <section className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-card)] p-4 space-y-3">
+        <section className="card-xdc space-y-3">
           <h2 className="text-sm font-medium text-[var(--text-primary)]">Compose blast</h2>
           <input
             type="text"

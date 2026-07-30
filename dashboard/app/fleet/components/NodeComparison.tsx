@@ -106,7 +106,7 @@ export default function NodeComparison({ nodes: propNodes }: Props) {
   const comparedNodes = allNodes.filter((n) => selected.includes(n.id));
 
   return (
-    <div className="bg-[var(--bg-card)] rounded-xl p-5">
+    <div className="card-xdc">
       <h2 className="text-base font-medium text-[var(--text-primary)] mb-4">Node Comparison</h2>
       <DataState
         state={deriveListDataState({ loading, error, items: allNodes })}

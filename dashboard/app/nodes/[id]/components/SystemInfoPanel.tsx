@@ -51,7 +51,7 @@ export default function SystemInfoPanel({ node, status }: SystemInfoPanelProps) 
     : null;
 
   return (
-    <div className="bg-[var(--bg-card)] rounded-xl p-5 space-y-5">
+    <div className="card-xdc space-y-5">
       <h2 className="text-base font-medium text-[var(--text-primary)]">System Info</h2>
 
       {/* Usage bars */}
