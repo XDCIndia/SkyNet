@@ -1,0 +1,85 @@
+# migration-id-gate.patch (#885)
+#
+# Adds a new REQUIRED CI job, "migration-id-gate", that runs
+# `node scripts/check-migration-ids.mjs` against dashboard/migrations/ on
+# every push/PR — the same duplicate-id / missing-down / orphan-down /
+# loose-file check that already exists as a vitest suite
+# (dashboard/__tests__/scripts/check-migration-ids.test.ts), wired into CI
+# directly so it also gates PRs that don't happen to run the full test job.
+# Also adds migration-id-gate to the `docker` job's `needs:` list so a
+# colliding migration id blocks the build/deploy, not just the PR checkmark.
+#
+# NOT applied under .github/workflows/ in this branch — the push token used
+# for this worktree lacks the `workflow` OAuth scope, and GitHub rejects any
+# push that touches .github/workflows/* with such a token (see
+# secret-scanning.patch at the repo root for the existing precedent of this
+# restriction). Apply with:
+#   git apply migration-id-gate.patch
+# from a session with a workflow-scoped token, then commit
+# .github/workflows/ci.yml normally.
+#
+# No database or Postgres service is needed for this job — it only reads
+# migration filenames and file content, so it runs fast (~3 min timeout) and
+# in parallel with migration-smoke.
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 0b9fc57..87f8b2a 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -2,7 +2,7 @@ name: CI/CD Pipeline
+ 
+ # Sprint 7 Day 2 — schema-drift gate + typecheck baseline + a11y + bundle-budget
+ # Sprint 14 Track C — #149: a11y-axe promoted to REQUIRED; eslint-plugin-jsx-a11y added
+-# Required gates:  migration-smoke, typecheck, a11y-axe, bundle-budget
++# Required gates:  migration-smoke, typecheck, migration-id-gate, a11y-axe, bundle-budget
+ # Advisory gates:  tests
+ # Closes/advances: #142 (bundle-budget), #137 (typecheck-baseline), #149 (a11y-axe)
+ # Schema-drift gate from: #145
+@@ -163,6 +163,39 @@ jobs:
+         working-directory: dashboard
+         run: node scripts/tsc-baseline-check.mjs
+ 
++# ─────────────────────────────────────────────────────────────────────────────
++# REQUIRED GATE — migration-id-gate (#885)
++# Migration id collisions have caused three production incidents (#778, #774,
++# #228): lib/db/migrate.ts hard-fails on a duplicate id (#453), but only at
++# apply/startup time. This job runs the same check at PR time instead, plus
++# missing/orphan .down.sql and loose-file detection. No database needed — it
++# only reads dashboard/migrations/ filenames and content. Gaps in the numeric
++# sequence are intentionally NOT checked (see script header / #795); only
++# duplicates, missing/orphan down pairs, and loose files block the merge.
++# ─────────────────────────────────────────────────────────────────────────────
++  migration-id-gate:
++    name: "REQUIRED | migration-id-gate (#885)"
++    runs-on: ubuntu-latest
++    timeout-minutes: 3
++
++    steps:
++      - uses: actions/checkout@v4
++
++      - name: Setup Node.js
++        uses: actions/setup-node@v4
++        with:
++          node-version: ${{ env.NODE_VERSION }}
++          cache: 'npm'
++          cache-dependency-path: dashboard/package-lock.json
++
++      - name: Install dependencies
++        working-directory: dashboard
++        run: npm ci
++
++      - name: Check migration ids (duplicates / missing-down / orphan-down / loose files)
++        working-directory: dashboard
++        run: node scripts/check-migration-ids.mjs
++
+ # ─────────────────────────────────────────────────────────────────────────────
+ # ADVISORY — tests (vitest)
+ # Runs vitest if present. Reported as warning-only (continue-on-error: true)
+@@ -424,7 +457,7 @@ jobs:
+   docker:
+     name: Build & Push Docker Image
+     runs-on: ubuntu-latest
+-    needs: [migration-smoke, typecheck, a11y-axe, bundle-budget]
++    needs: [migration-smoke, typecheck, migration-id-gate, a11y-axe, bundle-budget]
+     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+     permissions:
+       contents: read
