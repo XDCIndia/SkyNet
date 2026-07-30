@@ -1756,7 +1756,13 @@ paths:
         green/yellow/red) whenever a majority of the design weight is
         unmeasured, so absent telemetry can never read as a false `red` (or
         `green`). Each component reports `measured: boolean` and, when false,
-        `unmeasuredReason`.
+        `unmeasuredReason`. #882: `trend` applies the identical contract —
+        skynet.consensus_health has no writer (0 rows in production), so
+        `trend.measured` is `false` with an `unmeasuredReason` instead of the
+        previous hardcoded `stable`/0; a real direction/change is reported
+        once the table has a writer and at least two history points fall in
+        the requested `history` window. `trend` is computed independently of
+        `overallScore`/`status` and never affects them.
       tags: [v1]
       security: []
       responses:

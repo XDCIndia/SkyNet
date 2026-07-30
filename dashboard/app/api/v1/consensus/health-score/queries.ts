@@ -57,3 +57,17 @@ export const PARTICIPATION_QUERY = `
 export const GAP_BLOCKS_EVER_RECORDED_QUERY = `
   SELECT EXISTS (SELECT 1 FROM skynet.gap_blocks) AS has_ever_recorded
 `;
+
+// #882: skynet.consensus_health is *also* a documented KNOWN_PRE_EXISTING_GAPS
+// table (__tests__/lib/table-writer-guard.test.ts) — nothing anywhere in the
+// repo has ever written a row to it, so the trend/history section was always
+// computed off zero data points and the route defaulted `trend` to a
+// hardcoded { direction: 'stable', change: 0 } — the same absent-data-read-
+// as-healthy shape #850 fixed for participation/qcValidity/gapRate, just
+// missed for trend. Same fix, same reasoning as GAP_BLOCKS_EVER_RECORDED_QUERY
+// above: check whether the table has EVER held a row, independent of any
+// time window, so "no history yet" (no writer) can be told apart from
+// "genuinely flat score over the window" once a real writer lands.
+export const CONSENSUS_HEALTH_EVER_RECORDED_QUERY = `
+  SELECT EXISTS (SELECT 1 FROM skynet.consensus_health) AS has_ever_recorded
+`;

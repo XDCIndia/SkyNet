@@ -30,6 +30,23 @@
  * so this guard only fails on *new* regressions of this bug class, not on
  * unrelated pre-existing ones — those deserve their own issues, the same
  * way #811 and #814 got theirs.
+ *
+ * #882 (post-review correction): the scanner above only sees INSERT/UPDATE
+ * literals inside .ts/.tsx app code, so a table written exclusively by a
+ * Postgres function (defined in migrations/lib/db/schema.sql and invoked via
+ * `SELECT skynet.some_fn(...)`, e.g. lib/metric-retention.ts calling
+ * skynet.rollup_node_metrics_1h()) is structurally invisible to it and gets
+ * flagged as a "gap" even though it demonstrably has a writer. Each entry
+ * below now carries an explicit verdict distinguishing that false-positive
+ * shape ('db-function-writer': verified written, just not by app-code
+ * INSERT/UPDATE the regex can see) from a genuine gap ('gap': no writer
+ * anywhere, app code or database function, as far as has been checked) —
+ * so the allowlist states a verdict instead of silently treating every
+ * entry as equally unwritten. Only node_metrics_hourly has been individually
+ * verified so far (rollup_node_metrics_1h confirmed present in pg_proc,
+ * skynet.node_metrics_hourly confirmed non-empty in production); the rest
+ * remain 'gap' pending the full burn-down tracked in #883 — do not
+ * reclassify them without the same kind of verification.
  */
 
 import { describe, it, expect } from 'vitest';
@@ -40,20 +57,82 @@ const DASHBOARD_ROOT = path.resolve(__dirname, '..', '..');
 
 const SKIP_DIRS = new Set(['node_modules', '.next', '.git', '__tests__', 'coverage']);
 
-// Tables read somewhere in the repo with no INSERT/UPDATE writer anywhere,
-// as of this change. Not something this PR fixes — tracked as pre-existing,
-// out-of-scope gaps (some may be operator-managed config tables rather than
-// bugs; that hasn't been individually verified for each one here).
-const KNOWN_PRE_EXISTING_GAPS = new Set([
-  'alert_escalations',
-  'chain_indexer_contracts',
-  'consensus_health',
-  'gap_blocks',
-  'node_metrics_hourly',
-  'qc_metrics',
-  'validator_performance',
-  'validator_slo_configs',
-]);
+interface KnownGapEntry {
+  /** lowercase skynet.<table> name, matching the scanner's read/write keys. */
+  table: string;
+  /**
+   * 'gap': no writer found anywhere (app code or verified DB function) —
+   * a genuine instance of the #811/#814 bug shape, tracked for burn-down
+   * in #883.
+   * 'db-function-writer': a false positive — the table IS written, by a
+   * Postgres function this static scanner cannot see (it only greps
+   * INSERT/UPDATE in .ts/.tsx app code, not migrations/schema.sql function
+   * bodies or the app-code call site that invokes the function).
+   */
+  verdict: 'gap' | 'db-function-writer';
+  /** Why this verdict, and how it was checked. */
+  note: string;
+}
+
+// Tables read somewhere in the repo with no INSERT/UPDATE writer visible to
+// the static scanner below, as of this change. Not something this PR fixes
+// wholesale — #883 owns the full burn-down. This PR (#882) only corrects the
+// node_metrics_hourly entry, which was verified to be a false positive.
+const KNOWN_PRE_EXISTING_GAP_DETAILS: KnownGapEntry[] = [
+  {
+    table: 'alert_escalations',
+    verdict: 'gap',
+    note: 'Not individually verified yet — treat as a genuine gap pending #883.',
+  },
+  {
+    table: 'chain_indexer_contracts',
+    verdict: 'gap',
+    note: 'Not individually verified yet — treat as a genuine gap pending #883.',
+  },
+  {
+    table: 'consensus_health',
+    verdict: 'gap',
+    note:
+      '#882: confirmed 0 rows in production and no writer anywhere (app code or DB function). ' +
+      'app/api/v1/consensus/health-score/route.ts now reports trend/history as explicitly ' +
+      'unmeasured instead of reading this table as a fabricated "stable" trend.',
+  },
+  {
+    table: 'gap_blocks',
+    verdict: 'gap',
+    note: '#850: confirmed no writer anywhere; health-score route treats gapRate as unmeasured rather than a false 100.',
+  },
+  {
+    table: 'node_metrics_hourly',
+    verdict: 'db-function-writer',
+    note:
+      '#882: FALSE POSITIVE — this table IS written, by the Postgres function ' +
+      'skynet.rollup_node_metrics_1h (migration 198, lib/db/schema.sql), called from ' +
+      'lib/metric-retention.ts via `SELECT skynet.rollup_node_metrics_1h(...)`. The ' +
+      'INSERT lives inside the function body (schema.sql), not as an INSERT/UPDATE ' +
+      'literal in app-code .ts/.tsx, so the static regex census above cannot see it. ' +
+      'Verified directly against production: rollup_node_metrics_1h present in pg_proc, ' +
+      'skynet.node_metrics_hourly non-empty (2,663+ rows). Kept in this allowlist (the ' +
+      'scanner will always flag it) but no longer mischaracterized as an unwritten gap.',
+  },
+  {
+    table: 'qc_metrics',
+    verdict: 'gap',
+    note: '#850: confirmed no writer anywhere; health-score route treats qcValidity as unmeasured rather than scored 0.',
+  },
+  {
+    table: 'validator_performance',
+    verdict: 'gap',
+    note: 'Not individually verified yet — treat as a genuine gap pending #883.',
+  },
+  {
+    table: 'validator_slo_configs',
+    verdict: 'gap',
+    note: 'Not individually verified yet — treat as a genuine gap pending #883.',
+  },
+];
+
+const KNOWN_PRE_EXISTING_GAPS = new Set(KNOWN_PRE_EXISTING_GAP_DETAILS.map((g) => g.table));
 
 function walk(dir: string, out: string[]): void {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -145,7 +224,39 @@ describe('table writer guard (#811, #814)', () => {
     // A soft ceiling: this documents the exact set of pre-existing gaps as
     // of #811/#814 so a future PR that fixes one of them notices this test
     // and shrinks the allow-list, and a future PR that tries to allow-list
-    // something new gets a nudge to open an issue instead.
+    // something new gets a nudge to open an issue instead. #882 only
+    // corrected node_metrics_hourly's verdict/note — it did not add or
+    // remove an entry, so the count is unchanged.
     expect(KNOWN_PRE_EXISTING_GAPS.size).toBe(8);
+    expect(KNOWN_PRE_EXISTING_GAP_DETAILS).toHaveLength(8);
+  });
+
+  it('#882: node_metrics_hourly is corrected from a genuine gap to a verified db-function writer', () => {
+    // rollup_node_metrics_1h (migration 198 / lib/db/schema.sql), called from
+    // lib/metric-retention.ts, does the actual INSERT inside a Postgres
+    // function body — invisible to this file's static INSERT/UPDATE regex
+    // scan of .ts/.tsx app code, which is exactly why it was misfiled as an
+    // unwritten gap. Verified directly against production for this fix:
+    // rollup_node_metrics_1h present in pg_proc, node_metrics_hourly non-empty.
+    const entry = KNOWN_PRE_EXISTING_GAP_DETAILS.find((g) => g.table === 'node_metrics_hourly');
+    expect(entry?.verdict).toBe('db-function-writer');
+    expect(entry?.note).toMatch(/rollup_node_metrics_1h/);
+    expect(entry?.note).toMatch(/FALSE POSITIVE/);
+  });
+
+  it('every other allow-listed entry is still an unverified/genuine gap, not silently reclassified', () => {
+    // Only node_metrics_hourly has been individually verified so far (#882).
+    // This guards against a future edit quietly upgrading another entry's
+    // verdict without doing the same kind of verification #883 requires.
+    const stillGaps = KNOWN_PRE_EXISTING_GAP_DETAILS.filter((g) => g.table !== 'node_metrics_hourly');
+    for (const g of stillGaps) {
+      expect(g.verdict).toBe('gap');
+    }
+  });
+
+  it('KNOWN_PRE_EXISTING_GAP_DETAILS and KNOWN_PRE_EXISTING_GAPS stay in sync (no entry silently duplicated or dropped)', () => {
+    const tableNames = KNOWN_PRE_EXISTING_GAP_DETAILS.map((g) => g.table);
+    expect(new Set(tableNames).size).toBe(tableNames.length); // no duplicates
+    expect(KNOWN_PRE_EXISTING_GAPS).toEqual(new Set(tableNames));
   });
 });

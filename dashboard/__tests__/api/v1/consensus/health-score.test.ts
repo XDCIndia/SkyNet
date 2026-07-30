@@ -33,11 +33,26 @@
  * row (checked with no time window) *and* there is block visibility in the
  * current window; an empty window on an otherwise-populated table still
  * legitimately means "no gaps recently".
+ *
+ * #882: trend/history had the identical oversight — skynet.consensus_health
+ * is *also* a KNOWN_PRE_EXISTING_GAPS table with zero rows and no writer, so
+ * the route used to default `trend` to a hardcoded { direction: 'stable',
+ * change: 0 } off zero data points. `trend` now applies the same
+ * measured/unmeasured contract as the score components: `measured: false`
+ * with an `unmeasuredReason` when consensus_health has never been written to,
+ * or has fewer than 2 points in the requested window; a real
+ * direction/change only once both a writer and >= 2 points exist. `trend`
+ * has never fed `overallScore`/`status` (it is computed entirely separately,
+ * after `overallScore` is finalized) so this fix does not change scoring.
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { GET } from '@/app/api/v1/consensus/health-score/route';
-import { PARTICIPATION_QUERY, GAP_BLOCKS_EVER_RECORDED_QUERY } from '@/app/api/v1/consensus/health-score/queries';
+import {
+  PARTICIPATION_QUERY,
+  GAP_BLOCKS_EVER_RECORDED_QUERY,
+  CONSENSUS_HEALTH_EVER_RECORDED_QUERY,
+} from '@/app/api/v1/consensus/health-score/queries';
 import { createMockRequest, mockQuery } from '@/lib/test-utils';
 
 const EPOCH_ROW = { epoch: 117157, round: 25368058, block_number: 105440945 };
@@ -51,6 +66,11 @@ const QC_FALLBACK_ROW = { valid_qcs: '0', total_qcs: '0' };
 const GAP_EVER_RECORDED_ROW = { has_ever_recorded: true };
 const GAP_ROW = { gap_count: '2' };
 const TOTAL_BLOCKS_ROW = { total: '900' };
+// Default assumes consensus_health DOES have a writer, matching the gap_blocks
+// convention above, so the happy-path tests exercise a genuinely measured
+// trend. The real production state today (consensus_health has never been
+// written to, 0 rows) is covered explicitly by its own test further down.
+const CONSENSUS_HEALTH_EVER_RECORDED_ROW = { has_ever_recorded: true };
 const HISTORY_ROWS = [
   { timestamp: '2026-07-27T00:00:00Z', score: 70 },
   { timestamp: '2026-07-27T12:00:00Z', score: 85 },
@@ -60,7 +80,8 @@ const HISTORY_ROWS = [
  * Queues the sequential queryOne/queryAll calls the route issues, in order:
  * epoch (via getCurrentEpoch), participation (skipped entirely when epoch is
  * null — the route never queries masternode_snapshots for a non-existent
- * epoch), qc, qcFallback, gapEverRecorded, gap, totalBlocks, history.
+ * epoch), qc, qcFallback, gapEverRecorded, gap, totalBlocks,
+ * consensusHealthEverRecorded, history.
  */
 function mockHealthScoreQueries(overrides: {
   epoch?: object | null;
@@ -70,6 +91,7 @@ function mockHealthScoreQueries(overrides: {
   gapEverRecorded?: object | null;
   gap?: object | null;
   totalBlocks?: object | null;
+  consensusHealthEverRecorded?: object | null;
   history?: object[];
 } = {}) {
   const epoch = 'epoch' in overrides ? overrides.epoch : EPOCH_ROW;
@@ -83,6 +105,9 @@ function mockHealthScoreQueries(overrides: {
     .mockResolvedValueOnce('gapEverRecorded' in overrides ? overrides.gapEverRecorded : GAP_EVER_RECORDED_ROW)
     .mockResolvedValueOnce('gap' in overrides ? overrides.gap : GAP_ROW)
     .mockResolvedValueOnce('totalBlocks' in overrides ? overrides.totalBlocks : TOTAL_BLOCKS_ROW)
+    .mockResolvedValueOnce(
+      'consensusHealthEverRecorded' in overrides ? overrides.consensusHealthEverRecorded : CONSENSUS_HEALTH_EVER_RECORDED_ROW
+    )
     .mockResolvedValueOnce('history' in overrides ? overrides.history : HISTORY_ROWS);
 }
 
@@ -141,9 +166,12 @@ describe('GET /api/v1/consensus/health-score', () => {
     expect(data.overallScore).toBe(98);
     expect(data.status).toBe('green');
 
-    // trend: history goes 70 -> 85, an improvement > 5
+    // trend: consensus_health has a writer and 2 history points, 70 -> 85,
+    // an improvement > 5.
+    expect(data.trend.measured).toBe(true);
     expect(data.trend.direction).toBe('improving');
     expect(data.trend.change).toBe(15);
+    expect(data.trend.unmeasuredReason).toBeUndefined();
     expect(data.history).toHaveLength(2);
   });
 
@@ -206,12 +234,15 @@ describe('GET /api/v1/consensus/health-score', () => {
   });
 
   it('yields unknown — not a red zero — when every component is unmeasured (all-null telemetry, matching production today)', async () => {
-    // Regression for #850: this is the real state of production right now for
-    // all three components — qc_metrics/node_metrics.qc_valid have no writer,
-    // gap_blocks has no writer either (0 rows, ever — table-writer-guard's
-    // KNOWN_PRE_EXISTING_GAPS), and (in this scenario) masternode_snapshots is
-    // also empty — collectively pinning the score at 30/red before this fix.
-    // Model the full outage: no epoch, no QC data, gap_blocks never written to.
+    // Regression for #850/#882: this is the real state of production right
+    // now — qc_metrics/node_metrics.qc_valid have no writer, gap_blocks has
+    // no writer either (0 rows, ever — table-writer-guard's
+    // KNOWN_PRE_EXISTING_GAPS), consensus_health likewise has no writer (also
+    // 0 rows, ever), and (in this scenario) masternode_snapshots is also
+    // empty — collectively pinning the score at 30/red and trend at a
+    // fabricated "stable" before these fixes. Model the full outage: no
+    // epoch, no QC data, gap_blocks and consensus_health both never written
+    // to.
     mockHealthScoreQueries({
       epoch: null,
       qc: { valid_qcs: '0', total_qcs: '0', avg_time_to_qc: null },
@@ -219,6 +250,7 @@ describe('GET /api/v1/consensus/health-score', () => {
       gapEverRecorded: { has_ever_recorded: false },
       gap: { gap_count: '0' },
       totalBlocks: { total: '0' },
+      consensusHealthEverRecorded: { has_ever_recorded: false },
       history: [],
     });
 
@@ -240,7 +272,15 @@ describe('GET /api/v1/consensus/health-score', () => {
     expect(data.status).toBe('unknown');
     expect(data.status).not.toBe('red');
 
-    expect(data.trend).toEqual({ direction: 'stable', change: 0 });
+    // #882: trend must read unmeasured, not a fabricated "stable" off zero
+    // data points. Its being unmeasured must not additionally drag
+    // overallScore/status down — both are asserted above already.
+    expect(data.trend).toEqual({
+      direction: null,
+      change: null,
+      measured: false,
+      unmeasuredReason: 'no writer for skynet.consensus_health (table has never been populated)',
+    });
     expect(data.history).toEqual([]);
   });
 
@@ -342,17 +382,102 @@ describe('GET /api/v1/consensus/health-score', () => {
 
   it('clamps the ?history= window to [1, 168] hours', async () => {
     // Query order with a resolved epoch: epoch, participation, qc,
-    // qcFallback, gapEverRecorded, gap, totalBlocks, history -> index 7.
+    // qcFallback, gapEverRecorded, gap, totalBlocks,
+    // consensusHealthEverRecorded, history -> index 8.
     mockHealthScoreQueries({ history: [] });
     await GET(createMockRequest('GET', '/api/v1/consensus/health-score?history=99999'));
-    const historyCall = mockQuery.mock.calls[7];
+    const historyCall = mockQuery.mock.calls[8];
     expect(historyCall[0]).toContain("INTERVAL '168 hours'");
 
     mockQuery.mockReset();
     mockHealthScoreQueries({ history: [] });
     await GET(createMockRequest('GET', '/api/v1/consensus/health-score?history=abc'));
-    const defaultCall = mockQuery.mock.calls[7];
+    const defaultCall = mockQuery.mock.calls[8];
     expect(defaultCall[0]).toContain("INTERVAL '24 hours'");
+  });
+
+  // ---------------------------------------------------------------------------
+  // #882: trend/history measured/unmeasured contract
+  // ---------------------------------------------------------------------------
+
+  it('#882: trend is unmeasured (not a fabricated "stable") when consensus_health has never been written to', async () => {
+    mockHealthScoreQueries({
+      consensusHealthEverRecorded: { has_ever_recorded: false },
+      history: [],
+    });
+
+    const req = createMockRequest('GET', '/api/v1/consensus/health-score');
+    const res = await GET(req);
+    const { data } = await res.json();
+
+    expect(data.trend.measured).toBe(false);
+    expect(data.trend.direction).toBeNull();
+    expect(data.trend.change).toBeNull();
+    expect(data.trend.unmeasuredReason).toBe(
+      'no writer for skynet.consensus_health (table has never been populated)'
+    );
+    expect(data.history).toEqual([]);
+  });
+
+  it('#882: trend is unmeasured with a distinct reason when consensus_health has a writer but fewer than 2 points in the window', async () => {
+    // A real writer exists (has_ever_recorded: true) but only one row falls
+    // inside the requested window — still not enough to compute a direction,
+    // and this is a genuinely different cause than "no writer ever" so it
+    // gets its own reason string.
+    mockHealthScoreQueries({
+      consensusHealthEverRecorded: { has_ever_recorded: true },
+      history: [{ timestamp: '2026-07-27T00:00:00Z', score: 70 }],
+    });
+
+    const req = createMockRequest('GET', '/api/v1/consensus/health-score');
+    const res = await GET(req);
+    const { data } = await res.json();
+
+    expect(data.trend.measured).toBe(false);
+    expect(data.trend.direction).toBeNull();
+    expect(data.trend.change).toBeNull();
+    expect(data.trend.unmeasuredReason).toBe('fewer than 2 history points in the requested window');
+    expect(data.history).toHaveLength(1);
+  });
+
+  it('#882: trend yields a real "declining" direction once consensus_health has a writer and >= 2 points in the window', async () => {
+    mockHealthScoreQueries({
+      consensusHealthEverRecorded: { has_ever_recorded: true },
+      history: [
+        { timestamp: '2026-07-27T00:00:00Z', score: 90 },
+        { timestamp: '2026-07-27T12:00:00Z', score: 70 },
+      ],
+    });
+
+    const req = createMockRequest('GET', '/api/v1/consensus/health-score');
+    const res = await GET(req);
+    const { data } = await res.json();
+
+    expect(data.trend.measured).toBe(true);
+    expect(data.trend.direction).toBe('declining');
+    expect(data.trend.change).toBe(-20);
+    expect(data.trend.unmeasuredReason).toBeUndefined();
+  });
+
+  it('#882: an unmeasured trend does not drag overallScore/status down — trend is computed independently of scoring', async () => {
+    // Otherwise-fully-measured, genuinely healthy network, but
+    // consensus_health has never been written to. overallScore/status must
+    // reflect only the three scored components, unaffected by trend.
+    mockHealthScoreQueries({
+      consensusHealthEverRecorded: { has_ever_recorded: false },
+      history: [],
+    });
+
+    const req = createMockRequest('GET', '/api/v1/consensus/health-score');
+    const res = await GET(req);
+    const { data } = await res.json();
+
+    expect(data.trend.measured).toBe(false);
+    // Same fully-measured math as the first happy-path test: unaffected by
+    // trend being unmeasured.
+    expect(data.measuredWeight).toBe(1);
+    expect(data.overallScore).toBe(98);
+    expect(data.status).toBe('green');
   });
 
   it('returns 500 with the error message on an unexpected database failure', async () => {
@@ -389,6 +514,17 @@ describe('GET /api/v1/consensus/health-score', () => {
     expect(GAP_BLOCKS_EVER_RECORDED_QUERY).toContain('EXISTS');
     expect(GAP_BLOCKS_EVER_RECORDED_QUERY).not.toContain('INTERVAL');
     expect(GAP_BLOCKS_EVER_RECORDED_QUERY).not.toContain('WHERE');
+  });
+
+  it('#882: CONSENSUS_HEALTH_EVER_RECORDED_QUERY checks all-time existence, not a time-windowed count', () => {
+    // Same guard as gap_blocks above, applied to consensus_health: a windowed
+    // COUNT(*)/SELECT on the history table cannot tell "no history yet"
+    // apart from "no writer has ever run" — this query must have no
+    // WHERE/INTERVAL clause at all.
+    expect(CONSENSUS_HEALTH_EVER_RECORDED_QUERY).toContain('FROM skynet.consensus_health');
+    expect(CONSENSUS_HEALTH_EVER_RECORDED_QUERY).toContain('EXISTS');
+    expect(CONSENSUS_HEALTH_EVER_RECORDED_QUERY).not.toContain('INTERVAL');
+    expect(CONSENSUS_HEALTH_EVER_RECORDED_QUERY).not.toContain('WHERE');
   });
 });
 

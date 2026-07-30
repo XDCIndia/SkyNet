@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { queryOne, queryAll } from '@/lib/db';
 import { getCurrentEpoch } from '@/lib/consensus-epoch';
 import { getChainConfig, DEFAULT_CHAIN_ID } from '@/lib/chains';
-import { PARTICIPATION_QUERY, GAP_BLOCKS_EVER_RECORDED_QUERY } from './queries';
+import { PARTICIPATION_QUERY, GAP_BLOCKS_EVER_RECORDED_QUERY, CONSENSUS_HEALTH_EVER_RECORDED_QUERY } from './queries';
 
 export const dynamic = 'force-dynamic';
 
@@ -54,9 +54,19 @@ interface HealthScore {
     }>;
   };
   epoch: number;
+  /**
+   * #882: direction/change are `null` and `measured` is `false` when
+   * skynet.consensus_health has no writer (or too few points in the
+   * requested window) to compute a real trend from — the same contract
+   * `components.*` already applies, extended here rather than defaulting to
+   * a fabricated "stable" off zero data points.
+   */
   trend: {
-    direction: 'improving' | 'stable' | 'declining';
-    change: number;
+    direction: 'improving' | 'stable' | 'declining' | null;
+    change: number | null;
+    measured: boolean;
+    /** Present only when measured is false — why there is no trend to report. */
+    unmeasuredReason?: string;
   };
   history: {
     timestamp: string;
@@ -230,6 +240,22 @@ export async function GET(request: NextRequest) {
       status = 'red';
     }
 
+    // --- Trend / history ---------------------------------------------------
+    // #882: skynet.consensus_health is *also* a documented
+    // KNOWN_PRE_EXISTING_GAPS table (__tests__/lib/table-writer-guard.test.ts)
+    // — nothing anywhere in the repo has ever written a row to it, so
+    // historyRows below is permanently empty in production and the route
+    // used to default `trend` to a hardcoded { direction: 'stable', change: 0
+    // } off those zero data points — the exact absent-data-read-as-healthy
+    // shape #850 fixed for participation/qcValidity/gapRate, just missed for
+    // trend (the 7th confirmed instance of this class app-wide). Applying
+    // the identical contract here: check whether the table has EVER held a
+    // row (no time window, same reasoning as gapBlocksHasWriter above), and
+    // only report a real direction/change when there is both a writer and
+    // enough history points inside the requested window to compute one.
+    const consensusHealthEverRecordedRow = await queryOne<{ has_ever_recorded: boolean }>(CONSENSUS_HEALTH_EVER_RECORDED_QUERY);
+    const consensusHealthHasWriter = consensusHealthEverRecordedRow?.has_ever_recorded === true;
+
     // Get historical scores
     const historyRows = await queryAll<{ timestamp: string; score: number }>(`
       SELECT
@@ -242,14 +268,25 @@ export async function GET(request: NextRequest) {
     `);
 
     // Calculate trend
-    let trend: { direction: 'improving' | 'stable' | 'declining'; change: number } = { direction: 'stable', change: 0 };
-    const firstHistoryRow = historyRows[0];
-    const lastHistoryRow = historyRows[historyRows.length - 1];
-    if (historyRows.length >= 2 && firstHistoryRow && lastHistoryRow) {
+    const trendMeasured = consensusHealthHasWriter && historyRows.length >= 2;
+    let trend: HealthScore['trend'];
+    if (trendMeasured) {
+      const firstHistoryRow = historyRows[0]!;
+      const lastHistoryRow = historyRows[historyRows.length - 1]!;
       const change = lastHistoryRow.score - firstHistoryRow.score;
       trend = {
         direction: change > 5 ? 'improving' : change < -5 ? 'declining' : 'stable',
-        change: Math.round(change)
+        change: Math.round(change),
+        measured: true
+      };
+    } else {
+      trend = {
+        direction: null,
+        change: null,
+        measured: false,
+        unmeasuredReason: !consensusHealthHasWriter
+          ? 'no writer for skynet.consensus_health (table has never been populated)'
+          : 'fewer than 2 history points in the requested window'
       };
     }
 
