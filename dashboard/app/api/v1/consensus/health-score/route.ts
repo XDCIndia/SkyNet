@@ -3,31 +3,24 @@ import { queryOne, queryAll } from '@/lib/db';
 import { getCurrentEpoch } from '@/lib/consensus-epoch';
 import { getChainConfig, DEFAULT_CHAIN_ID } from '@/lib/chains';
 import { PARTICIPATION_QUERY, GAP_BLOCKS_EVER_RECORDED_QUERY, CONSENSUS_HEALTH_EVER_RECORDED_QUERY } from './queries';
+import {
+  combineComponents,
+  computeTrend,
+  DEFAULT_STATUS_THRESHOLDS,
+  type ScoredComponent,
+  type MeasuredTrend,
+} from '@/lib/measured-contract';
 
 export const dynamic = 'force-dynamic';
 
 /**
- * A component the score is built from. `score`/`weightedScore` are `null`
- * when the underlying table has no data to source them from — #850: a
- * missing metric must read as "unmeasured", never silently as a 0 (failing
- * network) or a 100 (perfect network).
+ * #883: the measured/unmeasured scoring contract this route originated
+ * (#850) now lives in lib/measured-contract.ts (combineComponents/
+ * computeTrend) so other consumers of empty/no-writer tables — starting
+ * with services/consensus-war-room.ts (#896) — don't have to reinvent it.
+ * This route is retrofitted onto the shared helper below; the SQL, query
+ * order and JSON response shape are unchanged.
  */
-interface Component<D> {
-  score: number | null;
-  /** Nominal design weight (participation 0.4 / qcValidity 0.3 / gapRate 0.3 — always sums to 1). */
-  weight: number;
-  /**
-   * Weight actually applied to overallScore, after excluding unmeasured
-   * components and renormalizing the rest back up to 1 (services/scoring-engine.ts's
-   * #817 precedent). 0 when this component itself is unmeasured.
-   */
-  effectiveWeight: number;
-  weightedScore: number | null;
-  measured: boolean;
-  /** Present only when measured is false — why there is no data to score. */
-  unmeasuredReason?: string;
-  details: D;
-}
 
 interface HealthScore {
   /** null only when every component is unmeasured — no signal to score at all. */
@@ -36,18 +29,18 @@ interface HealthScore {
   /** Sum of nominal weights actually backed by data this call. 1.0 = fully measured. */
   measuredWeight: number;
   components: {
-    participation: Component<{
+    participation: ScoredComponent<{
       activeValidators: number;
       totalValidators: number;
       participationPercent: number;
     }>;
-    qcValidity: Component<{
+    qcValidity: ScoredComponent<{
       validQCs: number;
       totalQCs: number;
       validityPercent: number;
       avgTimeToQC: number;
     }>;
-    gapRate: Component<{
+    gapRate: ScoredComponent<{
       gapBlocks: number;
       totalBlocks: number;
       gapRatePercent: number;
@@ -61,13 +54,7 @@ interface HealthScore {
    * `components.*` already applies, extended here rather than defaulting to
    * a fabricated "stable" off zero data points.
    */
-  trend: {
-    direction: 'improving' | 'stable' | 'declining' | null;
-    change: number | null;
-    measured: boolean;
-    /** Present only when measured is false — why there is no trend to report. */
-    unmeasuredReason?: string;
-  };
+  trend: MeasuredTrend;
   history: {
     timestamp: string;
     score: number;
@@ -79,12 +66,6 @@ const WEIGHTS = {
   qcValidity: 0.3,
   gapRate: 0.3
 };
-
-// Below this fraction of measured weight, the honest answer is "we don't
-// know", not a score computed from a rump of the components (#850). This
-// also guarantees `status` can never read `red` off less than half the
-// design weight — a majority-unsourced score is `unknown` instead.
-const MIN_MEASURED_WEIGHT_FOR_VERDICT = 0.5;
 
 /**
  * GET /api/v1/consensus/health-score
@@ -202,43 +183,63 @@ export async function GET(request: NextRequest) {
     const gapRatePercent = gapMeasured ? (gapBlocks / totalBlocks) * 100 : 0;
     const gapScore = gapMeasured ? Math.max(0, 100 - (gapRatePercent * 10)) : null; // Penalize gaps heavily
 
-    // --- Combine: renormalize over measured components (#817 precedent) ---
-    const measuredWeight =
-      (participationScore !== null ? WEIGHTS.participation : 0) +
-      (qcScore !== null ? WEIGHTS.qcValidity : 0) +
-      (gapScore !== null ? WEIGHTS.gapRate : 0);
+    // --- Combine: renormalize over measured components (#817 precedent),
+    // via the shared #883 contract (lib/measured-contract.ts). ---
+    const combined = combineComponents(
+      [
+        {
+          key: 'participation',
+          weight: WEIGHTS.participation,
+          score: participationScore,
+          unmeasuredReason: participationMeasured
+            ? undefined
+            : 'skynet.masternode_snapshots has no rows yet (collector down or fresh install)',
+          details: {
+            activeValidators,
+            totalValidators: expectedMasternodeCount,
+            participationPercent: parseFloat(participationPercent.toFixed(2)),
+          },
+        },
+        {
+          key: 'qcValidity',
+          weight: WEIGHTS.qcValidity,
+          score: qcScore,
+          unmeasuredReason: qcMeasured
+            ? undefined
+            : 'no QC data source: skynet.qc_metrics is empty and node_metrics.qc_valid is NULL in every row (no writer)',
+          details: {
+            validQCs,
+            totalQCs,
+            validityPercent: parseFloat(validityPercent.toFixed(2)),
+            avgTimeToQC: Math.round(avgTimeToQC),
+          },
+        },
+        {
+          key: 'gapRate',
+          weight: WEIGHTS.gapRate,
+          score: gapScore,
+          unmeasuredReason: gapMeasured
+            ? undefined
+            : !gapBlocksHasWriter
+              ? 'no writer for skynet.gap_blocks (table has never been populated)'
+              : 'no blocks observed in skynet.node_metrics in the last hour',
+          details: {
+            gapBlocks,
+            totalBlocks,
+            gapRatePercent: parseFloat(gapRatePercent.toFixed(2)),
+          },
+        },
+      ],
+      DEFAULT_STATUS_THRESHOLDS
+    );
 
-    const effectiveWeight = (nominal: number, score: number | null): number =>
-      score === null || measuredWeight === 0 ? 0 : nominal / measuredWeight;
+    const [participationComponent, qcValidityComponent, gapRateComponent] = combined.components as [
+      ScoredComponent<{ activeValidators: number; totalValidators: number; participationPercent: number }>,
+      ScoredComponent<{ validQCs: number; totalQCs: number; validityPercent: number; avgTimeToQC: number }>,
+      ScoredComponent<{ gapBlocks: number; totalBlocks: number; gapRatePercent: number }>,
+    ];
 
-    const participationEffectiveWeight = effectiveWeight(WEIGHTS.participation, participationScore);
-    const qcEffectiveWeight = effectiveWeight(WEIGHTS.qcValidity, qcScore);
-    const gapEffectiveWeight = effectiveWeight(WEIGHTS.gapRate, gapScore);
-
-    const weightedParticipation = participationScore !== null ? participationScore * participationEffectiveWeight : null;
-    const weightedQC = qcScore !== null ? qcScore * qcEffectiveWeight : null;
-    const weightedGap = gapScore !== null ? gapScore * gapEffectiveWeight : null;
-
-    const overallScore =
-      measuredWeight > 0
-        ? Math.round((weightedParticipation ?? 0) + (weightedQC ?? 0) + (weightedGap ?? 0))
-        : null;
-
-    // #850: status is only ever red/yellow/green when a majority of the
-    // design weight is actually backed by data. Otherwise the honest answer
-    // is `unknown` — a health indicator that cannot tell "unhealthy" apart
-    // from "unmeasured" is not usable. A genuinely low score computed from a
-    // measured majority still reads red (this does not make red unreachable).
-    let status: 'green' | 'yellow' | 'red' | 'unknown';
-    if (overallScore === null || measuredWeight < MIN_MEASURED_WEIGHT_FOR_VERDICT) {
-      status = 'unknown';
-    } else if (overallScore >= 80) {
-      status = 'green';
-    } else if (overallScore >= 50) {
-      status = 'yellow';
-    } else {
-      status = 'red';
-    }
+    const { overallScore, status, measuredWeight } = combined;
 
     // --- Trend / history ---------------------------------------------------
     // #882: skynet.consensus_health is *also* a documented
@@ -267,80 +268,19 @@ export async function GET(request: NextRequest) {
       LIMIT 100
     `);
 
-    // Calculate trend
-    const trendMeasured = consensusHealthHasWriter && historyRows.length >= 2;
-    let trend: HealthScore['trend'];
-    if (trendMeasured) {
-      const firstHistoryRow = historyRows[0]!;
-      const lastHistoryRow = historyRows[historyRows.length - 1]!;
-      const change = lastHistoryRow.score - firstHistoryRow.score;
-      trend = {
-        direction: change > 5 ? 'improving' : change < -5 ? 'declining' : 'stable',
-        change: Math.round(change),
-        measured: true
-      };
-    } else {
-      trend = {
-        direction: null,
-        change: null,
-        measured: false,
-        unmeasuredReason: !consensusHealthHasWriter
-          ? 'no writer for skynet.consensus_health (table has never been populated)'
-          : 'fewer than 2 history points in the requested window'
-      };
-    }
+    // Calculate trend via the shared #883 contract (lib/measured-contract.ts).
+    const trend = computeTrend(historyRows, consensusHealthHasWriter, {
+      noWriterReason: 'no writer for skynet.consensus_health (table has never been populated)',
+    });
 
     const health: HealthScore = {
       overallScore,
       status,
-      measuredWeight: parseFloat(measuredWeight.toFixed(2)),
+      measuredWeight,
       components: {
-        participation: {
-          score: participationScore === null ? null : Math.round(participationScore),
-          weight: WEIGHTS.participation,
-          effectiveWeight: participationEffectiveWeight,
-          weightedScore: weightedParticipation === null ? null : Math.round(weightedParticipation),
-          measured: participationMeasured,
-          ...(participationMeasured ? {} : { unmeasuredReason: 'skynet.masternode_snapshots has no rows yet (collector down or fresh install)' }),
-          details: {
-            activeValidators,
-            totalValidators: expectedMasternodeCount,
-            participationPercent: parseFloat(participationPercent.toFixed(2))
-          }
-        },
-        qcValidity: {
-          score: qcScore === null ? null : Math.round(qcScore),
-          weight: WEIGHTS.qcValidity,
-          effectiveWeight: qcEffectiveWeight,
-          weightedScore: weightedQC === null ? null : Math.round(weightedQC),
-          measured: qcMeasured,
-          ...(qcMeasured ? {} : { unmeasuredReason: 'no QC data source: skynet.qc_metrics is empty and node_metrics.qc_valid is NULL in every row (no writer)' }),
-          details: {
-            validQCs,
-            totalQCs,
-            validityPercent: parseFloat(validityPercent.toFixed(2)),
-            avgTimeToQC: Math.round(avgTimeToQC)
-          }
-        },
-        gapRate: {
-          score: gapScore === null ? null : Math.round(gapScore),
-          weight: WEIGHTS.gapRate,
-          effectiveWeight: gapEffectiveWeight,
-          weightedScore: weightedGap === null ? null : Math.round(weightedGap),
-          measured: gapMeasured,
-          ...(gapMeasured
-            ? {}
-            : {
-                unmeasuredReason: !gapBlocksHasWriter
-                  ? 'no writer for skynet.gap_blocks (table has never been populated)'
-                  : 'no blocks observed in skynet.node_metrics in the last hour'
-              }),
-          details: {
-            gapBlocks,
-            totalBlocks,
-            gapRatePercent: parseFloat(gapRatePercent.toFixed(2))
-          }
-        }
+        participation: participationComponent,
+        qcValidity: qcValidityComponent,
+        gapRate: gapRateComponent,
       },
       epoch,
       trend,
