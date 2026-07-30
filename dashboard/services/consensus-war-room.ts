@@ -19,16 +19,53 @@
  * never depended on it (currentEpoch is derived from block height /
  * EPOCH_LENGTH, always real). getConsensusSnapshot()'s `row.consensus_epoch
  * ?? Math.floor(block / EPOCH_LENGTH)` fallback was already correct for the
- * same reason and needed no change. getHealthState()'s participation query,
- * however, filtered node_metrics by `consensus_epoch = $1` — always zero
- * rows given the always-NULL column. That filter has been removed, but
- * participationPercent still reads 0 in practice: node_metrics.
- * vote_participation_percent and block_producer are themselves never
- * written by anything in the repo either (a separate, wider gap than #835 —
- * flagged, not fixed, here).
+ * same reason and needed no change.
+ *
+ * #896: getHealthState()'s three scored fields (participation, qcValidity,
+ * gapRate) and its `trend` field all read from sources that are, as of this
+ * fix, permanently or usually empty in production — this module never
+ * implemented the #850/#882 measured/unmeasured contract at all, so all
+ * four silently rendered fabricated numbers instead of flagging themselves
+ * unmeasured. Field-by-field census (the model is #882's PR):
+ *
+ *   - participation: node_metrics.vote_participation_percent/block_producer
+ *     have no writer anywhere in the repo (flagged since #835, never fixed —
+ *     a wider gap than #835's own consensus_epoch fix). Was silently read as
+ *     0% ("catastrophic", not "healthy", but still fabricated from absent
+ *     data). Now unmeasured when the query returns no qualifying row.
+ *   - qcValidity: skynet.qc_metrics has no writer (KNOWN_PRE_EXISTING_GAPS,
+ *     __tests__/lib/table-writer-guard.test.ts); node_metrics.qc_valid is
+ *     NULL in every row (no writer either). Was silently read as 0%. Now
+ *     unmeasured when both sources return zero rows, mirroring
+ *     app/api/v1/consensus/health-score/route.ts's qcValidity component.
+ *   - gapRate: skynet.gap_blocks has no writer (also KNOWN_PRE_EXISTING_GAPS)
+ *     — a windowed COUNT(*) of 0 was silently read as "0 gaps" (a false
+ *     100), the exact mirror-image bug health-score/route.ts's gapRate
+ *     component was corrected for. Now unmeasured unless gap_blocks has EVER
+ *     recorded a row (no time window) and blocks were actually observed.
+ *   - trend: skynet.consensus_health has no writer (also
+ *     KNOWN_PRE_EXISTING_GAPS, #882) — history was always empty and this
+ *     defaulted to a hardcoded `{ direction: 'stable', change: 0 }`,
+ *     presented as fact to the public, embeddable `/war-room` page (ACL
+ *     opened for the XDC Foundation in #824). This is the bug #896 was filed
+ *     for. Now unmeasured when consensus_health has never recorded a row.
+ *
+ * All four now go through lib/measured-contract.ts's combineComponents() /
+ * computeTrend() — the #850 contract extracted and shared per #883 — instead
+ * of each reimplementing (or, here, omitting) it locally. No proxy source is
+ * invented for any of them; each stays honestly unmeasured until it gets a
+ * real writer.
  */
 import { queryOne, queryAll } from '@/lib/db';
 import { toXdcAddress } from '@/lib/ui-utils';
+import {
+  combineComponents,
+  computeTrend,
+  DEFAULT_STATUS_THRESHOLDS,
+  type ScoredComponent,
+  type MeasuredTrend,
+  type HealthStatus,
+} from '@/lib/measured-contract';
 
 const EPOCH_LENGTH = 900;
 const GAP_START = 450;
@@ -108,12 +145,24 @@ export interface WarRoomGaps {
 }
 
 export interface WarRoomHealth {
-  overallScore: number;
-  status: 'green' | 'yellow' | 'red';
+  /** #896: null only when every component below is unmeasured — no signal to score at all. */
+  overallScore: number | null;
+  /** #896: 'unknown' when a majority of the design weight is unmeasured — never a fabricated verdict. */
+  status: HealthStatus;
+  /** Sum of nominal weights (0.4/0.3/0.3) actually backed by data this call. 1.0 = fully measured. */
+  measuredWeight: number;
+  /** Raw diagnostic percentages, always populated (0 when the backing component is unmeasured). */
   participationPercent: number;
   qcValidityPercent: number;
   gapRatePercent: number;
-  trend: { direction: 'improving' | 'stable' | 'declining'; change: number };
+  /** #896: per-field measured/unmeasured detail — see the module doc comment's census. */
+  components: {
+    participation: ScoredComponent<{ participationPercent: number }>;
+    qcValidity: ScoredComponent<{ validQCs: number; totalQCs: number; validityPercent: number }>;
+    gapRate: ScoredComponent<{ gapBlocks: number; totalBlocks: number; gapRatePercent: number }>;
+  };
+  /** #896: null direction/change with `measured: false` when consensus_health has no writer — never a fabricated 'stable'. */
+  trend: MeasuredTrend;
   history: { timestamp: string; score: number }[];
 }
 
@@ -446,22 +495,51 @@ async function getGapState(): Promise<{ gaps: WarRoomGaps; available: boolean }>
   };
 }
 
-async function getHealthState(): Promise<{ health: WarRoomHealth; available: boolean }> {
+// Same nominal weights as app/api/v1/consensus/health-score/route.ts, so
+// "consensus health" means the same thing across both endpoints.
+const HEALTH_WEIGHTS = {
+  participation: 0.4,
+  qcValidity: 0.3,
+  gapRate: 0.3,
+};
+
+// Exported (unlike its sibling getXState() helpers) so
+// __tests__/services/consensus-war-room.test.ts can exercise the #896
+// measured/unmeasured contract directly, without reconstructing
+// getWarRoomState()'s Promise.all-interleaved call order across five
+// concurrent query sequences.
+export async function getHealthState(): Promise<{ health: WarRoomHealth; available: boolean }> {
   // #835: this used to filter `WHERE consensus_epoch = $1` against
   // node_metrics — always zero rows, since that column is NULL in every
   // row (see the module doc comment above). The 1-hour recency window
   // already scopes this to "the current epoch" well enough (an XDPoS epoch
   // is ~30 minutes), so the dead epoch filter is simply dropped rather than
-  // repointed at a substitute. Note this still yields 0% in practice today:
-  // vote_participation_percent/block_producer have no writer anywhere in
-  // the repo either — a separate, wider gap, flagged but not fixed here.
+  // repointed at a substitute.
+  //
+  // #896: `participation` is a real per-hour AVG, but
+  // vote_participation_percent/block_producer have no writer anywhere in the
+  // repo, so this query returns a row with `avg_p: null` in production today
+  // (an aggregate over zero qualifying rows) rather than no row at all.
+  // `participationMeasured` checks that directly — not a hardcoded false —
+  // so it starts reporting real data automatically the day a writer ships.
   const participation = await queryOne<{ avg_p: string | null }>(
     `SELECT AVG(vote_participation_percent) AS avg_p
      FROM skynet.node_metrics
      WHERE collected_at > NOW() - INTERVAL '1 hour'
        AND block_producer IS NOT NULL`
   );
+  const participationMeasured = participation != null && participation.avg_p !== null;
+  const participationPercent = participationMeasured ? clamp(num(participation!.avg_p)) : 0;
+  const participationScore = participationMeasured ? participationPercent : null;
 
+  // #896: skynet.qc_metrics has no writer (KNOWN_PRE_EXISTING_GAPS,
+  // __tests__/lib/table-writer-guard.test.ts); fall back to
+  // node_metrics.qc_valid the same way
+  // app/api/v1/consensus/health-score/route.ts's qcValidity component does,
+  // so both endpoints agree on what "measured" means here. (Unlike that
+  // route's OR-on-string fallback, which a bare `COUNT(*)` aggregate always
+  // satisfies from the primary query and so never actually falls through,
+  // this checks the primary's total explicitly before falling back.)
   const qc = await queryOne<{ valid: string; total: string }>(
     `SELECT
        COUNT(*) FILTER (WHERE qc_valid = true) AS valid,
@@ -469,7 +547,29 @@ async function getHealthState(): Promise<{ health: WarRoomHealth; available: boo
      FROM skynet.qc_metrics
      WHERE collected_at > NOW() - INTERVAL '1 hour'`
   );
+  const qcFallback = await queryOne<{ valid: string; total: string }>(
+    `SELECT
+       COUNT(*) FILTER (WHERE qc_valid = true) AS valid,
+       COUNT(*) FILTER (WHERE qc_valid IS NOT NULL) AS total
+     FROM skynet.node_metrics
+     WHERE collected_at > NOW() - INTERVAL '1 hour'
+       AND qc_valid IS NOT NULL`
+  );
+  const qcHasPrimary = num(qc?.total) > 0;
+  const qcValid = qcHasPrimary ? num(qc?.valid) : num(qcFallback?.valid);
+  const qcTotal = qcHasPrimary ? num(qc?.total) : num(qcFallback?.total);
+  const qcMeasured = qcTotal > 0;
+  const qcValidityPercent = qcMeasured ? (qcValid / qcTotal) * 100 : 0;
+  const qcScore = qcMeasured ? clamp(qcValidityPercent) : null;
 
+  // #896: skynet.gap_blocks has no writer (also KNOWN_PRE_EXISTING_GAPS) — a
+  // windowed COUNT(*) of 0 is indistinguishable from "genuinely zero gaps"
+  // without checking all-time existence first, the same #850 correction
+  // health-score/route.ts applies via GAP_BLOCKS_EVER_RECORDED_QUERY.
+  const gapBlocksEverRecorded = await queryOne<{ has_ever_recorded: boolean }>(
+    `SELECT EXISTS (SELECT 1 FROM skynet.gap_blocks) AS has_ever_recorded`
+  );
+  const gapBlocksHasWriter = gapBlocksEverRecorded?.has_ever_recorded === true;
   const gaps = await queryOne<{ count: string }>(
     `SELECT COUNT(*) AS count FROM skynet.gap_blocks WHERE detected_at > NOW() - INTERVAL '1 hour'`
   );
@@ -478,14 +578,73 @@ async function getHealthState(): Promise<{ health: WarRoomHealth; available: boo
      FROM skynet.node_metrics
      WHERE block_height IS NOT NULL AND collected_at > NOW() - INTERVAL '1 hour'`
   );
+  const gapCount = num(gaps?.count);
+  const totalBlocksInWindow = num(blocks?.total);
+  const gapMeasured = gapBlocksHasWriter && totalBlocksInWindow > 0;
+  const gapRatePercent = gapMeasured ? (gapCount / totalBlocksInWindow) * 100 : 0;
+  const gapScore = gapMeasured ? Math.max(0, 100 - gapRatePercent * 10) : null;
 
-  const participationPercent = clamp(num(participation?.avg_p));
-  const qcValidityPercent = num(qc?.total) > 0 ? (num(qc?.valid) / num(qc?.total)) * 100 : 0;
-  const gapRatePercent = (num(gaps?.count) / Math.max(1, num(blocks?.total))) * 100;
-
-  const overallScore = Math.round(
-    0.4 * participationPercent + 0.3 * clamp(qcValidityPercent) + 0.3 * Math.max(0, 100 - gapRatePercent * 10)
+  // --- Combine via the shared #883 contract (lib/measured-contract.ts) ---
+  const combined = combineComponents(
+    [
+      {
+        key: 'participation',
+        weight: HEALTH_WEIGHTS.participation,
+        score: participationScore,
+        unmeasuredReason: participationMeasured
+          ? undefined
+          : 'node_metrics.vote_participation_percent/block_producer have no writer anywhere in the repo',
+        details: { participationPercent: Math.round(participationPercent * 100) / 100 },
+      },
+      {
+        key: 'qcValidity',
+        weight: HEALTH_WEIGHTS.qcValidity,
+        score: qcScore,
+        unmeasuredReason: qcMeasured
+          ? undefined
+          : 'no QC data source: skynet.qc_metrics is empty and node_metrics.qc_valid is NULL in every row (no writer)',
+        details: {
+          validQCs: qcValid,
+          totalQCs: qcTotal,
+          validityPercent: Math.round(qcValidityPercent * 100) / 100,
+        },
+      },
+      {
+        key: 'gapRate',
+        weight: HEALTH_WEIGHTS.gapRate,
+        score: gapScore,
+        unmeasuredReason: gapMeasured
+          ? undefined
+          : !gapBlocksHasWriter
+            ? 'no writer for skynet.gap_blocks (table has never been populated)'
+            : 'no blocks observed in skynet.node_metrics in the last hour',
+        details: {
+          gapBlocks: gapCount,
+          totalBlocks: totalBlocksInWindow,
+          gapRatePercent: Math.round(gapRatePercent * 1000) / 1000,
+        },
+      },
+    ],
+    DEFAULT_STATUS_THRESHOLDS
   );
+
+  const [participationComponent, qcValidityComponent, gapRateComponent] = combined.components as [
+    ScoredComponent<{ participationPercent: number }>,
+    ScoredComponent<{ validQCs: number; totalQCs: number; validityPercent: number }>,
+    ScoredComponent<{ gapBlocks: number; totalBlocks: number; gapRatePercent: number }>,
+  ];
+
+  // #896: this is the literal bug this issue was filed for. skynet.
+  // consensus_health has no writer (also KNOWN_PRE_EXISTING_GAPS, #882) —
+  // history below is permanently empty in production, and this used to
+  // default `trend` to a hardcoded `{ direction: 'stable', change: 0 }`
+  // presented as fact on the public, embeddable /war-room page (ACL opened
+  // for the XDC Foundation in #824). Same all-time-existence check as
+  // health-score/route.ts's CONSENSUS_HEALTH_EVER_RECORDED_QUERY.
+  const consensusHealthEverRecorded = await queryOne<{ has_ever_recorded: boolean }>(
+    `SELECT EXISTS (SELECT 1 FROM skynet.consensus_health) AS has_ever_recorded`
+  );
+  const consensusHealthHasWriter = consensusHealthEverRecorded?.has_ever_recorded === true;
 
   const history = await queryAll<{ timestamp: string; score: number }>(
     `SELECT calculated_at AS timestamp, health_score AS score
@@ -495,25 +654,27 @@ async function getHealthState(): Promise<{ health: WarRoomHealth; available: boo
      LIMIT 100`
   );
 
-  let trend: WarRoomHealth['trend'] = { direction: 'stable', change: 0 };
-  const first = history[0];
-  const last = history[history.length - 1];
-  if (first && last && history.length >= 2) {
-    const change = num(last.score) - num(first.score);
-    trend = {
-      direction: change > 5 ? 'improving' : change < -5 ? 'declining' : 'stable',
-      change: Math.round(change),
-    };
-  }
+  const trend = computeTrend(history, consensusHealthHasWriter, {
+    noWriterReason: 'no writer for skynet.consensus_health (table has never been populated)',
+  });
 
   return {
-    available: history.length > 0 || participationPercent > 0 || num(qc?.total) > 0,
+    // "Available" now means what the UI footer ("health history: awaiting
+    // snapshots") actually says: whether skynet.consensus_health itself has
+    // a writer — not a mix of unrelated participation/QC signals as before.
+    available: trend.measured,
     health: {
-      overallScore,
-      status: overallScore >= 80 ? 'green' : overallScore >= 50 ? 'yellow' : 'red',
+      overallScore: combined.overallScore,
+      status: combined.status,
+      measuredWeight: combined.measuredWeight,
       participationPercent: Math.round(participationPercent * 100) / 100,
       qcValidityPercent: Math.round(qcValidityPercent * 100) / 100,
       gapRatePercent: Math.round(gapRatePercent * 1000) / 1000,
+      components: {
+        participation: participationComponent,
+        qcValidity: qcValidityComponent,
+        gapRate: gapRateComponent,
+      },
       trend,
       history: history.map((h) => ({ timestamp: h.timestamp, score: num(h.score) })),
     },

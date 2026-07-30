@@ -14,10 +14,13 @@ import { Swords, RefreshCw, AlertTriangle, CheckCircle2, Radio, Split } from 'lu
 
 const REFRESH_MS = 15000;
 
+// #896: 'unknown' — a majority of the health score's design weight is
+// unmeasured — gets its own neutral style, never a fabricated green/yellow/red.
 const HEALTH_STYLES = {
   green: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/30',
   yellow: 'text-amber-400 bg-amber-500/10 border-amber-500/30',
   red: 'text-red-400 bg-red-500/10 border-red-500/30',
+  unknown: 'text-[var(--text-secondary)] bg-white/5 border-white/10',
 } as const;
 
 export default function WarRoomPage() {
@@ -82,9 +85,14 @@ export default function WarRoomPage() {
               <Radio className="w-3.5 h-3.5" />
               {connected ? 'Live' : 'Polling'}
             </span>
-            {health && state.dataAvailability.consensusHealth && (
+            {health && health.status !== 'unknown' && health.overallScore !== null && (
               <span className={`text-xs px-2.5 py-1 rounded-full border font-medium ${healthStyle}`}>
                 Health {health.overallScore}/100 · {health.status.toUpperCase()}
+              </span>
+            )}
+            {health && health.status === 'unknown' && (
+              <span className={`text-xs px-2.5 py-1 rounded-full border font-medium ${healthStyle}`}>
+                Health unmeasured
               </span>
             )}
             <button
@@ -177,7 +185,16 @@ export default function WarRoomPage() {
                           : 'text-[var(--text-secondary)]'
                     }`}
                   >
-                    {state.health.trend.direction} {state.health.trend.change !== 0 && `(${state.health.trend.change > 0 ? '+' : ''}${state.health.trend.change})`}
+                    {/* #896: trend.measured is false (no fabricated "stable")
+                        when skynet.consensus_health has no writer — show that
+                        honestly instead of a direction/change that isn't real. */}
+                    {state.health.trend.measured
+                      ? `${state.health.trend.direction} ${
+                          state.health.trend.change !== 0
+                            ? `(${state.health.trend.change! > 0 ? '+' : ''}${state.health.trend.change})`
+                            : ''
+                        }`
+                      : 'unmeasured'}
                   </span>
                 </div>
                 <HealthTrendChart health={state.health} />

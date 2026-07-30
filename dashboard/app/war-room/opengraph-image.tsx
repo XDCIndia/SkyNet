@@ -7,14 +7,17 @@ export const alt = 'XDC SkyNet Consensus War Room';
 export const size = { width: 1200, height: 630 };
 export const contentType = 'image/png';
 
-const STATUS_COLORS = { green: '#34d399', yellow: '#fbbf24', red: '#ef4444' } as const;
+// #896: 'unknown' (majority of the health score's design weight unmeasured)
+// gets the same neutral gray as "no state at all" — never a fabricated
+// green/yellow/red for a score that isn't really there.
+const STATUS_COLORS = { green: '#34d399', yellow: '#fbbf24', red: '#ef4444', unknown: '#94a3b8' } as const;
 
 export default async function Image() {
   const state = await getWarRoomState().catch(() => null);
 
   const epoch = state ? `#${state.epoch.currentEpoch}` : '#—';
   const block = state ? state.epoch.currentBlock.toLocaleString('en-US') : '—';
-  const health = state ? String(state.health.overallScore) : '--';
+  const health = state && state.health.overallScore !== null ? String(state.health.overallScore) : '--';
   const healthColor = state ? STATUS_COLORS[state.health.status] : '#94a3b8';
   const qc = state ? `${state.qc.signatureCount}/${state.qc.thresholdRequired}` : '—';
   const readiness = state ? `${state.readiness.readinessPercent}%` : '—';
