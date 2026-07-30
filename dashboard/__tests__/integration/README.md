@@ -55,11 +55,11 @@ by construction. Only a real database can catch this class of bug.
   actually lands, JSONB round-trips through Postgres's real codec, a
   transactional write commits atomically with its caller's mutation.
 - `heartbeat.integration.test.ts` — `POST /api/v1/nodes/[id]/heartbeat`'s
-  real `node_metrics` INSERT (26 named columns) against the real schema, and
-  the `#837` peer-snapshot NOT NULL class (an agent that omits `enode` must
-  still land a row via the app's synthetic-enode fallback). Also pins a
-  **newly discovered, still-open bug** via `test.fails` — see "Discovered
-  but not fixed" below.
+  real `node_metrics` INSERT (26 named columns) against the real schema, the
+  `#837` peer-snapshot NOT NULL class (an agent that omits `enode` must
+  still land a row via the app's synthetic-enode fallback), and the
+  auto-create-by-name branch's `nodes.host`/`nodes.role` NOT NULL columns
+  (`#904` — fixed; see "Fixed: #904" below).
 - `health-score-contract.integration.test.ts` — `GET
   /api/v1/consensus/health-score` and `GET /api/v1/consensus/war-room`
   against a genuinely empty (but fully migrated) schema: every unmeasured
@@ -111,27 +111,28 @@ by construction. Only a real database can catch this class of bug.
   same `docker run postgres:16-alpine` pattern, or the existing
   `migration-smoke` job's `services:` block, either works).
 
-### Discovered but not fixed: `#837`'s NOT NULL class also affects `nodes.host`/`nodes.role`
+### Fixed: `#904` — `#837`'s NOT NULL class also affected `nodes.host`/`nodes.role`
 
 While writing `heartbeat.integration.test.ts`, running the real
 auto-create-by-name branch of `POST /api/v1/nodes/[id]/heartbeat`
-(`app/api/v1/nodes/[id]/heartbeat/route.ts`, ~line 220) against a real schema
-surfaced a genuine, currently-reproducible bug: its `INSERT INTO
-skynet.nodes (name, network, chain_id, status, is_active, last_seen,
-client_type) ...` omits `host` and `role`, both `NOT NULL` with no default
-(migration 001; `role` also has a `CHECK` constraint). Every heartbeat for a
-name-based `nodeId` with no pre-existing row 500s with a real "null value in
-column host... violates not-null constraint" — caught by the route's outer
-`catch` and returned as a 500, invisible to any mocked unit test. The
-sibling bulk route (`app/api/v1/nodes/heartbeat/route.ts`, ~line 297) gets
-this right (`host=''`, `role='fullnode'` in its own auto-create INSERT).
+(`app/api/v1/nodes/[id]/heartbeat/route.ts`) against a real schema surfaced a
+genuine, reproducible bug: its `INSERT INTO skynet.nodes (name, network,
+chain_id, status, is_active, last_seen, client_type) ...` omitted `host` and
+`role`, both `NOT NULL` with no default (migration 001; `role` also has a
+`CHECK` constraint). Every heartbeat for a name-based `nodeId` with no
+pre-existing row 500'd with a real "null value in column host... violates
+not-null constraint" — caught by the route's outer `catch` and returned as a
+500, invisible to any mocked unit test. The sibling bulk route
+(`app/api/v1/nodes/heartbeat/route.ts`, ~line 297) already got this right
+(`host=''`, `role='fullnode'` in its own auto-create INSERT).
 
-This branch does not own `app/**` (see the task's ownership split), so it is
-**not fixed here**. `heartbeat.integration.test.ts`'s last test pins it via
-`test.fails` (inverted — passes today because the bug reproduces; flips to a
-hard failure, which is the intended signal to delete the pin, the moment
-someone fixes the route). Recommend filing a follow-up issue referencing
-this file.
+It was originally pinned via `test.fails` (inverted — passed because the bug
+reproduced; the pin was designed to flip to a hard failure, the intended
+signal to remove it, the moment someone fixed the route). Filed as `#904`
+and fixed by supplying the same `host=''`/`role='fullnode'` convention on
+this route's auto-create INSERT. The pin is removed;
+`heartbeat.integration.test.ts`'s last test now runs as a normal assertion
+that the auto-created row satisfies both NOT NULL columns.
 
 ## Safety
 
