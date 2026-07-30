@@ -3,6 +3,7 @@
  * Issue: https://github.com/XDCIndia/SkyNet/issues/66
  */
 import { query } from '@/lib/db';
+import { HOST_TELEMETRY_SQL } from '@/lib/node-metrics-stream';
 
 const WEIGHTS = { sync: 0.35, peers: 0.25, uptime: 0.25, resources: 0.15 };
 
@@ -15,11 +16,23 @@ const WEIGHTS = { sync: 0.35, peers: 0.25, uptime: 0.25, resources: 0.15 };
 // heartbeat "philosophies") — node_metrics is the one table every agent
 // variant writes to, so it's the authoritative source. The nodes.* columns
 // are kept as a fallback for the (rare) node with a row but no metrics yet.
+//
+// #886: node_metrics also holds the ethstats per-block chain-event stream,
+// which never populates cpu_percent/memory_percent/disk_percent. Without the
+// HOST_TELEMETRY_SQL filter, "the latest row for this node" could land on a
+// chain-event row (all three NULL) even moments after a real host-telemetry
+// row reported actual utilization — silently discarding a fresh, real
+// reading in favor of "no data" and falling through to the (possibly stale)
+// nodes.* fallback below. Filtering to rows that actually carry host
+// telemetry fixes this structurally rather than relying on today's fleet
+// topology (no node currently writes both streams — verified, but nothing
+// enforces it; see lib/node-metrics-stream.ts).
 const LATEST_METRICS_JOIN = `
   LEFT JOIN LATERAL (
     SELECT cpu_percent, memory_percent, disk_percent
     FROM skynet.node_metrics
     WHERE node_id = n.id
+      AND ${HOST_TELEMETRY_SQL}
     ORDER BY collected_at DESC
     LIMIT 1
   ) lm ON true

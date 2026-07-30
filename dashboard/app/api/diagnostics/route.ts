@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { authenticateRequest, hasPermission, unauthorizedResponse, forbiddenResponse } from '@/lib/auth';
 import { hostValidationError } from '@/lib/public-host';
+import { HOST_TELEMETRY_SQL } from '@/lib/node-metrics-stream';
 import { exec } from 'child_process';
 import { promisify } from 'util';
 
@@ -152,11 +153,19 @@ export async function POST(request: NextRequest) {
       }
 
       case 'disk_usage': {
-        // Try to get disk usage from metrics
+        // Try to get disk usage from metrics.
+        // #886: node_metrics also holds the ethstats per-block chain-event
+        // stream, which never sets disk_percent/disk_used_gb/disk_total_gb.
+        // Without the host-telemetry filter, "the latest row" could be a
+        // chain event for this node and mask a real, recent disk reading
+        // with null. disk_used_gb IS NOT NULL alone would already isolate
+        // the host stream in practice, but filter on the full predicate so
+        // this reads the same as every other host-telemetry lookup.
         const diskResult = await query(`
           SELECT disk_percent, disk_used_gb, disk_total_gb
           FROM skynet.node_metrics
           WHERE node_id = $1
+            AND ${HOST_TELEMETRY_SQL}
           ORDER BY collected_at DESC
           LIMIT 1
         `, [nodeId]);
@@ -171,10 +180,13 @@ export async function POST(request: NextRequest) {
       }
 
       case 'memory_profile': {
+        // #886: same host-telemetry-vs-chain-event reasoning as disk_usage
+        // above — memory_percent only exists on the host-telemetry stream.
         const memResult = await query(`
           SELECT memory_percent
           FROM skynet.node_metrics
           WHERE node_id = $1
+            AND ${HOST_TELEMETRY_SQL}
           ORDER BY collected_at DESC
           LIMIT 1
         `, [nodeId]);

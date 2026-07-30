@@ -6,6 +6,7 @@ import { authenticateRequest } from '@/lib/auth';
 import { getChainConfig } from '@/lib/chains';
 import { chainSpecificRpcUrl } from '@/lib/rpc';
 import { countNodesBySource } from '@/lib/node-source';
+import { HOST_TELEMETRY_SQL } from '@/lib/node-metrics-stream';
 import { z } from 'zod';
 
 // Parse OS info from client_version string
@@ -68,13 +69,38 @@ async function getHandler(request: NextRequest) {
 
     // Get node counts by status
     const nodeStatusRows = await queryAll(`
-      WITH latest_metrics AS (
+      WITH latest_chain AS (
+        -- #886: node_metrics holds two streams — ethstats per-block chain
+        -- events and collector/agent host telemetry. Chain-progress fields
+        -- (block height, sync%, peers, is_syncing) are written by BOTH
+        -- streams and both correctly describe "the node's current state",
+        -- so this takes the true latest row regardless of which stream
+        -- wrote it.
         SELECT DISTINCT ON (node_id)
           node_id,
           block_height,
           sync_percent,
           peer_count,
           is_syncing,
+          client_version,
+          collected_at
+        FROM skynet.node_metrics
+        WHERE collected_at > NOW() - INTERVAL '5 minutes'
+        ORDER BY node_id, collected_at DESC
+      ),
+      latest_host AS (
+        -- #886: cpu/memory/disk/OS/storage/health fields exist ONLY on the
+        -- host-telemetry stream (collector.ts / both heartbeat routes) —
+        -- ethstats' per-block INSERT never sets them. Filtering to
+        -- ${HOST_TELEMETRY_SQL} means "the latest row that actually reported
+        -- these fields", not "the latest row, whichever stream wrote it".
+        -- The difference is dormant today (verified 2026-07-30: the two
+        -- streams' node_id sets are currently disjoint) but would otherwise
+        -- silently null out a real, recent disk/cpu reading in the
+        -- 'degraded' classification below the moment any node writes both
+        -- streams — see lib/node-metrics-stream.ts.
+        SELECT DISTINCT ON (node_id)
+          node_id,
           cpu_percent,
           memory_percent,
           disk_percent,
@@ -84,17 +110,16 @@ async function getHandler(request: NextRequest) {
           -- iops_estimate is legacy and never written; live IOPS arrives as
           -- disk_iops via the agent heartbeat. Coalesce to surface real data.
           COALESCE(iops_estimate, ROUND(disk_iops)::integer) AS iops_estimate,
-          client_version,
           os_type,
           os_release,
           os_arch,
           kernel_version,
           stall_hours,
           stalled_at_block,
-          health_score,
-          collected_at
+          health_score
         FROM skynet.node_metrics
         WHERE collected_at > NOW() - INTERVAL '5 minutes'
+          AND ${HOST_TELEMETRY_SQL}
         ORDER BY node_id, collected_at DESC
       ),
       prev_metrics AS (
@@ -165,21 +190,21 @@ async function getHandler(request: NextRequest) {
         m.sync_percent,
         m.peer_count,
         m.is_syncing,
-        m.cpu_percent,
-        m.memory_percent,
-        m.disk_percent,
-        m.chain_data_size,
-        m.database_size,
-        m.storage_type,
-        m.iops_estimate,
+        h.cpu_percent,
+        h.memory_percent,
+        h.disk_percent,
+        h.chain_data_size,
+        h.database_size,
+        h.storage_type,
+        h.iops_estimate,
         m.client_version,
-        m.os_type,
-        m.os_release,
-        m.os_arch,
-        m.kernel_version,
-        m.stall_hours,
-        m.stalled_at_block,
-        m.health_score,
+        h.os_type,
+        h.os_release,
+        h.os_arch,
+        h.kernel_version,
+        h.stall_hours,
+        h.stalled_at_block,
+        h.health_score,
         m.collected_at,
         pm.prev_block_height,
         pk.peak_block_height,
@@ -190,11 +215,12 @@ async function getHandler(request: NextRequest) {
         CASE
           WHEN m.collected_at IS NULL OR m.collected_at < NOW() - INTERVAL '2 minutes' THEN 'offline'
           WHEN m.is_syncing = true OR m.sync_percent < 100 THEN 'syncing'
-          WHEN m.peer_count < 3 OR m.cpu_percent > 90 OR m.disk_percent > 90 THEN 'degraded'
+          WHEN m.peer_count < 3 OR h.cpu_percent > 90 OR h.disk_percent > 90 THEN 'degraded'
           ELSE 'healthy'
         END as status
       FROM skynet.nodes n
-      LEFT JOIN latest_metrics m ON n.id = m.node_id
+      LEFT JOIN latest_chain m ON n.id = m.node_id
+      LEFT JOIN latest_host h ON n.id = h.node_id
       LEFT JOIN prev_metrics pm ON n.id = pm.node_id
       LEFT JOIN peak_metrics pk ON n.id = pk.node_id
       WHERE n.is_active = true

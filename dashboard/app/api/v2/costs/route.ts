@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
+import { HOST_TELEMETRY_SQL } from '@/lib/node-metrics-stream';
 
 export const dynamic = 'force-dynamic';
 
@@ -28,19 +29,34 @@ export async function GET(_req: NextRequest) {
         n.name,
         n.client_type,
         n.network,
-        nm.disk_used_gb,
-        nm.disk_total_gb,
+        h.disk_used_gb,
+        h.disk_total_gb,
         nm.peer_count,
         nm.block_height,
         nm.collected_at
       FROM skynet.nodes n
       LEFT JOIN LATERAL (
-        SELECT disk_used_gb, disk_total_gb, peer_count, block_height, collected_at
+        SELECT peer_count, block_height, collected_at
         FROM skynet.node_metrics
         WHERE node_id = n.id
         ORDER BY collected_at DESC
         LIMIT 1
       ) nm ON true
+      -- #886: disk_used_gb/disk_total_gb (the whole point of this endpoint —
+      -- storage cost is estimated from them) exist ONLY on the host-
+      -- telemetry stream, never on ethstats' per-block chain-event rows.
+      -- Sourcing them from "the latest row regardless of stream" would
+      -- silently zero out a real, recent disk reading — and this endpoint
+      -- turns that directly into a dollar figure. See
+      -- lib/node-metrics-stream.ts.
+      LEFT JOIN LATERAL (
+        SELECT disk_used_gb, disk_total_gb
+        FROM skynet.node_metrics
+        WHERE node_id = n.id
+          AND ${HOST_TELEMETRY_SQL}
+        ORDER BY collected_at DESC
+        LIMIT 1
+      ) h ON true
       WHERE n.is_active = true
       ORDER BY n.name
     `);

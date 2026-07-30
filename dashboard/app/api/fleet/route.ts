@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { authenticateRequest } from '@/lib/auth';
+import { HOST_TELEMETRY_SQL } from '@/lib/node-metrics-stream';
 
 // GET /api/fleet - Get fleet overview
 export async function GET(request: NextRequest) {
@@ -22,24 +23,39 @@ export async function GET(request: NextRequest) {
         m.block_height,
         m.sync_percent,
         m.peer_count,
-        m.cpu_percent,
-        m.memory_percent,
-        m.disk_percent,
+        h.cpu_percent,
+        h.memory_percent,
+        h.disk_percent,
         m.rpc_latency_ms,
         m.is_syncing,
         m.collected_at as last_seen,
-        CASE 
+        CASE
           WHEN m.peer_count = 0 OR m.rpc_latency_ms > 5000 THEN 'offline'
           WHEN m.sync_percent >= 99 AND m.peer_count >= 3 THEN 'online'
           ELSE 'degraded'
         END as status
       FROM skynet.nodes n
+      -- #886: node_metrics is two streams (ethstats per-block chain events +
+      -- collector/agent host telemetry) sharing one schema; cpu/memory/disk
+      -- exist only on the host-telemetry stream. Split into one lateral join
+      -- per stream so a fresher chain-event row can never mask a real,
+      -- recent resource reading with null — see lib/node-metrics-stream.ts.
       LEFT JOIN LATERAL (
-        SELECT * FROM skynet.node_metrics
+        SELECT block_height, sync_percent, peer_count, rpc_latency_ms,
+               is_syncing, collected_at
+        FROM skynet.node_metrics
         WHERE node_id = n.id
         ORDER BY collected_at DESC
         LIMIT 1
       ) m ON true
+      LEFT JOIN LATERAL (
+        SELECT cpu_percent, memory_percent, disk_percent
+        FROM skynet.node_metrics
+        WHERE node_id = n.id
+          AND ${HOST_TELEMETRY_SQL}
+        ORDER BY collected_at DESC
+        LIMIT 1
+      ) h ON true
       WHERE n.is_active = true
       ORDER BY n.role, n.name
     `);
