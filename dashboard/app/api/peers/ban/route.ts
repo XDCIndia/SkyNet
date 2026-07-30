@@ -1,8 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { query } from '@/lib/db';
+import { withTransaction } from '@/lib/db';
 import { authenticateRequest, hasPermission, unauthorizedResponse, forbiddenResponse } from '@/lib/auth';
-import { auditLog, extractRequestMeta } from '@/services/audit-log';
+import { auditLogTx, extractRequestMeta } from '@/services/audit-log';
 import { z } from 'zod';
+
+// #892: sentinel thrown inside a withTransaction() callback below when the
+// requested peer isn't in the state we expect (already banned / not found),
+// so the outer catch can tell "nothing to do" apart from a genuine failure.
+class PeerBanConflictError extends Error {}
+class PeerNotFoundError extends Error {}
 
 const BanPeerBodySchema = z.object({
   enode: z.string().min(1).regex(/^enode:\/\//, 'Must be a valid enode URL'),
@@ -33,22 +39,60 @@ export async function POST(request: NextRequest) {
       );
     }
     const { enode, ip, reason } = validation.data;
+    const meta = extractRequestMeta(request, auth);
 
-    const result = await query(`
-      INSERT INTO skynet.banned_peers (enode, remote_ip, reason, banned_by)
-      VALUES ($1, $2, $3, 'manual')
-      ON CONFLICT (enode) DO NOTHING
-      RETURNING *
-    `, [enode, ip || null, reason || 'Manual ban']);
+    // #892: the ban row and its audit entry now commit atomically. Unlike
+    // node.delete/peer.inject, this mutation is a single INSERT that has not
+    // committed by the time we'd write the audit row, so a real fail-closed
+    // option exists with no risk of divergence: if auditLogTx() throws,
+    // withTransaction() rolls back the INSERT along with it — the peer is
+    // not left "banned in the DB but unaudited". The best-effort RPC call to
+    // the node is unaffected either way (see comment below) and runs after
+    // commit, since it was already documented as non-critical.
+    let banned: Record<string, unknown>;
+    try {
+      banned = await withTransaction(async (client) => {
+        const result = await client.query(
+          `INSERT INTO skynet.banned_peers (enode, remote_ip, reason, banned_by)
+           VALUES ($1, $2, $3, 'manual')
+           ON CONFLICT (enode) DO NOTHING
+           RETURNING *`,
+          [enode, ip || null, reason || 'Manual ban']
+        );
 
-    if (result.rowCount === 0) {
-      return NextResponse.json(
-        { error: 'Peer already banned' },
-        { status: 409 }
-      );
+        if (result.rowCount === 0) {
+          throw new PeerBanConflictError();
+        }
+
+        const row = result.rows[0];
+
+        await auditLogTx(client, {
+          actor: meta.actor,
+          action: 'peer.ban',
+          targetType: 'peer',
+          targetId: enode,
+          targetName: enode,
+          metadata: { ip: ip ?? undefined, reason: reason ?? undefined },
+          ipAddress: meta.ipAddress ?? undefined,
+          userAgent: meta.userAgent ?? undefined,
+        });
+
+        return row;
+      });
+    } catch (error) {
+      if (error instanceof PeerBanConflictError) {
+        return NextResponse.json(
+          { error: 'Peer already banned' },
+          { status: 409 }
+        );
+      }
+      throw error;
     }
 
-    // Attempt to remove from node's peer list via RPC
+    // Attempt to remove from node's peer list via RPC. Non-critical and
+    // unrelated to the audit guarantee above: this has always been
+    // best-effort (the peer is already banned in the DB either way), so it
+    // runs after the ban+audit transaction commits rather than gating it.
     const RPC_URL = process.env.RPC_URL || 'http://127.0.0.1:8989';
     try {
       await fetch(RPC_URL, {
@@ -65,23 +109,8 @@ export async function POST(request: NextRequest) {
       // RPC call failure is non-critical
     }
 
-    // #812: audit trail for a privileged mutation. auditLog() swallows its
-    // own errors (logged loudly via logger.error inside the service), so a
-    // broken audit write can never fail a ban that already committed.
-    const meta = extractRequestMeta(request, auth);
-    await auditLog({
-      actor: meta.actor,
-      action: 'peer.ban',
-      targetType: 'peer',
-      targetId: enode,
-      targetName: enode,
-      metadata: { ip: ip ?? undefined, reason: reason ?? undefined },
-      ipAddress: meta.ipAddress ?? undefined,
-      userAgent: meta.userAgent ?? undefined,
-    });
-
     return NextResponse.json({
-      banned: result.rows[0],
+      banned,
       message: 'Peer banned successfully',
     }, { status: 201 });
   } catch (error) {
@@ -116,41 +145,49 @@ export async function DELETE(request: NextRequest) {
       );
     }
 
-    let result;
-    if (id) {
-      result = await query(
-        'DELETE FROM skynet.banned_peers WHERE id = $1 RETURNING *',
-        [id]
-      );
-    } else {
-      result = await query(
-        'DELETE FROM skynet.banned_peers WHERE enode = $1 RETURNING *',
-        [enode]
-      );
-    }
-
-    if (result.rowCount === 0) {
-      return NextResponse.json(
-        { error: 'Peer not found in ban list' },
-        { status: 404 }
-      );
-    }
-
-    // #812: audit trail for a privileged mutation.
     const meta = extractRequestMeta(request, auth);
-    await auditLog({
-      actor: meta.actor,
-      action: 'peer.unban',
-      targetType: 'peer',
-      targetId: String(result.rows[0].enode ?? id ?? enode),
-      targetName: result.rows[0].enode ?? undefined,
-      metadata: {},
-      ipAddress: meta.ipAddress ?? undefined,
-      userAgent: meta.userAgent ?? undefined,
-    });
+
+    // #892: same reasoning as POST above — the DELETE and its audit entry
+    // commit atomically, so a failed audit write rolls back the unban too
+    // instead of leaving the peer silently un-audited.
+    let unbanned: Record<string, unknown>;
+    try {
+      unbanned = await withTransaction(async (client) => {
+        const result = id
+          ? await client.query('DELETE FROM skynet.banned_peers WHERE id = $1 RETURNING *', [id])
+          : await client.query('DELETE FROM skynet.banned_peers WHERE enode = $1 RETURNING *', [enode]);
+
+        if (result.rowCount === 0) {
+          throw new PeerNotFoundError();
+        }
+
+        const row = result.rows[0];
+
+        await auditLogTx(client, {
+          actor: meta.actor,
+          action: 'peer.unban',
+          targetType: 'peer',
+          targetId: String(row.enode ?? id ?? enode),
+          targetName: row.enode ?? undefined,
+          metadata: {},
+          ipAddress: meta.ipAddress ?? undefined,
+          userAgent: meta.userAgent ?? undefined,
+        });
+
+        return row;
+      });
+    } catch (error) {
+      if (error instanceof PeerNotFoundError) {
+        return NextResponse.json(
+          { error: 'Peer not found in ban list' },
+          { status: 404 }
+        );
+      }
+      throw error;
+    }
 
     return NextResponse.json({
-      unbanned: result.rows[0],
+      unbanned,
       message: 'Peer unbanned successfully',
     });
   } catch (error) {

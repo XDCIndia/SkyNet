@@ -68,4 +68,40 @@ describe('POST /api/v2/peers/inject — requires admin permission (#815)', () =>
     expect(data.success).toBe(true);
     expect(data.injected).toBe(1);
   });
+
+  // #892: admin_addPeer has already been fired against the fleet RPC by the
+  // time auditLog() runs — an external side effect with no transaction to
+  // roll back, so this route stays best-effort rather than failing closed
+  // (see services/audit-log.ts and the route comment). Failure must still
+  // be visible: surfaced in the response and raised as a critical alert.
+  it('#892: still reports success (peers were injected) but surfaces auditWarning + alerts when the audit write fails', async () => {
+    mockNodeAndSideEffects();
+    mockQuery.mockImplementation((sql: string) => {
+      if (sql.includes('FROM skynet.nodes') && sql.includes('rpc_url')) {
+        return Promise.resolve({
+          rows: [{ id: NODE_ID, name: 'node-a', rpc_url: 'http://127.0.0.1:9999', client_type: 'geth' }],
+          rowCount: 1,
+        });
+      }
+      if (sql.includes('INSERT INTO skynet.audit_log')) {
+        return Promise.reject(new Error('audit_log insert failed'));
+      }
+      return Promise.resolve({ rows: [], rowCount: 0 }); // includes the fallback alert insert
+    });
+
+    const req = createAuthenticatedRequest('POST', 'http://localhost/api/v2/peers/inject', {
+      body: { nodeId: NODE_ID, enodes: [ENODE] },
+    });
+    const res = await POST(req);
+    expect(res.status).toBe(200);
+    const data = await res.json();
+    expect(data.success).toBe(true);
+    expect(data.injected).toBe(1);
+    expect(data.auditWarning).toMatch(/audit log entry failed to record/);
+
+    const alertCall = mockQuery.mock.calls.find(([sql]: [string]) =>
+      sql.includes('INSERT INTO skynet.alerts')
+    );
+    expect(alertCall).toBeDefined();
+  });
 });

@@ -83,12 +83,15 @@ export async function DELETE(
       return updateResult.rows[0];
     });
 
-    // #812: audit trail for a privileged mutation. auditLog() swallows its
-    // own errors (logged loudly via logger.error inside the service), so a
-    // broken audit write can never fail a deactivation that already
-    // committed.
+    // #812/#892: audit trail for a privileged mutation. This deliberately
+    // runs after the transaction has committed (#807/#843), so failing
+    // closed here would report failure for a deactivation that already
+    // succeeded — a worse lie than a missing audit row. auditLog() never
+    // throws: it logs, raises a critical skynet.alerts row so a dead audit
+    // path pages on-call instead of sitting in a log nobody reads (#892),
+    // and returns `{ ok }` so the degraded trail can still be surfaced below.
     const meta = extractRequestMeta(request, auth);
-    await auditLog({
+    const auditResult = await auditLog({
       actor: meta.actor,
       action: 'node.delete',
       targetType: 'node',
@@ -109,6 +112,9 @@ export async function DELETE(
         wasActiveBeforeRemoval: isActive,
         updatedAt: result.updated_at,
       },
+      // #892: the deactivation above always succeeded by this point; this
+      // only flags that its audit-log entry may be missing (see alerts).
+      ...(auditResult.ok ? {} : { auditWarning: 'Node deactivated, but the audit log entry failed to record.' }),
     });
   } catch (error) {
     console.error('Error removing node:', error);

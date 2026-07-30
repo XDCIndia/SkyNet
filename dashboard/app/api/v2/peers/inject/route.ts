@@ -185,12 +185,16 @@ export async function POST(request: NextRequest) {
       source,
     });
 
-    // #812: audit trail for a privileged mutation (this triggers
-    // admin_addPeer against fleet RPC endpoints). auditLog() swallows its
-    // own errors (logged loudly via logger.error inside the service), so a
-    // broken audit write can never fail an injection that already happened.
+    // #812/#892: audit trail for a privileged mutation. admin_addPeer has
+    // already been fired against fleet RPC endpoints by this point — an
+    // external side effect with no transaction to roll back, so failing
+    // closed here would report failure for peer injections that already
+    // happened. auditLog() never throws: it logs, raises a critical
+    // skynet.alerts row so a dead audit path pages on-call instead of
+    // sitting in a log nobody reads (#892), and returns `{ ok }` so we can
+    // surface the degraded audit trail below.
     const meta = extractRequestMeta(request, auth);
-    await auditLog({
+    const auditResult = await auditLog({
       actor: meta.actor,
       action: 'peer.inject',
       targetType: 'node',
@@ -210,6 +214,9 @@ export async function POST(request: NextRequest) {
       failed,
       enodes,
       source,
+      // #892: the injection above already happened regardless of this flag —
+      // it only means the audit-log entry for it may be missing (see alerts).
+      ...(auditResult.ok ? {} : { auditWarning: 'Peer injection completed, but the audit log entry failed to record.' }),
     });
   } catch (error: any) {
     logger.error('[PeerInject] Unexpected error', { err: error.message });

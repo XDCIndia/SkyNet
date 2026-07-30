@@ -22,6 +22,7 @@ import {
   createMockRequest,
   createAuthenticatedRequest,
   mockQuery,
+  mockWithTransaction,
 } from '@/lib/test-utils';
 
 // ---------------------------------------------------------------------------
@@ -202,6 +203,11 @@ describe('PATCH /api/v1/alerts/active — master-key gated (#520)', () => {
     // bleed into this one, then re-establish the base behaviour.
     mockQuery.mockReset();
     mockQuery.mockResolvedValue({ rows: [] });
+    // #892: the UPDATE and its audit-log entry now commit inside a single
+    // withTransaction() — route the fake PoolClient through the same
+    // mockQuery so existing call-order assertions on the UPDATE/INSERT SQL
+    // keep working unchanged.
+    mockWithTransaction.mockImplementation(async (fn: any) => fn({ query: mockQuery }));
   });
 
   // ------- auth gate --------------------------------------------------------
@@ -341,23 +347,44 @@ describe('PATCH /api/v1/alerts/active — master-key gated (#520)', () => {
     );
   });
 
-  it('does not fail the acknowledge request when the audit log write fails (#812)', async () => {
+  it('#892: fails closed (500) when the audit log write fails, instead of silently acknowledging', async () => {
     const updatedRow = { ...alertRow, status: 'acknowledged', acknowledged_at: new Date().toISOString() };
     mockQuery.mockReset();
     mockQuery.mockImplementation((sql: string) => {
       if (sql.includes('INSERT INTO skynet.audit_log')) {
         return Promise.reject(new Error('audit_log insert failed'));
       }
+      if (sql.includes('INSERT INTO skynet.alerts')) {
+        return Promise.resolve({ rows: [] });
+      }
       return Promise.resolve({ rows: [updatedRow] });
     });
+    // #892: the UPDATE and the audit INSERT now commit together — a failing
+    // audit write must roll back the whole transaction, so the mock must
+    // actually reject when the callback throws (unlike the success-path
+    // beforeEach wiring, a bare `fn({query: mockQuery})` already propagates
+    // client.query()'s rejection because auditLogTx() is not caught inside
+    // the route's transaction callback).
+    mockWithTransaction.mockImplementation(async (fn: any) => fn({ query: mockQuery }));
 
     const req = createAuthenticatedRequest('PATCH', '/api/v1/alerts/active', {
       body: { id: 1, action: 'acknowledge' },
     });
     const res = await PATCH(req);
-    expect(res.status).toBe(200);
+    // Refused, not a silent 200 — in production withTransaction() rolls back
+    // the acknowledged_at/acknowledged_by UPDATE along with the failed
+    // audit write, so the alert stays in its original state.
+    expect(res.status).toBe(500);
     const body = await res.json();
-    expect(body.success).toBe(true);
+    expect(body.success).toBe(false);
+
+    // #892: failure is also raised as a critical, deduped alert.
+    const alertCall = mockQuery.mock.calls.find(([sql]: [string]) =>
+      sql.includes('INSERT INTO skynet.alerts')
+    );
+    expect(alertCall).toBeDefined();
+    const [, alertParams] = alertCall as [string, any[]];
+    expect(alertParams[2]).toBe('audit-log-failure-alert.acknowledge');
   });
 
   it('returns 404 when the alert is not found or already in target state', async () => {

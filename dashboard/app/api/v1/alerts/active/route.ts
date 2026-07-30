@@ -1,8 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { query, queryOne } from '@/lib/db';
+import { query, queryOne, withTransaction } from '@/lib/db';
 import { authenticateRequest, unauthorizedResponse, forbiddenResponse } from '@/lib/auth';
-import { auditLog, extractRequestMeta } from '@/services/audit-log';
+import { auditLogTx, extractRequestMeta } from '@/services/audit-log';
+
+// #892: sentinel thrown inside the withTransaction() callback below when the
+// UPDATE matches no row — lets the outer catch tell "nothing to do, return
+// 404" apart from a genuine failure (audit write or DB error), which must
+// return 500.
+class AlertActionNotFoundError extends Error {}
 
 export const dynamic = 'force-dynamic';
 
@@ -130,50 +136,63 @@ export async function PATCH(request: NextRequest) {
   const meta = extractRequestMeta(request, auth);
 
   try {
-    let result;
-    if (action === 'acknowledge') {
-      // #812: stamp who acknowledged it — acknowledged_by was previously
-      // never populated, so there was no way to tell who silenced an alert.
-      result = await query(
-        `UPDATE skynet.alerts
-         SET status = 'acknowledged', acknowledged_at = NOW(), acknowledged_by = $2
-         WHERE id = $1 AND status = 'active'
-         RETURNING *`,
-        [id, meta.actor]
-      );
-    } else {
-      result = await query(
-        `UPDATE skynet.alerts
-         SET status = 'resolved', resolved_at = NOW()
-         WHERE id = $1 AND status != 'resolved'
-         RETURNING *`,
-        [id]
-      );
-    }
+    // #892: the state UPDATE and its audit-log entry now commit atomically.
+    // Unlike node.delete/bulk-delete/peer.inject, this mutation is a single
+    // statement that has not committed by the time we'd write the audit
+    // row, so there is a real fail-closed option that carries no risk of
+    // divergence: if auditLogTx() throws, withTransaction() rolls back the
+    // UPDATE along with it, and the caller gets a 500 with the alert
+    // untouched — no lie either way, unlike node.delete where the
+    // deactivation is already committed by the time auditLog() runs.
+    const alert = await withTransaction(async (client) => {
+      let result;
+      if (action === 'acknowledge') {
+        // #812: stamp who acknowledged it — acknowledged_by was previously
+        // never populated, so there was no way to tell who silenced an alert.
+        result = await client.query(
+          `UPDATE skynet.alerts
+           SET status = 'acknowledged', acknowledged_at = NOW(), acknowledged_by = $2
+           WHERE id = $1 AND status = 'active'
+           RETURNING *`,
+          [id, meta.actor]
+        );
+      } else {
+        result = await client.query(
+          `UPDATE skynet.alerts
+           SET status = 'resolved', resolved_at = NOW()
+           WHERE id = $1 AND status != 'resolved'
+           RETURNING *`,
+          [id]
+        );
+      }
 
-    if (result.rows.length === 0) {
-      return NextResponse.json({ success: false, error: 'Alert not found or already in target state' }, { status: 404 });
-    }
+      if (result.rows.length === 0) {
+        throw new AlertActionNotFoundError();
+      }
 
-    const alert = result.rows[0];
+      const alertRow = result.rows[0];
 
-    // #812: audit trail for a privileged mutation. auditLog() swallows its
-    // own errors (logged loudly via logger.error inside the service), so a
-    // broken audit write can never fail an acknowledge/resolve that already
-    // committed.
-    await auditLog({
-      actor: meta.actor,
-      action: action === 'acknowledge' ? 'alert.acknowledge' : 'alert.resolve',
-      targetType: 'alert',
-      targetId: String(id),
-      targetName: alert.title ?? undefined,
-      metadata: { severity: alert.severity, nodeId: alert.node_id ?? undefined },
-      ipAddress: meta.ipAddress ?? undefined,
-      userAgent: meta.userAgent ?? undefined,
+      // #812/#892: audit trail for a privileged mutation, same transaction
+      // as the state change above — see comment at the top of this function.
+      await auditLogTx(client, {
+        actor: meta.actor,
+        action: action === 'acknowledge' ? 'alert.acknowledge' : 'alert.resolve',
+        targetType: 'alert',
+        targetId: String(id),
+        targetName: alertRow.title ?? undefined,
+        metadata: { severity: alertRow.severity, nodeId: alertRow.node_id ?? undefined },
+        ipAddress: meta.ipAddress ?? undefined,
+        userAgent: meta.userAgent ?? undefined,
+      });
+
+      return alertRow;
     });
 
     return NextResponse.json({ success: true, data: alert });
   } catch (error: unknown) {
+    if (error instanceof AlertActionNotFoundError) {
+      return NextResponse.json({ success: false, error: 'Alert not found or already in target state' }, { status: 404 });
+    }
     const msg = error instanceof Error ? error.message : 'Unknown error';
     console.error('Alert update error:', error);
     return NextResponse.json(
