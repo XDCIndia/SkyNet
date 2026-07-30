@@ -121,9 +121,14 @@ interface HealthScore {
     }>;
   };
   epoch: number;
+  // #882: skynet.consensus_health has no writer (0 rows in production), so
+  // trend now follows the same measured/unmeasured contract as the score
+  // components above rather than defaulting to a fabricated "stable".
   trend: {
-    direction: 'improving' | 'stable' | 'declining';
-    change: number;
+    direction: 'improving' | 'stable' | 'declining' | null;
+    change: number | null;
+    measured: boolean;
+    unmeasuredReason?: string;
   };
 }
 
@@ -459,18 +464,31 @@ export default function ConsensusDashboard() {
                 <div className="flex items-center gap-4">
                   <div className="text-right">
                     <p className="text-sm text-[var(--text-secondary)]">Trend</p>
-                    <div className={`flex items-center gap-1 ${
-                      healthScore.trend.direction === 'improving' ? 'text-green-500' :
-                      healthScore.trend.direction === 'declining' ? 'text-red-500' :
-                      'text-[var(--text-muted)]'
-                    }`}>
-                      {healthScore.trend.direction === 'improving' && <TrendingUp className="w-4 h-4" />}
-                      {healthScore.trend.direction === 'declining' && <TrendingDown className="w-4 h-4" />}
-                      {healthScore.trend.direction === 'stable' && <Activity className="w-4 h-4" />}
-                      <span className="font-medium font-mono-nums">
-                        {healthScore.trend.change > 0 ? '+' : ''}{healthScore.trend.change}
-                      </span>
-                    </div>
+                    {/* #882: consensus_health has no writer, so trend follows the same
+                        measured/unmeasured contract as the score components below —
+                        render "Not measured" honestly instead of a blank or a fabricated
+                        "stable" arrow. */}
+                    {healthScore.trend.measured ? (
+                      <div className={`flex items-center gap-1 ${
+                        healthScore.trend.direction === 'improving' ? 'text-green-500' :
+                        healthScore.trend.direction === 'declining' ? 'text-red-500' :
+                        'text-[var(--text-muted)]'
+                      }`}>
+                        {healthScore.trend.direction === 'improving' && <TrendingUp className="w-4 h-4" />}
+                        {healthScore.trend.direction === 'declining' && <TrendingDown className="w-4 h-4" />}
+                        {healthScore.trend.direction === 'stable' && <Activity className="w-4 h-4" />}
+                        <span className="font-medium font-mono-nums">
+                          {(healthScore.trend.change ?? 0) > 0 ? '+' : ''}{healthScore.trend.change}
+                        </span>
+                      </div>
+                    ) : (
+                      <div
+                        className="flex items-center gap-1 text-[var(--text-muted)]"
+                        title={healthScore.trend.unmeasuredReason}
+                      >
+                        <span className="text-sm font-medium">Not measured</span>
+                      </div>
+                    )}
                   </div>
                   <div className={`px-3 py-1.5 rounded-full text-sm font-medium ${getHealthStatusBg(healthScore.status)} ${getHealthStatusColor(healthScore.status)}`}>
                     {healthScore.status?.toUpperCase()}
