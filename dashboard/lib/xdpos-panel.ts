@@ -16,9 +16,10 @@
  *      duplicate that.
  *   2. Next validator — omitted entirely. No function here computes one;
  *      there is nothing to reconcile because nothing is claimed.
- *   3. Quorum threshold — a labelled constant (registry vs assumed
- *      default), with observed QC signatures always `unmeasured` (no writer
- *      anywhere in this system records them).
+ *   3. Quorum threshold — a labelled constant (registry_verified vs
+ *      registry_unverified vs assumed_default — see ChainParamSource), with
+ *      observed QC signatures always `unmeasured` (no writer anywhere in
+ *      this system records them).
  *   4. Validator set — real only for chain 50 (the only chain
  *      `skynet.masternode_snapshots` reflects; see MASTERNODE_SNAPSHOT_CHAIN_ID),
  *      `unmeasured` everywhere else.
@@ -29,18 +30,36 @@
  */
 
 import { measuredValue, unmeasured, type Measured } from './measured-contract';
-import { getChainConfig, hasRegistryEntry } from './chains';
+import { getChainConfig, hasRegistryEntry, hasVerifiedConstants } from './chains';
 
 // ---------------------------------------------------------------------------
 // Epoch progress — derived from the registry epochLength and an observed
 // block height. Pure arithmetic; no I/O.
 // ---------------------------------------------------------------------------
 
-export type ChainParamSource = 'registry' | 'assumed_default';
+/**
+ * Three distinguishable states (#913 phase 2 adversarial pass finding: the
+ * original two-state 'registry' | 'assumed_default' conflated "the numbers
+ * are stored in lib/chains.ts" with "someone confirmed the numbers against
+ * the chain", so e.g. chain 34093 rendered "Registry" — reading as
+ * verified — for a value that was actually mainnet's copied in and never
+ * checked):
+ *
+ *   - registry_verified   — a REGISTRY entry exists AND its constants are
+ *     confirmed canonical for that specific chain (chains.ts's
+ *     constantsVerified === true). Only chain 50 today.
+ *   - registry_unverified — a REGISTRY entry exists, but its constants were
+ *     inherited from mainnet defaults and never confirmed against this
+ *     chain's own live state. 51, 5151, 34093 today.
+ *   - assumed_default     — no REGISTRY entry at all; values come from
+ *     fallbackConfig()'s guess. Unchanged from before this change.
+ */
+export type ChainParamSource = 'registry_verified' | 'registry_unverified' | 'assumed_default';
 
-/** Which registry source produced a chain's epochLength/quorum/masternodeCount. */
+/** Which of the three sources produced a chain's epochLength/quorum/masternodeCount. */
 export function chainParamSource(chainId: number): ChainParamSource {
-  return hasRegistryEntry(chainId) ? 'registry' : 'assumed_default';
+  if (!hasRegistryEntry(chainId)) return 'assumed_default';
+  return hasVerifiedConstants(chainId) ? 'registry_verified' : 'registry_unverified';
 }
 
 export interface EpochProgress {
@@ -182,13 +201,13 @@ export interface QuorumPanelInfo {
   epochLength: number;
   quorum: number;
   masternodeCount: number;
-  /** Whether the three numbers above came from an explicit lib/chains.ts entry or its fallback guess. */
+  /** Which of registry_verified/registry_unverified/assumed_default produced the three numbers above — see ChainParamSource. */
   source: ChainParamSource;
   /** Always unmeasured today — see QC_UNMEASURED_REASON. */
   observedQuorum: Measured<number>;
 }
 
-/** Registry-vs-assumed-labelled quorum/epoch constants for a chain, plus the (always unmeasured) observed QC signature count. */
+/** Source-labelled (registry_verified/registry_unverified/assumed_default) quorum/epoch constants for a chain, plus the (always unmeasured) observed QC signature count. */
 export function quorumPanelInfo(chainId: number): QuorumPanelInfo {
   const cfg = getChainConfig(chainId);
   return {

@@ -21,11 +21,19 @@ import {
 } from '@/lib/xdpos-panel';
 
 describe('chainParamSource (#913 phase 2)', () => {
-  it('labels chains with an explicit lib/chains.ts entry as registry', () => {
-    expect(chainParamSource(50)).toBe('registry');
-    expect(chainParamSource(51)).toBe('registry');
-    expect(chainParamSource(5151)).toBe('registry');
-    expect(chainParamSource(34093)).toBe('registry');
+  it('labels chain 50 registry_verified — live-confirmed against its own chain', () => {
+    expect(chainParamSource(50)).toBe('registry_verified');
+  });
+
+  it('labels 51, 5151 and 34093 registry_unverified — a REGISTRY entry exists but its constants were never confirmed for that chain', () => {
+    expect(chainParamSource(51)).toBe('registry_unverified');
+    expect(chainParamSource(5151)).toBe('registry_unverified');
+    expect(chainParamSource(34093)).toBe('registry_unverified');
+  });
+
+  it('34093 does NOT report as registry_verified — the adversarial-pass finding this change fixes', () => {
+    expect(chainParamSource(34093)).not.toBe('registry_verified');
+    expect(chainParamSource(34093)).toBe('registry_unverified');
   });
 
   it('labels chain 20931 (no registry entry) as assumed_default', () => {
@@ -93,12 +101,23 @@ describe('crossCheckEpoch — reconciles rather than picking one', () => {
 });
 
 describe('quorumPanelInfo — labelled constant, never a measurement', () => {
-  it('labels chain 50 as registry with the mainnet reference values', () => {
+  it('labels chain 50 registry_verified with the mainnet reference values', () => {
     const info = quorumPanelInfo(50);
-    expect(info.source).toBe('registry');
+    expect(info.source).toBe('registry_verified');
     expect(info.epochLength).toBe(900);
     expect(info.masternodeCount).toBe(108);
     expect(info.quorum).toBe(73);
+  });
+
+  it('labels chain 51 registry_unverified — a registry entry exists but is not confirmed for Apothem itself', () => {
+    const info = quorumPanelInfo(51);
+    expect(info.source).toBe('registry_unverified');
+  });
+
+  it('labels chain 34093 registry_unverified, never registry_verified', () => {
+    const info = quorumPanelInfo(34093);
+    expect(info.source).toBe('registry_unverified');
+    expect(info.source).not.toBe('registry_verified');
   });
 
   it('labels chain 20931 as assumed_default, carrying the same fallback numbers', () => {

@@ -44,6 +44,25 @@ export interface ChainConfig {
   masternodeCount: number;
   /** Block explorer base URL, or null when none is known. */
   explorerBaseUrl: string | null;
+  /**
+   * Whether epochLength/quorum/masternodeCount are confirmed canonical for
+   * THIS chain — as opposed to a REGISTRY entry existing but its numbers
+   * having been inherited from another chain (mainnet) and never checked
+   * (#913 phase 2 adversarial pass finding: chain 34093 rendered "Registry",
+   * which reads as verified, for values that were actually an unconfirmed
+   * copy of mainnet's).
+   *
+   * Defaults to false/absent — a chain must be verified by an explicit `true`
+   * here, never inferred (e.g. never inferred by comparing a chain's values
+   * to mainnet's: that heuristic would silently flip to "verified" the day
+   * someone legitimately sets another chain's real epochLength to 900).
+   * A human asserting this field is what keeps the default honest.
+   *
+   * See lib/xdpos-panel.ts's chainParamSource() for the resulting 3-state
+   * label surfaced to the UI: 'registry_verified' | 'registry_unverified' |
+   * 'assumed_default'.
+   */
+  constantsVerified?: boolean;
   features: ChainFeatures;
   /**
    * Presentation-only pin (#826): featured/pinned ordering and default
@@ -69,6 +88,10 @@ const REGISTRY: Readonly<Record<number, ChainConfig>> = {
     quorum: 73, // 2/3 of 108 masternodes
     masternodeCount: 108,
     explorerBaseUrl: 'https://xdcscan.com',
+    // Live-verified 2026-07-31 via XDPoS_getMasternodesByNumber("latest")
+    // against XDC_RPC_URL: MasternodesLen 108 at block 105,553,424 — matches
+    // exactly. These are canonical for mainnet.
+    constantsVerified: true,
     features: { xdpos: true, masternodes: true, explorer: true },
     favourite: true,
   },
@@ -82,6 +105,15 @@ const REGISTRY: Readonly<Record<number, ChainConfig>> = {
     quorum: 73,
     masternodeCount: 108,
     explorerBaseUrl: 'https://explorer.apothem.network',
+    // NOT verified, despite Apothem being a real public XDC network (unlike
+    // 5151/34093 below). Live-checked 2026-07-31 via
+    // XDPoS_getMasternodesByNumber("latest") against XDC_APOTHEM_RPC_URL:
+    // the actual set at block 84,904,664 was MasternodesLen 25 /
+    // StandbynodesLen 7 / PenaltyLen 17 (49 total) — nowhere near this
+    // entry's masternodeCount of 108, so 73/108 here is mainnet's numbers
+    // copied in, not Apothem's own canonical values. Leave `constantsVerified`
+    // absent until the real per-chain epochLength/quorum/masternodeCount are
+    // measured and this entry is corrected to match.
     features: { xdpos: true, masternodes: true, explorer: true },
     favourite: true,
   },
@@ -95,6 +127,9 @@ const REGISTRY: Readonly<Record<number, ChainConfig>> = {
     quorum: 73,
     masternodeCount: 108,
     explorerBaseUrl: null,
+    // Not verified — see the `constantsVerified` field doc comment and the
+    // 34093 entry below: no rpcEnvKey means no configured endpoint exists to
+    // check these against, so these remain mainnet's numbers copied in.
     features: { xdpos: true, masternodes: true, explorer: false },
     favourite: true,
   },
@@ -114,6 +149,10 @@ const REGISTRY: Readonly<Record<number, ChainConfig>> = {
     quorum: 73,
     masternodeCount: 108,
     explorerBaseUrl: null,
+    // Not verified — same reasoning as the 5151 entry above: no rpcEnvKey,
+    // no endpoint to check these against, so `constantsVerified` stays
+    // absent and these render as 'registry_unverified' (an inherited guess
+    // that happens to be written down), never 'registry_verified'.
     features: { xdpos: true, masternodes: true, explorer: false },
     favourite: true,
   },
@@ -155,17 +194,30 @@ export function getChainConfig(chainId: number): ChainConfig {
  * epochLength/quorum/masternodeCount it is showing).
  *
  * This is a narrower claim than "these numbers are independently verified
- * for this chain": every REGISTRY entry except 50/51 copies the mainnet
- * 900/73/108 constants verbatim (see the 34093 entry's own comment — "no
- * authoritative … source found"). `hasRegistryEntry` only tells a caller
- * "this chain has a dedicated object in the registry file", not "someone
- * confirmed its real XDPoS parameters" — callers presenting the
- * registry/assumed distinction to a user should phrase it that way (e.g.
- * "registry value (lib/chains.ts)" vs "assumed default — no registry entry
- * for this chain"), not as a stronger verified/unverified claim.
+ * for this chain": every REGISTRY entry except 50 copies the mainnet
+ * 900/73/108 constants verbatim, several never confirmed against the chain
+ * they're attached to (see the 34093 entry's own comment — "no authoritative
+ * … source found" — and the 51 entry's comment: a live check of Apothem's
+ * own masternode set found 25 active/49 total, not 108). `hasRegistryEntry`
+ * only tells a caller "this chain has a dedicated object in the registry
+ * file", not "someone confirmed its real XDPoS parameters" — callers must
+ * use `hasVerifiedConstants` (below) for that stronger claim, and must
+ * never conflate the two in UI copy (#913 phase 2 adversarial finding).
  */
 export function hasRegistryEntry(chainId: number): boolean {
   return Object.prototype.hasOwnProperty.call(REGISTRY, chainId);
+}
+
+/**
+ * Whether `chainId`'s epochLength/quorum/masternodeCount are confirmed
+ * canonical for that specific chain — REGISTRY's `constantsVerified: true`,
+ * asserted explicitly per-entry, never inferred. False for any chain
+ * without a REGISTRY entry at all (there's nothing to have verified) and
+ * false for any REGISTRY entry that hasn't set the flag, which is most of
+ * them today (see hasRegistryEntry's doc comment).
+ */
+export function hasVerifiedConstants(chainId: number): boolean {
+  return REGISTRY[chainId]?.constantsVerified === true;
 }
 
 /** All chains with explicit registry entries. */
