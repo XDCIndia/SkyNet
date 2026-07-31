@@ -8,6 +8,7 @@ import { describe, it, expect } from 'vitest';
 import {
   fleetChainIds,
   computeSeenLag,
+  rawSeenLagSec,
   producerChip,
   blockExplorerLink,
   explorerBaseUrl,
@@ -89,17 +90,40 @@ describe('computeSeenLag', () => {
     expect(text).toBe('+12s');
   });
 
-  it('clamps sub-second negative lag ([-1s, 0)) to +0.0s — clock noise, not skew', () => {
+  it('renders "skew" for ANY negative lag, however small (#936 step 3 — the old <-1s guard was too tight)', () => {
     const seen = new Date(new Date(T0).getTime() - 400).toISOString();
-    const { text } = computeSeenLag(T0, seen);
-    expect(text).toBe('+0.0s');
+    const { text, title } = computeSeenLag(T0, seen);
+    expect(text).toBe('skew');
+    expect(title).toContain('clock skew');
   });
 
-  it('renders "skew" for lag beyond -1s, with a title naming producer clock skew', () => {
+  it('renders "skew" for the exact measured chain-27193/24681 magnitudes (-0.69s / -0.64s) that slipped past the old <-1s guard', () => {
+    for (const deltaMs of [-690, -640, -980]) {
+      const seen = new Date(new Date(T0).getTime() + deltaMs).toISOString();
+      const { text } = computeSeenLag(T0, seen);
+      expect(text).toBe('skew');
+    }
+  });
+
+  it('renders "skew" for a lag beyond -1s too (unchanged behaviour at the larger magnitude)', () => {
     const seen = new Date(new Date(T0).getTime() - 5_000).toISOString();
     const { text, title } = computeSeenLag(T0, seen);
     expect(text).toBe('skew');
     expect(title).toContain('clock skew');
+  });
+
+  it('never renders a negative-looking number', () => {
+    const seen = new Date(new Date(T0).getTime() - 10).toISOString();
+    const { text } = computeSeenLag(T0, seen);
+    expect(text).not.toMatch(/^-/);
+    expect(text).toBe('skew');
+  });
+
+  it('rawSeenLagSec exposes the unformatted signed lag, negative when firstSeenAt precedes blockTs', () => {
+    const seen = new Date(new Date(T0).getTime() - 690).toISOString();
+    expect(rawSeenLagSec(T0, seen)).toBeCloseTo(-0.69, 5);
+    expect(rawSeenLagSec(null, T0)).toBeNull();
+    expect(rawSeenLagSec(T0, null)).toBeNull();
   });
 
   it('renders — with a distinguishing title when blockTs is null', () => {

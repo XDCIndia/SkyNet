@@ -75,14 +75,35 @@ export interface SeenLag {
   title: string;
 }
 
+/** Signed observation lag in seconds (`firstSeenAt − blockTs`), or `null`
+ *  when either timestamp is absent/unparseable. Positive = observed after
+ *  the block's own timestamp (ordinary propagation delay). Negative is
+ *  physically impossible — SkyNet cannot observe a block before it was
+ *  produced — so it is always node clock skew, never "fast propagation".
+ *  Exported so callers needing the raw (unformatted, unclamped) lag — e.g. a
+ *  future window-level aggregate — share this module's one definition of
+ *  "raw lag" instead of re-deriving it. */
+export function rawSeenLagSec(blockTs: string | null, firstSeenAt: string | null): number | null {
+  if (blockTs == null || firstSeenAt == null) return null;
+  const blockMs = new Date(blockTs).getTime();
+  const seenMs = new Date(firstSeenAt).getTime();
+  if (!Number.isFinite(blockMs) || !Number.isFinite(seenMs)) return null;
+  return (seenMs - blockMs) / 1000;
+}
+
 /**
- * Observation lag = firstSeenAt − blockTs, formatted per §5.1/§6.5:
+ * Observation lag for one block, formatted per §5.1/§6.5:
  *   - either timestamp null -> `—` with a title naming which side is absent
  *     (never collapsed into one generic reason — the two causes are
  *     distinguishable and the copy says which one it is).
- *   - `< −1s` -> `skew` (producer clock skew, not negative propagation).
- *   - `[−1s, 0)` clamps to `+0.0s` (sub-second clock noise).
- *   - `< 10s` -> one decimal (`+0.2s`); `>= 10s` -> whole seconds.
+ *   - ANY negative lag -> `skew` (#936 step 3: two chains measured live,
+ *     27193 at −0.69s average and 24681 at −0.64s average over hundreds of
+ *     blocks, slipped through the previous `< −1s` guard and would have
+ *     rendered as a plausible-looking near-zero/negative propagation number.
+ *     `first_seen_at` preceding `block_ts` is physically impossible — we
+ *     cannot observe a block before it was produced — so it is always node
+ *     clock skew, never a measurement, however small the magnitude).
+ *   - `>= 0` -> one decimal under 10s (`+0.2s`), whole seconds at/above it.
  */
 export function computeSeenLag(blockTs: string | null, firstSeenAt: string | null): SeenLag {
   if (blockTs == null) {
@@ -91,21 +112,18 @@ export function computeSeenLag(blockTs: string | null, firstSeenAt: string | nul
   if (firstSeenAt == null) {
     return { text: '—', title: 'Ingest time not recorded — observation lag unmeasurable.' };
   }
-  const blockMs = new Date(blockTs).getTime();
-  const seenMs = new Date(firstSeenAt).getTime();
-  if (!Number.isFinite(blockMs) || !Number.isFinite(seenMs)) {
+  const lagSec = rawSeenLagSec(blockTs, firstSeenAt);
+  if (lagSec == null) {
     return { text: '—', title: 'Observation lag unmeasurable.' };
   }
-  const lagSec = (seenMs - blockMs) / 1000;
-  if (lagSec < -1) {
+  if (lagSec < 0) {
     return {
       text: 'skew',
       title:
-        "Block timestamp is ahead of when SkyNet first observed it — producer clock skew, not negative propagation.",
+        "Block timestamp is ahead of when SkyNet first observed it — physically impossible to observe, so this is node clock skew, not negative propagation.",
     };
   }
-  const clamped = Math.max(0, lagSec);
-  const text = clamped < 10 ? `+${clamped.toFixed(1)}s` : `+${Math.round(clamped)}s`;
+  const text = lagSec < 10 ? `+${lagSec.toFixed(1)}s` : `+${Math.round(lagSec)}s`;
   return { text, title: `Observed ${text} after the block's own reported timestamp.` };
 }
 
