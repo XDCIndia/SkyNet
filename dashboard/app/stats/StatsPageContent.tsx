@@ -161,6 +161,86 @@ export default function StatsPageContent({
   // selector is scoped to a different chain or 'all'.
   const coinbasesByChain = useMemo(() => coinbaseShareCountsByChain(nodes?.nodes ?? []), [nodes]);
 
+  // #925 step 2: the chain scope for the fleet verdict/attention list is
+  // NOT `chainIds` (network ∪ nodes) — `chainIds` includes every row
+  // `v_stats_network` has ever seen (measured live: 51 rows, 36 with
+  // `blocks_fresh = false` and zero recent nodes — long-dead/junk chain ids
+  // like the registry's own `9821720740`). Feeding those into Gate 0 would
+  // read every one of them as "STALLED" (deriveChainLiveness treats
+  // `blocksFresh === false` as stalled, correctly, for a chain that IS
+  // being watched) and explode the attention list to ~36 rows nobody asked
+  // about, instead of the "0-4 exceptions" this design exists to produce.
+  // `freshChainIds` — chains with at least one node in the already stale-
+  // filtered `nodes.nodes` list (last_seen within 15 min, #878/#880) — is
+  // the actual definition of "the fleet" this feature (and the design
+  // doc's "11 chains reporting" framing) means; it is a strict subset of
+  // `chainIds`, which the selector/other panels below continue to use
+  // unchanged. Computed ahead of `chainVerdictContext` below so its own
+  // #933 tip-fallback fetch can be scoped to the same "the fleet" chain set.
+  const freshChainIds = useMemo(() => {
+    const ids = new Set<number>();
+    for (const n of nodes?.nodes ?? []) {
+      if (n.chainId != null) ids.add(n.chainId);
+    }
+    return Array.from(ids).sort((a, b) => a - b);
+  }, [nodes]);
+
+  // #933: authoritative fallback tip, one `/api/v1/stats/chain-tip` fetch per
+  // fresh chain (#923's unguarded, stats_blocks-derived route — the SAME one
+  // ChainBoard/ChainLivenessBanner/FleetVerdictPanel already call). Exists to
+  // close the gap `buildChainVerdictContext`'s own doc comment describes: the
+  // `nodes` and `blocks` WS channels are cached/broadcast independently, so
+  // `blocksFresh` (from `nodes`) can read a chain as live on a render where
+  // `blocks.recent[chainId]` (a different tick) is transiently empty —
+  // reading every one of that chain's nodes as `unmeasured`, including a
+  // catastrophically-behind one (measured live on chain 50/mainnet, #933:
+  // fleet verdict read `35 of 81 nodes at head` while the chain board's
+  // Verdicts cell read `5 unmeasured` for mainnet, whose own Tip column
+  // simultaneously showed a real, current tip from this exact route).
+  // Consulted ONLY as a fallback inside `buildChainVerdictContext` — never
+  // overrides a present `blocksTip`, never used in place of Gate 0's own
+  // `blocksFresh`-derived liveness.
+  const freshChainIdsKey = freshChainIds.join(',');
+  const [chainTipFallbacks, setChainTipFallbacks] = useState<
+    Record<number, { lastBlockNumber: number | null; lastBlockTs: string | null }>
+  >({});
+  useEffect(() => {
+    if (freshChainIdsKey === '') return;
+    let cancelled = false;
+    const ids = freshChainIdsKey.split(',').map(Number);
+    const fetchAll = () => {
+      Promise.all(
+        ids.map((chainId) =>
+          fetch(`/api/v1/stats/chain-tip?chainId=${chainId}`)
+            .then((res) => (res.ok ? res.json() : null))
+            .then((json) =>
+              json?.success
+                ? { chainId, data: json.data as { lastBlockNumber: number | null; lastBlockTs: string | null } }
+                : null
+            )
+            .catch(() => null)
+        )
+      ).then((results) => {
+        if (cancelled) return;
+        setChainTipFallbacks((prev) => {
+          const next = { ...prev };
+          for (const r of results) {
+            if (!r) continue;
+            next[r.chainId] = { lastBlockNumber: r.data.lastBlockNumber ?? null, lastBlockTs: r.data.lastBlockTs ?? null };
+          }
+          return next;
+        });
+      });
+    };
+    fetchAll();
+    // 30s — matches the route's own Cache-Control s-maxage=30.
+    const id = setInterval(fetchAll, 30_000);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
+  }, [freshChainIdsKey]);
+
   // #913 phase 3 (#916 wiring): chain-level verdict context — built ENTIRELY
   // client-side from data already on the nodes/blocks WS payloads (chain
   // liveness, block period, and the true tip via the `blocks` channel's own
@@ -173,6 +253,7 @@ export default function StatsPageContent({
     for (const chainId of chainIds) {
       const summary = (nodes.network ?? []).find(s => s.chainId === chainId);
       const latest = blocks?.recent?.[String(chainId)]?.[0];
+      const fallback = chainTipFallbacks[chainId];
       ctx[chainId] = buildChainVerdictContext({
         blocksFresh: summary?.blocksFresh,
         avgBlockTimeMs: summary?.avgBlockTime,
@@ -180,10 +261,12 @@ export default function StatsPageContent({
         nodeMaxTip: bestBlocks[chainId] ?? null,
         tipBlockTs: latest?.blockTs ?? null,
         nowMs: now,
+        fallbackBlocksTip: fallback?.lastBlockNumber ?? null,
+        fallbackTipBlockTs: fallback?.lastBlockTs ?? null,
       });
     }
     return ctx;
-  }, [nodes, blocks, chainIds, bestBlocks, now]);
+  }, [nodes, blocks, chainIds, bestBlocks, now, chainTipFallbacks]);
 
   // #913 phase 3 Signal B: per-node coverage/propagation-vs-own-24h-baseline
   // (skynet.block_propagation), fetched from the standalone
@@ -231,29 +314,6 @@ export default function StatsPageContent({
     }
     return map;
   }, [nodes, rawBaselines]);
-
-  // #925 step 2: the chain scope for the fleet verdict/attention list is
-  // NOT `chainIds` (network ∪ nodes) — `chainIds` includes every row
-  // `v_stats_network` has ever seen (measured live: 51 rows, 36 with
-  // `blocks_fresh = false` and zero recent nodes — long-dead/junk chain ids
-  // like the registry's own `9821720740`). Feeding those into Gate 0 would
-  // read every one of them as "STALLED" (deriveChainLiveness treats
-  // `blocksFresh === false` as stalled, correctly, for a chain that IS
-  // being watched) and explode the attention list to ~36 rows nobody asked
-  // about, instead of the "0-4 exceptions" this design exists to produce.
-  // `freshChainIds` — chains with at least one node in the already stale-
-  // filtered `nodes.nodes` list (last_seen within 15 min, #878/#880) — is
-  // the actual definition of "the fleet" this feature (and the design
-  // doc's "11 chains reporting" framing) means; it is a strict subset of
-  // `chainIds`, which the selector/other panels below continue to use
-  // unchanged.
-  const freshChainIds = useMemo(() => {
-    const ids = new Set<number>();
-    for (const n of nodes?.nodes ?? []) {
-      if (n.chainId != null) ids.add(n.chainId);
-    }
-    return Array.from(ids).sort((a, b) => a - b);
-  }, [nodes]);
 
   // Fleet-wide (never scoped to `selected`/`filteredNodes`) chain liveness +
   // per-node verdict inputs for the new verdict line + attention list.

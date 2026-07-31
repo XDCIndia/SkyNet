@@ -319,6 +319,41 @@ export function resolveNodeVerdict(
 }
 
 /**
+ * #933 — reconciles the row's "N behind" text with the underperformance
+ * verdict badge instead of letting them be computed two different ways.
+ * Before this, the red "behind" number came from `bestBlocks` (seeded from
+ * `v_stats_network.best_block`/nodes' own reported heights — a reporting-
+ * node-derived max, StatsPageContent.tsx) while the `Unmeasured`/`Failing`
+ * badge next to it came from `evaluateNode`'s own `chain.tip`-derived lag
+ * (lib/stats-underperformance.ts, never `best_block` — see that module's
+ * header). The two CAN disagree, and did: a live capture showed a node
+ * simultaneously rendering "32,038,894 behind" in red and reading
+ * `Unmeasured` in the attention list — the two numbers came from different
+ * tip references at different WS-channel ticks.
+ *
+ * Once a verdict exists, this makes the disagreement structurally
+ * impossible by preferring the SAME lag figure the verdict itself scored:
+ *   - `verdict` is `null` (chain not wired for the new engine at all): keep
+ *     the legacy `bestBlocksBehind` — unchanged behaviour for rows the new
+ *     engine has never reached.
+ *   - `'unmeasured'`: render nothing. Showing any number here is exactly the
+ *     bug — a figure next to a badge that says "cannot grade this".
+ *   - `'offline'`: keep the legacy figure — a last-known lag is still useful
+ *     context for a node that has gone silent, and is not contradicted by
+ *     any verdict-badge number (`UnderperformanceFlag` renders nothing for
+ *     `'offline'`, see below).
+ *   - `'at-head' | 'degraded' | 'failing'`: use the verdict's OWN
+ *     `components.lag.details.behind` — the exact figure `evaluateNode`
+ *     scored, computed against the exact same (now #933-hardened) tip.
+ */
+export function resolveDisplayBehind(bestBlocksBehind: number | null, verdict: NodeVerdict | null): number | null {
+  if (verdict == null) return bestBlocksBehind;
+  if (verdict.state === 'unmeasured') return null;
+  if (verdict.state === 'offline') return bestBlocksBehind;
+  return verdict.components.lag.details.behind;
+}
+
+/**
  * #913 phase 3: the underperformance verdict badge. Renders nothing for
  * `null` (feature dormant for this row — see `resolveNodeVerdict`), nothing
  * for `'at-head'` (the silent nominal case, same convention as `SealingFlag`
@@ -495,6 +530,10 @@ function CoinbaseCell({
 
 interface NodeTableRowProps {
   node: StatsNode;
+  /** Already reconciled against `verdict` by the caller via
+   *  `resolveDisplayBehind` (#933) — never the raw `bestBlocks`-derived
+   *  figure directly, so this can never contradict the verdict badge
+   *  rendered alongside it. */
   behind: number | null;
   rowNumber: number;
   flashing: boolean;
@@ -981,7 +1020,7 @@ export default function StatsNodeTable({
               )}
               {group.nodes.map(node => {
                 const chainBest = node.chainId != null ? bestBlocks[node.chainId] : undefined;
-                const behind =
+                const bestBlocksBehind =
                   chainBest != null && node.blockNumber != null
                     ? Math.max(0, chainBest - node.blockNumber)
                     : null;
@@ -994,6 +1033,7 @@ export default function StatsNodeTable({
                     ? coinbaseCountsByChain.get(node.chainId)?.get(node.coinbase ?? '') ?? 0
                     : 0;
                 const producer = node.chainId != null ? latestProducers?.[node.chainId] : null;
+                const verdict = resolveNodeVerdict(node, rowKey, chainVerdictContext, nodeBaselines);
                 return (
                   // #879: the row's identity is `rowKey` (nodeRowKey — stable,
                   // chainId-disambiguated) alone. It must never incorporate
@@ -1003,7 +1043,10 @@ export default function StatsNodeTable({
                   <NodeTableRow
                     key={rowKey}
                     node={node}
-                    behind={behind}
+                    // #933: resolveDisplayBehind reconciles this against the
+                    // verdict badge instead of two independently-computed
+                    // numbers ever disagreeing — see its own doc comment.
+                    behind={resolveDisplayBehind(bestBlocksBehind, verdict)}
                     rowNumber={rowNumber}
                     flashing={flashing}
                     flashGen={flashGen}
@@ -1013,7 +1056,7 @@ export default function StatsNodeTable({
                     onToggleExpand={() => toggleExpanded(rowKey)}
                     expansionId={`stats-row-detail-${rowKey}`}
                     columnCount={COLUMNS.length}
-                    verdict={resolveNodeVerdict(node, rowKey, chainVerdictContext, nodeBaselines)}
+                    verdict={verdict}
                   />
                 );
               })}

@@ -18,8 +18,12 @@ import StatsNodeTable, {
   networkConsistency,
   listIdentityChanged,
   clampPage,
+  resolveNodeVerdict,
+  resolveDisplayBehind,
 } from '@/components/stats/StatsNodeTable';
 import type { StatsNode } from '@/lib/hooks/useWebSocket';
+import type { ChainVerdictContext, NodeVerdict } from '@/lib/stats-underperformance';
+import { measuredValue, unmeasured } from '@/lib/measured-contract';
 
 function makeNode(overrides: Partial<StatsNode> = {}): StatsNode {
   return {
@@ -463,6 +467,86 @@ describe('block + behind merged column (#913)', () => {
     const nodes = [makeNode({ name: 'n', chainId: 50, blockNumber: 90 })];
     const html = renderToString(<StatsNodeTable nodes={nodes} bestBlocks={{ 50: 100 }} pageSize={25} />);
     expect(html).toContain('10<!-- --> behind');
+  });
+});
+
+// ===========================================================================
+// #933: the node table's red "N behind" text must never contradict the
+// underperformance verdict badge rendered next to it — a live capture showed
+// a mainnet node simultaneously reading "32,038,894 behind" in red AND
+// "Unmeasured" in the attention list, sourced from two independently-
+// computed lag figures (the legacy `bestBlocks` seed vs. `evaluateNode`'s own
+// `chain.tip`-derived lag). `resolveDisplayBehind` makes that impossible by
+// construction: once a verdict exists, it is the verdict's own figure (or
+// nothing) that renders, never a second number.
+// ===========================================================================
+describe('resolveDisplayBehind (#933 — reconciling the two "behind" code paths)', () => {
+  it('keeps the legacy bestBlocks-derived figure when the chain has no verdict wired at all (unchanged behaviour)', () => {
+    expect(resolveDisplayBehind(42, null)).toBe(42);
+    expect(resolveDisplayBehind(null, null)).toBeNull();
+  });
+
+  it('shows nothing when the verdict is unmeasured — never a number next to an "Unmeasured" badge', () => {
+    // Chain reads live (Gate 0) but blocks.recent[chainId] is transiently
+    // empty on this render — the exact #933 gap (see
+    // lib/stats-underperformance.ts buildChainVerdictContext's own doc
+    // comment on the nodes/blocks WS channel divergence).
+    const chainWithNoTip: ChainVerdictContext = {
+      liveness: 'live',
+      tip: unmeasured('no stats_blocks rows for this chain to derive a tip from'),
+      periodMs: 2000,
+    };
+    const verdict = resolveNodeVerdict(
+      { chainId: 50, blockNumber: 73_383_236, active: true },
+      'geth-mainnet-167.235.13.x@50',
+      { 50: chainWithNoTip },
+      {}
+    );
+    expect(verdict?.state).toBe('unmeasured');
+    // The legacy bestBlocks path (seeded from another, healthier reporting
+    // node) would still say "32,038,894 behind" here — exactly the reported
+    // contradiction. resolveDisplayBehind suppresses it rather than showing
+    // a number next to a badge that says "cannot grade this".
+    expect(resolveDisplayBehind(32_038_894, verdict)).toBeNull();
+  });
+
+  it('keeps the legacy figure for an offline node — UnderperformanceFlag renders no badge for offline, so there is nothing to contradict', () => {
+    const verdict: NodeVerdict = { state: 'offline', reason: 'node has not reported within the freshness window (is_active = false)' };
+    expect(resolveDisplayBehind(500, verdict)).toBe(500);
+  });
+
+  it('uses the verdict\'s OWN lag figure for a failing node — the exact tip evaluateNode scored, never a second independently-computed number', () => {
+    // Mainnet shape (#933): tip 105,570,561, node at 73,383,236 ->
+    // 32,187,325 behind.
+    const chain: ChainVerdictContext = { liveness: 'live', tip: measuredValue(105_570_561), periodMs: 2000 };
+    const verdict = resolveNodeVerdict(
+      { chainId: 50, blockNumber: 73_383_236, active: true },
+      'geth-mainnet-167.235.13.x@50',
+      { 50: chain },
+      {}
+    );
+    expect(verdict?.state).toBe('failing');
+    // Deliberately pass a DIFFERENT legacy number (999) to prove it is
+    // discarded outright, not merely equal by coincidence.
+    expect(resolveDisplayBehind(999, verdict)).toBe(32_187_325);
+  });
+
+  it('renders the verdict-sourced figure in the table markup, not the legacy one, once a verdict is wired', () => {
+    const nodes = [makeNode({ name: 'geth-mainnet-167.235.13.x', chainId: 50, blockNumber: 73_383_236, active: true })];
+    const chainVerdictContext = {
+      50: { liveness: 'live' as const, tip: measuredValue(105_570_561), periodMs: 2000 },
+    };
+    const html = renderToString(
+      <StatsNodeTable
+        nodes={nodes}
+        // Deliberately a wrong/disagreeing legacy bestBlock — must not win.
+        bestBlocks={{ 50: 73_383_236 + 999 }}
+        chainVerdictContext={chainVerdictContext}
+        pageSize={25}
+      />
+    );
+    expect(html).toContain('32,187,325<!-- --> behind');
+    expect(html).not.toContain('999<!-- --> behind');
   });
 });
 

@@ -279,6 +279,56 @@ describe('buildAttentionList', () => {
     const entries = buildAttentionList(chains, nodes);
     expect(entries.map((e) => e.kind)).toEqual(['chain-stalled', 'node-failing', 'node-offline', 'node-degraded']);
   });
+
+  // =========================================================================
+  // #933 — "genuine badness must stay reachable": a mainnet-shaped node
+  // ~32.19M blocks behind (tip 105,570,561, node at 73,383,236 — the exact
+  // figures a live capture found) must surface here whenever the data
+  // supports the verdict. Paired with the next test, which reproduces the
+  // one condition under which it does NOT (the chain's tip itself being
+  // unmeasured) — proving that gap is a data-availability question, not a
+  // defect in evaluateNode/buildAttentionList themselves.
+  // =========================================================================
+  it('#933: a catastrophically-behind mainnet-shaped node reaches failing and IS listed whenever its chain tip is measured', () => {
+    const chain = liveChain({ tip: measuredValue(105_570_561), periodMs: 2000 });
+    const verdict = evaluateNode(
+      { blockNumber: 73_383_236, active: true, coverage: noBaseline, propagation: noBaseline },
+      chain
+    );
+    expect(verdict.state).toBe('failing');
+    const entries = buildAttentionList([], [
+      { chainId: 50, chainLabel: 'XDC Mainnet', nodeName: 'geth-mainnet-167.235.13.x', clientType: 'geth', verdict },
+    ]);
+    expect(entries).toHaveLength(1);
+    expect(entries[0]!.kind).toBe('node-failing');
+    expect(entries[0]!.headline).toContain('geth-mainnet-167.235.13.x');
+    expect(entries[0]!.detail).toMatch(/32,187,325 blocks behind tip/);
+  });
+
+  it('#933: the SAME node reads unmeasured (not listed, but never fabricated as healthy) the instant the chain tip itself is unmeasured — reproduces the exact reported gap, not a bug in this function', () => {
+    // blocks.recent[chainId] transiently empty on this render even though
+    // Gate 0 (a DIFFERENT WS channel, `nodes`) still reads the chain live —
+    // see lib/stats-underperformance.ts buildChainVerdictContext's #933 doc
+    // comment for why the two can disagree, and its own fallbackBlocksTip
+    // fix for closing this gap upstream of evaluateNode.
+    const chainWithNoTip: ChainVerdictContext = {
+      liveness: 'live',
+      tip: unmeasured('no stats_blocks rows for this chain to derive a tip from — v_stats_network.best_block must not stand in'),
+      periodMs: 2000,
+    };
+    const verdict = evaluateNode(
+      { blockNumber: 73_383_236, active: true, coverage: noBaseline, propagation: noBaseline },
+      chainWithNoTip
+    );
+    expect(verdict.state).toBe('unmeasured');
+    const entries = buildAttentionList([], [
+      { chainId: 50, chainLabel: 'XDC Mainnet', nodeName: 'geth-mainnet-167.235.13.x', clientType: 'geth', verdict },
+    ]);
+    // Correctly absent from the exceptions list (unmeasured is honest, not
+    // "attention") — the fix is upstream (feed evaluateNode a real tip via
+    // the fallback), not a change to buildAttentionList's own filtering.
+    expect(entries).toEqual([]);
+  });
 });
 
 // ===========================================================================
