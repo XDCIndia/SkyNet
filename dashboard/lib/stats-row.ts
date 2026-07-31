@@ -294,3 +294,114 @@ export function coinbaseDisplay(node: Pick<StatsNode, 'coinbase'>): CoinbaseDisp
   if (isZeroAddress(node.coinbase)) return { state: 'not_configured' };
   return { state: 'configured', address: node.coinbase };
 }
+
+// -----------------------------------------------------------------------
+// #942 part 1 — per-node role: sealing validator vs follower, with the
+// caveat the epic requires above everything else: chain 747 has 11 live
+// nodes but only 4 producers, because several nodes share one validator
+// address (shared etherbase — one coinbase covers up to 15 nodes on some
+// chains, #935). A node's coinbase matching a known producer address proves
+// only that the node is CONFIGURED with a validator's address, never that
+// THIS instance is the one sealing — so a match must combine with
+// `sealingStatus`'s tri-state (#912) rather than being presented alone.
+//
+// Five states, deliberately never collapsed to two ("miner"/"follower"):
+// collapsing the middle three below into "miner" is exactly what would
+// claim 11 sealing validators on a 4-validator chain — see this module's
+// own test file for the fixture that pins that down.
+// -----------------------------------------------------------------------
+
+export type NodeRole =
+  /** Producer coinbase AND self-reported mining: true — this instance is actually sealing. */
+  | { state: 'sealing_validator' }
+  /** Producer coinbase AND self-reported mining: false — configured with a validator address (shares an etherbase with a sealing instance) but this one is not sealing. */
+  | { state: 'configured_not_sealing' }
+  /** Producer coinbase AND mining not reported at all (NULL) — a validator address, but this client doesn't report sealing status; name it so the gap reads as a client limitation, not a verdict. */
+  | { state: 'sealing_unreported'; client: string }
+  /** Coinbase configured, but that address has never produced a block in the observed window — an ordinary follower. */
+  | { state: 'follower' }
+  /** No coinbase reported, or the reported coinbase is the zero address — no etherbase configured at all (#935). */
+  | { state: 'no_etherbase' };
+
+/** Stated cause for the `follower` state — never bare "not a validator" (the "not available"/"no data" wording this repo has rejected three times). */
+export const FOLLOWER_REASON =
+  'This node’s configured coinbase has not produced any block observed in the sample window used for this chain — an ordinary follower, not evidence of malfunction.';
+
+/**
+ * Classify a node's role by combining #935's observed-producer membership
+ * (has this node's coinbase actually produced a block on its chain?) with
+ * #912's `sealingStatus` tri-state (does THIS instance report sealing?).
+ * Never asserts sealing from coinbase membership alone — see this module's
+ * header comment and the epic's own caveat.
+ *
+ * `producerAddresses` is the set of lowercased addresses that have produced
+ * at least one block in the chain's observed window (the same set
+ * `deriveObservedProducerSet` — reused, not reimplemented — already
+ * computes for the quorum tier; see lib/observed-chain-activity.ts for the
+ * shared query). `null`/`undefined` means the caller has no observed-producer
+ * data for this chain at all (route not yet resolved, or the chain has
+ * produced nothing observable) — every node on that chain then reads as
+ * `follower` if it has a coinbase, which is the honest silent default (see
+ * FOLLOWER_REASON) rather than fabricating a distinct "unmeasured" role
+ * state for a signal the node table already renders elsewhere (the
+ * Coinbase column's own share-count, and SealingFlag's own Unknown badge).
+ */
+export function deriveNodeRole(
+  node: Pick<StatsNode, 'coinbase' | 'mining'>,
+  clientLabel: string,
+  producerAddresses: ReadonlySet<string> | null | undefined
+): NodeRole {
+  const coinbase = coinbaseDisplay(node);
+  if (coinbase.state !== 'configured') return { state: 'no_etherbase' };
+
+  const isProducer = !!producerAddresses?.has(coinbase.address.toLowerCase());
+  if (!isProducer) return { state: 'follower' };
+
+  const sealing = sealingStatus(node);
+  if (!sealing.measured) return { state: 'sealing_unreported', client: clientLabel };
+  return sealing.value ? { state: 'sealing_validator' } : { state: 'configured_not_sealing' };
+}
+
+/** No-coinbase-at-all reason (node.coinbase was null/undefined) — distinct wording from NO_COINBASE_REASON (the reported-0x0 case), but both fold into the same `no_etherbase` NodeRole state per #942's instruction to reuse #935's handling. */
+export const NO_ETHERBASE_UNKNOWN_REASON =
+  'This node did not report a coinbase field at all — no etherbase is known to be configured on it.';
+
+/**
+ * Human-facing copy for every NodeRole state (#942 part 1) — one place so
+ * the compact Flags-column badge and the full expansion-row explanation
+ * never drift into two different wordings for the same state. `badge` is
+ * short (fits an inline chip); `detail` is the full honest explanation
+ * (reachable via `<details>`, never `title=` alone — #941's convention).
+ */
+export function nodeRoleCopy(role: NodeRole, coinbase: CoinbaseDisplay): { badge: string; detail: string } {
+  switch (role.state) {
+    case 'sealing_validator':
+      return {
+        badge: 'Validator (sealing)',
+        detail:
+          "This node's configured coinbase has produced blocks on this chain in the observed sample window AND this instance self-reports mining: true — it is the instance actually sealing right now.",
+      };
+    case 'configured_not_sealing':
+      return {
+        badge: 'Validator address (not sealing)',
+        detail:
+          "This node's configured coinbase has produced blocks on this chain, but THIS instance reports mining: false. It shares a validator address (etherbase) with whichever instance is currently sealing — coinbase alone never proves this specific node is the one validating (#935: one coinbase can cover up to 15 nodes on some chains).",
+      };
+    case 'sealing_unreported':
+      return {
+        badge: `Validator address (sealing unreported — ${role.client})`,
+        detail: `This node's configured coinbase has produced blocks on this chain, but its client (${role.client}) does not report a mining/sealing status at all. Sealing here is measured as "not reported", never assumed false — not every client reports this field.`,
+      };
+    case 'follower':
+      return { badge: 'Follower', detail: FOLLOWER_REASON };
+    case 'no_etherbase':
+      return {
+        badge: 'No etherbase configured',
+        detail: coinbase.state === 'not_configured' ? NO_COINBASE_REASON : NO_ETHERBASE_UNKNOWN_REASON,
+      };
+    default: {
+      const _exhaustive: never = role;
+      return _exhaustive;
+    }
+  }
+}

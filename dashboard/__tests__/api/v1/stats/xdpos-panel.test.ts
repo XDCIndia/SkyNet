@@ -12,10 +12,13 @@
  * `global.fetch` — otherwise it would attempt a real network call to
  * env.XDC_RPC_URL / env.XDC_APOTHEM_RPC_URL's test-mode defaults.
  *
- * #935: every OTHER chain (no configured RPC) now also queries
- * skynet.stats_blocks for its observed-producer set — two calls through the
- * shared `mockQuery` mock (max(number), then the GROUP BY miner). Tests that
- * only care about the validator-set/liveQuorum behaviour stub these with
+ * #935/#942 part 2: every OTHER chain (no configured RPC) now also queries
+ * skynet.stats_blocks for its observed-producer set AND its observed
+ * rotation — two calls through the shared `mockQuery` mock (max(number),
+ * then ONE ordered `SELECT number, miner ... ORDER BY number DESC`; both
+ * fields are derived from the same rows in JS, not two separate queries —
+ * see lib/observed-chain-activity.ts). Tests that only care about the
+ * validator-set/liveQuorum behaviour stub these with
  * `mockQuery.mockResolvedValue(undefined)` from beforeEach (an empty/absent
  * observed set), which is a legitimate response (chain never recorded a
  * block), not a special case.
@@ -42,7 +45,10 @@ describe('GET /api/v1/stats/xdpos-panel', () => {
     mockQuery.mockClear();
     mockQuery.mockResolvedValue(undefined);
     memDelPrefix('xdpos-live-quorum:');
-    memDelPrefix('xdpos-observed-producers:');
+    // #942: producers + rotation now share ONE cache entry (lib/observed-
+    // chain-activity.ts), keyed 'xdpos-observed-activity:' — the old
+    // 'xdpos-observed-producers:' prefix no longer exists.
+    memDelPrefix('xdpos-observed-activity:');
     // #941 — the three new tier-1-only fetches (missed rounds / measured
     // network config / v2 block) each get their own cache prefix, plus the
     // separate cross-request "previous sample" bookkeeping the timeout-rate
@@ -438,16 +444,29 @@ describe('GET /api/v1/stats/xdpos-panel', () => {
     });
   });
 
-  describe('#935 — observed-producer quorum for chains without a configured RPC', () => {
-    it('derives chain 747\'s real 4-producer set (quorum 3 of 4), excluding the zero address at the SQL level', async () => {
-      mockQuery
-        .mockResolvedValueOnce({ max: 13491 }) // max(number)
-        .mockResolvedValueOnce([
-          { miner: '0x951312719a8a501336ddd0fd2fdf4cd199733157', blocks: 3665 },
-          { miner: '0xcdf377d06cd26a6db8d2e00ae46662e6421e148c', blocks: 3604 },
-          { miner: '0x70f2c2aa31d12eda0cfe8015eeecffbb0deb87b2', blocks: 3600 },
-          { miner: '0x476ad27b00ab81391abf28d1df1e874880790763', blocks: 3599 },
-        ]);
+  describe('#935/#942 part 2 — observed producers + rotation for chains without a configured RPC', () => {
+    // #942: both fields now come from ONE shared ordered SELECT
+    // (lib/observed-chain-activity.ts), not a second GROUP BY query — the
+    // zero-address exclusion and the miner/blocks aggregation happen in JS
+    // (deriveObservedProducerSet/deriveObservedRotation, already unit-tested
+    // in __tests__/lib/xdpos-panel.test.ts), not as a bound SQL parameter.
+    const CHAIN_747_ROWS = [
+      // newest-first, matching a real `ORDER BY number DESC` result — 3
+      // repeats of the observed 4-cycle, plus one zero-address gap block
+      // that must never count as a 5th producer.
+      { number: 16425, miner: '0x476ad27b00ab81391abf28d1df1e874880790763' },
+      { number: 16424, miner: '0x951312719a8a501336ddd0fd2fdf4cd199733157' },
+      { number: 16423, miner: '0xcdf377d06cd26a6db8d2e00ae46662e6421e148c' },
+      { number: 16422, miner: '0x70f2c2aa31d12eda0cfe8015eeecffbb0deb87b2' },
+      { number: 16421, miner: '0x0000000000000000000000000000000000000000' },
+      { number: 16420, miner: '0x951312719a8a501336ddd0fd2fdf4cd199733157' },
+      { number: 16419, miner: '0xcdf377d06cd26a6db8d2e00ae46662e6421e148c' },
+      { number: 16418, miner: '0x70f2c2aa31d12eda0cfe8015eeecffbb0deb87b2' },
+      { number: 16417, miner: '0x476ad27b00ab81391abf28d1df1e874880790763' },
+    ];
+
+    it('derives chain 747\'s real producer set from the shared ordered query, excluding the zero-address block', async () => {
+      mockQuery.mockResolvedValueOnce({ max: 16425 }).mockResolvedValueOnce(CHAIN_747_ROWS);
 
       const req = createMockRequest('GET', '/api/v1/stats/xdpos-panel?chainId=747');
       const res = await GET(req);
@@ -459,14 +478,31 @@ describe('GET /api/v1/stats/xdpos-panel', () => {
       expect(json.data.observedProducers.value.producers).toHaveLength(4);
       expect(json.data.observedProducers.value.quorum).toBe(3);
       expect(json.data.observedProducers.value.quorum).not.toBe(73);
+      expect(
+        json.data.observedProducers.value.producers.some(
+          (p: { miner: string }) => p.miner === '0x0000000000000000000000000000000000000000'
+        )
+      ).toBe(false);
 
-      // The zero-address exclusion is a bound SQL parameter, never a
-      // string-interpolated literal — and never left to client-side
-      // filtering alone.
-      const [groupBySql, groupByParams] = mockQuery.mock.calls[1]!;
-      expect(groupBySql).toContain('miner <> $3');
-      expect(groupByParams).toContain('0x0000000000000000000000000000000000000000');
-      expect(groupBySql).toContain('GROUP BY miner');
+      // ONE shared ordered SELECT, not a GROUP BY — no third bound param.
+      const [rowsSql, rowsParams] = mockQuery.mock.calls[1]!;
+      expect(rowsSql).toContain('ORDER BY number DESC');
+      expect(rowsSql).not.toContain('GROUP BY');
+      expect(rowsParams).toHaveLength(2);
+    });
+
+    it('also derives #942 part 2\'s observed rotation from the SAME query (one shared query, not a second one)', async () => {
+      mockQuery.mockResolvedValueOnce({ max: 16425 }).mockResolvedValueOnce(CHAIN_747_ROWS);
+
+      const req = createMockRequest('GET', '/api/v1/stats/xdpos-panel?chainId=747');
+      const res = await GET(req);
+      const json = await res.json();
+
+      expect(json.data.observedRotation.measured).toBe(true);
+      expect(json.data.observedRotation.value.cycleLength).toBe(4);
+      // Only 2 mockQuery calls total — the rotation field did NOT trigger a
+      // third DB round-trip; it was derived from the same rows.
+      expect(mockQuery).toHaveBeenCalledTimes(2);
     });
 
     it('bounds the query to a fixed block window off the chain\'s own max(number), never scanning full history', async () => {
@@ -479,13 +515,13 @@ describe('GET /api/v1/stats/xdpos-panel', () => {
       expect(maxSql).toContain('max(number)');
       expect(maxSql).toContain('FROM skynet.stats_blocks');
 
-      const [groupBySql, groupByParams] = mockQuery.mock.calls[1]!;
-      expect(groupBySql).toContain('number > $2');
+      const [rowsSql, rowsParams] = mockQuery.mock.calls[1]!;
+      expect(rowsSql).toContain('number > $2');
       // windowStart = 227738 - 5000 = 222738.
-      expect(groupByParams).toEqual([34093, 222738, '0x0000000000000000000000000000000000000000']);
+      expect(rowsParams).toEqual([34093, 222738]);
     });
 
-    it('falls back to unmeasured when the chain has recorded no blocks at all (never a fabricated 0-producer set)', async () => {
+    it('falls back to unmeasured (both producers and rotation) when the chain has recorded no blocks at all', async () => {
       mockQuery.mockResolvedValueOnce(undefined);
 
       const req = createMockRequest('GET', '/api/v1/stats/xdpos-panel?chainId=999999');
@@ -497,21 +533,23 @@ describe('GET /api/v1/stats/xdpos-panel', () => {
       expect(json.data.observedProducers.reason).toContain('999999');
       expect(json.data.observedProducers.reason.toLowerCase()).not.toContain('not available');
       expect(json.data.observedProducers.reason.toLowerCase()).not.toContain('no data');
-      // Only the max(number) probe ran — no GROUP BY over stats_blocks for a
-      // chain with nothing recorded.
+      expect(json.data.observedRotation.measured).toBe(false);
+      // Only the max(number) probe ran — no rows query for a chain with
+      // nothing recorded.
       expect(mockQuery).toHaveBeenCalledTimes(1);
     });
 
     it('falls back to unmeasured when the only rows in the window are the zero address', async () => {
       mockQuery
         .mockResolvedValueOnce({ max: 500 })
-        .mockResolvedValueOnce([{ miner: '0x0000000000000000000000000000000000000000', blocks: 500 }]);
+        .mockResolvedValueOnce([{ number: 500, miner: '0x0000000000000000000000000000000000000000' }]);
 
       const req = createMockRequest('GET', '/api/v1/stats/xdpos-panel?chainId=5555');
       const res = await GET(req);
       const json = await res.json();
 
       expect(json.data.observedProducers.measured).toBe(false);
+      expect(json.data.observedRotation.measured).toBe(false);
     });
 
     it('is null for chain 50 (live RPC answers first — tier 2 never runs)', async () => {
@@ -528,6 +566,7 @@ describe('GET /api/v1/stats/xdpos-panel', () => {
       const json = await res.json();
 
       expect(json.data.observedProducers).toBeNull();
+      expect(json.data.observedRotation).toBeNull();
       // Only the masternode_snapshots row + getCurrentEpoch's query ran — no
       // stats_blocks probe for a chain that already has a live-RPC answer.
       expect(mockQuery).toHaveBeenCalledTimes(2);
@@ -544,13 +583,14 @@ describe('GET /api/v1/stats/xdpos-panel', () => {
       const json = await res.json();
 
       expect(json.data.observedProducers).toBeNull();
+      expect(json.data.observedRotation).toBeNull();
       expect(mockQuery).not.toHaveBeenCalled();
     });
 
     it('caches the observed-producer result — a second request within the TTL does not re-query the DB', async () => {
       mockQuery
         .mockResolvedValueOnce({ max: 13491 })
-        .mockResolvedValueOnce([{ miner: '0x951312719a8a501336ddd0fd2fdf4cd199733157', blocks: 3665 }]);
+        .mockResolvedValueOnce([{ number: 13491, miner: '0x951312719a8a501336ddd0fd2fdf4cd199733157' }]);
 
       const req1 = createMockRequest('GET', '/api/v1/stats/xdpos-panel?chainId=747');
       await GET(req1);

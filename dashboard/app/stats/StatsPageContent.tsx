@@ -22,6 +22,8 @@ import { chainLabel } from '@/lib/chains';
 import { latestProducerByChain, coinbaseShareCountsByChain } from '@/lib/stats-row';
 import { buildChainVerdictContext, type ChainVerdictContext, type NodeBaselineInput } from '@/lib/stats-underperformance';
 import type { FleetNodeEntry } from '@/lib/fleet-verdict';
+import type { Measured } from '@/lib/measured-contract';
+import type { ObservedProducerSet } from '@/lib/xdpos-panel';
 
 // Defer echarts (~1.13 MB min / 372 KB gzip) out of the initial /stats
 // bundle — the map renders below the fold and the page is WS-driven anyway.
@@ -300,6 +302,42 @@ export default function StatsPageContent({
       clearInterval(id);
     };
   }, [chainIdsKey]);
+
+  // #942 part 1: per-chain observed producer sets, fetched from the
+  // standalone /api/v1/stats/observed-producers route (same pattern as
+  // node-baselines above — a batch-by-chainIds fetch, not part of
+  // lib/stats-payload.ts). Feeds StatsNodeTable's role classification
+  // (deriveNodeRole): whether a node's coinbase belongs to an address that
+  // has actually produced a block on its chain. `freshChainIds`, not
+  // `chainIds` — same reasoning as the fleet-verdict scope above: only
+  // chains with a currently-reporting node need this, not every chain id
+  // v_stats_network has ever seen. A ~60s refetch matches the route's own
+  // OBSERVED_ACTIVITY_CACHE_TTL_MS — a historical-block read, not a live tip.
+  const [observedProducersByChain, setObservedProducersByChain] = useState<
+    Record<number, Measured<ObservedProducerSet>>
+  >({});
+  useEffect(() => {
+    if (freshChainIdsKey === '') return;
+    let cancelled = false;
+    const fetchProducers = () => {
+      fetch(`/api/v1/stats/observed-producers?chainIds=${freshChainIdsKey}`)
+        .then((res) => (res.ok ? res.json() : null))
+        .then((json) => {
+          if (!cancelled && json?.success) setObservedProducersByChain(json.data.producers ?? {});
+        })
+        .catch(() => {
+          // Network/route failure: keep whatever was last fetched rather
+          // than clearing to {} — a transient failure must not make every
+          // node's role look freshly unmeasured.
+        });
+    };
+    fetchProducers();
+    const id = setInterval(fetchProducers, 60_000);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
+  }, [freshChainIdsKey]);
 
   // Re-keyed from `${chainId}:${name}` (the route's key — see its own doc
   // comment on why it can't use nodeRowKey directly) onto `nodeRowKey(node)`,
@@ -599,6 +637,7 @@ export default function StatsPageContent({
                 // #925 step 4: 'all' mode only — a specific chain's drill-in
                 // keeps today's full-census behaviour unchanged.
                 exceptionsFirst={selected === 'all'}
+                observedProducersByChain={observedProducersByChain}
               />
             </div>
 

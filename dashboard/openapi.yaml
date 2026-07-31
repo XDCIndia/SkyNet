@@ -5968,15 +5968,23 @@ paths:
         reason naming the cause, never the registry constant. Chains
         without a configured RPC get `liveQuorum: null` — unchanged from
         #920's registry_verified/registry_unverified/assumed_default
-        labelling. Requires chainId query param.
+        labelling. Also returns `observedProducers`/`observedRotation`
+        (#935/#942 part 2): non-null only for chains WITHOUT a configured
+        RPC, both derived from the same shared query
+        (lib/observed-chain-activity.ts) — a lower-bound producer set and an
+        observed rotation cycle + deviations, explicitly labelled "observed"
+        and never conflated with the authoritative RPC-sourced
+        `missedRounds` chains 50/51 get instead. Requires chainId query
+        param.
       operationId: getXdposPanel
       tags: [v1, stats]
       security: []
       responses:
         '200':
           description: >-
-            Validator set (Measured<>), measuredEpoch, and liveQuorum
-            (Measured<LiveQuorumInfo> | null) for the requested chain
+            Validator set (Measured<>), measuredEpoch, liveQuorum
+            (Measured<LiveQuorumInfo> | null), observedProducers/
+            observedRotation (Measured<> | null) for the requested chain
         '400':
           description: Missing or invalid chainId
   /api/v1/stats/node-baselines:
@@ -5998,6 +6006,30 @@ paths:
       responses:
         '200':
           description: Per-node coverage/propagation current+baseline+bucketCount, keyed by "${chainId}:${name}"
+        '400':
+          description: Missing or invalid chainIds
+  /api/v1/stats/observed-producers:
+    get:
+      summary: Batch per-chain observed block-producer sets for the node table's role classification (#942 part 1)
+      description: >-
+        Per-chain Measured<ObservedProducerSet>, one per requested chainId,
+        used by the /stats node table to classify each node's role (sealing
+        validator / configured-but-not-sealing / sealing-not-reported /
+        follower / no etherbase) by checking whether a node's coinbase
+        belongs to an address that has actually produced a block on its
+        chain (skynet.stats_blocks, bounded 5,000-block window). Called for
+        EVERY live chain, including 50/51 (which have a configured RPC) —
+        unlike xdpos-panel's observedProducers field, this is not
+        RPC-conditional: #942 part 1's coinbase-vs-producer check applies
+        fleet-wide. Reuses the SAME shared query as xdpos-panel
+        (lib/observed-chain-activity.ts) rather than a second one. Requires
+        a chainIds query param (comma-separated positive integers).
+      operationId: getObservedProducersBatch
+      tags: [v1, stats]
+      security: []
+      responses:
+        '200':
+          description: Per-chain Measured<ObservedProducerSet>, keyed by chainId
         '400':
           description: Missing or invalid chainIds
   /api/v1/stats/chain-tip:

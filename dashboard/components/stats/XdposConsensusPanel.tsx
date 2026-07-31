@@ -13,10 +13,12 @@ import {
   COINBASE_MATCH_CAVEAT,
   LIVE_QUORUM_BASIS_NOTE,
   OBSERVED_PRODUCER_BASIS_NOTE,
+  OBSERVED_ROTATION_BASIS_NOTE,
   type ChainParamSource,
   type EpochCrossCheck,
   type LiveQuorumInfo,
   type ObservedProducerSet,
+  type ObservedRotationInfo,
   type MissedRoundsInfo,
   type NetworkConsensusConfig,
   type V2BlockInfo,
@@ -66,6 +68,16 @@ interface PanelApiData {
    * assumed_default rendering (tier 3) in that case, unchanged from before.
    */
   observedProducers: Measured<ObservedProducerSet> | null;
+  /**
+   * #942 part 2: same null-for-50/51 gating as `observedProducers` above
+   * (computed from the SAME query — see lib/observed-chain-activity.ts).
+   * Non-null for chains without a configured RPC: the rotation cycle
+   * established from the earliest distinct producers observed in the
+   * window, plus any later block that deviated from it. Labelled
+   * "Observed" and never conflated with `missedRounds` below (the
+   * authoritative source chains 50/51 use instead).
+   */
+  observedRotation: Measured<ObservedRotationInfo> | null;
   /**
    * #941 — TIER 1 ONLY, unlike everything above: always `Measured<T>`, never
    * `null`, for EVERY chain id, including 747/20931/5151/34093. For chains
@@ -164,6 +176,24 @@ function ObservedProducersTag() {
       className="inline-flex items-center rounded-xl border border-solid border-[var(--accent-blue)] px-2 py-0.5 text-xs uppercase tracking-wide text-[var(--accent-blue)]"
     >
       Observed producers
+    </span>
+  );
+}
+
+/**
+ * Observed-rotation tag (#942 part 2) — same shape family as
+ * ObservedProducersTag (rounded-xl, solid border) since both are "derived
+ * from stored blocks, not a live/authoritative source", but with its OWN
+ * text so it is never confused with the quorum tile's tag or with #941's
+ * authoritative "Measured · live RPC" missed-rounds tag.
+ */
+function ObservedRotationTag() {
+  return (
+    <span
+      title={OBSERVED_ROTATION_BASIS_NOTE}
+      className="inline-flex items-center rounded-xl border border-solid border-[var(--accent-blue)] px-2 py-0.5 text-xs uppercase tracking-wide text-[var(--accent-blue)]"
+    >
+      Observed rotation
     </span>
   );
 }
@@ -291,6 +321,7 @@ export default function XdposConsensusPanel({
           measuredEpoch: json.data.measuredEpoch,
           liveQuorum: json.data.liveQuorum ?? null,
           observedProducers: json.data.observedProducers ?? null,
+          observedRotation: json.data.observedRotation ?? null,
           missedRounds: unmeasuredFallback<MissedRoundsInfo>(json.data.missedRounds),
           networkConsensusConfig: unmeasuredFallback<NetworkConsensusConfig>(json.data.networkConsensusConfig),
           v2Block: unmeasuredFallback<V2BlockInfo>(json.data.v2Block),
@@ -700,6 +731,82 @@ export default function XdposConsensusPanel({
               reason={unmeasuredReasonOf(
                 data?.v2Block,
                 fetchError ?? 'The v2-block request completed without returning a payload.'
+              )}
+            />
+          )}
+        </div>
+
+        {/* 8. Validator rotation (#942 part 2) — two tiers, labelled
+            differently, never merged:
+              - RPC chains (expectsLiveQuorum): the authoritative source
+                already ships above (#941's Missed rounds tile) — this tile
+                just points there rather than re-deriving or duplicating it.
+              - Non-RPC chains: the rotation cycle OBSERVED from consecutive
+                stats_blocks producers, plus any block that deviated from
+                it. Never a "next validator" prediction (#913 rejected
+                that) — only past deviations, which are facts. */}
+        <div>
+          <h3 className="text-xs font-medium text-[var(--text-tertiary)] uppercase tracking-wide mb-1">
+            Validator rotation
+          </h3>
+          {expectsLiveQuorum ? (
+            <p className="text-xs text-[var(--text-tertiary)]">
+              This chain has a configured RPC — see “Missed rounds” above for the authoritative per-validator
+              record. Sequence order is not exposed by that RPC and is not inferred here.
+            </p>
+          ) : loading ? (
+            <p className="text-sm text-[var(--text-tertiary)]">Measuring…</p>
+          ) : data?.observedRotation?.measured ? (
+            <>
+              <p className="font-mono text-xs text-[var(--text-primary)] break-all">
+                {data.observedRotation.value.cycle.map((addr, i) => (
+                  <span key={addr}>
+                    {i > 0 && <span className="text-[var(--text-tertiary)]"> → </span>}
+                    {truncateValidatorAddress(addr)}
+                  </span>
+                ))}
+              </p>
+              <span className="block text-xs text-[var(--text-tertiary)] mt-0.5">
+                {data.observedRotation.value.fullCyclesObserved} full cycle
+                {data.observedRotation.value.fullCyclesObserved === 1 ? '' : 's'} observed ·{' '}
+                {data.observedRotation.value.deviations.length === 0
+                  ? 'no deviation in this window'
+                  : `${data.observedRotation.value.deviations.length} deviation${
+                      data.observedRotation.value.deviations.length === 1 ? '' : 's'
+                    }`}
+              </span>
+              {data.observedRotation.value.deviations.length > 0 && (
+                <ul className="mt-1 space-y-0.5">
+                  {data.observedRotation.value.deviations.map((d) => {
+                    const match = matchValidatorToCoinbase(d.actualMiner, coinbaseCounts);
+                    return (
+                      <li
+                        key={`${d.number}-${d.actualMiner}`}
+                        className="font-mono text-xs text-[var(--text-primary)] flex items-center gap-1 flex-wrap"
+                      >
+                        block {d.number.toLocaleString()}: expected {truncateValidatorAddress(d.expectedMiner)},
+                        got {truncateValidatorAddress(d.actualMiner)}
+                        {match.matched && (
+                          <InlineNote
+                            summary={`↔ ${match.nodeCount} monitored node${match.nodeCount === 1 ? '' : 's'}`}
+                            detail={COINBASE_MATCH_CAVEAT}
+                          />
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+              <div className="mt-1">
+                <ObservedRotationTag />
+              </div>
+              <ReasonDetails summary="limits of this data" reason={OBSERVED_ROTATION_BASIS_NOTE} />
+            </>
+          ) : (
+            <UnmeasuredBlock
+              reason={unmeasuredReasonOf(
+                data?.observedRotation ?? undefined,
+                fetchError ?? 'The observed-rotation request completed without returning a payload.'
               )}
             />
           )}

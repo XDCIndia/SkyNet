@@ -26,7 +26,13 @@ import {
   matchesLatestProducer,
   coinbaseDisplay,
   NO_COINBASE_REASON,
+  deriveNodeRole,
+  nodeRoleCopy,
+  type NodeRole,
 } from '@/lib/stats-row';
+import { resolveNodeEndpoints } from '@/lib/node-endpoints';
+import type { ObservedProducerSet } from '@/lib/xdpos-panel';
+import type { Measured } from '@/lib/measured-contract';
 import {
   evaluateNode,
   type ChainVerdictContext,
@@ -113,6 +119,21 @@ export interface StatsNodeTableProps {
    * on every ~10s WS push for reasons unrelated to filtering.
    */
   exceptionsFirst?: boolean;
+  /**
+   * #942 part 1: per-chain observed producer sets (#935's
+   * `deriveObservedProducerSet`, reused — not a second producer query; see
+   * `lib/observed-chain-activity.ts`), sourced from
+   * `/api/v1/stats/observed-producers`. Used to classify each row's
+   * `NodeRole` (`lib/stats-row.ts` `deriveNodeRole`): whether the node's
+   * configured coinbase belongs to an address that has actually produced a
+   * block on its chain, combined with the existing `sealingStatus` tri-state
+   * (#912). Optional, same convention as `latestProducers`/
+   * `chainVerdictContext` above — a caller that hasn't wired this yet (or a
+   * chain with no entry here) simply renders every node's role as
+   * `follower` if it has a coinbase, never a fabricated sealing claim (see
+   * `deriveNodeRole`'s own doc comment).
+   */
+  observedProducersByChain?: Record<number, Measured<ObservedProducerSet>>;
 }
 
 /** Pure helper: slice a sorted list into a page window. */
@@ -311,6 +332,33 @@ function SealingFlag({ node }: { node: StatsNode }) {
   );
 }
 
+/**
+ * #942 part 1: the honest middle ground between "Sealing" (SealingFlag
+ * above, already renders for `mining: true`) and the silent default
+ * (follower / no etherbase). Renders ONLY for the two states that were
+ * previously indistinguishable from an ordinary follower — a node sharing a
+ * producer coinbase but not itself sealing (`configured_not_sealing`), or
+ * one whose client simply does not report sealing at all
+ * (`sealing_unreported`, names the client). `sealing_validator` needs no
+ * separate badge here (SealingFlag already renders "● Sealing" for that
+ * case); `follower`/`no_etherbase` stay silent, matching this column's own
+ * "only exceptions render" convention. Shape (dashed border, distinct from
+ * SealingFlag's filled pill) AND text always differ — never colour alone.
+ */
+function ValidatorAddressFlag({ role, coinbase }: { role: NodeRole; coinbase: ReturnType<typeof coinbaseDisplay> }) {
+  if (role.state !== 'configured_not_sealing' && role.state !== 'sealing_unreported') return null;
+  const { badge, detail } = nodeRoleCopy(role, coinbase);
+  return (
+    <span
+      title={detail}
+      aria-label={detail}
+      className="inline-flex items-center gap-1 rounded-xl border border-dashed border-[var(--accent-blue)] px-2 py-0.5 text-xs font-medium text-[var(--accent-blue)]"
+    >
+      {badge}
+    </span>
+  );
+}
+
 function OfflineFlag() {
   return (
     <span
@@ -474,7 +522,7 @@ function UnderperformanceFlag({ verdict }: { verdict: NodeVerdict | null }) {
  * doesn't have this new signal wired up (`verdict` is `null` on every such
  * row today, per `resolveNodeVerdict`'s contract).
  */
-function FlagsCell({ node, verdict }: { node: StatsNode; verdict: NodeVerdict | null }) {
+function FlagsCell({ node, verdict, role }: { node: StatsNode; verdict: NodeVerdict | null; role: NodeRole }) {
   const netState = networkConsistency(node);
   const badges: React.ReactNode[] = [];
 
@@ -485,6 +533,7 @@ function FlagsCell({ node, verdict }: { node: StatsNode; verdict: NodeVerdict | 
   }
 
   badges.push(<SealingFlag key="sealing" node={node} />);
+  badges.push(<ValidatorAddressFlag key="validator-address" role={role} coinbase={coinbaseDisplay(node)} />);
 
   if (netState !== 'consistent') {
     badges.push(<NetworkConsistencyBadge key="network" node={node} />);
@@ -612,6 +661,14 @@ interface NodeTableRowProps {
   /** #913 phase 3: this row's underperformance verdict, or `null` when the
    *  feature is dormant (see `resolveNodeVerdict`). */
   verdict: NodeVerdict | null;
+  /**
+   * #942 part 1: the observed producer-address Set for THIS row's chain
+   * (lowercased), or `undefined` when the caller has no producer data for
+   * this chain yet. Role (`deriveNodeRole`) is computed inside this
+   * component (not by the caller) so it can reuse the `client.name` this
+   * component already derives via `parseClient` — no second parse.
+   */
+  producerAddresses: ReadonlySet<string> | undefined;
 }
 
 /**
@@ -670,6 +727,7 @@ function NodeTableRow({
   expansionId,
   columnCount,
   verdict,
+  producerAddresses,
 }: NodeTableRowProps) {
   const rowRef = useRef<HTMLTableRowElement | null>(null);
 
@@ -691,6 +749,9 @@ function NodeTableRow({
 
   const chainCfg = node.chainId != null ? getChainConfig(node.chainId) : null;
   const client = parseClient(node.clientVersion, node.clientType);
+  // #942 part 1 — see deriveNodeRole's own doc comment for why coinbase
+  // membership alone never asserts sealing.
+  const role = deriveNodeRole(node, client.name, producerAddresses);
   const geoParts: string[] = [];
   if (node.country) geoParts.push(node.country);
   if (node.lat != null && node.lng != null) geoParts.push(`${node.lat.toFixed(2)}, ${node.lng.toFixed(2)}`);
@@ -799,7 +860,7 @@ function NodeTableRow({
           </span>
         </td>
         <td className="px-3 py-1.5 whitespace-nowrap">
-          <FlagsCell node={node} verdict={verdict} />
+          <FlagsCell node={node} verdict={verdict} role={role} />
         </td>
       </tr>
       {expanded && (
@@ -834,6 +895,102 @@ function NodeTableRow({
                     if (d.state === 'configured') return d.address;
                     if (d.state === 'not_configured') return 'No coinbase configured (0x0000…0000 — no etherbase set)';
                     return '—';
+                  })()}
+                </dd>
+              </div>
+              {/* #942 part 1: the full role explanation for EVERY state (unlike
+                  the compact Flags-column badge, which only renders for the
+                  two previously-invisible middle states) — reusing the exact
+                  same copy via nodeRoleCopy so the two never drift. */}
+              <div>
+                <dt className="text-[var(--text-tertiary)]">Validator role</dt>
+                <dd>
+                  {(() => {
+                    const { badge, detail } = nodeRoleCopy(role, coinbaseDisplay(node));
+                    return (
+                      <>
+                        <span>{badge}</span>
+                        <details className="mt-0.5">
+                          <summary className="cursor-pointer select-none text-[var(--text-tertiary)] underline decoration-dotted">
+                            why?
+                          </summary>
+                          <p className="mt-1 text-[var(--text-tertiary)]">{detail}</p>
+                        </details>
+                      </>
+                    );
+                  })()}
+                </dd>
+              </div>
+              {/* #942 part 3: operator registry lookup — never inferred as
+                  ip:8545 (see lib/node-endpoints.ts). Pure client-side lookup,
+                  no extra fetch: the registry is a committed TS module. */}
+              <div>
+                <dt className="text-[var(--text-tertiary)]">RPC endpoint</dt>
+                <dd className="font-mono break-all">
+                  {(() => {
+                    if (node.chainId == null) {
+                      return (
+                        <span className="text-[var(--text-tertiary)] italic">
+                          Unmeasured
+                          <details className="mt-0.5 not-italic">
+                            <summary className="cursor-pointer select-none underline decoration-dotted">why?</summary>
+                            <p className="mt-1">This node reported no chain id — the operator registry is keyed by chain id, so there is nothing to look up.</p>
+                          </details>
+                        </span>
+                      );
+                    }
+                    const resolved = resolveNodeEndpoints(node.chainId, node.name);
+                    if (resolved.state === 'recorded' && resolved.endpoints.rpcHostPort) {
+                      return resolved.endpoints.rpcHostPort;
+                    }
+                    const reason =
+                      resolved.state === 'unmeasured'
+                        ? resolved.reason
+                        : 'No RPC endpoint recorded in the operator registry for this node.';
+                    return (
+                      <span className="text-[var(--text-tertiary)] italic">
+                        Unmeasured
+                        <details className="mt-0.5 not-italic">
+                          <summary className="cursor-pointer select-none underline decoration-dotted">why?</summary>
+                          <p className="mt-1">{reason}</p>
+                        </details>
+                      </span>
+                    );
+                  })()}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[var(--text-tertiary)]">WS endpoint</dt>
+                <dd className="font-mono break-all">
+                  {(() => {
+                    if (node.chainId == null) {
+                      return (
+                        <span className="text-[var(--text-tertiary)] italic">
+                          Unmeasured
+                          <details className="mt-0.5 not-italic">
+                            <summary className="cursor-pointer select-none underline decoration-dotted">why?</summary>
+                            <p className="mt-1">This node reported no chain id — the operator registry is keyed by chain id, so there is nothing to look up.</p>
+                          </details>
+                        </span>
+                      );
+                    }
+                    const resolved = resolveNodeEndpoints(node.chainId, node.name);
+                    if (resolved.state === 'recorded' && resolved.endpoints.wsHostPort) {
+                      return resolved.endpoints.wsHostPort;
+                    }
+                    const reason =
+                      resolved.state === 'unmeasured'
+                        ? resolved.reason
+                        : 'No WS endpoint recorded in the operator registry for this node.';
+                    return (
+                      <span className="text-[var(--text-tertiary)] italic">
+                        Unmeasured
+                        <details className="mt-0.5 not-italic">
+                          <summary className="cursor-pointer select-none underline decoration-dotted">why?</summary>
+                          <p className="mt-1">{reason}</p>
+                        </details>
+                      </span>
+                    );
                   })()}
                 </dd>
               </div>
@@ -1013,7 +1170,23 @@ export default function StatsNodeTable({
   pageSize = DEFAULT_PAGE_SIZE,
   listId = 'all',
   exceptionsFirst = false,
+  observedProducersByChain,
 }: StatsNodeTableProps) {
+  // #942 part 1: per-chain lowercased producer-address Set, derived once
+  // from the (optional) Measured<ObservedProducerSet> map — a plain Set is
+  // all `deriveNodeRole` needs; the Measured<> wrapper's reason is only
+  // relevant when nothing was observed at all, which resolves to the same
+  // "no entry for this chain" -> `follower` default `deriveNodeRole` already
+  // documents.
+  const producerAddressesByChain = useMemo(() => {
+    const map = new Map<number, ReadonlySet<string>>();
+    if (!observedProducersByChain) return map;
+    for (const [chainIdKey, measured] of Object.entries(observedProducersByChain)) {
+      if (!measured.measured) continue;
+      map.set(Number(chainIdKey), new Set(measured.value.producers.map((p) => p.miner)));
+    }
+    return map;
+  }, [observedProducersByChain]);
   // #925 step 4: 'all' mode's exceptions-first filter. Reuses the exact same
   // per-row verdict resolution the Flags column already computes
   // (`resolveNodeVerdict`) — never a second definition of "needs attention".
@@ -1311,6 +1484,7 @@ export default function StatsNodeTable({
                     expansionId={`stats-row-detail-${rowKey}`}
                     columnCount={COLUMNS.length}
                     verdict={verdict}
+                    producerAddresses={node.chainId != null ? producerAddressesByChain.get(node.chainId) : undefined}
                   />
                 );
               })}

@@ -1,22 +1,20 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { queryOne, queryAll } from '@/lib/db';
+import { queryOne } from '@/lib/db';
 import { getCurrentEpoch } from '@/lib/consensus-epoch';
 import { chainSpecificRpcUrl } from '@/lib/rpc';
 import { withCacheMem, memGet, memSet } from '@/lib/cache';
+import { getObservedChainActivity } from '@/lib/observed-chain-activity';
 import { unmeasured, type Measured } from '@/lib/measured-contract';
 import {
   MASTERNODE_SNAPSHOT_CHAIN_ID,
   validatorSetForChain,
   liveQuorumFromRpcResult,
-  deriveObservedProducerSet,
   missedRoundsFromRpcResult,
   networkConsensusConfigFromRpcResult,
   v2BlockFromRpcResult,
   deriveTimeoutRate,
-  ZERO_ADDRESS,
   type ValidatorSetCounts,
   type LiveQuorumInfo,
-  type ObservedProducerSet,
   type MissedRoundsInfo,
   type NetworkConsensusConfig,
   type V2BlockInfo,
@@ -232,68 +230,13 @@ function getTimeoutRate(chainId: number, v2Block: Measured<V2BlockInfo>): Measur
 
 // #935 — observed-producer quorum, tier 2 of the basis priority order (tier
 // 1 is the live-RPC path above; tier 3 is the client's existing registry/
-// assumed-default rendering, untouched). Bounded to the most recent
-// OBSERVED_PRODUCER_WINDOW_BLOCKS blocks for this chain so the GROUP BY never
-// scans a chain's full history — skynet.stats_blocks has 1M+ rows fleet-wide
-// and some single chains carry 200k+ (measured: chain 34093). Both queries
-// go through idx_stats_blocks_chain_number (chain_id, number DESC), the same
-// index v_stats_network's freshness queries rely on; EXPLAIN ANALYZE against
-// production (2026-07-31) measured ~6-85ms per chain at this window size,
-// worst case (87637, cold cache) 272ms at a 20,000-block window — halving
-// the window to 5,000 blocks (still 5+ XDPoS epochs at the 900-block
-// default) brought the same chain down to ~6ms. Cached via withCacheMem
-// (#921's own pattern) so this runs at most once per TTL window per chain,
-// never per request — the same discipline that keeps this endpoint far
-// under the 700ms health-endpoint regression and the 30s /api/v1/nodes
-// statement-timeout incident this epic explicitly must not repeat.
-const OBSERVED_PRODUCER_WINDOW_BLOCKS = 5_000;
-const OBSERVED_PRODUCER_CACHE_TTL_MS = 60_000;
-
-async function fetchObservedProducersUncached(chainId: number): Promise<Measured<ObservedProducerSet>> {
-  const tipRow = await queryOne<{ max: string | number | null }>(
-    `SELECT max(number) AS max FROM skynet.stats_blocks WHERE chain_id = $1`,
-    [chainId]
-  );
-  const tip = tipRow?.max != null ? Number(tipRow.max) : null;
-  if (tip == null || !Number.isFinite(tip)) {
-    return unmeasured<ObservedProducerSet>(
-      `No blocks have ever been recorded for chain ${chainId} in skynet.stats_blocks — nothing to derive an observed validator set from.`
-    );
-  }
-
-  const windowStart = Math.max(0, tip - OBSERVED_PRODUCER_WINDOW_BLOCKS);
-  const rows = await queryAll<{ miner: string | null; blocks: string | number }>(
-    `SELECT miner, count(*) AS blocks
-     FROM skynet.stats_blocks
-     WHERE chain_id = $1
-       AND number > $2
-       AND miner IS NOT NULL
-       AND miner <> $3
-     GROUP BY miner
-     ORDER BY count(*) DESC`,
-    [chainId, windowStart, ZERO_ADDRESS]
-  );
-
-  return deriveObservedProducerSet({
-    chainId,
-    producerCounts: rows.map((r) => ({ miner: r.miner, blocks: Number(r.blocks) })),
-    windowStartBlock: windowStart + 1,
-    windowEndBlock: tip,
-  });
-}
-
-/**
- * Cached wrapper — mirrors getLiveQuorum's withCacheMem usage above. A
- * longer TTL than the live-RPC path (60s vs 20s) is deliberate: the observed
- * set is a DB read of historical blocks, not a live chain-head fetch, and a
- * validator set does not churn block-to-block — there is no freshness
- * argument for re-querying as often as the live path does.
- */
-function getObservedProducers(chainId: number): Promise<Measured<ObservedProducerSet>> {
-  return withCacheMem(`xdpos-observed-producers:${chainId}`, OBSERVED_PRODUCER_CACHE_TTL_MS, () =>
-    fetchObservedProducersUncached(chainId)
-  );
-}
+// assumed-default rendering, untouched). #942 part 2 adds observed ROTATION
+// order + deviations from the SAME query (non-RPC chains only — see
+// `observedRotation` below). Both now come from `lib/observed-chain-
+// activity.ts`'s `getObservedChainActivity`, a single shared query+cache
+// (window/index/TTL discipline documented there) — this route no longer
+// runs its own inline GROUP BY for producer counts (#942: "do not write a
+// second producer query").
 
 /**
  * GET /api/v1/stats/xdpos-panel?chainId=
@@ -339,6 +282,17 @@ function getObservedProducers(chainId: number): Promise<Measured<ObservedProduce
  * at all — the client then falls back to tier 3, exactly as before this
  * change.
  *
+ * #942 part 2: `observedRotation` — same null-for-50/51 gating as
+ * `observedProducers` above (computed from the SAME query via
+ * `getObservedChainActivity`, not a second one). For chains without a
+ * configured RPC, `Measured<ObservedRotationInfo>`: the rotation cycle
+ * established from the earliest distinct producers observed in the window,
+ * plus any later block that deviated from it. Labelled "observed" by the
+ * client, never conflated with #941's authoritative `missedRounds` (which is
+ * what 50/51 use instead) — see lib/xdpos-panel.ts's
+ * OBSERVED_ROTATION_BASIS_NOTE for the three caveats every render of this
+ * must carry.
+ *
  * #941 (XDPoS core consensus): four more fields, all TIER 1 ONLY — no
  * observed/registry fallback exists for any of them, unlike quorum above.
  * For chains without a configured RPC each is `Measured<T>` with
@@ -382,13 +336,12 @@ export async function GET(request: NextRequest) {
     // them per request" — fired together here, and each independently cached
     // via withCacheMem so none of them re-hits the network per HTTP request).
     const liveQuorumPromise = hasConfiguredRpc(chainId) ? getLiveQuorum(chainId) : Promise.resolve(null);
-    // #935: observed producers is tier 2 of the basis priority — only
-    // meaningful for chains without a live-RPC answer (tier 1), so it is
-    // skipped entirely for 50/51 rather than doing DB work whose result the
-    // client would never use.
-    const observedProducersPromise = !hasConfiguredRpc(chainId)
-      ? getObservedProducers(chainId)
-      : Promise.resolve(null);
+    // #935/#942 part 2: observed producers + rotation are tier 2 of the
+    // basis priority — only meaningful for chains without a live-RPC answer
+    // (tier 1), so this (one shared query, see lib/observed-chain-
+    // activity.ts) is skipped entirely for 50/51 rather than doing DB work
+    // whose result the client would never use.
+    const observedActivityPromise = !hasConfiguredRpc(chainId) ? getObservedChainActivity(chainId) : null;
     // #941: missed rounds / measured epoch-period / round+commit are TIER 1
     // ONLY (no tier-2/3 fallback) — called unconditionally for every chain
     // id. callXdposRpc() itself short-circuits to `unmeasured` with the
@@ -434,7 +387,9 @@ export async function GET(request: NextRequest) {
 
     const validatorSet = validatorSetForChain(chainId, counts);
     const liveQuorum = await liveQuorumPromise;
-    const observedProducers = await observedProducersPromise;
+    const observedActivity = await observedActivityPromise;
+    const observedProducers = observedActivity?.producers ?? null;
+    const observedRotation = observedActivity?.rotation ?? null;
     const missedRounds = await missedRoundsPromise;
     const networkConsensusConfig = await networkConsensusConfigPromise;
     const v2Block = await v2BlockPromise;
@@ -452,6 +407,7 @@ export async function GET(request: NextRequest) {
           measuredEpoch,
           liveQuorum,
           observedProducers,
+          observedRotation,
           missedRounds,
           networkConsensusConfig,
           v2Block,
