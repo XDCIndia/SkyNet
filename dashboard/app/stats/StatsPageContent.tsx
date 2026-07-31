@@ -595,6 +595,9 @@ export default function StatsPageContent({
                 listId={selected}
                 chainVerdictContext={chainVerdictContext}
                 nodeBaselines={nodeBaselines}
+                // #925 step 4: 'all' mode only — a specific chain's drill-in
+                // keeps today's full-census behaviour unchanged.
+                exceptionsFirst={selected === 'all'}
               />
             </div>
 

@@ -20,6 +20,7 @@ import StatsNodeTable, {
   clampPage,
   resolveNodeVerdict,
   resolveDisplayBehind,
+  effectiveListIdentity,
 } from '@/components/stats/StatsNodeTable';
 import type { StatsNode } from '@/lib/hooks/useWebSocket';
 import type { ChainVerdictContext, NodeVerdict } from '@/lib/stats-underperformance';
@@ -651,5 +652,183 @@ describe('expansion row (#913 deliverable 2)', () => {
     const html = renderToString(<StatsNodeTable nodes={nodes} bestBlocks={{}} pageSize={25} />);
     expect(html).toContain('aria-expanded="false"');
     expect(html).toContain('Expand row details');
+  });
+});
+
+// =============================================================================
+// #925 step 4 — 'all' mode exceptions-first filter.
+// =============================================================================
+
+/** A live, non-stalled chain with a real tip — feeds resolveNodeVerdict via
+ *  chainVerdictContext so blockNumber alone decides at-head/degraded/failing. */
+function liveChainCtx(tip: number, periodMs = 2000): ChainVerdictContext {
+  return { liveness: 'live', tip: measuredValue(tip), periodMs };
+}
+
+/** React's SSR output interleaves `<!-- -->` comment markers between
+ *  interpolated JSX expressions (e.g. `1<!-- --> at head`) — strip them so
+ *  assertions can match the rendered text as a human reads it, same as
+ *  every other test in this file already tolerates via inline `<!-- -->`
+ *  literals in its expected strings; this just does it in bulk for the
+ *  longer sentences the exceptions-first bar renders. */
+function stripReactComments(html: string): string {
+  return html.replace(/<!--\s*-->/g, '');
+}
+
+describe('effectiveListIdentity (#925 step 4 — the pagination/filter sharp edge)', () => {
+  it('is the raw listId, unchanged, when exceptionsFirst is off (every other caller)', () => {
+    expect(effectiveListIdentity('all', false, false)).toBe('all');
+    expect(effectiveListIdentity(51, false, true)).toBe(51);
+  });
+
+  it('differs between the filtered view and "show all nodes" for the SAME listId', () => {
+    const filtered = effectiveListIdentity('all', true, false);
+    const showingAll = effectiveListIdentity('all', true, true);
+    expect(filtered).not.toBe(showingAll);
+  });
+
+  it('composing with listIdentityChanged: toggling "show all nodes" IS a list-identity change (resets to page 1)', () => {
+    const before = { listId: effectiveListIdentity('all', true, false), pageSize: 25 };
+    const after = { listId: effectiveListIdentity('all', true, true), pageSize: 25 };
+    expect(listIdentityChanged(before, after)).toBe(true);
+  });
+
+  it('composing with listIdentityChanged: a routine WS refresh of the SAME toggle state is NOT a list-identity change', () => {
+    const before = { listId: effectiveListIdentity('all', true, false), pageSize: 25 };
+    const after = { listId: effectiveListIdentity('all', true, false), pageSize: 25 };
+    expect(listIdentityChanged(before, after)).toBe(false);
+    // This is exactly the case where a node entering/leaving the attention
+    // set must NOT reset to page 1 — that shrink/growth is handled by the
+    // separate, untouched clampPage effect (see clampPage's own tests above)
+    // reacting to totalPages, never by this identity check.
+  });
+
+  it('switching chains while exceptionsFirst is active is still a list-identity change', () => {
+    const before = { listId: effectiveListIdentity('all', true, false), pageSize: 25 };
+    const after = { listId: effectiveListIdentity(51, true, false), pageSize: 25 };
+    expect(listIdentityChanged(before, after)).toBe(true);
+  });
+});
+
+describe('StatsNodeTable exceptionsFirst — filters to attention rows, counts healthy (#925 step 4)', () => {
+  it('hides an at-head (healthy) node and shows a failing one', () => {
+    const chainVerdictContext = { 50: liveChainCtx(1_000_000) };
+    const nodes = [
+      makeNode({ name: 'healthy-node', chainId: 50, blockNumber: 1_000_000, active: true }),
+      makeNode({ name: 'frozen-validator-0xcd0775', chainId: 50, blockNumber: 10, active: true }),
+    ];
+    const html = renderToString(
+      <StatsNodeTable nodes={nodes} bestBlocks={{}} chainVerdictContext={chainVerdictContext} exceptionsFirst pageSize={25} />
+    );
+    expect(html).not.toContain('healthy-node');
+    expect(html).toContain('frozen-validator-0xcd0775');
+    // Counted, not listed.
+    expect(stripReactComments(html)).toContain('1 at head');
+  });
+
+  // ── The converse the epic explicitly calls out: the alarm must stay
+  // reachable — twice this month a false-alarm fix made it unreachable.
+  it('converse stays reachable: a failing node appears in the filtered view alongside healthy nodes that are hidden', () => {
+    const chainVerdictContext = { 34093: liveChainCtx(205_469) };
+    const nodes = [
+      ...Array.from({ length: 13 }, (_, i) => makeNode({ name: `ok-${i}`, chainId: 34093, blockNumber: 205_469 })),
+      makeNode({ name: 'xdclabs-v12-xone-prod-validator-0xcd0775', chainId: 34093, blockNumber: 41_671 }),
+    ];
+    const html = renderToString(
+      <StatsNodeTable nodes={nodes} bestBlocks={{}} chainVerdictContext={chainVerdictContext} exceptionsFirst pageSize={25} />
+    );
+    expect(html).toContain('xdclabs-v12-xone-prod-validator-0xcd0775');
+    for (let i = 0; i < 13; i++) expect(html).not.toContain(`ok-${i}`);
+    expect(stripReactComments(html)).toContain('13 at head');
+  });
+
+  it('shows an offline node in the filtered view', () => {
+    const chainVerdictContext = { 50: liveChainCtx(100) };
+    const nodes = [
+      makeNode({ name: 'gone-dark', chainId: 50, blockNumber: 100, active: false }),
+      makeNode({ name: 'fine', chainId: 50, blockNumber: 100, active: true }),
+    ];
+    const html = renderToString(
+      <StatsNodeTable nodes={nodes} bestBlocks={{}} chainVerdictContext={chainVerdictContext} exceptionsFirst pageSize={25} />
+    );
+    expect(html).toContain('gone-dark');
+    expect(html).not.toContain('>fine<');
+  });
+
+  it('shows an unmeasured node (chain stalled — Gate 0) in the filtered view, with its reason still reachable', () => {
+    const stalledCtx: ChainVerdictContext = {
+      liveness: 'stalled',
+      livenessReason: 'chain tip has not advanced in over an hour (last block 53h ago)',
+      tip: unmeasured('chain stalled'),
+      periodMs: null,
+    };
+    const nodes = [makeNode({ name: 'stuck-on-5151', chainId: 5151, blockNumber: 329_306, active: true })];
+    const html = renderToString(
+      <StatsNodeTable nodes={nodes} bestBlocks={{}} chainVerdictContext={{ 5151: stalledCtx }} exceptionsFirst pageSize={25} />
+    );
+    expect(html).toContain('stuck-on-5151');
+    expect(html).toContain('Unmeasured');
+  });
+
+  it('renders a "show all N nodes" control with a real accessible name', () => {
+    const chainVerdictContext = { 50: liveChainCtx(100) };
+    const nodes = [makeNode({ name: 'frozen', chainId: 50, blockNumber: 10, active: true })];
+    const html = renderToString(
+      <StatsNodeTable nodes={nodes} bestBlocks={{}} chainVerdictContext={chainVerdictContext} exceptionsFirst pageSize={25} />
+    );
+    expect(html).toMatch(/Show all \d+ nodes?/);
+  });
+
+  it('never renders the exceptions-first bar or toggle when exceptionsFirst is not passed (every existing caller)', () => {
+    const nodes = [makeNode({ name: 'n' })];
+    const html = renderToString(<StatsNodeTable nodes={nodes} bestBlocks={{}} pageSize={25} />);
+    expect(html).not.toMatch(/Show all \d+ nodes?/);
+    expect(html).not.toContain('need attention');
+  });
+
+  // ===========================================================================
+  // The non-negotiable: an empty attention list must be trustworthy — three
+  // states, never conflated (lib/stats-attention-filter.ts).
+  // ===========================================================================
+  describe('empty attention list — three honest states, never conflated', () => {
+    it('STATE 1 — a positively-earned all-clear when every node resolves at-head', () => {
+      const chainVerdictContext = { 50: liveChainCtx(100) };
+      const nodes = [
+        makeNode({ name: 'a', chainId: 50, blockNumber: 100 }),
+        makeNode({ name: 'b', chainId: 50, blockNumber: 100 }),
+      ];
+      const html = renderToString(
+        <StatsNodeTable nodes={nodes} bestBlocks={{}} chainVerdictContext={chainVerdictContext} exceptionsFirst pageSize={25} />
+      );
+      expect(html).toContain('No nodes need attention');
+      expect(stripReactComments(html)).toContain('all 2 measured nodes at head');
+    });
+
+    // ── THE dangerous case this whole feature exists to prevent ──────────
+    it('STATE 2 — an all-unmeasured (dormant) fleet is NEVER rendered as all-clear', () => {
+      // No chainVerdictContext entry at all for chain 999999 -> every node's
+      // verdict resolves null (resolveNodeVerdict's own "nothing was asked
+      // to be measured" contract) -> dormant, not healthy, not an exception.
+      const nodes = [
+        makeNode({ name: 'a', chainId: 999999, blockNumber: 100 }),
+        makeNode({ name: 'b', chainId: 999999, blockNumber: 200 }),
+      ];
+      const html = renderToString(
+        <StatsNodeTable nodes={nodes} bestBlocks={{}} chainVerdictContext={{}} exceptionsFirst pageSize={25} />
+      );
+      expect(html).not.toContain('No nodes need attention');
+      expect(html).not.toContain('all 2 measured nodes at head');
+      expect(html).toContain('not the same as all clear');
+      expect(html).toContain('2 of 2');
+    });
+
+    it('STATE 3 — loading (no nodes at all) still reads as "no nodes", not a false all-clear or a false alarm', () => {
+      const html = renderToString(
+        <StatsNodeTable nodes={[]} bestBlocks={{}} chainVerdictContext={{}} exceptionsFirst pageSize={25} />
+      );
+      expect(html).not.toContain('No nodes need attention');
+      expect(html).not.toContain('not the same as all clear');
+      expect(html).toContain('No nodes reporting');
+    });
   });
 });
