@@ -5941,6 +5941,27 @@ paths:
           description: Validator set (Measured<>) and measuredEpoch for the requested chain
         '400':
           description: Missing or invalid chainId
+  /api/v1/stats/node-baselines:
+    get:
+      summary: Per-node 24h coverage/propagation baselines for #913 phase-3 underperformance (#916 wiring)
+      description: >-
+        Server-side half of the phase-3 underperformance verdict wiring:
+        per-node Signal B inputs (current vs own trailing-24h baseline
+        coverage/propagation, from skynet.block_propagation), keyed
+        `${chainId}:${name}`. Chain liveness, the true tip
+        (max(stats_blocks.number)), and block period are NOT served here —
+        they are already derivable client-side from the existing
+        nodes/blocks WS payloads (lib/stats-underperformance.ts
+        buildChainVerdictContext). Requires a chainIds query param
+        (comma-separated positive integers).
+      operationId: getNodeBaselines
+      tags: [v1, stats]
+      security: []
+      responses:
+        '200':
+          description: Per-node coverage/propagation current+baseline+bucketCount, keyed by "${chainId}:${name}"
+        '400':
+          description: Missing or invalid chainIds
   /api/v1/status:
     get:
       summary: List status
