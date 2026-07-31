@@ -260,3 +260,134 @@ export function validatorSetForChain(
   }
   return measuredValue(counts);
 }
+
+// ---------------------------------------------------------------------------
+// #921 — live quorum. Chain 51 (Apothem) has a working RPC
+// (chainSpecificRpcUrl(51) is non-null, unlike 5151/34093/every unregistered
+// chain), so its true active-masternode count and quorum threshold are one
+// XDPoS_getMasternodesByNumber("latest") call away — they do not need to
+// stay a labelled registry constant the way epochLength does. Live-verified
+// 2026-07-31: Apothem's real set is 25 active / 7 standby / 17 penalized
+// (block 84,906,512+), not the registry's inherited masternodeCount: 108 —
+// so the registry's 73-of-108 quorum this module previously surfaced for
+// chain 51 via quorumPanelInfo() was actively wrong, not merely unconfirmed.
+//
+// This is deliberately a THIRD rendering path, distinct from both
+// ChainParamSource states above: 'measured_live' data supersedes the
+// registry/assumed quorum display entirely for chains with a configured RPC
+// (today 50 and 51), while chains without one (5151, 34093, every
+// unregistered chain) keep #920's registry_verified/registry_unverified/
+// assumed_default labelling completely unchanged — see
+// app/api/v1/stats/xdpos-panel/route.ts, which returns `liveQuorum: null`
+// for those chains rather than attempting a fetch chainSpecificRpcUrl()
+// would refuse anyway.
+// ---------------------------------------------------------------------------
+
+/**
+ * The BFT quorum threshold for a live active-masternode count: floor(2n/3)+1.
+ * XDPoS_getMasternodesByNumber does not expose a threshold/quorum field of
+ * its own (confirmed against both mainnet and Apothem's live responses), so
+ * this is a FORMULA applied to a measurement, not itself a measurement —
+ * callers must label it as such (LIVE_QUORUM_BASIS_NOTE below), never present
+ * it as read directly from the chain.
+ *
+ * Verified against both live reference points in this repo: n=108 (mainnet,
+ * registry_verified) -> 73, matching lib/chains.ts's own mainnet constant;
+ * n=25 (Apothem's real active set) -> 17, matching #921's own estimate.
+ */
+export function deriveQuorumThreshold(activeMasternodeCount: number): number {
+  return Math.floor((2 * activeMasternodeCount) / 3) + 1;
+}
+
+/** Shown next to any live-measured quorum value so it never reads as chain-reported. */
+export const LIVE_QUORUM_BASIS_NOTE =
+  'Derived as ⌊2n/3⌋+1 from the live active masternode count (n) returned by XDPoS_getMasternodesByNumber — a formula applied to a measurement, not a value read directly from the chain (no RPC method here exposes a threshold field).';
+
+export interface LiveQuorumInfo {
+  chainId: number;
+  /** Active masternode count — Masternodes.length from the live RPC response. */
+  masternodeCount: number;
+  standby: number;
+  penalized: number;
+  /** deriveQuorumThreshold(masternodeCount) — see LIVE_QUORUM_BASIS_NOTE. */
+  quorum: number;
+  /** The block number the RPC response was snapshotted at. */
+  blockNumber: number;
+  /** The XDPoS epoch the RPC response reports, or null if the field was absent/non-numeric. */
+  epoch: number | null;
+  /** When this process fetched/derived the value (ISO 8601). */
+  measuredAt: string;
+}
+
+/** Shape this module expects from a raw XDPoS_getMasternodesByNumber JSON-RPC `result`. Untrusted network input — every field is optional/unknown until validated. */
+export interface RawXdposMasternodesResult {
+  Number?: number | string;
+  Epoch?: number;
+  Masternodes?: unknown;
+  Standbynodes?: unknown;
+  Penalty?: unknown;
+  Error?: string | null;
+}
+
+/**
+ * Turn a raw (untrusted) XDPoS_getMasternodesByNumber RPC result into a
+ * Measured<LiveQuorumInfo> — measured only when the response shape is
+ * actually usable; any malformed/error shape degrades to `unmeasured` with a
+ * reason naming the actual defect, never a silently-substituted registry
+ * constant (#921's hard constraint: an RPC failure must never fall through
+ * to lib/chains.ts's values).
+ *
+ * Pure and network-free by design — the route handler owns the actual fetch
+ * (timeout, caching), this function only ever sees its already-resolved
+ * result (or null/undefined on failure) so it is directly unit-testable.
+ */
+export function liveQuorumFromRpcResult(
+  chainId: number,
+  raw: RawXdposMasternodesResult | null | undefined
+): Measured<LiveQuorumInfo> {
+  if (raw == null || typeof raw !== 'object') {
+    return unmeasured<LiveQuorumInfo>(
+      `Chain ${chainId}'s RPC returned no result for XDPoS_getMasternodesByNumber.`
+    );
+  }
+  if (raw.Error) {
+    return unmeasured<LiveQuorumInfo>(
+      `Chain ${chainId}'s RPC reported an XDPoS error for XDPoS_getMasternodesByNumber: ${raw.Error}`
+    );
+  }
+  if (!Array.isArray(raw.Masternodes)) {
+    return unmeasured<LiveQuorumInfo>(
+      `Chain ${chainId}'s XDPoS_getMasternodesByNumber response had no Masternodes array — malformed response, not treated as a fallback to the registry constant.`
+    );
+  }
+
+  const blockNumberRaw = raw.Number;
+  const blockNumber = typeof blockNumberRaw === 'string' ? parseInt(blockNumberRaw, 10) : blockNumberRaw;
+  if (typeof blockNumber !== 'number' || !Number.isFinite(blockNumber)) {
+    return unmeasured<LiveQuorumInfo>(
+      `Chain ${chainId}'s XDPoS_getMasternodesByNumber response had a non-numeric Number field — malformed response.`
+    );
+  }
+
+  const active = raw.Masternodes.length;
+  if (active <= 0) {
+    return unmeasured<LiveQuorumInfo>(
+      `Chain ${chainId}'s XDPoS_getMasternodesByNumber response reported 0 active masternodes at block ${blockNumber} — treated as an implausible/malformed response rather than a real empty validator set.`
+    );
+  }
+
+  const standby = Array.isArray(raw.Standbynodes) ? raw.Standbynodes.length : 0;
+  const penalized = Array.isArray(raw.Penalty) ? raw.Penalty.length : 0;
+  const epoch = typeof raw.Epoch === 'number' && Number.isFinite(raw.Epoch) ? raw.Epoch : null;
+
+  return measuredValue<LiveQuorumInfo>({
+    chainId,
+    masternodeCount: active,
+    standby,
+    penalized,
+    quorum: deriveQuorumThreshold(active),
+    blockNumber,
+    epoch,
+    measuredAt: new Date().toISOString(),
+  });
+}

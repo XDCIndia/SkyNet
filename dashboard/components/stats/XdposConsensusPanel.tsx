@@ -7,9 +7,12 @@ import {
   computeEpochProgress,
   crossCheckEpoch,
   quorumPanelInfo,
+  LIVE_QUORUM_BASIS_NOTE,
   type ChainParamSource,
   type EpochCrossCheck,
+  type LiveQuorumInfo,
 } from '@/lib/xdpos-panel';
+import { hasConfiguredRpcEnvKey } from '@/lib/chains';
 import type { Measured } from '@/lib/measured-contract';
 import type { ValidatorSetCounts } from '@/lib/xdpos-panel';
 
@@ -25,6 +28,15 @@ export interface XdposConsensusPanelProps {
 interface PanelApiData {
   validatorSet: Measured<ValidatorSetCounts>;
   measuredEpoch: number | null;
+  /**
+   * #921: null for chains with no configured RPC (5151, 34093, every
+   * unregistered chain) — the client keeps #920's registry labelling for
+   * those, unchanged. Non-null for chains with one (today 50, 51):
+   * Measured<LiveQuorumInfo> — either the live masternode-count-derived
+   * quorum, or `measured: false` naming why the RPC call didn't produce one
+   * (never a silent fallback to the registry constant).
+   */
+  liveQuorum: Measured<LiveQuorumInfo> | null;
 }
 
 /** Dashed-outline, shape+text "Unmeasured" chip — never colour alone (#913). */
@@ -78,6 +90,22 @@ function SourceTag({ source }: { source: ChainParamSource }) {
   );
 }
 
+/**
+ * Live-measured tag (#921) — visually distinct (solid fill, not just a
+ * border style) from all three SourceTag variants above, so a measured
+ * value can never be mistaken for a labelled constant at a glance.
+ */
+function LiveMeasuredTag() {
+  return (
+    <span
+      title="Fetched live from this chain's own configured RPC endpoint (XDPoS_getMasternodesByNumber) and cached briefly — not a lib/chains.ts constant."
+      className="inline-flex items-center rounded-full bg-[var(--accent-blue)]/10 border border-solid border-[var(--accent-blue)] px-2 py-0.5 text-xs uppercase tracking-wide text-[var(--accent-blue)]"
+    >
+      Measured · live RPC
+    </span>
+  );
+}
+
 function crossCheckNote(cc: EpochCrossCheck): string | null {
   if (cc.status === 'agree') return null; // silent when it agrees — nothing to flag
   return cc.note;
@@ -118,7 +146,11 @@ export default function XdposConsensusPanel({
       .then((json) => {
         if (cancelled) return;
         if (!json.success) throw new Error(json.error || 'request failed');
-        setData({ validatorSet: json.data.validatorSet, measuredEpoch: json.data.measuredEpoch });
+        setData({
+          validatorSet: json.data.validatorSet,
+          measuredEpoch: json.data.measuredEpoch,
+          liveQuorum: json.data.liveQuorum ?? null,
+        });
       })
       .catch((err) => {
         if (cancelled) return;
@@ -133,6 +165,10 @@ export default function XdposConsensusPanel({
   }, [chainId]);
 
   const quorum = quorumPanelInfo(chainId);
+  // #921: static, network-free — known before the fetch resolves, so the
+  // registry-based rendering for chains without an RPC never waits on it.
+  const expectsLiveQuorum = hasConfiguredRpcEnvKey(chainId);
+  const liveQuorum = data?.liveQuorum ?? null;
   const epoch = blockNumber != null ? computeEpochProgress({ blockNumber, epochLength: quorum.epochLength }) : null;
   const cc =
     epoch != null
@@ -210,18 +246,59 @@ export default function XdposConsensusPanel({
           )}
         </div>
 
-        {/* 3b. Quorum threshold — labelled constant, never a measured value. */}
+        {/* 3b. Quorum threshold. #921: chains with a configured RPC (today 50, 51)
+            get a live-measured value (data.liveQuorum non-null) that supersedes
+            the registry/assumed constant entirely; chains without one keep
+            #920's labelled-constant rendering completely unchanged — and,
+            since that rendering never depended on the network fetch, it is
+            shown immediately rather than behind `loading` (no new flicker
+            for 5151/34093/unregistered chains). */}
         <div>
           <h3 className="text-xs font-medium text-[var(--text-tertiary)] uppercase tracking-wide mb-1">
             Quorum
           </h3>
-          <p className="text-sm text-[var(--text-primary)]">
-            {quorum.quorum} of {quorum.masternodeCount}
-          </p>
-          <div className="mt-1 flex items-center gap-1.5 flex-wrap">
-            <SourceTag source={quorum.source} />
-            <span className="text-xs text-[var(--text-tertiary)]">threshold, not observed</span>
-          </div>
+          {!expectsLiveQuorum ? (
+            <>
+              <p className="text-sm text-[var(--text-primary)]">
+                {quorum.quorum} of {quorum.masternodeCount}
+              </p>
+              <div className="mt-1 flex items-center gap-1.5 flex-wrap">
+                <SourceTag source={quorum.source} />
+                <span className="text-xs text-[var(--text-tertiary)]">threshold, not observed</span>
+              </div>
+            </>
+          ) : loading ? (
+            <p className="text-sm text-[var(--text-tertiary)]">Measuring live…</p>
+          ) : liveQuorum && liveQuorum.measured ? (
+            <>
+              <p className="text-sm text-[var(--text-primary)]">
+                {liveQuorum.value.quorum} of {liveQuorum.value.masternodeCount}
+                <span className="text-[var(--text-tertiary)]">
+                  {' '}
+                  · {liveQuorum.value.standby} standby · {liveQuorum.value.penalized} penalized
+                </span>
+              </p>
+              <div className="mt-1 flex items-center gap-1.5 flex-wrap">
+                <LiveMeasuredTag />
+                <span title={LIVE_QUORUM_BASIS_NOTE} className="text-xs text-[var(--text-tertiary)]">
+                  ⌊2n/3⌋+1 of the live active set — formula, not chain-reported
+                </span>
+              </div>
+              <span className="block text-xs text-[var(--text-tertiary)] mt-0.5">
+                block {liveQuorum.value.blockNumber.toLocaleString()}
+                {liveQuorum.value.epoch != null ? ` · epoch ${liveQuorum.value.epoch.toLocaleString()}` : ''}
+              </span>
+            </>
+          ) : (
+            <UnmeasuredChip
+              label="Quorum: unmeasured"
+              reason={
+                liveQuorum && !liveQuorum.measured
+                  ? liveQuorum.reason
+                  : fetchError ?? 'The live quorum request completed without returning a payload.'
+              }
+            />
+          )}
           <div className="mt-1.5">
             {!quorum.observedQuorum.measured && (
               <UnmeasuredChip label="Observed QC: unmeasured" reason={quorum.observedQuorum.reason} />

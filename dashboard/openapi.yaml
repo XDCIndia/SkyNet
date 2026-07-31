@@ -5950,7 +5950,7 @@ paths:
           description: Missing or invalid chainId
   /api/v1/stats/xdpos-panel:
     get:
-      summary: XDPoS consensus panel data for the /stats page (#913 phase 2)
+      summary: XDPoS consensus panel data for the /stats page (#913 phase 2, #921)
       description: >-
         Server-side data for the honest XDPoS consensus panel: the real
         validator set (skynet.masternode_snapshots) and the measured epoch
@@ -5959,13 +5959,24 @@ paths:
         chain the masternode-snapshot collector observes; every other
         chainId gets an explicit unmeasured reason (no chain_id column,
         single-chain collector) rather than a silently reused mainnet
-        value. Requires chainId query param.
+        value. Also returns `liveQuorum` (#921): for chains with a
+        configured RPC (chainSpecificRpcUrl — today 50 and 51), a live
+        XDPoS_getMasternodesByNumber("latest") call derives the real active
+        masternode count and a floor(2n/3)+1 quorum threshold from it,
+        cached briefly (~20s) with a short (~2.5s) RPC timeout; a failed,
+        timed-out, or malformed response yields `measured: false` with a
+        reason naming the cause, never the registry constant. Chains
+        without a configured RPC get `liveQuorum: null` — unchanged from
+        #920's registry_verified/registry_unverified/assumed_default
+        labelling. Requires chainId query param.
       operationId: getXdposPanel
       tags: [v1, stats]
       security: []
       responses:
         '200':
-          description: Validator set (Measured<>) and measuredEpoch for the requested chain
+          description: >-
+            Validator set (Measured<>), measuredEpoch, and liveQuorum
+            (Measured<LiveQuorumInfo> | null) for the requested chain
         '400':
           description: Missing or invalid chainId
   /api/v1/stats/node-baselines:

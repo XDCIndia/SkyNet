@@ -220,6 +220,20 @@ export function hasVerifiedConstants(chainId: number): boolean {
   return REGISTRY[chainId]?.constantsVerified === true;
 }
 
+/**
+ * Whether `chainId` has a dedicated RPC env var name configured at all
+ * (`rpcEnvKey !== ''`) — today true only for 50 and 51. This is just the env
+ * VAR NAME, never the resolved URL/value, so it is safe to call from client
+ * components (e.g. to decide whether to show a "measuring live…" transitional
+ * state) without leaking a secret or an RPC URL. The actual value lookup
+ * (and the null-on-missing-endpoint behaviour) stays server-side in
+ * lib/rpc.ts's chainSpecificRpcUrl() — this only mirrors its "does this
+ * chain even have a configured key" half (#921).
+ */
+export function hasConfiguredRpcEnvKey(chainId: number): boolean {
+  return getChainConfig(chainId).rpcEnvKey !== '';
+}
+
 /** All chains with explicit registry entries. */
 export function listChains(): ChainConfig[] {
   return Object.values(REGISTRY);
