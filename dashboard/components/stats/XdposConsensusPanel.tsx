@@ -218,7 +218,7 @@ export default function XdposConsensusPanel({
               {fetchError}
             </p>
           ) : !data ? (
-            <UnmeasuredChip reason="Validator set not available." />
+            <UnmeasuredChip reason="The validator-set request completed without returning a payload, so no snapshot of skynet.masternode_snapshots was read for this chain." />
           ) : data.validatorSet.measured ? (
             <p className="text-sm text-[var(--text-primary)]">
               {data.validatorSet.value.active} active
