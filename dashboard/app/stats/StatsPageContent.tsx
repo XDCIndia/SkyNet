@@ -501,16 +501,20 @@ export default function StatsPageContent({
               </div>
             )}
 
-            {/* ②a Recent blocks live ticker (RT-UI-1, revamped #916): fleet
-                mode ('all') gets a row per fresh chain instead of collapsing
-                to chartChainId's single slice — see RecentBlocksProps. */}
-            <RecentBlocks
-              recentByChain={blocks?.recent ?? null}
-              networks={nodes.network ?? []}
-              selected={selected}
-              coinbasesByChain={coinbasesByChain}
-              onSelectNetwork={handleNetworkChange}
-            />
+            {/* ②a Recent blocks (RT-UI-1, revamped #916, collapsed #936):
+                chain-mode only now — fleet mode ('all') folded into the
+                chain board above (its chevron + Seen column). Rendering this
+                only for a concrete chain selection means the board's own
+                "All chains" view never carries a second, duplicate block
+                panel underneath it (#936 step 2's whole point). */}
+            {selected !== 'all' && (
+              <RecentBlocks
+                recentByChain={blocks?.recent ?? null}
+                networks={nodes.network ?? []}
+                chainId={selected}
+                coinbasesByChain={coinbasesByChain}
+              />
+            )}
 
             {/* ②a.1 Chain-level stalled banner (#913 closing item) — scoped to
                 the same effective single chain as the XDPoS/propagation
