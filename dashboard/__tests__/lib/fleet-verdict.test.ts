@@ -261,7 +261,12 @@ describe('buildAttentionList', () => {
       { chainId: 5151, chainLabel: 'Devnet 5151', liveness: 'stalled', activeNodeCount: 12, tipAge: null },
     ];
     const chain = liveChain();
-    const failing = evaluateNode({ blockNumber: 0, active: true, coverage: noBaseline, propagation: noBaseline }, chain);
+    // Deliberately NOT blockNumber: 0. Since #927, a reported height of 0 is
+    // treated as "no height reported" (ethstats sends 0 for that) and yields
+    // `unmeasured`, not `failing` — so a 0 here would silently stop exercising
+    // the failing branch and this ordering assertion would pass for the wrong
+    // reason. A genuinely far-behind height keeps the alarm reachable.
+    const failing = evaluateNode({ blockNumber: 100_000, active: true, coverage: noBaseline, propagation: noBaseline }, chain);
     const degraded = evaluateNode(
       { blockNumber: 202480, active: true, coverage: { current: 0.3, baseline: 1.0, bucketCount: 20 }, propagation: noBaseline },
       chain
