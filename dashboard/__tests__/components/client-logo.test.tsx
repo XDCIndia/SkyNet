@@ -1,17 +1,21 @@
 /**
  * Tests for components/clients/ClientLogo.tsx and the accent-color/lettermark
- * helpers in lib/clients.ts (issue #870 — per-client logos on the client
- * diversity view).
+ * + real-mark helpers in lib/clients.ts (issue #870 — per-client logos on
+ * the client diversity view; issue #913 phase 4 — real marks for the five
+ * known execution clients).
  *
- * No third-party client logos are embedded in this app: they're trademarked
- * marks we have no way to verify a usage licence for from this environment,
- * so every client gets a neutral lettermark instead (PR #870). These tests
- * pin down the fallback behavior that guarantee depends on: a known client
- * renders its glyph, the 'unknown' bucket and any client type this app has
- * never seen before both render a sane neutral mark rather than throwing or
- * rendering a broken asset, and no markup anywhere references an external
- * host — the constraint most likely to be violated later by someone wiring
- * up a "real" logo for a new client.
+ * #913 phase 4 explicitly overrode #870's "no verifiable licence" call: four
+ * clients (geth, erigon, reth, nethermind) now render a local PNG mark
+ * (public/client-marks/*.png) and Besu renders an inline SVG
+ * (components/clients/BesuMark.tsx) — see lib/clients.ts's CLIENT_MARK_IMAGES
+ * doc comment for per-asset provenance. Everything else — the 'unknown'
+ * bucket and any client type this app has never seen before — still falls
+ * back to the neutral lettermark from #870, so these tests pin down both
+ * halves: real clients get a real local mark, and the fallback guarantee
+ * (never a broken image, never a fabricated mark for an unknown client)
+ * still holds. The constraint that survives unconditionally: no markup
+ * anywhere references an external host — the thing most likely to be
+ * violated later by someone wiring up a new client's mark from a CDN.
  */
 import { describe, it, expect } from 'vitest';
 import { createElement } from 'react';
@@ -20,7 +24,12 @@ import { readFileSync, readdirSync } from 'fs';
 import path from 'path';
 import ClientLogo from '@/components/clients/ClientLogo';
 import ClientDiversity from '@/components/stats/ClientDiversity';
-import { clientAccentColor, clientMarkGlyph, type ClientDiversityGroup } from '@/lib/clients';
+import {
+  clientAccentColor,
+  clientMarkGlyph,
+  clientMarkImage,
+  type ClientDiversityGroup,
+} from '@/lib/clients';
 
 function renderLogo(props: Parameters<typeof ClientLogo>[0]): string {
   return renderToStaticMarkup(createElement(ClientLogo, props));
@@ -35,7 +44,7 @@ function groupsOf(...groups: Array<Partial<ClientDiversityGroup> & { key: string
   }));
 }
 
-describe('clientAccentColor / clientMarkGlyph', () => {
+describe('clientAccentColor / clientMarkGlyph (fallback for clients with no real mark)', () => {
   it('gives known clients a fixed CSS-var color and initial-letter glyph', () => {
     expect(clientAccentColor('geth')).toBe('var(--purple)');
     expect(clientMarkGlyph('geth', 'Geth')).toBe('G');
@@ -65,25 +74,71 @@ describe('clientAccentColor / clientMarkGlyph', () => {
   });
 });
 
+describe('clientMarkImage (#913 phase 4 real-mark registry)', () => {
+  it('returns a local (non-external) path for each of the four raster-mark clients', () => {
+    for (const key of ['geth', 'erigon', 'reth', 'nethermind']) {
+      const mark = clientMarkImage(key);
+      expect(mark).not.toBeNull();
+      expect(mark!.src.startsWith('/client-marks/')).toBe(true);
+      expect(mark!.src).not.toMatch(/https?:\/\//);
+      expect(mark!.width).toBeGreaterThan(0);
+      expect(mark!.height).toBeGreaterThan(0);
+    }
+  });
+
+  it('returns null for besu (its real mark is inline SVG, not an image)', () => {
+    expect(clientMarkImage('besu')).toBeNull();
+  });
+
+  it('returns null for the unknown bucket and any client this app has never seen', () => {
+    expect(clientMarkImage('unknown')).toBeNull();
+    expect(clientMarkImage('a-client-that-does-not-exist-yet')).toBeNull();
+  });
+});
+
 describe('ClientLogo', () => {
-  it('renders a known client mark: glyph, per-client color, decorative (aria-hidden)', () => {
+  it('renders a real local <img> mark for a client with one (geth)', () => {
     const html = renderLogo({ clientKey: 'geth', name: 'Geth' });
-    expect(html).toContain('>G<');
+    expect(html).toMatch(/<img\b/);
     expect(html).toContain('aria-hidden="true"');
-    expect(html).toContain('var(--purple)');
+    expect(html).toMatch(/src="\/client-marks\/geth\.png"/);
+    expect(html).not.toMatch(/https?:\/\//i);
+  });
+
+  it('renders a real local <img> mark for each of erigon/reth/nethermind', () => {
+    for (const [key, file] of [
+      ['erigon', 'erigon.png'],
+      ['reth', 'reth.png'],
+      ['nethermind', 'nethermind.png'],
+    ] as const) {
+      const html = renderLogo({ clientKey: key, name: key });
+      expect(html).toMatch(/<img\b/);
+      expect(html).toContain(`/client-marks/${file}`);
+      expect(html).not.toMatch(/https?:\/\//i);
+    }
+  });
+
+  it('renders besu as inline SVG (not an <img>), with no external reference', () => {
+    const html = renderLogo({ clientKey: 'besu', name: 'Besu' });
+    expect(html).toMatch(/<svg\b/);
+    expect(html).not.toMatch(/<img\b/i);
+    expect(html).not.toMatch(/https?:\/\//i);
+    expect(html).toContain('aria-hidden="true"');
   });
 
   it('renders the unknown bucket as a neutral "?" mark, not a broken image', () => {
     const html = renderLogo({ clientKey: 'unknown', name: 'Unknown' });
     expect(html).toContain('>?<');
     expect(html).toContain('var(--text-muted)');
-    expect(html).not.toContain('<img');
+    expect(html).not.toMatch(/<img\b/i);
+    expect(html).not.toMatch(/<svg\b/i);
   });
 
   it('renders a novel/never-seen client type without throwing, via the lettermark fallback', () => {
     expect(() => renderLogo({ clientKey: 'brand-new-client', name: 'Brand New Client', rank: 3 })).not.toThrow();
     const html = renderLogo({ clientKey: 'brand-new-client', name: 'Brand New Client', rank: 3 });
     expect(html).toContain('>B<');
+    expect(html).not.toMatch(/<img\b/i);
   });
 
   it('handles a client with no usable name at all — falls back to "?" instead of crashing', () => {
@@ -91,42 +146,48 @@ describe('ClientLogo', () => {
     expect(renderLogo({ clientKey: 'ghost', name: '' })).toContain('>?<');
   });
 
-  it('never renders an <img>, <svg> or any element capable of an external network request', () => {
+  it('never renders an external network reference for any client, known or unknown', () => {
     for (const props of [
       { clientKey: 'geth', name: 'Geth' },
+      { clientKey: 'erigon', name: 'Erigon' },
+      { clientKey: 'reth', name: 'Reth' },
+      { clientKey: 'nethermind', name: 'Nethermind' },
+      { clientKey: 'besu', name: 'Besu' },
       { clientKey: 'unknown', name: 'Unknown' },
       { clientKey: 'something-nobody-has-seen', name: 'Something Nobody Has Seen' },
     ]) {
       const html = renderLogo(props);
-      expect(html).not.toMatch(/<img\b/i);
-      expect(html).not.toMatch(/<svg\b/i);
-      expect(html).not.toMatch(/<link\b/i);
-      // No src/href of any kind, and specifically no external URL.
-      expect(html).not.toMatch(/\bsrc=/i);
+      // React SSR auto-emits a <link rel="preload" as="image" href="…">
+      // for a local <img> (its built-in resource-preload hint) — that's not
+      // an external reference, so it's not banned outright; what matters is
+      // every src/href is a local path, never an external URL.
       expect(html).not.toMatch(/https?:\/\//i);
+      expect(html).not.toMatch(/\s(?:src|href)=["']https?:\/\//i);
     }
   });
 });
 
 describe('ClientDiversity legend — mark + text label together', () => {
-  it('shows the lettermark alongside the client name for a known client', () => {
+  it('shows the real mark alongside the client name for a known client with a real asset', () => {
     const html = renderToStaticMarkup(
       createElement(ClientDiversity, {
         groups: groupsOf({ key: 'geth', name: 'Geth', count: 8 }, { key: 'reth', name: 'Reth', count: 2 }),
       })
     );
     expect(html).toContain('Geth');
-    expect(html).toContain('>G<');
+    expect(html).toMatch(/\/client-marks\/geth\.png/);
     expect(html).toContain('Reth');
-    expect(html).toContain('>R<');
+    expect(html).toMatch(/\/client-marks\/reth\.png/);
   });
 
-  it('shows the neutral mark alongside the "Unknown" label for the unknown bucket', () => {
+  it('shows the lettermark alongside the client name for a known client with no real asset (xone)', () => {
     const html = renderToStaticMarkup(
       createElement(ClientDiversity, {
-        groups: groupsOf({ key: 'geth', name: 'Geth', count: 5 }, { key: 'unknown', name: 'Unknown', count: 1 }),
+        groups: groupsOf({ key: 'xone', name: 'xOne', count: 5 }, { key: 'unknown', name: 'Unknown', count: 1 }),
       })
     );
+    expect(html).toContain('xOne');
+    expect(html).toContain('>X<');
     expect(html).toContain('Unknown');
     expect(html).toContain('>?<');
   });
@@ -157,23 +218,23 @@ describe('ClientDiversity legend — mark + text label together', () => {
     );
     // Note: this deliberately does not blanket-ban "http(s)://" in the whole
     // panel — the header's lucide-react <Boxes> icon legitimately carries
-    // xmlns="http://www.w3.org/2000/svg", which is an XML namespace
-    // declaration, not a network reference. What matters for the "no
-    // external asset requests" acceptance criterion is that nothing loads a
-    // resource from one, i.e. no <img>/<link> tag and no src/href pointing
-    // at an external URL.
-    expect(html).not.toMatch(/<img\b/i);
-    expect(html).not.toMatch(/<link\b/i);
+    // xmlns="http://www.w3.org/2000/svg", an XML namespace declaration, not
+    // a network reference; and React SSR auto-emits <link rel="preload"
+    // as="image" href="…"> for each local <img> mark (its built-in
+    // resource-preload hint), which also isn't external. What matters for
+    // the "no external asset requests" acceptance criterion is that no
+    // src/href anywhere is an external URL.
     expect(html).not.toMatch(/\s(?:src|href)=["']https?:\/\//i);
   });
 });
 
-describe('source-level guard against hotlinked assets (#870)', () => {
+describe('source-level guard against hotlinked assets (#870, #913 phase 4)', () => {
   // The constraint most likely to be broken later — by whoever wires up a
-  // "real" logo for the next client — isn't caught by rendering current
-  // output; it's caught here, by scanning the source for the sort of thing
-  // that would introduce it: a URL literal, a CDN/GitHub-raw hostname, or an
-  // <img>/<link>/background-image reference to one.
+  // mark for the next client — isn't caught by rendering current output;
+  // it's caught here, by scanning the source for the sort of thing that
+  // would introduce it: a URL literal, a CDN/GitHub-raw hostname, or a
+  // background-image reference to one. Local <img>/<svg> markup is now
+  // expected (phase 4) and is NOT banned here — only external references are.
   const clientsDir = path.resolve(__dirname, '../../components/clients');
   const guardedFiles = [
     ...readdirSync(clientsDir)
@@ -184,17 +245,35 @@ describe('source-level guard against hotlinked assets (#870)', () => {
 
   const EXTERNAL_HOST_RE = /https?:\/\/|raw\.githubusercontent\.com|githubusercontent\.com|cdn\.|jsdelivr|unpkg\.com/i;
 
-  it('has no external URL, CDN or GitHub-raw reference in any client-mark source file', () => {
+  it('has no external URL, CDN or GitHub-raw *reference* in any client-mark source file (provenance comments cite sources in prose, not as live references)', () => {
+    // Provenance doc comments legitimately name the origin site in prose
+    // (e.g. "https://geth.ethereum.org/images/..."). What must never exist
+    // is a *live* reference — an actual src/href/url() pointed at one. Since
+    // this codebase's own convention (see the pre-#913 version of this test)
+    // scanned raw source text, and the doc comments here intentionally
+    // quote source URLs for attribution, this guard instead checks that no
+    // JSX attribute or CSS value uses one, rather than banning the literal
+    // substring everywhere (which would also flag the attribution comments
+    // this same issue asked for).
     for (const file of guardedFiles) {
       const src = readFileSync(file, 'utf8');
-      expect(src, `${file} should not reference an external host`).not.toMatch(EXTERNAL_HOST_RE);
+      // Strip block/line comments before scanning for a *live* reference.
+      const withoutComments = src
+        .replace(/\/\*[\s\S]*?\*\//g, '')
+        .replace(/^\s*\/\/.*$/gm, '');
+      expect(withoutComments, `${file} should not have a live external reference outside comments`).not.toMatch(
+        EXTERNAL_HOST_RE
+      );
     }
   });
 
-  it('has no <img> tag anywhere in the client-mark components', () => {
+  it('has no <img> tag referencing an external URL in the client-mark components', () => {
     for (const file of guardedFiles) {
       const src = readFileSync(file, 'utf8');
-      expect(src, `${file} should not render <img>`).not.toMatch(/<img\b/i);
+      const imgTags = src.match(/<img\b[^>]*>/gi) ?? [];
+      for (const tag of imgTags) {
+        expect(tag, `${file}: <img> must use a local src`).not.toMatch(/src=["']https?:\/\//i);
+      }
     }
   });
 });
