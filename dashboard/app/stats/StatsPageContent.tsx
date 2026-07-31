@@ -9,6 +9,7 @@ import StatsNodeTable from '@/components/stats/StatsNodeTable';
 import StatsSummaryTiles from '@/components/stats/StatsSummaryTiles';
 import RecentBlocks from '@/components/stats/RecentBlocks';
 import ClientDiversity from '@/components/stats/ClientDiversity';
+import XdposConsensusPanel from '@/components/stats/XdposConsensusPanel';
 import StatsCharts from '@/components/stats/StatsCharts';
 import { LoadingState } from '@/components/ui/LoadingState';
 import { useWebSocket } from '@/lib/hooks/useWebSocket';
@@ -268,6 +269,19 @@ export default function StatsPageContent({
               chainLabel={chartChainId != null ? networkLabel(chartChainId) : null}
               stale={chartChainStale}
             />
+
+            {/* ②a.5 XDPoS consensus panel (#913 phase 2) — chain-scoped, so it
+                follows the same effective single-chain context the charts/
+                recent-blocks ticker use (chartChainId: the selection, or the
+                highest-block chain when viewing 'all'). */}
+            {chartChainId != null && (
+              <XdposConsensusPanel
+                chainId={chartChainId}
+                chainLabel={networkLabel(chartChainId)}
+                blockNumber={bestBlocks[chartChainId] ?? null}
+                latestProducer={latestProducers[chartChainId]}
+              />
+            )}
 
             {/* ②b Client diversity (ethernodes-style share of the listed fleet) */}
             <ClientDiversity

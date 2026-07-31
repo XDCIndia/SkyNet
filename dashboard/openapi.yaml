@@ -5921,6 +5921,26 @@ paths:
           description: Unknown network or invalid format
         '401':
           description: Unauthorized
+  /api/v1/stats/xdpos-panel:
+    get:
+      summary: XDPoS consensus panel data for the /stats page (#913 phase 2)
+      description: >-
+        Server-side data for the honest XDPoS consensus panel: the real
+        validator set (skynet.masternode_snapshots) and the measured epoch
+        reference used to cross-check the panel's registry-derived epoch
+        arithmetic. Both are only ever populated for chain 50 — the single
+        chain the masternode-snapshot collector observes; every other
+        chainId gets an explicit unmeasured reason (no chain_id column,
+        single-chain collector) rather than a silently reused mainnet
+        value. Requires chainId query param.
+      operationId: getXdposPanel
+      tags: [v1, stats]
+      security: []
+      responses:
+        '200':
+          description: Validator set (Measured<>) and measuredEpoch for the requested chain
+        '400':
+          description: Missing or invalid chainId
   /api/v1/status:
     get:
       summary: List status
