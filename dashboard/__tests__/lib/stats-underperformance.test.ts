@@ -26,6 +26,7 @@ import {
   evaluateNode,
   summariseFleet,
   buildChainVerdictContext,
+  ZERO_HEIGHT_UNMEASURED_REASON,
   type NodeVerdict,
   type ChainVerdictContext,
 } from '@/lib/stats-underperformance';
@@ -405,6 +406,75 @@ describe('evaluateNode', () => {
       expect(v.components.lag.details.behind).toBe(202480 - 169125);
       expect(v.components.lag.score).toBe(20);
     }
+  });
+
+  // =========================================================================
+  // #927 — block_height = 0 sentinel must never grade as "0 blocks behind"
+  // (at-head) nor "behind the full tip" (failing). Both directions asserted:
+  // a 0 reading produces no behind verdict, and a real laggard still flags.
+  // =========================================================================
+  describe('#927 — block_height 0 sentinel', () => {
+    it('blockNumber === 0 produces no behind verdict — reads unmeasured with the sentinel reason, never "failing"', () => {
+      // gp5-109-mainnet shape, measured live (2026-07-31): is_active=true,
+      // block_height pinned at 0 across every one of 1,390 samples in a 6h
+      // window (min=max=0), no block_propagation rows at all (so coverage/
+      // propagation are also unmeasured) — the shape of a node that has
+      // never once relayed a real block, not a node at genesis.
+      const v = evaluateNode(
+        { blockNumber: 0, active: true, coverage: noBaseline, propagation: noBaseline },
+        liveChain()
+      );
+      expect(v.state).toBe('unmeasured');
+      if (v.state === 'unmeasured') expect(v.reason).toBe(ZERO_HEIGHT_UNMEASURED_REASON);
+    });
+
+    it('blockNumber === 0 is NOT "0 blocks behind" (at-head) even though 0 <= COMMIT_DEPTH_BLOCKS', () => {
+      // The pre-fix expression `Math.max(0, tip - 0)` would have produced the
+      // FULL tip as `behind` (failing), but a naive `blockNumber <=
+      // COMMIT_DEPTH_BLOCKS` reading of the raw value would go the other way
+      // and misread it as caught-up. Neither is correct — assert the lag
+      // component itself never resolves a score at all for this input.
+      const v = evaluateNode(
+        { blockNumber: 0, active: true, coverage: noBaseline, propagation: noBaseline },
+        liveChain()
+      );
+      expect(v.state).not.toBe('at-head');
+      expect(v.state).not.toBe('failing');
+    });
+
+    it('does not silently exclude a zero-height node with healthy baselines either — same "unmeasured, weight renormalized" path as a null blockNumber (existing precedent), lag stays unreachable but the node still gets a verdict', () => {
+      // Mirrors the existing null-blockNumber test above (weight 0.5 boundary
+      // from coverage+propagation alone) — #927 requires 0 to behave exactly
+      // like "no block height" for grading purposes, never worse (silently
+      // dropped) and never better (a fabricated lag score).
+      const v = evaluateNode(
+        {
+          blockNumber: 0,
+          active: true,
+          coverage: { current: 0.9, baseline: 0.9, bucketCount: 20 },
+          propagation: { current: 100, baseline: 100, bucketCount: 20 },
+        },
+        liveChain()
+      );
+      expect(v.state).toBe('at-head');
+      if (v.state === 'at-head') {
+        expect(v.components.lag.score).toBeNull();
+        expect(v.components.lag.unmeasuredReason).toBe(ZERO_HEIGHT_UNMEASURED_REASON);
+        expect(v.components.lag.details.behind).toBeNull();
+      }
+    });
+
+    it('reachability stays intact: a genuinely lagging node (blockNumber > 0) still flags failing — re-verified live 2026-07-31 (xdclabs-v12-xone-prod-validator-0xcd0775, block_height 184245 vs chain 34093 tip 217558, blocks_fresh=true)', () => {
+      const v = evaluateNode(
+        { blockNumber: 184245, active: true, coverage: noBaseline, propagation: noBaseline },
+        liveChain({ tip: measuredValue(217558), periodMs: 2002.23 })
+      );
+      expect(v.state).toBe('failing');
+      if (v.state === 'failing') {
+        expect(v.components.lag.details.behind).toBe(217558 - 184245);
+        expect(v.components.lag.score).toBe(20);
+      }
+    });
   });
 
   it('a node with only baseline signals measured and no lag score reads unmeasured, not scored off 0.5 weight of data', () => {
