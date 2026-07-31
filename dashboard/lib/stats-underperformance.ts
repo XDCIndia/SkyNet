@@ -39,6 +39,18 @@
  * self-relative (each node vs. its own trailing baseline) rather than
  * cross-client.
  *
+ * One carve-out to "passes by construction" (#927): ethstats overloads the
+ * literal value `0` as its own "no height reported" sentinel — the same
+ * value a node would report if it genuinely held only the genesis block.
+ * Measured live: 7 of 124 nodes sat at exactly `block_height = 0` across
+ * every sample in a 6h window (13,013/13,013 for three chain-5151 nodes),
+ * never once ticking up — unlike a real genesis resync, which climbs (the
+ * 34093 validator was observed at ~36k and rising). `behind` must therefore
+ * treat `blockNumber === 0` the same as `blockNumber == null` (see
+ * `evaluateNode`), never as "0 blocks behind" (at-head) nor as "behind the
+ * full tip" (failing) — both are a fabricated verdict from a value that was
+ * never a real height.
+ *
  * ── Gate 0 — chain liveness (must run before any node is scored) ───────
  * Chain 5151 measured: tip block_ts ~39 h stale, 12 "active" nodes, every
  * one reporting `behind = 0` against a stale reference. A lag-only rule
@@ -460,6 +472,11 @@ export interface NodeBaselineInput {
 }
 
 export interface NodeVerdictInput {
+  /** Node's self-reported chain height. `0` is ethstats' own "no height
+   *  reported" sentinel, not a real height at genesis — see `ZERO_HEIGHT_UNMEASURED_REASON`
+   *  and the file header (#927). `evaluateNode` special-cases it; do not
+   *  pre-filter it out before calling this function, or the "unmeasured,
+   *  reason named" outcome required by #927 is lost. */
   blockNumber: number | null;
   /** Signal C: reuses the already-shipped is_active ladder (last_seen >= now
    *  - 5min) — this module does not re-derive staleness. */
@@ -467,6 +484,21 @@ export interface NodeVerdictInput {
   coverage: NodeBaselineInput;
   propagation: NodeBaselineInput;
 }
+
+/**
+ * #927: ethstats sends the literal value `0` both when a client has not
+ * reported a height at all and (in principle) for a node that holds only
+ * the genesis block — the two are indistinguishable from this field alone,
+ * and in production the pattern is the former: a node genuinely resyncing
+ * from genesis reports a climbing height, while every node observed at 0
+ * stayed pinned there across 6h/13,013 consecutive samples. `evaluateNode`
+ * therefore reads `blockNumber === 0` as "not reported", never as a
+ * measured lag of 0 (at-head) or the full tip (failing). Refined from the
+ * issue's suggested copy to drop the "in every sample" claim this function
+ * cannot itself verify — it sees only the latest reported value.
+ */
+export const ZERO_HEIGHT_UNMEASURED_REASON =
+  'node reports block height 0 — ethstats also uses 0 to mean "no height reported", indistinguishable from a node at genesis, so this reading cannot be graded as lag';
 
 export interface VerdictComponents {
   lag: ComponentInput<LagDetails>;
@@ -517,6 +549,20 @@ export function evaluateNode(node: NodeVerdictInput, chain: ChainVerdictContext)
       weight: LAG_WEIGHT,
       score: null,
       unmeasuredReason: chain.tip.reason,
+      details: { behind: null, lagSeconds: null, periodMs: chain.periodMs },
+    };
+  } else if (node.blockNumber === 0) {
+    // #927: 0 is ethstats' "not reported" sentinel, not a real height — see
+    // ZERO_HEIGHT_UNMEASURED_REASON and the file header. Handled ahead of
+    // evaluateLag (rather than folded into its `behind == null` branch) so
+    // this gets its own accurate reason instead of evaluateLag's generic
+    // "node reports no block height", which is reserved for blockNumber
+    // being entirely absent.
+    lag = {
+      key: 'lag',
+      weight: LAG_WEIGHT,
+      score: null,
+      unmeasuredReason: ZERO_HEIGHT_UNMEASURED_REASON,
       details: { behind: null, lagSeconds: null, periodMs: chain.periodMs },
     };
   } else {
