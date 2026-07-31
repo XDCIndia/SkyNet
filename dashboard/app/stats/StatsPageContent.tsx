@@ -4,9 +4,8 @@ import { useEffect, useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { Activity } from 'lucide-react';
 import DashboardLayout from '@/components/DashboardLayout';
-import NetworkSelector from '@/components/stats/NetworkSelector';
 import StatsNodeTable from '@/components/stats/StatsNodeTable';
-import StatsSummaryTiles from '@/components/stats/StatsSummaryTiles';
+import ChainBoard from '@/components/stats/ChainBoard';
 import RecentBlocks from '@/components/stats/RecentBlocks';
 import ClientDiversity from '@/components/stats/ClientDiversity';
 import XdposConsensusPanel from '@/components/stats/XdposConsensusPanel';
@@ -338,8 +337,41 @@ export default function StatsPageContent({
           </div>
         ) : (
           <>
-            {/* ② Summary tiles */}
-            <StatsSummaryTiles nodes={nodes} selected={selected} networkCount={chainIds.length} />
+            {/* ② Chain board (#925 step 3) — replaces the summary tiles and
+                the network selector as the page's primary navigation: one
+                row per chain with live nodes, attention-sorted (stalled ->
+                failing -> degraded -> quiet). Clicking a row calls
+                handleNetworkChange exactly like the old selector did, so
+                `?net=` deep links and the RT-SERVER-2 chain-scoped WS
+                subscription (the effect above) are unchanged.
+                Shown only for the fleet-wide view: once a specific chain is
+                selected, that same subscription narrows the `nodes`/`blocks`
+                payloads to ONE chain (see the effect above), so a board
+                needing every chain's data would silently go stale for every
+                chain but the selected one. The "All chains" link below is
+                the removed selector's replacement for getting back. */}
+            {selected === 'all' ? (
+              <ChainBoard
+                network={nodes.network ?? []}
+                nodes={nodes.nodes ?? []}
+                chainVerdictContext={chainVerdictContext}
+                nodeBaselines={nodeBaselines}
+                blocksCharts={blocks?.charts ?? null}
+                onSelectChain={handleNetworkChange}
+                now={now}
+              />
+            ) : (
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleNetworkChange('all')}
+                  className="inline-flex items-center gap-1 text-sm text-[var(--accent-blue)] hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-blue)]"
+                >
+                  ← All chains
+                </button>
+                <h2 className="text-base font-medium text-[var(--text-primary)]">{networkLabel(selected)}</h2>
+              </div>
+            )}
 
             {/* ②a Recent blocks live ticker (RT-UI-1, revamped #916): fleet
                 mode ('all') gets a row per fresh chain instead of collapsing
@@ -409,11 +441,10 @@ export default function StatsPageContent({
               trendLink
             />
 
-            {/* ③ Network selector (chain ids from live data) */}
-            <div className="flex items-center justify-between gap-3 flex-wrap">
-              <h2 className="text-base font-medium text-[var(--text-secondary)]">Nodes</h2>
-              <NetworkSelector chainIds={chainIds} selected={selected} onChange={handleNetworkChange} />
-            </div>
+            {/* ③ Node table heading — the network selector is removed
+                (#925 step 3); the chain board above and the "All chains"
+                link are now the only ways to change `selected`. */}
+            <h2 className="text-base font-medium text-[var(--text-secondary)]">Nodes</h2>
 
             {/* ④ Node table */}
             <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl overflow-hidden">
