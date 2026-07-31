@@ -148,6 +148,26 @@ export function getChainConfig(chainId: number): ChainConfig {
   return REGISTRY[chainId] ?? fallbackConfig(chainId);
 }
 
+/**
+ * Whether `chainId` has an explicit entry in this file's REGISTRY, as
+ * opposed to falling back to fallbackConfig()'s guessed defaults (#913
+ * phase 2 — the XDPoS panel must tell a user which of the two produced the
+ * epochLength/quorum/masternodeCount it is showing).
+ *
+ * This is a narrower claim than "these numbers are independently verified
+ * for this chain": every REGISTRY entry except 50/51 copies the mainnet
+ * 900/73/108 constants verbatim (see the 34093 entry's own comment — "no
+ * authoritative … source found"). `hasRegistryEntry` only tells a caller
+ * "this chain has a dedicated object in the registry file", not "someone
+ * confirmed its real XDPoS parameters" — callers presenting the
+ * registry/assumed distinction to a user should phrase it that way (e.g.
+ * "registry value (lib/chains.ts)" vs "assumed default — no registry entry
+ * for this chain"), not as a stronger verified/unverified claim.
+ */
+export function hasRegistryEntry(chainId: number): boolean {
+  return Object.prototype.hasOwnProperty.call(REGISTRY, chainId);
+}
+
 /** All chains with explicit registry entries. */
 export function listChains(): ChainConfig[] {
   return Object.values(REGISTRY);

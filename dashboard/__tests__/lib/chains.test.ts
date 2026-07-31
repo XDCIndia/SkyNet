@@ -9,6 +9,7 @@ import {
   isFavouriteChain,
   byFavouriteThenId,
   sortChainIdsByFavourite,
+  hasRegistryEntry,
 } from '@/lib/chains';
 
 describe('chain registry (#495)', () => {
@@ -71,6 +72,21 @@ describe('chain registry (#495)', () => {
 
   it('DEFAULT_CHAIN_ID is mainnet', () => {
     expect(DEFAULT_CHAIN_ID).toBe(50);
+  });
+
+  it('hasRegistryEntry (#913 phase 2) is true only for chains with an explicit REGISTRY object', () => {
+    expect(hasRegistryEntry(50)).toBe(true);
+    expect(hasRegistryEntry(51)).toBe(true);
+    expect(hasRegistryEntry(5151)).toBe(true);
+    expect(hasRegistryEntry(34093)).toBe(true);
+  });
+
+  it('hasRegistryEntry is false for chain 20931 and any other unlisted chain', () => {
+    // #913 phase 2: chain 20931 has no registry entry — its epochLength,
+    // masternodeCount and quorum are the fallbackConfig() guesses, which
+    // callers must label "assumed default", never "registry".
+    expect(hasRegistryEntry(20931)).toBe(false);
+    expect(hasRegistryEntry(999999)).toBe(false);
   });
 
   it('34093 has a registry entry so it is no longer indistinguishable from an unknown chain', () => {
