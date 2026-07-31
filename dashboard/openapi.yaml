@@ -6027,6 +6027,29 @@ paths:
           description: chainId, lastBlockNumber, lastBlockTs, historicalPeriodMs (any of the latter three may be null)
         '400':
           description: Missing or invalid chainId
+  /api/v1/stats/dead-chains:
+    get:
+      summary: Last-seen timestamps for chains with history but no live nodes (#925 step 3)
+      description: >-
+        Backs the /stats chain board's "N chains have history but no live
+        nodes" disclosure. The nodes payload's network summaries already say
+        WHICH chain ids have zero currently-live (stale-filtered) nodes
+        right now (nodeCount === 0), but v_stats_network carries no
+        last-seen column to say WHEN a dead chain last reported anything.
+        This is a single, unguarded, fleet-wide aggregate over
+        skynet.nodes (MAX(last_seen) GROUP BY chain_id) — cheap (561 rows
+        fleet-wide at last measurement) and standalone (does not touch
+        lib/stats-payload.ts/ws-server.ts). No query params: unlike
+        chain-tip/node-baselines (scoped to the live chains on screen), the
+        dead-chain set is fleet-wide by construction.
+      operationId: getDeadChains
+      tags: [v1, stats]
+      security: []
+      responses:
+        '200':
+          description: lastSeenByChain, a map of chainId (string) to ISO last_seen timestamp or null
+        '500':
+          description: Query failure
   /api/v1/status:
     get:
       summary: List status
