@@ -162,6 +162,23 @@ describe('producerChip', () => {
     expect(chip.title).toContain('1 recently-reporting monitored node ');
     expect(chip.title).not.toContain('nodes on this network');
   });
+
+  // #935 — a non-sealed block's miner is 0x0000…0000; it must never earn a
+  // correlation chip even if a (malformed) coinbaseCounts map somehow still
+  // carried a zero-address key (coinbaseShareCountsByChain excludes it
+  // upstream — see lib/stats-row.test.ts — but this is defence in depth).
+  it('never renders a chip for the zero-address miner, even if the map has a stray zero-address key', () => {
+    const zero = '0x0000000000000000000000000000000000000000';
+    const chip = producerChip(zero, { [zero]: 7 });
+    expect(chip.label).toBeNull();
+    expect(chip.title).toBeNull();
+  });
+
+  it('never renders a chip for the zero-address miner case-insensitively', () => {
+    const zero = '0x0000000000000000000000000000000000000000';
+    const chip = producerChip(zero.toUpperCase(), { [zero]: 7 });
+    expect(chip.label).toBeNull();
+  });
 });
 
 // ===========================================================================

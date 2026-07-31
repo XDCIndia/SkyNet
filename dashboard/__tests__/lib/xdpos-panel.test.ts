@@ -19,6 +19,10 @@ import {
   MASTERNODE_SNAPSHOT_CHAIN_ID,
   QC_UNMEASURED_REASON,
   VALIDATOR_SET_UNMEASURED_REASON,
+  isZeroAddress,
+  ZERO_ADDRESS,
+  deriveObservedProducerSet,
+  OBSERVED_PRODUCER_BASIS_NOTE,
   type ValidatorSetCounts,
 } from '@/lib/xdpos-panel';
 
@@ -276,5 +280,156 @@ describe('liveQuorumFromRpcResult — #921 live measurement, never a registry fa
       expect(result.value.standby).toBe(0);
       expect(result.value.penalized).toBe(0);
     }
+  });
+});
+
+describe('isZeroAddress (#935)', () => {
+  it('is true for the canonical zero address', () => {
+    expect(isZeroAddress(ZERO_ADDRESS)).toBe(true);
+    expect(isZeroAddress('0x0000000000000000000000000000000000000000')).toBe(true);
+  });
+
+  it('is true case-insensitively', () => {
+    expect(isZeroAddress(ZERO_ADDRESS.toUpperCase())).toBe(true);
+  });
+
+  it('is false for a real address, null, undefined and the empty string', () => {
+    expect(isZeroAddress('0x951312719a8a501336ddd0fd2fdf4cd199733157')).toBe(false);
+    expect(isZeroAddress(null)).toBe(false);
+    expect(isZeroAddress(undefined)).toBe(false);
+    expect(isZeroAddress('')).toBe(false);
+  });
+});
+
+// ===========================================================================
+// #935 — deriveObservedProducerSet. The chain 747 shape from the epic: 4
+// real producers (3,665 / 3,604 / 3,600 / 3,599 blocks) plus 602 blocks
+// mined by the zero address, which must never be counted as a 5th producer.
+// ===========================================================================
+describe('deriveObservedProducerSet (#935)', () => {
+  const CHAIN_747_PRODUCERS = [
+    { miner: '0x951312719a8a501336ddd0fd2fdf4cd199733157', blocks: 3665 },
+    { miner: '0xcdf377d06cd26a6db8d2e00ae46662e6421e148c', blocks: 3604 },
+    { miner: '0x70f2c2aa31d12eda0cfe8015eeecffbb0deb87b2', blocks: 3600 },
+    { miner: '0x476ad27b00ab81391abf28d1df1e874880790763', blocks: 3599 },
+  ];
+
+  it('derives 4 real producers -> quorum 3 of 4, matching deriveQuorumThreshold(4)', () => {
+    const result = deriveObservedProducerSet({
+      chainId: 747,
+      producerCounts: CHAIN_747_PRODUCERS,
+      windowStartBlock: 1,
+      windowEndBlock: 13491,
+    });
+    expect(result.measured).toBe(true);
+    if (result.measured) {
+      expect(result.value.producers).toHaveLength(4);
+      expect(result.value.quorum).toBe(3);
+      expect(result.value.quorum).toBe(deriveQuorumThreshold(4));
+      expect(result.value.quorum).not.toBe(73);
+    }
+  });
+
+  it('excludes a zero-address row even though a naive COUNT(DISTINCT miner) would have made it a 5th producer', () => {
+    const withZero = [...CHAIN_747_PRODUCERS, { miner: ZERO_ADDRESS, blocks: 602 }];
+    const result = deriveObservedProducerSet({
+      chainId: 747,
+      producerCounts: withZero,
+      windowStartBlock: 1,
+      windowEndBlock: 13491,
+    });
+    expect(result.measured).toBe(true);
+    if (result.measured) {
+      // 4, not 5 — the naive count the epic explicitly warns against.
+      expect(result.value.producers).toHaveLength(4);
+      expect(result.value.producers.some((p) => p.miner === ZERO_ADDRESS)).toBe(false);
+      expect(result.value.quorum).toBe(3);
+    }
+  });
+
+  it('excludes the zero address case-insensitively (defence in depth)', () => {
+    const result = deriveObservedProducerSet({
+      chainId: 747,
+      producerCounts: [...CHAIN_747_PRODUCERS, { miner: ZERO_ADDRESS.toUpperCase(), blocks: 602 }],
+      windowStartBlock: 1,
+      windowEndBlock: 13491,
+    });
+    expect(result.measured).toBe(true);
+    if (result.measured) expect(result.value.producers).toHaveLength(4);
+  });
+
+  it('excludes null/blank miner rows and non-positive block counts', () => {
+    const result = deriveObservedProducerSet({
+      chainId: 747,
+      producerCounts: [
+        ...CHAIN_747_PRODUCERS,
+        { miner: null, blocks: 5 },
+        { miner: '', blocks: 5 },
+        { miner: '0xghost000000000000000000000000000000ghost', blocks: 0 },
+      ],
+      windowStartBlock: 1,
+      windowEndBlock: 13491,
+    });
+    expect(result.measured).toBe(true);
+    if (result.measured) expect(result.value.producers).toHaveLength(4);
+  });
+
+  it('sorts producers most-productive first', () => {
+    const result = deriveObservedProducerSet({
+      chainId: 747,
+      producerCounts: CHAIN_747_PRODUCERS,
+      windowStartBlock: 1,
+      windowEndBlock: 13491,
+    });
+    expect(result.measured).toBe(true);
+    if (result.measured) {
+      expect(result.value.producers[0]!.miner).toBe('0x951312719a8a501336ddd0fd2fdf4cd199733157');
+      expect(result.value.producers[0]!.blocks).toBe(3665);
+      expect(result.value.producers[3]!.blocks).toBe(3599);
+    }
+  });
+
+  it('lowercases producer addresses in the result', () => {
+    const result = deriveObservedProducerSet({
+      chainId: 747,
+      producerCounts: [{ miner: '0xABCDEF0000000000000000000000000000000123', blocks: 10 }],
+      windowStartBlock: 1,
+      windowEndBlock: 100,
+    });
+    expect(result.measured).toBe(true);
+    if (result.measured) expect(result.value.producers[0]!.miner).toBe('0xabcdef0000000000000000000000000000000123');
+  });
+
+  it('is unmeasured, naming the sample window, when nothing non-zero was observed', () => {
+    const result = deriveObservedProducerSet({
+      chainId: 20250,
+      producerCounts: [{ miner: ZERO_ADDRESS, blocks: 40 }],
+      windowStartBlock: 100,
+      windowEndBlock: 200,
+    });
+    expect(result.measured).toBe(false);
+    if (!result.measured) {
+      expect(result.reason).toContain('20250');
+      expect(result.reason).toContain('100');
+      expect(result.reason).toContain('200');
+      expect(result.reason.toLowerCase()).not.toContain('not available');
+      expect(result.reason.toLowerCase()).not.toContain('no data');
+    }
+  });
+
+  it('is unmeasured when producerCounts is empty', () => {
+    const result = deriveObservedProducerSet({
+      chainId: 999999,
+      producerCounts: [],
+      windowStartBlock: 1,
+      windowEndBlock: 1,
+    });
+    expect(result.measured).toBe(false);
+  });
+
+  it('OBSERVED_PRODUCER_BASIS_NOTE states the lower-bound caveat and explicitly disclaims the on-chain registry', () => {
+    expect(OBSERVED_PRODUCER_BASIS_NOTE.toLowerCase()).toContain('lower bound');
+    expect(OBSERVED_PRODUCER_BASIS_NOTE.toLowerCase()).toContain('not the on-chain masternode list');
+    expect(OBSERVED_PRODUCER_BASIS_NOTE.toLowerCase()).toContain('not a live rpc read');
   });
 });

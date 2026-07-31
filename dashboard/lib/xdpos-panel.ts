@@ -391,3 +391,110 @@ export function liveQuorumFromRpcResult(
     measuredAt: new Date().toISOString(),
   });
 }
+
+// ---------------------------------------------------------------------------
+// #935 — observed-producer quorum, the SECOND basis in the priority order
+// this epic establishes:
+//
+//   1. Measured · live RPC — chains with a configured RPC endpoint
+//      (chainSpecificRpcUrl(chainId) !== null, today 50/51). Shipped in #921/
+//      #922 above; untouched by this section.
+//   2. Observed producers (this section) — every OTHER chain that has
+//      produced at least one block with a non-zero `miner` in
+//      skynet.stats_blocks within the sample window.
+//   3. Assumed default / registry constant (ChainParamSource above) — only
+//      when a chain has produced nothing observable at all in the window.
+//
+// Chain 747 (no registry entry) previously fell all the way to tier 3 and
+// rendered the mainnet-inherited "73 of 108", when its real, measurable set
+// is 4 distinct producers -> quorum 3 of 4 (deriveQuorumThreshold(4) === 3).
+//
+// This is explicitly a LOWER BOUND on the registered validator set, never
+// the set itself: a standby or penalised validator that produced no block
+// inside the sample window will not appear as a distinct miner, so the
+// count can only under-state the true size. Presenting it as anything more
+// authoritative would repeat #920's exact defect ("Registry" read as
+// "verified") one issue later — see OBSERVED_PRODUCER_BASIS_NOTE below,
+// which every caller must surface alongside the number.
+// ---------------------------------------------------------------------------
+
+/** The all-zeros address ethstats reports as `miner` on non-sealed blocks —
+ *  never a validator, and never countable as one. Shared by every module
+ *  that reads a `miner`/`coinbase` field (this file, lib/stats-row.ts,
+ *  lib/recent-blocks.ts) so the guard is written exactly once (#935: "the
+ *  easiest thing to reintroduce"). */
+export const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
+
+/** Case-insensitive zero-address check. */
+export function isZeroAddress(address: string | null | undefined): boolean {
+  return !!address && address.toLowerCase() === ZERO_ADDRESS;
+}
+
+export interface ObservedProducer {
+  /** Lowercased 0x address. */
+  miner: string;
+  /** Blocks this address produced inside the sample window. */
+  blocks: number;
+}
+
+export interface ObservedProducerSet {
+  chainId: number;
+  /** Distinct non-zero producers observed in the window, most-productive first. */
+  producers: ObservedProducer[];
+  /** deriveQuorumThreshold(producers.length) — see OBSERVED_PRODUCER_BASIS_NOTE. */
+  quorum: number;
+  /** Inclusive block-number bounds of the window actually scanned. */
+  windowStartBlock: number;
+  windowEndBlock: number;
+}
+
+/**
+ * Shown next to any observed-producer quorum value. States both the
+ * lower-bound caveat and the sample window so it is never mistaken for the
+ * on-chain masternode list or a live RPC read (#935).
+ */
+export const OBSERVED_PRODUCER_BASIS_NOTE =
+  'Counted from distinct non-zero block producers (miner) in skynet.stats_blocks over the stated block window — a LOWER BOUND on the registered validator set, since a standby or penalised validator that produced no block in the window will not appear. Not the on-chain masternode list, and not a live RPC read.';
+
+/**
+ * Turn per-miner block counts from the sample window into an observed
+ * quorum, or `unmeasured` when nothing non-zero was observed at all (caller
+ * then falls back to #920's registry_verified/registry_unverified/
+ * assumed_default rendering — tier 3 of the priority order above).
+ *
+ * Re-filters null/blank/zero-address miners itself regardless of what the
+ * SQL caller already excluded — defence in depth, the same posture as
+ * `validatorSetForChain`'s chainId re-check above: this exclusion is named
+ * in the epic as "the easiest thing to reintroduce", so it must hold even if
+ * a future caller's WHERE clause regresses.
+ */
+export function deriveObservedProducerSet(params: {
+  chainId: number;
+  producerCounts: ReadonlyArray<{ miner: string | null | undefined; blocks: number }>;
+  windowStartBlock: number;
+  windowEndBlock: number;
+}): Measured<ObservedProducerSet> {
+  const { chainId, producerCounts, windowStartBlock, windowEndBlock } = params;
+  const real = producerCounts.filter(
+    (p): p is { miner: string; blocks: number } =>
+      !!p.miner && !isZeroAddress(p.miner) && p.blocks > 0
+  );
+
+  if (real.length === 0) {
+    return unmeasured<ObservedProducerSet>(
+      `No non-zero block producer observed for chain ${chainId} in blocks ${windowStartBlock.toLocaleString('en-US')}–${windowEndBlock.toLocaleString('en-US')} — falling back to the registry/assumed quorum constant.`
+    );
+  }
+
+  const producers = real
+    .map((p) => ({ miner: p.miner.toLowerCase(), blocks: p.blocks }))
+    .sort((a, b) => b.blocks - a.blocks);
+
+  return measuredValue<ObservedProducerSet>({
+    chainId,
+    producers,
+    quorum: deriveQuorumThreshold(producers.length),
+    windowStartBlock,
+    windowEndBlock,
+  });
+}
