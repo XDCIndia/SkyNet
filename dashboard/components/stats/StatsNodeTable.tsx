@@ -33,6 +33,13 @@ import {
   type NodeBaselineInput,
   type NodeVerdict,
 } from '@/lib/stats-underperformance';
+import {
+  filterNodesNeedingAttention,
+  attentionListDataState,
+  groupDormantReasons,
+  type AttentionFilterResult,
+} from '@/lib/stats-attention-filter';
+import type { DataState } from '@/lib/data-state';
 
 export interface StatsNodeTableProps {
   nodes: StatsNode[];
@@ -90,6 +97,22 @@ export interface StatsNodeTableProps {
    * they show.
    */
   listId?: string | number;
+  /**
+   * #925 step 4: render only the rows that need attention — failing,
+   * degraded, offline, or unmeasured-with-a-reason (lib/stats-attention-
+   * filter.ts `filterNodesNeedingAttention`) — with positively-confirmed-
+   * healthy ('at-head') nodes counted, not listed. A "show all nodes"
+   * toggle (rendered by this component) restores the full, unfiltered
+   * census on demand. Defaults to `false` so every existing caller (the
+   * static /share/[token] SSR snapshot, and this table's own single-chain
+   * drill-in view in StatsPageContent.tsx) keeps today's full-census
+   * behaviour unchanged; StatsPageContent.tsx opts in only for its 'all'
+   * ("every chain") view. Pagination (#872/#768), grouping, and flash-key
+   * identity (#879) are untouched by this — they operate on whichever row
+   * array results, exactly as they already tolerate the row count changing
+   * on every ~10s WS push for reasons unrelated to filtering.
+   */
+  exceptionsFirst?: boolean;
 }
 
 /** Pure helper: slice a sorted list into a page window. */
@@ -130,6 +153,33 @@ export function listIdentityChanged(prev: ListIdentity, next: ListIdentity): boo
 export function clampPage(page: number, totalPages: number): number {
   const safeTotalPages = Math.max(1, totalPages);
   return Math.min(Math.max(page, 1), safeTotalPages);
+}
+
+/**
+ * #925 step 4: folds the "show all nodes" toggle into the same list-identity
+ * signal #872's `listIdentityChanged` already uses to decide whether to
+ * reset pagination to page 1. Toggling exceptions-only <-> full census is a
+ * deliberate view swap — the user asked for a DIFFERENT logical list, the
+ * same kind of event as switching chains — so it must reset to page 1 too,
+ * never land on whatever page happened to be valid for the other list.
+ *
+ * Deliberately NOT folded into a change to `listIdentityChanged` itself
+ * (that function stays untouched, per the epic's "keep #872 internals
+ * untouched" constraint) — this only composes the KEY fed into it. The
+ * other half of the pagination sharp edge — a node organically entering or
+ * leaving the attention set on a routine WS push — does NOT change this
+ * identity (same `listId`, same `showAllNodes`) and is handled entirely by
+ * the pre-existing `clampPage` effect reacting to `totalPages`, exactly as
+ * it already handles any other row-count change. Pure and exported for
+ * direct unit testing, same precedent as `listIdentityChanged`/`clampPage`.
+ */
+export function effectiveListIdentity(
+  listId: string | number,
+  exceptionsFirst: boolean,
+  showAllNodes: boolean
+): string | number {
+  if (!exceptionsFirst) return listId;
+  return `${String(listId)}::${showAllNodes ? 'all' : 'attention'}`;
 }
 
 /**
@@ -848,6 +898,90 @@ function ChainHeaderRow({
   );
 }
 
+/**
+ * #925 step 4: the exceptions-first summary bar + "show all nodes" toggle.
+ * Rendered only when the caller opts into `exceptionsFirst` (StatsPageContent
+ * passes it in 'all' mode only). Always states the healthy count instead of
+ * letting rows silently vanish (the "counted, not listed" contract), and
+ * always distinguishes the three non-negotiable empty outcomes
+ * (lib/stats-attention-filter.ts `attentionListDataState`) — an earned
+ * all-clear, "nothing evaluable yet" with a named reason, or still loading —
+ * rather than ever collapsing them into the same quiet blank space. The
+ * `unmeasured` reason is rendered in an always-open `<details>` (readable
+ * without a mouse — tap/keyboard, never `title=`), matching the convention
+ * FleetVerdictPanel's own attention rows already use.
+ */
+function AttentionModeBar({
+  result,
+  dataState,
+  dormantReasons,
+  showAllNodes,
+  onToggle,
+}: {
+  result: AttentionFilterResult;
+  dataState: DataState;
+  dormantReasons: ReturnType<typeof groupDormantReasons>;
+  showAllNodes: boolean;
+  onToggle: () => void;
+}) {
+  const { attentionNodes, healthyCount, dormantCount, totalCount } = result;
+  const nodeWord = (n: number) => `node${n === 1 ? '' : 's'}`;
+  const toggleLabel = showAllNodes
+    ? 'Show only nodes needing attention'
+    : `Show all ${totalCount} ${nodeWord(totalCount)}`;
+
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b border-[var(--border-subtle)] text-sm">
+      <div className="text-[var(--text-secondary)]">
+        {showAllNodes ? (
+          <span>
+            Showing all {totalCount} {nodeWord(totalCount)} · {attentionNodes.length} need attention ·{' '}
+            {healthyCount} at head
+            {dormantCount > 0 ? ` · ${dormantCount} not yet evaluated` : ''}
+          </span>
+        ) : attentionNodes.length > 0 ? (
+          <span>
+            {attentionNodes.length} of {totalCount} {nodeWord(totalCount)} need attention · {healthyCount} at head, not
+            shown{dormantCount > 0 ? ` · ${dormantCount} not yet evaluated, not shown` : ''}
+          </span>
+        ) : dataState.status === 'empty' ? (
+          <span className="text-[var(--success)]">
+            ✓ No nodes need attention — all {totalCount} measured {nodeWord(totalCount)} at head.
+          </span>
+        ) : dataState.status === 'unmeasured' ? (
+          <details open>
+            <summary className="cursor-pointer select-none text-[var(--text-tertiary)]">
+              ? Nothing to show as an exception yet — that is not the same as all clear
+            </summary>
+            <p className="mt-1 text-xs text-[var(--text-tertiary)]">{dataState.reason}</p>
+            {dormantReasons.length > 1 && (
+              <ul className="mt-1 text-xs text-[var(--text-tertiary)] list-disc list-inside">
+                {dormantReasons.map(r => (
+                  <li key={r.reason}>
+                    {r.count} {nodeWord(r.count)}: {r.reason}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </details>
+        ) : (
+          <span>Loading node verdicts…</span>
+        )}
+      </div>
+      {totalCount > 0 && (
+        <button
+          type="button"
+          aria-pressed={showAllNodes}
+          onClick={onToggle}
+          className="inline-flex items-center px-2.5 py-1.5 rounded-xl text-[var(--accent-blue)] hover:bg-[var(--bg-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-blue)] transition-colors"
+        >
+          {toggleLabel}
+        </button>
+      )}
+    </div>
+  );
+}
+
 interface ColumnDef {
   key: string;
   label: string;
@@ -878,17 +1012,67 @@ export default function StatsNodeTable({
   nodeBaselines,
   pageSize = DEFAULT_PAGE_SIZE,
   listId = 'all',
+  exceptionsFirst = false,
 }: StatsNodeTableProps) {
+  // #925 step 4: 'all' mode's exceptions-first filter. Reuses the exact same
+  // per-row verdict resolution the Flags column already computes
+  // (`resolveNodeVerdict`) — never a second definition of "needs attention".
+  // Computed unconditionally (cheap: one pass over `nodes`) so the summary
+  // bar's counts stay correct even while `showAllNodes` is true.
+  const attentionResult = useMemo(
+    () =>
+      filterNodesNeedingAttention(nodes, (node) =>
+        resolveNodeVerdict(node, nodeRowKey(node), chainVerdictContext, nodeBaselines)
+      ),
+    [nodes, chainVerdictContext, nodeBaselines]
+  );
+  const attentionDataState = useMemo(() => attentionListDataState(attentionResult), [attentionResult]);
+  // Only meaningful to a viewer when attentionDataState is 'unmeasured' (see
+  // AttentionModeBar), but cheap (one more O(n) pass over a ~80-row fleet) to
+  // always have ready rather than conditionally skipping the memo.
+  const dormantReasons = useMemo(
+    () =>
+      groupDormantReasons(nodes, (node) =>
+        resolveNodeVerdict(node, nodeRowKey(node), chainVerdictContext, nodeBaselines)
+      ),
+    [nodes, chainVerdictContext, nodeBaselines]
+  );
+
+  // "Show all nodes" restores the full census on demand (the epic's own
+  // migration-step name for this control). Defaults to false — exceptions-
+  // first IS the default view. Irrelevant when `exceptionsFirst` is false
+  // (every other caller keeps today's unfiltered behaviour unconditionally).
+  const [showAllNodes, setShowAllNodes] = useState(false);
+
+  // Reset the toggle back to its exceptions-first default whenever the
+  // caller actually switches to a different logical list (a different chain
+  // filter) — mirrors the same "a real identity change resets view state"
+  // convention #872 established for pagination, so a user re-entering 'all'
+  // mode from a chain drill-in always starts on the exceptions-first view
+  // rather than silently inheriting whatever they left it on last time.
+  const rawListIdRef = useRef(listId);
+  useEffect(() => {
+    if (rawListIdRef.current !== listId) {
+      setShowAllNodes(false);
+    }
+    rawListIdRef.current = listId;
+  }, [listId]);
+
+  // The rows that actually reach the existing sort/group/paginate/flash
+  // pipeline below — pre-filtered, never restructuring that pipeline itself
+  // (the epic's own constraint: "same table component, pre-filtered rows").
+  const effectiveNodes = exceptionsFirst && !showAllNodes ? attentionResult.attentionNodes : nodes;
+
   // Default sort: blockNumber descending, nulls last.
   const sorted = useMemo(
     () =>
-      [...nodes].sort((a, b) => {
+      [...effectiveNodes].sort((a, b) => {
         if (a.blockNumber == null && b.blockNumber == null) return 0;
         if (a.blockNumber == null) return 1;
         if (b.blockNumber == null) return -1;
         return b.blockNumber - a.blockNumber;
       }),
-    [nodes]
+    [effectiveNodes]
   );
 
   // #768: paginate the node list so the DOM never grows unbounded.
@@ -909,15 +1093,27 @@ export default function StatsNodeTable({
   // must land on the last valid page (the clamp effect below), not jump
   // back to page 1, so folding "count changed" into this key would fight
   // that behaviour.
-  const identityRef = useRef<ListIdentity>({ listId, pageSize });
+  //
+  // #925 step 4: `effectiveListId` folds `showAllNodes` into that same
+  // identity signal — toggling "show all nodes" is exactly the same kind of
+  // event as switching chains (the user deliberately swapped to a
+  // DIFFERENT logical list, exceptions-only vs. full census), so it must
+  // reset to page 1 too, never land on whatever page happened to be valid
+  // for the other list. Organic shrink/growth of the SAME list (a node
+  // entering or leaving the attention set on a routine WS push) does NOT
+  // change `effectiveListId` and is handled below by the existing
+  // `clampPage` effect exactly as it already handles any other row-count
+  // change — no new logic needed for that half of the sharp edge.
+  const effectiveListId = effectiveListIdentity(listId, exceptionsFirst, showAllNodes);
+  const identityRef = useRef<ListIdentity>({ listId: effectiveListId, pageSize });
   useEffect(() => {
     const prev = identityRef.current;
-    const next: ListIdentity = { listId, pageSize };
+    const next: ListIdentity = { listId: effectiveListId, pageSize };
     if (listIdentityChanged(prev, next)) {
       setPage(1);
     }
     identityRef.current = next;
-  }, [listId, pageSize]);
+  }, [effectiveListId, pageSize]);
 
   // #872: independent safety net — if the list shrank (fewer rows on this
   // chain, nodes dropping off between broadcasts, etc.) enough that the
@@ -939,15 +1135,25 @@ export default function StatsNodeTable({
   // elements remount and their one-shot CSS animations re-run even when the
   // same node changes in consecutive pushes. Mutating the refs during render
   // is deliberate and deterministic (React's "previous props" pattern).
+  //
+  // #925 step 4: diffed against `effectiveNodes` (the post-filter set),
+  // never the raw `nodes` prop — a no-op change when `exceptionsFirst` is
+  // off (effectiveNodes === nodes). With the filter active, a node that was
+  // already present but hidden (healthy) and then starts needing attention
+  // is, from this diff's point of view, "not present in prev" the moment it
+  // becomes visible, so `diffChangedNodeKeys`' own "a node appearing for the
+  // first time counts as changed" rule (see its doc comment) makes that
+  // row's very first appearance flash in — exactly the moment a viewer
+  // scanning the filtered list most needs their eye drawn to it.
   const prevRef = useRef<StatsNode[] | null>(null);
   const flashGenRef = useRef(new Map<string, number>());
-  const changedKeys = diffChangedNodeKeys(prevRef.current, nodes);
+  const changedKeys = diffChangedNodeKeys(prevRef.current, effectiveNodes);
   for (const key of changedKeys) {
     flashGenRef.current.set(key, (flashGenRef.current.get(key) ?? 0) + 1);
   }
   useEffect(() => {
-    prevRef.current = nodes;
-  }, [nodes]);
+    prevRef.current = effectiveNodes;
+  }, [effectiveNodes]);
 
   // #913 phase 1: row expansion state, keyed on the same stable rowKey used
   // for React reconciliation (#879) — never on array index.
@@ -1005,8 +1211,26 @@ export default function StatsNodeTable({
   // preferable to threading render state across pages for a rare edge case.
   const pageGroups = useMemo(() => groupNodesByChain(pageNodes), [pageNodes]);
 
+  // #925 step 4: only when the filter actually removed every row (there IS
+  // data, exceptions-first is active and not bypassed by "show all nodes")
+  // does the generic "No nodes reporting" text get replaced by the
+  // three-way honest empty-state message — a caller with no data at all
+  // (attentionResult.totalCount === 0) still gets "No nodes reporting",
+  // unchanged, exactly like every existing caller of this table today.
+  const showingAttentionEmptyState =
+    exceptionsFirst && !showAllNodes && attentionResult.totalCount > 0 && sorted.length === 0;
+
   return (
     <div className="overflow-x-auto">
+      {exceptionsFirst && (
+        <AttentionModeBar
+          result={attentionResult}
+          dataState={attentionDataState}
+          dormantReasons={dormantReasons}
+          showAllNodes={showAllNodes}
+          onToggle={() => setShowAllNodes(v => !v)}
+        />
+      )}
       <table className="w-full text-sm tracking-[-0.15px]">
         <caption className="sr-only">Network nodes — block, peer, latency and consensus status per node</caption>
         <thead className="sticky top-0 bg-[var(--bg-header)] z-10">
@@ -1026,7 +1250,15 @@ export default function StatsNodeTable({
           {sorted.length === 0 && (
             <tr>
               <td colSpan={COLUMNS.length} className="px-4 py-8 text-center text-[var(--text-tertiary)]">
-                No nodes reporting
+                {showingAttentionEmptyState
+                  ? // The AttentionModeBar above already states which of the
+                    // three outcomes this is (all-clear / not-evaluable /
+                    // loading) with its own reason — this row must not
+                    // repeat (or contradict) that with a second, generic
+                    // "No nodes reporting" that reads as "the fleet is
+                    // empty" when it is actually "nothing needs attention".
+                    'See the summary above — every node was accounted for as healthy, unmeasured, or hidden by the filter.'
+                  : 'No nodes reporting'}
               </td>
             </tr>
           )}
