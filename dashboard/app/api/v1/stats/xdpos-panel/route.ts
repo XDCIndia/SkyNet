@@ -2,17 +2,26 @@ import { NextRequest, NextResponse } from 'next/server';
 import { queryOne, queryAll } from '@/lib/db';
 import { getCurrentEpoch } from '@/lib/consensus-epoch';
 import { chainSpecificRpcUrl } from '@/lib/rpc';
-import { withCacheMem } from '@/lib/cache';
+import { withCacheMem, memGet, memSet } from '@/lib/cache';
 import { unmeasured, type Measured } from '@/lib/measured-contract';
 import {
   MASTERNODE_SNAPSHOT_CHAIN_ID,
   validatorSetForChain,
   liveQuorumFromRpcResult,
   deriveObservedProducerSet,
+  missedRoundsFromRpcResult,
+  networkConsensusConfigFromRpcResult,
+  v2BlockFromRpcResult,
+  deriveTimeoutRate,
   ZERO_ADDRESS,
   type ValidatorSetCounts,
   type LiveQuorumInfo,
   type ObservedProducerSet,
+  type MissedRoundsInfo,
+  type NetworkConsensusConfig,
+  type V2BlockInfo,
+  type V2BlockSample,
+  type TimeoutRateInfo,
 } from '@/lib/xdpos-panel';
 
 export const dynamic = 'force-dynamic';
@@ -28,15 +37,31 @@ export const dynamic = 'force-dynamic';
 const LIVE_QUORUM_RPC_TIMEOUT_MS = 2_500;
 const LIVE_QUORUM_CACHE_TTL_MS = 20_000;
 
-async function fetchLiveQuorumUncached(chainId: number): Promise<Measured<LiveQuorumInfo>> {
-  // chainSpecificRpcUrl(), never getRpcUrl() — getRpcUrl() silently falls
-  // back to mainnet for any chain without its own rpcEnvKey (#826), which
-  // would report mainnet's masternode set mislabeled as this chain's.
+/**
+ * Shared low-level XDPoS JSON-RPC caller (#941) — every method this route
+ * fetches (getMasternodesByNumber, and #941's getMissedRoundsInEpochByBlockNum
+ * / networkInformation / getV2BlockByNumber) goes through this one place for
+ * URL resolution, timeout and error-message shape, so the four fetchers
+ * cannot drift into subtly different failure behaviour.
+ *
+ * chainSpecificRpcUrl(), never getRpcUrl() — getRpcUrl() silently falls back
+ * to mainnet for any chain without its own rpcEnvKey (#826), which would
+ * report mainnet's consensus state mislabeled as this chain's — the worst
+ * possible version of that bug for data this sensitive (misattributing real
+ * validator misbehaviour to the wrong operators).
+ */
+async function callXdposRpc(
+  chainId: number,
+  method: string,
+  params: unknown[],
+  timeoutMs: number
+): Promise<{ ok: true; result: unknown } | { ok: false; reason: string }> {
   const rpcUrl = chainSpecificRpcUrl(chainId);
   if (!rpcUrl) {
-    return unmeasured<LiveQuorumInfo>(
-      `Chain ${chainId} has no dedicated RPC endpoint configured (chainSpecificRpcUrl returned null) — cannot measure its live masternode set.`
-    );
+    return {
+      ok: false,
+      reason: `Chain ${chainId} has no dedicated RPC endpoint configured (chainSpecificRpcUrl returned null) — cannot measure ${method}.`,
+    };
   }
 
   let response: Response;
@@ -44,45 +69,44 @@ async function fetchLiveQuorumUncached(chainId: number): Promise<Measured<LiveQu
     response = await fetch(rpcUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        jsonrpc: '2.0',
-        id: 1,
-        method: 'XDPoS_getMasternodesByNumber',
-        params: ['latest'],
-      }),
-      signal: AbortSignal.timeout(LIVE_QUORUM_RPC_TIMEOUT_MS),
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+      signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (err: any) {
     const timedOut = err?.name === 'TimeoutError' || err?.name === 'AbortError';
-    return unmeasured<LiveQuorumInfo>(
-      timedOut
-        ? `Chain ${chainId}'s RPC endpoint did not respond to XDPoS_getMasternodesByNumber within ${LIVE_QUORUM_RPC_TIMEOUT_MS}ms.`
-        : `Chain ${chainId}'s RPC request for XDPoS_getMasternodesByNumber failed: ${err?.message ?? String(err)}.`
-    );
+    return {
+      ok: false,
+      reason: timedOut
+        ? `Chain ${chainId}'s RPC endpoint did not respond to ${method} within ${timeoutMs}ms.`
+        : `Chain ${chainId}'s RPC request for ${method} failed: ${err?.message ?? String(err)}.`,
+    };
   }
 
   if (!response.ok) {
-    return unmeasured<LiveQuorumInfo>(
-      `Chain ${chainId}'s RPC endpoint responded with HTTP ${response.status} to XDPoS_getMasternodesByNumber.`
-    );
+    return { ok: false, reason: `Chain ${chainId}'s RPC endpoint responded with HTTP ${response.status} to ${method}.` };
   }
 
   let json: any;
   try {
     json = await response.json();
-  } catch (err: any) {
-    return unmeasured<LiveQuorumInfo>(
-      `Chain ${chainId}'s RPC endpoint returned a non-JSON response to XDPoS_getMasternodesByNumber.`
-    );
+  } catch {
+    return { ok: false, reason: `Chain ${chainId}'s RPC endpoint returned a non-JSON response to ${method}.` };
   }
 
   if (json?.error) {
-    return unmeasured<LiveQuorumInfo>(
-      `Chain ${chainId}'s RPC endpoint returned a JSON-RPC error for XDPoS_getMasternodesByNumber: ${json.error.message ?? 'unknown error'}.`
-    );
+    return {
+      ok: false,
+      reason: `Chain ${chainId}'s RPC endpoint returned a JSON-RPC error for ${method}: ${json.error.message ?? 'unknown error'}.`,
+    };
   }
 
-  return liveQuorumFromRpcResult(chainId, json?.result);
+  return { ok: true, result: json?.result };
+}
+
+async function fetchLiveQuorumUncached(chainId: number): Promise<Measured<LiveQuorumInfo>> {
+  const call = await callXdposRpc(chainId, 'XDPoS_getMasternodesByNumber', ['latest'], LIVE_QUORUM_RPC_TIMEOUT_MS);
+  if (!call.ok) return unmeasured<LiveQuorumInfo>(call.reason);
+  return liveQuorumFromRpcResult(chainId, call.result as any);
 }
 
 /**
@@ -102,6 +126,108 @@ function getLiveQuorum(chainId: number): Promise<Measured<LiveQuorumInfo>> {
 /** Whether this chain has its own configured RPC endpoint at all — a cheap, env-value-free check so chains with none (5151, 34093, every unregistered chain) never even attempt a fetch chainSpecificRpcUrl() would refuse anyway. */
 function hasConfiguredRpc(chainId: number): boolean {
   return chainSpecificRpcUrl(chainId) !== null;
+}
+
+// ---------------------------------------------------------------------------
+// #941 — missed rounds, measured epoch/period, round + commit status +
+// derived timeout rate. Every one of these is TIER 1 ONLY (no observed/
+// registry fallback the way quorum has): for chains without a configured RPC,
+// callXdposRpc() above short-circuits to `unmeasured` with the no-RPC reason
+// before any network I/O, so these fetchers are safe to call unconditionally
+// for every chain id — no `hasConfiguredRpc` gate needed at the call site.
+// Same short timeout + withCacheMem discipline as #921/#935 above.
+// ---------------------------------------------------------------------------
+const MISSED_ROUNDS_CACHE_TTL_MS = 20_000;
+const V2_BLOCK_CACHE_TTL_MS = 20_000;
+// Consensus config (epochLength/period) is effectively static per chain
+// (changes only on a hardfork) — a much longer TTL than the two above is
+// deliberate, not an oversight.
+const NETWORK_INFO_CACHE_TTL_MS = 300_000;
+// How long the previous XDPoS_getV2BlockByNumber sample is retained for the
+// timeout-rate delta (memGet/memSet, NOT withCacheMem — this is cross-cycle
+// bookkeeping, not a response cache). Long enough to bridge a few
+// V2_BLOCK_CACHE_TTL_MS windows of low traffic without living forever.
+const V2_BLOCK_PREV_SAMPLE_TTL_SECONDS = 600;
+
+async function fetchMissedRoundsUncached(chainId: number): Promise<Measured<MissedRoundsInfo>> {
+  const call = await callXdposRpc(
+    chainId,
+    'XDPoS_getMissedRoundsInEpochByBlockNum',
+    ['latest'],
+    LIVE_QUORUM_RPC_TIMEOUT_MS
+  );
+  if (!call.ok) return unmeasured<MissedRoundsInfo>(call.reason);
+  return missedRoundsFromRpcResult(chainId, call.result as any);
+}
+
+/** Cached wrapper — mirrors getLiveQuorum's caching discipline above. */
+function getMissedRounds(chainId: number): Promise<Measured<MissedRoundsInfo>> {
+  return withCacheMem(`xdpos-missed-rounds:${chainId}`, MISSED_ROUNDS_CACHE_TTL_MS, () =>
+    fetchMissedRoundsUncached(chainId)
+  );
+}
+
+async function fetchNetworkConsensusConfigUncached(chainId: number): Promise<Measured<NetworkConsensusConfig>> {
+  const call = await callXdposRpc(chainId, 'XDPoS_networkInformation', [], LIVE_QUORUM_RPC_TIMEOUT_MS);
+  if (!call.ok) return unmeasured<NetworkConsensusConfig>(call.reason);
+  return networkConsensusConfigFromRpcResult(chainId, call.result as any);
+}
+
+/** Cached wrapper — long TTL (NETWORK_INFO_CACHE_TTL_MS), consensus config essentially never changes outside a hardfork. */
+function getNetworkConsensusConfig(chainId: number): Promise<Measured<NetworkConsensusConfig>> {
+  return withCacheMem(`xdpos-network-info:${chainId}`, NETWORK_INFO_CACHE_TTL_MS, () =>
+    fetchNetworkConsensusConfigUncached(chainId)
+  );
+}
+
+async function fetchV2BlockUncached(chainId: number): Promise<Measured<V2BlockInfo>> {
+  const call = await callXdposRpc(chainId, 'XDPoS_getV2BlockByNumber', ['latest'], LIVE_QUORUM_RPC_TIMEOUT_MS);
+  if (!call.ok) return unmeasured<V2BlockInfo>(call.reason);
+  return v2BlockFromRpcResult(chainId, call.result as any);
+}
+
+/** Cached wrapper — mirrors getLiveQuorum's caching discipline above. */
+function getV2Block(chainId: number): Promise<Measured<V2BlockInfo>> {
+  return withCacheMem(`xdpos-v2block:${chainId}`, V2_BLOCK_CACHE_TTL_MS, () => fetchV2BlockUncached(chainId));
+}
+
+function v2BlockPrevSampleKey(chainId: number): string {
+  return `xdpos-v2block-prev-sample:${chainId}`;
+}
+
+/**
+ * Derive the timeout rate from the current v2Block measurement plus whatever
+ * sample this process previously recorded for the chain (memGet/memSet,
+ * separate from the withCacheMem response cache above — this persists across
+ * TTL cycles so consecutive polls can be diffed). Never fabricates a rate
+ * from a single sample: the first observation for a chain in this process
+ * (or after V2_BLOCK_PREV_SAMPLE_TTL_SECONDS of inactivity) is `unmeasured`
+ * naming that a prior sample is required, exactly like every other
+ * `unmeasured` reason in this route — never a fallback to 0%/100%.
+ */
+function getTimeoutRate(chainId: number, v2Block: Measured<V2BlockInfo>): Measured<TimeoutRateInfo> {
+  if (!v2Block.measured) {
+    return unmeasured<TimeoutRateInfo>(
+      `No current XDPoS_getV2BlockByNumber measurement for chain ${chainId} to derive a timeout rate from: ${v2Block.reason}`
+    );
+  }
+
+  const key = v2BlockPrevSampleKey(chainId);
+  const prev = memGet<V2BlockSample>(key);
+  const curr: V2BlockSample = {
+    round: v2Block.value.round,
+    number: v2Block.value.number,
+    measuredAt: v2Block.value.measuredAt,
+  };
+  memSet(key, curr, V2_BLOCK_PREV_SAMPLE_TTL_SECONDS);
+
+  if (!prev) {
+    return unmeasured<TimeoutRateInfo>(
+      `No prior XDPoS_getV2BlockByNumber sample has been recorded yet for chain ${chainId} in this process — a timeout rate needs two samples taken over time.`
+    );
+  }
+
+  return deriveTimeoutRate(chainId, prev, curr);
 }
 
 // #935 — observed-producer quorum, tier 2 of the basis priority order (tier
@@ -212,6 +338,28 @@ function getObservedProducers(chainId: number): Promise<Measured<ObservedProduce
  * sample window, `unmeasured` when the chain has produced nothing observable
  * at all — the client then falls back to tier 3, exactly as before this
  * change.
+ *
+ * #941 (XDPoS core consensus): four more fields, all TIER 1 ONLY — no
+ * observed/registry fallback exists for any of them, unlike quorum above.
+ * For chains without a configured RPC each is `Measured<T>` with
+ * `measured: false` and a reason naming the no-RPC cause (never `null`,
+ * never a fabricated zero):
+ *   - `missedRounds` — XDPoS_getMissedRoundsInEpochByBlockNum: which
+ *     validator missed which round this epoch. An empty MissedRounds array
+ *     from a live response is a REAL measured 0 (`missedCount: 0`), visually
+ *     and structurally distinct from `unmeasured` (see
+ *     lib/xdpos-panel.ts's missedRoundsFromRpcResult doc comment).
+ *   - `networkConsensusConfig` — XDPoS_networkInformation: measured
+ *     epochLength/period, closing part of #924 for chains 50/51. The client
+ *     reconciles this against lib/chains.ts's registry value via
+ *     resolveEpochLength()/crossCheckEpochLength() rather than one silently
+ *     overriding the other.
+ *   - `v2Block` — XDPoS_getV2BlockByNumber: Round alongside Number, and the
+ *     real `Committed` boolean of the latest observed block.
+ *   - `timeoutRate` — derived from the current `v2Block` sample and whatever
+ *     sample this process previously recorded for the chain; `unmeasured`
+ *     (naming "no prior sample yet") on the first observation, never a
+ *     fabricated rate from a single data point.
  */
 export async function GET(request: NextRequest) {
   try {
@@ -228,8 +376,11 @@ export async function GET(request: NextRequest) {
     let counts: ValidatorSetCounts | null = null;
     let measuredEpoch: number | null = null;
 
-    // The DB read(s) and the live-RPC fetch are independent I/O — run them
-    // concurrently rather than paying every latency serially.
+    // The DB read(s) and the live-RPC fetches are independent I/O — run them
+    // all concurrently rather than paying every latency serially (#941: "up
+    // to three RPC calls... batch or cache them together rather than issuing
+    // them per request" — fired together here, and each independently cached
+    // via withCacheMem so none of them re-hits the network per HTTP request).
     const liveQuorumPromise = hasConfiguredRpc(chainId) ? getLiveQuorum(chainId) : Promise.resolve(null);
     // #935: observed producers is tier 2 of the basis priority — only
     // meaningful for chains without a live-RPC answer (tier 1), so it is
@@ -238,6 +389,14 @@ export async function GET(request: NextRequest) {
     const observedProducersPromise = !hasConfiguredRpc(chainId)
       ? getObservedProducers(chainId)
       : Promise.resolve(null);
+    // #941: missed rounds / measured epoch-period / round+commit are TIER 1
+    // ONLY (no tier-2/3 fallback) — called unconditionally for every chain
+    // id. callXdposRpc() itself short-circuits to `unmeasured` with the
+    // no-RPC reason for chains without a configured endpoint, without any
+    // network I/O, so there is no cost to calling these for e.g. chain 747.
+    const missedRoundsPromise = getMissedRounds(chainId);
+    const networkConsensusConfigPromise = getNetworkConsensusConfig(chainId);
+    const v2BlockPromise = getV2Block(chainId);
 
     if (chainId === MASTERNODE_SNAPSHOT_CHAIN_ID) {
       const row = await queryOne<{
@@ -276,11 +435,28 @@ export async function GET(request: NextRequest) {
     const validatorSet = validatorSetForChain(chainId, counts);
     const liveQuorum = await liveQuorumPromise;
     const observedProducers = await observedProducersPromise;
+    const missedRounds = await missedRoundsPromise;
+    const networkConsensusConfig = await networkConsensusConfigPromise;
+    const v2Block = await v2BlockPromise;
+    // Depends on v2Block (needs its round/number to diff against the
+    // previously recorded sample) — computed after v2Block resolves, not
+    // fired concurrently with it above.
+    const timeoutRate = getTimeoutRate(chainId, v2Block);
 
     return NextResponse.json(
       {
         success: true,
-        data: { chainId, validatorSet, measuredEpoch, liveQuorum, observedProducers },
+        data: {
+          chainId,
+          validatorSet,
+          measuredEpoch,
+          liveQuorum,
+          observedProducers,
+          missedRounds,
+          networkConsensusConfig,
+          v2Block,
+          timeoutRate,
+        },
         timestamp: new Date().toISOString(),
       },
       { headers: { 'Cache-Control': 'public, s-maxage=20, stale-while-revalidate=20' } }
