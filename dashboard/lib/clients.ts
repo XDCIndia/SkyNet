@@ -172,10 +172,13 @@ export function clientMarkGlyph(key: string, name: string): string {
  * #870's "no third-party logo, no verifiable licence" call for this epic —
  * see issue #913's phase-4 section — so five of the fleet's known execution
  * clients get their own published mark instead of the neutral lettermark.
- * Every other client key (the 'unknown' bucket, the legacy 'xdc'/'xone'
- * clients, and any client_type this app has never seen) is untouched and
- * keeps clientMarkGlyph() — never fabricate a mark for a client with no real
- * asset behind it.
+ * Every other client key — the 'unknown' bucket, the legacy 'xdc' client,
+ * xOne ('xone': it IS in KNOWN_CLIENT_KEYS below for coverage purposes, but
+ * no public brand asset for it could be found/verified, so it deliberately
+ * keeps the glyph rather than a fabricated logo — see KNOWN_CLIENT_KEYS'
+ * doc comment), and any client_type this app has never seen — is untouched
+ * and keeps clientMarkGlyph() — never fabricate a mark for a client with no
+ * real asset behind it.
  *
  * Local assets only: no CDN, no remote fetch, nothing under an external
  * `<img src>`. Four are PNG files committed under public/client-marks/,
@@ -313,8 +316,9 @@ export function findSuperminorityRisk(
 }
 
 /**
- * The execution client implementations XDC's multi-client fleet is designed
- * to run (issue #909) — geth, erigon, reth, besu, nethermind.
+ * The client implementations expected in XDC's fleet: the five execution
+ * clients the multi-client fleet is designed to run (issue #909 — geth,
+ * erigon, reth, besu, nethermind) plus xOne (#913 phase 4 — see below).
  *
  * This is NOT an admission allowlist: chain and client admission are both
  * deliberately dynamic (#826), so a client_type this app has never seen
@@ -331,13 +335,24 @@ export function findSuperminorityRisk(
  * telemetry for besu against a list of clients we expect to care about, not
  * by inferring it from data that (by definition) doesn't exist.
  *
+ * xOne ('xone') is included (#913 phase 4, prompted by /stats?net=747):
+ * it is one of the fleet's deployed client implementations, observed on
+ * chains 5151/20931/34093 today, and the owner's ask is precisely that a
+ * chain lacking it — e.g. 747 — should be able to say so ("xOne: not yet
+ * deployed here") instead of xOne being unrepresentable as absent because
+ * nothing ever named it as expected.
+ *
  * The legacy 'xdc' client (the original XDC v2.x node, still deployed
- * alongside the modern fork — see parseClient()'s oldxdc handling) and the
- * 'xone' fork brand are deliberately excluded: they are not part of the
- * geth/erigon/reth/besu/nethermind multi-client-diversity story this view
- * reports on.
+ * alongside the modern fork — see parseClient()'s oldxdc handling) is
+ * deliberately EXCLUDED, and this is a distinct judgment from xOne's
+ * inclusion, not an oversight: 'xdc' is observed on 8+ live chains
+ * including mainnet and Apothem, which are actively migrating OFF it, not
+ * failing to deploy it. Adding it here would render "XDC — not yet
+ * deployed" on the two chains where that is actively false. Being
+ * observed-but-not-expected is the correct state for a legacy client a
+ * network is retiring, so it stays off this list.
  */
-export const KNOWN_CLIENT_KEYS: readonly string[] = ['besu', 'erigon', 'geth', 'nethermind', 'reth'];
+export const KNOWN_CLIENT_KEYS: readonly string[] = ['besu', 'erigon', 'geth', 'nethermind', 'reth', 'xone'];
 
 export type ClientCoverageState = 'present' | 'absent-elsewhere' | 'absent-fleet';
 

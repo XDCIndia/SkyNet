@@ -94,6 +94,10 @@ describe('clientMarkImage (#913 phase 4 real-mark registry)', () => {
     expect(clientMarkImage('unknown')).toBeNull();
     expect(clientMarkImage('a-client-that-does-not-exist-yet')).toBeNull();
   });
+
+  it('returns null for xOne — it is a KNOWN_CLIENT_KEYS entry (#913 phase 4) but has no verified public brand asset, so it keeps the glyph rather than a fabricated logo', () => {
+    expect(clientMarkImage('xone')).toBeNull();
+  });
 });
 
 describe('ClientLogo', () => {
