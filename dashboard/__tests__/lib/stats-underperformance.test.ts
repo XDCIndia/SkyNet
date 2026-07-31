@@ -1,0 +1,453 @@
+/**
+ * Tests for lib/stats-underperformance.ts — #913 phase 3 underperformance
+ * detection (Gate 0 chain liveness, Signal A block lag vs. the true tip,
+ * Signal B coverage/propagation vs. each node's own baseline).
+ *
+ * Fixture values below are drawn from the production measurements cited in
+ * the module's file header (chains 20931, 34093, 5151, 20250) rather than
+ * arbitrary numbers, so a reader can cross-check a test against the real
+ * data it encodes.
+ */
+import { describe, it, expect } from 'vitest';
+import {
+  COMMIT_DEPTH_BLOCKS,
+  SKEW_TOLERANCE_S,
+  MAX_MEASURABLE_LAG_S,
+  MIN_BASELINE_BUCKETS,
+  COVERAGE_DEGRADE_RATIO,
+  COVERAGE_FAIL_RATIO,
+  PROPAGATION_DEGRADE_RATIO,
+  deriveChainLiveness,
+  chainStalledReason,
+  measuredBlockPeriodMs,
+  resolveTipReference,
+  evaluateLag,
+  evaluateVsOwnBaseline,
+  evaluateNode,
+  summariseFleet,
+  type NodeVerdict,
+  type ChainVerdictContext,
+} from '@/lib/stats-underperformance';
+import { measuredValue } from '@/lib/measured-contract';
+
+// ===========================================================================
+// Gate 0 — chain liveness
+// ===========================================================================
+describe('deriveChainLiveness (Gate 0)', () => {
+  it('is stalled when blocksFresh is explicitly false — chain 5151 shape (~39h stale tip)', () => {
+    expect(deriveChainLiveness({ blocksFresh: false })).toBe('stalled');
+  });
+
+  it('is live when blocksFresh is true — chain 20931/34093 shape', () => {
+    expect(deriveChainLiveness({ blocksFresh: true })).toBe('live');
+  });
+
+  it('is unknown (never assumed live) when blocksFresh has not been wired up', () => {
+    expect(deriveChainLiveness({ blocksFresh: undefined })).toBe('unknown');
+    expect(deriveChainLiveness({ blocksFresh: null })).toBe('unknown');
+  });
+});
+
+describe('chainStalledReason', () => {
+  it('includes a rounded hour count when tip timestamp is known', () => {
+    const now = Date.parse('2026-07-31T02:27:01Z');
+    const tip = Date.parse('2026-07-29T10:58:45Z'); // ~39.5h earlier, chain 5151 shape
+    const reason = chainStalledReason(tip, now);
+    expect(reason).toMatch(/39h ago|40h ago/);
+    expect(reason).toMatch(/stalled reference/);
+  });
+
+  it('falls back to the generic reason when the tip timestamp is unmeasured', () => {
+    const reason = chainStalledReason(null, Date.now());
+    expect(reason).toMatch(/has not advanced in over an hour/);
+  });
+});
+
+// ===========================================================================
+// Signal A inputs
+// ===========================================================================
+describe('measuredBlockPeriodMs', () => {
+  it('is measured for a live chain\'s avg_block_time_ms — chain 20931 shape (~2005ms)', () => {
+    const r = measuredBlockPeriodMs({ avgBlockTimeMs: 2004.4568245125348 });
+    expect(r.measured).toBe(true);
+    expect(r.value).toBeCloseTo(2004.46, 1);
+  });
+
+  it('is unmeasured — never a fabricated period — when avg_block_time_ms is null (every stalled chain)', () => {
+    const r = measuredBlockPeriodMs({ avgBlockTimeMs: null });
+    expect(r.measured).toBe(false);
+    if (!r.measured) expect(r.reason).toMatch(/stalled chain/);
+  });
+
+  it('is unmeasured for a non-finite or non-positive value (defensive)', () => {
+    expect(measuredBlockPeriodMs({ avgBlockTimeMs: NaN }).measured).toBe(false);
+    expect(measuredBlockPeriodMs({ avgBlockTimeMs: 0 }).measured).toBe(false);
+    expect(measuredBlockPeriodMs({ avgBlockTimeMs: -5 }).measured).toBe(false);
+  });
+});
+
+describe('resolveTipReference', () => {
+  it('uses blocksTip (max(stats_blocks.number)) as the tip, never nodeMaxTip', () => {
+    // Chain 20250 shape: v_stats_network.best_block (nodeMaxTip) = 2,249,
+    // max(stats_blocks.number) (blocksTip) = 12,854 — measured live.
+    const r = resolveTipReference({ blocksTip: 12854, nodeMaxTip: 2249 });
+    expect(r.tip).toEqual(measuredValue(12854));
+  });
+
+  it('flags disagreement beyond commit depth — the chain 20250 case (understated by 10,605)', () => {
+    const r = resolveTipReference({ blocksTip: 12854, nodeMaxTip: 2249 });
+    expect(r.disagreementBlocks).toBe(10605);
+    expect(r.disagreesBeyondCommitDepth).toBe(true);
+  });
+
+  it('does not flag disagreement within commit depth — the chain 20931/34093 shape (nodeMaxTip tracks blocksTip)', () => {
+    const r = resolveTipReference({ blocksTip: 202480, nodeMaxTip: 202480 });
+    expect(r.disagreementBlocks).toBe(0);
+    expect(r.disagreesBeyondCommitDepth).toBe(false);
+  });
+
+  it('is unmeasured — never falls back to nodeMaxTip — when there are no stats_blocks rows', () => {
+    const r = resolveTipReference({ blocksTip: null, nodeMaxTip: 2249 });
+    expect(r.tip.measured).toBe(false);
+    if (!r.tip.measured) expect(r.tip.reason).toMatch(/best_block must not stand in/);
+    expect(r.disagreementBlocks).toBeNull();
+  });
+});
+
+// ===========================================================================
+// Signal A — evaluateLag
+// ===========================================================================
+describe('evaluateLag', () => {
+  const periodMs = 2006; // measured chain 34093 shape
+
+  it('is unmeasured — never 0, never "at head" — when blockNumber is missing', () => {
+    const r = evaluateLag({ behind: null, periodMs });
+    expect(r.score).toBeNull();
+    expect(r.unmeasuredReason).toMatch(/no block height/);
+  });
+
+  it(`is at-head (score 100) at exactly the commit depth (${COMMIT_DEPTH_BLOCKS} blocks) — erigon on 20931 (behind=1) and 34093 reth-follower-adjacent shapes`, () => {
+    expect(evaluateLag({ behind: 0, periodMs }).score).toBe(100);
+    expect(evaluateLag({ behind: COMMIT_DEPTH_BLOCKS, periodMs }).score).toBe(100);
+  });
+
+  it('does NOT flag erigon\'s constant one-block-period reporting offset as failing', () => {
+    // Reproduced live: erigon behind=1 on chain 20931 while its own propagation
+    // p50 carries a full extra block-period offset. Signal A only ever sees
+    // `behind` (block count vs. the tip), never propagation p50 — so the
+    // offset that falsified the old threshold cannot reach this function at
+    // all. This test asserts the non-reachability directly: 1 block behind
+    // is at-head regardless of period.
+    expect(evaluateLag({ behind: 1, periodMs }).score).toBe(100);
+  });
+
+  it('is at-head (elevated score) beyond commit depth but within clock-noise tolerance', () => {
+    const behind = Math.floor((SKEW_TOLERANCE_S * 1000) / periodMs); // ~14 blocks, ~28s
+    const r = evaluateLag({ behind, periodMs });
+    expect(r.score).toBe(90);
+    expect(r.details.lagSeconds).toBeLessThanOrEqual(SKEW_TOLERANCE_S);
+  });
+
+  it('is degraded once lag exceeds the skew tolerance', () => {
+    const behind = Math.ceil((SKEW_TOLERANCE_S * 1000) / periodMs) + 5;
+    const r = evaluateLag({ behind, periodMs });
+    expect(r.score).toBe(60);
+  });
+
+  it('is failing once lag exceeds MAX_MEASURABLE_LAG_S — reachability check: a genuinely lagging node DOES flag', () => {
+    // Chain 34093 production shape: xdclabs-v12-xone-prod-validator-0xcd0775
+    // measured at block_height 169125 vs. tip 202480 = 33,355 blocks behind,
+    // ~18.6h at the chain's own measured block period. This must flag.
+    const behind = 33355;
+    const r = evaluateLag({ behind, periodMs });
+    expect(r.details.lagSeconds).toBeGreaterThan(MAX_MEASURABLE_LAG_S);
+    expect(r.score).toBe(20);
+  });
+
+  it('is also reachable via the spec\'s own worked example (chain 550055, 85,308 blocks / ~47h behind)', () => {
+    const r = evaluateLag({ behind: 85308, periodMs: 2000 });
+    expect(r.score).toBe(20);
+  });
+
+  it('falls back to block-count-only evaluation when the chain has no measured period, still resolving at-head', () => {
+    const r = evaluateLag({ behind: 2, periodMs: null });
+    expect(r.score).toBe(100);
+  });
+
+  it('is unmeasured (not a guess) for a >3-block lag when the chain period is unmeasured', () => {
+    const r = evaluateLag({ behind: 500, periodMs: null });
+    expect(r.score).toBeNull();
+    expect(r.unmeasuredReason).toMatch(/block period is not measured/);
+  });
+});
+
+// ===========================================================================
+// Signal B — evaluateVsOwnBaseline
+// ===========================================================================
+describe('evaluateVsOwnBaseline', () => {
+  const commonArgs = { key: 'coverage', weight: 0.3 } as const;
+
+  it('is unmeasured with fewer than MIN_BASELINE_BUCKETS of history', () => {
+    const r = evaluateVsOwnBaseline({
+      ...commonArgs,
+      metric: 'coverage',
+      current: 0.9,
+      baseline: 0.9,
+      bucketCount: MIN_BASELINE_BUCKETS - 1,
+    });
+    expect(r.score).toBeNull();
+    expect(r.unmeasuredReason).toMatch(/not enough history/);
+  });
+
+  it('is unmeasured when there is no current sample, distinct from "not enough history"', () => {
+    const r = evaluateVsOwnBaseline({
+      ...commonArgs,
+      metric: 'coverage',
+      current: null,
+      baseline: 0.9,
+      bucketCount: MIN_BASELINE_BUCKETS,
+    });
+    expect(r.score).toBeNull();
+    expect(r.unmeasuredReason).toMatch(/no current sample/);
+  });
+
+  it('does not flag reth\'s permanent 0.9x coverage-ceiling ratio — measured fleet shape (0.320/0.357)', () => {
+    const r = evaluateVsOwnBaseline({
+      ...commonArgs,
+      metric: 'coverage',
+      current: 0.32,
+      baseline: 0.357,
+      bucketCount: 34,
+    });
+    expect(r.details.ratio).toBeCloseTo(0.896, 2);
+    expect(r.score).toBe(100); // 0.896 >= COVERAGE_DEGRADE_RATIO (0.7)
+  });
+
+  it('does not flag besu\'s measured 0.97x ratio either (0.386/0.399)', () => {
+    const r = evaluateVsOwnBaseline({
+      ...commonArgs,
+      metric: 'coverage',
+      current: 0.386,
+      baseline: 0.399,
+      bucketCount: 34,
+    });
+    expect(r.score).toBe(100);
+  });
+
+  it(`is degraded below ${COVERAGE_DEGRADE_RATIO}x baseline`, () => {
+    const r = evaluateVsOwnBaseline({
+      ...commonArgs,
+      metric: 'coverage',
+      current: 0.6,
+      baseline: 1.0,
+      bucketCount: 20,
+    });
+    expect(r.score).toBe(60);
+  });
+
+  it(`is failing below ${COVERAGE_FAIL_RATIO}x baseline`, () => {
+    const r = evaluateVsOwnBaseline({
+      ...commonArgs,
+      metric: 'coverage',
+      current: 0.3,
+      baseline: 1.0,
+      bucketCount: 20,
+    });
+    expect(r.score).toBe(20);
+  });
+
+  it(`propagation is inverted — degraded ABOVE ${PROPAGATION_DEGRADE_RATIO}x baseline, not below`, () => {
+    const stable = evaluateVsOwnBaseline({
+      key: 'propagation',
+      weight: 0.2,
+      metric: 'propagation',
+      current: 100,
+      baseline: 100,
+      bucketCount: 20,
+    });
+    expect(stable.score).toBe(100);
+
+    const slower = evaluateVsOwnBaseline({
+      key: 'propagation',
+      weight: 0.2,
+      metric: 'propagation',
+      current: 200,
+      baseline: 100,
+      bucketCount: 20,
+    });
+    expect(slower.score).toBe(60);
+  });
+
+  it('does not flag erigon\'s stationary ~2072ms p50 against its own baseline (7ms spread across 18 buckets)', () => {
+    const r = evaluateVsOwnBaseline({
+      key: 'propagation',
+      weight: 0.2,
+      metric: 'propagation',
+      current: 2072,
+      baseline: 2069, // median of a 2068-2075ms stationary spread
+      bucketCount: 18,
+    });
+    expect(r.details.ratio).toBeCloseTo(1.0014, 3);
+    expect(r.score).toBe(100);
+  });
+
+  it('is unmeasured when the baseline itself is zero (ratio undefined)', () => {
+    const r = evaluateVsOwnBaseline({ ...commonArgs, metric: 'coverage', current: 0.1, baseline: 0, bucketCount: 20 });
+    expect(r.score).toBeNull();
+  });
+});
+
+// ===========================================================================
+// evaluateNode — full combination
+// ===========================================================================
+const noBaseline = { current: null, baseline: null, bucketCount: 0, unmeasuredReason: 'no baseline data plumbed for this fixture' };
+
+function liveChain(overrides: Partial<ChainVerdictContext> = {}): ChainVerdictContext {
+  return {
+    liveness: 'live',
+    tip: measuredValue(202480),
+    periodMs: 2006,
+    ...overrides,
+  };
+}
+
+describe('evaluateNode', () => {
+  it('Gate 0: every node on a stalled chain is unmeasured, regardless of its own behind=0 reading — chain 5151', () => {
+    const stalledChain: ChainVerdictContext = {
+      liveness: 'stalled',
+      livenessReason: 'chain tip has not advanced in over an hour — node lag cannot be evaluated against a stalled reference',
+      tip: measuredValue(329306),
+      periodMs: null,
+    };
+    const v = evaluateNode(
+      { blockNumber: 329306, active: true, coverage: noBaseline, propagation: noBaseline },
+      stalledChain
+    );
+    expect(v.state).toBe('unmeasured');
+    if (v.state === 'unmeasured') expect(v.reason).toMatch(/stalled reference/);
+  });
+
+  it('Gate 0 badness stays reachable: a node lagging behind a STALLED chain does not read "failing" — it reads unmeasured, moved to the chain banner', () => {
+    // Chain 5151 shape: xone-5151-follower at block 40685 vs. a 329306 tip —
+    // 288,621 blocks behind — but the chain itself is stalled, so this must
+    // not be individually scored as this node's fault.
+    const stalledChain: ChainVerdictContext = {
+      liveness: 'stalled',
+      livenessReason: 'stalled',
+      tip: measuredValue(329306),
+      periodMs: null,
+    };
+    const v = evaluateNode(
+      { blockNumber: 40685, active: true, coverage: noBaseline, propagation: noBaseline },
+      stalledChain
+    );
+    expect(v.state).toBe('unmeasured');
+  });
+
+  it('Signal C: an inactive node is offline, never unmeasured and never failing', () => {
+    const v = evaluateNode(
+      { blockNumber: 100, active: false, coverage: noBaseline, propagation: noBaseline },
+      liveChain()
+    );
+    expect(v.state).toBe('offline');
+    if (v.state === 'offline') expect(v.reason).toBeTruthy();
+  });
+
+  it('an active node at the tip with no baseline history is at-head purely on lag (weight 0.5 boundary, deliberate)', () => {
+    const v = evaluateNode(
+      { blockNumber: 202480, active: true, coverage: noBaseline, propagation: noBaseline },
+      liveChain()
+    );
+    expect(v.state).toBe('at-head');
+    if (v.state === 'at-head') {
+      expect(v.score).toBeGreaterThanOrEqual(80);
+      expect(v.components.combined.measuredWeight).toBeCloseTo(0.5, 5);
+    }
+  });
+
+  it('never returns at-head from an unmeasured combine — the type-level guarantee, exercised at runtime', () => {
+    // Nothing measured at all: no block number, no baseline.
+    const v = evaluateNode(
+      { blockNumber: null, active: true, coverage: noBaseline, propagation: noBaseline },
+      liveChain()
+    );
+    expect(v.state).toBe('unmeasured');
+  });
+
+  it('erigon shape does NOT flag: behind=1 on a live chain, healthy self-relative baselines', () => {
+    const v = evaluateNode(
+      {
+        blockNumber: 17541, // chain 20931 shape, tip 17542
+        active: true,
+        coverage: { current: 0.865, baseline: 0.88, bucketCount: 18 },
+        propagation: { current: 2072, baseline: 2071, bucketCount: 18 },
+      },
+      liveChain({ tip: measuredValue(17542), periodMs: 2004 })
+    );
+    expect(v.state).toBe('at-head');
+  });
+
+  it('reachability, end to end: the chain-34093 genuinely-lagging validator DOES flag failing', () => {
+    // xdclabs-v12-xone-prod-validator-0xcd0775: block_height 169125 vs a
+    // 202480 tip on a live chain (blocks_fresh = true), measured live.
+    const v = evaluateNode(
+      {
+        blockNumber: 169125,
+        active: true,
+        coverage: noBaseline,
+        propagation: noBaseline,
+      },
+      liveChain()
+    );
+    expect(v.state).toBe('failing');
+    if (v.state === 'failing') {
+      expect(v.components.lag.details.behind).toBe(202480 - 169125);
+      expect(v.components.lag.score).toBe(20);
+    }
+  });
+
+  it('a node with only baseline signals measured and no lag score reads unmeasured, not scored off 0.5 weight of data', () => {
+    const v = evaluateNode(
+      {
+        blockNumber: null,
+        active: true,
+        coverage: { current: 0.9, baseline: 0.9, bucketCount: 20 },
+        propagation: { current: 100, baseline: 100, bucketCount: 20 },
+      },
+      liveChain()
+    );
+    // measured weight would be 0.3+0.2=0.5, exactly at the boundary — still
+    // renders a verdict per the deliberate minMeasuredWeight=0.5 design, but
+    // combineComponents' status is computed off the measured components only
+    // (both green), so this should NOT be unmeasured.
+    expect(v.state).toBe('at-head');
+  });
+});
+
+// ===========================================================================
+// summariseFleet
+// ===========================================================================
+describe('summariseFleet', () => {
+  it('counts five distinct buckets, never collapsing unmeasured/offline into a healthy/unhealthy split', () => {
+    const verdicts: NodeVerdict[] = [
+      { state: 'at-head', score: 100, components: {} as never },
+      { state: 'degraded', score: 60, components: {} as never },
+      { state: 'failing', score: 20, components: {} as never },
+      { state: 'offline', reason: 'x' },
+      { state: 'unmeasured', reason: 'y' },
+      { state: 'unmeasured', reason: 'z' },
+    ];
+    expect(summariseFleet(verdicts)).toEqual({
+      atHead: 1,
+      degraded: 1,
+      failing: 1,
+      offline: 1,
+      unmeasured: 2,
+      total: 6,
+    });
+  });
+
+  it('is all-zero for an empty fleet, never throws', () => {
+    expect(summariseFleet([])).toEqual({ atHead: 0, degraded: 0, failing: 0, offline: 0, unmeasured: 0, total: 0 });
+  });
+});

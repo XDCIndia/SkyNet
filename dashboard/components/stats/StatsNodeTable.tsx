@@ -25,6 +25,12 @@ import {
   uniformCountry,
   matchesLatestProducer,
 } from '@/lib/stats-row';
+import {
+  evaluateNode,
+  type ChainVerdictContext,
+  type NodeBaselineInput,
+  type NodeVerdict,
+} from '@/lib/stats-underperformance';
 
 export interface StatsNodeTableProps {
   nodes: StatsNode[];
@@ -38,6 +44,34 @@ export interface StatsNodeTableProps {
    * simply omit it and no row is highlighted — never fabricated.
    */
   latestProducers?: Record<number, string | null>;
+  /**
+   * #913 phase 3: per-chain Gate-0 + Signal-A context for underperformance
+   * verdicts (lib/stats-underperformance.ts evaluateNode) — chain liveness
+   * (from `v_stats_network.blocks_fresh`), the tip reference (MUST be
+   * `max(stats_blocks.number)`, never `v_stats_network.best_block` — see
+   * that module's header for why), and the measured block period.
+   *
+   * Optional, same convention as `latestProducers` above: a caller that
+   * hasn't sourced this yet (the current /stats page plumbs neither
+   * `max(stats_blocks.number)` nor per-node 24h coverage/propagation
+   * baselines from `skynet.block_propagation`) simply omits it, and no
+   * underperformance badge renders for any row — never a fabricated
+   * "healthy" or "unmeasured" badge for a signal nobody asked to compute.
+   * Once wired, a node whose chain IS present here but whose own baseline
+   * data is missing still renders honestly as `Unmeasured` (see
+   * `nodeBaselines` below and `evaluateNode`'s contract) — it does not need
+   * every input to appear at all; it needs every input it uses to be
+   * honest about what it has.
+   */
+  chainVerdictContext?: Record<number, ChainVerdictContext>;
+  /**
+   * #913 phase 3 Signal B: per-node coverage/propagation-vs-own-24h-baseline
+   * inputs (from `skynet.block_propagation`), keyed by `nodeRowKey(node)`.
+   * Optional for the same reason as `chainVerdictContext`; a node present in
+   * `chainVerdictContext`'s chain but absent here scores Signal B as
+   * unmeasured (0 baseline buckets), never as a fabricated pass.
+   */
+  nodeBaselines?: Record<string, { coverage: NodeBaselineInput; propagation: NodeBaselineInput }>;
   /** #768: number of rows rendered per page (default 25). */
   pageSize?: number;
   /**
@@ -248,6 +282,96 @@ function SyncingFlag() {
 }
 
 /**
+ * #913 phase 3: resolve one row's underperformance verdict (Gate 0 + Signal
+ * A lag-vs-true-tip + Signal B coverage/propagation-vs-own-baseline — see
+ * lib/stats-underperformance.ts). Pure and exported for direct unit testing,
+ * same precedent as `paginateNodes`/`networkConsistency` above.
+ *
+ * Returns `null` — not a fabricated verdict of any kind — when the caller
+ * hasn't wired `chainVerdictContext` for this row's chain at all (the
+ * feature is dormant for that chain, same as `latestProducers` being
+ * omitted leaves no row highlighted). Once a chain IS present, a node with
+ * no baseline entry still gets `evaluateNode`'s honest treatment (Signal B
+ * unmeasured, Signal A still scored) rather than returning `null` again —
+ * `null` here means "nothing was asked to be measured", not "this specific
+ * node has no data".
+ */
+export function resolveNodeVerdict(
+  node: Pick<StatsNode, 'chainId' | 'blockNumber' | 'active'>,
+  rowKey: string,
+  chainVerdictContext: Record<number, ChainVerdictContext> | undefined,
+  nodeBaselines: Record<string, { coverage: NodeBaselineInput; propagation: NodeBaselineInput }> | undefined
+): NodeVerdict | null {
+  if (node.chainId == null) return null;
+  const chainCtx = chainVerdictContext?.[node.chainId];
+  if (!chainCtx) return null;
+  const noBaseline: NodeBaselineInput = { current: null, baseline: null, bucketCount: 0 };
+  const baselines = nodeBaselines?.[rowKey];
+  return evaluateNode(
+    {
+      blockNumber: node.blockNumber,
+      active: node.active,
+      coverage: baselines?.coverage ?? noBaseline,
+      propagation: baselines?.propagation ?? noBaseline,
+    },
+    chainCtx
+  );
+}
+
+/**
+ * #913 phase 3: the underperformance verdict badge. Renders nothing for
+ * `null` (feature dormant for this row — see `resolveNodeVerdict`), nothing
+ * for `'at-head'` (the silent nominal case, same convention as `SealingFlag`
+ * above), and nothing for `'offline'` (already flagged by `OfflineFlag`
+ * above in this same cell — this must not render a second, redundant
+ * badge). `'degraded'`/`'failing'`/`'unmeasured'` always render visibly:
+ * shape AND text differ across all three (▲/✕/? glyphs, distinct labels),
+ * never colour alone, and `unmeasured` is never silently indistinguishable
+ * from the healthy silent case — the #913 honesty requirement that a node
+ * which cannot be evaluated must read unmeasured with a reason, never
+ * healthy, never underperforming.
+ */
+function UnderperformanceFlag({ verdict }: { verdict: NodeVerdict | null }) {
+  if (!verdict || verdict.state === 'at-head' || verdict.state === 'offline') return null;
+
+  if (verdict.state === 'unmeasured') {
+    const label = `Underperformance unmeasured — ${verdict.reason}`;
+    return (
+      <span
+        title={label}
+        aria-label={label}
+        className="inline-flex items-center gap-1 rounded-full border border-dashed border-[var(--border-subtle)] px-2 py-0.5 text-xs font-medium text-[var(--text-muted)]"
+      >
+        <HelpCircle className="w-3 h-3" aria-hidden="true" />
+        Unmeasured
+      </span>
+    );
+  }
+
+  const isFailing = verdict.state === 'failing';
+  const lagDetails = verdict.components.lag.details;
+  const lagText =
+    lagDetails.behind != null
+      ? `${lagDetails.behind.toLocaleString()} block${lagDetails.behind === 1 ? '' : 's'} behind the chain tip` +
+        (lagDetails.lagSeconds != null ? ` (~${Math.round(lagDetails.lagSeconds).toLocaleString()}s)` : '')
+      : 'lag not measured for this node';
+  const label = `${isFailing ? 'Failing' : 'Degraded'} — ${lagText} · verdict score ${verdict.score}/100`;
+  return (
+    <span
+      title={label}
+      aria-label={label}
+      className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${
+        isFailing
+          ? 'bg-[var(--critical)]/15 text-[var(--critical)]'
+          : 'bg-[var(--warning)]/15 text-[var(--warning)]'
+      }`}
+    >
+      {isFailing ? '✕' : '▲'} {isFailing ? 'Failing' : 'Degraded'}
+    </span>
+  );
+}
+
+/**
  * "Exceptions-only badges" column (#913 phase 1 de-duplication): the
  * always-true "● Active" dot is dropped entirely (constraint list — it
  * carried zero information on every fresh row measured), offline/syncing
@@ -256,8 +380,14 @@ function SyncingFlag() {
  * renders for its two exception outcomes. An empty cell (no badges at all)
  * is itself meaningful: active, not syncing, not sealing, network self-
  * report consistent — the fully-nominal case, silently.
+ *
+ * #913 phase 3 adds one more exception-only entry: the underperformance
+ * verdict badge (`UnderperformanceFlag`, see above), positioned last so the
+ * existing badges' order and meaning are unchanged for every row that
+ * doesn't have this new signal wired up (`verdict` is `null` on every such
+ * row today, per `resolveNodeVerdict`'s contract).
  */
-function FlagsCell({ node }: { node: StatsNode }) {
+function FlagsCell({ node, verdict }: { node: StatsNode; verdict: NodeVerdict | null }) {
   const netState = networkConsistency(node);
   const badges: React.ReactNode[] = [];
 
@@ -272,6 +402,8 @@ function FlagsCell({ node }: { node: StatsNode }) {
   if (netState !== 'consistent') {
     badges.push(<NetworkConsistencyBadge key="network" node={node} />);
   }
+
+  badges.push(<UnderperformanceFlag key="underperformance" verdict={verdict} />);
 
   const rendered = badges.filter(Boolean);
   // SealingFlag itself may render null (the silent "not sealing" case) —
@@ -373,6 +505,9 @@ interface NodeTableRowProps {
   onToggleExpand: () => void;
   expansionId: string;
   columnCount: number;
+  /** #913 phase 3: this row's underperformance verdict, or `null` when the
+   *  feature is dormant (see `resolveNodeVerdict`). */
+  verdict: NodeVerdict | null;
 }
 
 /**
@@ -430,6 +565,7 @@ function NodeTableRow({
   onToggleExpand,
   expansionId,
   columnCount,
+  verdict,
 }: NodeTableRowProps) {
   const rowRef = useRef<HTMLTableRowElement | null>(null);
 
@@ -559,7 +695,7 @@ function NodeTableRow({
           </span>
         </td>
         <td className="px-3 py-1.5 whitespace-nowrap">
-          <FlagsCell node={node} />
+          <FlagsCell node={node} verdict={verdict} />
         </td>
       </tr>
       {expanded && (
@@ -677,6 +813,8 @@ export default function StatsNodeTable({
   nodes,
   bestBlocks,
   latestProducers,
+  chainVerdictContext,
+  nodeBaselines,
   pageSize = DEFAULT_PAGE_SIZE,
   listId = 'all',
 }: StatsNodeTableProps) {
@@ -875,6 +1013,7 @@ export default function StatsNodeTable({
                     onToggleExpand={() => toggleExpanded(rowKey)}
                     expansionId={`stats-row-detail-${rowKey}`}
                     columnCount={COLUMNS.length}
+                    verdict={resolveNodeVerdict(node, rowKey, chainVerdictContext, nodeBaselines)}
                   />
                 );
               })}
