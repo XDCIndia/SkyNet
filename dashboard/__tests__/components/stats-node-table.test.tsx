@@ -290,6 +290,69 @@ describe('#912 sealing tri-state (replaces the Miner/Follower ternary)', () => {
 });
 
 // =============================================================================
+// #942 part 1 — per-node role classification rendered in the table itself.
+// The non-negotiable regression case: chain 747 has 11 live nodes sharing
+// ONE producer coinbase — this must never render as 11 "Sealing" badges.
+// =============================================================================
+describe('#942 part 1 — validator role classification', () => {
+  const PRODUCER = '0x951312719a8a501336ddd0fd2fdf4cd199733157';
+  const producerSet = {
+    50: measuredValue({
+      chainId: 50,
+      producers: [{ miner: PRODUCER, blocks: 100 }],
+      quorum: 1,
+      windowStartBlock: 1,
+      windowEndBlock: 100,
+    }),
+  };
+
+  it('CRITICAL: 11 nodes sharing one producer coinbase render exactly 1 "Sealing" badge, never 11', () => {
+    const nodes = Array.from({ length: 11 }, (_, i) =>
+      makeNode({ name: `shared-${i}`, chainId: 50, coinbase: PRODUCER, mining: i === 0 })
+    );
+    const html = renderToString(
+      <StatsNodeTable nodes={nodes} bestBlocks={{}} pageSize={25} observedProducersByChain={producerSet as any} />
+    );
+    expect((html.match(/●\s*Sealing/g) ?? []).length).toBe(1);
+    // The other 10 render the honest middle state instead — never silence, never "Sealing".
+    expect((html.match(/Validator address \(not sealing\)/g) ?? []).length).toBe(10);
+  });
+
+  it('renders "Validator address (not sealing)" for a producer coinbase with mining: false', () => {
+    const nodes = [makeNode({ name: 'n', chainId: 50, coinbase: PRODUCER, mining: false })];
+    const html = renderToString(
+      <StatsNodeTable nodes={nodes} bestBlocks={{}} pageSize={25} observedProducersByChain={producerSet as any} />
+    );
+    expect(html).toContain('Validator address (not sealing)');
+  });
+
+  it('renders "sealing unreported" naming the client for a producer coinbase with mining: null', () => {
+    const nodes = [
+      makeNode({ name: 'n', chainId: 50, coinbase: PRODUCER, mining: null, clientType: 'besu' }),
+    ];
+    const html = renderToString(
+      <StatsNodeTable nodes={nodes} bestBlocks={{}} pageSize={25} observedProducersByChain={producerSet as any} />
+    );
+    expect(html).toContain('sealing unreported');
+  });
+
+  it('renders neither the new badge nor "Follower" for a non-producer coinbase (an ordinary follower stays silent)', () => {
+    const nodes = [makeNode({ name: 'n', chainId: 50, coinbase: '0xnotaproducer00000000000000000000000000', mining: false })];
+    const html = renderToString(
+      <StatsNodeTable nodes={nodes} bestBlocks={{}} pageSize={25} observedProducersByChain={producerSet as any} />
+    );
+    expect(html).not.toContain('Validator address');
+    expect(html).not.toContain('Follower');
+  });
+
+  it('without observedProducersByChain at all (dormant, same convention as latestProducers), no new badge renders', () => {
+    const nodes = [makeNode({ name: 'n', chainId: 50, coinbase: PRODUCER, mining: false })];
+    const html = renderToString(<StatsNodeTable nodes={nodes} bestBlocks={{}} pageSize={25} />);
+    expect(html).not.toContain('Validator address');
+  });
+});
+
+// =============================================================================
 // #913 phase 1 deliverable 2 — de-duplication: dropped/moved fields.
 // =============================================================================
 describe('de-duplication: dropped columns never render (#913)', () => {

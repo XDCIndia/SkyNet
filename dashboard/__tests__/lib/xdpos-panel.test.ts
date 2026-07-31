@@ -33,6 +33,8 @@ import {
   truncateValidatorAddress,
   matchValidatorToCoinbase,
   COINBASE_MATCH_CAVEAT,
+  deriveObservedRotation,
+  OBSERVED_ROTATION_BASIS_NOTE,
   type ValidatorSetCounts,
   type NetworkConsensusConfig,
 } from '@/lib/xdpos-panel';
@@ -443,6 +445,167 @@ describe('deriveObservedProducerSet (#935)', () => {
     expect(OBSERVED_PRODUCER_BASIS_NOTE.toLowerCase()).toContain('lower bound');
     expect(OBSERVED_PRODUCER_BASIS_NOTE.toLowerCase()).toContain('not the on-chain masternode list');
     expect(OBSERVED_PRODUCER_BASIS_NOTE.toLowerCase()).toContain('not a live rpc read');
+  });
+});
+
+// ===========================================================================
+// #942 part 2 — deriveObservedRotation. The chain 747 shape from the issue:
+// a perfect 4-cycle (0x476a -> 0xcdf3 -> 0x9513 -> 0x70f2) repeated three
+// times without deviation over the last 12 blocks (live-verified again
+// 2026-08-01 at a later height: still a clean, unbroken 4-cycle).
+// ===========================================================================
+describe('deriveObservedRotation (#942 part 2)', () => {
+  // Oldest-first would be 16414..16425; supplied newest-first here (the
+  // shape a `ORDER BY number DESC` query returns) to prove the function
+  // sorts internally rather than assuming caller order.
+  const CHAIN_747_CLEAN_CYCLE = [
+    { number: 16425, miner: '0x476ad27b00ab81391abf28d1df1e874880790763' },
+    { number: 16424, miner: '0x951312719a8a501336ddd0fd2fdf4cd199733157' },
+    { number: 16423, miner: '0xcdf377d06cd26a6db8d2e00ae46662e6421e148c' },
+    { number: 16422, miner: '0x70f2c2aa31d12eda0cfe8015eeecffbb0deb87b2' },
+    { number: 16421, miner: '0x476ad27b00ab81391abf28d1df1e874880790763' },
+    { number: 16420, miner: '0x951312719a8a501336ddd0fd2fdf4cd199733157' },
+    { number: 16419, miner: '0xcdf377d06cd26a6db8d2e00ae46662e6421e148c' },
+    { number: 16418, miner: '0x70f2c2aa31d12eda0cfe8015eeecffbb0deb87b2' },
+    { number: 16417, miner: '0x476ad27b00ab81391abf28d1df1e874880790763' },
+    { number: 16416, miner: '0x951312719a8a501336ddd0fd2fdf4cd199733157' },
+    { number: 16415, miner: '0xcdf377d06cd26a6db8d2e00ae46662e6421e148c' },
+    { number: 16414, miner: '0x70f2c2aa31d12eda0cfe8015eeecffbb0deb87b2' },
+  ];
+
+  it('establishes a 4-address cycle, oldest-first, and reports 3 full cycles with zero deviations', () => {
+    const result = deriveObservedRotation({
+      chainId: 747,
+      samples: CHAIN_747_CLEAN_CYCLE,
+      windowStartBlock: 16414,
+      windowEndBlock: 16425,
+    });
+    expect(result.measured).toBe(true);
+    if (result.measured) {
+      // Established oldest-first: block 16414 is 0x70f2 (first seen), then
+      // 16415 0xcdf3, 16416 0x9513, 16417 0x476a — the FIRST occurrence of
+      // each of the 4 distinct addresses, read forward in time.
+      expect(result.value.cycle).toEqual([
+        '0x70f2c2aa31d12eda0cfe8015eeecffbb0deb87b2',
+        '0xcdf377d06cd26a6db8d2e00ae46662e6421e148c',
+        '0x951312719a8a501336ddd0fd2fdf4cd199733157',
+        '0x476ad27b00ab81391abf28d1df1e874880790763',
+      ]);
+      expect(result.value.cycleLength).toBe(4);
+      expect(result.value.samplesConsidered).toBe(12);
+      expect(result.value.fullCyclesObserved).toBe(3);
+      expect(result.value.deviations).toEqual([]);
+    }
+  });
+
+  it('flags a block whose producer breaks the established cycle', () => {
+    // Block 16418 should be 0x70f2 per the established cycle; swap it for
+    // 0xcdf3 instead (an out-of-turn producer).
+    const withDeviation = CHAIN_747_CLEAN_CYCLE.map((s) =>
+      s.number === 16418 ? { ...s, miner: '0xcdf377d06cd26a6db8d2e00ae46662e6421e148c' } : s
+    );
+    const result = deriveObservedRotation({
+      chainId: 747,
+      samples: withDeviation,
+      windowStartBlock: 16414,
+      windowEndBlock: 16425,
+    });
+    expect(result.measured).toBe(true);
+    if (result.measured) {
+      expect(result.value.deviations).toHaveLength(1);
+      expect(result.value.deviations[0]).toEqual({
+        number: 16418,
+        expectedMiner: '0x70f2c2aa31d12eda0cfe8015eeecffbb0deb87b2',
+        actualMiner: '0xcdf377d06cd26a6db8d2e00ae46662e6421e148c',
+      });
+    }
+  });
+
+  it('excludes zero-address blocks case-insensitively, same posture as deriveObservedProducerSet', () => {
+    const withGapBlocks = [...CHAIN_747_CLEAN_CYCLE, { number: 16413, miner: ZERO_ADDRESS.toUpperCase() }];
+    const result = deriveObservedRotation({
+      chainId: 747,
+      samples: withGapBlocks,
+      windowStartBlock: 16413,
+      windowEndBlock: 16425,
+    });
+    expect(result.measured).toBe(true);
+    if (result.measured) expect(result.value.samplesConsidered).toBe(12);
+  });
+
+  it('is unmeasured, naming the window, with fewer than 2 non-zero-address samples', () => {
+    const result = deriveObservedRotation({
+      chainId: 20250,
+      samples: [{ number: 100, miner: '0xabc0000000000000000000000000000000000d' }],
+      windowStartBlock: 1,
+      windowEndBlock: 100,
+    });
+    expect(result.measured).toBe(false);
+    if (!result.measured) {
+      expect(result.reason).toContain('20250');
+      expect(result.reason).toContain('1');
+      expect(result.reason).toContain('100');
+    }
+  });
+
+  it('is unmeasured with zero real samples', () => {
+    const result = deriveObservedRotation({
+      chainId: 20250,
+      samples: [{ number: 1, miner: ZERO_ADDRESS }],
+      windowStartBlock: 1,
+      windowEndBlock: 1,
+    });
+    expect(result.measured).toBe(false);
+  });
+
+  it('sorts by number ascending internally regardless of input order', () => {
+    const shuffled = [...CHAIN_747_CLEAN_CYCLE].reverse();
+    const result = deriveObservedRotation({
+      chainId: 747,
+      samples: shuffled,
+      windowStartBlock: 16414,
+      windowEndBlock: 16425,
+    });
+    expect(result.measured).toBe(true);
+    if (result.measured) {
+      // Same cycle regardless of input order — established from the
+      // OLDEST blocks (16414-16417), not whatever order the array arrived in.
+      expect(result.value.cycle[0]).toBe('0x70f2c2aa31d12eda0cfe8015eeecffbb0deb87b2');
+    }
+  });
+
+  it('never predicts a "next" validator — the returned shape has no such field', () => {
+    const result = deriveObservedRotation({
+      chainId: 747,
+      samples: CHAIN_747_CLEAN_CYCLE,
+      windowStartBlock: 16414,
+      windowEndBlock: 16425,
+    });
+    expect(result.measured).toBe(true);
+    if (result.measured) {
+      expect(Object.keys(result.value).sort()).toEqual(
+        [
+          'chainId',
+          'cycle',
+          'cycleLength',
+          'deviations',
+          'fullCyclesObserved',
+          'samplesConsidered',
+          'windowEndBlock',
+          'windowStartBlock',
+        ].sort()
+      );
+      expect((result.value as unknown as Record<string, unknown>).nextValidator).toBeUndefined();
+      expect((result.value as unknown as Record<string, unknown>).next).toBeUndefined();
+    }
+  });
+
+  it('OBSERVED_ROTATION_BASIS_NOTE states all three caveats: not the schedule, absent-is-invisible, cycle length is inferred', () => {
+    const note = OBSERVED_ROTATION_BASIS_NOTE.toLowerCase();
+    expect(note).toContain('not the on-chain validator schedule');
+    expect(note).toContain('invisible');
+    expect(note).toContain('inference');
+    expect(note).toContain('never used to predict the next validator');
   });
 });
 

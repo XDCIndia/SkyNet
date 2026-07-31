@@ -513,6 +513,135 @@ export function deriveObservedProducerSet(params: {
 }
 
 // ---------------------------------------------------------------------------
+// #942 part 2 — observed rotation order + deviations, for chains WITHOUT a
+// configured RPC (747, 20931, 5151, 34093, …). Chains WITH one (50, 51)
+// already have the authoritative source: #941's
+// XDPoS_getMissedRoundsInEpochByBlockNum, consumed via missedRoundsFromRpcResult
+// above — this section is NEVER used for those chains and must not be
+// presented as equivalent to it (two tiers, labelled differently, per the
+// epic).
+//
+// This is explicitly RETROSPECTIVE, not predictive: it establishes a
+// candidate rotation cycle from the EARLIEST distinct producers observed in
+// the sample window, then checks every LATER block already in that same
+// window against the established cycle. It never computes or renders a
+// "next validator" — #913 rejected `producers[round % n]` as a prediction
+// that looks authoritative and is wrong whenever the real ordering or set
+// differs from the observed one; showing who *has* deviated inside a window
+// already observed is a fact about the past, not a guess about the future.
+//
+// Three caveats this data can never outgrow, all restated in
+// OBSERVED_ROTATION_BASIS_NOTE below because a tooltip alone is not enough
+// (#941's own no-mouse-required convention):
+//   1. A rotation inferred from a sample is not the on-chain schedule.
+//   2. A validator absent for the ENTIRE window is invisible, not "missing" —
+//      it never appears in `cycle` at all, so it cannot be flagged.
+//   3. The cycle LENGTH itself is an inference (the count of distinct
+//      producers observed), not a chain-reported constant.
+// ---------------------------------------------------------------------------
+
+export interface RotationDeviation {
+  /** The block number where the actual producer diverged from the established cycle. */
+  number: number;
+  /** Lowercased 0x address the established cycle predicted for this position. */
+  expectedMiner: string;
+  /** Lowercased 0x address that actually produced this block. */
+  actualMiner: string;
+}
+
+export interface ObservedRotationInfo {
+  chainId: number;
+  /** Rotation order established from the EARLIEST cycleLength distinct
+   *  producers observed, oldest-first, lowercased. */
+  cycle: string[];
+  /** cycle.length — an INFERENCE from the distinct producers observed, never a chain-reported constant. */
+  cycleLength: number;
+  /** Non-zero-address blocks actually considered in the window (oldest-to-newest order internally). */
+  samplesConsidered: number;
+  /** floor(samplesConsidered / cycleLength) — how many full cycles the window covers, including the establishing one. */
+  fullCyclesObserved: number;
+  /** Every later block (beyond the establishing cycle) whose producer did not match the established cycle's prediction for that position. Empty is a real measured zero — a clean, unbroken rotation — not the same as `unmeasured` below. */
+  deviations: RotationDeviation[];
+  windowStartBlock: number;
+  windowEndBlock: number;
+}
+
+/** Shown alongside any observed-rotation value — states all three caveats above so it is never mistaken for the on-chain validator schedule or an RPC-sourced missed-rounds record (#941's tier 1). */
+export const OBSERVED_ROTATION_BASIS_NOTE =
+  'Inferred from consecutive block producers (miner) in skynet.stats_blocks over the stated window — NOT the on-chain validator schedule. A validator absent for the entire window is invisible, not "missing", and the cycle length itself is an inference (the count of distinct producers observed), not a chain-reported constant. Never used to predict the next validator.';
+
+/**
+ * Establish a candidate rotation cycle from consecutive block producers and
+ * flag every later block that deviates from it (#942 part 2).
+ *
+ * `samples` may arrive in any order (the caller's SQL window is typically
+ * `ORDER BY number DESC`); this function sorts oldest-first internally
+ * before establishing the cycle, since a rotation only makes sense read
+ * forward in time. Zero-address and null/blank miners are excluded exactly
+ * like `deriveObservedProducerSet` (reusing `isZeroAddress`, same posture:
+ * "the easiest thing to reintroduce", #935) — a gap-block's all-zeros miner
+ * must never be treated as a rotation participant or a deviation.
+ *
+ * Requires at least 2 real samples to say anything at all; a single
+ * observed block has no "next" to compare against. With fewer than
+ * `2 * cycleLength` samples the cycle is still returned (candidate, from
+ * whatever was observed) but `fullCyclesObserved` will read 0 or 1,
+ * honestly reflecting that the window never confirmed the pattern repeats —
+ * callers should surface `fullCyclesObserved` alongside the cycle rather
+ * than implying full confidence from a bare "no deviations" empty array.
+ */
+export function deriveObservedRotation(params: {
+  chainId: number;
+  /** Any order — sorted oldest-first internally. */
+  samples: ReadonlyArray<{ number: number; miner: string | null | undefined }>;
+  windowStartBlock: number;
+  windowEndBlock: number;
+}): Measured<ObservedRotationInfo> {
+  const { chainId, samples, windowStartBlock, windowEndBlock } = params;
+
+  const real = samples
+    .filter((s): s is { number: number; miner: string } => !!s.miner && !isZeroAddress(s.miner))
+    .map((s) => ({ number: s.number, miner: s.miner.toLowerCase() }))
+    .sort((a, b) => a.number - b.number);
+
+  if (real.length < 2) {
+    return unmeasured<ObservedRotationInfo>(
+      `Fewer than 2 non-zero-address blocks observed for chain ${chainId} in blocks ${windowStartBlock.toLocaleString('en-US')}–${windowEndBlock.toLocaleString('en-US')} — not enough to infer a rotation.`
+    );
+  }
+
+  const cycle: string[] = [];
+  const seen = new Set<string>();
+  for (const s of real) {
+    if (!seen.has(s.miner)) {
+      seen.add(s.miner);
+      cycle.push(s.miner);
+    }
+  }
+  const cycleLength = cycle.length;
+
+  const deviations: RotationDeviation[] = [];
+  for (let i = cycleLength; i < real.length; i++) {
+    const expected = cycle[i % cycleLength]!;
+    const actual = real[i]!.miner;
+    if (actual !== expected) {
+      deviations.push({ number: real[i]!.number, expectedMiner: expected, actualMiner: actual });
+    }
+  }
+
+  return measuredValue<ObservedRotationInfo>({
+    chainId,
+    cycle,
+    cycleLength,
+    samplesConsidered: real.length,
+    fullCyclesObserved: Math.floor(real.length / cycleLength),
+    deviations,
+    windowStartBlock,
+    windowEndBlock,
+  });
+}
+
+// ---------------------------------------------------------------------------
 // #941 — XDPoS core consensus data: missed rounds per validator, the penalty
 // list's actual addresses, measured epoch/period (superseding the registry
 // constant when available), round alongside block number, a derived
