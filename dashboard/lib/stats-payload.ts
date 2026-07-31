@@ -175,18 +175,6 @@ export function buildNodesMessageData(
   const network = networkRows.map((row) => {
     const chainId = Number(row.chain_id);
     const counts = countsByChain.get(chainId) ?? { total: 0, active: 0, syncing: 0 };
-    // #913 phase 1 (deliverable 4 plumbing): v_stats_network already
-    // computes top_miners (jsonb, see schema-skynet.sql miner_counts CTE)
-    // and best_block_hash, but this mapper never surfaced either — the gap
-    // #913 names directly. Map them through as-is; neither is a new writer,
-    // both are read straight off the row the view already returns.
-    const rawTopMiners = row.top_miners;
-    const topMiners = Array.isArray(rawTopMiners)
-      ? rawTopMiners.map((m) => {
-          const entry = m as StatsRow;
-          return { miner: String(entry.miner ?? ''), blocks: toNumOrNull(entry.blocks) ?? 0 };
-        })
-      : [];
     return {
       chainId,
       name: chainName(chainId),
@@ -199,8 +187,20 @@ export function buildNodesMessageData(
       // #523: false when no block has passed the replay guards in the last
       // hour — the chain's reported heights may be years stale.
       blocksFresh: row.blocks_fresh === true,
-      bestBlockHash: (row.best_block_hash as string | null) ?? null,
-      topMiners,
+      // #913 phase 1 (deliverable 4) mapped `v_stats_network.top_miners`/
+      // `best_block_hash` onto this nodes-channel summary, but nothing ever
+      // consumed either field here — the `topMiners` that
+      // StatsCharts/StatsPageContent actually render comes from the
+      // separately-built `blocks` channel (buildBlocksMessageData's own
+      // top_miners, keyed by chainId — see StatsPageContent.tsx's
+      // `blocks?.topMiners`), and grepping the tree turned up no reader of
+      // `bestBlockHash` either (in particular, #869's `networkConsistency`
+      // compares `node.network` to the chain registry, never a block hash).
+      // Two independently-built sources for the same "top miners" concept is
+      // a divergence waiting to happen, so the #913 closeout removed this
+      // copy rather than wiring a second consumer — deleted here, NOT
+      // re-added, unless a real consumer shows up (grep for
+      // `network.find(...).topMiners` / `.bestBlockHash` before reviving).
     };
   });
 

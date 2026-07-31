@@ -85,11 +85,6 @@ describe('buildNodesMessageData', () => {
       avgBlockTime: 2000,
       avgPropagationMs: 130,
       blocksFresh: true,
-      // #913: NETWORK_ROW carries neither field, so both degrade to empty
-      // rather than throwing — see the dedicated top_miners/best_block_hash
-      // suite below for the populated case.
-      bestBlockHash: null,
-      topMiners: [],
     });
     const stale = buildNodesMessageData([], [{ ...NETWORK_ROW, blocks_fresh: false }], true);
     expect(stale.network[0]!.blocksFresh).toBe(false);
@@ -152,31 +147,22 @@ describe('buildNodesMessageData', () => {
     });
   });
 
-  // #913 phase 1 deliverable 4: v_stats_network computes top_miners and
-  // best_block_hash; this mapper previously ignored both.
-  describe('#913 top_miners / best_block_hash plumbing', () => {
-    it('maps top_miners (jsonb array) and best_block_hash through onto the network summary', () => {
-      const row = {
-        ...NETWORK_ROW,
-        best_block_hash: '0xhash123',
-        top_miners: [
-          { miner: '0xaaa', blocks: 10 },
-          { miner: '0xbbb', blocks: 5 },
-        ],
-      };
-      const out = buildNodesMessageData([NODE_ROW], [row], true);
-      expect(out.network[0]!.bestBlockHash).toBe('0xhash123');
-      expect(out.network[0]!.topMiners).toEqual([
-        { miner: '0xaaa', blocks: 10 },
-        { miner: '0xbbb', blocks: 5 },
-      ]);
-    });
-
-    it('degrades to null/empty rather than throwing when the view has nothing to aggregate', () => {
-      const out = buildNodesMessageData([NODE_ROW], [NETWORK_ROW], true);
-      expect(out.network[0]!.bestBlockHash).toBeNull();
-      expect(out.network[0]!.topMiners).toEqual([]);
-    });
+  // #913 closeout: v_stats_network.top_miners/best_block_hash were briefly
+  // mapped onto this (nodes-channel) network summary (phase 1) but nothing
+  // ever read either field here — removed (lib/stats-payload.ts's network
+  // map no longer references row.top_miners/row.best_block_hash at all).
+  // The reachable topMiners (StatsCharts) comes from the separately-built
+  // `blocks` channel; see __tests__/lib/stats-channels.test.ts for that
+  // coverage.
+  it('#913 closeout: the network summary has no bestBlockHash/topMiners keys, even when the view row carries those columns', () => {
+    const row = {
+      ...NETWORK_ROW,
+      best_block_hash: '0xhash123',
+      top_miners: [{ miner: '0xaaa', blocks: 10 }],
+    };
+    const out = buildNodesMessageData([NODE_ROW], [row], true);
+    expect(out.network[0]).not.toHaveProperty('bestBlockHash');
+    expect(out.network[0]).not.toHaveProperty('topMiners');
   });
 });
 

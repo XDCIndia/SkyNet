@@ -158,18 +158,20 @@ describe('buildNodesMessageData (nodes channel)', () => {
 
   it('network entries carry the exact camelCase key set', () => {
     const data = helpers.buildNodesMessageData([], [networkRow]);
+    // #913 closeout: bestBlockHash/topMiners were removed from this
+    // (nodes-channel) network summary — nothing ever consumed them here.
+    // The reachable topMiners is the `blocks` channel's own, separately
+    // built, copy (see the `buildBlocksMessageData` describe block below).
     expect(sortedKeys(data.network[0])).toEqual([
       'active',
       'avgBlockTime',
       'avgPropagationMs',
       'bestBlock',
-      'bestBlockHash',
       'blocksFresh',
       'chainId',
       'name',
       'nodeCount',
       'syncing',
-      'topMiners',
     ]);
   });
 
@@ -200,11 +202,6 @@ describe('buildNodesMessageData (nodes channel)', () => {
       avgBlockTime: 2000,
       avgPropagationMs: 225,
       blocksFresh: true,
-      // #913: networkRow carries neither field in this fixture — both
-      // degrade to null/empty rather than throwing (see the dedicated
-      // top_miners/best_block_hash coverage in stats-payload.test.ts).
-      bestBlockHash: null,
-      topMiners: [],
     });
   });
 
