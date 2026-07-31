@@ -5,8 +5,9 @@ import dynamic from 'next/dynamic';
 import { Activity } from 'lucide-react';
 import DashboardLayout from '@/components/DashboardLayout';
 import NetworkSelector from '@/components/stats/NetworkSelector';
-import StatsNodeTable from '@/components/stats/StatsNodeTable';
+import StatsNodeTable, { resolveNodeVerdict } from '@/components/stats/StatsNodeTable';
 import StatsSummaryTiles from '@/components/stats/StatsSummaryTiles';
+import FleetVerdictPanel from '@/components/stats/FleetVerdictPanel';
 import RecentBlocks from '@/components/stats/RecentBlocks';
 import ClientDiversity from '@/components/stats/ClientDiversity';
 import XdposConsensusPanel from '@/components/stats/XdposConsensusPanel';
@@ -21,6 +22,7 @@ import { ICON_CARD } from '@/lib/design-tokens';
 import { chainLabel } from '@/lib/chains';
 import { latestProducerByChain, coinbaseShareCountsByChain } from '@/lib/stats-row';
 import { buildChainVerdictContext, type ChainVerdictContext, type NodeBaselineInput } from '@/lib/stats-underperformance';
+import type { FleetNodeEntry } from '@/lib/fleet-verdict';
 
 // Defer echarts (~1.13 MB min / 372 KB gzip) out of the initial /stats
 // bundle — the map renders below the fold and the page is WS-driven anyway.
@@ -231,6 +233,66 @@ export default function StatsPageContent({
     return map;
   }, [nodes, rawBaselines]);
 
+  // #925 step 2: the chain scope for the fleet verdict/attention list is
+  // NOT `chainIds` (network ∪ nodes) — `chainIds` includes every row
+  // `v_stats_network` has ever seen (measured live: 51 rows, 36 with
+  // `blocks_fresh = false` and zero recent nodes — long-dead/junk chain ids
+  // like the registry's own `9821720740`). Feeding those into Gate 0 would
+  // read every one of them as "STALLED" (deriveChainLiveness treats
+  // `blocksFresh === false` as stalled, correctly, for a chain that IS
+  // being watched) and explode the attention list to ~36 rows nobody asked
+  // about, instead of the "0-4 exceptions" this design exists to produce.
+  // `freshChainIds` — chains with at least one node in the already stale-
+  // filtered `nodes.nodes` list (last_seen within 15 min, #878/#880) — is
+  // the actual definition of "the fleet" this feature (and the design
+  // doc's "11 chains reporting" framing) means; it is a strict subset of
+  // `chainIds`, which the selector/other panels below continue to use
+  // unchanged.
+  const freshChainIds = useMemo(() => {
+    const ids = new Set<number>();
+    for (const n of nodes?.nodes ?? []) {
+      if (n.chainId != null) ids.add(n.chainId);
+    }
+    return Array.from(ids).sort((a, b) => a - b);
+  }, [nodes]);
+
+  // Fleet-wide (never scoped to `selected`/`filteredNodes`) chain liveness +
+  // per-node verdict inputs for the new verdict line + attention list.
+  // Reuses `chainVerdictContext`/`nodeBaselines` computed above and
+  // `resolveNodeVerdict` (already exported by StatsNodeTable for exactly
+  // this kind of direct reuse) — no second liveness/lag rule.
+  const fleetChainInputs = useMemo(() => {
+    const allNodes = nodes?.nodes ?? [];
+    return freshChainIds.map((chainId) => {
+      const ctx = chainVerdictContext[chainId];
+      const activeNodeCount = allNodes.filter((n) => n.chainId === chainId && n.active).length;
+      return {
+        chainId,
+        chainLabel: networkLabel(chainId),
+        liveness: ctx?.liveness ?? 'unknown',
+        livenessReason: ctx?.livenessReason,
+        activeNodeCount,
+      };
+    });
+  }, [freshChainIds, chainVerdictContext, nodes]);
+
+  const fleetNodeVerdicts = useMemo(() => {
+    const out: FleetNodeEntry[] = [];
+    for (const n of nodes?.nodes ?? []) {
+      if (n.chainId == null) continue;
+      const verdict = resolveNodeVerdict(n, nodeRowKey(n), chainVerdictContext, nodeBaselines);
+      if (!verdict) continue; // chainVerdictContext not wired for this chain at all — feature dormant for it, never fabricated
+      out.push({
+        chainId: n.chainId,
+        chainLabel: networkLabel(n.chainId),
+        nodeName: n.name,
+        clientType: n.clientType,
+        verdict,
+      });
+    }
+    return out;
+  }, [nodes, chainVerdictContext, nodeBaselines]);
+
   // Chain used for the charts: the selection, or (for 'all') the chain with the highest best block.
   const chartChainId = useMemo((): number | null => {
     if (selected !== 'all') return selected;
@@ -338,6 +400,11 @@ export default function StatsPageContent({
           </div>
         ) : (
           <>
+            {/* ①a Fleet verdict line + attention list (#925 step 2) — above
+                everything else, fleet-wide, independent of `selected`. Purely
+                additive: nothing below this changes shape or behaviour. */}
+            <FleetVerdictPanel chains={fleetChainInputs} nodes={fleetNodeVerdicts} />
+
             {/* ② Summary tiles */}
             <StatsSummaryTiles nodes={nodes} selected={selected} networkCount={chainIds.length} />
 
