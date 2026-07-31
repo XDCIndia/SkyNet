@@ -7,6 +7,7 @@ import {
   computeEpochProgress,
   crossCheckEpoch,
   quorumPanelInfo,
+  type ChainParamSource,
   type EpochCrossCheck,
 } from '@/lib/xdpos-panel';
 import type { Measured } from '@/lib/measured-contract';
@@ -38,18 +39,39 @@ function UnmeasuredChip({ reason, label = 'Unmeasured' }: { reason: string; labe
   );
 }
 
-function SourceTag({ source }: { source: 'registry' | 'assumed_default' }) {
-  return source === 'registry' ? (
-    <span
-      title="Sourced from an explicit entry in lib/chains.ts"
-      className="inline-flex items-center rounded-full border border-[var(--border-card)] px-2 py-0.5 text-xs uppercase tracking-wide text-[var(--text-secondary)]"
-    >
-      Registry
-    </span>
-  ) : (
+/**
+ * Three visually distinct chips — shape (border style) AND text always
+ * differ, never colour alone (#913). The distinction between "stored in the
+ * registry" and "confirmed for this chain" must be visible on the panel
+ * itself, not only in a hover tooltip: a tooltip is unreachable on touch and
+ * undiscoverable without hovering, which is exactly how the original
+ * two-state version of this tag let 34093 read as "verified" in review.
+ */
+function SourceTag({ source }: { source: ChainParamSource }) {
+  if (source === 'registry_verified') {
+    return (
+      <span
+        title="lib/chains.ts entry, confirmed canonical for this chain (constantsVerified: true)"
+        className="inline-flex items-center rounded-full border border-solid border-[var(--border-card)] px-2 py-0.5 text-xs uppercase tracking-wide text-[var(--text-secondary)]"
+      >
+        Registry · verified
+      </span>
+    );
+  }
+  if (source === 'registry_unverified') {
+    return (
+      <span
+        title="lib/chains.ts entry exists, but these constants were inherited from mainnet defaults and have not been confirmed against this chain's own live state"
+        className="inline-flex items-center rounded-full border border-dashed border-[var(--border-subtle)] px-2 py-0.5 text-xs uppercase tracking-wide text-[var(--text-muted)]"
+      >
+        Registry · unconfirmed
+      </span>
+    );
+  }
+  return (
     <span
       title="No lib/chains.ts entry for this chain — using the mainnet-derived fallback default (900 / 73 / 108), not a value confirmed for this chain"
-      className="inline-flex items-center rounded-full border border-dashed border-[var(--border-subtle)] px-2 py-0.5 text-xs uppercase tracking-wide text-[var(--text-muted)]"
+      className="inline-flex items-center rounded-full border border-dotted border-[var(--border-subtle)] px-2 py-0.5 text-xs uppercase tracking-wide text-[var(--text-muted)]"
     >
       Assumed default
     </span>
@@ -72,8 +94,9 @@ function crossCheckNote(cc: EpochCrossCheck): string | null {
  *      validating now.
  *   2. (Next validator is intentionally absent — see the epic: inferring it
  *      from round-robin order would look authoritative and be wrong.)
- *   3. Quorum threshold — registry-vs-assumed-labelled constant; observed
- *      QC signatures always render Unmeasured.
+ *   3. Quorum threshold — a constant labelled registry_verified /
+ *      registry_unverified / assumed_default (see lib/xdpos-panel.ts's
+ *      ChainParamSource); observed QC signatures always render Unmeasured.
  *   4. Validator set — real on mainnet, Unmeasured everywhere else.
  */
 export default function XdposConsensusPanel({

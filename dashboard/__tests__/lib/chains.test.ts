@@ -10,6 +10,7 @@ import {
   byFavouriteThenId,
   sortChainIdsByFavourite,
   hasRegistryEntry,
+  hasVerifiedConstants,
 } from '@/lib/chains';
 
 describe('chain registry (#495)', () => {
@@ -96,6 +97,31 @@ describe('chain registry (#495)', () => {
     // No fabricated branding — honest fallback-style name/explorer rather
     // than a guess that could be wrong.
     expect(cfg.explorerBaseUrl).toBeNull();
+  });
+
+  describe('hasVerifiedConstants (#913 phase 2 — registry vs. confirmed-for-this-chain)', () => {
+    it('is true only for chain 50, whose 108-masternode registry values were live-confirmed', () => {
+      expect(hasVerifiedConstants(50)).toBe(true);
+    });
+
+    it('is false for 51 despite Apothem being a real public network — its registry masternodeCount (108) does not match Apothem\'s own live masternode set', () => {
+      expect(hasVerifiedConstants(51)).toBe(false);
+    });
+
+    it('is false for 5151 and 34093 (registry entries copied from mainnet, no endpoint to check them against)', () => {
+      expect(hasVerifiedConstants(5151)).toBe(false);
+      expect(hasVerifiedConstants(34093)).toBe(false);
+    });
+
+    it('34093 does NOT report as verified — the exact defect the adversarial pass over #913 found', () => {
+      expect(hasVerifiedConstants(34093)).toBe(false);
+      expect(getChainConfig(34093).constantsVerified).not.toBe(true);
+    });
+
+    it('is false for chains with no registry entry at all', () => {
+      expect(hasVerifiedConstants(20931)).toBe(false);
+      expect(hasVerifiedConstants(999999)).toBe(false);
+    });
   });
 });
 
