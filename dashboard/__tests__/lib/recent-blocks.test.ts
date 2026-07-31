@@ -1,79 +1,85 @@
 /**
- * Tests for lib/recent-blocks.ts — the pure helpers backing the #916 Recent
- * Blocks revamp (fleet mode, Seen column, Producer chip, explorer links).
- * This project's vitest runs in 'node' (no jsdom) — same precedent as
- * lib/stats-row.ts / lib/stats-underperformance.ts.
+ * Tests for lib/recent-blocks.ts — the pure helpers backing the Recent
+ * Blocks panel (#916 revamp, #936 compact redesign). This project's vitest
+ * runs in 'node' (no jsdom) — same precedent as lib/stats-row.ts /
+ * lib/stats-underperformance.ts.
  */
 import { describe, it, expect } from 'vitest';
 import {
-  fleetChainIds,
   computeSeenLag,
+  rawSeenLagSec,
+  computeWindowSummary,
+  formatWindowSummaryLine,
+  formatTipAge,
+  blockTimeMs,
   producerChip,
   blockExplorerLink,
   explorerBaseUrl,
   explorerHost,
   formatUtcClock,
+  staleChainModeText,
+  WAITING_FOR_BLOCKS_TEXT,
 } from '@/lib/recent-blocks';
 import type { StatsRecentBlock } from '@/lib/hooks/useWebSocket';
 
-// ===========================================================================
-// fleetChainIds — the union that fixes #916's primary defect ("all" mode
-// discarding every chain but chartChainId's single slice).
-// ===========================================================================
-function net(chainId: number, active = 1) {
-  return { chainId, active };
+function block(overrides: Partial<StatsRecentBlock> = {}): StatsRecentBlock {
+  return {
+    number: 100,
+    hash: '0x' + 'a'.repeat(64),
+    miner: '0x' + 'b'.repeat(40),
+    txCount: 0,
+    gasUsed: 21000,
+    blockTs: '2026-01-01T00:00:00.000Z',
+    firstSeenAt: '2026-01-01T00:00:00.200Z',
+    ...overrides,
+  };
 }
 
-describe('fleetChainIds', () => {
-  it('unions currently-active network summaries with recent-blocks chains', () => {
-    const ids = fleetChainIds([net(50), net(51)], { '51': [], '34093': [] });
-    expect(ids).toEqual(expect.arrayContaining([50, 51, 34093]));
-    expect(ids).toHaveLength(3);
-  });
-
-  it('keeps a chain whose nodes dropped off but which still has recent block data', () => {
-    // §5.2: never drop a chain that has block data just because its nodes
-    // dropped off.
-    const ids = fleetChainIds([], { '20931': [] });
-    expect(ids).toEqual([20931]);
-  });
-
-  it('keeps a chain with active reporting nodes but no block data yet (becomes a stale row)', () => {
-    const ids = fleetChainIds([net(5151)], null);
-    expect(ids).toEqual([5151]);
-  });
-
-  it('excludes a chain with a v_stats_network row but zero currently-active nodes (measured: 49 all-time chain_ids, most permanently dead)', () => {
-    // v_stats_network groups over every chain_id v_stats_nodes has EVER
-    // recorded — admitting every row, not just active>0 ones, would balloon
-    // fleet mode past the design's ~10-row budget with dead-chain rows that
-    // will never recover.
-    const ids = fleetChainIds([net(9821720740, 0)], null);
-    expect(ids).toEqual([]);
-  });
-
-  it('sorts favourites first, then ascending id — static, not by height/freshness', () => {
-    const ids = fleetChainIds(
-      [net(20931), net(34093), net(87637), net(51), net(50), net(5151)],
-      null
+// ===========================================================================
+// blockTimeMs — shared timestamp precedence (blockTs preferred, firstSeenAt
+// fallback) behind the Age column, the tip line, and the window summary.
+// ===========================================================================
+describe('blockTimeMs', () => {
+  it('prefers blockTs over firstSeenAt', () => {
+    expect(blockTimeMs('2026-01-01T00:00:00.000Z', '2026-01-01T00:05:00.000Z')).toBe(
+      new Date('2026-01-01T00:00:00.000Z').getTime()
     );
-    expect(ids).toEqual([50, 51, 5151, 34093, 20931, 87637]);
   });
 
-  it('never produces duplicate ids for a chain present in both sources', () => {
-    const ids = fleetChainIds([net(50)], { '50': [] });
-    expect(ids).toEqual([50]);
+  it('falls back to firstSeenAt when blockTs is null', () => {
+    expect(blockTimeMs(null, '2026-01-01T00:05:00.000Z')).toBe(new Date('2026-01-01T00:05:00.000Z').getTime());
   });
 
-  it('handles a null recentByChain and empty network list without throwing', () => {
-    expect(fleetChainIds([], null)).toEqual([]);
-    expect(fleetChainIds([], undefined)).toEqual([]);
+  it('is null when both are null', () => {
+    expect(blockTimeMs(null, null)).toBeNull();
   });
 });
 
 // ===========================================================================
-// computeSeenLag — §5.1/§6.5 Seen column.
+// computeSeenLag / rawSeenLagSec — §5.1/§6.5 Seen column, tightened by #936
+// step 3: ANY negative lag is clock skew, never a plausible-looking negative
+// number (the −0.69s/−0.64s chains 27193/24681 that slipped through the old
+// `< −1s` guard).
 // ===========================================================================
+describe('rawSeenLagSec', () => {
+  const T0 = '2026-01-01T00:00:00.000Z';
+
+  it('computes the signed lag in seconds', () => {
+    const seen = new Date(new Date(T0).getTime() + 220).toISOString();
+    expect(rawSeenLagSec(T0, seen)).toBeCloseTo(0.22, 5);
+  });
+
+  it('is negative when firstSeenAt precedes blockTs (clock skew)', () => {
+    const seen = new Date(new Date(T0).getTime() - 690).toISOString();
+    expect(rawSeenLagSec(T0, seen)).toBeCloseTo(-0.69, 5);
+  });
+
+  it('is null when either side is missing', () => {
+    expect(rawSeenLagSec(null, T0)).toBeNull();
+    expect(rawSeenLagSec(T0, null)).toBeNull();
+  });
+});
+
 describe('computeSeenLag', () => {
   const T0 = '2026-01-01T00:00:00.000Z';
 
@@ -89,17 +95,26 @@ describe('computeSeenLag', () => {
     expect(text).toBe('+12s');
   });
 
-  it('clamps sub-second negative lag ([-1s, 0)) to +0.0s — clock noise, not skew', () => {
+  it('renders "skew" for ANY negative lag, however small (#936 step 3 — the old <-1s guard was too tight)', () => {
     const seen = new Date(new Date(T0).getTime() - 400).toISOString();
-    const { text } = computeSeenLag(T0, seen);
-    expect(text).toBe('+0.0s');
-  });
-
-  it('renders "skew" for lag beyond -1s, with a title naming producer clock skew', () => {
-    const seen = new Date(new Date(T0).getTime() - 5_000).toISOString();
     const { text, title } = computeSeenLag(T0, seen);
     expect(text).toBe('skew');
     expect(title).toContain('clock skew');
+  });
+
+  it('renders "skew" for the exact measured chain-27193/24681 magnitudes (-0.69s / -0.64s) that slipped past the old <-1s guard', () => {
+    for (const deltaMs of [-690, -640, -980]) {
+      const seen = new Date(new Date(T0).getTime() + deltaMs).toISOString();
+      const { text } = computeSeenLag(T0, seen);
+      expect(text).toBe('skew');
+    }
+  });
+
+  it('never renders a negative-looking number', () => {
+    const seen = new Date(new Date(T0).getTime() - 10).toISOString();
+    const { text } = computeSeenLag(T0, seen);
+    expect(text).not.toMatch(/^-/);
+    expect(text).toBe('skew');
   });
 
   it('renders — with a distinguishing title when blockTs is null', () => {
@@ -124,6 +139,138 @@ describe('computeSeenLag', () => {
       expect(c.title.toLowerCase()).not.toContain('not available');
       expect(c.title.toLowerCase()).not.toContain('no data');
     }
+  });
+});
+
+// ===========================================================================
+// computeWindowSummary / formatWindowSummaryLine — #936 step 1: the
+// collapsed panel's replacement for 14 hidden rows.
+// ===========================================================================
+describe('computeWindowSummary', () => {
+  const T0 = new Date('2026-01-01T00:00:00.000Z').getTime();
+
+  function windowOf(count: number, opts: { periodMs?: number; miners?: (string | null)[] } = {}): StatsRecentBlock[] {
+    const periodMs = opts.periodMs ?? 2000;
+    const miners = opts.miners ?? ['0xaaa', '0xbbb', '0xccc', '0xddd'];
+    const out: StatsRecentBlock[] = [];
+    for (let i = 0; i < count; i++) {
+      // newest first, like the real payload.
+      const ts = new Date(T0 - i * periodMs).toISOString();
+      out.push(
+        block({
+          number: 1000 - i,
+          blockTs: ts,
+          firstSeenAt: new Date(new Date(ts).getTime() + 100).toISOString(),
+          miner: miners[i % miners.length] ?? null,
+        })
+      );
+    }
+    return out;
+  }
+
+  it('is null for an empty window', () => {
+    expect(computeWindowSummary([])).toBeNull();
+  });
+
+  it('computes span, cadence, producers, and seen median/max for a healthy 15-block window (chain-747-shaped)', () => {
+    const summary = computeWindowSummary(windowOf(15))!;
+    expect(summary.spanText).toBe('15 blocks / 28s');
+    expect(summary.cadenceText).toBe('~2.0s cadence');
+    expect(summary.producersText).toBe('4 producers');
+    expect(summary.seenText).toBe('seen median +0.1s, max +0.1s');
+  });
+
+  it('omits cadence (never computed from one gap) for fewer than 5 blocks, but keeps span and seen', () => {
+    const summary = computeWindowSummary(windowOf(3))!;
+    expect(summary.cadenceText).toBeNull();
+    expect(summary.spanText).toBe('3 blocks / 4s');
+    expect(summary.seenText).toContain('seen median');
+  });
+
+  it('surfaces the Seen max as a real spike, not smoothed away by the median', () => {
+    const blocks = windowOf(15);
+    // Inject one real spike, same shape as the measured +5.0s outlier.
+    blocks[3] = { ...blocks[3]!, firstSeenAt: new Date(new Date(blocks[3]!.blockTs!).getTime() + 5000).toISOString() };
+    const summary = computeWindowSummary(blocks)!;
+    expect(summary.seenText).toContain('max +5.0s');
+  });
+
+  it('excludes skewed (negative-lag) rows from median/max instead of letting them poison the summary (#936 step 3)', () => {
+    const blocks = windowOf(15);
+    // Chain 27193/24681-shaped: firstSeenAt precedes blockTs.
+    blocks[0] = { ...blocks[0]!, firstSeenAt: new Date(new Date(blocks[0]!.blockTs!).getTime() - 690).toISOString() };
+    const summary = computeWindowSummary(blocks)!;
+    expect(summary.seenText).not.toMatch(/max -/);
+    expect(summary.seenText).toContain('excluded — clock skew');
+    // The real (non-skewed) rows still produce a plausible positive median/max.
+    expect(summary.seenText).toMatch(/seen median \+0\.\ds, max \+0\.\ds/);
+  });
+
+  it('reports "not measured" honestly, naming clock skew as the cause, when every row in the window is skewed', () => {
+    const blocks = windowOf(6).map((b) => ({
+      ...b,
+      firstSeenAt: new Date(new Date(b.blockTs!).getTime() - 690).toISOString(),
+    }));
+    const summary = computeWindowSummary(blocks)!;
+    expect(summary.seenText).toBe('seen not measured — clock skew on all 6 measured blocks');
+  });
+
+  it('reports "not measured — timestamps missing" when no row has any usable timestamp', () => {
+    const blocks = windowOf(4).map((b) => ({ ...b, blockTs: null, firstSeenAt: null }));
+    const summary = computeWindowSummary(blocks)!;
+    expect(summary.seenText).toBe('seen not measured — block or ingest timestamps missing');
+    expect(summary.spanText).toBe('4 blocks');
+    expect(summary.cadenceText).toBeNull();
+  });
+
+  it('omits the producers segment (never "0 producers") when no block reports a miner', () => {
+    const blocks = windowOf(6, { miners: [null] });
+    const summary = computeWindowSummary(blocks)!;
+    expect(summary.producersText).toBeNull();
+  });
+});
+
+describe('formatWindowSummaryLine', () => {
+  it('joins present parts with " · ", skipping null segments', () => {
+    const line = formatWindowSummaryLine({
+      spanText: '15 blocks / 30s',
+      cadenceText: '~2.0s cadence',
+      producersText: '4 producers',
+      seenText: 'seen median +0.2s, max +5.0s',
+    });
+    expect(line).toBe('15 blocks / 30s · ~2.0s cadence · 4 producers · seen median +0.2s, max +5.0s');
+  });
+
+  it('drops a null cadence segment cleanly (no stray separator)', () => {
+    const line = formatWindowSummaryLine({
+      spanText: '3 blocks / 6s',
+      cadenceText: null,
+      producersText: '2 producers',
+      seenText: 'seen median +0.2s, max +0.4s',
+    });
+    expect(line).toBe('3 blocks / 6s · 2 producers · seen median +0.2s, max +0.4s');
+  });
+});
+
+// ===========================================================================
+// formatTipAge — the collapsed tip line's sentence-style age ("2s ago"),
+// distinct from the table cell's bare "2s".
+// ===========================================================================
+describe('formatTipAge', () => {
+  const T0 = '2026-01-01T00:00:00.000Z';
+
+  it('renders relative age with an "ago" suffix', () => {
+    const now = new Date(T0).getTime() + 2000;
+    expect(formatTipAge(T0, null, now, false)).toBe('2s ago');
+  });
+
+  it('renders the bare UTC clock (no "ago") when the UTC toggle is on', () => {
+    const now = new Date(T0).getTime() + 2000;
+    expect(formatTipAge(T0, null, now, true)).toBe('00:00:00');
+  });
+
+  it('is — when neither timestamp is present', () => {
+    expect(formatTipAge(null, null, Date.now(), false)).toBe('—');
   });
 });
 
@@ -219,12 +366,30 @@ describe('formatUtcClock', () => {
 });
 
 // ===========================================================================
+// Shared absent/stalled copy — #936 step 4: one definition reused by
+// RecentBlocks.tsx (chain mode) and ChainBoard.tsx (board row expansion).
+// ===========================================================================
+describe('shared absent-state copy', () => {
+  it('staleChainModeText names the chain and states the cause, never a generic apology', () => {
+    const text = staleChainModeText('XDC Devnet');
+    expect(text).toContain('XDC Devnet');
+    expect(text).toContain('last hour');
+    expect(text.toLowerCase()).not.toContain('not available');
+    expect(text.toLowerCase()).not.toContain('no data');
+  });
+
+  it('WAITING_FOR_BLOCKS_TEXT never claims a stalled chain', () => {
+    expect(WAITING_FOR_BLOCKS_TEXT).toContain('waiting');
+  });
+});
+
+// ===========================================================================
 // Sanity: StatsRecentBlock type usage compiles (no runtime assertion needed —
 // this just documents the shape these helpers are meant to operate on).
 // ===========================================================================
 describe('type sanity', () => {
   it('accepts a fully-populated StatsRecentBlock-shaped fixture', () => {
-    const block: StatsRecentBlock = {
+    const b: StatsRecentBlock = {
       number: 1,
       hash: '0x' + '1'.repeat(64),
       miner: '0x' + '2'.repeat(40),
@@ -233,6 +398,6 @@ describe('type sanity', () => {
       blockTs: '2026-01-01T00:00:00.000Z',
       firstSeenAt: '2026-01-01T00:00:00.200Z',
     };
-    expect(block.number).toBe(1);
+    expect(b.number).toBe(1);
   });
 });
