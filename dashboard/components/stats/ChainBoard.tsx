@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import {
   buildChainBoardRows,
   deadChainCount,
@@ -12,8 +12,11 @@ import { measureChainTipAge, formatDurationHuman, type ChainTipAge } from '@/lib
 import type { Measured } from '@/lib/measured-contract';
 import { getChainConfig } from '@/lib/chains';
 import { chainParamSource } from '@/lib/xdpos-panel';
-import type { StatsNetworkSummary, StatsNode, StatsBlocksPayload } from '@/lib/hooks/useWebSocket';
+import { computeSeenLag, staleChainModeText } from '@/lib/recent-blocks';
+import ChainBlockTable from './ChainBlockTable';
+import type { StatsNetworkSummary, StatsNode, StatsBlocksPayload, StatsRecentBlock } from '@/lib/hooks/useWebSocket';
 import type { ChainVerdictContext, NodeBaselineInput } from '@/lib/stats-underperformance';
+import { ChevronDown } from 'lucide-react';
 
 export interface ChainBoardProps {
   /** The FULL, unfiltered network summaries (every chain id ever recorded) —
@@ -25,6 +28,17 @@ export interface ChainBoardProps {
   chainVerdictContext: Record<number, ChainVerdictContext>;
   nodeBaselines: Record<string, { coverage: NodeBaselineInput; propagation: NodeBaselineInput }>;
   blocksCharts: StatsBlocksPayload['charts'] | null | undefined;
+  /** The unfiltered `blocks.recent` WS payload (#936 step 2 — the fleet-mode
+   *  Recent Blocks panel folded into the board: a `Seen` column plus a
+   *  chevron row-expansion into the identical chain-mode block table). Same
+   *  "must be unfiltered" caveat as `network`/`nodes` — when `selected ===
+   *  'all'` the WS subscription carries every chain's blocks already, so
+   *  this is zero payload change, just a prop threaded down. `null` only
+   *  until the first `blocks` broadcast arrives. */
+  recentByChain: Record<string, StatsRecentBlock[]> | null;
+  /** #916 §5.1 producer correlation chip, reused verbatim in the expanded
+   *  row's table — see lib/recent-blocks.ts producerChip's doc comment. */
+  coinbasesByChain?: Record<number, Record<string, number>>;
   /** Sets `?net=<id>` via the page's existing handleNetworkChange — the
    *  board is a navigation surface, not a data owner. */
   onSelectChain: (chainId: number) => void;
@@ -110,6 +124,31 @@ function AgeCell({ row }: { row: ChainBoardRow }) {
     );
   }
   return <span>{ageText}</span>;
+}
+
+/**
+ * Seen (observation lag) for a chain's latest observed block — #936 step 2:
+ * the fleet-mode Recent Blocks panel's only unique-vs-the-board content
+ * besides Producer/the expand affordance, folded in as its own column so
+ * folding the panel away doesn't lose the one fact an explorer structurally
+ * cannot show. `latest` is `undefined` both while blocks haven't arrived yet
+ * for this chain and for a stalled chain with no fresh window — those read
+ * as an honest `—`, never a fabricated value.
+ */
+function SeenCell({ latest }: { latest: StatsRecentBlock | undefined }) {
+  if (!latest) {
+    return (
+      <span className="text-[var(--text-tertiary)]" title="No block observed yet on this network.">
+        —
+      </span>
+    );
+  }
+  const seen = computeSeenLag(latest.blockTs, latest.firstSeenAt);
+  return (
+    <span className="font-mono-nums text-[var(--text-secondary)]" title={seen.title}>
+      {seen.text}
+    </span>
+  );
 }
 
 function TrendCell({ row }: { row: ChainBoardRow }) {
@@ -227,9 +266,33 @@ export default function ChainBoard({
   chainVerdictContext,
   nodeBaselines,
   blocksCharts,
+  recentByChain,
+  coinbasesByChain,
   onSelectChain,
   now,
 }: ChainBoardProps) {
+  // Row expansion (#936 step 2 — the fleet-mode panel's chevron affordance,
+  // relocated here): a pure client `Set<number>` of expanded chain ids, zero
+  // vertical cost collapsed. No reset-on-selector effect is needed the way
+  // the old FleetModePanel needed one — this component only ever mounts
+  // while `selected === 'all'` (StatsPageContent swaps it out for a
+  // different element when a chain is picked), so it remounts fresh with
+  // empty expand state every time the board becomes visible again.
+  const [expandedChains, setExpandedChains] = useState<Set<number>>(() => new Set());
+  const toggleExpand = (chainId: number) => {
+    setExpandedChains((prev) => {
+      const next = new Set(prev);
+      if (next.has(chainId)) next.delete(chainId);
+      else next.add(chainId);
+      return next;
+    });
+  };
+
+  // Age <-> UTC toggle for the expanded row's block table — shared across
+  // every expanded row, same as the chain-mode panel's own toggle.
+  const [showUtc, setShowUtc] = useState(false);
+  const toggleUtc = () => setShowUtc((v) => !v);
+
   const liveChainIds = useMemo(
     () => Array.from(new Set(network.filter((s) => s.nodeCount > 0).map((s) => s.chainId))).sort((a, b) => a - b),
     [network]
@@ -350,37 +413,99 @@ export default function ChainBoard({
           </caption>
           <thead className="bg-[var(--bg-header)]">
             <tr className="border-b border-[var(--border-subtle)]">
-              {['Chain', 'Tip', 'Age', 'Nodes', 'Clients', 'Verdicts', 'Trend'].map((label) => (
+              {['Chain', 'Tip', 'Age', 'Seen', 'Nodes', 'Clients', 'Verdicts', 'Trend'].map((label) => (
                 <th key={label} scope="col" className="px-3 py-2 text-left text-xs font-medium text-[var(--text-secondary)] whitespace-nowrap">
                   {label}
                 </th>
               ))}
+              <th scope="col" className="px-2 py-2 w-8">
+                <span className="sr-only">Expand</span>
+              </th>
             </tr>
           </thead>
           <tbody className="divide-y divide-[var(--border-subtle)]">
-            {rows.map((row) => (
-              <tr key={row.chainId} className="align-top">
-                <td className="px-3 py-2 whitespace-nowrap">
-                  <ChainNameCell row={row} onSelectChain={onSelectChain} />
-                </td>
-                <td className="px-3 py-2 whitespace-nowrap">
-                  <TipCell row={row} />
-                </td>
-                <td className="px-3 py-2 whitespace-nowrap">
-                  <AgeCell row={row} />
-                </td>
-                <td className="px-3 py-2 whitespace-nowrap font-mono-nums">{row.nodeCount}</td>
-                <td className="px-3 py-2 whitespace-nowrap">
-                  <ChainFactsDisclosure row={row} />
-                </td>
-                <td className="px-3 py-2 whitespace-nowrap">
-                  <VerdictCell row={row} />
-                </td>
-                <td className="px-3 py-2 whitespace-nowrap">
-                  <TrendCell row={row} />
-                </td>
-              </tr>
-            ))}
+            {rows.map((row) => {
+              const blocks = recentByChain?.[String(row.chainId)] ?? [];
+              const latest = blocks[0];
+              // #936 step 4: an affordance that opens nothing is a lie — a
+              // chevron only renders when there is either a block window to
+              // show, or a stalled reason worth surfacing. A chain with live
+              // nodes but no block data yet (still "waiting", not stalled)
+              // gets no expander, same as the chain-mode panel's own rule.
+              const canExpand = blocks.length > 0 || row.liveness === 'stalled';
+              const expanded = expandedChains.has(row.chainId);
+              const expansionId = `chain-board-expand-${row.chainId}`;
+              return (
+                <Fragment key={row.chainId}>
+                  <tr className="align-top">
+                    <td className="px-3 py-2 whitespace-nowrap">
+                      <ChainNameCell row={row} onSelectChain={onSelectChain} />
+                    </td>
+                    <td className="px-3 py-2 whitespace-nowrap">
+                      <TipCell row={row} />
+                    </td>
+                    <td className="px-3 py-2 whitespace-nowrap">
+                      <AgeCell row={row} />
+                    </td>
+                    <td className="px-3 py-2 whitespace-nowrap">
+                      <SeenCell latest={latest} />
+                    </td>
+                    <td className="px-3 py-2 whitespace-nowrap font-mono-nums">{row.nodeCount}</td>
+                    <td className="px-3 py-2 whitespace-nowrap">
+                      <ChainFactsDisclosure row={row} />
+                    </td>
+                    <td className="px-3 py-2 whitespace-nowrap">
+                      <VerdictCell row={row} />
+                    </td>
+                    <td className="px-3 py-2 whitespace-nowrap">
+                      <TrendCell row={row} />
+                    </td>
+                    <td className="px-2 py-2 text-right">
+                      {canExpand && (
+                        <button
+                          type="button"
+                          onClick={() => toggleExpand(row.chainId)}
+                          aria-expanded={expanded}
+                          aria-controls={expansionId}
+                          aria-label={
+                            expanded
+                              ? `Collapse ${row.identity.name} block details`
+                              : `Expand ${row.identity.name} block details`
+                          }
+                          className="inline-flex items-center justify-center text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
+                        >
+                          <ChevronDown
+                            className={`w-3.5 h-3.5 transition-transform${expanded ? '' : ' -rotate-90'}`}
+                            aria-hidden="true"
+                          />
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                  {expanded && canExpand && (
+                    <tr id={expansionId}>
+                      <td colSpan={9} className="px-3 pb-3">
+                        {blocks.length > 0 ? (
+                          <ChainBlockTable
+                            chainId={row.chainId}
+                            blocks={blocks}
+                            now={now ?? Date.now()}
+                            showUtc={showUtc}
+                            onToggleUtc={toggleUtc}
+                            coinbaseCounts={coinbasesByChain?.[row.chainId]}
+                            caption={`Last ${blocks.length} blocks on ${row.identity.name}, newest first`}
+                          />
+                        ) : (
+                          <p className="text-xs text-[var(--text-secondary)] py-2">
+                            {staleChainModeText(row.identity.name)}
+                          </p>
+                        )}
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
+              );
+            })}
           </tbody>
         </table>
       </div>

@@ -485,6 +485,8 @@ export default function StatsPageContent({
                 chainVerdictContext={chainVerdictContext}
                 nodeBaselines={nodeBaselines}
                 blocksCharts={blocks?.charts ?? null}
+                recentByChain={blocks?.recent ?? null}
+                coinbasesByChain={coinbasesByChain}
                 onSelectChain={handleNetworkChange}
                 now={now}
               />

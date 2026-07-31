@@ -1,5 +1,7 @@
 /**
- * Tests for components/stats/ChainBoard (#925 step 3).
+ * Tests for components/stats/ChainBoard (#925 step 3; #936 step 2 folds the
+ * fleet-mode Recent Blocks panel into this board: a Seen column plus a
+ * chevron row-expansion into the same 5-column block table chain mode uses).
  *
  * The dashboard vitest environment is 'node' (no jsdom), so — same
  * precedent as __tests__/components/stats-node-table.test.tsx — these use
@@ -8,15 +10,17 @@
  * never run under renderToString (no commit phase), so this only exercises
  * the SYNCHRONOUS render: verdict/attention-sort logic (already covered
  * exhaustively in __tests__/lib/chain-board.test.ts) plus the JSX branches
- * that consume it. `tipAges`/dead-chain data therefore always start
- * unmeasured/closed here, which is itself a real, correct rendered state
- * (before the first fetch resolves) — never a fabricated placeholder.
+ * that consume it, and the new Seen/chevron columns which are driven
+ * entirely by `recentByChain` (a plain prop, no fetch). `tipAges`/dead-chain
+ * data therefore always start unmeasured/closed here, which is itself a
+ * real, correct rendered state (before the first fetch resolves) — never a
+ * fabricated placeholder.
  */
 import React from 'react';
 import { describe, it, expect } from 'vitest';
 import { renderToString } from 'react-dom/server';
 import ChainBoard from '@/components/stats/ChainBoard';
-import type { StatsNetworkSummary, StatsNode } from '@/lib/hooks/useWebSocket';
+import type { StatsNetworkSummary, StatsNode, StatsRecentBlock } from '@/lib/hooks/useWebSocket';
 import type { ChainVerdictContext } from '@/lib/stats-underperformance';
 import { measuredValue } from '@/lib/measured-contract';
 
@@ -71,8 +75,21 @@ function makeSummary(overrides: Partial<StatsNetworkSummary> = {}): StatsNetwork
   };
 }
 
+function makeBlock(overrides: Partial<StatsRecentBlock> = {}): StatsRecentBlock {
+  return {
+    number: 100,
+    hash: '0x' + 'a'.repeat(64),
+    miner: '0x' + 'b'.repeat(40),
+    txCount: 0,
+    gasUsed: 21000,
+    blockTs: '2026-01-01T00:00:00.000Z',
+    firstSeenAt: '2026-01-01T00:00:00.200Z',
+    ...overrides,
+  };
+}
+
 describe('ChainBoard', () => {
-  it('renders one row per live chain with the seven documented columns, and excludes dead chains', () => {
+  it('renders one row per live chain with the eight documented columns (+Seen), and excludes dead chains', () => {
     const network = [
       makeSummary({ chainId: 50, nodeCount: 1 }),
       makeSummary({ chainId: 5151, name: 'XDC Devnet', nodeCount: 2 }),
@@ -100,6 +117,7 @@ describe('ChainBoard', () => {
         chainVerdictContext={chainVerdictContext}
         nodeBaselines={{}}
         blocksCharts={null}
+        recentByChain={null}
         onSelectChain={() => {}}
         now={Date.now()}
       />
@@ -108,7 +126,7 @@ describe('ChainBoard', () => {
     expect(html).toContain('XDC Mainnet');
     expect(html).toContain('XDC Devnet');
     expect(html).not.toContain('Network 20250');
-    for (const label of ['Chain', 'Tip', 'Age', 'Nodes', 'Clients', 'Verdicts', 'Trend']) {
+    for (const label of ['Chain', 'Tip', 'Age', 'Seen', 'Nodes', 'Clients', 'Verdicts', 'Trend']) {
       expect(html).toContain(`>${label}<`);
     }
     // The stalled chain's chain-level glyph — never colour alone, a real
@@ -127,6 +145,7 @@ describe('ChainBoard', () => {
         chainVerdictContext={{}}
         nodeBaselines={{}}
         blocksCharts={null}
+        recentByChain={null}
         onSelectChain={() => {}}
         now={Date.now()}
       />
@@ -151,6 +170,7 @@ describe('ChainBoard', () => {
         chainVerdictContext={chainVerdictContext}
         nodeBaselines={{}}
         blocksCharts={null}
+        recentByChain={null}
         onSelectChain={() => {}}
         now={Date.now()}
       />
@@ -171,11 +191,132 @@ describe('ChainBoard', () => {
         chainVerdictContext={chainVerdictContext}
         nodeBaselines={{}}
         blocksCharts={{}}
+        recentByChain={null}
         onSelectChain={() => {}}
         now={Date.now()}
       />
     );
     expect(html).toContain('unmeasured');
     expect(html).not.toMatch(/[▁▂▃▄▅▆▇█]{2,}/);
+  });
+
+  // =========================================================================
+  // #936 step 2 — Seen column (from `recentByChain[chainId][0]`) and the
+  // chevron row-expansion that reuses the identical chain-mode block table.
+  // =========================================================================
+
+  it('renders Seen from the latest observed block per row, honestly — for a chain with no block data yet, never a fabricated value', () => {
+    const network = [makeSummary({ chainId: 50, nodeCount: 1 })];
+    const nodes = [makeNode({ chainId: 50 })];
+    const chainVerdictContext: Record<number, ChainVerdictContext> = {
+      50: { liveness: 'live', tip: measuredValue(100), periodMs: 2000 },
+    };
+    const html = renderToString(
+      <ChainBoard
+        network={network}
+        nodes={nodes}
+        chainVerdictContext={chainVerdictContext}
+        nodeBaselines={{}}
+        blocksCharts={null}
+        recentByChain={{ '50': [makeBlock({ blockTs: '2026-01-01T00:00:00.000Z', firstSeenAt: '2026-01-01T00:00:00.300Z' })] }}
+        onSelectChain={() => {}}
+        now={Date.now()}
+      />
+    );
+    expect(html).toContain('+0.3s');
+  });
+
+  it('renders Seen as "skew", never a negative number, for a chain-27193/24681-shaped negative lag (#936 step 3)', () => {
+    const network = [makeSummary({ chainId: 27193, nodeCount: 1 })];
+    const nodes = [makeNode({ chainId: 27193 })];
+    const chainVerdictContext: Record<number, ChainVerdictContext> = {
+      27193: { liveness: 'live', tip: measuredValue(100), periodMs: 2000 },
+    };
+    const blockTs = '2026-01-01T00:00:00.000Z';
+    const firstSeenAt = new Date(new Date(blockTs).getTime() - 690).toISOString();
+    const html = renderToString(
+      <ChainBoard
+        network={network}
+        nodes={nodes}
+        chainVerdictContext={chainVerdictContext}
+        nodeBaselines={{}}
+        blocksCharts={null}
+        recentByChain={{ '27193': [makeBlock({ blockTs, firstSeenAt })] }}
+        onSelectChain={() => {}}
+        now={Date.now()}
+      />
+    );
+    expect(html).toContain('skew');
+    expect(html).not.toMatch(/-0\.\d+s/);
+  });
+
+  it('renders a chevron expand affordance for a row with a block window, wired via aria-expanded/aria-controls', () => {
+    const network = [makeSummary({ chainId: 50, nodeCount: 1 })];
+    const nodes = [makeNode({ chainId: 50 })];
+    const chainVerdictContext: Record<number, ChainVerdictContext> = {
+      50: { liveness: 'live', tip: measuredValue(100), periodMs: 2000 },
+    };
+    const html = renderToString(
+      <ChainBoard
+        network={network}
+        nodes={nodes}
+        chainVerdictContext={chainVerdictContext}
+        nodeBaselines={{}}
+        blocksCharts={null}
+        recentByChain={{ '50': [makeBlock({ number: 42 })] }}
+        onSelectChain={() => {}}
+        now={Date.now()}
+      />
+    );
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).toContain('Expand XDC Mainnet block details');
+  });
+
+  it('renders no chevron (an affordance that opens nothing is a lie) for a live, non-stalled chain with no block data yet', () => {
+    const network = [makeSummary({ chainId: 50, nodeCount: 1 })];
+    const nodes = [makeNode({ chainId: 50 })];
+    const chainVerdictContext: Record<number, ChainVerdictContext> = {
+      50: { liveness: 'live', tip: measuredValue(100), periodMs: 2000 },
+    };
+    const html = renderToString(
+      <ChainBoard
+        network={network}
+        nodes={nodes}
+        chainVerdictContext={chainVerdictContext}
+        nodeBaselines={{}}
+        blocksCharts={null}
+        recentByChain={null}
+        onSelectChain={() => {}}
+        now={Date.now()}
+      />
+    );
+    expect(html).not.toContain('aria-expanded');
+  });
+
+  it('still renders a chevron for a stalled chain even with no fresh block window (its expansion holds the stalled reason)', () => {
+    const network = [makeSummary({ chainId: 5151, name: 'XDC Devnet', nodeCount: 1 })];
+    const nodes = [makeNode({ chainId: 5151 })];
+    const chainVerdictContext: Record<number, ChainVerdictContext> = {
+      5151: {
+        liveness: 'stalled',
+        livenessReason: 'chain tip has not advanced in over an hour',
+        tip: measuredValue(50),
+        periodMs: null,
+      },
+    };
+    const html = renderToString(
+      <ChainBoard
+        network={network}
+        nodes={nodes}
+        chainVerdictContext={chainVerdictContext}
+        nodeBaselines={{}}
+        blocksCharts={null}
+        recentByChain={null}
+        onSelectChain={() => {}}
+        now={Date.now()}
+      />
+    );
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).toContain('Expand XDC Devnet block details');
   });
 });
