@@ -121,7 +121,16 @@ export function buildNodesMessageData(
     latencyMs: toNumOrNull(row.rpc_latency_ms),
     active: Boolean(row.is_active),
     syncing: Boolean(row.is_syncing),
-    mining: Boolean(row.mining),
+    // #912: mining is a nullable column (skynet.v_stats_nodes.mining) — a
+    // node that never reports it is "unmeasured", not "not mining". The old
+    // `Boolean(row.mining)` silently turned NULL into `false`, which is
+    // exactly the "absent data rendered as a confident answer" defect class
+    // #912 documents (25 of 68 fresh nodes affected). Preserve the
+    // three-way value (true / false / null) here so the render layer
+    // (StatsNodeTable's sealingStatus()) can tell "reported not sealing"
+    // apart from "never reported" instead of receiving an already-lossy
+    // boolean.
+    mining: row.mining === null || row.mining === undefined ? null : Boolean(row.mining),
     uptimePercent: toNumOrNull(row.uptime_percent),
     propagationMs: toNumOrNull(row.propagation_ms),
     lastCommitted:
@@ -166,6 +175,18 @@ export function buildNodesMessageData(
   const network = networkRows.map((row) => {
     const chainId = Number(row.chain_id);
     const counts = countsByChain.get(chainId) ?? { total: 0, active: 0, syncing: 0 };
+    // #913 phase 1 (deliverable 4 plumbing): v_stats_network already
+    // computes top_miners (jsonb, see schema-skynet.sql miner_counts CTE)
+    // and best_block_hash, but this mapper never surfaced either — the gap
+    // #913 names directly. Map them through as-is; neither is a new writer,
+    // both are read straight off the row the view already returns.
+    const rawTopMiners = row.top_miners;
+    const topMiners = Array.isArray(rawTopMiners)
+      ? rawTopMiners.map((m) => {
+          const entry = m as StatsRow;
+          return { miner: String(entry.miner ?? ''), blocks: toNumOrNull(entry.blocks) ?? 0 };
+        })
+      : [];
     return {
       chainId,
       name: chainName(chainId),
@@ -178,6 +199,8 @@ export function buildNodesMessageData(
       // #523: false when no block has passed the replay guards in the last
       // hour — the chain's reported heights may be years stale.
       blocksFresh: row.blocks_fresh === true,
+      bestBlockHash: (row.best_block_hash as string | null) ?? null,
+      topMiners,
     };
   });
 
