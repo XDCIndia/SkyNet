@@ -43,6 +43,15 @@ describe('GET /api/v1/stats/xdpos-panel', () => {
     mockQuery.mockResolvedValue(undefined);
     memDelPrefix('xdpos-live-quorum:');
     memDelPrefix('xdpos-observed-producers:');
+    // #941 — the three new tier-1-only fetches (missed rounds / measured
+    // network config / v2 block) each get their own cache prefix, plus the
+    // separate cross-request "previous sample" bookkeeping the timeout-rate
+    // derivation reads/writes. All cleared here so no test observes another
+    // test's cached RPC result or stale sample.
+    memDelPrefix('xdpos-missed-rounds:');
+    memDelPrefix('xdpos-network-info:');
+    memDelPrefix('xdpos-v2block:');
+    memDelPrefix('xdpos-v2block-prev-sample:');
   });
 
   afterEach(() => {
@@ -243,10 +252,189 @@ describe('GET /api/v1/stats/xdpos-panel', () => {
 
       const req1 = createMockRequest('GET', '/api/v1/stats/xdpos-panel?chainId=51');
       await GET(req1);
+      // #941: the route now fires FOUR concurrent XDPoS RPC calls per chain
+      // with a configured endpoint (getMasternodesByNumber for liveQuorum,
+      // plus getMissedRoundsInEpochByBlockNum / networkInformation /
+      // getV2BlockByNumber), each independently cached — so the first
+      // request legitimately makes more than one `fetch` call now. What
+      // matters for THIS test (caching) is that a second request within
+      // every field's TTL adds ZERO further calls, not the literal count
+      // from the first request.
+      const callsAfterFirst = fetchMock.mock.calls.length;
+      expect(callsAfterFirst).toBeGreaterThan(0);
+
       const req2 = createMockRequest('GET', '/api/v1/stats/xdpos-panel?chainId=51');
       await GET(req2);
 
-      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(fetchMock.mock.calls.length).toBe(callsAfterFirst);
+    });
+  });
+
+  describe('#941 — missed rounds, measured epoch/period, round + commit status, timeout rate', () => {
+    it('is unmeasured for ALL FOUR new fields on a chain with no configured RPC — never a fabricated 0', async () => {
+      // Chain 747 has no rpcEnvKey — none of the four new fetchers should
+      // even call global.fetch (callXdposRpc short-circuits on the null
+      // chainSpecificRpcUrl before any network I/O).
+      const fetchMock = vi.fn();
+      vi.stubGlobal('fetch', fetchMock);
+      mockQuery.mockResolvedValueOnce({ max: 13491 }).mockResolvedValueOnce([]);
+
+      const req = createMockRequest('GET', '/api/v1/stats/xdpos-panel?chainId=747');
+      const res = await GET(req);
+      const json = await res.json();
+
+      expect(res.status).toBe(200);
+      expect(fetchMock).not.toHaveBeenCalled();
+
+      for (const field of ['missedRounds', 'networkConsensusConfig', 'v2Block', 'timeoutRate'] as const) {
+        expect(json.data[field]).not.toBeNull();
+        expect(json.data[field].measured).toBe(false);
+        expect(json.data[field].reason.toLowerCase()).not.toContain('not available');
+        expect(json.data[field].reason.toLowerCase()).not.toContain('no data');
+        // The literal "0" must never appear as a stand-in value for absence.
+        expect(json.data[field].value).toBeNull();
+      }
+      expect(json.data.missedRounds.reason).toContain('no dedicated RPC endpoint');
+      expect(json.data.networkConsensusConfig.reason).toContain('no dedicated RPC endpoint');
+      expect(json.data.v2Block.reason).toContain('no dedicated RPC endpoint');
+    });
+
+    it('measures mainnet\'s real missed-round epoch, network config, and v2 block together (chain 50)', async () => {
+      const fetchMock = vi.fn(async (_url: string, init: any) => {
+        const body = JSON.parse(init.body);
+        if (body.method === 'XDPoS_getMasternodesByNumber') {
+          return mnResponse({ result: { Number: 105555016, Masternodes: new Array(108).fill('0x' + 'aa'.repeat(20)) } });
+        }
+        if (body.method === 'XDPoS_getMissedRoundsInEpochByBlockNum') {
+          return mnResponse({
+            result: {
+              EpochRound: 25501500,
+              EpochBlockNumber: 105573739,
+              MissedRounds: [
+                { Round: 25501499, Miner: '0x24c0832d9df8189166d8e4e2cedc40ad69077b17' },
+                { Round: 25501498, Miner: '0xa451235cb2284dda8942a16aead3eb494b46d508' },
+              ],
+            },
+          });
+        }
+        if (body.method === 'XDPoS_networkInformation') {
+          return mnResponse({ result: { NetworkId: 50, ConsensusConfigs: { period: 2, epoch: 900 } } });
+        }
+        if (body.method === 'XDPoS_getV2BlockByNumber') {
+          return mnResponse({
+            result: {
+              Number: 105574202,
+              Round: 25501965,
+              Committed: false,
+              Miner: '0xE4710A854B24062FF37AB6636BD9A456E24C1635',
+            },
+          });
+        }
+        throw new Error(`unexpected method ${body.method}`);
+      });
+      vi.stubGlobal('fetch', fetchMock);
+      mockQuery
+        .mockResolvedValueOnce({ active: 108, standby: 209, penalized: 5, epoch: 117277, as_of: '2026-07-31T02:23:26Z' })
+        .mockResolvedValueOnce({ epoch: 117277, round: 25477541, block_number: 105549903 });
+
+      const req = createMockRequest('GET', '/api/v1/stats/xdpos-panel?chainId=50');
+      const res = await GET(req);
+      const json = await res.json();
+
+      expect(res.status).toBe(200);
+      expect(json.data.missedRounds.measured).toBe(true);
+      expect(json.data.missedRounds.value.missedCount).toBe(2);
+      expect(json.data.missedRounds.value.epochRound).toBe(25501500);
+
+      expect(json.data.networkConsensusConfig.measured).toBe(true);
+      expect(json.data.networkConsensusConfig.value.epochLength).toBe(900);
+      expect(json.data.networkConsensusConfig.value.period).toBe(2);
+
+      expect(json.data.v2Block.measured).toBe(true);
+      expect(json.data.v2Block.value.round).toBe(25501965);
+      expect(json.data.v2Block.value.number).toBe(105574202);
+      expect(json.data.v2Block.value.committed).toBe(false);
+
+      // First observation for this chain in the process — no prior sample to diff against yet.
+      expect(json.data.timeoutRate.measured).toBe(false);
+      expect(json.data.timeoutRate.reason).toContain('No prior');
+    });
+
+    it('the second poll (after the v2Block TTL, with a prior sample recorded) measures a real timeout rate', async () => {
+      let call = 0;
+      const fetchMock = vi.fn(async (_url: string, init: any) => {
+        const body = JSON.parse(init.body);
+        if (body.method === 'XDPoS_getV2BlockByNumber') {
+          call += 1;
+          const sample = call === 1 ? { Number: 105574200, Round: 25501960 } : { Number: 105574205, Round: 25501970 };
+          return mnResponse({ result: { ...sample, Committed: true } });
+        }
+        // Everything else can 404-shape reject cleanly — irrelevant to this test.
+        return mnResponse({ error: { message: 'n/a' } });
+      });
+      vi.stubGlobal('fetch', fetchMock);
+
+      const req1 = createMockRequest('GET', '/api/v1/stats/xdpos-panel?chainId=51');
+      const json1 = await (await GET(req1)).json();
+      expect(json1.data.timeoutRate.measured).toBe(false); // no prior sample yet
+
+      // Force a fresh v2Block RPC fetch (simulating the TTL having elapsed)
+      // WITHOUT clearing the separately-tracked previous-sample bookkeeping —
+      // that persistence surviving the response-cache TTL is the whole point.
+      memDelPrefix('xdpos-v2block:');
+
+      const req2 = createMockRequest('GET', '/api/v1/stats/xdpos-panel?chainId=51');
+      const json2 = await (await GET(req2)).json();
+
+      expect(json2.data.timeoutRate.measured).toBe(true);
+      expect(json2.data.timeoutRate.value.roundsElapsed).toBe(10);
+      expect(json2.data.timeoutRate.value.blocksProduced).toBe(5);
+      expect(json2.data.timeoutRate.value.timeoutRate).toBeCloseTo(0.5, 10);
+    });
+
+    it('degrades to unmeasured (never the registry constant) on an RPC timeout for the new fields', async () => {
+      const abortError = new Error('The operation was aborted');
+      abortError.name = 'TimeoutError';
+      vi.stubGlobal('fetch', vi.fn().mockRejectedValue(abortError));
+
+      const req = createMockRequest('GET', '/api/v1/stats/xdpos-panel?chainId=51');
+      const json = await (await GET(req)).json();
+
+      expect(json.data.missedRounds.measured).toBe(false);
+      expect(json.data.missedRounds.reason).toContain('did not respond');
+      expect(json.data.networkConsensusConfig.measured).toBe(false);
+      expect(json.data.networkConsensusConfig.reason).toContain('did not respond');
+      expect(json.data.v2Block.measured).toBe(false);
+      expect(json.data.v2Block.reason).toContain('did not respond');
+      // Never a silent fallback to the registry epochLength (900) presented as measured.
+      expect(json.data.networkConsensusConfig.value).toBeNull();
+    });
+
+    it('#826 guard: chain 51\'s new RPC calls hit ITS OWN configured endpoint, never mainnet\'s', async () => {
+      const fetchMock = vi.fn().mockResolvedValue(mnResponse({ result: { Number: 1, Round: 1, Committed: true } }));
+      vi.stubGlobal('fetch', fetchMock);
+
+      const req = createMockRequest('GET', '/api/v1/stats/xdpos-panel?chainId=51');
+      await GET(req);
+
+      const urlsCalled = fetchMock.mock.calls.map(([url]) => url);
+      expect(urlsCalled.length).toBeGreaterThan(0);
+      expect(urlsCalled.every((url) => url === 'https://rpc.apothem.network')).toBe(true);
+      expect(urlsCalled.some((url) => url === 'https://rpc.xdc.network')).toBe(false);
+    });
+
+    it('caches missedRounds/networkConsensusConfig/v2Block independently — a second request within their TTLs adds no further calls', async () => {
+      const fetchMock = vi.fn().mockResolvedValue(mnResponse({ result: { Number: 1, Round: 1, Committed: true } }));
+      vi.stubGlobal('fetch', fetchMock);
+
+      const req1 = createMockRequest('GET', '/api/v1/stats/xdpos-panel?chainId=51');
+      await GET(req1);
+      const callsAfterFirst = fetchMock.mock.calls.length;
+
+      const req2 = createMockRequest('GET', '/api/v1/stats/xdpos-panel?chainId=51');
+      await GET(req2);
+
+      expect(fetchMock.mock.calls.length).toBe(callsAfterFirst);
     });
   });
 

@@ -544,6 +544,7 @@ export default function StatsPageContent({
                 chainLabel={networkLabel(chartChainId)}
                 blockNumber={bestBlocks[chartChainId] ?? null}
                 latestProducer={latestProducers[chartChainId]}
+                coinbaseCounts={coinbasesByChain[chartChainId]}
               />
             )}
 

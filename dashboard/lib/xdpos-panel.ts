@@ -309,6 +309,15 @@ export interface LiveQuorumInfo {
   masternodeCount: number;
   standby: number;
   penalized: number;
+  /**
+   * The actual penalized addresses (lowercased), not only the tally above —
+   * #941: "the panel shows counts; WHICH validators are penalized is
+   * discarded today." Empty array when Penalty was absent/malformed rather
+   * than the whole response being rejected — the count (`penalized`) already
+   * degrades to 0 in that case via the same `Array.isArray` guard, so this
+   * mirrors that, not a stricter rule.
+   */
+  penalizedAddresses: string[];
   /** deriveQuorumThreshold(masternodeCount) — see LIVE_QUORUM_BASIS_NOTE. */
   quorum: number;
   /** The block number the RPC response was snapshotted at. */
@@ -377,6 +386,9 @@ export function liveQuorumFromRpcResult(
   }
 
   const standby = Array.isArray(raw.Standbynodes) ? raw.Standbynodes.length : 0;
+  const penalizedAddresses = Array.isArray(raw.Penalty)
+    ? raw.Penalty.filter((a): a is string => typeof a === 'string' && a.trim() !== '').map((a) => a.toLowerCase())
+    : [];
   const penalized = Array.isArray(raw.Penalty) ? raw.Penalty.length : 0;
   const epoch = typeof raw.Epoch === 'number' && Number.isFinite(raw.Epoch) ? raw.Epoch : null;
 
@@ -385,6 +397,7 @@ export function liveQuorumFromRpcResult(
     masternodeCount: active,
     standby,
     penalized,
+    penalizedAddresses,
     quorum: deriveQuorumThreshold(active),
     blockNumber,
     epoch,
@@ -497,4 +510,517 @@ export function deriveObservedProducerSet(params: {
     windowStartBlock,
     windowEndBlock,
   });
+}
+
+// ---------------------------------------------------------------------------
+// #941 — XDPoS core consensus data: missed rounds per validator, the penalty
+// list's actual addresses, measured epoch/period (superseding the registry
+// constant when available), round alongside block number, a derived
+// timeout rate, and commit status of the latest observed block.
+//
+// Every function below is a PURE parser of an already-resolved (untrusted)
+// JSON-RPC `result` — the route handler owns the actual fetch (chain-specific
+// RPC URL resolution, timeout, caching); see
+// app/api/v1/stats/xdpos-panel/route.ts. This mirrors liveQuorumFromRpcResult
+// above exactly, including its non-negotiable rule: a malformed/absent
+// response degrades to `unmeasured` with a reason naming the actual defect,
+// NEVER a silent fallback to a registry constant or a fabricated zero.
+//
+// Chains 747, 20931, 5151 and 34093 have no configured RPC
+// (chainSpecificRpcUrl(chainId) === null) — every field this section adds is
+// TIER 1 ONLY (#941's explicit constraint: "everything in this issue is tier
+// 1 only"), so for those chains the route's fetch wrapper never even reaches
+// these parsers; it short-circuits to `unmeasured` with the no-RPC reason
+// before attempting any network I/O. There is no tier-2/tier-3 fallback for
+// any of this section's data, unlike quorum's observed-producer tier above.
+// ---------------------------------------------------------------------------
+
+function parseNumericish(v: unknown): number | null {
+  if (typeof v === 'number' && Number.isFinite(v)) return v;
+  if (typeof v === 'string' && v.trim() !== '') {
+    const n = Number(v);
+    return Number.isFinite(n) ? n : null;
+  }
+  return null;
+}
+
+// --- XDPoS_getMissedRoundsInEpochByBlockNum ---------------------------------
+
+/** Shape this module expects from one entry of a raw MissedRounds array. Untrusted network input. */
+export interface RawMissedRoundEntry {
+  Round?: number | string;
+  Miner?: string;
+}
+
+/** Shape this module expects from a raw XDPoS_getMissedRoundsInEpochByBlockNum JSON-RPC `result`. Untrusted network input. */
+export interface RawMissedRoundsResult {
+  EpochRound?: number | string;
+  EpochBlockNumber?: number | string;
+  MissedRounds?: unknown;
+  Error?: string | null;
+}
+
+export interface MissedRoundEntry {
+  round: number;
+  /** Lowercased 0x address. */
+  miner: string;
+}
+
+export interface ValidatorMissedCount {
+  /** Lowercased 0x address. */
+  miner: string;
+  missed: number;
+}
+
+export interface MissedRoundsInfo {
+  chainId: number;
+  epochRound: number;
+  epochBlockNumber: number;
+  /** entries.length — a real, measured 0 is a distinct, legitimate value from `unmeasured` (#941's core requirement). */
+  missedCount: number;
+  missedRounds: MissedRoundEntry[];
+  /** Aggregated per validator, most-missed first. */
+  byValidator: ValidatorMissedCount[];
+  measuredAt: string;
+}
+
+/**
+ * Turn a raw (untrusted) XDPoS_getMissedRoundsInEpochByBlockNum RPC result
+ * into a Measured<MissedRoundsInfo>.
+ *
+ * The critical distinction this function exists to preserve: zero missed
+ * rounds from a live, well-formed response is a REAL, MEASURED zero
+ * (`missedCount: 0`, `measured: true`) — never conflated with a genuinely
+ * malformed response, which is `unmeasured`. Rendering the two the same way
+ * ("0 missed rounds" for a chain that was never actually queryable) is the
+ * exact defect class #941 exists to eliminate for this data.
+ *
+ * Live-verified against BOTH mainnet and Apothem (2026-08-01): the RPC
+ * returns `MissedRounds: null` — NOT `[]` — when there is nothing to report
+ * for the current epoch. `null` is therefore treated identically to an empty
+ * array (a real measured zero), never as malformed; only a `MissedRounds`
+ * field that is present and is neither `null` nor an array is rejected as
+ * malformed.
+ */
+export function missedRoundsFromRpcResult(
+  chainId: number,
+  raw: RawMissedRoundsResult | null | undefined
+): Measured<MissedRoundsInfo> {
+  if (raw == null || typeof raw !== 'object') {
+    return unmeasured<MissedRoundsInfo>(
+      `Chain ${chainId}'s RPC returned no result for XDPoS_getMissedRoundsInEpochByBlockNum.`
+    );
+  }
+  if (raw.Error) {
+    return unmeasured<MissedRoundsInfo>(
+      `Chain ${chainId}'s RPC reported an XDPoS error for XDPoS_getMissedRoundsInEpochByBlockNum: ${raw.Error}`
+    );
+  }
+
+  const epochRound = parseNumericish(raw.EpochRound);
+  const epochBlockNumber = parseNumericish(raw.EpochBlockNumber);
+  if (epochRound == null || epochBlockNumber == null) {
+    return unmeasured<MissedRoundsInfo>(
+      `Chain ${chainId}'s XDPoS_getMissedRoundsInEpochByBlockNum response had a non-numeric EpochRound/EpochBlockNumber — malformed response.`
+    );
+  }
+
+  // `MissedRounds: null` is the chain's own real-world shape for "nothing to
+  // report this epoch" (see doc comment above) — a measured zero, not a
+  // malformed response. Only a present-but-wrong-type MissedRounds (neither
+  // null nor an array) is rejected below.
+  const rawMissedRounds = raw.MissedRounds;
+  let sourceArray: unknown[];
+  if (rawMissedRounds == null) {
+    sourceArray = [];
+  } else if (Array.isArray(rawMissedRounds)) {
+    sourceArray = rawMissedRounds;
+  } else {
+    return unmeasured<MissedRoundsInfo>(
+      `Chain ${chainId}'s XDPoS_getMissedRoundsInEpochByBlockNum response had a non-array, non-null MissedRounds field — malformed response, not treated as a fallback to zero missed rounds.`
+    );
+  }
+
+  const entries: MissedRoundEntry[] = [];
+  for (const item of sourceArray) {
+    if (!item || typeof item !== 'object') continue;
+    const r = item as RawMissedRoundEntry;
+    const round = parseNumericish(r.Round);
+    const miner = typeof r.Miner === 'string' && r.Miner.trim() !== '' ? r.Miner.toLowerCase() : null;
+    if (round == null || miner == null) continue;
+    entries.push({ round, miner });
+  }
+
+  const byValidatorMap = new Map<string, number>();
+  for (const e of entries) byValidatorMap.set(e.miner, (byValidatorMap.get(e.miner) ?? 0) + 1);
+  const byValidator = Array.from(byValidatorMap.entries())
+    .map(([miner, missed]) => ({ miner, missed }))
+    .sort((a, b) => b.missed - a.missed);
+
+  return measuredValue<MissedRoundsInfo>({
+    chainId,
+    epochRound,
+    epochBlockNumber,
+    missedCount: entries.length,
+    missedRounds: entries,
+    byValidator,
+    measuredAt: new Date().toISOString(),
+  });
+}
+
+// --- XDPoS_networkInformation — measured epochLength/period -----------------
+
+/** Shape this module expects from a raw XDPoS_networkInformation JSON-RPC `result`. Untrusted network input. */
+export interface RawNetworkInformationResult {
+  NetworkId?: number;
+  ConsensusConfigs?: { period?: unknown; epoch?: unknown; [key: string]: unknown } | null;
+  Error?: string | null;
+}
+
+export interface NetworkConsensusConfig {
+  chainId: number;
+  networkId: number | null;
+  /** ConsensusConfigs.epoch — the measured blocks-per-epoch. */
+  epochLength: number;
+  /** ConsensusConfigs.period — the measured block period, in seconds. */
+  period: number;
+  measuredAt: string;
+}
+
+/**
+ * Turn a raw (untrusted) XDPoS_networkInformation RPC result into a
+ * Measured<NetworkConsensusConfig>. This is what lets epochLength/period
+ * become MEASURED rather than the registry_verified/registry_unverified/
+ * assumed_default constant lib/chains.ts carries (#941, closing part of
+ * #924) — see resolveEpochLength() below for how the two are reconciled
+ * rather than one silently overriding the other.
+ */
+export function networkConsensusConfigFromRpcResult(
+  chainId: number,
+  raw: RawNetworkInformationResult | null | undefined
+): Measured<NetworkConsensusConfig> {
+  if (raw == null || typeof raw !== 'object') {
+    return unmeasured<NetworkConsensusConfig>(
+      `Chain ${chainId}'s RPC returned no result for XDPoS_networkInformation.`
+    );
+  }
+  if (raw.Error) {
+    return unmeasured<NetworkConsensusConfig>(
+      `Chain ${chainId}'s RPC reported an XDPoS error for XDPoS_networkInformation: ${raw.Error}`
+    );
+  }
+  const cfg = raw.ConsensusConfigs;
+  if (!cfg || typeof cfg !== 'object') {
+    return unmeasured<NetworkConsensusConfig>(
+      `Chain ${chainId}'s XDPoS_networkInformation response had no ConsensusConfigs object — malformed response, not treated as a fallback to the registry constant.`
+    );
+  }
+  const epochLength = parseNumericish(cfg.epoch);
+  if (epochLength == null || epochLength <= 0) {
+    return unmeasured<NetworkConsensusConfig>(
+      `Chain ${chainId}'s XDPoS_networkInformation response had a non-numeric or non-positive ConsensusConfigs.epoch — malformed response.`
+    );
+  }
+  const period = parseNumericish(cfg.period);
+  if (period == null || period <= 0) {
+    return unmeasured<NetworkConsensusConfig>(
+      `Chain ${chainId}'s XDPoS_networkInformation response had a non-numeric or non-positive ConsensusConfigs.period — malformed response.`
+    );
+  }
+  const networkId = typeof raw.NetworkId === 'number' && Number.isFinite(raw.NetworkId) ? raw.NetworkId : null;
+
+  return measuredValue<NetworkConsensusConfig>({
+    chainId,
+    networkId,
+    epochLength,
+    period,
+    measuredAt: new Date().toISOString(),
+  });
+}
+
+export type EpochLengthSource = 'measured_live' | ChainParamSource;
+
+export interface EpochLengthCrossCheck {
+  status: 'agree' | 'disagree';
+  measuredEpochLength: number;
+  registryEpochLength: number;
+  note: string;
+}
+
+/**
+ * Reconcile a measured epochLength against lib/chains.ts's registry value —
+ * the same "surface the disagreement, never silently prefer one" precedent
+ * crossCheckEpoch() set above. Unlike crossCheckEpoch, there is no
+ * not_applicable case here: fallbackConfig() always supplies a registry
+ * epochLength to compare against, for every chain id.
+ */
+export function crossCheckEpochLength(params: {
+  chainId: number;
+  measuredEpochLength: number;
+  registryEpochLength: number;
+}): EpochLengthCrossCheck {
+  const { chainId, measuredEpochLength, registryEpochLength } = params;
+  if (measuredEpochLength === registryEpochLength) {
+    return {
+      status: 'agree',
+      measuredEpochLength,
+      registryEpochLength,
+      note: `XDPoS_networkInformation's measured epochLength (${measuredEpochLength}) matches lib/chains.ts's registry value for chain ${chainId}.`,
+    };
+  }
+  return {
+    status: 'disagree',
+    measuredEpochLength,
+    registryEpochLength,
+    note: `XDPoS_networkInformation measured epochLength ${measuredEpochLength} for chain ${chainId}, which disagrees with lib/chains.ts's registry value of ${registryEpochLength} — showing both rather than silently preferring one.`,
+  };
+}
+
+export interface ResolvedEpochLength {
+  epochLength: number;
+  source: EpochLengthSource;
+  /** The measured block period (seconds), or null when epochLength is not measured_live. */
+  period: number | null;
+  /** null only when epochLength is not measured_live (nothing measured to cross-check). */
+  crossCheck: EpochLengthCrossCheck | null;
+}
+
+/**
+ * The single place epoch-length consumers (epoch-progress arithmetic here,
+ * and any future consumer) resolve which epochLength to use — measured_live
+ * when a live XDPoS_networkInformation reading is available, the existing
+ * registry/assumed constant otherwise. This is what keeps "a measured value
+ * flows to every consumer consistently" true rather than leaving two sources
+ * of truth (#941): callers must go through this function rather than reading
+ * getChainConfig(chainId).epochLength directly once a measured value exists.
+ */
+export function resolveEpochLength(
+  chainId: number,
+  measuredConfig: Measured<NetworkConsensusConfig>
+): ResolvedEpochLength {
+  const registryEpochLength = getChainConfig(chainId).epochLength;
+  if (!measuredConfig.measured) {
+    return {
+      epochLength: registryEpochLength,
+      source: chainParamSource(chainId),
+      period: null,
+      crossCheck: null,
+    };
+  }
+  const { epochLength: measuredEpochLength, period } = measuredConfig.value;
+  return {
+    epochLength: measuredEpochLength,
+    source: 'measured_live',
+    period,
+    crossCheck: crossCheckEpochLength({ chainId, measuredEpochLength, registryEpochLength }),
+  };
+}
+
+// --- XDPoS_getV2BlockByNumber — round, commit status, timeout rate ---------
+
+/** Shape this module expects from a raw XDPoS_getV2BlockByNumber JSON-RPC `result`. Untrusted network input. */
+export interface RawV2BlockResult {
+  Number?: number | string;
+  Round?: number | string;
+  Committed?: unknown;
+  Miner?: string;
+  ParentHash?: string;
+  Error?: string | null;
+}
+
+export interface V2BlockInfo {
+  chainId: number;
+  number: number;
+  round: number;
+  committed: boolean;
+  /** Lowercased 0x address, or null when absent. */
+  miner: string | null;
+  parentHash: string | null;
+  measuredAt: string;
+}
+
+/**
+ * Live-verified against BOTH mainnet and Apothem (2026-08-01):
+ * XDPoS_getV2BlockByNumber's `Miner` field arrives 32-byte LEFT-ZERO-PADDED
+ * (64 hex chars — e.g. `0x000000000000000000000000051572ed...56ccc6`), unlike
+ * every other address field this module reads (getMasternodesByNumber's
+ * Masternodes/Standbynodes/Penalty, getMissedRoundsInEpochByBlockNum's
+ * Miner), which are the standard 20-byte/40-hex-char form. Strips a leading
+ * 24-hex-char (12-byte) zero pad down to the standard 40-hex-char address so
+ * this field is comparable to every other validator address this module
+ * handles (truncateValidatorAddress, matchValidatorToCoinbase) and to a
+ * node's coinbase. Anything not matching either the padded or the standard
+ * shape is passed through unchanged rather than guessed at.
+ */
+export function normalizePaddedAddress(addr: string): string {
+  const stripped = addr.startsWith('0x') || addr.startsWith('0X') ? addr.slice(2) : addr;
+  if (stripped.length === 64 && /^0{24}[0-9a-fA-F]{40}$/.test(stripped)) {
+    return `0x${stripped.slice(24)}`;
+  }
+  return addr;
+}
+
+/**
+ * Turn a raw (untrusted) XDPoS_getV2BlockByNumber RPC result into a
+ * Measured<V2BlockInfo>. `Committed` must be a real boolean in the response —
+ * a missing/non-boolean field is treated as malformed rather than assumed
+ * true or false, since the whole point of surfacing this field is that it is
+ * a real fact from the chain, not a guess.
+ */
+export function v2BlockFromRpcResult(
+  chainId: number,
+  raw: RawV2BlockResult | null | undefined
+): Measured<V2BlockInfo> {
+  if (raw == null || typeof raw !== 'object') {
+    return unmeasured<V2BlockInfo>(`Chain ${chainId}'s RPC returned no result for XDPoS_getV2BlockByNumber.`);
+  }
+  if (raw.Error) {
+    return unmeasured<V2BlockInfo>(
+      `Chain ${chainId}'s RPC reported an XDPoS error for XDPoS_getV2BlockByNumber: ${raw.Error}`
+    );
+  }
+  const number = parseNumericish(raw.Number);
+  if (number == null) {
+    return unmeasured<V2BlockInfo>(
+      `Chain ${chainId}'s XDPoS_getV2BlockByNumber response had a non-numeric Number field — malformed response.`
+    );
+  }
+  const round = parseNumericish(raw.Round);
+  if (round == null) {
+    return unmeasured<V2BlockInfo>(
+      `Chain ${chainId}'s XDPoS_getV2BlockByNumber response had a non-numeric Round field — malformed response.`
+    );
+  }
+  if (typeof raw.Committed !== 'boolean') {
+    return unmeasured<V2BlockInfo>(
+      `Chain ${chainId}'s XDPoS_getV2BlockByNumber response had no boolean Committed field — malformed response, not assumed committed or uncommitted.`
+    );
+  }
+  const miner =
+    typeof raw.Miner === 'string' && raw.Miner.trim() !== ''
+      ? normalizePaddedAddress(raw.Miner.toLowerCase())
+      : null;
+  const parentHash = typeof raw.ParentHash === 'string' && raw.ParentHash.trim() !== '' ? raw.ParentHash : null;
+
+  return measuredValue<V2BlockInfo>({
+    chainId,
+    number,
+    round,
+    committed: raw.Committed,
+    miner,
+    parentHash,
+    measuredAt: new Date().toISOString(),
+  });
+}
+
+/** A single {round, number} sample, timestamped — the unit deriveTimeoutRate() compares two of. */
+export interface V2BlockSample {
+  round: number;
+  number: number;
+  measuredAt: string;
+}
+
+export interface TimeoutRateInfo {
+  chainId: number;
+  roundsElapsed: number;
+  blocksProduced: number;
+  /** 0..1 — the fraction of elapsed rounds that did NOT produce a committed block. */
+  timeoutRate: number;
+  sincePrevMeasuredAt: string;
+  measuredAt: string;
+}
+
+/**
+ * Derive a timeout rate from two XDPoS_getV2BlockByNumber samples taken over
+ * time (the route handler owns persisting the previous sample across
+ * requests — see app/api/v1/stats/xdpos-panel/route.ts). Round and Number
+ * diverge because XDPoS v2 began mid-chain (#941); the GAP between rounds
+ * elapsed and blocks actually produced between two samples is the timeout
+ * rate — a genuine consensus-health signal, not a guess.
+ *
+ * Every non-plausible input degrades to `unmeasured` naming the actual
+ * anomaly rather than emitting a nonsensical (negative, >100%, etc.) rate:
+ * a round that did not advance, a block number that decreased (reorg), or
+ * more blocks produced than rounds elapsed (implausible under XDPoS's
+ * one-block-per-successful-round rule).
+ */
+export function deriveTimeoutRate(
+  chainId: number,
+  prev: V2BlockSample,
+  curr: V2BlockSample
+): Measured<TimeoutRateInfo> {
+  const roundsElapsed = curr.round - prev.round;
+  if (roundsElapsed <= 0) {
+    return unmeasured<TimeoutRateInfo>(
+      `Chain ${chainId}'s round did not advance between the previous (${prev.round.toLocaleString('en-US')}) and current (${curr.round.toLocaleString('en-US')}) XDPoS_getV2BlockByNumber samples — nothing elapsed to derive a timeout rate from.`
+    );
+  }
+  const blocksProduced = curr.number - prev.number;
+  if (blocksProduced < 0) {
+    return unmeasured<TimeoutRateInfo>(
+      `Chain ${chainId}'s observed block number decreased between samples (${prev.number.toLocaleString('en-US')} → ${curr.number.toLocaleString('en-US')}) — treated as a reorg/anomaly, not used to derive a timeout rate.`
+    );
+  }
+  if (blocksProduced > roundsElapsed) {
+    return unmeasured<TimeoutRateInfo>(
+      `Chain ${chainId} reported more blocks produced (${blocksProduced}) than rounds elapsed (${roundsElapsed}) between samples — an implausible pair, not used to derive a timeout rate.`
+    );
+  }
+
+  return measuredValue<TimeoutRateInfo>({
+    chainId,
+    roundsElapsed,
+    blocksProduced,
+    timeoutRate: 1 - blocksProduced / roundsElapsed,
+    sincePrevMeasuredAt: prev.measuredAt,
+    measuredAt: curr.measuredAt,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// #941 — validator-address presentation + monitored-node correlation.
+// ---------------------------------------------------------------------------
+
+/**
+ * Middle-truncated address format, deliberately matching StatsNodeTable's
+ * own local truncateAddress() (6 chars + … + 4 chars) EXACTLY, so a
+ * validator address shown here reads as visually correlatable with the node
+ * table's coinbase column (#941's convention). Duplicated rather than
+ * imported: components/stats/StatsNodeTable.tsx is owned by a concurrent
+ * change (#925 step 4) and must not be touched here.
+ */
+export function truncateValidatorAddress(addr: string): string {
+  if (addr.length <= 12) return addr;
+  return `${addr.slice(0, 6)}…${addr.slice(-4)}`;
+}
+
+export interface CoinbaseMatch {
+  matched: boolean;
+  /** Monitored nodes sharing this coinbase — always 0 when matched is false. */
+  nodeCount: number;
+}
+
+/**
+ * Shown whenever a validator address (missed-round miner, or penalized
+ * address) matches a monitored node's coinbase. A match is worth surfacing
+ * as a link/correlation, but is NEVER proof the node in question IS that
+ * validator — one coinbase can be shared by up to 15 nodes on some chains
+ * (#935's own caveat, restated here for the same reason).
+ */
+export const COINBASE_MATCH_CAVEAT =
+  'A coinbase match is not proof this address is the validator on that node — one coinbase can be shared by up to 15 nodes on some chains.';
+
+/**
+ * Whether `address` matches any monitored node's coinbase, using the same
+ * lower-cased coinbase share counts lib/stats-row.ts's
+ * coinbaseShareCountsByChain() already computes for the node table (passed in
+ * by the caller — this module does not import lib/stats-row.ts to stay
+ * dependency-free and avoid any coupling with the concurrent #925 change).
+ */
+export function matchValidatorToCoinbase(
+  address: string,
+  coinbaseCounts: Readonly<Record<string, number>> | null | undefined
+): CoinbaseMatch {
+  const count = coinbaseCounts?.[address.toLowerCase()] ?? 0;
+  return count > 0 ? { matched: true, nodeCount: count } : { matched: false, nodeCount: 0 };
 }

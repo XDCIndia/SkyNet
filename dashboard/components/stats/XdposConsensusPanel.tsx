@@ -7,15 +7,23 @@ import {
   computeEpochProgress,
   crossCheckEpoch,
   quorumPanelInfo,
+  resolveEpochLength,
+  matchValidatorToCoinbase,
+  truncateValidatorAddress,
+  COINBASE_MATCH_CAVEAT,
   LIVE_QUORUM_BASIS_NOTE,
   OBSERVED_PRODUCER_BASIS_NOTE,
   type ChainParamSource,
   type EpochCrossCheck,
   type LiveQuorumInfo,
   type ObservedProducerSet,
+  type MissedRoundsInfo,
+  type NetworkConsensusConfig,
+  type V2BlockInfo,
+  type TimeoutRateInfo,
 } from '@/lib/xdpos-panel';
 import { hasConfiguredRpcEnvKey } from '@/lib/chains';
-import type { Measured } from '@/lib/measured-contract';
+import { unmeasured, type Measured } from '@/lib/measured-contract';
 import type { ValidatorSetCounts } from '@/lib/xdpos-panel';
 
 export interface XdposConsensusPanelProps {
@@ -25,6 +33,15 @@ export interface XdposConsensusPanelProps {
   blockNumber: number | null;
   /** Latest observed block producer for this chain (WS `blocks` channel `miner`). */
   latestProducer: string | null | undefined;
+  /**
+   * Lower-cased coinbase -> monitored-node-count for THIS chain (#941), the
+   * same map lib/stats-row.ts's coinbaseShareCountsByChain() computes for the
+   * node table (StatsPageContent.tsx passes coinbasesByChain[chainId]).
+   * Undefined is a normal state (no nodes loaded yet / this chain has none)
+   * and simply means no validator address will show a monitored-node match —
+   * never treated as an error.
+   */
+  coinbaseCounts?: Record<string, number>;
 }
 
 interface PanelApiData {
@@ -49,6 +66,17 @@ interface PanelApiData {
    * assumed_default rendering (tier 3) in that case, unchanged from before.
    */
   observedProducers: Measured<ObservedProducerSet> | null;
+  /**
+   * #941 — TIER 1 ONLY, unlike everything above: always `Measured<T>`, never
+   * `null`, for EVERY chain id, including 747/20931/5151/34093. For chains
+   * without a configured RPC these arrive `measured: false` with the no-RPC
+   * reason already attached server-side — the component must never invent
+   * its own "0"/blank rendering for them.
+   */
+  missedRounds: Measured<MissedRoundsInfo>;
+  networkConsensusConfig: Measured<NetworkConsensusConfig>;
+  v2Block: Measured<V2BlockInfo>;
+  timeoutRate: Measured<TimeoutRateInfo>;
 }
 
 /** Dashed-outline, shape+text "Unmeasured" chip — never colour alone (#913). */
@@ -107,10 +135,13 @@ function SourceTag({ source }: { source: ChainParamSource }) {
  * border style) from all three SourceTag variants above, so a measured
  * value can never be mistaken for a labelled constant at a glance.
  */
-function LiveMeasuredTag() {
+function LiveMeasuredTag({ note }: { note?: string } = {}) {
   return (
     <span
-      title="Fetched live from this chain's own configured RPC endpoint (XDPoS_getMasternodesByNumber) and cached briefly — not a lib/chains.ts constant."
+      title={
+        note ??
+        "Fetched live from this chain's own configured RPC endpoint and cached briefly — not a lib/chains.ts constant."
+      }
       className="inline-flex items-center rounded-full bg-[var(--accent-blue)]/10 border border-solid border-[var(--accent-blue)] px-2 py-0.5 text-xs uppercase tracking-wide text-[var(--accent-blue)]"
     >
       Measured · live RPC
@@ -143,11 +174,84 @@ function crossCheckNote(cc: EpochCrossCheck): string | null {
 }
 
 /**
+ * #941 convention: reasons must be reachable WITHOUT a mouse — `<details>`,
+ * never `title=` (a hover-only tooltip is unreachable on touch and by
+ * keyboard, which is exactly how #913's original two-state SourceTag let
+ * 34093 read as "verified" in review). Used for every new unmeasured-reason
+ * and cross-check-disagreement note this change adds; the pre-existing
+ * `title=` usage on UnmeasuredChip/SourceTag/LiveMeasuredTag above predates
+ * this convention and is left as-is (out of scope for this change).
+ */
+function ReasonDetails({ summary, reason }: { summary: string; reason: string }) {
+  return (
+    <details className="mt-1">
+      <summary className="cursor-pointer select-none text-xs text-[var(--text-muted)] underline decoration-dotted">
+        {summary}
+      </summary>
+      <p className="mt-1 text-xs text-[var(--text-tertiary)]">{reason}</p>
+    </details>
+  );
+}
+
+/** An inline `<details>`-based note (e.g. the coinbase-match caveat) — same
+ *  no-mouse-required rule as ReasonDetails, but styled to sit inline next to
+ *  a validator address rather than stacked under a whole section. */
+function InlineNote({ summary, detail }: { summary: string; detail: string }) {
+  return (
+    <details className="inline-block align-middle">
+      <summary className="cursor-pointer select-none text-[var(--accent-blue)]">{summary}</summary>
+      <span className="block text-[var(--text-tertiary)]">{detail}</span>
+    </details>
+  );
+}
+
+/** Dashed-outline "Unmeasured" chip (matches UnmeasuredChip's shape/text
+ *  convention) with its reason in a keyboard-reachable `<details>` rather
+ *  than `title=` — the #941 convention for every new field this change
+ *  adds. */
+function UnmeasuredBlock({ reason, label = 'Unmeasured' }: { reason: string; label?: string }) {
+  return (
+    <div>
+      <span className="inline-flex items-center gap-1 rounded-xl border border-dashed border-[var(--border-subtle)] px-2 py-0.5 text-xs text-[var(--text-muted)]">
+        {label}
+      </span>
+      <ReasonDetails summary="why?" reason={reason} />
+    </div>
+  );
+}
+
+/** Placeholder reason for a #941 tier-1 field before the fetch has resolved
+ *  at all — distinct from any server-supplied reason, and never rendered as
+ *  a 0/blank; the component's loading branch takes priority over this while
+ *  `loading` is true, so a user only ever sees this text if the response
+ *  itself omitted the field (defensive parsing, not the expected path). */
+const NOT_YET_LOADED_REASON = 'This request has not completed yet.';
+
+function unmeasuredFallback<T>(value: Measured<T> | undefined): Measured<T> {
+  return value ?? unmeasured<T>(NOT_YET_LOADED_REASON);
+}
+
+/**
+ * The unmeasured reason for a possibly-absent Measured<T>, or `fallback` when
+ * it is measured/absent — a small typed helper so JSX doesn't need to
+ * re-narrow a Measured<T> union through an optional chain (TS does not carry
+ * discriminated-union narrowing through `data?.field.measured` the way it
+ * does for a plain `x.measured` check on a non-optional local).
+ */
+function unmeasuredReasonOf<T>(m: Measured<T> | undefined, fallback: string): string {
+  if (!m) return fallback;
+  return m.measured ? fallback : m.reason;
+}
+
+/**
  * XDPoS consensus panel (#913 phase 2) — the honest substitute for a
  * "current validator / next validator / live quorum" panel that cannot be
  * built from what SkyNet ingests (no consensus fields over ethstats, no
- * per-chain XDPoS RPC, QC signatures never written anywhere). Exactly four
- * elements, each labelled as derived/assumed rather than measured:
+ * per-chain XDPoS RPC, QC signatures never written anywhere). Originally
+ * exactly four elements, each labelled as derived/assumed rather than
+ * measured; #941 adds three more (penalized validators, missed rounds, round
+ * + commit status/timeout rate) plus a measured epochLength/period, all
+ * TIER 1 ONLY (see PanelApiData's doc comment above):
  *
  *   1. Latest block producer — a past fact, not a claim about who is
  *      validating now.
@@ -157,12 +261,17 @@ function crossCheckNote(cc: EpochCrossCheck): string | null {
  *      registry_unverified / assumed_default (see lib/xdpos-panel.ts's
  *      ChainParamSource); observed QC signatures always render Unmeasured.
  *   4. Validator set — real on mainnet, Unmeasured everywhere else.
+ *   5. Penalized validators (#941) — the actual addresses, TIER 1 ONLY.
+ *   6. Missed rounds this epoch (#941) — TIER 1 ONLY; an empty array is a
+ *      real measured zero, distinct from Unmeasured.
+ *   7. Round + commit status + derived timeout rate (#941) — TIER 1 ONLY.
  */
 export default function XdposConsensusPanel({
   chainId,
   chainLabel,
   blockNumber,
   latestProducer,
+  coinbaseCounts,
 }: XdposConsensusPanelProps) {
   const [data, setData] = useState<PanelApiData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -182,6 +291,10 @@ export default function XdposConsensusPanel({
           measuredEpoch: json.data.measuredEpoch,
           liveQuorum: json.data.liveQuorum ?? null,
           observedProducers: json.data.observedProducers ?? null,
+          missedRounds: unmeasuredFallback<MissedRoundsInfo>(json.data.missedRounds),
+          networkConsensusConfig: unmeasuredFallback<NetworkConsensusConfig>(json.data.networkConsensusConfig),
+          v2Block: unmeasuredFallback<V2BlockInfo>(json.data.v2Block),
+          timeoutRate: unmeasuredFallback<TimeoutRateInfo>(json.data.timeoutRate),
         });
       })
       .catch((err) => {
@@ -201,7 +314,17 @@ export default function XdposConsensusPanel({
   // registry-based rendering for chains without an RPC never waits on it.
   const expectsLiveQuorum = hasConfiguredRpcEnvKey(chainId);
   const liveQuorum = data?.liveQuorum ?? null;
-  const epoch = blockNumber != null ? computeEpochProgress({ blockNumber, epochLength: quorum.epochLength }) : null;
+  // #941 — resolveEpochLength() is the single place epoch-length consumers
+  // go through: measured_live (from XDPoS_networkInformation) when available,
+  // falling back to the unchanged registry_verified/registry_unverified/
+  // assumed_default constant otherwise. Before the fetch resolves this is
+  // fed an unmeasured placeholder, which resolves to exactly today's
+  // registry-based behaviour until the live value (if any) arrives.
+  const networkConsensusConfig =
+    data?.networkConsensusConfig ?? unmeasured<NetworkConsensusConfig>(NOT_YET_LOADED_REASON);
+  const resolvedEpochLength = resolveEpochLength(chainId, networkConsensusConfig);
+  const epoch =
+    blockNumber != null ? computeEpochProgress({ blockNumber, epochLength: resolvedEpochLength.epochLength }) : null;
   const cc =
     epoch != null
       ? crossCheckEpoch({ chainId, derivedEpoch: epoch.epoch, measuredEpoch: data?.measuredEpoch ?? null })
@@ -237,7 +360,9 @@ export default function XdposConsensusPanel({
 
         {/* 2. Next validator intentionally omitted — no section here. */}
 
-        {/* 3a. Epoch progress — derived from registry epochLength + observed height. */}
+        {/* 3a. Epoch progress — derived from measured epochLength (#941, when
+            this chain has a configured RPC) or the existing registry/assumed
+            constant otherwise; see resolveEpochLength() above. */}
         <div>
           <h3 className="text-xs font-medium text-[var(--text-tertiary)] uppercase tracking-wide mb-1">
             Epoch progress
@@ -261,8 +386,15 @@ export default function XdposConsensusPanel({
                   style={{ width: `${Math.min(100, Math.max(0, epoch.progressFraction * 100))}%` }}
                 />
               </div>
-              <div className="mt-1 flex items-center gap-1.5">
-                <SourceTag source={quorum.source} />
+              <div className="mt-1 flex items-center gap-1.5 flex-wrap">
+                {resolvedEpochLength.source === 'measured_live' ? (
+                  <LiveMeasuredTag note="Fetched live from this chain's own RPC (XDPoS_networkInformation) and cached briefly — not a lib/chains.ts constant." />
+                ) : (
+                  <SourceTag source={resolvedEpochLength.source} />
+                )}
+                {resolvedEpochLength.period != null && (
+                  <span className="text-xs text-[var(--text-tertiary)]">period {resolvedEpochLength.period}s</span>
+                )}
                 {cc && cc.status !== 'agree' && (
                   <span
                     title={crossCheckNote(cc) ?? undefined}
@@ -272,6 +404,15 @@ export default function XdposConsensusPanel({
                   </span>
                 )}
               </div>
+              {/* #941 — measured epochLength vs the registry constant: surface
+                  a disagreement rather than silently preferring either (the
+                  crossCheckEpoch precedent above). */}
+              {resolvedEpochLength.crossCheck && resolvedEpochLength.crossCheck.status === 'disagree' && (
+                <InlineNote
+                  summary="⚠ measured epochLength disagrees with the registry"
+                  detail={resolvedEpochLength.crossCheck.note}
+                />
+              )}
             </>
           ) : (
             <UnmeasuredChip reason="No observed block height for this chain yet." />
@@ -393,6 +534,174 @@ export default function XdposConsensusPanel({
             </p>
           ) : (
             <UnmeasuredChip reason={data.validatorSet.reason} />
+          )}
+        </div>
+
+        {/* 5. Penalized validators (#941) — the actual addresses, not only
+            the tally the Quorum tile above already shows. TIER 1 ONLY: no
+            observed/registry fallback exists for this data at all, so a
+            chain without a configured RPC renders Unmeasured with the
+            no-RPC cause, never a blank or a fabricated "0 penalized". */}
+        <div>
+          <h3 className="text-xs font-medium text-[var(--text-tertiary)] uppercase tracking-wide mb-1">
+            Penalized validators
+          </h3>
+          {!expectsLiveQuorum ? (
+            <UnmeasuredBlock
+              reason={`Chain ${chainId} has no dedicated RPC endpoint configured (chainSpecificRpcUrl returned null) — penalized-validator addresses require a live XDPoS_getMasternodesByNumber call.`}
+            />
+          ) : loading ? (
+            <p className="text-sm text-[var(--text-tertiary)]">Measuring live…</p>
+          ) : liveQuorum && liveQuorum.measured ? (
+            <>
+              {liveQuorum.value.penalizedAddresses.length > 0 ? (
+                <ul className="space-y-0.5">
+                  {liveQuorum.value.penalizedAddresses.map((addr) => {
+                    const match = matchValidatorToCoinbase(addr, coinbaseCounts);
+                    return (
+                      <li
+                        key={addr}
+                        className="font-mono text-xs text-[var(--text-primary)] flex items-center gap-1 flex-wrap"
+                      >
+                        {truncateValidatorAddress(addr)}
+                        {match.matched && (
+                          <InlineNote
+                            summary={`↔ ${match.nodeCount} monitored node${match.nodeCount === 1 ? '' : 's'}`}
+                            detail={COINBASE_MATCH_CAVEAT}
+                          />
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : (
+                <p className="text-sm text-[var(--text-primary)]">0 penalized</p>
+              )}
+              <div className="mt-1">
+                <LiveMeasuredTag />
+              </div>
+            </>
+          ) : (
+            <UnmeasuredBlock
+              reason={
+                liveQuorum && !liveQuorum.measured
+                  ? liveQuorum.reason
+                  : fetchError ?? 'The live masternode request completed without returning a payload.'
+              }
+            />
+          )}
+        </div>
+
+        {/* 6. Missed rounds this epoch (#941) — per-validator accountability,
+            authoritative and client-independent (see lib/xdpos-panel.ts's
+            missedRoundsFromRpcResult doc comment). An empty MissedRounds
+            array from a live response is a REAL measured 0 — visually and
+            structurally distinct from Unmeasured below, never rendered the
+            same way. TIER 1 ONLY: no RPC -> Unmeasured, never "0 missed". */}
+        <div>
+          <h3 className="text-xs font-medium text-[var(--text-tertiary)] uppercase tracking-wide mb-1">
+            Missed rounds (this epoch)
+          </h3>
+          {loading ? (
+            <p className="text-sm text-[var(--text-tertiary)]">Measuring live…</p>
+          ) : data?.missedRounds.measured ? (
+            <>
+              <p className="text-sm text-[var(--text-primary)]">
+                {data.missedRounds.value.missedCount} missed
+                <span className="text-[var(--text-tertiary)]">
+                  {' '}
+                  · epoch round {data.missedRounds.value.epochRound.toLocaleString()}
+                </span>
+              </p>
+              {data.missedRounds.value.missedCount > 0 && (
+                <ul className="mt-1 space-y-0.5">
+                  {data.missedRounds.value.byValidator.map((v) => {
+                    const match = matchValidatorToCoinbase(v.miner, coinbaseCounts);
+                    return (
+                      <li
+                        key={v.miner}
+                        className="font-mono text-xs text-[var(--text-primary)] flex items-center gap-1 flex-wrap"
+                      >
+                        {truncateValidatorAddress(v.miner)}
+                        <span className="text-[var(--text-tertiary)]">×{v.missed}</span>
+                        {match.matched && (
+                          <InlineNote
+                            summary={`↔ ${match.nodeCount} monitored node${match.nodeCount === 1 ? '' : 's'}`}
+                            detail={COINBASE_MATCH_CAVEAT}
+                          />
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+              <div className="mt-1">
+                <LiveMeasuredTag note="Fetched live from this chain's own RPC (XDPoS_getMissedRoundsInEpochByBlockNum) and cached briefly." />
+              </div>
+            </>
+          ) : (
+            <UnmeasuredBlock
+              reason={unmeasuredReasonOf(
+                data?.missedRounds,
+                fetchError ?? 'The missed-rounds request completed without returning a payload.'
+              )}
+            />
+          )}
+        </div>
+
+        {/* 7. Round + commit status of the latest observed block, and the
+            derived timeout rate (#941). Round and Number diverge because
+            XDPoS v2 began mid-chain; the timeout rate needs TWO samples over
+            time, so it is Unmeasured (naming "no prior sample yet") on this
+            process's first observation for the chain — never a fabricated
+            rate from one data point. */}
+        <div>
+          <h3 className="text-xs font-medium text-[var(--text-tertiary)] uppercase tracking-wide mb-1">
+            Round &amp; commit status
+          </h3>
+          {loading ? (
+            <p className="text-sm text-[var(--text-tertiary)]">Measuring live…</p>
+          ) : data?.v2Block.measured ? (
+            <>
+              <p className="text-sm text-[var(--text-primary)]">
+                Round {data.v2Block.value.round.toLocaleString()}
+                <span className="text-[var(--text-tertiary)]">
+                  {' '}
+                  · block {data.v2Block.value.number.toLocaleString()}
+                </span>
+              </p>
+              <p className="text-xs mt-0.5">
+                {data.v2Block.value.committed ? (
+                  <span className="text-[var(--success)]">● Committed</span>
+                ) : (
+                  <span className="text-[var(--critical)]">○ Not committed</span>
+                )}
+              </p>
+              <div className="mt-1">
+                <LiveMeasuredTag note="Fetched live from this chain's own RPC (XDPoS_getV2BlockByNumber) and cached briefly." />
+              </div>
+              <div className="mt-1.5">
+                {data.timeoutRate.measured ? (
+                  <p className="text-xs text-[var(--text-tertiary)]">
+                    Timeout rate {Math.round(data.timeoutRate.value.timeoutRate * 100)}%
+                    <span>
+                      {' '}
+                      ({data.timeoutRate.value.blocksProduced}/{data.timeoutRate.value.roundsElapsed} rounds since
+                      the last sample produced a committed block)
+                    </span>
+                  </p>
+                ) : (
+                  <UnmeasuredBlock label="Timeout rate: unmeasured" reason={data.timeoutRate.reason} />
+                )}
+              </div>
+            </>
+          ) : (
+            <UnmeasuredBlock
+              reason={unmeasuredReasonOf(
+                data?.v2Block,
+                fetchError ?? 'The v2-block request completed without returning a payload.'
+              )}
+            />
           )}
         </div>
       </div>
