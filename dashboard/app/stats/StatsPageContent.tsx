@@ -16,6 +16,7 @@ import type { StatsNodesPayload } from '@/lib/hooks/useWebSocket';
 import { formatAgo } from '@/lib/stats-freshness';
 import { ICON_CARD } from '@/lib/design-tokens';
 import { chainLabel } from '@/lib/chains';
+import { latestProducerByChain } from '@/lib/stats-row';
 
 // Defer echarts (~1.13 MB min / 372 KB gzip) out of the initial /stats
 // bundle — the map renders below the fold and the page is WS-driven anyway.
@@ -139,6 +140,15 @@ export default function StatsPageContent({
     }
     return map;
   }, [nodes]);
+
+  // #913 phase 1 deliverable 4: per-chain latest OBSERVED block producer,
+  // sourced from the `blocks` channel's per-chain recent-blocks ticker
+  // (newest-first) — never from v_stats_network.top_miners (a trailing
+  // top-5-by-count ranking, not "latest") or best_block_hash (no miner
+  // attached). Feeds StatsNodeTable's row highlight; undefined/empty is a
+  // normal state (no block observed yet this session) and highlights
+  // nothing, never a guess.
+  const latestProducers = useMemo(() => latestProducerByChain(blocks?.recent), [blocks]);
 
   // Chain used for the charts: the selection, or (for 'all') the chain with the highest best block.
   const chartChainId = useMemo((): number | null => {
@@ -294,7 +304,12 @@ export default function StatsPageContent({
                   filteredNodes is a new array reference on every ~10s WS
                   broadcast regardless of whether the filter changed, so it
                   is not itself a safe reset trigger. */}
-              <StatsNodeTable nodes={filteredNodes} bestBlocks={bestBlocks} listId={selected} />
+              <StatsNodeTable
+                nodes={filteredNodes}
+                bestBlocks={bestBlocks}
+                latestProducers={latestProducers}
+                listId={selected}
+              />
             </div>
 
             {/* ⑤ Charts (T11) */}

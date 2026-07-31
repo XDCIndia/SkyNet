@@ -85,6 +85,11 @@ describe('buildNodesMessageData', () => {
       avgBlockTime: 2000,
       avgPropagationMs: 130,
       blocksFresh: true,
+      // #913: NETWORK_ROW carries neither field, so both degrade to empty
+      // rather than throwing — see the dedicated top_miners/best_block_hash
+      // suite below for the populated case.
+      bestBlockHash: null,
+      topMiners: [],
     });
     const stale = buildNodesMessageData([], [{ ...NETWORK_ROW, blocks_fresh: false }], true);
     expect(stale.network[0]!.blocksFresh).toBe(false);
@@ -117,6 +122,61 @@ describe('buildNodesMessageData', () => {
     expect(out.nodes[0]!.blockNumber).toBeNull();
     expect(out.nodes[0]!.propagationMs).toBeNull();
     expect(out.nodes[0]!.lastCommitted).toBeNull();
+  });
+
+  // #912: mining is a nullable DB column. The pre-fix mapping did
+  // `Boolean(row.mining)`, which collapses NULL to `false` — indistinguishable
+  // from a node that genuinely reported "not sealing". That collapse is the
+  // root cause of the "25 of 68 nodes labelled Follower from NULL" defect;
+  // the fix is entirely in this mapper (both SSR and WS read through it).
+  describe('#912 mining tri-state (true/false/null, never coerced)', () => {
+    it('passes through mining: true unchanged', () => {
+      const out = buildNodesMessageData([{ ...NODE_ROW, mining: true }], [], true);
+      expect(out.nodes[0]!.mining).toBe(true);
+    });
+
+    it('passes through mining: false unchanged (a real "not sealing" report)', () => {
+      const out = buildNodesMessageData([{ ...NODE_ROW, mining: false }], [], true);
+      expect(out.nodes[0]!.mining).toBe(false);
+    });
+
+    it('preserves mining: null as null — NEVER coerces it to false', () => {
+      const out = buildNodesMessageData([{ ...NODE_ROW, mining: null }], [], true);
+      expect(out.nodes[0]!.mining).toBeNull();
+    });
+
+    it('preserves a missing `mining` key (undefined) as null, same as an explicit NULL', () => {
+      const { mining: _omit, ...rowWithoutMining } = NODE_ROW as typeof NODE_ROW & { mining?: boolean };
+      const out = buildNodesMessageData([rowWithoutMining], [], true);
+      expect(out.nodes[0]!.mining).toBeNull();
+    });
+  });
+
+  // #913 phase 1 deliverable 4: v_stats_network computes top_miners and
+  // best_block_hash; this mapper previously ignored both.
+  describe('#913 top_miners / best_block_hash plumbing', () => {
+    it('maps top_miners (jsonb array) and best_block_hash through onto the network summary', () => {
+      const row = {
+        ...NETWORK_ROW,
+        best_block_hash: '0xhash123',
+        top_miners: [
+          { miner: '0xaaa', blocks: 10 },
+          { miner: '0xbbb', blocks: 5 },
+        ],
+      };
+      const out = buildNodesMessageData([NODE_ROW], [row], true);
+      expect(out.network[0]!.bestBlockHash).toBe('0xhash123');
+      expect(out.network[0]!.topMiners).toEqual([
+        { miner: '0xaaa', blocks: 10 },
+        { miner: '0xbbb', blocks: 5 },
+      ]);
+    });
+
+    it('degrades to null/empty rather than throwing when the view has nothing to aggregate', () => {
+      const out = buildNodesMessageData([NODE_ROW], [NETWORK_ROW], true);
+      expect(out.network[0]!.bestBlockHash).toBeNull();
+      expect(out.network[0]!.topMiners).toEqual([]);
+    });
   });
 });
 

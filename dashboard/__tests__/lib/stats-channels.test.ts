@@ -163,11 +163,13 @@ describe('buildNodesMessageData (nodes channel)', () => {
       'avgBlockTime',
       'avgPropagationMs',
       'bestBlock',
+      'bestBlockHash',
       'blocksFresh',
       'chainId',
       'name',
       'nodeCount',
       'syncing',
+      'topMiners',
     ]);
   });
 
@@ -198,6 +200,11 @@ describe('buildNodesMessageData (nodes channel)', () => {
       avgBlockTime: 2000,
       avgPropagationMs: 225,
       blocksFresh: true,
+      // #913: networkRow carries neither field in this fixture — both
+      // degrade to null/empty rather than throwing (see the dedicated
+      // top_miners/best_block_hash coverage in stats-payload.test.ts).
+      bestBlockHash: null,
+      topMiners: [],
     });
   });
 
@@ -284,7 +291,10 @@ describe('buildNodesMessageData (nodes channel)', () => {
       latencyMs: null,
       active: false,
       syncing: false,
-      mining: false,
+      // #912: an absent `mining` column must stay unmeasured (null), never
+      // silently coerced to false — that coercion is the exact defect #912
+      // documents (25 of 68 fresh nodes labelled "Follower" from NULL).
+      mining: null,
       uptimePercent: null,
       propagationMs: null,
       lastCommitted: null,

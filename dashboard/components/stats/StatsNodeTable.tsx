@@ -1,17 +1,43 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Check, X, HelpCircle } from 'lucide-react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  ChevronDown,
+  X,
+  HelpCircle,
+  Copy,
+  ExternalLink,
+} from 'lucide-react';
 import type { StatsNode } from '@/lib/hooks/useWebSocket';
 import { parseClient } from '@/lib/clients';
 import { diffChangedNodeKeys, nodeRowKey } from '@/lib/stats-freshness';
 import { getChainConfig, listChains } from '@/lib/chains';
 import { deriveNodeSource, nodeSourceInfo } from '@/lib/node-source';
+import { copyToClipboard } from '@/lib/ui-utils';
+import {
+  sealingStatus,
+  committedLag,
+  coinbaseShareCounts,
+  groupNodesByChain,
+  medianGasPrice,
+  uniformCountry,
+  matchesLatestProducer,
+} from '@/lib/stats-row';
 
 export interface StatsNodeTableProps {
   nodes: StatsNode[];
   /** Per-chainId best block; 'behind' is measured against the node's own chain. */
   bestBlocks: Record<number, number>;
+  /**
+   * #913 phase 1 deliverable 4: per-chainId address of the most recently
+   * OBSERVED block producer (the `blocks` WS channel's per-block `miner`,
+   * newest-first — see lib/stats-row.ts latestProducerByChain()). Optional:
+   * callers with no live `blocks` feed (the static /share/[token] SSR page)
+   * simply omit it and no row is highlighted — never fabricated.
+   */
+  latestProducers?: Record<number, string | null>;
   /** #768: number of rows rendered per page (default 25). */
   pageSize?: number;
   /**
@@ -70,11 +96,6 @@ export function clampPage(page: number, totalPages: number): number {
   return Math.min(Math.max(page, 1), safeTotalPages);
 }
 
-function networkLabel(node: StatsNode): string {
-  // Per operator request: the Network column shows the bare chain id only.
-  return node.chainId != null ? String(node.chainId) : '—';
-}
-
 /**
  * #869: does the node's self-reported `network` string agree with its
  * chainId?
@@ -98,41 +119,40 @@ export function networkConsistency(node: StatsNode): NetworkConsistency {
 }
 
 /**
- * Per-row tick/cross/question indicator for the Network column (#869).
- * Never colour-only: each state also carries a distinct glyph shape and an
- * accessible label/title describing the actual comparison.
+ * Per-row network-consistency glyph (#869), rendered ONLY for the two
+ * "exception" states (#913: "show only when they fire") — the caller below
+ * never invokes this for the 'consistent' case. A 65-row table where every
+ * row silently agrees does not need 65 checkmarks; a mismatch or an
+ * unrecognized chain id is the thing worth a viewer's attention. The
+ * underlying three-state classification (`networkConsistency`) is
+ * unchanged — this only narrows when the glyph renders.
  */
 function NetworkConsistencyBadge({ node }: { node: StatsNode }) {
   const state = networkConsistency(node);
-
-  if (state === 'consistent') {
-    const label = `Network consistent: "${node.network}" matches chain id ${node.chainId}`;
-    return (
-      <span role="img" aria-label={label} title={label}>
-        <Check className="w-3.5 h-3.5 text-[var(--success)]" aria-hidden="true" />
-      </span>
-    );
-  }
 
   if (state === 'mismatched') {
     const expected = getChainConfig(node.chainId as number).network;
     const label = `Network mismatch: node reports "${node.network ?? '—'}" but chain id ${node.chainId} expects "${expected}"`;
     return (
-      <span role="img" aria-label={label} title={label}>
+      <span role="img" aria-label={label} title={label} className="inline-flex items-center">
         <X className="w-3.5 h-3.5 text-[var(--critical)]" aria-hidden="true" />
       </span>
     );
   }
 
-  const label =
-    node.chainId == null
-      ? 'Network unknown: node reported no chain id'
-      : `Chain id ${node.chainId} is not in the registry — dynamically admitted (#826), not necessarily wrong`;
-  return (
-    <span role="img" aria-label={label} title={label}>
-      <HelpCircle className="w-3.5 h-3.5 text-[var(--text-tertiary)]" aria-hidden="true" />
-    </span>
-  );
+  if (state === 'unknown') {
+    const label =
+      node.chainId == null
+        ? 'Network unknown: node reported no chain id'
+        : `Chain id ${node.chainId} is not in the registry — dynamically admitted (#826), not necessarily wrong`;
+    return (
+      <span role="img" aria-label={label} title={label} className="inline-flex items-center">
+        <HelpCircle className="w-3.5 h-3.5 text-[var(--text-tertiary)]" aria-hidden="true" />
+      </span>
+    );
+  }
+
+  return null;
 }
 
 /**
@@ -171,12 +191,188 @@ function truncateAddress(addr: string): string {
   return `${addr.slice(0, 6)}…${addr.slice(-4)}`;
 }
 
+/**
+ * #912: three states, never two. Rendered inside the Flags column —
+ * "not sealing" (measured false) is the default/expected state for most
+ * rows on most pushes and renders nothing; only the two exception cases
+ * (currently sealing, or genuinely unknown) render a badge. Shape AND text
+ * differ between the two (a filled dot + "Sealing" vs a question-mark
+ * glyph + "Unknown"), never colour alone.
+ */
+function SealingFlag({ node }: { node: StatsNode }) {
+  const status = sealingStatus(node);
+  if (!status.measured) {
+    const label = `Sealing status unknown — ${status.reason}`;
+    return (
+      <span
+        title={label}
+        aria-label={label}
+        className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium bg-[var(--bg-hover)] text-[var(--text-tertiary)]"
+      >
+        <HelpCircle className="w-3 h-3" aria-hidden="true" />
+        Unknown
+      </span>
+    );
+  }
+  if (!status.value) return null; // not sealing: the silent, default state
+  return (
+    <span
+      title="Currently sealing (self-reported mining: true)"
+      className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium bg-[var(--success)]/15 text-[var(--success)]"
+    >
+      ● Sealing
+    </span>
+  );
+}
+
+function OfflineFlag() {
+  return (
+    <span
+      title="Node has not reported within the freshness window"
+      className="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium bg-[var(--critical)]/15 text-[var(--critical)]"
+    >
+      ○ Offline
+    </span>
+  );
+}
+
+function SyncingFlag() {
+  return (
+    <span
+      title="Node reports it is syncing"
+      className="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium bg-[var(--warning)]/15 text-[var(--warning)]"
+    >
+      ◐ Syncing
+    </span>
+  );
+}
+
+/**
+ * "Exceptions-only badges" column (#913 phase 1 de-duplication): the
+ * always-true "● Active" dot is dropped entirely (constraint list — it
+ * carried zero information on every fresh row measured), offline/syncing
+ * only render when they fire, the sealing tri-state (#912) only renders
+ * for its two non-default outcomes, and the network-consistency glyph only
+ * renders for its two exception outcomes. An empty cell (no badges at all)
+ * is itself meaningful: active, not syncing, not sealing, network self-
+ * report consistent — the fully-nominal case, silently.
+ */
+function FlagsCell({ node }: { node: StatsNode }) {
+  const netState = networkConsistency(node);
+  const badges: React.ReactNode[] = [];
+
+  if (!node.active) {
+    badges.push(<OfflineFlag key="offline" />);
+  } else if (node.syncing) {
+    badges.push(<SyncingFlag key="syncing" />);
+  }
+
+  badges.push(<SealingFlag key="sealing" node={node} />);
+
+  if (netState !== 'consistent') {
+    badges.push(<NetworkConsistencyBadge key="network" node={node} />);
+  }
+
+  const rendered = badges.filter(Boolean);
+  // SealingFlag itself may render null (the silent "not sealing" case) —
+  // React.ReactNode filtering above only drops the array *entries*, not
+  // null returns from inside SealingFlag, so an all-null render still
+  // produces an (empty) wrapping span, which is fine: it costs nothing
+  // visually and keeps the cell markup uniform across rows.
+  if (rendered.length === 0) return null;
+  return <span className="inline-flex flex-wrap items-center gap-1">{rendered}</span>;
+}
+
+/**
+ * #913 phase 1: "configured coinbase" — never presented as validator
+ * identity. Coinbase is a shared etherbase (measured: one address covers 8
+ * of 11 nodes on chain 20931; two addresses cover 10 of 14 on chain 34093,
+ * several named "-follower"), so the honest presentation is the truncated
+ * value plus how many OTHER nodes on this chain share it, a copy
+ * affordance (public page, no session to persist a "copied" toast further
+ * than a moment), and an explorer link only when the chain registry has
+ * one (lib/chains.ts explorerBaseUrl — never fabricate a link for a chain
+ * with none). The full value moves to the expansion row.
+ */
+function CoinbaseCell({
+  node,
+  shareCount,
+  explorerBaseUrl,
+}: {
+  node: StatsNode;
+  shareCount: number;
+  explorerBaseUrl: string | null;
+}) {
+  const [copied, setCopied] = useState(false);
+  const copiedTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => () => {
+    if (copiedTimeout.current) clearTimeout(copiedTimeout.current);
+  }, []);
+
+  if (!node.coinbase) {
+    return <span className="text-[var(--text-tertiary)]">—</span>;
+  }
+
+  const coinbase = node.coinbase;
+
+  return (
+    <span className="inline-flex items-center gap-1">
+      <span className="font-mono text-sm text-[var(--text-secondary)]" title={coinbase}>
+        {truncateAddress(coinbase)}
+      </span>
+      {shareCount > 1 && (
+        <span
+          title={`Configured coinbase shared by ${shareCount} nodes on this chain — not a unique validator identity`}
+          className="inline-flex items-center rounded-full px-1.5 py-0.5 text-xs font-medium bg-[var(--bg-hover)] text-[var(--text-tertiary)]"
+        >
+          {`×${shareCount}`}
+        </span>
+      )}
+      <button
+        type="button"
+        onClick={async () => {
+          const ok = await copyToClipboard(coinbase);
+          if (ok) {
+            setCopied(true);
+            if (copiedTimeout.current) clearTimeout(copiedTimeout.current);
+            copiedTimeout.current = setTimeout(() => setCopied(false), 1500);
+          }
+        }}
+        aria-label={`Copy configured coinbase ${coinbase}`}
+        title={copied ? 'Copied' : 'Copy full address'}
+        className="inline-flex items-center text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
+      >
+        <Copy className="w-3 h-3" aria-hidden="true" />
+      </button>
+      {explorerBaseUrl && (
+        <a
+          href={`${explorerBaseUrl}/address/${coinbase}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={`View ${coinbase} on the block explorer`}
+          title="View on explorer"
+          className="inline-flex items-center text-[var(--text-tertiary)] hover:text-[var(--accent-blue)]"
+        >
+          <ExternalLink className="w-3 h-3" aria-hidden="true" />
+        </a>
+      )}
+    </span>
+  );
+}
+
 interface NodeTableRowProps {
   node: StatsNode;
   behind: number | null;
   rowNumber: number;
   flashing: boolean;
   flashGen: number;
+  coinbaseShareCount: number;
+  isLatestProducerMatch: boolean;
+  expanded: boolean;
+  onToggleExpand: () => void;
+  expansionId: string;
+  columnCount: number;
 }
 
 /**
@@ -215,8 +411,26 @@ interface NodeTableRowProps {
  * renders and a browser won't restart an already-applied CSS animation),
  * this component forces a reflow and re-adds the class itself instead of
  * relying on a remount.
+ *
+ * #913 phase 1: this component now renders a Fragment of TWO `<tr>`s — the
+ * main row plus an optional expansion row — but the *identity* React uses
+ * to reconcile this row is still exactly `key={rowKey}` on the
+ * `<NodeTableRow>` element at the call site (unchanged). Neither new `<tr>`
+ * needs its own key since they are not themselves array elements.
  */
-function NodeTableRow({ node, behind, rowNumber, flashing, flashGen }: NodeTableRowProps) {
+function NodeTableRow({
+  node,
+  behind,
+  rowNumber,
+  flashing,
+  flashGen,
+  coinbaseShareCount,
+  isLatestProducerMatch,
+  expanded,
+  onToggleExpand,
+  expansionId,
+  columnCount,
+}: NodeTableRowProps) {
   const rowRef = useRef<HTMLTableRowElement | null>(null);
 
   useEffect(() => {
@@ -235,160 +449,237 @@ function NodeTableRow({ node, behind, rowNumber, flashing, flashGen }: NodeTable
     // block) would restart the animation for reasons unrelated to this row.
   }, [flashGen]);
 
+  const chainCfg = node.chainId != null ? getChainConfig(node.chainId) : null;
+  const client = parseClient(node.clientVersion, node.clientType);
+  const geoParts: string[] = [];
+  if (node.country) geoParts.push(node.country);
+  if (node.lat != null && node.lng != null) geoParts.push(`${node.lat.toFixed(2)}, ${node.lng.toFixed(2)}`);
+
   return (
-    <tr
-      ref={rowRef}
-      className={`hover:bg-[var(--bg-hover)] transition-colors${flashing ? ' animate-node-row-flash' : ''}`}
-    >
-      <td className="px-3 py-1.5 text-[var(--text-tertiary)] font-mono-nums">
-        <span className="inline-flex items-center gap-1.5">
-          {flashing && (
-            <span
-              data-testid="node-fresh-dot"
+    <>
+      <tr
+        ref={rowRef}
+        className={`hover:bg-[var(--bg-hover)] transition-colors${flashing ? ' animate-node-row-flash' : ''}${
+          isLatestProducerMatch ? ' bg-[var(--accent-blue)]/5' : ''
+        }`}
+      >
+        <td className="px-3 py-1.5 text-[var(--text-tertiary)] font-mono-nums">
+          <span className="inline-flex items-center gap-1.5">
+            {flashing && (
+              <span
+                data-testid="node-fresh-dot"
+                aria-hidden="true"
+                className="inline-block w-1.5 h-1.5 rounded-full bg-[var(--success)] animate-node-dot-flash"
+              />
+            )}
+            {rowNumber}
+          </span>
+        </td>
+        <td className="px-3 py-1.5">
+          <button
+            type="button"
+            onClick={onToggleExpand}
+            aria-expanded={expanded}
+            aria-controls={expansionId}
+            aria-label={expanded ? 'Collapse row details' : 'Expand row details'}
+            title={expanded ? 'Collapse details' : 'Expand details'}
+            className="inline-flex items-center justify-center text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
+          >
+            <ChevronDown
+              className={`w-3.5 h-3.5 transition-transform${expanded ? '' : ' -rotate-90'}`}
               aria-hidden="true"
-              className="inline-block w-1.5 h-1.5 rounded-full bg-[var(--success)] animate-node-dot-flash"
             />
-          )}
-          {rowNumber}
-        </span>
-      </td>
-      <td
-        className="px-3 py-1.5 text-base font-medium text-[var(--text-primary)] max-w-[220px] truncate"
-        title={node.name}
-      >
-        {node.name}
-      </td>
-      <td className="px-3 py-1.5 whitespace-nowrap">
-        {node.mining ? (
-          <span className="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium bg-[var(--success)]/15 text-[var(--success)]">
-            Miner
-          </span>
-        ) : (
-          <span className="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium bg-[var(--bg-hover)] text-[var(--text-tertiary)]">
-            Follower
-          </span>
-        )}
-      </td>
-      <td className="px-3 py-1.5 whitespace-nowrap">
-        <NodeSourceBadge node={node} />
-      </td>
-      <td
-        className="px-3 py-1.5 whitespace-nowrap"
-        title={node.clientVersion ?? node.clientType ?? undefined}
-      >
-        {(() => {
-          const c = parseClient(node.clientVersion, node.clientType);
-          return (
-            <>
-              <span className="text-sm font-medium text-[var(--text-primary)]">
-                {c.name}
-              </span>
-              {c.version && (
-                <span className="block text-xs font-mono text-[var(--text-tertiary)] max-w-[160px] truncate">
-                  {c.version}
-                </span>
-              )}
-            </>
-          );
-        })()}
-      </td>
-      <td className="px-3 py-1.5 text-[var(--text-secondary)] whitespace-nowrap">
-        <span className="inline-flex items-center gap-1.5">
-          <NetworkConsistencyBadge node={node} />
-          {networkLabel(node)}
-        </span>
-      </td>
-      <td className="px-3 py-1.5 font-mono text-sm text-[var(--text-secondary)] whitespace-nowrap">
-        {node.ip ?? '—'}
-      </td>
-      <td
-        className="px-3 py-1.5 font-mono-nums"
-        title={node.blockHash ? `Self-reported tip: ${node.blockHash}` : undefined}
-      >
-        {node.blockNumber != null ? node.blockNumber.toLocaleString() : '—'}
-      </td>
-      <td className="px-3 py-1.5 font-mono-nums">
-        {behind == null ? (
-          <span className="text-[var(--text-tertiary)]">—</span>
-        ) : behind === 0 ? (
-          <span className="text-[var(--success)]">0</span>
-        ) : (
-          <span className={behind > 100 ? 'text-[var(--critical)]' : 'text-[var(--warning)]'}>
-            {behind.toLocaleString()}
-          </span>
-        )}
-      </td>
-      <td className="px-3 py-1.5 font-mono-nums">{node.peers ?? '—'}</td>
-      <td className="px-3 py-1.5 font-mono-nums">{node.pending ?? '—'}</td>
-      <td
-        className="px-3 py-1.5 font-mono text-sm text-[var(--text-secondary)] whitespace-nowrap"
-        title={node.coinbase ?? undefined}
-      >
-        {node.coinbase ? truncateAddress(node.coinbase) : '—'}
-      </td>
-      <td className="px-3 py-1.5 font-mono-nums text-[var(--text-tertiary)]">
-        {node.latencyMs != null ? `${node.latencyMs}ms` : '—'}
-      </td>
-      <td className="px-3 py-1.5 font-mono-nums text-[var(--text-tertiary)]">
-        {node.propagationMs != null
-          ? node.propagationMs > 60000
-            ? '>60s' // beyond the view's plausibility bound — don't render raw hours
-            : `${(Math.max(0, node.propagationMs) / 1000).toFixed(1)}s`
-          : '—'}
-      </td>
-      <td className="px-3 py-1.5 font-mono-nums text-[var(--text-tertiary)]">
-        {/* #609: self-reported uptime is meaningless on a dead node
-            (live fleet read 100% on ○ Offline rows) — show — instead */}
-        {node.active && node.uptimePercent != null ? `${node.uptimePercent}%` : '—'}
-      </td>
-      <td className="px-3 py-1.5 whitespace-nowrap">
-        {!node.active ? (
-          <span className="text-[var(--critical)]">○ Offline</span>
-        ) : node.syncing ? (
-          <span className="text-[var(--warning)]">◐ Syncing</span>
-        ) : (
-          <span className="text-[var(--success)]">● Active</span>
-        )}
-      </td>
-      <td className="px-3 py-1.5 font-mono-nums whitespace-nowrap">
-        {node.lastCommitted && node.lastCommitted.number != null ? (
-          <>
-            #{node.lastCommitted.number.toLocaleString()}{' '}
-            <span className="text-[var(--text-tertiary)]">
-              r{node.lastCommitted.round ?? '—'}
+          </button>
+        </td>
+        <td
+          className="px-3 py-1.5 text-base font-medium text-[var(--text-primary)] max-w-[220px] truncate"
+          title={node.name}
+        >
+          {node.name}
+          {isLatestProducerMatch && (
+            <span
+              title="This node's configured coinbase matches the chain's latest observed block producer. Coinbase can be shared by several nodes, so this shows consistency, not unique identification."
+              className="ml-1.5 inline-flex items-center rounded-full px-1.5 py-0.5 text-xs font-medium bg-[var(--accent-blue)]/15 text-[var(--accent-blue)] align-middle"
+            >
+              ★ latest producer
             </span>
-          </>
-        ) : (
-          <span className="text-[var(--text-tertiary)]">—</span>
-        )}
+          )}
+        </td>
+        <td className="px-3 py-1.5 whitespace-nowrap">
+          <NodeSourceBadge node={node} />
+        </td>
+        <td className="px-3 py-1.5 whitespace-nowrap">
+          <CoinbaseCell
+            node={node}
+            shareCount={coinbaseShareCount}
+            explorerBaseUrl={chainCfg?.explorerBaseUrl ?? null}
+          />
+        </td>
+        <td className="px-3 py-1.5 whitespace-nowrap">
+          <span className="text-sm font-medium text-[var(--text-primary)]">{client.name}</span>
+          {client.version && (
+            <span className="block text-xs font-mono text-[var(--text-tertiary)] max-w-[160px] truncate">
+              {client.version}
+            </span>
+          )}
+        </td>
+        <td className="px-3 py-1.5 font-mono-nums whitespace-nowrap">
+          <span>{node.blockNumber != null ? node.blockNumber.toLocaleString() : '—'}</span>
+          {behind != null && behind > 0 && (
+            <span className={`block text-xs ${behind > 100 ? 'text-[var(--critical)]' : 'text-[var(--warning)]'}`}>
+              {behind.toLocaleString()} behind
+            </span>
+          )}
+        </td>
+        <td className="px-3 py-1.5 font-mono-nums whitespace-nowrap">
+          {(() => {
+            const lag = committedLag(node);
+            if (lag == null) {
+              return (
+                <span className="text-[var(--text-tertiary)]" title="lastCommitted not reported by this node">
+                  —
+                </span>
+              );
+            }
+            const title = `Last committed #${node.lastCommitted?.number?.toLocaleString() ?? '—'}${
+              node.lastCommitted?.round != null ? ` · round ${node.lastCommitted.round}` : ''
+            }`;
+            return <span title={title}>{lag}</span>;
+          })()}
+        </td>
+        <td className="px-3 py-1.5 font-mono-nums">{node.peers ?? '—'}</td>
+        <td className="px-3 py-1.5 font-mono-nums text-[var(--text-tertiary)] whitespace-nowrap">
+          <span className="block">{node.latencyMs != null ? `${node.latencyMs}ms RPC` : '—'}</span>
+          <span className="block text-xs">
+            {node.propagationMs != null
+              ? node.propagationMs > 60000
+                ? '>60s propagation' // beyond the view's plausibility bound — don't render raw hours
+                : `${(Math.max(0, node.propagationMs) / 1000).toFixed(1)}s propagation`
+              : '—'}
+          </span>
+        </td>
+        <td className="px-3 py-1.5 whitespace-nowrap">
+          <FlagsCell node={node} />
+        </td>
+      </tr>
+      {expanded && (
+        <tr id={expansionId} className="bg-[var(--bg-hover)]/40">
+          <td colSpan={columnCount} className="px-3 py-2 text-xs text-[var(--text-secondary)]">
+            <dl className="grid grid-cols-2 sm:grid-cols-3 gap-x-6 gap-y-1.5">
+              <div>
+                <dt className="text-[var(--text-tertiary)]">Block hash</dt>
+                <dd className="font-mono break-all">{node.blockHash ?? '—'}</dd>
+              </div>
+              <div>
+                <dt className="text-[var(--text-tertiary)]">Client (raw)</dt>
+                <dd className="font-mono break-all">{node.clientVersion ?? node.clientType ?? '—'}</dd>
+              </div>
+              <div>
+                <dt className="text-[var(--text-tertiary)]">Gas price (this node, reported units)</dt>
+                <dd>{node.gasPrice != null ? node.gasPrice.toLocaleString() : '—'}</dd>
+              </div>
+              <div>
+                <dt className="text-[var(--text-tertiary)]">Location</dt>
+                <dd>{geoParts.length > 0 ? geoParts.join(' · ') : '—'}</dd>
+              </div>
+              <div>
+                <dt className="text-[var(--text-tertiary)]">IP (masked)</dt>
+                <dd className="font-mono">{node.ip ?? '—'}</dd>
+              </div>
+              <div>
+                <dt className="text-[var(--text-tertiary)]">Configured coinbase (full)</dt>
+                <dd className="font-mono break-all">{node.coinbase ?? '—'}</dd>
+              </div>
+            </dl>
+          </td>
+        </tr>
+      )}
+    </>
+  );
+}
+
+/**
+ * #913 phase 1 de-duplication: chain-level facts that were identical on
+ * every row (chainId, gasPrice median, country when uniform) move here —
+ * stated once per chain group instead of repeated on every one of its
+ * rows. Rendered directly above the first row of each chain's group.
+ */
+function ChainHeaderRow({
+  chainId,
+  nodesOnChain,
+  latestProducer,
+  columnCount,
+}: {
+  chainId: number;
+  nodesOnChain: StatsNode[];
+  latestProducer: string | null | undefined;
+  columnCount: number;
+}) {
+  const cfg = getChainConfig(chainId);
+  const gasPrice = medianGasPrice(nodesOnChain);
+  const country = uniformCountry(nodesOnChain);
+
+  return (
+    <tr className="bg-[var(--bg-header)]/70">
+      <td colSpan={columnCount} className="px-3 py-1.5 text-xs">
+        <span className="inline-flex flex-wrap items-center gap-x-4 gap-y-1">
+          <span className="font-medium text-[var(--text-primary)]">
+            {cfg.name}{' '}
+            <span className="text-[var(--text-tertiary)] font-normal">{`· chain ${chainId}`}</span>
+          </span>
+          <span className="text-[var(--text-tertiary)]">{nodesOnChain.length} nodes</span>
+          {gasPrice.measured ? (
+            <span className="text-[var(--text-secondary)]" title="Median across nodes reporting a gas price on this chain; reported units, not converted">
+              Gas price (median): {gasPrice.value.toLocaleString()}
+            </span>
+          ) : (
+            <span className="text-[var(--text-tertiary)]" title={gasPrice.reason}>
+              Gas price: not reported
+            </span>
+          )}
+          {country.measured && (
+            <span className="text-[var(--text-secondary)]">{country.value}</span>
+          )}
+          {latestProducer && (
+            <span className="text-[var(--text-secondary)]" title={`Latest observed block producer on this chain: ${latestProducer}`}>
+              Latest producer: <span className="font-mono">{truncateAddress(latestProducer)}</span>
+            </span>
+          )}
+        </span>
       </td>
     </tr>
   );
 }
 
-const COLUMNS = [
-  '#',
-  'Node',
-  'Role',
-  'Source',
-  'Client',
-  'Network',
-  'IP',
-  'Block',
-  'Behind',
-  'Peers',
-  'Pending',
-  'Miner',
-  'Latency',
-  'Propagation',
-  'Uptime',
-  'Status',
-  'Last Committed',
-] as const;
+interface ColumnDef {
+  key: string;
+  label: string;
+  srOnlyLabel?: string;
+}
+
+const COLUMNS: ColumnDef[] = [
+  { key: 'rownum', label: '#' },
+  { key: 'expand', label: '', srOnlyLabel: 'Row details' },
+  { key: 'node', label: 'Node' },
+  { key: 'source', label: 'Source' },
+  { key: 'coinbase', label: 'Coinbase' },
+  { key: 'client', label: 'Client' },
+  { key: 'block', label: 'Block' },
+  { key: 'committed', label: 'Committed' },
+  { key: 'peers', label: 'Peers' },
+  { key: 'latency', label: 'Latency' },
+  { key: 'flags', label: 'Flags' },
+];
 
 const DEFAULT_PAGE_SIZE = 25;
 
-export default function StatsNodeTable({ nodes, bestBlocks, pageSize = DEFAULT_PAGE_SIZE, listId = 'all' }: StatsNodeTableProps) {
+export default function StatsNodeTable({
+  nodes,
+  bestBlocks,
+  latestProducers,
+  pageSize = DEFAULT_PAGE_SIZE,
+  listId = 'all',
+}: StatsNodeTableProps) {
   // Default sort: blockNumber descending, nulls last.
   const sorted = useMemo(
     () =>
@@ -459,19 +750,75 @@ export default function StatsNodeTable({ nodes, bestBlocks, pageSize = DEFAULT_P
     prevRef.current = nodes;
   }, [nodes]);
 
+  // #913 phase 1: row expansion state, keyed on the same stable rowKey used
+  // for React reconciliation (#879) — never on array index.
+  const [expandedKeys, setExpandedKeys] = useState<Set<string>>(() => new Set());
+  const toggleExpanded = (key: string) => {
+    setExpandedKeys(prev => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
+  // #913 phase 1 de-duplication: chain-scoped aggregates (coinbase sharing,
+  // gas price median, country uniformity) computed over the FULL node list
+  // for each chain — not just the current page — so a shared-coinbase count
+  // or a chain header's median stays correct even when the chain's nodes
+  // span more than one page. Grouping is a true group-by (see
+  // groupNodesByChain's doc comment): a chain's rows are not necessarily
+  // adjacent in the globally blockNumber-sorted `sorted` array.
+  const chainGroupsAll = useMemo(() => groupNodesByChain(sorted), [sorted]);
+  const coinbaseCountsByChain = useMemo(() => {
+    const map = new Map<number, Map<string, number>>();
+    for (const g of chainGroupsAll) {
+      if (g.chainId == null) continue;
+      map.set(g.chainId, coinbaseShareCounts(g.nodes));
+    }
+    return map;
+  }, [chainGroupsAll]);
+  const nodesByChain = useMemo(() => {
+    const map = new Map<number, StatsNode[]>();
+    for (const g of chainGroupsAll) {
+      if (g.chainId == null) continue;
+      map.set(g.chainId, g.nodes);
+    }
+    return map;
+  }, [chainGroupsAll]);
+
+  // Row numbers follow the flat, paginated order (unchanged from before the
+  // grouping was introduced for rendering) — precomputed by rowKey so the
+  // grouped render below can look each one up without re-deriving index
+  // arithmetic per chain group.
+  const rowNumberByKey = useMemo(() => {
+    const map = new Map<string, number>();
+    pageNodes.forEach((n, idx) => {
+      map.set(nodeRowKey(n), (page - 1) * pageSize + idx + 1);
+    });
+    return map;
+  }, [pageNodes, page, pageSize]);
+
+  // Chain groups for the CURRENT page only — this is what actually renders.
+  // A chain header band appears once per chain present on this page; if a
+  // chain's rows are split across two pages the band simply appears again
+  // on the next page (each page is independently a coherent view), which is
+  // preferable to threading render state across pages for a rare edge case.
+  const pageGroups = useMemo(() => groupNodesByChain(pageNodes), [pageNodes]);
+
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-sm tracking-[-0.15px]">
         <caption className="sr-only">Network nodes — block, peer, latency and consensus status per node</caption>
         <thead className="sticky top-0 bg-[var(--bg-header)] z-10">
           <tr className="border-b border-[var(--border-subtle)]">
-            {COLUMNS.map(h => (
+            {COLUMNS.map(col => (
               <th
-                key={h}
+                key={col.key}
                 scope="col"
                 className="px-3 py-2 text-left text-xs font-medium text-[var(--text-secondary)] whitespace-nowrap"
               >
-                {h}
+                {col.srOnlyLabel ? <span className="sr-only">{col.srOnlyLabel}</span> : col.label}
               </th>
             ))}
           </tr>
@@ -484,32 +831,55 @@ export default function StatsNodeTable({ nodes, bestBlocks, pageSize = DEFAULT_P
               </td>
             </tr>
           )}
-          {pageNodes.map((node, idx) => {
-            const chainBest = node.chainId != null ? bestBlocks[node.chainId] : undefined;
-            const behind =
-              chainBest != null && node.blockNumber != null
-                ? Math.max(0, chainBest - node.blockNumber)
-                : null;
-            const rowKey = nodeRowKey(node);
-            const flashGen = flashGenRef.current.get(rowKey) ?? 0;
-            const flashing = changedKeys.has(rowKey);
-            const rowNumber = (page - 1) * pageSize + idx + 1;
-            return (
-              // #879: the row's identity is `rowKey` (nodeRowKey — stable,
-              // chainId-disambiguated) alone. It must never incorporate
-              // `flashGen` or anything else that changes on routine
-              // telemetry pushes — see the doc comment on NodeTableRow for
-              // why that was the actual root cause of the reported flicker.
-              <NodeTableRow
-                key={rowKey}
-                node={node}
-                behind={behind}
-                rowNumber={rowNumber}
-                flashing={flashing}
-                flashGen={flashGen}
-              />
-            );
-          })}
+          {pageGroups.map(group => (
+            <Fragment key={`chain-${group.chainId ?? 'none'}`}>
+              {group.chainId != null && (
+                <ChainHeaderRow
+                  chainId={group.chainId}
+                  nodesOnChain={nodesByChain.get(group.chainId) ?? group.nodes}
+                  latestProducer={latestProducers?.[group.chainId]}
+                  columnCount={COLUMNS.length}
+                />
+              )}
+              {group.nodes.map(node => {
+                const chainBest = node.chainId != null ? bestBlocks[node.chainId] : undefined;
+                const behind =
+                  chainBest != null && node.blockNumber != null
+                    ? Math.max(0, chainBest - node.blockNumber)
+                    : null;
+                const rowKey = nodeRowKey(node);
+                const flashGen = flashGenRef.current.get(rowKey) ?? 0;
+                const flashing = changedKeys.has(rowKey);
+                const rowNumber = rowNumberByKey.get(rowKey) ?? 0;
+                const shareCount =
+                  node.chainId != null
+                    ? coinbaseCountsByChain.get(node.chainId)?.get(node.coinbase ?? '') ?? 0
+                    : 0;
+                const producer = node.chainId != null ? latestProducers?.[node.chainId] : null;
+                return (
+                  // #879: the row's identity is `rowKey` (nodeRowKey — stable,
+                  // chainId-disambiguated) alone. It must never incorporate
+                  // `flashGen` or anything else that changes on routine
+                  // telemetry pushes — see the doc comment on NodeTableRow for
+                  // why that was the actual root cause of the reported flicker.
+                  <NodeTableRow
+                    key={rowKey}
+                    node={node}
+                    behind={behind}
+                    rowNumber={rowNumber}
+                    flashing={flashing}
+                    flashGen={flashGen}
+                    coinbaseShareCount={shareCount}
+                    isLatestProducerMatch={matchesLatestProducer(node, producer)}
+                    expanded={expandedKeys.has(rowKey)}
+                    onToggleExpand={() => toggleExpanded(rowKey)}
+                    expansionId={`stats-row-detail-${rowKey}`}
+                    columnCount={COLUMNS.length}
+                  />
+                );
+              })}
+            </Fragment>
+          ))}
         </tbody>
       </table>
 

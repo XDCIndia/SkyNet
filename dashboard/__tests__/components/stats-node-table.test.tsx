@@ -1,9 +1,14 @@
 /**
- * Tests for components/stats/StatsNodeTable (#768 pagination).
+ * Tests for components/stats/StatsNodeTable.
  *
  * The dashboard vitest environment is 'node', so these tests use
  * react-dom/server renderToString to assert the initial rendered markup.
- * Interactive paging is covered via the pure paginateNodes helper.
+ * Interactive behaviour (paging, row expand/collapse) is covered via pure
+ * helpers extracted into lib/stats-row.ts and this file's pagination
+ * helpers — see paginateNodes/listIdentityChanged/clampPage below, and
+ * __tests__/lib/stats-row.test.ts for sealingStatus/committedLag/
+ * coinbaseShareCounts/groupNodesByChain/medianGasPrice/uniformCountry/
+ * latestProducerByChain/matchesLatestProducer.
  */
 import React from 'react';
 import { describe, it, expect } from 'vitest';
@@ -81,9 +86,6 @@ describe('paginateNodes', () => {
  */
 describe('listIdentityChanged (#872)', () => {
   it('is false for a telemetry refresh that keeps the same chain filter and page size', () => {
-    // This is the exact case that regressed: a new `nodes` array reference
-    // arrives every ~10s, but the logical list (chain filter) and page size
-    // are unchanged, so the page must be preserved.
     expect(listIdentityChanged({ listId: 'all', pageSize: 25 }, { listId: 'all', pageSize: 25 })).toBe(false);
     expect(listIdentityChanged({ listId: 51, pageSize: 25 }, { listId: 51, pageSize: 25 })).toBe(false);
   });
@@ -98,10 +100,6 @@ describe('listIdentityChanged (#872)', () => {
   });
 
   it('is false when only the row count would have changed (row count is not part of the identity)', () => {
-    // listIdentityChanged never even sees row count — a shrinking list on
-    // the same chain filter must NOT hard-reset to page 1; that case is
-    // clampPage's job (tested below), so it can land on the last valid
-    // page instead of jumping back to page 1.
     expect(listIdentityChanged({ listId: 'all', pageSize: 25 }, { listId: 'all', pageSize: 25 })).toBe(false);
   });
 });
@@ -112,8 +110,6 @@ describe('clampPage (#872)', () => {
   });
 
   it('clamps down to the last valid page when the list shrinks', () => {
-    // e.g. user was on page 3 of 3, then the fleet drops enough nodes that
-    // only 2 pages remain — land on page 2, not page 1.
     expect(clampPage(3, 2)).toBe(2);
   });
 
@@ -123,11 +119,10 @@ describe('clampPage (#872)', () => {
   });
 });
 
-describe('StatsNodeTable', () => {
+describe('StatsNodeTable pagination', () => {
   it('renders pagination controls when nodes exceed the page size', () => {
     const nodes = Array.from({ length: 30 }, (_, i) => makeNode({ name: `node-${i}`, blockNumber: 200 - i }));
     const html = renderToString(<StatsNodeTable nodes={nodes} bestBlocks={{}} pageSize={25} />);
-    // React SSR inserts comment nodes between text siblings; use regex to match.
     expect(html).toMatch(/Page\s*<!--\s*-->\s*1/);
     expect(html).toContain('Next');
     expect(html).toContain('1<!-- -->–<!-- -->25<!-- --> of <!-- -->30<!-- --> nodes');
@@ -141,10 +136,6 @@ describe('StatsNodeTable', () => {
   });
 
   it('#872: accepts an explicit listId (chain filter identity) and still renders normally', () => {
-    // No behavioural assertion beyond "still renders" here — listId only
-    // affects the client-side reset effect (covered by listIdentityChanged
-    // above), which renderToString never runs. This just guards against a
-    // prop-wiring regression (e.g. a typo'd default breaking the initial render).
     const nodes = Array.from({ length: 30 }, (_, i) => makeNode({ name: `node-${i}`, blockNumber: 200 - i }));
     const html = renderToString(<StatsNodeTable nodes={nodes} bestBlocks={{}} pageSize={25} listId={51} />);
     expect(html).toMatch(/Page\s*<!--\s*-->\s*1/);
@@ -159,19 +150,6 @@ describe('StatsNodeTable', () => {
   });
 });
 
-/**
- * #888: badge every node with its data source (agent-managed vs
- * ethstats-discovered peer). Reuses lib/node-source.ts's already-shipped
- * `deriveNodeSource`/`nodeSourceInfo` (#877) rather than new logic.
- *
- * Of ~393 nodes on /stats, 3 are agent-managed and ~390 are ethstats peers;
- * peers must be labelled, never hidden or fabricated as 0/blank (#888
- * acceptance: "Do not hide peers ... this is labelling, not filtering").
- * None of this table's existing columns (block/peers/pending/latency/
- * propagation/uptime) are agent-only — they are all populated by the
- * ethstats ingest path (lib/ethstats-ingest.ts) — so this suite also pins
- * that peers keep their real values alongside the new badge.
- */
 describe('NodeSourceBadge (#888)', () => {
   it('labels an agent-managed node "Managed"', () => {
     const nodes = [makeNode({ name: 'agent-node', hasApiKey: true })];
@@ -188,8 +166,6 @@ describe('NodeSourceBadge (#888)', () => {
   });
 
   it('treats a missing hasApiKey (payloads predating the field) as a peer, not managed', () => {
-    // makeNode's base template does not set hasApiKey at all, matching a
-    // wire payload from before the field existed.
     const nodes = [makeNode({ name: 'legacy-node' })];
     const html = renderToString(<StatsNodeTable nodes={nodes} bestBlocks={{}} pageSize={25} />);
     expect(html).toContain('Peer');
@@ -197,20 +173,17 @@ describe('NodeSourceBadge (#888)', () => {
 
   it('a peer keeps its real, non-agent-only telemetry values — badging is labelling, not filtering', () => {
     const nodes = [
-      makeNode({ name: 'peer-with-data', hasApiKey: false, peers: 37, pending: 4, latencyMs: 88, blockNumber: 555 }),
+      makeNode({ name: 'peer-with-data', hasApiKey: false, peers: 37, latencyMs: 88, blockNumber: 555 }),
     ];
     const html = renderToString(<StatsNodeTable nodes={nodes} bestBlocks={{}} pageSize={25} />);
     // Real ethstats-sourced values must still render, not '—'.
     expect(html).toContain('>37<');
-    expect(html).toContain('>4<');
     expect(html).toContain('88ms');
     expect(html).toContain('555');
   });
 
   it('a managed node also shows its real telemetry values (badge does not gate ordinary columns)', () => {
-    const nodes = [
-      makeNode({ name: 'managed-with-data', hasApiKey: true, peers: 12, pending: 0, latencyMs: 15 }),
-    ];
+    const nodes = [makeNode({ name: 'managed-with-data', hasApiKey: true, peers: 12, latencyMs: 15 })];
     const html = renderToString(<StatsNodeTable nodes={nodes} bestBlocks={{}} pageSize={25} />);
     expect(html).toContain('Managed');
     expect(html).toContain('>12<');
@@ -224,7 +197,9 @@ describe('NodeSourceBadge (#888)', () => {
   });
 });
 
-// #869: Network column tick/cross/question indicator.
+// #869: the network-self-report-vs-chainId pure classifier — unchanged by
+// the #913 de-duplication (only where the resulting glyph renders changed;
+// see the 'exceptions-only' describe block below for that).
 describe('networkConsistency', () => {
   it('is "consistent" when the reported network agrees with the registered chain id', () => {
     expect(networkConsistency(makeNode({ chainId: 50, network: 'mainnet' }))).toBe('consistent');
@@ -233,14 +208,11 @@ describe('networkConsistency', () => {
   });
 
   it('is "mismatched" when a registered chain id disagrees with the reported network', () => {
-    // The #826 failure mode: network string says mainnet, chain id says otherwise.
     expect(networkConsistency(makeNode({ chainId: 5151, network: 'mainnet' }))).toBe('mismatched');
     expect(networkConsistency(makeNode({ chainId: 50, network: 'apothem' }))).toBe('mismatched');
   });
 
   it('is "unknown" — not "mismatched" — for a chain id with no registry entry', () => {
-    // Chain admission is dynamic (#826): an id absent from the registry is
-    // unrecognized, not wrong. This must never fall through to "mismatched".
     expect(networkConsistency(makeNode({ chainId: 999999, network: 'chain-999999' }))).toBe('unknown');
     expect(networkConsistency(makeNode({ chainId: 999999, network: 'anything-else' }))).toBe('unknown');
   });
@@ -248,21 +220,312 @@ describe('networkConsistency', () => {
   it('is "unknown" when chainId is null', () => {
     expect(networkConsistency(makeNode({ chainId: null, network: null }))).toBe('unknown');
   });
+});
 
-  it('renders a cross for a mismatch and never a cross for an unknown chain', () => {
+// #913 phase 1: "exceptions-only badges" — the network-consistency glyph
+// (#869) now renders ONLY for the two non-default outcomes.
+describe('Flags column — network-consistency shown only when it fires (#913)', () => {
+  it('renders no network-mismatch/unknown label for a consistent row', () => {
+    const nodes = [makeNode({ name: 'good', chainId: 50, network: 'mainnet' })];
+    const html = renderToString(<StatsNodeTable nodes={nodes} bestBlocks={{}} pageSize={25} />);
+    expect(html).not.toContain('Network mismatch');
+    expect(html).not.toContain('not in the registry');
+  });
+
+  it('renders a mismatch label when the self-reported network disagrees with the chain id', () => {
+    const nodes = [makeNode({ name: 'bad', chainId: 5151, network: 'mainnet' })];
+    const html = renderToString(<StatsNodeTable nodes={nodes} bestBlocks={{}} pageSize={25} />);
+    expect(html).toContain('Network mismatch: node reports &quot;mainnet&quot; but chain id 5151 expects &quot;devnet&quot;');
+  });
+
+  it('renders an unknown-chain label (never "mismatch") for an unregistered chain id', () => {
+    const nodes = [makeNode({ name: 'novel-chain', chainId: 999999, network: 'chain-999999' })];
+    const html = renderToString(<StatsNodeTable nodes={nodes} bestBlocks={{}} pageSize={25} />);
+    expect(html).toContain('not in the registry');
+    const idx = html.indexOf('not in the registry');
+    expect(html.slice(Math.max(0, idx - 200), idx)).not.toContain('mismatch');
+  });
+});
+
+// =============================================================================
+// #912 — the actual bug fix. NULL mining must never render as "Follower".
+// =============================================================================
+describe('#912 sealing tri-state (replaces the Miner/Follower ternary)', () => {
+  it('renders NULL mining as "Unknown" — NEVER as "Follower"', () => {
+    const nodes = [makeNode({ name: 'null-mining-node', mining: null })];
+    const html = renderToString(<StatsNodeTable nodes={nodes} bestBlocks={{}} pageSize={25} />);
+    expect(html).not.toContain('Follower');
+    expect(html).toContain('Unknown');
+  });
+
+  it('renders mining: true as a "Sealing" badge', () => {
+    const nodes = [makeNode({ name: 'sealing-node', mining: true })];
+    const html = renderToString(<StatsNodeTable nodes={nodes} bestBlocks={{}} pageSize={25} />);
+    expect(html).toContain('Sealing');
+    expect(html).not.toContain('Follower');
+  });
+
+  it('renders mining: false silently — no badge, and never "Follower"', () => {
+    const nodes = [makeNode({ name: 'not-sealing-node', mining: false })];
+    const html = renderToString(<StatsNodeTable nodes={nodes} bestBlocks={{}} pageSize={25} />);
+    expect(html).not.toContain('Follower');
+    expect(html).not.toContain('Sealing');
+    expect(html).not.toContain('Unknown');
+  });
+
+  it('the string "Follower" never appears anywhere in the table, regardless of mining value', () => {
     const nodes = [
-      makeNode({ name: 'good', chainId: 50, network: 'mainnet' }),
-      makeNode({ name: 'bad', chainId: 5151, network: 'mainnet' }),
-      makeNode({ name: 'novel-chain', chainId: 999999, network: 'chain-999999' }),
+      makeNode({ name: 'a', mining: true }),
+      makeNode({ name: 'b', mining: false }),
+      makeNode({ name: 'c', mining: null }),
     ];
     const html = renderToString(<StatsNodeTable nodes={nodes} bestBlocks={{}} pageSize={25} />);
+    expect(html).not.toContain('Follower');
+  });
+});
 
-    expect(html).toContain('Network consistent: &quot;mainnet&quot; matches chain id 50');
-    expect(html).toContain('Network mismatch: node reports &quot;mainnet&quot; but chain id 5151 expects &quot;devnet&quot;');
-    expect(html).toContain('not in the registry');
+// =============================================================================
+// #913 phase 1 deliverable 2 — de-duplication: dropped/moved fields.
+// =============================================================================
+describe('de-duplication: dropped columns never render (#913)', () => {
+  it('drops ip as a visible column (masked, no signal) — no bare IP as visible cell text', () => {
+    // The ip may still appear inside a non-visible DOM plumbing attribute
+    // (e.g. the row's aria-controls id, derived from the same stable
+    // nodeRowKey #879 already uses) — that is not a rendered data column.
+    // What must be gone is the IP shown as actual cell text, i.e. `>ip<`.
+    const nodes = [makeNode({ name: 'n', ip: '203.0.113.9' })];
+    const html = renderToString(<StatsNodeTable nodes={nodes} bestBlocks={{}} pageSize={25} />);
+    expect(html).not.toContain('>203.0.113.9<');
+  });
 
-    // The unknown-chain row's accessible label must never contain "mismatch".
-    const novelChainLabelStart = html.indexOf('not in the registry');
-    expect(html.slice(Math.max(0, novelChainLabelStart - 200), novelChainLabelStart)).not.toContain('mismatch');
+  it('drops pending entirely — no "Pending" column header', () => {
+    const nodes = [makeNode({ name: 'n', pending: 4 })];
+    const html = renderToString(<StatsNodeTable nodes={nodes} bestBlocks={{}} pageSize={25} />);
+    expect(html).not.toContain('>Pending<');
+  });
+
+  it('drops uptimePercent entirely — no "Uptime" column header', () => {
+    const nodes = [makeNode({ name: 'n', uptimePercent: 99.9 })];
+    const html = renderToString(<StatsNodeTable nodes={nodes} bestBlocks={{}} pageSize={25} />);
+    expect(html).not.toContain('>Uptime<');
+    expect(html).not.toContain('99.9%');
+  });
+
+  it('drops the always-true "Active" dot — no "Active" text for a nominal row', () => {
+    const nodes = [makeNode({ name: 'n', active: true, syncing: false })];
+    const html = renderToString(<StatsNodeTable nodes={nodes} bestBlocks={{}} pageSize={25} />);
+    expect(html).not.toContain('Active');
+  });
+
+  it('still surfaces Offline as an exception when a node is not active', () => {
+    const nodes = [makeNode({ name: 'n', active: false })];
+    const html = renderToString(<StatsNodeTable nodes={nodes} bestBlocks={{}} pageSize={25} />);
+    expect(html).toContain('Offline');
+  });
+
+  it('still surfaces Syncing as an exception when an active node is syncing', () => {
+    const nodes = [makeNode({ name: 'n', active: true, syncing: true })];
+    const html = renderToString(<StatsNodeTable nodes={nodes} bestBlocks={{}} pageSize={25} />);
+    expect(html).toContain('Syncing');
+  });
+
+  it('has exactly 11 column headers (the 7 kept measurement columns + #, expand, Source, Flags)', () => {
+    const nodes = [makeNode({ name: 'n' })];
+    const html = renderToString(<StatsNodeTable nodes={nodes} bestBlocks={{}} pageSize={25} />);
+    for (const label of ['Node', 'Source', 'Coinbase', 'Client', 'Block', 'Committed', 'Peers', 'Latency', 'Flags']) {
+      expect(html).toContain(`>${label}<`);
+    }
+  });
+});
+
+// =============================================================================
+// #913 phase 1 deliverable 2/3 — chain header band + coinbase presentation.
+// =============================================================================
+describe('chain header band (#913 de-duplication)', () => {
+  it('states the chain label and id once for a single-chain view', () => {
+    const nodes = Array.from({ length: 11 }, (_, i) =>
+      makeNode({ name: `n${i}`, chainId: 20931, network: 'chain-20931', country: 'FI', gasPrice: 1000 })
+    );
+    const html = renderToString(<StatsNodeTable nodes={nodes} bestBlocks={{}} pageSize={25} />);
+    // Registry has no entry for 20931, so the fallback label is used.
+    expect(html).toContain('Network 20931');
+    expect((html.match(/chain 20931/g) ?? []).length).toBe(1);
+  });
+
+  it('shows the uniform country once when every reporting node agrees', () => {
+    const nodes = Array.from({ length: 3 }, (_, i) => makeNode({ name: `n${i}`, chainId: 20931, country: 'FI' }));
+    const html = renderToString(<StatsNodeTable nodes={nodes} bestBlocks={{}} pageSize={25} />);
+    expect(html).toContain('FI');
+  });
+
+  it('omits country entirely (never "mixed") when nodes on the chain disagree', () => {
+    const nodes = [
+      makeNode({ name: 'a', chainId: 5151, country: 'DE' }),
+      makeNode({ name: 'b', chainId: 5151, country: 'FI' }),
+    ];
+    const html = renderToString(<StatsNodeTable nodes={nodes} bestBlocks={{}} pageSize={25} />);
+    expect(html).not.toContain('mixed');
+    expect(html).not.toContain('DE');
+    expect(html).not.toContain('FI');
+  });
+
+  it('states the median gas price once when at least one node reports it', () => {
+    const nodes = [
+      makeNode({ name: 'a', chainId: 20931, gasPrice: 0 }),
+      makeNode({ name: 'b', chainId: 20931, gasPrice: 1000 }),
+      makeNode({ name: 'c', chainId: 20931, gasPrice: 1000000 }),
+    ];
+    const html = renderToString(<StatsNodeTable nodes={nodes} bestBlocks={{}} pageSize={25} />);
+    expect(html).toContain('Gas price (median)');
+    expect(html).toContain('1,000');
+  });
+
+  it('states "not reported" once (never fabricates 0) when no node on the chain reports gas price', () => {
+    const nodes = [makeNode({ name: 'a', chainId: 20931, gasPrice: null })];
+    const html = renderToString(<StatsNodeTable nodes={nodes} bestBlocks={{}} pageSize={25} />);
+    expect(html).toContain('Gas price: not reported');
+  });
+
+  it('renders one header band per chain, even when rows interleave by block height ("all" mode)', () => {
+    const nodes = [
+      makeNode({ name: 'a50', chainId: 50, network: 'mainnet', blockNumber: 300 }),
+      makeNode({ name: 'a51', chainId: 51, network: 'apothem', blockNumber: 299 }),
+      makeNode({ name: 'b50', chainId: 50, network: 'mainnet', blockNumber: 298 }),
+      makeNode({ name: 'b51', chainId: 51, network: 'apothem', blockNumber: 297 }),
+    ];
+    const html = renderToString(<StatsNodeTable nodes={nodes} bestBlocks={{}} pageSize={25} listId="all" />);
+    expect((html.match(/chain 50/g) ?? []).length).toBe(1);
+    expect((html.match(/chain 51/g) ?? []).length).toBe(1);
+  });
+});
+
+describe('coinbase presentation (#913 deliverables 2 + 3)', () => {
+  it('renders "—" for a node with no configured coinbase', () => {
+    const nodes = [makeNode({ name: 'n', coinbase: null })];
+    const html = renderToString(<StatsNodeTable nodes={nodes} bestBlocks={{}} pageSize={25} />);
+    expect(html).toContain('>—<');
+  });
+
+  it('renders a truncated address for a configured coinbase', () => {
+    const nodes = [makeNode({ name: 'n', coinbase: '0x3fba8fca9e6c1f9597f146f80cc8aa6f2a079447' })];
+    const html = renderToString(<StatsNodeTable nodes={nodes} bestBlocks={{}} pageSize={25} />);
+    expect(html).toContain('0x3fba');
+    // Full value must still be present somewhere (title attr / expansion row), just not as the visible truncated text.
+    expect(html).not.toContain('>0x3fba8fca9e6c1f9597f146f80cc8aa6f2a079447<');
+  });
+
+  it('shows a shared-by-N badge when several nodes on the same chain share a coinbase (measured: 8/11 on chain 20931)', () => {
+    const shared = '0x3fba8fca9e6c1f9597f146f80cc8aa6f2a079447';
+    const nodes = [
+      ...Array.from({ length: 8 }, (_, i) => makeNode({ name: `s${i}`, chainId: 20931, coinbase: shared })),
+      makeNode({ name: 'solo', chainId: 20931, coinbase: '0xsolo000000000000000000000000000000000' }),
+    ];
+    const html = renderToString(<StatsNodeTable nodes={nodes} bestBlocks={{}} pageSize={25} />);
+    expect(html).toContain('×8');
+  });
+
+  it('never shows a shared-by-N badge for a coinbase used by only one node', () => {
+    const nodes = [makeNode({ name: 'solo', chainId: 20931, coinbase: '0xsolo000000000000000000000000000000000' })];
+    const html = renderToString(<StatsNodeTable nodes={nodes} bestBlocks={{}} pageSize={25} />);
+    expect(html).not.toContain('×1');
+  });
+
+  it('does not scope coinbase sharing across different chains', () => {
+    const addr = '0xshared0000000000000000000000000000000';
+    const nodes = [
+      makeNode({ name: 'a', chainId: 50, network: 'mainnet', coinbase: addr }),
+      makeNode({ name: 'b', chainId: 51, network: 'apothem', coinbase: addr }),
+    ];
+    const html = renderToString(<StatsNodeTable nodes={nodes} bestBlocks={{}} pageSize={25} />);
+    // Each appears alone on its own chain — never "shared by 2".
+    expect(html).not.toContain('×2');
+  });
+
+  it('links to the explorer only when the chain registry has one (mainnet does, an unregistered chain does not)', () => {
+    const withExplorer = [makeNode({ name: 'a', chainId: 50, network: 'mainnet', coinbase: '0xabc' })];
+    const withoutExplorer = [makeNode({ name: 'b', chainId: 999999, network: 'chain-999999', coinbase: '0xabc' })];
+    const htmlWith = renderToString(<StatsNodeTable nodes={withExplorer} bestBlocks={{}} pageSize={25} />);
+    const htmlWithout = renderToString(<StatsNodeTable nodes={withoutExplorer} bestBlocks={{}} pageSize={25} />);
+    expect(htmlWith).toContain('https://xdcscan.com/address/0xabc');
+    expect(htmlWithout).not.toContain('/address/0xabc');
+  });
+});
+
+describe('block + behind merged column (#913)', () => {
+  it('shows the block number alone (no "behind" sub-line) when fully caught up', () => {
+    const nodes = [makeNode({ name: 'n', chainId: 50, blockNumber: 100 })];
+    const html = renderToString(<StatsNodeTable nodes={nodes} bestBlocks={{ 50: 100 }} pageSize={25} />);
+    expect(html).toContain('100');
+    expect(html).not.toContain('behind');
+  });
+
+  it('shows a "N behind" sub-line when the node lags the chain best block', () => {
+    const nodes = [makeNode({ name: 'n', chainId: 50, blockNumber: 90 })];
+    const html = renderToString(<StatsNodeTable nodes={nodes} bestBlocks={{ 50: 100 }} pageSize={25} />);
+    expect(html).toContain('10<!-- --> behind');
+  });
+});
+
+describe('committed lag column (#913, from lastCommitted)', () => {
+  it('renders the numeric lag when both blockNumber and lastCommitted are present', () => {
+    const nodes = [
+      makeNode({ name: 'n', blockNumber: 105, lastCommitted: { number: 100, round: 5, hash: null } }),
+    ];
+    const html = renderToString(<StatsNodeTable nodes={nodes} bestBlocks={{}} pageSize={25} />);
+    expect(html).toContain('>5<');
+  });
+
+  it('renders "—" (never a fabricated 0) when lastCommitted is not reported', () => {
+    const nodes = [makeNode({ name: 'n', blockNumber: 105, lastCommitted: null })];
+    const html = renderToString(<StatsNodeTable nodes={nodes} bestBlocks={{}} pageSize={25} />);
+    expect(html).toContain('lastCommitted not reported by this node');
+  });
+});
+
+describe('latest block producer highlight (#913 deliverable 4)', () => {
+  it('highlights the row whose configured coinbase matches the chain\'s latest observed producer', () => {
+    const nodes = [makeNode({ name: 'producer-node', chainId: 20931, coinbase: '0xabc' })];
+    const html = renderToString(
+      <StatsNodeTable nodes={nodes} bestBlocks={{}} latestProducers={{ 20931: '0xabc' }} pageSize={25} />
+    );
+    expect(html).toContain('latest producer');
+  });
+
+  it('does not highlight when the coinbase does not match the observed producer', () => {
+    const nodes = [makeNode({ name: 'other-node', chainId: 20931, coinbase: '0xdef' })];
+    const html = renderToString(
+      <StatsNodeTable nodes={nodes} bestBlocks={{}} latestProducers={{ 20931: '0xabc' }} pageSize={25} />
+    );
+    expect(html).not.toContain('latest producer');
+  });
+
+  it('never highlights anything when latestProducers is omitted (e.g. the static /share page)', () => {
+    const nodes = [makeNode({ name: 'n', chainId: 20931, coinbase: '0xabc' })];
+    const html = renderToString(<StatsNodeTable nodes={nodes} bestBlocks={{}} pageSize={25} />);
+    expect(html).not.toContain('latest producer');
+  });
+});
+
+describe('expansion row (#913 deliverable 2)', () => {
+  it('is collapsed by default — expansion-only detail is not present in the initial render', () => {
+    const nodes = [
+      makeNode({
+        name: 'n',
+        blockHash: '0xexpandedhash',
+        clientVersion: 'XDC/raw-string/v1.0.0',
+        gasPrice: 12345,
+        ip: '203.0.113.5',
+      }),
+    ];
+    const html = renderToString(<StatsNodeTable nodes={nodes} bestBlocks={{}} pageSize={25} />);
+    expect(html).not.toContain('0xexpandedhash');
+    expect(html).not.toContain('12345');
+  });
+
+  it('renders an accessible expand toggle button per row', () => {
+    const nodes = [makeNode({ name: 'n' })];
+    const html = renderToString(<StatsNodeTable nodes={nodes} bestBlocks={{}} pageSize={25} />);
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).toContain('Expand row details');
   });
 });

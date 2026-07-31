@@ -32,6 +32,24 @@ export interface StatsNetworkSummary {
   /** #523: false when the chain has produced no guarded fresh block in 1h —
    *  reported heights may be stale (e.g. a years-behind reporter). */
   blocksFresh?: boolean;
+  /**
+   * #913 phase 1: v_stats_network.best_block_hash — the hash of the highest
+   * self-reported block among recently-active nodes on this chain. Not
+   * necessarily the true chain tip's hash (it is a node-reported max, same
+   * caveat as `bestBlock`) — kept alongside `bestBlock` rather than replacing
+   * anything. Null when the view has nothing to aggregate.
+   */
+  bestBlockHash?: string | null;
+  /**
+   * #913 phase 1: v_stats_network.top_miners — miners ranked by block count
+   * over the trailing guarded window (see schema-skynet.sql miner_counts
+   * CTE), NOT the single latest block's producer. Previously computed by the
+   * view and never mapped here (#913's own phrasing: "buildNodesMessageData
+   * never maps them"). The *latest* producer for the row-highlight feature
+   * comes from the `blocks` channel's per-block `miner` (StatsRecentBlock),
+   * which this field does not replace.
+   */
+  topMiners?: Array<{ miner: string; blocks: number }>;
 }
 
 export interface StatsNode {
@@ -50,7 +68,17 @@ export interface StatsNode {
   latencyMs: number | null;
   active: boolean;
   syncing: boolean;
-  mining: boolean;
+  /**
+   * #912: whether this node is currently sealing/mining a block. NULLABLE —
+   * skynet.v_stats_nodes.mining is a plain nullable boolean column, and
+   * roughly a third of the fresh fleet reports no value for it at all
+   * (measured: 25 of 68). Before this fix, `buildNodesMessageData` coerced
+   * that NULL to `false` with `Boolean(row.mining)`, so "we don't know"
+   * silently became "definitely not sealing" — rendered live as a confident
+   * "Follower" badge. `null` here MUST be treated as unmeasured (see
+   * lib/stats-row.ts sealingStatus()), never as `false`.
+   */
+  mining: boolean | null;
   uptimePercent: number | null;
   propagationMs: number | null;
   lastCommitted: { number: number | null; round: number | null; hash: string | null } | null;
