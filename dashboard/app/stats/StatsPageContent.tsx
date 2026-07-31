@@ -11,6 +11,7 @@ import RecentBlocks from '@/components/stats/RecentBlocks';
 import ClientDiversity from '@/components/stats/ClientDiversity';
 import XdposConsensusPanel from '@/components/stats/XdposConsensusPanel';
 import BlockPropagationPanel from '@/components/stats/BlockPropagationPanel';
+import ChainLivenessBanner from '@/components/stats/ChainLivenessBanner';
 import StatsCharts from '@/components/stats/StatsCharts';
 import { LoadingState } from '@/components/ui/LoadingState';
 import { useWebSocket } from '@/lib/hooks/useWebSocket';
@@ -350,6 +351,22 @@ export default function StatsPageContent({
               coinbasesByChain={coinbasesByChain}
               onSelectNetwork={handleNetworkChange}
             />
+
+            {/* ②a.1 Chain-level stalled banner (#913 closing item) — scoped to
+                the same effective single chain as the XDPoS/propagation
+                panels below (chartChainId). Reuses chainVerdictContext's
+                already-computed Gate 0 liveness verbatim; the component
+                fetches only the ONE new signal that's missing (unguarded
+                tip age) rather than re-deriving stalled/live. 'unknown' when
+                the chain has no verdict context yet (WS not loaded) — never
+                silently treated as live. */}
+            {chartChainId != null && (
+              <ChainLivenessBanner
+                chainId={chartChainId}
+                chainLabel={networkLabel(chartChainId)}
+                liveness={chainVerdictContext[chartChainId]?.liveness ?? 'unknown'}
+              />
+            )}
 
             {/* ②a.5 XDPoS consensus panel (#913 phase 2) — chain-scoped, so it
                 follows the same effective single-chain context the charts/

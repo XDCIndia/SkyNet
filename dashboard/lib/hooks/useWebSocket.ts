@@ -32,24 +32,16 @@ export interface StatsNetworkSummary {
   /** #523: false when the chain has produced no guarded fresh block in 1h —
    *  reported heights may be stale (e.g. a years-behind reporter). */
   blocksFresh?: boolean;
-  /**
-   * #913 phase 1: v_stats_network.best_block_hash — the hash of the highest
-   * self-reported block among recently-active nodes on this chain. Not
-   * necessarily the true chain tip's hash (it is a node-reported max, same
-   * caveat as `bestBlock`) — kept alongside `bestBlock` rather than replacing
-   * anything. Null when the view has nothing to aggregate.
-   */
-  bestBlockHash?: string | null;
-  /**
-   * #913 phase 1: v_stats_network.top_miners — miners ranked by block count
-   * over the trailing guarded window (see schema-skynet.sql miner_counts
-   * CTE), NOT the single latest block's producer. Previously computed by the
-   * view and never mapped here (#913's own phrasing: "buildNodesMessageData
-   * never maps them"). The *latest* producer for the row-highlight feature
-   * comes from the `blocks` channel's per-block `miner` (StatsRecentBlock),
-   * which this field does not replace.
-   */
-  topMiners?: Array<{ miner: string; blocks: number }>;
+  // #913 closeout: this summary briefly also carried `bestBlockHash`/
+  // `topMiners` (v_stats_network.best_block_hash/top_miners, #913 phase 1).
+  // Nothing ever read either field on THIS (nodes-channel) summary — the
+  // `topMiners` StatsCharts renders comes from the separately-built `blocks`
+  // channel (see StatsPageContent.tsx's `blocks?.topMiners`), and no
+  // consumer of a nodes-channel block hash exists (#869's `networkConsistency`
+  // compares `node.network` to the registry, never a hash). Removed rather
+  // than wired, per the #913 closeout: two independently-built copies of
+  // "top miners" is a divergence waiting to happen. See lib/stats-payload.ts
+  // for the removal's full reasoning before re-adding either field.
 }
 
 export interface StatsNode {

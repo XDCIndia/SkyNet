@@ -6000,6 +6000,33 @@ paths:
           description: Per-node coverage/propagation current+baseline+bucketCount, keyed by "${chainId}:${name}"
         '400':
           description: Missing or invalid chainIds
+  /api/v1/stats/chain-tip:
+    get:
+      summary: Unguarded chain tip age for the /stats chain-level stalled banner (#913 closeout)
+      description: >-
+        The one new signal behind the chain-level stalled banner: the true
+        max(number)/block_ts for a chain read from skynet.stats_blocks with
+        NO first_seen_at freshness window at all — unlike
+        v_stats_network.blocks_fresh/avg_block_time_ms and the blocks WS
+        channel's per-chain recent window, which are all guarded to blocks
+        seen in the last hour and therefore go completely empty for any
+        chain stalled longer than that (chain 5151 measured stalled well
+        beyond a day at write time). Also returns historicalPeriodMs, this
+        SAME chain's own median-ish inter-block interval over its last ~30
+        blocks (no freshness guard either), used only to describe how many
+        of the chain's own block periods it has missed — never a
+        cross-chain constant. Does not itself decide live/stalled; the
+        client reuses Gate 0 (lib/stats-underperformance.ts
+        deriveChainLiveness) verbatim for that. Requires a single chainId
+        query param (not a comma list).
+      operationId: getChainTip
+      tags: [v1, stats]
+      security: []
+      responses:
+        '200':
+          description: chainId, lastBlockNumber, lastBlockTs, historicalPeriodMs (any of the latter three may be null)
+        '400':
+          description: Missing or invalid chainId
   /api/v1/status:
     get:
       summary: List status
