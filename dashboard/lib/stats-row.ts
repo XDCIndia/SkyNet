@@ -12,6 +12,7 @@
  */
 
 import { measuredValue, unmeasured, type Measured } from './measured-contract';
+import { isZeroAddress } from './xdpos-panel';
 import type { StatsNode, StatsRecentBlock } from './hooks/useWebSocket';
 
 // -----------------------------------------------------------------------
@@ -77,17 +78,21 @@ export function committedLag(
 // -----------------------------------------------------------------------
 
 /**
- * Count how many of `nodes` share each non-null coinbase value. Scope this
- * to nodes already known to be on the same chain (callers pass one chain's
- * node list) — a coinbase collision across two unrelated chains is
- * meaningless and would overstate the share count.
+ * Count how many of `nodes` share each non-null, non-zero-address coinbase
+ * value. Scope this to nodes already known to be on the same chain (callers
+ * pass one chain's node list) — a coinbase collision across two unrelated
+ * chains is meaningless and would overstate the share count.
+ *
+ * `0x0000…0000` is excluded (#935): it means "no etherbase configured", not a
+ * shared address, so "7 nodes share the absence of a coinbase" must never be
+ * counted or rendered as a `×N` correlation group.
  */
 export function coinbaseShareCounts(
   nodes: ReadonlyArray<Pick<StatsNode, 'coinbase'>>
 ): Map<string, number> {
   const counts = new Map<string, number>();
   for (const n of nodes) {
-    if (!n.coinbase) continue;
+    if (!n.coinbase || isZeroAddress(n.coinbase)) continue;
     counts.set(n.coinbase, (counts.get(n.coinbase) ?? 0) + 1);
   }
   return counts;
@@ -252,5 +257,40 @@ export function matchesLatestProducer(
   latestProducer: string | null | undefined
 ): boolean {
   if (!node.coinbase || !latestProducer) return false;
+  // #935: a zero-address coinbase means "no etherbase configured" — it must
+  // never read as "matches the latest producer" even in the (unobserved in
+  // practice) case where a stale/malformed `latestProducer` were also 0x0.
+  if (isZeroAddress(node.coinbase) || isZeroAddress(latestProducer)) return false;
   return node.coinbase.toLowerCase() === latestProducer.toLowerCase();
+}
+
+// -----------------------------------------------------------------------
+// #935 — "no coinbase configured". `0x0000…0000` on the wire means the node
+// has not set an etherbase, an ordinary state for a non-sealing follower —
+// it is not a real address and must never be rendered or counted as one
+// (see coinbaseShareCounts above for the correlation-count side of this).
+// -----------------------------------------------------------------------
+
+export type CoinbaseDisplay =
+  | { state: 'configured'; address: string }
+  | { state: 'not_configured' }
+  | { state: 'unknown' };
+
+/** Stated cause shown alongside the "No coinbase configured" render — never
+ *  bare "not available"/"no data" wording (rejected in review three times). */
+export const NO_COINBASE_REASON =
+  'This node reported 0x0000…0000 as its coinbase — no etherbase is configured on it. Ordinary for a non-sealing follower; not a real address and not evidence of shared configuration.';
+
+/**
+ * Resolve a node's coinbase into exactly one of three states:
+ *   - `configured`     — a real, non-zero address was reported.
+ *   - `not_configured` — the node reported the zero address (#935: means "no
+ *     etherbase set", never rendered as an address or a blank cell).
+ *   - `unknown`        — the node reported no coinbase field at all
+ *     (null/undefined); unchanged rendering from before this change.
+ */
+export function coinbaseDisplay(node: Pick<StatsNode, 'coinbase'>): CoinbaseDisplay {
+  if (!node.coinbase) return { state: 'unknown' };
+  if (isZeroAddress(node.coinbase)) return { state: 'not_configured' };
+  return { state: 'configured', address: node.coinbase };
 }

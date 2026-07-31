@@ -13,7 +13,11 @@ import {
   uniformCountry,
   latestProducerByChain,
   matchesLatestProducer,
+  coinbaseDisplay,
+  NO_COINBASE_REASON,
 } from '@/lib/stats-row';
+
+const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
 
 // ===========================================================================
 // #912 — sealingStatus: the actual fix under test. NULL must render as
@@ -95,6 +99,52 @@ describe('coinbaseShareCounts', () => {
     expect(counts.size).toBe(1);
     expect(counts.get('0xa')).toBe(1);
   });
+
+  // #935 — chain 747's measured shape: 37 nodes / 5 reported coinbases, 7 of
+  // which are the zero address. "7 nodes share the absence of a coinbase"
+  // must never be a group.
+  it('excludes the zero address entirely — never counted as a shared group', () => {
+    const counts = coinbaseShareCounts([
+      ...Array.from({ length: 7 }, () => ({ coinbase: ZERO_ADDRESS })),
+      ...Array.from({ length: 15 }, () => ({ coinbase: '0x476ad27b00ab81391abf28d1df1e874880790763' })),
+    ]);
+    expect(counts.has(ZERO_ADDRESS)).toBe(false);
+    expect(counts.get('0x476ad27b00ab81391abf28d1df1e874880790763')).toBe(15);
+  });
+
+  it('excludes the zero address case-insensitively', () => {
+    const counts = coinbaseShareCounts([{ coinbase: ZERO_ADDRESS.toUpperCase() }, { coinbase: ZERO_ADDRESS.toUpperCase() }]);
+    expect(counts.size).toBe(0);
+  });
+});
+
+describe('coinbaseDisplay (#935 — "no coinbase configured")', () => {
+  it('is "configured" for a real, non-zero address', () => {
+    const d = coinbaseDisplay({ coinbase: '0x476ad27b00ab81391abf28d1df1e874880790763' });
+    expect(d.state).toBe('configured');
+    if (d.state === 'configured') {
+      expect(d.address).toBe('0x476ad27b00ab81391abf28d1df1e874880790763');
+    }
+  });
+
+  it('is "not_configured" (never "configured", never a raw address) for the zero address', () => {
+    const d = coinbaseDisplay({ coinbase: ZERO_ADDRESS });
+    expect(d.state).toBe('not_configured');
+  });
+
+  it('is "not_configured" case-insensitively', () => {
+    expect(coinbaseDisplay({ coinbase: ZERO_ADDRESS.toUpperCase() }).state).toBe('not_configured');
+  });
+
+  it('is "unknown" (distinct from "not_configured") when no coinbase field was reported at all', () => {
+    expect(coinbaseDisplay({ coinbase: null }).state).toBe('unknown');
+  });
+
+  it('NO_COINBASE_REASON names the actual cause, never "not available"/"no data" wording', () => {
+    expect(NO_COINBASE_REASON.toLowerCase()).not.toContain('not available');
+    expect(NO_COINBASE_REASON.toLowerCase()).not.toContain('no data');
+    expect(NO_COINBASE_REASON).toContain('etherbase');
+  });
 });
 
 // ===========================================================================
@@ -130,6 +180,19 @@ describe('coinbaseShareCountsByChain', () => {
 
   it('returns an empty object for an empty node list', () => {
     expect(coinbaseShareCountsByChain([])).toEqual({});
+  });
+
+  // #935 — the same exclusion coinbaseShareCounts enforces must survive the
+  // per-chain grouping this function layers on top (used by both
+  // StatsNodeTable's ×N badge and the Recent Blocks producer chip).
+  it('excludes the zero address from every chain\'s counts', () => {
+    const byChain = coinbaseShareCountsByChain([
+      { chainId: 747, coinbase: ZERO_ADDRESS },
+      { chainId: 747, coinbase: ZERO_ADDRESS },
+      { chainId: 747, coinbase: '0x476ad27b00ab81391abf28d1df1e874880790763' },
+    ]);
+    expect(byChain[747]![ZERO_ADDRESS]).toBeUndefined();
+    expect(byChain[747]!['0x476ad27b00ab81391abf28d1df1e874880790763']).toBe(1);
   });
 });
 
@@ -264,5 +327,19 @@ describe('matchesLatestProducer', () => {
 
   it('does not match unrelated addresses', () => {
     expect(matchesLatestProducer({ coinbase: '0xabc' }, '0xdef')).toBe(false);
+  });
+
+  // #935 defence-in-depth — see coinbaseDisplay's doc comment: a zero-address
+  // coinbase means "no etherbase configured" and must never read as a match.
+  it('never matches when the node\'s coinbase is the zero address', () => {
+    expect(matchesLatestProducer({ coinbase: ZERO_ADDRESS }, '0xabc')).toBe(false);
+  });
+
+  it('never matches when the reported latest producer is the zero address', () => {
+    expect(matchesLatestProducer({ coinbase: '0xabc' }, ZERO_ADDRESS)).toBe(false);
+  });
+
+  it('never matches two zero addresses against each other', () => {
+    expect(matchesLatestProducer({ coinbase: ZERO_ADDRESS }, ZERO_ADDRESS)).toBe(false);
   });
 });

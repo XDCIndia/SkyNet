@@ -445,6 +445,34 @@ describe('coinbase presentation (#913 deliverables 2 + 3)', () => {
     expect(html).not.toContain('×2');
   });
 
+  // #935: 0x0000…0000 means "no etherbase set", not a configured address —
+  // it must never render as an address and never as a bare blank cell (which
+  // would be indistinguishable from the null-coinbase "—" case above).
+  it('renders an explicit "No coinbase configured" state for the zero address, never the raw address', () => {
+    const nodes = [makeNode({ name: 'n', coinbase: '0x0000000000000000000000000000000000000000' })];
+    const html = renderToString(<StatsNodeTable nodes={nodes} bestBlocks={{}} pageSize={25} />);
+    expect(html).toContain('No coinbase configured');
+    // truncateAddress's own separator ("...") — the truncated zero address
+    // must never appear as visible text, in either the cell or the
+    // expansion row's "full value" line.
+    expect(html).not.toContain('0x0000...0000');
+    expect(html).not.toContain('>0x0000000000000000000000000000000000000000<');
+  });
+
+  it('renders "No coinbase configured" case-insensitively for an upper-case zero address', () => {
+    const nodes = [makeNode({ name: 'n', coinbase: '0x0000000000000000000000000000000000000000'.toUpperCase() })];
+    const html = renderToString(<StatsNodeTable nodes={nodes} bestBlocks={{}} pageSize={25} />);
+    expect(html).toContain('No coinbase configured');
+  });
+
+  it('never counts the zero address toward the shared-by-N badge — "7 nodes share the absence of a coinbase" is not a group', () => {
+    const zero = '0x0000000000000000000000000000000000000000';
+    const nodes = Array.from({ length: 7 }, (_, i) => makeNode({ name: `z${i}`, chainId: 747, coinbase: zero }));
+    const html = renderToString(<StatsNodeTable nodes={nodes} bestBlocks={{}} pageSize={25} />);
+    expect(html).not.toContain('×7');
+    expect(html).not.toContain('×6');
+  });
+
   it('links to the explorer only when the chain registry has one (mainnet does, an unregistered chain does not)', () => {
     const withExplorer = [makeNode({ name: 'a', chainId: 50, network: 'mainnet', coinbase: '0xabc' })];
     const withoutExplorer = [makeNode({ name: 'b', chainId: 999999, network: 'chain-999999', coinbase: '0xabc' })];
@@ -586,6 +614,18 @@ describe('latest block producer highlight (#913 deliverable 4)', () => {
   it('never highlights anything when latestProducers is omitted (e.g. the static /share page)', () => {
     const nodes = [makeNode({ name: 'n', chainId: 20931, coinbase: '0xabc' })];
     const html = renderToString(<StatsNodeTable nodes={nodes} bestBlocks={{}} pageSize={25} />);
+    expect(html).not.toContain('latest producer');
+  });
+
+  // #935 defence-in-depth: a zero-address coinbase must never read as
+  // "matches the latest producer", even in the unobserved case where the
+  // reported latest producer were itself the zero address.
+  it('never highlights a node whose coinbase is the zero address, even if the reported producer is also 0x0', () => {
+    const zero = '0x0000000000000000000000000000000000000000';
+    const nodes = [makeNode({ name: 'n', chainId: 20931, coinbase: zero })];
+    const html = renderToString(
+      <StatsNodeTable nodes={nodes} bestBlocks={{}} latestProducers={{ 20931: zero }} pageSize={25} />
+    );
     expect(html).not.toContain('latest producer');
   });
 });

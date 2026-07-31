@@ -24,6 +24,8 @@ import {
   medianGasPrice,
   uniformCountry,
   matchesLatestProducer,
+  coinbaseDisplay,
+  NO_COINBASE_REASON,
 } from '@/lib/stats-row';
 import {
   evaluateNode,
@@ -477,11 +479,24 @@ function CoinbaseCell({
     if (copiedTimeout.current) clearTimeout(copiedTimeout.current);
   }, []);
 
-  if (!node.coinbase) {
+  const display = coinbaseDisplay(node);
+
+  if (display.state === 'unknown') {
     return <span className="text-[var(--text-tertiary)]">—</span>;
   }
 
-  const coinbase = node.coinbase;
+  // #935: 0x0000…0000 means "no etherbase configured" — an ordinary state
+  // for a non-sealing follower, never rendered as an address and never a
+  // bare blank cell (which would be indistinguishable from `unknown` above).
+  if (display.state === 'not_configured') {
+    return (
+      <span className="text-xs italic text-[var(--text-tertiary)]" title={NO_COINBASE_REASON}>
+        No coinbase configured
+      </span>
+    );
+  }
+
+  const coinbase = display.address;
 
   return (
     <span className="inline-flex items-center gap-1">
@@ -763,7 +778,14 @@ function NodeTableRow({
               </div>
               <div>
                 <dt className="text-[var(--text-tertiary)]">Configured coinbase (full)</dt>
-                <dd className="font-mono break-all">{node.coinbase ?? '—'}</dd>
+                <dd className="font-mono break-all">
+                  {(() => {
+                    const d = coinbaseDisplay(node);
+                    if (d.state === 'configured') return d.address;
+                    if (d.state === 'not_configured') return 'No coinbase configured (0x0000…0000 — no etherbase set)';
+                    return '—';
+                  })()}
+                </dd>
               </div>
             </dl>
           </td>

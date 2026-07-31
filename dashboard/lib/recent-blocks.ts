@@ -9,6 +9,7 @@
  */
 
 import { sortChainIdsByFavourite, getChainConfig } from './chains';
+import { isZeroAddress } from './xdpos-panel';
 import type { StatsRecentBlock } from './hooks/useWebSocket';
 
 // -----------------------------------------------------------------------
@@ -126,12 +127,18 @@ export interface ProducerChip {
  * claim: a monitored node that went stale more than STATS_STALE_NODE_MINUTES
  * ago is invisible to this check (the nodes payload is stale-filtered
  * server-side), so "no match" cannot be flattened into "external producer".
+ *
+ * `miner === 0x0000…0000` (the non-sealed-block sentinel) never earns a
+ * chip (#935): `coinbaseCounts` already excludes the zero address (see
+ * `coinbaseShareCounts`), so this would resolve to no match on its own, but
+ * the explicit guard makes the exclusion hold even if that upstream map's
+ * filtering ever regresses — defence in depth, not the only line of defense.
  */
 export function producerChip(
   miner: string | null,
   coinbaseCounts: Record<string, number> | undefined
 ): ProducerChip {
-  if (!miner || !coinbaseCounts) return { label: null, title: null };
+  if (!miner || isZeroAddress(miner) || !coinbaseCounts) return { label: null, title: null };
   const count = coinbaseCounts[miner.toLowerCase()];
   if (!count || count < 1) return { label: null, title: null };
   return {

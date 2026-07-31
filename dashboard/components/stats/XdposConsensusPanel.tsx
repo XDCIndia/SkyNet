@@ -8,9 +8,11 @@ import {
   crossCheckEpoch,
   quorumPanelInfo,
   LIVE_QUORUM_BASIS_NOTE,
+  OBSERVED_PRODUCER_BASIS_NOTE,
   type ChainParamSource,
   type EpochCrossCheck,
   type LiveQuorumInfo,
+  type ObservedProducerSet,
 } from '@/lib/xdpos-panel';
 import { hasConfiguredRpcEnvKey } from '@/lib/chains';
 import type { Measured } from '@/lib/measured-contract';
@@ -37,6 +39,16 @@ interface PanelApiData {
    * (never a silent fallback to the registry constant).
    */
   liveQuorum: Measured<LiveQuorumInfo> | null;
+  /**
+   * #935: null for chains 50/51 (they already have a `liveQuorum` answer —
+   * tier 1 of the basis priority, so tier 2 never applies to them). Non-null
+   * for every other chain: `Measured<ObservedProducerSet>` when at least one
+   * non-zero-address block producer was observed in the sample window,
+   * `unmeasured` when the chain has produced nothing observable at all — the
+   * render falls back to #920's registry_verified/registry_unverified/
+   * assumed_default rendering (tier 3) in that case, unchanged from before.
+   */
+  observedProducers: Measured<ObservedProducerSet> | null;
 }
 
 /** Dashed-outline, shape+text "Unmeasured" chip — never colour alone (#913). */
@@ -106,6 +118,25 @@ function LiveMeasuredTag() {
   );
 }
 
+/**
+ * Observed-producer tag (#935) — tier 2 of the basis priority order.
+ * Deliberately a DIFFERENT shape (rounded-xl, not rounded-full) from all four
+ * tags above, on top of the always-different text: shape+text must differ,
+ * never colour alone (#913), and this tier must never be visually
+ * confusable with LiveMeasuredTag's "Measured · live RPC" — an observed
+ * count is a lower bound derived from stored blocks, not a live chain read.
+ */
+function ObservedProducersTag() {
+  return (
+    <span
+      title="Counted from distinct non-zero block producers (miner) in skynet.stats_blocks over the sample window — not a live RPC read."
+      className="inline-flex items-center rounded-xl border border-solid border-[var(--accent-blue)] px-2 py-0.5 text-xs uppercase tracking-wide text-[var(--accent-blue)]"
+    >
+      Observed producers
+    </span>
+  );
+}
+
 function crossCheckNote(cc: EpochCrossCheck): string | null {
   if (cc.status === 'agree') return null; // silent when it agrees — nothing to flag
   return cc.note;
@@ -150,6 +181,7 @@ export default function XdposConsensusPanel({
           validatorSet: json.data.validatorSet,
           measuredEpoch: json.data.measuredEpoch,
           liveQuorum: json.data.liveQuorum ?? null,
+          observedProducers: json.data.observedProducers ?? null,
         });
       })
       .catch((err) => {
@@ -246,27 +278,56 @@ export default function XdposConsensusPanel({
           )}
         </div>
 
-        {/* 3b. Quorum threshold. #921: chains with a configured RPC (today 50, 51)
-            get a live-measured value (data.liveQuorum non-null) that supersedes
-            the registry/assumed constant entirely; chains without one keep
-            #920's labelled-constant rendering completely unchanged — and,
-            since that rendering never depended on the network fetch, it is
-            shown immediately rather than behind `loading` (no new flicker
-            for 5151/34093/unregistered chains). */}
+        {/* 3b. Quorum threshold. Basis priority (#935):
+            1. Measured · live RPC (#921/#922) — chains with a configured RPC
+               (today 50, 51): data.liveQuorum non-null, unchanged below.
+            2. Observed producers (#935) — every OTHER chain, when at least
+               one non-zero-address block producer was observed in the
+               sample window (data.observedProducers.measured).
+            3. #920's labelled registry/assumed constant — only when a chain
+               has produced nothing observable at all.
+            Tiers 2/3 both need the fetch to resolve (tier 2 is fetch-derived,
+            and only after the fetch do we know tier 2 has nothing to offer),
+            so non-RPC chains now show "Measuring…" briefly too — unlike
+            before #935, when the registry constant rendered instantly. That
+            trade is deliberate: rendering the registry number first and then
+            swapping to the observed one a moment later would show chain
+            747's "73 of 108" for a beat before "3 of 4" replaces it, which
+            is worse than a brief loading label. */}
         <div>
           <h3 className="text-xs font-medium text-[var(--text-tertiary)] uppercase tracking-wide mb-1">
             Quorum
           </h3>
           {!expectsLiveQuorum ? (
-            <>
-              <p className="text-sm text-[var(--text-primary)]">
-                {quorum.quorum} of {quorum.masternodeCount}
-              </p>
-              <div className="mt-1 flex items-center gap-1.5 flex-wrap">
-                <SourceTag source={quorum.source} />
-                <span className="text-xs text-[var(--text-tertiary)]">threshold, not observed</span>
-              </div>
-            </>
+            loading ? (
+              <p className="text-sm text-[var(--text-tertiary)]">Measuring…</p>
+            ) : data?.observedProducers?.measured ? (
+              <>
+                <p className="text-sm text-[var(--text-primary)]">
+                  {data.observedProducers.value.quorum} of {data.observedProducers.value.producers.length}
+                </p>
+                <div className="mt-1 flex items-center gap-1.5 flex-wrap">
+                  <ObservedProducersTag />
+                  <span title={OBSERVED_PRODUCER_BASIS_NOTE} className="text-xs text-[var(--text-tertiary)]">
+                    lower bound on the registered set — not the masternode list
+                  </span>
+                </div>
+                <span className="block text-xs text-[var(--text-tertiary)] mt-0.5">
+                  sample: blocks {data.observedProducers.value.windowStartBlock.toLocaleString()}–
+                  {data.observedProducers.value.windowEndBlock.toLocaleString()}
+                </span>
+              </>
+            ) : (
+              <>
+                <p className="text-sm text-[var(--text-primary)]">
+                  {quorum.quorum} of {quorum.masternodeCount}
+                </p>
+                <div className="mt-1 flex items-center gap-1.5 flex-wrap">
+                  <SourceTag source={quorum.source} />
+                  <span className="text-xs text-[var(--text-tertiary)]">threshold, not observed</span>
+                </div>
+              </>
+            )
           ) : loading ? (
             <p className="text-sm text-[var(--text-tertiary)]">Measuring live…</p>
           ) : liveQuorum && liveQuorum.measured ? (
