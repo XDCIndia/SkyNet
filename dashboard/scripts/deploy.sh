@@ -157,12 +157,37 @@ restart_pm2() {
 
 # ---------------------------------------------------------------------------
 # Step 4 — poll health until the restarted process responds
+#
+# This intentionally starts polling right after restart_pm2() returns rather
+# than first waiting for every RESTART_APPS member to report "online" in pm2
+# (#938). Two reasons:
+#   1. pm2 "online" only means the process has been spawned, not that it has
+#      finished its own startup work — skynet-worker being "online" doesn't
+#      mean it has connected and written its first heartbeat yet, which is
+#      the actual thing the `jobs` health check depends on. Gating on pm2
+#      state would still race the same heartbeat write; it would just move
+#      the race to a different, equally arbitrary point in time.
+#   2. /api/v1/health is already the single source of truth for "is the
+#      whole system, including the worker's heartbeat, actually ready" — that
+#      is its entire job. Re-deriving readiness here from pm2 process state
+#      for a hardcoded RESTART_APPS list would duplicate that logic and drift
+#      from it (e.g. if RESTART_APPS is narrowed via the env var, or a future
+#      health check gains a dependency this script doesn't know about).
+# Polling to the full HEALTH_TIMEOUT budget (below) already absorbs the
+# startup skew between the dashboard and the worker; that is the general
+# fix, and it doesn't need a companion pm2-state wait.
 # ---------------------------------------------------------------------------
 wait_for_health() {
   local health_url="${APP_URL}${HEALTH_PATH}"
   local deadline=$(( $(date +%s) + HEALTH_TIMEOUT ))
 
   log "Step 4/5: polling ${health_url} (timeout ${HEALTH_TIMEOUT}s)"
+
+  # Tracks the most recently observed status and when it started, so that if
+  # we run out the clock we can report how long the LAST observation
+  # persisted rather than just that it happened once (#938).
+  local last_code=""
+  local last_code_since=""
 
   while (( $(date +%s) < deadline )); do
     local http_code
@@ -180,7 +205,9 @@ wait_for_health() {
     # hands a dead port to the smoke check in step 5. That made the gate
     # fail every deploy spuriously, which is worse than having no gate:
     # a check that cries wolf gets ignored, and then a real outage slips
-    # through. Only 1xx-5xx counts as up.
+    # through. Only 1xx-5xx counts as up; "000" (or a curl failure that
+    # produced no output at all, caught by the `|| echo ""` above) is treated
+    # below exactly like any other not-yet-up response and keeps polling.
     if [[ "${http_code}" =~ ^[1-5][0-9][0-9]$ ]]; then
       # The process is up. Now decide whether it is HEALTHY, which is a
       # different question and became a meaningful one with #809: the beacon
@@ -197,17 +224,38 @@ wait_for_health() {
         warn "Health endpoint responded HTTP ${http_code} (degraded) — continuing because ALLOW_DEGRADED_HEALTH=1"
         return 0
       fi
+    fi
 
-      error "Health endpoint responded HTTP ${http_code}, not 200 — the app is up but UNHEALTHY."
-      error "Inspect ${health_url} (503 = a component such as db_write is down; see #809)."
-      error "To deploy anyway — e.g. when the degradation is what you are fixing — re-run with ALLOW_DEGRADED_HEALTH=1."
-      return 1
+    # Non-200 (including "000"/unreachable) is RETRYABLE here, not terminal
+    # (#938). RESTART_APPS restarts skynet-dashboard before skynet-worker (see
+    # the comment above RESTART_APPS) precisely so the dashboard comes back
+    # with RUN_BACKGROUND_JOBS=false before the worker starts — which means
+    # the `jobs` check (reading the worker's heartbeat) is GUARANTEED to see a
+    # stale/missing heartbeat for a real window on every deploy, and /health
+    # correctly reports 503 for it. Bailing out on the first such poll turned
+    # a known, temporary side effect of that ordering into a guaranteed
+    # false-positive rollback trigger, discarding up to 58s of HEALTH_TIMEOUT.
+    # #809 is not weakened by this: a real non-200 is still never treated as
+    # success (only the `== "200"` branch above returns success) — it is only
+    # given the rest of the timeout budget to resolve before the verdict below
+    # fails the deploy.
+    local observed="${http_code:-000}"
+    if [[ "${observed}" != "${last_code}" ]]; then
+      last_code="${observed}"
+      last_code_since=$(date +%s)
     fi
 
     sleep "${HEALTH_POLL}"
   done
 
-  error "Health endpoint at ${health_url} did not respond within ${HEALTH_TIMEOUT}s after restart."
+  local persisted=$(( $(date +%s) - last_code_since ))
+  if [[ "${last_code}" == "000" ]]; then
+    error "Health endpoint at ${health_url} never responded with a real HTTP status — connection failed/refused for the full ${persisted}s (timeout ${HEALTH_TIMEOUT}s). The app never became reachable."
+  else
+    error "Health endpoint responded HTTP ${last_code} for the full ${persisted}s (timeout ${HEALTH_TIMEOUT}s) — the app is up but never became healthy."
+    error "Inspect ${health_url} (503 = a component such as db_write is down; see #809)."
+    error "To deploy anyway — e.g. when the degradation is what you are fixing — re-run with ALLOW_DEGRADED_HEALTH=1."
+  fi
   return 1
 }
 
@@ -227,7 +275,12 @@ main() {
   restart_pm2
 
   if ! wait_for_health; then
-    error "Deploy FAILED: pm2 restarted but the app never became reachable. Manual investigation needed — do not assume the previous build is still serving."
+    # The specific reason (never reachable vs. reachable-but-unhealthy for
+    # the whole timeout) was already reported by wait_for_health above —
+    # don't restate a specific claim ("never became reachable") here that may
+    # not be true; a 503-for-the-full-timeout deploy demonstrably WAS
+    # reachable, it just never turned healthy (#938).
+    error "Deploy FAILED: health check did not pass within ${HEALTH_TIMEOUT}s of restart. Manual investigation needed — do not assume the previous build is still serving."
     exit 1
   fi
 
