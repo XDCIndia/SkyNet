@@ -25,6 +25,7 @@ import {
   evaluateVsOwnBaseline,
   evaluateNode,
   summariseFleet,
+  buildChainVerdictContext,
   type NodeVerdict,
   type ChainVerdictContext,
 } from '@/lib/stats-underperformance';
@@ -449,5 +450,72 @@ describe('summariseFleet', () => {
 
   it('is all-zero for an empty fleet, never throws', () => {
     expect(summariseFleet([])).toEqual({ atHead: 0, degraded: 0, failing: 0, offline: 0, unmeasured: 0, total: 0 });
+  });
+});
+
+// ===========================================================================
+// buildChainVerdictContext — #916 phase-3 wiring, entirely client-side (no
+// new route): tip comes from the `blocks` channel's own recent-window
+// newest entry, never v_stats_network.best_block.
+// ===========================================================================
+describe('buildChainVerdictContext', () => {
+  const nowMs = new Date('2026-07-31T00:00:00Z').getTime();
+
+  it('is live with a measured tip and period for a healthy chain (34093 shape)', () => {
+    const ctx = buildChainVerdictContext({
+      blocksFresh: true,
+      avgBlockTimeMs: 2001.11,
+      blocksTip: 204934,
+      nodeMaxTip: 203387, // a lagging node's own reported max — never used as tip
+      tipBlockTs: '2026-07-30T23:59:58Z',
+      nowMs,
+    });
+    expect(ctx.liveness).toBe('live');
+    expect(ctx.livenessReason).toBeUndefined();
+    expect(ctx.tip).toEqual(measuredValue(204934));
+    expect(ctx.periodMs).toBeCloseTo(2001.11);
+  });
+
+  it('gates stalled (chain 5151 shape) with a reason, even though nodes still report a bestBlock', () => {
+    const ctx = buildChainVerdictContext({
+      blocksFresh: false,
+      avgBlockTimeMs: null,
+      blocksTip: null, // no v_stats_charts rows at all for a chain this stale
+      nodeMaxTip: 329306,
+      tipBlockTs: null,
+      nowMs,
+    });
+    expect(ctx.liveness).toBe('stalled');
+    expect(ctx.livenessReason).toBeTruthy();
+    expect(ctx.tip.measured).toBe(false);
+    expect(ctx.periodMs).toBeNull();
+  });
+
+  it('never falls back to nodeMaxTip when blocksTip is absent on a live-flagged chain', () => {
+    // Defensive: even if blocksFresh were (incorrectly) true with no window
+    // rows, tip must still report unmeasured rather than substituting the
+    // node-reported max (resolveTipReference's own contract).
+    const ctx = buildChainVerdictContext({
+      blocksFresh: true,
+      avgBlockTimeMs: 2000,
+      blocksTip: null,
+      nodeMaxTip: 2249,
+      tipBlockTs: null,
+      nowMs,
+    });
+    expect(ctx.tip.measured).toBe(false);
+    expect(ctx.tip.value).toBeNull();
+  });
+
+  it('includes the human-readable stale age in the reason when a tip timestamp is available', () => {
+    const ctx = buildChainVerdictContext({
+      blocksFresh: false,
+      avgBlockTimeMs: null,
+      blocksTip: 100,
+      nodeMaxTip: null,
+      tipBlockTs: new Date(nowMs - 39 * 3_600_000).toISOString(),
+      nowMs,
+    });
+    expect(ctx.livenessReason).toContain('39h ago');
   });
 });

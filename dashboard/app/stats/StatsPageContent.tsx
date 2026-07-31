@@ -14,10 +14,11 @@ import StatsCharts from '@/components/stats/StatsCharts';
 import { LoadingState } from '@/components/ui/LoadingState';
 import { useWebSocket } from '@/lib/hooks/useWebSocket';
 import type { StatsNodesPayload } from '@/lib/hooks/useWebSocket';
-import { formatAgo } from '@/lib/stats-freshness';
+import { formatAgo, nodeRowKey } from '@/lib/stats-freshness';
 import { ICON_CARD } from '@/lib/design-tokens';
 import { chainLabel } from '@/lib/chains';
-import { latestProducerByChain } from '@/lib/stats-row';
+import { latestProducerByChain, coinbaseShareCountsByChain } from '@/lib/stats-row';
+import { buildChainVerdictContext, type ChainVerdictContext, type NodeBaselineInput } from '@/lib/stats-underperformance';
 
 // Defer echarts (~1.13 MB min / 372 KB gzip) out of the initial /stats
 // bundle — the map renders below the fold and the page is WS-driven anyway.
@@ -151,6 +152,83 @@ export default function StatsPageContent({
   // nothing, never a guess.
   const latestProducers = useMemo(() => latestProducerByChain(blocks?.recent), [blocks]);
 
+  // #916 Recent Blocks Producer-column correlation chip: per-chain,
+  // lower-cased coinbase -> share-count, computed over the FULL node list
+  // (not `filteredNodes`) so a chain's chip is correct even while the
+  // selector is scoped to a different chain or 'all'.
+  const coinbasesByChain = useMemo(() => coinbaseShareCountsByChain(nodes?.nodes ?? []), [nodes]);
+
+  // #913 phase 3 (#916 wiring): chain-level verdict context — built ENTIRELY
+  // client-side from data already on the nodes/blocks WS payloads (chain
+  // liveness, block period, and the true tip via the `blocks` channel's own
+  // recent-window newest entry). See lib/stats-underperformance.ts
+  // buildChainVerdictContext's doc comment for why no new route is needed
+  // for this half; only Signal B's per-node baselines below need one.
+  const chainVerdictContext = useMemo(() => {
+    const ctx: Record<number, ChainVerdictContext> = {};
+    if (!nodes || now == null) return ctx;
+    for (const chainId of chainIds) {
+      const summary = (nodes.network ?? []).find(s => s.chainId === chainId);
+      const latest = blocks?.recent?.[String(chainId)]?.[0];
+      ctx[chainId] = buildChainVerdictContext({
+        blocksFresh: summary?.blocksFresh,
+        avgBlockTimeMs: summary?.avgBlockTime,
+        blocksTip: latest?.number ?? null,
+        nodeMaxTip: bestBlocks[chainId] ?? null,
+        tipBlockTs: latest?.blockTs ?? null,
+        nowMs: now,
+      });
+    }
+    return ctx;
+  }, [nodes, blocks, chainIds, bestBlocks, now]);
+
+  // #913 phase 3 Signal B: per-node coverage/propagation-vs-own-24h-baseline
+  // (skynet.block_propagation), fetched from the standalone
+  // /api/v1/stats/node-baselines route — deliberately NOT part of
+  // lib/stats-payload.ts (same precedent as phase 2's xdpos-panel route).
+  // Refetched on a slow interval: unlike liveness/tip (already WS-live), a
+  // 24h baseline moves slowly, so a ~60s staleness budget is acceptable.
+  const chainIdsKey = chainIds.join(',');
+  const [rawBaselines, setRawBaselines] = useState<
+    Record<string, { coverage: NodeBaselineInput; propagation: NodeBaselineInput }>
+  >({});
+  useEffect(() => {
+    if (chainIdsKey === '') return;
+    let cancelled = false;
+    const fetchBaselines = () => {
+      fetch(`/api/v1/stats/node-baselines?chainIds=${chainIdsKey}`)
+        .then(res => (res.ok ? res.json() : null))
+        .then(json => {
+          if (!cancelled && json?.success) setRawBaselines(json.data.baselines ?? {});
+        })
+        .catch(() => {
+          // Network/route failure: keep the previous baselines rather than
+          // clearing to {} — a transient fetch failure must not make every
+          // node's Signal B look freshly unmeasured.
+        });
+    };
+    fetchBaselines();
+    const id = setInterval(fetchBaselines, 60_000);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
+  }, [chainIdsKey]);
+
+  // Re-keyed from `${chainId}:${name}` (the route's key — see its own doc
+  // comment on why it can't use nodeRowKey directly) onto `nodeRowKey(node)`,
+  // the key StatsNodeTable actually looks up.
+  const nodeBaselines = useMemo(() => {
+    const map: Record<string, { coverage: NodeBaselineInput; propagation: NodeBaselineInput }> = {};
+    if (!nodes) return map;
+    for (const n of nodes.nodes ?? []) {
+      if (n.chainId == null) continue;
+      const raw = rawBaselines[`${n.chainId}:${n.name}`];
+      if (raw) map[nodeRowKey(n)] = raw;
+    }
+    return map;
+  }, [nodes, rawBaselines]);
+
   // Chain used for the charts: the selection, or (for 'all') the chain with the highest best block.
   const chartChainId = useMemo((): number | null => {
     if (selected !== 'all') return selected;
@@ -171,8 +249,6 @@ export default function StatsPageContent({
   const chartSeries = chartChainId != null ? blocks?.charts?.[String(chartChainId)] ?? null : null;
   const histogram = chartChainId != null ? blocks?.propagationHistogram?.[String(chartChainId)] ?? [] : [];
   const topMiners = chartChainId != null ? blocks?.topMiners?.[String(chartChainId)] ?? [] : [];
-  // RT-UI-1: recent-blocks ticker follows the same chain selection as the charts.
-  const recentBlocks = chartChainId != null ? blocks?.recent?.[String(chartChainId)] ?? null : null;
 
   // #523: staleness of the chain the charts are showing.
   const chartChainStale = useMemo(() => {
@@ -263,11 +339,15 @@ export default function StatsPageContent({
             {/* ② Summary tiles */}
             <StatsSummaryTiles nodes={nodes} selected={selected} networkCount={chainIds.length} />
 
-            {/* ②a Recent blocks live ticker (RT-UI-1) */}
+            {/* ②a Recent blocks live ticker (RT-UI-1, revamped #916): fleet
+                mode ('all') gets a row per fresh chain instead of collapsing
+                to chartChainId's single slice — see RecentBlocksProps. */}
             <RecentBlocks
-              blocks={recentBlocks}
-              chainLabel={chartChainId != null ? networkLabel(chartChainId) : null}
-              stale={chartChainStale}
+              recentByChain={blocks?.recent ?? null}
+              networks={nodes.network ?? []}
+              selected={selected}
+              coinbasesByChain={coinbasesByChain}
+              onSelectNetwork={handleNetworkChange}
             />
 
             {/* ②a.5 XDPoS consensus panel (#913 phase 2) — chain-scoped, so it
@@ -323,6 +403,8 @@ export default function StatsPageContent({
                 bestBlocks={bestBlocks}
                 latestProducers={latestProducers}
                 listId={selected}
+                chainVerdictContext={chainVerdictContext}
+                nodeBaselines={nodeBaselines}
               />
             </div>
 

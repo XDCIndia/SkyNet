@@ -401,6 +401,57 @@ export interface ChainVerdictContext {
   periodMs: number | null;
 }
 
+/**
+ * #916/#913 phase-3 wiring: builds a chain's `ChainVerdictContext` entirely
+ * from data the client already has on the WS `nodes`/`blocks` payloads — NO
+ * new server route is needed for this half of the wiring (only Signal B's
+ * per-node 24h baselines require one; see the standalone
+ * `/api/v1/stats/node-baselines` route, same "avoid lib/stats-payload.ts"
+ * precedent as phase 2's xdpos-panel route).
+ *
+ * Three inputs, each already verified present on the client:
+ *   - `blocksFresh` / `avgBlockTimeMs`: `StatsNetworkSummary` fields already
+ *     mapped by `buildNodesMessageData` (lib/stats-payload.ts) — no change
+ *     needed there.
+ *   - `blocksTip`: the newest entry of the `blocks` channel's per-chain
+ *     `recent` window (`blocks.recent[chainId]?.[0]?.number`). That window
+ *     is `v_stats_charts`, itself windowed to
+ *     `first_seen_at >= now() - 1h AND block_ts >= first_seen_at - 10min`
+ *     (schema-skynet.sql) — the exact same guard `v_stats_network.blocks_fresh`
+ *     uses to decide freshness. So `recent[chainId][0].number` for a fresh
+ *     chain IS `max(stats_blocks.number)` under that guard — never
+ *     `v_stats_network.best_block` (see `resolveTipReference`'s doc comment
+ *     for why that field would understate by thousands of blocks).
+ *
+ * `nodeMaxTip` is passed through to `resolveTipReference` purely for its
+ * disagreement diagnostics — it never contributes to `tip` itself.
+ */
+export function buildChainVerdictContext(input: {
+  blocksFresh: boolean | null | undefined;
+  avgBlockTimeMs: number | null | undefined;
+  blocksTip: number | null | undefined;
+  nodeMaxTip: number | null | undefined;
+  /** ISO timestamp of `blocksTip`'s own block, if any — feeds the
+   *  human-readable "last block Nh ago" Gate-0 reason. */
+  tipBlockTs: string | null | undefined;
+  nowMs: number;
+}): ChainVerdictContext {
+  const liveness = deriveChainLiveness({ blocksFresh: input.blocksFresh });
+  const tipBlockTsMs =
+    input.tipBlockTs != null ? new Date(input.tipBlockTs).getTime() : null;
+  const { tip } = resolveTipReference({ blocksTip: input.blocksTip, nodeMaxTip: input.nodeMaxTip });
+  const periodMs = measuredBlockPeriodMs({ avgBlockTimeMs: input.avgBlockTimeMs }).value;
+
+  return {
+    liveness,
+    ...(liveness === 'stalled'
+      ? { livenessReason: chainStalledReason(tipBlockTsMs, input.nowMs) }
+      : {}),
+    tip,
+    periodMs,
+  };
+}
+
 export interface NodeBaselineInput {
   current: number | null;
   baseline: number | null;
