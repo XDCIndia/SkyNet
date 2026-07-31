@@ -588,4 +588,99 @@ describe('buildChainVerdictContext', () => {
     });
     expect(ctx.livenessReason).toContain('39h ago');
   });
+
+  // ===========================================================================
+  // #933 — fallbackBlocksTip: `nodes` and `blocks` are independent WS channels
+  // (ws-server.ts's per-channel snapshot cache/broadcast), so a chain can read
+  // `blocksFresh: true` (Gate 0, from `nodes`) on a render where `blocksTip`
+  // (from a DIFFERENT `blocks` tick) is transiently absent. Measured live:
+  // mainnet (chain 50) read `35 of 81 nodes at head` fleet-wide while its own
+  // Verdicts cell simultaneously read `5 unmeasured`, even though its Tip
+  // column (sourced from #923's unguarded /api/v1/stats/chain-tip route) had
+  // a real, current value. Left unfixed, a catastrophically-behind node on
+  // that chain reads `unmeasured` instead of `failing` exactly when an
+  // operator needs the alarm most (right after a reload/reconnect).
+  // ===========================================================================
+  describe('#933 fallbackBlocksTip', () => {
+    it('falls back to fallbackBlocksTip when blocksTip is absent on a live-flagged chain', () => {
+      const ctx = buildChainVerdictContext({
+        blocksFresh: true,
+        avgBlockTimeMs: 2000,
+        blocksTip: null, // blocks.recent[chainId] transiently empty on this render
+        nodeMaxTip: null,
+        tipBlockTs: null,
+        nowMs,
+        fallbackBlocksTip: 105_570_561, // #923's unguarded chain-tip route — measured live
+        fallbackTipBlockTs: '2026-07-30T23:59:58Z',
+      });
+      expect(ctx.liveness).toBe('live');
+      expect(ctx.tip).toEqual(measuredValue(105_570_561));
+    });
+
+    it('prefers a present blocksTip over fallbackBlocksTip — the guarded reading wins whenever it exists', () => {
+      const ctx = buildChainVerdictContext({
+        blocksFresh: true,
+        avgBlockTimeMs: 2000,
+        blocksTip: 105_570_600,
+        nodeMaxTip: null,
+        tipBlockTs: '2026-07-31T00:00:00Z',
+        nowMs,
+        fallbackBlocksTip: 105_000_000, // stale/wrong — must never override a present blocksTip
+        fallbackTipBlockTs: '2026-07-30T00:00:00Z',
+      });
+      expect(ctx.tip).toEqual(measuredValue(105_570_600));
+    });
+
+    it('is still unmeasured — never fabricated — when neither blocksTip nor fallbackBlocksTip is present', () => {
+      const ctx = buildChainVerdictContext({
+        blocksFresh: true,
+        avgBlockTimeMs: 2000,
+        blocksTip: null,
+        nodeMaxTip: 2249, // must still never stand in, fallback or no fallback
+        tipBlockTs: null,
+        nowMs,
+        fallbackBlocksTip: null,
+        fallbackTipBlockTs: null,
+      });
+      expect(ctx.tip.measured).toBe(false);
+      expect(ctx.tip.value).toBeNull();
+    });
+
+    it('does not let a fallback tip mask a genuine stall — Gate 0 liveness is untouched by this fallback', () => {
+      const ctx = buildChainVerdictContext({
+        blocksFresh: false, // Gate 0 says stalled regardless of any tip fallback
+        avgBlockTimeMs: null,
+        blocksTip: null,
+        nodeMaxTip: null,
+        tipBlockTs: null,
+        nowMs,
+        fallbackBlocksTip: 105_570_561,
+        fallbackTipBlockTs: '2026-07-30T23:59:58Z',
+      });
+      expect(ctx.liveness).toBe('stalled');
+      expect(ctx.livenessReason).toBeTruthy();
+    });
+
+    it('end-to-end: a chain with only the fallback tip still lets evaluateNode reach failing for a catastrophically-behind node (mainnet shape, #933)', () => {
+      const ctx = buildChainVerdictContext({
+        blocksFresh: true,
+        avgBlockTimeMs: 2000,
+        blocksTip: null,
+        nodeMaxTip: null,
+        tipBlockTs: null,
+        nowMs,
+        fallbackBlocksTip: 105_570_561,
+        fallbackTipBlockTs: '2026-07-30T23:59:58Z',
+      });
+      const noBaseline = { current: null, baseline: null, bucketCount: 0 };
+      const verdict = evaluateNode(
+        { blockNumber: 73_383_236, active: true, coverage: noBaseline, propagation: noBaseline },
+        ctx
+      );
+      expect(verdict.state).toBe('failing');
+      if (verdict.state === 'failing') {
+        expect(verdict.components.lag.details.behind).toBe(32_187_325);
+      }
+    });
+  });
 });

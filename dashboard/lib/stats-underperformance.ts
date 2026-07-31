@@ -437,6 +437,33 @@ export interface ChainVerdictContext {
  *
  * `nodeMaxTip` is passed through to `resolveTipReference` purely for its
  * disagreement diagnostics — it never contributes to `tip` itself.
+ *
+ * ── #933: `fallbackBlocksTip` ───────────────────────────────────────────
+ * `nodes` and `blocks` are two independent WS channels, cached and
+ * broadcast independently (ws-server.ts's per-channel `lastChannelFrames`,
+ * each with its own snapshot-or-refresh path on (re)connect). A client can
+ * therefore observe a `nodes` tick newer than its `blocks` tick (or vice
+ * versa) — `blocksFresh` (from `nodes`) can read `true` for a chain while
+ * `blocks.recent[chainId]` (a DIFFERENT tick) is transiently empty or
+ * stale. Measured live on chain 50 (mainnet, #933): the fleet verdict read
+ * the chain as live and `35 of 81 nodes at head`, yet the chain board's
+ * Verdicts cell read `5 unmeasured` for mainnet — because `blocksTip` was
+ * absent on that render even though the chain was genuinely live and a
+ * `geth-mainnet-*` node was ~32M blocks behind. Left unfixed, this reads a
+ * catastrophically-behind node as merely unmeasured instead of failing,
+ * exactly when an operator most needs the alarm (right after a reload or
+ * reconnect during an incident).
+ *
+ * `fallbackBlocksTip` is the SAME `max(stats_blocks.number)` reading,
+ * sourced from the already-fetched, UNGUARDED `/api/v1/stats/chain-tip`
+ * route (#923) that `ChainBoard`/`ChainLivenessBanner` already call for
+ * every live chain — still `stats_blocks`-derived, never
+ * `v_stats_network.best_block`, so this does not reopen the chain-20250
+ * understatement `resolveTipReference` guards against. It is consulted
+ * ONLY when `blocksTip` itself is absent, and never overrides a present
+ * `blocksTip` (the guarded reading is preferred whenever it exists — it is
+ * the one whose freshness is cross-checked against `blocksFresh` by
+ * construction).
  */
 export function buildChainVerdictContext(input: {
   blocksFresh: boolean | null | undefined;
@@ -447,11 +474,21 @@ export function buildChainVerdictContext(input: {
    *  human-readable "last block Nh ago" Gate-0 reason. */
   tipBlockTs: string | null | undefined;
   nowMs: number;
+  /** #933 — see the doc comment above. Only consulted when `blocksTip` is
+   *  null/undefined; a `blocksTip` of `null` because the chain genuinely has
+   *  no fresh rows (a real stall) still lets Gate 0's `stalled` state win
+   *  via `blocksFresh`, this fallback does not change that. */
+  fallbackBlocksTip?: number | null;
+  /** ISO timestamp paired with `fallbackBlocksTip`, same role as `tipBlockTs`. */
+  fallbackTipBlockTs?: string | null;
 }): ChainVerdictContext {
   const liveness = deriveChainLiveness({ blocksFresh: input.blocksFresh });
+  const usingFallback = input.blocksTip == null && input.fallbackBlocksTip != null;
+  const effectiveBlocksTip = input.blocksTip ?? input.fallbackBlocksTip ?? null;
+  const effectiveTipBlockTs = usingFallback ? input.fallbackTipBlockTs ?? null : input.tipBlockTs;
   const tipBlockTsMs =
-    input.tipBlockTs != null ? new Date(input.tipBlockTs).getTime() : null;
-  const { tip } = resolveTipReference({ blocksTip: input.blocksTip, nodeMaxTip: input.nodeMaxTip });
+    effectiveTipBlockTs != null ? new Date(effectiveTipBlockTs).getTime() : null;
+  const { tip } = resolveTipReference({ blocksTip: effectiveBlocksTip, nodeMaxTip: input.nodeMaxTip });
   const periodMs = measuredBlockPeriodMs({ avgBlockTimeMs: input.avgBlockTimeMs }).value;
 
   return {

@@ -148,14 +148,31 @@ export default function FleetVerdictPanel({ chains, nodes }: FleetVerdictPanelPr
   // transitions ... never tick updates") — it gets its own live region,
   // scoped to additions/text so a newly-appearing exception is what's
   // actually spoken.
+  //
+  // #933: the announcement text is level-only — it MUST NOT carry
+  // `verdict.sentence`'s counts. Captured live: the sentence at the moment
+  // of the one transition this session ever made was "0 of 81 nodes at head
+  // (81 unmeasured)" (the pre-baseline first render); the announcement then
+  // never fires again because the level itself never changes again (it
+  // stays ATTENTION), so that captured sentence is what a screen reader
+  // user hears forever after — by the time anyone checks, the visible line
+  // has moved on to "35 of 81 nodes at head (46 unmeasured)" while the
+  // announcement still claims a near-total outage. Freezing a stale count
+  // is strictly worse than omitting the count: the level word alone
+  // ("attention needed" / "not fully measured" / "all clear") is exactly as
+  // true the moment it's read as it will ever be, because it only changes
+  // when this effect fires again. A screen reader user who wants the live
+  // count reads it on demand from the visible line's `aria-label` (set
+  // above), the same on-demand mechanism this component already uses to
+  // keep the sentence itself out of a constantly-retriggering live region.
   const prevLevelRef = useRef<FleetVerdictLevel | null>(null);
   const [announcement, setAnnouncement] = useState('');
   useEffect(() => {
     if (prevLevelRef.current !== null && prevLevelRef.current !== verdict.level) {
-      setAnnouncement(`Fleet verdict changed: ${fleetVerdictLevelWord(verdict.level)}. ${verdict.sentence}`);
+      setAnnouncement(`Fleet verdict changed to ${fleetVerdictLevelWord(verdict.level).toLowerCase()}.`);
     }
     prevLevelRef.current = verdict.level;
-  }, [verdict.level, verdict.sentence]);
+  }, [verdict.level]);
 
   const levelIcon =
     verdict.level === 'attention' ? (
