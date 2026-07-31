@@ -17,7 +17,7 @@ import type { StatsNodesPayload } from '@/lib/hooks/useWebSocket';
 import { formatAgo } from '@/lib/stats-freshness';
 import { ICON_CARD } from '@/lib/design-tokens';
 import { chainLabel } from '@/lib/chains';
-import { latestProducerByChain } from '@/lib/stats-row';
+import { latestProducerByChain, coinbaseShareCountsByChain } from '@/lib/stats-row';
 
 // Defer echarts (~1.13 MB min / 372 KB gzip) out of the initial /stats
 // bundle — the map renders below the fold and the page is WS-driven anyway.
@@ -151,6 +151,12 @@ export default function StatsPageContent({
   // nothing, never a guess.
   const latestProducers = useMemo(() => latestProducerByChain(blocks?.recent), [blocks]);
 
+  // #916 Recent Blocks Producer-column correlation chip: per-chain,
+  // lower-cased coinbase -> share-count, computed over the FULL node list
+  // (not `filteredNodes`) so a chain's chip is correct even while the
+  // selector is scoped to a different chain or 'all'.
+  const coinbasesByChain = useMemo(() => coinbaseShareCountsByChain(nodes?.nodes ?? []), [nodes]);
+
   // Chain used for the charts: the selection, or (for 'all') the chain with the highest best block.
   const chartChainId = useMemo((): number | null => {
     if (selected !== 'all') return selected;
@@ -171,8 +177,6 @@ export default function StatsPageContent({
   const chartSeries = chartChainId != null ? blocks?.charts?.[String(chartChainId)] ?? null : null;
   const histogram = chartChainId != null ? blocks?.propagationHistogram?.[String(chartChainId)] ?? [] : [];
   const topMiners = chartChainId != null ? blocks?.topMiners?.[String(chartChainId)] ?? [] : [];
-  // RT-UI-1: recent-blocks ticker follows the same chain selection as the charts.
-  const recentBlocks = chartChainId != null ? blocks?.recent?.[String(chartChainId)] ?? null : null;
 
   // #523: staleness of the chain the charts are showing.
   const chartChainStale = useMemo(() => {
@@ -263,11 +267,15 @@ export default function StatsPageContent({
             {/* ② Summary tiles */}
             <StatsSummaryTiles nodes={nodes} selected={selected} networkCount={chainIds.length} />
 
-            {/* ②a Recent blocks live ticker (RT-UI-1) */}
+            {/* ②a Recent blocks live ticker (RT-UI-1, revamped #916): fleet
+                mode ('all') gets a row per fresh chain instead of collapsing
+                to chartChainId's single slice — see RecentBlocksProps. */}
             <RecentBlocks
-              blocks={recentBlocks}
-              chainLabel={chartChainId != null ? networkLabel(chartChainId) : null}
-              stale={chartChainStale}
+              recentByChain={blocks?.recent ?? null}
+              networks={nodes.network ?? []}
+              selected={selected}
+              coinbasesByChain={coinbasesByChain}
+              onSelectNetwork={handleNetworkChange}
             />
 
             {/* ②a.5 XDPoS consensus panel (#913 phase 2) — chain-scoped, so it

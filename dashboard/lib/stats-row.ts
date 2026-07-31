@@ -93,6 +93,33 @@ export function coinbaseShareCounts(
   return counts;
 }
 
+/**
+ * Per-chain coinbase share counts, lower-cased for case-insensitive matching
+ * (#916 Recent Blocks Producer-column correlation chip). Reuses
+ * `coinbaseShareCounts` per chain rather than duplicating its logic — see
+ * that function's doc comment for why a chain-scoped count is required (a
+ * cross-chain coinbase collision is meaningless).
+ *
+ * Nodes are grouped by `groupNodesByChain` first, so this is safe to call
+ * with the full, un-filtered `nodes.nodes` list from the WS payload (already
+ * stale-filtered server-side — see StatsRecentBlock's `Producer` column
+ * rationale in the design doc for why "recently-reporting monitored node"
+ * is exactly what this counts).
+ */
+export function coinbaseShareCountsByChain(
+  nodes: ReadonlyArray<Pick<StatsNode, 'coinbase' | 'chainId'>>
+): Record<number, Record<string, number>> {
+  const out: Record<number, Record<string, number>> = {};
+  for (const group of groupNodesByChain(nodes)) {
+    if (group.chainId == null) continue;
+    const counts = coinbaseShareCounts(group.nodes);
+    const lower: Record<string, number> = {};
+    for (const [addr, count] of counts) lower[addr.toLowerCase()] = count;
+    out[group.chainId] = lower;
+  }
+  return out;
+}
+
 // -----------------------------------------------------------------------
 // De-duplication (#913 phase 1 deliverable 2) — chain grouping + the
 // chain-header-band facts (chainId is implicit in the group; gas price

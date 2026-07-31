@@ -1,6 +1,7 @@
 'use client';
 
 import { chainLabel } from '@/lib/chains';
+import { dotClassFor } from '@/lib/chain-identity';
 
 export interface NetworkSelectorProps {
   chainIds: number[];
@@ -10,22 +11,13 @@ export interface NetworkSelectorProps {
 }
 
 /**
- * Presentation-only dot colors for known networks.
  * Labels come from the chain registry (#495); unknown chain ids fall back to
- * `Network <id>` and work identically — there is no allowlist gating.
+ * `Network <id>` and work identically — there is no allowlist gating. Dot
+ * colors come from lib/chain-identity.ts (#916) so this selector and the
+ * Recent Blocks fleet-mode row identity can never drift apart.
  */
-const KNOWN_DOT_CLASSES: Record<number, string> = {
-  50: 'bg-[var(--accent-blue)]',
-  51: 'bg-[var(--success)]',
-  5151: 'bg-[var(--warning)]',
-};
-
 function labelFor(chainId: number): string {
   return chainLabel(chainId);
-}
-
-function dotClassFor(chainId: number): string {
-  return KNOWN_DOT_CLASSES[chainId] ?? 'bg-[var(--text-muted)]';
 }
 
 /**

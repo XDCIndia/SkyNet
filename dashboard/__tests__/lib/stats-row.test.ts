@@ -7,6 +7,7 @@ import {
   sealingStatus,
   committedLag,
   coinbaseShareCounts,
+  coinbaseShareCountsByChain,
   groupNodesByChain,
   medianGasPrice,
   uniformCountry,
@@ -93,6 +94,42 @@ describe('coinbaseShareCounts', () => {
     const counts = coinbaseShareCounts([{ coinbase: null }, { coinbase: null }, { coinbase: '0xa' }]);
     expect(counts.size).toBe(1);
     expect(counts.get('0xa')).toBe(1);
+  });
+});
+
+// ===========================================================================
+// #916 Recent Blocks Producer chip: coinbaseShareCountsByChain reuses
+// coinbaseShareCounts per chain rather than duplicating it, and lower-cases
+// keys for the chip's case-insensitive match.
+// ===========================================================================
+describe('coinbaseShareCountsByChain', () => {
+  it('scopes counts per chain — a cross-chain coinbase collision never inflates either chain', () => {
+    const nodes = [
+      { chainId: 50, coinbase: '0xSAME' },
+      { chainId: 50, coinbase: '0xSAME' },
+      { chainId: 51, coinbase: '0xsame' },
+    ];
+    const byChain = coinbaseShareCountsByChain(nodes);
+    expect(byChain[50]!['0xsame']).toBe(2);
+    expect(byChain[51]!['0xsame']).toBe(1);
+  });
+
+  it('lower-cases keys for case-insensitive lookup', () => {
+    const byChain = coinbaseShareCountsByChain([{ chainId: 20931, coinbase: '0xABCDEF' }]);
+    expect(byChain[20931]).toEqual({ '0xabcdef': 1 });
+  });
+
+  it('excludes null chainId nodes and null coinbases', () => {
+    const byChain = coinbaseShareCountsByChain([
+      { chainId: null, coinbase: '0xa' },
+      { chainId: 50, coinbase: null },
+    ]);
+    expect(byChain[50]).toEqual({});
+    expect(Object.keys(byChain)).toEqual(['50']);
+  });
+
+  it('returns an empty object for an empty node list', () => {
+    expect(coinbaseShareCountsByChain([])).toEqual({});
   });
 });
 

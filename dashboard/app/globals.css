@@ -393,6 +393,25 @@ body {
   animation: node-row-flash 1.6s ease-out;
 }
 
+/* #916: one-shot flash for Recent Blocks cells whose block hash changed
+   since the previous WS push (fleet-mode "Latest block" and chain-mode
+   "Block" cells). Blue wash (distinct from the node table's green
+   freshness flash above) so the two "something changed" cues stay visually
+   distinct; the global prefers-reduced-motion block above collapses it to
+   ~0ms. */
+@keyframes block-cell-flash {
+  0% {
+    background-color: color-mix(in srgb, var(--accent-blue) 16%, transparent);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+.animate-block-cell-flash {
+  animation: block-cell-flash 1.6s ease-out;
+}
+
 @keyframes node-dot-flash {
   0% {
     opacity: 1;
