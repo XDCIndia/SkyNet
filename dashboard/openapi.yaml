@@ -5921,6 +5921,33 @@ paths:
           description: Unknown network or invalid format
         '401':
           description: Unauthorized
+  /api/v1/stats/block-propagation:
+    get:
+      summary: Block propagation panel data for the /stats page (#913 phase 4)
+      description: >-
+        Server-side data for the honest block-propagation panel: reads
+        skynet.block_propagation (5M+ rows, migration 136) for the most
+        recent windowBlocks distinct blocks on the requested chain and
+        returns two honest metrics — an import-latency trend (avg/median/p95
+        seal-to-import delay, real on every chain including a single
+        reporter) and a per-block fleet spread (how widely one block's
+        import was observed across independently-reporting nodes), which is
+        Measured<> and renders unmeasured with a named cause whenever no
+        block in the window has 2+ independent reports — verified true of
+        chains 50 (mainnet) and 51 (Apothem), which each have exactly one
+        node writing this table. Requires chainId query param; windowBlocks
+        (default 200, max 500) is optional.
+      operationId: getBlockPropagationPanel
+      tags: [v1, stats]
+      security: []
+      responses:
+        '200':
+          description: >-
+            { windowBlocks, tableReady, summary } — summary is null when the
+            table has no rows for this chain in the window (empty), not an
+            error.
+        '400':
+          description: Missing or invalid chainId
   /api/v1/stats/xdpos-panel:
     get:
       summary: XDPoS consensus panel data for the /stats page (#913 phase 2)

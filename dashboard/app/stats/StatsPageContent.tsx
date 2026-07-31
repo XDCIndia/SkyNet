@@ -10,6 +10,7 @@ import StatsSummaryTiles from '@/components/stats/StatsSummaryTiles';
 import RecentBlocks from '@/components/stats/RecentBlocks';
 import ClientDiversity from '@/components/stats/ClientDiversity';
 import XdposConsensusPanel from '@/components/stats/XdposConsensusPanel';
+import BlockPropagationPanel from '@/components/stats/BlockPropagationPanel';
 import StatsCharts from '@/components/stats/StatsCharts';
 import { LoadingState } from '@/components/ui/LoadingState';
 import { useWebSocket } from '@/lib/hooks/useWebSocket';
@@ -363,6 +364,13 @@ export default function StatsPageContent({
               />
             )}
 
+            {/* ②a.6 Block propagation panel (#913 phase 4) — chain-scoped like
+                the XDPoS panel above, surfacing skynet.block_propagation
+                (5M+ rows, previously read by no view on /stats). */}
+            {chartChainId != null && (
+              <BlockPropagationPanel chainId={chartChainId} chainLabel={networkLabel(chartChainId)} />
+            )}
+
             {/* ②b Client diversity (ethernodes-style share of the listed fleet) */}
             <ClientDiversity
               entries={filteredNodes.filter(n => n.active).map(n => ({
@@ -420,7 +428,7 @@ export default function StatsPageContent({
             {/* ⑥ World map (T11) */}
             <section aria-label="Node world map" className="card-xdc">
               <h2 className="text-base font-medium text-[var(--text-primary)] mb-3">Node Map</h2>
-              <StatsNodeMap nodes={filteredNodes} />
+              <StatsNodeMap nodes={filteredNodes} listId={selected} />
             </section>
           </>
         )}

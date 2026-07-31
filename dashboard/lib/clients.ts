@@ -154,12 +154,82 @@ export function clientAccentColor(key: string, rank = 0): string {
  * other key — including ones this app has never seen before, since client
  * types arrive dynamically from node telemetry — uses the first letter of
  * its display name, falling back to '?' if the name is empty.
+ *
+ * This is now the FALLBACK mark (issue #913 phase 4 superseded #870's
+ * "no third-party logos" call for the five known execution clients — see
+ * CLIENT_MARK_IMAGES below and components/clients/BesuMark.tsx): any client
+ * key without a real mark still gets this glyph, so an unrecognized/novel
+ * `client_type` never renders a broken image.
  */
 export function clientMarkGlyph(key: string, name: string): string {
   if (key === 'unknown') return '?';
   const label = name.trim();
   return label.length > 0 ? label.charAt(0).toUpperCase() : '?';
 }
+
+/**
+ * Real per-client marks (#913 phase 4). The owner explicitly overrode
+ * #870's "no third-party logo, no verifiable licence" call for this epic —
+ * see issue #913's phase-4 section — so five of the fleet's known execution
+ * clients get their own published mark instead of the neutral lettermark.
+ * Every other client key — the 'unknown' bucket, the legacy 'xdc' client,
+ * xOne ('xone': it IS in KNOWN_CLIENT_KEYS below for coverage purposes, but
+ * no public brand asset for it could be found/verified, so it deliberately
+ * keeps the glyph rather than a fabricated logo — see KNOWN_CLIENT_KEYS'
+ * doc comment), and any client_type this app has never seen — is untouched
+ * and keeps clientMarkGlyph() — never fabricate a mark for a client with no
+ * real asset behind it.
+ *
+ * Local assets only: no CDN, no remote fetch, nothing under an external
+ * `<img src>`. Four are PNG files committed under public/client-marks/,
+ * cropped/resized (never redrawn) from each project's own published brand
+ * asset; Besu's is inline SVG (components/clients/BesuMark.tsx) sourced from
+ * Hyperledger's own vector favicon. Provenance, one line per asset:
+ *
+ *   - geth.png       — https://geth.ethereum.org/images/metadata-gopher.png
+ *                      (go-ethereum's own "go-ethereum" mecha-gopher social
+ *                      card, cropped to the head/mark, resized to 96x96)
+ *   - erigon.png     — https://erigon.tech/logo-icon.png (erigon.tech's own
+ *                      site icon mark, resized to 96x96)
+ *   - reth.png       — https://reth.rs/logo.png (reth.rs's own badge artwork,
+ *                      cropped to the crab mark, resized ~2x for clarity)
+ *   - nethermind.png — Nethermind's own marketing-site icon asset
+ *                      (nethermind.io CDN "NM_Icon.png"), resized 2x with a
+ *                      point filter to stay crisp at native resolution
+ *   - Besu           — https://besu.hyperledger.org/img/favicon.svg
+ *                      (Hyperledger Besu's own vector favicon, path data
+ *                      unmodified; brand teal #20a1a1 lifted from
+ *                      https://besu.hyperledger.org/img/logo.svg)
+ *
+ * All five were fetched directly from each project's own site/repo — not
+ * redrawn approximations — during this change (2026-07-31).
+ */
+export interface ClientMarkImage {
+  /** Local path under public/ — never an absolute/external URL. */
+  src: string;
+  width: number;
+  height: number;
+}
+
+const CLIENT_MARK_IMAGES: Record<string, ClientMarkImage> = {
+  geth: { src: '/client-marks/geth.png', width: 96, height: 96 },
+  erigon: { src: '/client-marks/erigon.png', width: 96, height: 96 },
+  reth: { src: '/client-marks/reth.png', width: 128, height: 108 },
+  nethermind: { src: '/client-marks/nethermind.png', width: 64, height: 64 },
+};
+
+/**
+ * The real mark image for a known client key, or null when this client has
+ * no local asset (falls back to clientMarkGlyph — see ClientLogo.tsx).
+ * Besu is deliberately absent here: its mark is inline SVG, rendered
+ * directly by ClientLogo.tsx via BesuMark, not an image file.
+ */
+export function clientMarkImage(key: string): ClientMarkImage | null {
+  return CLIENT_MARK_IMAGES[key] ?? null;
+}
+
+/** Client keys whose real mark is Besu's inline SVG rather than an image file. */
+export const CLIENT_SVG_MARK_KEYS: readonly string[] = ['besu'];
 
 export interface ClientDiversityEntry {
   /** Raw client type (may be null — falls back to parsing clientVersion). */
@@ -246,8 +316,9 @@ export function findSuperminorityRisk(
 }
 
 /**
- * The execution client implementations XDC's multi-client fleet is designed
- * to run (issue #909) — geth, erigon, reth, besu, nethermind.
+ * The client implementations expected in XDC's fleet: the five execution
+ * clients the multi-client fleet is designed to run (issue #909 — geth,
+ * erigon, reth, besu, nethermind) plus xOne (#913 phase 4 — see below).
  *
  * This is NOT an admission allowlist: chain and client admission are both
  * deliberately dynamic (#826), so a client_type this app has never seen
@@ -264,13 +335,24 @@ export function findSuperminorityRisk(
  * telemetry for besu against a list of clients we expect to care about, not
  * by inferring it from data that (by definition) doesn't exist.
  *
+ * xOne ('xone') is included (#913 phase 4, prompted by /stats?net=747):
+ * it is one of the fleet's deployed client implementations, observed on
+ * chains 5151/20931/34093 today, and the owner's ask is precisely that a
+ * chain lacking it — e.g. 747 — should be able to say so ("xOne: not yet
+ * deployed here") instead of xOne being unrepresentable as absent because
+ * nothing ever named it as expected.
+ *
  * The legacy 'xdc' client (the original XDC v2.x node, still deployed
- * alongside the modern fork — see parseClient()'s oldxdc handling) and the
- * 'xone' fork brand are deliberately excluded: they are not part of the
- * geth/erigon/reth/besu/nethermind multi-client-diversity story this view
- * reports on.
+ * alongside the modern fork — see parseClient()'s oldxdc handling) is
+ * deliberately EXCLUDED, and this is a distinct judgment from xOne's
+ * inclusion, not an oversight: 'xdc' is observed on 8+ live chains
+ * including mainnet and Apothem, which are actively migrating OFF it, not
+ * failing to deploy it. Adding it here would render "XDC — not yet
+ * deployed" on the two chains where that is actively false. Being
+ * observed-but-not-expected is the correct state for a legacy client a
+ * network is retiring, so it stays off this list.
  */
-export const KNOWN_CLIENT_KEYS: readonly string[] = ['besu', 'erigon', 'geth', 'nethermind', 'reth'];
+export const KNOWN_CLIENT_KEYS: readonly string[] = ['besu', 'erigon', 'geth', 'nethermind', 'reth', 'xone'];
 
 export type ClientCoverageState = 'present' | 'absent-elsewhere' | 'absent-fleet';
 

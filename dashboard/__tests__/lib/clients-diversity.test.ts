@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
   aggregateClientDiversity,
+  clientAccentColor,
   computeClientCoverage,
   findSuperminorityRisk,
   KNOWN_CLIENT_KEYS,
@@ -377,5 +378,78 @@ describe('computeClientCoverage', () => {
     expect(coverage.findIndex(c => c.key === 'nethermind')).toBeGreaterThan(
       coverage.findIndex(c => c.key === 'geth')
     );
+  });
+
+  // ─────────────────────────────────────────────────────────────
+  // #913 phase 4 — xOne joins KNOWN_CLIENT_KEYS; classic 'xdc' stays out.
+  // Prompted by /stats?net=747: xOne was already correctly identified by
+  // parseClient() wherever observed, but could never be shown as "not yet
+  // deployed" on a chain lacking it because KNOWN_CLIENT_KEYS omitted it.
+  // ─────────────────────────────────────────────────────────────
+
+  it('xOne renders absent-elsewhere on a 747-shaped chain (production: geth 3 / classic xdc 5 / erigon 1 / reth 1, no xOne there but xOne runs on 5151/20931/34093)', () => {
+    const chain747 = aggregateClientDiversity([
+      ...entriesOf('geth', 3),
+      ...entriesOf('xdc', 5),
+      ...entriesOf('erigon', 1),
+      ...entriesOf('reth', 1),
+    ]);
+    const fleet = aggregateClientDiversity([
+      ...entriesOf('geth', 20),
+      ...entriesOf('xdc', 30),
+      ...entriesOf('erigon', 5),
+      ...entriesOf('reth', 5),
+      ...entriesOf('xone', 4), // present elsewhere: 5151 (1) + 20931 (1) + 34093 (2)
+    ]);
+    const coverage = computeClientCoverage(chain747, fleet);
+    const byKey = Object.fromEntries(coverage.map(c => [c.key, c]));
+
+    expect(byKey.xone?.state).toBe('absent-elsewhere');
+    expect(byKey.xone?.presence.measured).toBe(false);
+    if (byKey.xone && !byKey.xone.presence.measured) {
+      expect(byKey.xone.presence.reason).toMatch(/not yet syncing here/i);
+    }
+    // besu and nethermind were already absent-fleet before this change —
+    // still true afterward (nobody added a besu/nethermind node anywhere).
+    expect(byKey.besu?.state).toBe('absent-fleet');
+    expect(byKey.nethermind?.state).toBe('absent-fleet');
+  });
+
+  it('xOne renders present on a 34093-shaped chain (production: 2 xOne nodes observed there)', () => {
+    const chain34093 = aggregateClientDiversity([
+      ...entriesOf('geth', 5),
+      ...entriesOf('erigon', 5),
+      ...entriesOf('reth', 3),
+      ...entriesOf('nethermind', 2),
+      ...entriesOf('besu', 1),
+      ...entriesOf('xone', 2),
+    ]);
+    const coverage = computeClientCoverage(chain34093, chain34093);
+    const xone = coverage.find(c => c.key === 'xone')!;
+
+    expect(xone.state).toBe('present');
+    expect(xone.presence.measured).toBe(true);
+    if (xone.presence.measured) {
+      expect(xone.presence.value.count).toBe(2);
+    }
+  });
+
+  it('guard: classic xdc is never treated as an expected client — a chain without it must not list it as absent at all', () => {
+    // xdc classic is observed on 8+ live chains (including mainnet/Apothem,
+    // which are migrating OFF it, not failing to deploy it) but is
+    // deliberately excluded from KNOWN_CLIENT_KEYS (see its doc comment in
+    // lib/clients.ts) — including it would render "XDC — not yet deployed"
+    // on chains that are actively retiring it, which would be false.
+    const chain = aggregateClientDiversity(entriesOf('geth', 5)); // no xdc node on THIS chain
+    const fleet = aggregateClientDiversity([...entriesOf('geth', 5), ...entriesOf('xdc', 20)]); // xdc runs elsewhere in the fleet
+    const coverage = computeClientCoverage(chain, fleet);
+
+    expect(KNOWN_CLIENT_KEYS).not.toContain('xdc');
+    expect(coverage.find(c => c.key === 'xdc')).toBeUndefined();
+  });
+
+  it('xOne is a known client key with a stable, non-hardcoded accent color', () => {
+    expect(KNOWN_CLIENT_KEYS).toContain('xone');
+    expect(clientAccentColor('xone')).toMatch(/^var\(--[a-z0-9-]+\)$/);
   });
 });
