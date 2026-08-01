@@ -80,3 +80,16 @@ describe('FleetVerdictPanel — #955 R4 grouping', () => {
     expect(html).toContain('No exceptions');
   });
 });
+
+describe('FleetVerdictPanel — #955 R6 count reconciliation', () => {
+  it('breaks the Attention header count into chains + nodes so it visibly reconciles with the verdict sentence', () => {
+    const chains: FleetVerdictPanelChainInput[] = [
+      { chainId: 5151, chainLabel: 'XDC Devnet (5151)', liveness: 'stalled', activeNodeCount: 12 },
+    ];
+    const nodes = [frozenApothemEntry('frozen-1'), frozenApothemEntry('frozen-2')];
+    const html = render(<FleetVerdictPanel chains={chains} nodes={nodes} />);
+    // 1 stalled chain + 2 failing nodes = 3 total attention entries, and the
+    // breakdown clause must be present so the two numbers visibly agree.
+    expect(html).toContain('(3 — 1 chain + 2 nodes)');
+  });
+});

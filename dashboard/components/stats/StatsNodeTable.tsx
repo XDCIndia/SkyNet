@@ -1277,6 +1277,24 @@ function AttentionModeBar({
         ) : (
           <span>Loading node verdicts…</span>
         )}
+        {/* #955 R6 — this count never visibly reconciled with the fleet
+            verdict's own "N nodes failing" above it (measured live: 15
+            failing / 18 attention / 45 need attention, no stated
+            relationship). Reachable without a mouse (<details>, not
+            title=), rendered whenever there is something to reconcile. */}
+        {attentionNodes.length > 0 && (
+          <details className="mt-1">
+            <summary className="cursor-pointer select-none text-xs text-[var(--text-tertiary)]">
+              why does this differ from the fleet verdict above?
+            </summary>
+            <p className="mt-1 text-xs text-[var(--text-tertiary)]">
+              This count is scoped to {showAllNodes ? 'every node currently shown in this table' : 'this table'} and
+              includes every node not confirmed at head — failing, degraded, offline AND unmeasured — while the fleet
+              verdict panel above only names nodes it has positively confirmed failing or degraded. Different scopes,
+              not disagreeing counts.
+            </p>
+          </details>
+        )}
       </div>
       {totalCount > 0 && (
         <button
@@ -1423,8 +1441,20 @@ export default function StatsNodeTable({
     [effectiveNodes]
   );
 
-  // #768: paginate the node list so the DOM never grows unbounded.
-  const totalPages = Math.max(1, Math.ceil(sorted.length / pageSize));
+  // #955 R6: the exceptions-only view (exceptionsFirst && !showAllNodes)
+  // never paginates — measured live, 25/page while showing ~33 of 96 nodes
+  // hid part of the exception set behind a page control, exactly backwards
+  // for a list whose whole point is "here is everything that needs
+  // attention". #872's clampPage/listIdentityChanged machinery below is
+  // untouched — it still governs the "show all nodes" census path and any
+  // single-chain drill-in (exceptionsFirst false) exactly as before; this
+  // only changes how many rows render when the exceptions-only filter is
+  // the active view, via `totalPages`/`pageNodes` below.
+  const unpaginated = exceptionsFirst && !showAllNodes;
+
+  // #768: paginate the node list so the DOM never grows unbounded (skipped
+  // entirely in the unpaginated exceptions-only view above).
+  const totalPages = unpaginated ? 1 : Math.max(1, Math.ceil(sorted.length / pageSize));
   const [page, setPage] = useState(1);
 
   // #872: reset to page 1 only when the *logical list* changes — the
@@ -1476,7 +1506,10 @@ export default function StatsNodeTable({
     setPage(p => clampPage(p, totalPages));
   }, [totalPages]);
 
-  const pageNodes = useMemo(() => paginateNodes(sorted, page, pageSize), [sorted, page, pageSize]);
+  const pageNodes = useMemo(
+    () => (unpaginated ? sorted : paginateNodes(sorted, page, pageSize)),
+    [unpaginated, sorted, page, pageSize]
+  );
 
   // RT-UI-2: diff this payload against the previous one to find rows whose
   // telemetry moved. `flashGen` bumps per row per change so the flash
@@ -1683,7 +1716,10 @@ export default function StatsNodeTable({
         </tbody>
       </table>
 
-      {/* #768: pagination controls — only render when multiple pages exist. */}
+      {/* #768: pagination controls — only render when multiple pages exist.
+          #955 R6: `totalPages` is forced to 1 in the unpaginated
+          exceptions-only view above, so this naturally never renders there
+          without a second condition. */}
       {totalPages > 1 && (
         <div className="flex items-center justify-between px-3 py-2 border-t border-[var(--border-subtle)] text-sm">
           <span className="text-[var(--text-tertiary)]">

@@ -135,6 +135,15 @@ export default function FleetVerdictPanel({ chains, nodes }: FleetVerdictPanelPr
   // #955 R4 — chain × cause grouping: four near-identical frozen-Apothem
   // cards become one row with a count, expandable to every affected node.
   const attentionGroups = useMemo(() => groupAttentionEntries(attentionList), [attentionList]);
+  // #955 R6 — the header's own count never visibly reconciled with the
+  // verdict sentence's "N nodes failing" above it (measured live: 15
+  // failing / 18 attention, no stated relationship — 18 = 3 STALLED chains
+  // + 15 failing nodes, but the page never showed that arithmetic). Split
+  // here so the two numbers in this SAME panel agree by construction.
+  const attentionBreakdown = useMemo(() => {
+    const chainCount = attentionList.filter((e) => e.kind === 'chain-stalled').length;
+    return { chainCount, nodeCount: attentionList.length - chainCount };
+  }, [attentionList]);
   const unmeasuredReasons = useMemo(() => groupUnmeasuredNodeReasons(nodes), [nodes]);
   const notEvaluableChains = useMemo(() => notEvaluableChainLabels(chainEntries), [chainEntries]);
 
@@ -228,7 +237,19 @@ export default function FleetVerdictPanel({ chains, nodes }: FleetVerdictPanelPr
 
       <div>
         <h2 className="text-xs font-medium uppercase tracking-wide text-[var(--text-tertiary)] mb-1.5">
-          Attention{attentionList.length > 0 ? ` (${attentionList.length})` : ''}
+          Attention
+          {attentionList.length > 0 && (
+            <span className="normal-case font-normal">
+              {' '}
+              ({attentionList.length}
+              {attentionBreakdown.chainCount > 0 && attentionBreakdown.nodeCount > 0
+                ? ` — ${attentionBreakdown.chainCount} chain${attentionBreakdown.chainCount === 1 ? '' : 's'} + ${
+                    attentionBreakdown.nodeCount
+                  } node${attentionBreakdown.nodeCount === 1 ? '' : 's'}`
+                : ''}
+              )
+            </span>
+          )}
         </h2>
         {/* aria-relevant="additions text": a new exception appearing (a
             chain entering STALLED, a node starting to FAIL) is announced;
