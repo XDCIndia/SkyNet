@@ -273,6 +273,31 @@ function UnmeasuredBlock({ reason, label = 'Unmeasured' }: { reason: string; lab
   );
 }
 
+/**
+ * #949 — the "absence is a designed state" pattern for a fact absent for the
+ * WHOLE scope of a chain: rather than N quarter-width grid cells each saying
+ * "Unmeasured, no RPC" (36-42 chars of genuine content apiece — poor value,
+ * per Fable's design doc), one line below the grid names every field this
+ * applies to and the single shared cause. Rendered OUTSIDE the `.grid` div
+ * (a panel footer, not a grid cell) so it never participates in the
+ * row-stretch behaviour that motivated this fix in the first place. Reason
+ * is reachable via `<details>`, matching every other reason on this panel —
+ * never `title=`.
+ */
+function UnmeasurableSetFooter({ chainId, fields, reason }: { chainId: number; fields: string[]; reason: string }) {
+  return (
+    <div className="mt-3 pt-3 border-t border-[var(--border-subtle)]">
+      <p className="text-xs text-[var(--text-tertiary)]">
+        <span className="inline-flex items-center gap-1 rounded-xl border border-dashed border-[var(--border-subtle)] px-2 py-0.5 text-[var(--text-muted)] mr-1.5 align-middle">
+          Not measurable on this chain
+        </span>
+        <span className="align-middle">{fields.join(' · ')}</span>
+      </p>
+      <ReasonDetails summary="why" reason={`Chain ${chainId}: ${reason}`} />
+    </div>
+  );
+}
+
 /** Placeholder reason for a #941 tier-1 field before the fetch has resolved
  *  at all — distinct from any server-supplied reason, and never rendered as
  *  a 0/blank; the component's loading branch takes priority over this while
@@ -398,6 +423,17 @@ function StaleProducerList({
  * (`rotationReliability.reliable === false`). Never renders the
  * cycle/deviations at all in this branch — showing nothing beats showing a
  * number this large as fact (#947's own framing).
+ *
+ * #949: #947's message is correct but was rendered expanded by default,
+ * dragging this tile (and its three row-2 siblings, via CSS grid stretch) to
+ * 436px on a 629-char reason. The verdict + measured numbers now render as a
+ * one-line summary (always visible, no click needed — the numbers are the
+ * whole point of #947 and must not require an interaction to see); the full
+ * prose sentence and the per-producer staleness breakdown move behind a
+ * `<details>` (keyboard/touch reachable, never `title=`, per the #941
+ * convention already used elsewhere on this panel). Nothing here is deleted,
+ * only reordered: same reason string, same numbers, same stale-producer list,
+ * same "why this replaced the rotation sequence" note.
  */
 function RotationUnreliableFallback({
   reliability,
@@ -410,37 +446,52 @@ function RotationUnreliableFallback({
   sealingWindow: Measured<SealingBasis> | null;
   coinbaseCounts?: Record<string, number>;
 }) {
+  // The measured fact ("N deviations against M full cycles observed") is the
+  // clause before the em-dash; the rest is the prose explaining what that
+  // means. Splitting it lets the numbers stay visible in the collapsed
+  // summary without requiring a click, while the explanatory prose (which
+  // repeats the same numbers in sentence form) moves inside <details>.
+  const [measuredFact] = reliability.reason.split(' — ');
   return (
     <div>
-      <p className="text-xs text-[var(--text-tertiary)]">
-        This chain's rotation order is not reliably determinable across the observed window: {reliability.reason}
-      </p>
-      {!sealingWindow || !sealingWindow.measured || !staleProducers ? (
-        <ReasonDetails
-          summary="why there is no fallback signal either"
-          reason={
-            !sealingWindow
-              ? 'No sealing-window basis (measured block period × observed validator-set size) is available for this chain yet.'
-              : !sealingWindow.measured
-                ? sealingWindow.reason
-                : 'No per-producer recency data is available for this chain yet.'
-          }
-        />
-      ) : staleProducers.length === 0 ? (
-        <p className="mt-1 text-xs text-[var(--text-tertiary)]">
-          0 of this chain's known validator addresses have gone quiet beyond the expected{' '}
-          {formatDurationHuman(sealingWindow.value.windowSeconds * 1000)} sealing window — a real measured zero, not
-          the same as no data.
-        </p>
-      ) : (
-        <>
-          <p className="mt-1 text-xs text-[var(--text-tertiary)]">
-            {staleProducers.length} known validator address{staleProducers.length === 1 ? '' : 'es'} produced nothing
-            within the expected {formatDurationHuman(sealingWindow.value.windowSeconds * 1000)} sealing window:
+      <p className="text-sm text-[var(--text-primary)]">Rotation: not reliably determinable</p>
+      <details className="mt-1">
+        <summary className="cursor-pointer select-none text-xs text-[var(--text-muted)] underline decoration-dotted">
+          {measuredFact}
+        </summary>
+        <div className="mt-1">
+          <p className="text-xs text-[var(--text-tertiary)]">
+            This chain's rotation order is not reliably determinable across the observed window: {reliability.reason}
           </p>
-          <StaleProducerList staleProducers={staleProducers} coinbaseCounts={coinbaseCounts} />
-        </>
-      )}
+          {!sealingWindow || !sealingWindow.measured || !staleProducers ? (
+            <ReasonDetails
+              summary="why there is no fallback signal either"
+              reason={
+                !sealingWindow
+                  ? 'No sealing-window basis (measured block period × observed validator-set size) is available for this chain yet.'
+                  : !sealingWindow.measured
+                    ? sealingWindow.reason
+                    : 'No per-producer recency data is available for this chain yet.'
+              }
+            />
+          ) : staleProducers.length === 0 ? (
+            <p className="mt-1 text-xs text-[var(--text-tertiary)]">
+              0 of this chain's known validator addresses have gone quiet beyond the expected{' '}
+              {formatDurationHuman(sealingWindow.value.windowSeconds * 1000)} sealing window — a real measured zero,
+              not the same as no data.
+            </p>
+          ) : (
+            <>
+              <p className="mt-1 text-xs text-[var(--text-tertiary)]">
+                {staleProducers.length} known validator address{staleProducers.length === 1 ? '' : 'es'} produced
+                nothing within the expected {formatDurationHuman(sealingWindow.value.windowSeconds * 1000)} sealing
+                window:
+              </p>
+              <StaleProducerList staleProducers={staleProducers} coinbaseCounts={coinbaseCounts} />
+            </>
+          )}
+        </div>
+      </details>
       <ReasonDetails summary="why this replaced the rotation sequence" reason={OBSERVED_ROTATION_BASIS_NOTE} />
     </div>
   );
@@ -468,6 +519,14 @@ function RotationUnreliableFallback({
  *   6. Missed rounds this epoch (#941) — TIER 1 ONLY; an empty array is a
  *      real measured zero, distinct from Unmeasured.
  *   7. Round + commit status + derived timeout rate (#941) — TIER 1 ONLY.
+ *
+ *   #949: 5-7 are TIER 1 ONLY with no observed/registry fallback, so on a
+ *   chain with no configured RPC they are ALWAYS unmeasured, structurally —
+ *   never rendered as three individual tiles there. Instead a single
+ *   `UnmeasurableSetFooter` line below the grid names all three and the one
+ *   shared cause (see the render logic and #949's own comment there). The
+ *   rotation tile (8) also had its verbose #947 reasoning collapsed behind
+ *   `<details>` by the same change — see `RotationUnreliableFallback` above.
  */
 export default function XdposConsensusPanel({
   chainId,
@@ -744,173 +803,182 @@ export default function XdposConsensusPanel({
           )}
         </div>
 
-        {/* 5. Penalized validators (#941) — the actual addresses, not only
-            the tally the Quorum tile above already shows. TIER 1 ONLY: no
-            observed/registry fallback exists for this data at all, so a
-            chain without a configured RPC renders Unmeasured with the
-            no-RPC cause, never a blank or a fabricated "0 penalized". */}
-        <div>
-          <h3 className="text-xs font-medium text-[var(--text-tertiary)] uppercase tracking-wide mb-1">
-            Penalized validators
-          </h3>
-          {!expectsLiveQuorum ? (
-            <UnmeasuredBlock
-              reason={`Chain ${chainId} has no dedicated RPC endpoint configured (chainSpecificRpcUrl returned null) — penalized-validator addresses require a live XDPoS_getMasternodesByNumber call.`}
-            />
-          ) : loading ? (
-            <p className="text-sm text-[var(--text-tertiary)]">Measuring live…</p>
-          ) : liveQuorum && liveQuorum.measured ? (
-            <>
-              {liveQuorum.value.penalizedAddresses.length > 0 ? (
-                <ul className="space-y-0.5">
-                  {liveQuorum.value.penalizedAddresses.map((addr) => {
-                    const match = matchValidatorToCoinbase(addr, coinbaseCounts);
-                    return (
-                      <li
-                        key={addr}
-                        className="font-mono text-xs text-[var(--text-primary)] flex items-center gap-1 flex-wrap"
-                      >
-                        {truncateValidatorAddress(addr)}
-                        {match.matched && (
-                          <InlineNote
-                            summary={`↔ ${match.nodeCount} monitored node${match.nodeCount === 1 ? '' : 's'}`}
-                            detail={COINBASE_MATCH_CAVEAT}
-                          />
-                        )}
-                      </li>
-                    );
-                  })}
-                </ul>
+        {/* 5-7. Penalized validators / Missed rounds / Round & commit status
+            (#941) — TIER 1 ONLY fields: no observed/registry fallback exists
+            for any of them, so a chain without a configured RPC can NEVER
+            measure them, structurally (not just "not yet"). #949: rendering
+            that as three separate "Unmeasured, no RPC" cells (36-42 chars
+            each) is poor value on a chain like 6161/747 — four quarter-width
+            cells to say "we cannot measure four things here". Per Fable's
+            "absence is a designed state" principle, a fact absent for the
+            WHOLE scope collapses to one line rather than N chips; see the
+            single footer note below the grid, rendered exactly when
+            `!expectsLiveQuorum`. These three tiles therefore only render at
+            all when `expectsLiveQuorum` is true — unchanged in that case
+            (verified on chain 50, which has genuine per-tile content and
+            must not regress). */}
+        {expectsLiveQuorum && (
+          <>
+            <div>
+              <h3 className="text-xs font-medium text-[var(--text-tertiary)] uppercase tracking-wide mb-1">
+                Penalized validators
+              </h3>
+              {loading ? (
+                <p className="text-sm text-[var(--text-tertiary)]">Measuring live…</p>
+              ) : liveQuorum && liveQuorum.measured ? (
+                <>
+                  {liveQuorum.value.penalizedAddresses.length > 0 ? (
+                    <ul className="space-y-0.5">
+                      {liveQuorum.value.penalizedAddresses.map((addr) => {
+                        const match = matchValidatorToCoinbase(addr, coinbaseCounts);
+                        return (
+                          <li
+                            key={addr}
+                            className="font-mono text-xs text-[var(--text-primary)] flex items-center gap-1 flex-wrap"
+                          >
+                            {truncateValidatorAddress(addr)}
+                            {match.matched && (
+                              <InlineNote
+                                summary={`↔ ${match.nodeCount} monitored node${match.nodeCount === 1 ? '' : 's'}`}
+                                detail={COINBASE_MATCH_CAVEAT}
+                              />
+                            )}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  ) : (
+                    <p className="text-sm text-[var(--text-primary)]">0 penalized</p>
+                  )}
+                  <div className="mt-1">
+                    <LiveMeasuredTag />
+                  </div>
+                </>
               ) : (
-                <p className="text-sm text-[var(--text-primary)]">0 penalized</p>
+                <UnmeasuredBlock
+                  reason={
+                    liveQuorum && !liveQuorum.measured
+                      ? liveQuorum.reason
+                      : fetchError ?? 'The live masternode request completed without returning a payload.'
+                  }
+                />
               )}
-              <div className="mt-1">
-                <LiveMeasuredTag />
-              </div>
-            </>
-          ) : (
-            <UnmeasuredBlock
-              reason={
-                liveQuorum && !liveQuorum.measured
-                  ? liveQuorum.reason
-                  : fetchError ?? 'The live masternode request completed without returning a payload.'
-              }
-            />
-          )}
-        </div>
+            </div>
 
-        {/* 6. Missed rounds this epoch (#941) — per-validator accountability,
-            authoritative and client-independent (see lib/xdpos-panel.ts's
-            missedRoundsFromRpcResult doc comment). An empty MissedRounds
-            array from a live response is a REAL measured 0 — visually and
-            structurally distinct from Unmeasured below, never rendered the
-            same way. TIER 1 ONLY: no RPC -> Unmeasured, never "0 missed". */}
-        <div>
-          <h3 className="text-xs font-medium text-[var(--text-tertiary)] uppercase tracking-wide mb-1">
-            Missed rounds (this epoch)
-          </h3>
-          {loading ? (
-            <p className="text-sm text-[var(--text-tertiary)]">Measuring live…</p>
-          ) : data?.missedRounds.measured ? (
-            <>
-              <p className="text-sm text-[var(--text-primary)]">
-                {data.missedRounds.value.missedCount} missed
-                <span className="text-[var(--text-tertiary)]">
-                  {' '}
-                  · epoch round {data.missedRounds.value.epochRound.toLocaleString()}
-                </span>
-              </p>
-              {data.missedRounds.value.missedCount > 0 && (
-                <ul className="mt-1 space-y-0.5">
-                  {data.missedRounds.value.byValidator.map((v) => {
-                    const match = matchValidatorToCoinbase(v.miner, coinbaseCounts);
-                    return (
-                      <li
-                        key={v.miner}
-                        className="font-mono text-xs text-[var(--text-primary)] flex items-center gap-1 flex-wrap"
-                      >
-                        {truncateValidatorAddress(v.miner)}
-                        <span className="text-[var(--text-tertiary)]">×{v.missed}</span>
-                        {match.matched && (
-                          <InlineNote
-                            summary={`↔ ${match.nodeCount} monitored node${match.nodeCount === 1 ? '' : 's'}`}
-                            detail={COINBASE_MATCH_CAVEAT}
-                          />
-                        )}
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-              <div className="mt-1">
-                <LiveMeasuredTag note="Fetched live from this chain's own RPC (XDPoS_getMissedRoundsInEpochByBlockNum) and cached briefly." />
-              </div>
-            </>
-          ) : (
-            <UnmeasuredBlock
-              reason={unmeasuredReasonOf(
-                data?.missedRounds,
-                fetchError ?? 'The missed-rounds request completed without returning a payload.'
-              )}
-            />
-          )}
-        </div>
-
-        {/* 7. Round + commit status of the latest observed block, and the
-            derived timeout rate (#941). Round and Number diverge because
-            XDPoS v2 began mid-chain; the timeout rate needs TWO samples over
-            time, so it is Unmeasured (naming "no prior sample yet") on this
-            process's first observation for the chain — never a fabricated
-            rate from one data point. */}
-        <div>
-          <h3 className="text-xs font-medium text-[var(--text-tertiary)] uppercase tracking-wide mb-1">
-            Round &amp; commit status
-          </h3>
-          {loading ? (
-            <p className="text-sm text-[var(--text-tertiary)]">Measuring live…</p>
-          ) : data?.v2Block.measured ? (
-            <>
-              <p className="text-sm text-[var(--text-primary)]">
-                Round {data.v2Block.value.round.toLocaleString()}
-                <span className="text-[var(--text-tertiary)]">
-                  {' '}
-                  · block {data.v2Block.value.number.toLocaleString()}
-                </span>
-              </p>
-              <p className="text-xs mt-0.5">
-                {data.v2Block.value.committed ? (
-                  <span className="text-[var(--success)]">● Committed</span>
-                ) : (
-                  <span className="text-[var(--critical)]">○ Not committed</span>
-                )}
-              </p>
-              <div className="mt-1">
-                <LiveMeasuredTag note="Fetched live from this chain's own RPC (XDPoS_getV2BlockByNumber) and cached briefly." />
-              </div>
-              <div className="mt-1.5">
-                {data.timeoutRate.measured ? (
-                  <p className="text-xs text-[var(--text-tertiary)]">
-                    Timeout rate {Math.round(data.timeoutRate.value.timeoutRate * 100)}%
-                    <span>
+            {/* 6. Missed rounds this epoch (#941) — per-validator
+                accountability, authoritative and client-independent (see
+                lib/xdpos-panel.ts's missedRoundsFromRpcResult doc comment).
+                An empty MissedRounds array from a live response is a REAL
+                measured 0 — visually and structurally distinct from
+                Unmeasured below, never rendered the same way. */}
+            <div>
+              <h3 className="text-xs font-medium text-[var(--text-tertiary)] uppercase tracking-wide mb-1">
+                Missed rounds (this epoch)
+              </h3>
+              {loading ? (
+                <p className="text-sm text-[var(--text-tertiary)]">Measuring live…</p>
+              ) : data?.missedRounds.measured ? (
+                <>
+                  <p className="text-sm text-[var(--text-primary)]">
+                    {data.missedRounds.value.missedCount} missed
+                    <span className="text-[var(--text-tertiary)]">
                       {' '}
-                      ({data.timeoutRate.value.blocksProduced}/{data.timeoutRate.value.roundsElapsed} rounds since
-                      the last sample produced a committed block)
+                      · epoch round {data.missedRounds.value.epochRound.toLocaleString()}
                     </span>
                   </p>
-                ) : (
-                  <UnmeasuredBlock label="Timeout rate: unmeasured" reason={data.timeoutRate.reason} />
-                )}
-              </div>
-            </>
-          ) : (
-            <UnmeasuredBlock
-              reason={unmeasuredReasonOf(
-                data?.v2Block,
-                fetchError ?? 'The v2-block request completed without returning a payload.'
+                  {data.missedRounds.value.missedCount > 0 && (
+                    <ul className="mt-1 space-y-0.5">
+                      {data.missedRounds.value.byValidator.map((v) => {
+                        const match = matchValidatorToCoinbase(v.miner, coinbaseCounts);
+                        return (
+                          <li
+                            key={v.miner}
+                            className="font-mono text-xs text-[var(--text-primary)] flex items-center gap-1 flex-wrap"
+                          >
+                            {truncateValidatorAddress(v.miner)}
+                            <span className="text-[var(--text-tertiary)]">×{v.missed}</span>
+                            {match.matched && (
+                              <InlineNote
+                                summary={`↔ ${match.nodeCount} monitored node${match.nodeCount === 1 ? '' : 's'}`}
+                                detail={COINBASE_MATCH_CAVEAT}
+                              />
+                            )}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                  <div className="mt-1">
+                    <LiveMeasuredTag note="Fetched live from this chain's own RPC (XDPoS_getMissedRoundsInEpochByBlockNum) and cached briefly." />
+                  </div>
+                </>
+              ) : (
+                <UnmeasuredBlock
+                  reason={unmeasuredReasonOf(
+                    data?.missedRounds,
+                    fetchError ?? 'The missed-rounds request completed without returning a payload.'
+                  )}
+                />
               )}
-            />
-          )}
-        </div>
+            </div>
+
+            {/* 7. Round + commit status of the latest observed block, and the
+                derived timeout rate (#941). Round and Number diverge because
+                XDPoS v2 began mid-chain; the timeout rate needs TWO samples
+                over time, so it is Unmeasured (naming "no prior sample yet")
+                on this process's first observation for the chain — never a
+                fabricated rate from one data point. */}
+            <div>
+              <h3 className="text-xs font-medium text-[var(--text-tertiary)] uppercase tracking-wide mb-1">
+                Round &amp; commit status
+              </h3>
+              {loading ? (
+                <p className="text-sm text-[var(--text-tertiary)]">Measuring live…</p>
+              ) : data?.v2Block.measured ? (
+                <>
+                  <p className="text-sm text-[var(--text-primary)]">
+                    Round {data.v2Block.value.round.toLocaleString()}
+                    <span className="text-[var(--text-tertiary)]">
+                      {' '}
+                      · block {data.v2Block.value.number.toLocaleString()}
+                    </span>
+                  </p>
+                  <p className="text-xs mt-0.5">
+                    {data.v2Block.value.committed ? (
+                      <span className="text-[var(--success)]">● Committed</span>
+                    ) : (
+                      <span className="text-[var(--critical)]">○ Not committed</span>
+                    )}
+                  </p>
+                  <div className="mt-1">
+                    <LiveMeasuredTag note="Fetched live from this chain's own RPC (XDPoS_getV2BlockByNumber) and cached briefly." />
+                  </div>
+                  <div className="mt-1.5">
+                    {data.timeoutRate.measured ? (
+                      <p className="text-xs text-[var(--text-tertiary)]">
+                        Timeout rate {Math.round(data.timeoutRate.value.timeoutRate * 100)}%
+                        <span>
+                          {' '}
+                          ({data.timeoutRate.value.blocksProduced}/{data.timeoutRate.value.roundsElapsed} rounds
+                          since the last sample produced a committed block)
+                        </span>
+                      </p>
+                    ) : (
+                      <UnmeasuredBlock label="Timeout rate: unmeasured" reason={data.timeoutRate.reason} />
+                    )}
+                  </div>
+                </>
+              ) : (
+                <UnmeasuredBlock
+                  reason={unmeasuredReasonOf(
+                    data?.v2Block,
+                    fetchError ?? 'The v2-block request completed without returning a payload.'
+                  )}
+                />
+              )}
+            </div>
+          </>
+        )}
 
         {/* 8. Validator rotation (#942 part 2, revised #947) — two tiers,
             labelled differently, never merged:
@@ -987,6 +1055,20 @@ export default function XdposConsensusPanel({
           )}
         </div>
       </div>
+
+      {/* #949 — the collapsed "Not measurable" footer for the three TIER-1-
+          ONLY fields (Penalized validators / Missed rounds / Round & commit
+          status) that structurally can never be measured on a chain with no
+          configured RPC. Only ever rendered when those three tiles are
+          NOT — the two are mutually exclusive on `expectsLiveQuorum`, so a
+          chain never shows both the individual tiles and this note. */}
+      {!expectsLiveQuorum && (
+        <UnmeasurableSetFooter
+          chainId={chainId}
+          fields={['Penalized validators', 'Missed rounds (this epoch)', 'Round & commit status']}
+          reason={`has no dedicated RPC endpoint configured (chainSpecificRpcUrl returned null) — penalized-validator addresses need a live XDPoS_getMasternodesByNumber call, missed-round counts need XDPoS_getMissedRoundsInEpochByBlockNum, and round/commit status needs XDPoS_getV2BlockByNumber. None of these have an observed/registry fallback the way producer identity and quorum do.`}
+        />
+      )}
     </section>
   );
 }
