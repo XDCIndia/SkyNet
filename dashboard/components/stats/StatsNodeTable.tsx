@@ -1132,15 +1132,19 @@ function ChainHeaderRow({
             <span className="text-[var(--text-tertiary)] font-normal">{`· chain ${chainId}`}</span>
           </span>
           <span className="text-[var(--text-tertiary)]">{nodesOnChain.length} nodes</span>
-          {gasPrice.measured ? (
-            <span className="text-[var(--text-secondary)]" title="Median across nodes reporting a gas price on this chain; reported units, not converted">
-              Gas price (median): {gasPrice.value.toLocaleString()}
+          {/* #925 step 6: gas price moves to expansion-only — unitless and
+              meaningless on private nets (same relocation ChainBoard's
+              ChainFactsDisclosure already made for the chain board; this is
+              the drill-in table's own header band). <details>, not title=,
+              so the reason is reachable without a mouse. */}
+          <details className="inline-block text-[var(--text-tertiary)]">
+            <summary className="cursor-pointer list-none underline decoration-dotted">gas price</summary>
+            <span className="ml-1">
+              {gasPrice.measured
+                ? `median ${gasPrice.value.toLocaleString()} — reported units, not converted`
+                : `not reported — ${gasPrice.reason}`}
             </span>
-          ) : (
-            <span className="text-[var(--text-tertiary)]" title={gasPrice.reason}>
-              Gas price: not reported
-            </span>
-          )}
+          </details>
           {country.measured && (
             <span className="text-[var(--text-secondary)]">{country.value}</span>
           )}

@@ -506,14 +506,16 @@ describe('chain header band (#913 de-duplication)', () => {
       makeNode({ name: 'c', chainId: 20931, gasPrice: 1000000 }),
     ];
     const html = renderToString(<StatsNodeTable nodes={nodes} bestBlocks={{}} pageSize={25} />);
-    expect(html).toContain('Gas price (median)');
-    expect(html).toContain('1,000');
+    // #925 step 6: gas price moved to expansion-only (a <details>, always
+    // present in the rendered HTML regardless of open/closed state).
+    expect(html).toContain('gas price');
+    expect(html).toContain('median 1,000 — reported units, not converted');
   });
 
   it('states "not reported" once (never fabricates 0) when no node on the chain reports gas price', () => {
     const nodes = [makeNode({ name: 'a', chainId: 20931, gasPrice: null })];
     const html = renderToString(<StatsNodeTable nodes={nodes} bestBlocks={{}} pageSize={25} />);
-    expect(html).toContain('Gas price: not reported');
+    expect(html).toContain('not reported — no node on this chain reported a gas price');
   });
 
   it('renders one header band per chain, even when rows interleave by block height ("all" mode)', () => {

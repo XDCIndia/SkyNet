@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import dynamic from 'next/dynamic';
 import { Activity } from 'lucide-react';
 import DashboardLayout from '@/components/DashboardLayout';
 import StatsNodeTable, { resolveNodeVerdict } from '@/components/stats/StatsNodeTable';
@@ -25,18 +24,6 @@ import type { FleetNodeEntry } from '@/lib/fleet-verdict';
 import type { Measured } from '@/lib/measured-contract';
 import type { ObservedProducerSet } from '@/lib/xdpos-panel';
 import type { SealingBasis } from '@/lib/observed-sealing';
-
-// Defer echarts (~1.13 MB min / 372 KB gzip) out of the initial /stats
-// bundle — the map renders below the fold and the page is WS-driven anyway.
-// Mirrors the PeerMap/PeerMapChart split on the home page.
-const StatsNodeMap = dynamic(() => import('@/components/stats/StatsNodeMap'), {
-  ssr: false,
-  loading: () => (
-    <div className="flex items-center justify-center h-[300px] sm:h-[350px] lg:h-[450px]">
-      <div className="w-12 h-12 border-4 border-[var(--accent-blue)] border-t-transparent rounded-full animate-spin"></div>
-    </div>
-  ),
-});
 
 // #826: labels come from the single-source-of-truth chain registry
 // (lib/chains.ts) instead of a page-local copy — every chain gets a real
@@ -672,11 +659,16 @@ export default function StatsPageContent({
               stale={chartChainStale}
             />
 
-            {/* ⑥ World map (T11) */}
-            <section aria-label="Node world map" className="card-xdc">
-              <h2 className="text-base font-medium text-[var(--text-primary)] mb-3">Node Map</h2>
-              <StatsNodeMap nodes={filteredNodes} listId={selected} />
-            </section>
+            {/* World map — cut (#925 step 6). Masked IPs + co-located
+                fleets mean a fresh check today still shows exactly ~2
+                distinct points per multi-node chain (e.g. chain 50's 5
+                nodes: Helsinki + Frankfurt) — 1-2 dots carrying about one
+                bit of information, for 450-550px of vertical cost even in
+                the "full" (non-auto-collapsed) state. Phase 4's auto-collapse
+                already conceded this for single-location chains; this goes
+                one step further and removes it everywhere. StatsNodeMap.tsx
+                and lib/stats-map.ts are deleted, not just unused, since
+                nothing else in the app references them. */}
           </>
         )}
       </div>
