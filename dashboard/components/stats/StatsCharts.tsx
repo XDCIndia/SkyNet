@@ -147,10 +147,31 @@ export function sliceWindow<T>(values: Array<T | null> | undefined, labels: Arra
  * mode invert automatically.
  */
 export default function StatsCharts({ series, histogram, topMiners, chainLabel, stale }: StatsChartsProps) {
-  // #523: a chain with no fresh blocks is not "loading" — say what we know.
-  const emptyText = stale
-    ? `No fresh blocks reported on ${chainLabel ?? 'this network'} in the last hour — chain data may be stale`
-    : 'No data yet';
+  // #925 step 6: a chain-wide absence collapses to ONE line, not six.
+  // `stale` (#523) is a fact about the whole scope (this chain has produced
+  // no guarded-fresh block in the last hour) — before this, every one of
+  // Block Time / Difficulty / Transactions / Gas Used / Block Propagation /
+  // Top Miners independently rendered the identical empty-state sentence,
+  // measured at 732px on ?net=747 for one repeated fact. Demoted to a single
+  // short card; the individual charts below are never reached in this case.
+  if (stale) {
+    return (
+      <section aria-label="Block charts" className="card-xdc">
+        <h2 className="text-base font-medium text-[var(--text-primary)] mb-1.5">
+          Block Charts{chainLabel ? ` — ${chainLabel}` : ''}
+        </h2>
+        <p className="text-sm text-[var(--text-secondary)]">
+          No fresh blocks reported on {chainLabel ?? 'this network'} in the last hour — chain data may be stale.
+        </p>
+        <p className="mt-1 text-xs text-[var(--text-tertiary)]">
+          Block time, difficulty, transactions, gas used, propagation and top miners all derive from the same
+          fresh-block feed, so none of the six has anything different to show right now.
+        </p>
+      </section>
+    );
+  }
+
+  const emptyText = 'No data yet';
 
   // #768: keep only the latest window so charts don't render all history.
   const blockTimeWindow = sliceWindow(series?.blockTime, series?.labels);

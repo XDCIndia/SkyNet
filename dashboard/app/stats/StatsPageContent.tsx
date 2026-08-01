@@ -1,14 +1,13 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import dynamic from 'next/dynamic';
 import { Activity } from 'lucide-react';
 import DashboardLayout from '@/components/DashboardLayout';
 import StatsNodeTable, { resolveNodeVerdict } from '@/components/stats/StatsNodeTable';
 import FleetVerdictPanel from '@/components/stats/FleetVerdictPanel';
 import ChainBoard from '@/components/stats/ChainBoard';
 import RecentBlocks from '@/components/stats/RecentBlocks';
-import ClientDiversity from '@/components/stats/ClientDiversity';
+import ClientChainMatrix from '@/components/stats/ClientChainMatrix';
 import XdposConsensusPanel from '@/components/stats/XdposConsensusPanel';
 import BlockPropagationPanel from '@/components/stats/BlockPropagationPanel';
 import ChainLivenessBanner from '@/components/stats/ChainLivenessBanner';
@@ -25,18 +24,6 @@ import type { FleetNodeEntry } from '@/lib/fleet-verdict';
 import type { Measured } from '@/lib/measured-contract';
 import type { ObservedProducerSet } from '@/lib/xdpos-panel';
 import type { SealingBasis } from '@/lib/observed-sealing';
-
-// Defer echarts (~1.13 MB min / 372 KB gzip) out of the initial /stats
-// bundle — the map renders below the fold and the page is WS-driven anyway.
-// Mirrors the PeerMap/PeerMapChart split on the home page.
-const StatsNodeMap = dynamic(() => import('@/components/stats/StatsNodeMap'), {
-  ssr: false,
-  loading: () => (
-    <div className="flex items-center justify-center h-[300px] sm:h-[350px] lg:h-[450px]">
-      <div className="w-12 h-12 border-4 border-[var(--accent-blue)] border-t-transparent rounded-full animate-spin"></div>
-    </div>
-  ),
-});
 
 // #826: labels come from the single-source-of-truth chain registry
 // (lib/chains.ts) instead of a page-local copy — every chain gets a real
@@ -163,6 +150,19 @@ export default function StatsPageContent({
   // (not `filteredNodes`) so a chain's chip is correct even while the
   // selector is scoped to a different chain or 'all'.
   const coinbasesByChain = useMemo(() => coinbaseShareCountsByChain(nodes?.nodes ?? []), [nodes]);
+
+  // #925 step 5: fleet-wide client x chain matrix entries — every fresh
+  // node (not `filteredNodes`, which follows the chain selector; the matrix
+  // deliberately does not), `.active` filtered to match the old per-chain
+  // ClientDiversity panel's own semantics (5-min heartbeat window, not just
+  // the 15-min staleness filter already applied to `nodes.nodes`).
+  const clientMatrixEntries = useMemo(
+    () =>
+      (nodes?.nodes ?? [])
+        .filter((n) => n.active && n.chainId != null)
+        .map((n) => ({ chainId: n.chainId as number, clientType: n.clientType, clientVersion: n.clientVersion })),
+    [nodes]
+  );
 
   // #925 step 2: the chain scope for the fleet verdict/attention list is
   // NOT `chainIds` (network ∪ nodes) — `chainIds` includes every row
@@ -603,26 +603,23 @@ export default function StatsPageContent({
               <BlockPropagationPanel chainId={chartChainId} chainLabel={networkLabel(chartChainId)} />
             )}
 
-            {/* ②b Client diversity (ethernodes-style share of the listed fleet) */}
-            <ClientDiversity
-              entries={filteredNodes.filter(n => n.active).map(n => ({
-                clientType: n.clientType,
-                clientVersion: n.clientVersion,
-              }))}
-              // #909: whole-fleet entries (every chain, not just `selected`)
-              // so the panel can tell "not yet syncing on this network" (the
-              // client runs elsewhere) apart from "not deployed anywhere in
-              // this fleet" (besu, at time of writing). Degenerates
-              // correctly when selected === 'all': entries === fleetEntries,
-              // so every known client is either present or absent-fleet —
-              // there is no "elsewhere" left once the scope IS the fleet.
-              fleetEntries={(nodes.nodes ?? []).filter(n => n.active).map(n => ({
-                clientType: n.clientType,
-                clientVersion: n.clientVersion,
-              }))}
-              context={selected === 'all' ? 'All networks' : networkLabel(selected)}
-              trendLink
-            />
+            {/* ②b Client x chain matrix (#925 step 5) — replaces the
+                per-chain ClientDiversity panel. Fleet-wide by construction:
+                clients as rows, EVERY fresh chain as a column, comparing
+                across chains at once — the design doc's hierarchy puts this
+                at the fleet level (position 4), same tier as the chain
+                board, not the single-chain drill-in (whose own mockup has
+                no client panel at all — a chain's client column is read off
+                the matrix, not repeated per chain).
+                Gated to `selected === 'all'` for the same reason ChainBoard
+                is: RT-SERVER-2 narrows the WS `nodes` payload to ONE chain
+                once a chain is selected, so `freshChainIds`/`nodes.nodes`
+                (which this and the board both read) would silently collapse
+                to a one-column "matrix" — not wrong data, just the wrong
+                shape for what a matrix is for. */}
+            {selected === 'all' && (
+              <ClientChainMatrix entries={clientMatrixEntries} chainIds={freshChainIds} />
+            )}
 
             {/* ③ Node table heading — the network selector is removed
                 (#925 step 3); the chain board above and the "All chains"
@@ -662,11 +659,16 @@ export default function StatsPageContent({
               stale={chartChainStale}
             />
 
-            {/* ⑥ World map (T11) */}
-            <section aria-label="Node world map" className="card-xdc">
-              <h2 className="text-base font-medium text-[var(--text-primary)] mb-3">Node Map</h2>
-              <StatsNodeMap nodes={filteredNodes} listId={selected} />
-            </section>
+            {/* World map — cut (#925 step 6). Masked IPs + co-located
+                fleets mean a fresh check today still shows exactly ~2
+                distinct points per multi-node chain (e.g. chain 50's 5
+                nodes: Helsinki + Frankfurt) — 1-2 dots carrying about one
+                bit of information, for 450-550px of vertical cost even in
+                the "full" (non-auto-collapsed) state. Phase 4's auto-collapse
+                already conceded this for single-location chains; this goes
+                one step further and removes it everywhere. StatsNodeMap.tsx
+                and lib/stats-map.ts are deleted, not just unused, since
+                nothing else in the app references them. */}
           </>
         )}
       </div>

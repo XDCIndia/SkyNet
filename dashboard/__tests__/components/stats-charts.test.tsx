@@ -50,4 +50,42 @@ describe('StatsCharts', () => {
     );
     expect(html).toContain('No data yet');
   });
+
+  // #925 step 6: a chain-wide absence (no fresh blocks) states the fact
+  // ONCE, not six times across Block Time / Difficulty / Transactions /
+  // Gas Used / Block Propagation / Top Miners — the epic's "one scope-level
+  // fact repeated N times collapses to one line" principle, measured at
+  // 732px before this fix on ?net=747.
+  it('collapses the whole block to one line when the chain is stale, instead of six repeated empty charts', () => {
+    const html = renderToString(
+      <StatsCharts
+        series={null}
+        histogram={[]}
+        topMiners={[]}
+        chainLabel="Network 747"
+        stale
+      />
+    );
+    const occurrences = (html.match(/No fresh blocks reported on/g) ?? []).length;
+    expect(occurrences).toBe(1);
+    expect(html).toContain('Network 747');
+    expect(html).not.toContain('Block Time');
+    expect(html).not.toContain('Transactions per Block');
+    expect(html).not.toContain('Top Miners');
+  });
+
+  it('still renders the individual charts (not collapsed) when the chain is not stale, even with no data yet', () => {
+    const html = renderToString(
+      <StatsCharts
+        series={null}
+        histogram={[]}
+        topMiners={[]}
+        chainLabel="Network 747"
+        stale={false}
+      />
+    );
+    expect(html).toContain('Block Time');
+    expect(html).toContain('Top Miners');
+    expect((html.match(/No data yet/g) ?? []).length).toBeGreaterThan(1);
+  });
 });
