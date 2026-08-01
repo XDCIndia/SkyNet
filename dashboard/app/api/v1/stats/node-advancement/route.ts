@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { queryAll } from '@/lib/db';
-import { maskEmbeddedIps } from '@/lib/mask-ip';
+import { buildMaskedKeyedMap } from '@/lib/mask-ip';
 
 export const dynamic = 'force-dynamic';
 
@@ -82,11 +82,13 @@ interface AdvancementRow {
  * node's masked form). Measured against every row in `skynet.nodes` (826
  * rows, active and inactive) at the time this was written: grouping by
  * (chain_id, masked name) produced zero groups with more than one distinct
- * raw name. The collision guard below exists anyway, covering both the
- * masked-vs-masked and masked-vs-raw directions, so a future collision fails
- * safe (both keys omitted entirely, client's existing "not measured"
- * fallback applies) rather than silently attributing one node's import rate
- * to another.
+ * raw name. The dual-keying and collision guard (covering both the
+ * masked-vs-masked and masked-vs-raw directions) live in the shared
+ * `buildMaskedKeyedMap` helper (lib/mask-ip.ts), also used by
+ * node-baselines' identical join (#957's second instance) — a future
+ * collision fails safe (both keys omitted entirely, client's existing "not
+ * measured" fallback applies) rather than silently attributing one node's
+ * import rate to another.
  */
 export async function GET(request: NextRequest) {
   try {
@@ -156,55 +158,22 @@ export async function GET(request: NextRequest) {
       [chainIds, BUCKET_SECONDS]
     );
 
-    const advancement: Record<
-      string,
-      { deltaBlocks: number | null; windowSeconds: number | null; bucketCount: number }
-    > = {};
-
     // #957 — every row claims TWO keys (raw-name and masked-name; see the
-    // route doc comment above for why both are needed), and no key may ever
-    // be silently shared between two DIFFERENT raw node names. `keyOwner`
-    // records which raw name first claimed a given key; a second, different
-    // raw name claiming the same key (whether via its raw or masked form) is
-    // a collision, and every key touched by a collision is dropped entirely
-    // (see `collidedKeys`) rather than one node's rate being attributed to
-    // another. The raw-name key can never collide on its own (UNIQUE(name,
-    // chain_id) on skynet.nodes), but a DIFFERENT row's masked form could
-    // still land on it — `claim` catches that direction too.
-    const keyOwner = new Map<string, string>();
-    const collidedKeys = new Set<string>();
-
-    const claim = (
-      key: string,
-      ownerName: string,
-      value: { deltaBlocks: number | null; windowSeconds: number | null; bucketCount: number }
-    ) => {
-      const owner = keyOwner.get(key);
-      if (owner !== undefined && owner !== ownerName) {
-        collidedKeys.add(key);
-        return;
-      }
-      keyOwner.set(key, ownerName);
-      advancement[key] = value;
-    };
-
-    for (const row of rows) {
-      const value = {
-        deltaBlocks: row.delta_blocks != null ? Number(row.delta_blocks) : null,
-        windowSeconds: row.window_seconds != null ? Number(row.window_seconds) : null,
-        bucketCount: Number(row.bucket_count) || 0,
-      };
-
-      claim(`${row.chain_id}:${row.name}`, row.name, value);
-
-      const maskedName = maskEmbeddedIps(row.name);
-      if (maskedName !== row.name) {
-        claim(`${row.chain_id}:${maskedName}`, row.name, value);
-      }
-    }
-    for (const key of collidedKeys) {
-      delete advancement[key];
-    }
+    // route doc comment above for why both are needed), with a collision
+    // guard that drops (never merges) any key two different raw names both
+    // claim. Shared with node-baselines via `buildMaskedKeyedMap` — see
+    // lib/mask-ip.ts.
+    const advancement = buildMaskedKeyedMap(
+      rows.map((row) => ({
+        chainId: row.chain_id,
+        name: row.name,
+        value: {
+          deltaBlocks: row.delta_blocks != null ? Number(row.delta_blocks) : null,
+          windowSeconds: row.window_seconds != null ? Number(row.window_seconds) : null,
+          bucketCount: Number(row.bucket_count) || 0,
+        },
+      }))
+    );
 
     return NextResponse.json(
       { success: true, data: { advancement }, timestamp: new Date().toISOString() },
