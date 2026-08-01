@@ -180,13 +180,30 @@ function writeLS(key: string, value: string): void {
   try { localStorage.setItem(key, value); } catch { /* ignore */ }
 }
 
+// #930: Sidebar (and everything inside it, including ThemeToggle) is
+// declared per-page rather than in a shared root layout, so it fully
+// unmounts and remounts on every client-side navigation — not just on the
+// real first load. The `mounted` gate below exists for the real hydration
+// mismatch (#389: server can't know resolvedTheme), which only applies to
+// that first mount. This module-level flag remembers that the gate has
+// already been satisfied once on the client, so subsequent remounts (a
+// route change, not a fresh page load) skip the neutral placeholder frame
+// instead of flashing it on every navigation. It intentionally lives outside
+// any component instance — a plain state flag would reset on every one of
+// these remounts and defeat the purpose; resetting to `false` on full page
+// reload (module re-evaluated) is correct, since that IS a real hydration.
+let themeHasHydratedOnClient = false;
+
 // ─── ThemeToggle ─────────────────────────────────────────────────────────────
 
 function ThemeToggle({ collapsed }: { collapsed: boolean }) {
   const { theme, setTheme, resolvedTheme } = useTheme();
-  const [mounted, setMounted] = useState(false);
+  const [mounted, setMounted] = useState(themeHasHydratedOnClient);
 
-  useEffect(() => { setMounted(true); }, []);
+  useEffect(() => {
+    themeHasHydratedOnClient = true;
+    setMounted(true);
+  }, []);
 
   if (!mounted) {
     return (
@@ -519,6 +536,16 @@ interface SidebarContentProps {
  * unmount/remount on every data tick, resetting scroll position, focus, hover
  * states and making buttons feel unresponsive.
  */
+// #931: the nav's scroll position, persisted outside any component instance.
+// Sidebar is declared per-page (not in a shared root layout), so this <nav>
+// is destroyed and recreated on every client-side navigation — a brand new
+// DOM node always starts at scrollTop 0, which reads as an "unpredictable"
+// snap back to the top while browsing. Restoring it from a module-level
+// value (via a ref callback, so it's applied during the commit phase before
+// paint rather than in a post-paint effect) survives that remount without
+// touching the per-page layout structure that causes it.
+let sidebarNavScrollTop = 0;
+
 function SidebarContent({
   collapsed,
   isMobile,
@@ -538,6 +565,17 @@ function SidebarContent({
   mobileSearchRef,
 }: SidebarContentProps) {
   const isExpanded = !collapsed || isMobile;
+
+  // #931: restore the persisted scroll offset as soon as the <nav> DOM node
+  // exists (ref callbacks run synchronously in the commit phase, before the
+  // browser paints), so a remounted nav never visibly flashes at scrollTop 0
+  // before jumping back down.
+  const navRef = useCallback((el: HTMLElement | null) => {
+    if (el) el.scrollTop = sidebarNavScrollTop;
+  }, []);
+  const handleNavScroll = useCallback((e: React.UIEvent<HTMLElement>) => {
+    sidebarNavScrollTop = e.currentTarget.scrollTop;
+  }, []);
 
   return (
     <>
@@ -639,7 +677,12 @@ function SidebarContent({
       )}
 
       {/* Navigation */}
-      <nav className="flex-1 min-h-0 overflow-y-auto py-1 px-2" aria-label="Main navigation">
+      <nav
+        ref={navRef}
+        onScroll={handleNavScroll}
+        className="flex-1 min-h-0 overflow-y-auto py-1 px-2"
+        aria-label="Main navigation"
+      >
         {searchQuery && navGroups.every(g =>
           !g.items.some(item => item.label.toLowerCase().includes(searchQuery.toLowerCase()))
         ) && (
@@ -703,7 +746,7 @@ export default function Sidebar() {
   const pathname = usePathname();
   const router = useRouter();
   const { theme, setTheme, resolvedTheme } = useTheme();
-  const [mounted, setMounted] = useState(false);
+  const [mounted, setMounted] = useState(themeHasHydratedOnClient);
   const [networkStatus, setNetworkStatus] = useState<NetworkStatus | null>(null);
   const [lastFetched, setLastFetched] = useState<number>(0);
   const [statsError, setStatsError] = useState(false);
@@ -720,8 +763,14 @@ export default function Sidebar() {
 
   // Avoid a hydration mismatch for the mobile theme toggle: next-themes resolves
   // the theme on the client, so the server and the first client render must use
-  // identical theme-neutral markup (#389).
-  useEffect(() => { setMounted(true); }, []);
+  // identical theme-neutral markup (#389). #930: gated by the shared
+  // themeHasHydratedOnClient flag (see its definition above ThemeToggle) so
+  // this only shows the neutral placeholder on the true first client mount,
+  // not on every subsequent per-page remount of Sidebar.
+  useEffect(() => {
+    themeHasHydratedOnClient = true;
+    setMounted(true);
+  }, []);
 
   // #82: restore the persisted collapse state. Deliberately done in an effect
   // (not a useState lazy initializer, the pattern the per-group `open` state
