@@ -263,10 +263,10 @@ describe('#912 sealing tri-state (replaces the Miner/Follower ternary)', () => {
     expect(html).toContain('Unknown');
   });
 
-  it('renders mining: true as a "Sealing" badge', () => {
+  it('renders mining: true as a self-reported "Sealing" badge', () => {
     const nodes = [makeNode({ name: 'sealing-node', mining: true })];
     const html = renderToString(<StatsNodeTable nodes={nodes} bestBlocks={{}} pageSize={25} />);
-    expect(html).toContain('Sealing');
+    expect(html).toContain('Sealing (self-reported)');
     expect(html).not.toContain('Follower');
   });
 
@@ -290,56 +290,118 @@ describe('#912 sealing tri-state (replaces the Miner/Follower ternary)', () => {
 });
 
 // =============================================================================
-// #942 part 1 — per-node role classification rendered in the table itself.
-// The non-negotiable regression case: chain 747 has 11 live nodes sharing
-// ONE producer coinbase — this must never render as 11 "Sealing" badges.
+// #942 part 1, revised #946 — per-node role classification rendered in the
+// table itself. The non-negotiable regression case: chain 747 has 11 live
+// nodes sharing ONE producer coinbase — this must never render as 11
+// "Validator (sealing)" badges. #946 replaced the underlying basis
+// (self-reported `mining`) with OBSERVED recency + live-node share count, so
+// the fixture now needs `sealingWindowsByChain` alongside
+// `observedProducersByChain`, and a `nowMs` to resolve recency against.
 // =============================================================================
-describe('#942 part 1 — validator role classification', () => {
+describe('#942 part 1 — validator role classification (revised #946)', () => {
   const PRODUCER = '0x951312719a8a501336ddd0fd2fdf4cd199733157';
-  const producerSet = {
+  const NOW_MS = 1_700_000_000_000;
+  const RECENT_TS = new Date(NOW_MS - 5_000).toISOString(); // 5s ago
+  const STALE_TS = new Date(NOW_MS - 10_000_000).toISOString(); // ~2.8h ago — well beyond the window below
+
+  function producerSetWith(lastBlockTs: string) {
+    return {
+      50: measuredValue({
+        chainId: 50,
+        producers: [{ miner: PRODUCER, blocks: 100, lastBlockNumber: 100, lastBlockTs }],
+        quorum: 1,
+        windowStartBlock: 1,
+        windowEndBlock: 100,
+      }),
+    };
+  }
+  const measuredWindow = {
     50: measuredValue({
       chainId: 50,
-      producers: [{ miner: PRODUCER, blocks: 100 }],
-      quorum: 1,
-      windowStartBlock: 1,
-      windowEndBlock: 100,
+      periodSeconds: 2,
+      periodSource: 'stats_blocks_measured' as const,
+      validatorSetSize: 1,
+      toleranceTurns: 4,
+      windowSeconds: 8,
     }),
   };
+  const unmeasuredWindow = {
+    50: unmeasured('no measured block period for chain 50'),
+  };
 
-  it('CRITICAL: 11 nodes sharing one producer coinbase render exactly 1 "Sealing" badge, never 11', () => {
-    const nodes = Array.from({ length: 11 }, (_, i) =>
-      makeNode({ name: `shared-${i}`, chainId: 50, coinbase: PRODUCER, mining: i === 0 })
-    );
+  it('CRITICAL: 11 nodes sharing one currently-producing coinbase render ZERO "Validator (sealing)" badges — all 11 render the ambiguous state instead', () => {
+    const nodes = Array.from({ length: 11 }, (_, i) => makeNode({ name: `shared-${i}`, chainId: 50, coinbase: PRODUCER, mining: false }));
     const html = renderToString(
-      <StatsNodeTable nodes={nodes} bestBlocks={{}} pageSize={25} observedProducersByChain={producerSet as any} />
+      <StatsNodeTable
+        nodes={nodes}
+        bestBlocks={{}}
+        pageSize={25}
+        observedProducersByChain={producerSetWith(RECENT_TS) as any}
+        sealingWindowsByChain={measuredWindow as any}
+        nowMs={NOW_MS}
+      />
     );
-    expect((html.match(/●\s*Sealing/g) ?? []).length).toBe(1);
-    // The other 10 render the honest middle state instead — never silence, never "Sealing".
-    expect((html.match(/Validator address \(not sealing\)/g) ?? []).length).toBe(10);
+    expect((html.match(/Validator \(sealing\)/g) ?? []).length).toBe(0); // NOT 1, NOT 11.
+    expect((html.match(/Validator \(sealing — 11 nodes carry this address\)/g) ?? []).length).toBe(11);
   });
 
-  it('renders "Validator address (not sealing)" for a producer coinbase with mining: false', () => {
+  it('exactly one live node carrying a currently-producing coinbase renders "Validator (sealing)"', () => {
     const nodes = [makeNode({ name: 'n', chainId: 50, coinbase: PRODUCER, mining: false })];
     const html = renderToString(
-      <StatsNodeTable nodes={nodes} bestBlocks={{}} pageSize={25} observedProducersByChain={producerSet as any} />
+      <StatsNodeTable
+        nodes={nodes}
+        bestBlocks={{}}
+        pageSize={25}
+        observedProducersByChain={producerSetWith(RECENT_TS) as any}
+        sealingWindowsByChain={measuredWindow as any}
+        nowMs={NOW_MS}
+      />
+    );
+    expect(html).toContain('Validator (sealing)');
+  });
+
+  it('renders "Validator address (not sealing)" for a producer coinbase that has not produced within the expected window', () => {
+    const nodes = [makeNode({ name: 'n', chainId: 50, coinbase: PRODUCER, mining: false })];
+    const html = renderToString(
+      <StatsNodeTable
+        nodes={nodes}
+        bestBlocks={{}}
+        pageSize={25}
+        observedProducersByChain={producerSetWith(STALE_TS) as any}
+        sealingWindowsByChain={measuredWindow as any}
+        nowMs={NOW_MS}
+      />
     );
     expect(html).toContain('Validator address (not sealing)');
   });
 
-  it('renders "sealing unreported" naming the client for a producer coinbase with mining: null', () => {
-    const nodes = [
-      makeNode({ name: 'n', chainId: 50, coinbase: PRODUCER, mining: null, clientType: 'besu' }),
-    ];
+  it('renders "sealing unmeasured", never "not sealing", when the chain has no measured sealing-window basis', () => {
+    const nodes = [makeNode({ name: 'n', chainId: 50, coinbase: PRODUCER, mining: false, clientType: 'besu' })];
     const html = renderToString(
-      <StatsNodeTable nodes={nodes} bestBlocks={{}} pageSize={25} observedProducersByChain={producerSet as any} />
+      <StatsNodeTable
+        nodes={nodes}
+        bestBlocks={{}}
+        pageSize={25}
+        observedProducersByChain={producerSetWith(RECENT_TS) as any}
+        sealingWindowsByChain={unmeasuredWindow as any}
+        nowMs={NOW_MS}
+      />
     );
-    expect(html).toContain('sealing unreported');
+    expect(html).toContain('sealing unmeasured');
+    expect(html).not.toContain('not sealing)');
   });
 
   it('renders neither the new badge nor "Follower" for a non-producer coinbase (an ordinary follower stays silent)', () => {
     const nodes = [makeNode({ name: 'n', chainId: 50, coinbase: '0xnotaproducer00000000000000000000000000', mining: false })];
     const html = renderToString(
-      <StatsNodeTable nodes={nodes} bestBlocks={{}} pageSize={25} observedProducersByChain={producerSet as any} />
+      <StatsNodeTable
+        nodes={nodes}
+        bestBlocks={{}}
+        pageSize={25}
+        observedProducersByChain={producerSetWith(RECENT_TS) as any}
+        sealingWindowsByChain={measuredWindow as any}
+        nowMs={NOW_MS}
+      />
     );
     expect(html).not.toContain('Validator address');
     expect(html).not.toContain('Follower');

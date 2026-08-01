@@ -448,6 +448,18 @@ export interface ObservedProducer {
   miner: string;
   /** Blocks this address produced inside the sample window. */
   blocks: number;
+  /**
+   * #946 — the highest block number this address produced inside the sample
+   * window, with that block's own timestamp. Optional: only populated by
+   * callers that pass `lastBlockNumber`/`lastBlockTs` per producer (today,
+   * `lib/observed-chain-activity.ts`'s real fetch); test fixtures that only
+   * care about the quorum-count tier may omit both, exactly as before this
+   * change. This is what lets a producer's OWN observed cadence answer "has
+   * this address produced recently" without a second query — see
+   * `lib/observed-sealing.ts`.
+   */
+  lastBlockNumber?: number;
+  lastBlockTs?: string;
 }
 
 export interface ObservedProducerSet {
@@ -483,13 +495,20 @@ export const OBSERVED_PRODUCER_BASIS_NOTE =
  */
 export function deriveObservedProducerSet(params: {
   chainId: number;
-  producerCounts: ReadonlyArray<{ miner: string | null | undefined; blocks: number }>;
+  producerCounts: ReadonlyArray<{
+    miner: string | null | undefined;
+    blocks: number;
+    /** #946 — see `ObservedProducer`'s own doc comment. Optional; omitted by
+     *  callers/fixtures that only need the quorum-count tier. */
+    lastBlockNumber?: number;
+    lastBlockTs?: string;
+  }>;
   windowStartBlock: number;
   windowEndBlock: number;
 }): Measured<ObservedProducerSet> {
   const { chainId, producerCounts, windowStartBlock, windowEndBlock } = params;
   const real = producerCounts.filter(
-    (p): p is { miner: string; blocks: number } =>
+    (p): p is { miner: string; blocks: number; lastBlockNumber?: number; lastBlockTs?: string } =>
       !!p.miner && !isZeroAddress(p.miner) && p.blocks > 0
   );
 
@@ -500,7 +519,12 @@ export function deriveObservedProducerSet(params: {
   }
 
   const producers = real
-    .map((p) => ({ miner: p.miner.toLowerCase(), blocks: p.blocks }))
+    .map((p) => ({
+      miner: p.miner.toLowerCase(),
+      blocks: p.blocks,
+      ...(p.lastBlockNumber != null ? { lastBlockNumber: p.lastBlockNumber } : {}),
+      ...(p.lastBlockTs != null ? { lastBlockTs: p.lastBlockTs } : {}),
+    }))
     .sort((a, b) => b.blocks - a.blocks);
 
   return measuredValue<ObservedProducerSet>({

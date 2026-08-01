@@ -1,16 +1,22 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { queryOne } from '@/lib/db';
 import { getCurrentEpoch } from '@/lib/consensus-epoch';
-import { chainSpecificRpcUrl } from '@/lib/rpc';
 import { withCacheMem, memGet, memSet } from '@/lib/cache';
 import { getObservedChainActivity } from '@/lib/observed-chain-activity';
-import { unmeasured, type Measured } from '@/lib/measured-contract';
+import { measuredValue, unmeasured, type Measured } from '@/lib/measured-contract';
+import { callXdposRpc, hasConfiguredRpc, getNetworkConsensusConfig } from '@/lib/xdpos-rpc';
+import {
+  resolveSealingBasis,
+  deriveStaleProducers,
+  assessRotationReliability,
+  type SealingBasis,
+  type StaleProducer,
+} from '@/lib/observed-sealing';
 import {
   MASTERNODE_SNAPSHOT_CHAIN_ID,
   validatorSetForChain,
   liveQuorumFromRpcResult,
   missedRoundsFromRpcResult,
-  networkConsensusConfigFromRpcResult,
   v2BlockFromRpcResult,
   deriveTimeoutRate,
   type ValidatorSetCounts,
@@ -35,71 +41,13 @@ export const dynamic = 'force-dynamic';
 const LIVE_QUORUM_RPC_TIMEOUT_MS = 2_500;
 const LIVE_QUORUM_CACHE_TTL_MS = 20_000;
 
-/**
- * Shared low-level XDPoS JSON-RPC caller (#941) — every method this route
- * fetches (getMasternodesByNumber, and #941's getMissedRoundsInEpochByBlockNum
- * / networkInformation / getV2BlockByNumber) goes through this one place for
- * URL resolution, timeout and error-message shape, so the four fetchers
- * cannot drift into subtly different failure behaviour.
- *
- * chainSpecificRpcUrl(), never getRpcUrl() — getRpcUrl() silently falls back
- * to mainnet for any chain without its own rpcEnvKey (#826), which would
- * report mainnet's consensus state mislabeled as this chain's — the worst
- * possible version of that bug for data this sensitive (misattributing real
- * validator misbehaviour to the wrong operators).
- */
-async function callXdposRpc(
-  chainId: number,
-  method: string,
-  params: unknown[],
-  timeoutMs: number
-): Promise<{ ok: true; result: unknown } | { ok: false; reason: string }> {
-  const rpcUrl = chainSpecificRpcUrl(chainId);
-  if (!rpcUrl) {
-    return {
-      ok: false,
-      reason: `Chain ${chainId} has no dedicated RPC endpoint configured (chainSpecificRpcUrl returned null) — cannot measure ${method}.`,
-    };
-  }
-
-  let response: Response;
-  try {
-    response = await fetch(rpcUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-  } catch (err: any) {
-    const timedOut = err?.name === 'TimeoutError' || err?.name === 'AbortError';
-    return {
-      ok: false,
-      reason: timedOut
-        ? `Chain ${chainId}'s RPC endpoint did not respond to ${method} within ${timeoutMs}ms.`
-        : `Chain ${chainId}'s RPC request for ${method} failed: ${err?.message ?? String(err)}.`,
-    };
-  }
-
-  if (!response.ok) {
-    return { ok: false, reason: `Chain ${chainId}'s RPC endpoint responded with HTTP ${response.status} to ${method}.` };
-  }
-
-  let json: any;
-  try {
-    json = await response.json();
-  } catch {
-    return { ok: false, reason: `Chain ${chainId}'s RPC endpoint returned a non-JSON response to ${method}.` };
-  }
-
-  if (json?.error) {
-    return {
-      ok: false,
-      reason: `Chain ${chainId}'s RPC endpoint returned a JSON-RPC error for ${method}: ${json.error.message ?? 'unknown error'}.`,
-    };
-  }
-
-  return { ok: true, result: json?.result };
-}
+// `callXdposRpc`/`hasConfiguredRpc` moved to lib/xdpos-rpc.ts (#946) — the
+// fleet-wide `/api/v1/stats/observed-producers` route needs the same
+// XDPoS_networkInformation fetch (via `getNetworkConsensusConfig`, also
+// moved there) for its sealing-window derivation, and duplicating the RPC
+// caller a second time would let the two drift. Imported at the top of this
+// file; behaviour is unchanged (same cache key prefix `xdpos-network-info:`,
+// same timeout/error shape).
 
 async function fetchLiveQuorumUncached(chainId: number): Promise<Measured<LiveQuorumInfo>> {
   const call = await callXdposRpc(chainId, 'XDPoS_getMasternodesByNumber', ['latest'], LIVE_QUORUM_RPC_TIMEOUT_MS);
@@ -121,11 +69,6 @@ function getLiveQuorum(chainId: number): Promise<Measured<LiveQuorumInfo>> {
   );
 }
 
-/** Whether this chain has its own configured RPC endpoint at all — a cheap, env-value-free check so chains with none (5151, 34093, every unregistered chain) never even attempt a fetch chainSpecificRpcUrl() would refuse anyway. */
-function hasConfiguredRpc(chainId: number): boolean {
-  return chainSpecificRpcUrl(chainId) !== null;
-}
-
 // ---------------------------------------------------------------------------
 // #941 — missed rounds, measured epoch/period, round + commit status +
 // derived timeout rate. Every one of these is TIER 1 ONLY (no observed/
@@ -137,10 +80,6 @@ function hasConfiguredRpc(chainId: number): boolean {
 // ---------------------------------------------------------------------------
 const MISSED_ROUNDS_CACHE_TTL_MS = 20_000;
 const V2_BLOCK_CACHE_TTL_MS = 20_000;
-// Consensus config (epochLength/period) is effectively static per chain
-// (changes only on a hardfork) — a much longer TTL than the two above is
-// deliberate, not an oversight.
-const NETWORK_INFO_CACHE_TTL_MS = 300_000;
 // How long the previous XDPoS_getV2BlockByNumber sample is retained for the
 // timeout-rate delta (memGet/memSet, NOT withCacheMem — this is cross-cycle
 // bookkeeping, not a response cache). Long enough to bridge a few
@@ -162,19 +101,6 @@ async function fetchMissedRoundsUncached(chainId: number): Promise<Measured<Miss
 function getMissedRounds(chainId: number): Promise<Measured<MissedRoundsInfo>> {
   return withCacheMem(`xdpos-missed-rounds:${chainId}`, MISSED_ROUNDS_CACHE_TTL_MS, () =>
     fetchMissedRoundsUncached(chainId)
-  );
-}
-
-async function fetchNetworkConsensusConfigUncached(chainId: number): Promise<Measured<NetworkConsensusConfig>> {
-  const call = await callXdposRpc(chainId, 'XDPoS_networkInformation', [], LIVE_QUORUM_RPC_TIMEOUT_MS);
-  if (!call.ok) return unmeasured<NetworkConsensusConfig>(call.reason);
-  return networkConsensusConfigFromRpcResult(chainId, call.result as any);
-}
-
-/** Cached wrapper — long TTL (NETWORK_INFO_CACHE_TTL_MS), consensus config essentially never changes outside a hardfork. */
-function getNetworkConsensusConfig(chainId: number): Promise<Measured<NetworkConsensusConfig>> {
-  return withCacheMem(`xdpos-network-info:${chainId}`, NETWORK_INFO_CACHE_TTL_MS, () =>
-    fetchNetworkConsensusConfigUncached(chainId)
   );
 }
 
@@ -398,6 +324,48 @@ export async function GET(request: NextRequest) {
     // fired concurrently with it above.
     const timeoutRate = getTimeoutRate(chainId, v2Block);
 
+    // #947 — the Validator Rotation tile's per-block "expected X got Y"
+    // deviations do not fit the full window (live-measured 2026-08-01: every
+    // non-RPC chain with production showed MORE deviations than full cycles
+    // observed, 2.6x-7.15x). `rotationReliability` states that measured
+    // unfit-ness explicitly rather than letting the client render an
+    // unbounded, untrustworthy deviations list. `staleProducers` is the
+    // signal #947 asks to fall back to instead: which cycle members have
+    // produced NOTHING within this chain's own #946 sealing window — a real,
+    // defensible fact, reusing the SAME window arithmetic #946 already
+    // derives (never a second threshold invented for this tile).
+    let rotationReliability: { reliable: boolean; reason: string } | null = null;
+    let staleProducers: StaleProducer[] | null = null;
+    let sealingWindow: Measured<SealingBasis> | null = null;
+    if (observedRotation?.measured) {
+      rotationReliability = assessRotationReliability(observedRotation.value);
+      const validatorSetSize: Measured<number> = observedProducers?.measured
+        ? measuredValue(observedProducers.value.producers.length)
+        : unmeasured<number>(observedProducers?.reason ?? `No observed producer set for chain ${chainId}.`);
+      sealingWindow = resolveSealingBasis({
+        chainId,
+        period: observedActivity?.blockPeriodSeconds ?? unmeasured<number>(`No observed activity for chain ${chainId}.`),
+        periodSource: 'stats_blocks_measured',
+        validatorSetSize,
+      });
+      if (sealingWindow.measured && observedProducers?.measured) {
+        const lastByAddress = new Map(
+          observedProducers.value.producers
+            .filter((p): p is typeof p & { lastBlockNumber: number; lastBlockTs: string } =>
+              p.lastBlockNumber != null && p.lastBlockTs != null
+            )
+            .map((p) => [p.miner, { lastBlockNumber: p.lastBlockNumber, lastBlockTs: p.lastBlockTs }])
+        );
+        staleProducers = deriveStaleProducers({
+          cycle: observedRotation.value.cycle,
+          lastByAddress,
+          windowSeconds: sealingWindow.value.windowSeconds,
+          toleranceTurns: sealingWindow.value.toleranceTurns,
+          nowMs: Date.now(),
+        });
+      }
+    }
+
     return NextResponse.json(
       {
         success: true,
@@ -408,6 +376,9 @@ export async function GET(request: NextRequest) {
           liveQuorum,
           observedProducers,
           observedRotation,
+          rotationReliability,
+          staleProducers,
+          sealingWindow,
           missedRounds,
           networkConsensusConfig,
           v2Block,

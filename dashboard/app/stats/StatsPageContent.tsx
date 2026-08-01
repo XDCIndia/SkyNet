@@ -24,6 +24,7 @@ import { buildChainVerdictContext, type ChainVerdictContext, type NodeBaselineIn
 import type { FleetNodeEntry } from '@/lib/fleet-verdict';
 import type { Measured } from '@/lib/measured-contract';
 import type { ObservedProducerSet } from '@/lib/xdpos-panel';
+import type { SealingBasis } from '@/lib/observed-sealing';
 
 // Defer echarts (~1.13 MB min / 372 KB gzip) out of the initial /stats
 // bundle — the map renders below the fold and the page is WS-driven anyway.
@@ -316,6 +317,12 @@ export default function StatsPageContent({
   const [observedProducersByChain, setObservedProducersByChain] = useState<
     Record<number, Measured<ObservedProducerSet>>
   >({});
+  // #946 — the same batch fetch above now also returns `sealingWindows`
+  // (period × observed validator-set size × the data-justified tolerance,
+  // per chain): the basis `StatsNodeTable`'s `resolveNodeSealingState` needs
+  // to turn a coinbase's last-produced block into a sealing/ambiguous/not-
+  // sealing verdict. One fetch, one state update — not a second route.
+  const [sealingWindowsByChain, setSealingWindowsByChain] = useState<Record<number, Measured<SealingBasis>>>({});
   useEffect(() => {
     if (freshChainIdsKey === '') return;
     let cancelled = false;
@@ -323,7 +330,10 @@ export default function StatsPageContent({
       fetch(`/api/v1/stats/observed-producers?chainIds=${freshChainIdsKey}`)
         .then((res) => (res.ok ? res.json() : null))
         .then((json) => {
-          if (!cancelled && json?.success) setObservedProducersByChain(json.data.producers ?? {});
+          if (!cancelled && json?.success) {
+            setObservedProducersByChain(json.data.producers ?? {});
+            setSealingWindowsByChain(json.data.sealingWindows ?? {});
+          }
         })
         .catch(() => {
           // Network/route failure: keep whatever was last fetched rather
@@ -638,6 +648,8 @@ export default function StatsPageContent({
                 // keeps today's full-census behaviour unchanged.
                 exceptionsFirst={selected === 'all'}
                 observedProducersByChain={observedProducersByChain}
+                sealingWindowsByChain={sealingWindowsByChain}
+                nowMs={now}
               />
             </div>
 
