@@ -413,14 +413,34 @@ export default function StatsPageContent({
     return map;
   }, [nodes, rawAdvancement]);
 
-  // Fleet-wide (never scoped to `selected`/`filteredNodes`) chain liveness +
-  // per-node verdict inputs for the new verdict line + attention list.
-  // Reuses `chainVerdictContext`/`nodeBaselines` computed above and
+  // #954 R2: the chain-id set the verdict panel scores is `freshChainIds`
+  // PLUS the currently drilled-into chain (`selected`), even when that
+  // chain currently has zero actively-reporting nodes. Without this, a
+  // stalled chain with no active nodes (e.g. `?net=747`) is invisible to
+  // `freshChainIds` (which only includes chains with >=1 entry in the
+  // already-narrowed `nodes.nodes` — see that memo's own doc comment), so
+  // `fleetChainInputs`/`fleetNodeVerdicts` both come back empty on that
+  // exact render (RT-SERVER-2 has already narrowed the WHOLE `nodes`/
+  // `blocks` WS payload to just this one chain) and `buildFleetVerdict`
+  // hits its "no chains reporting yet" branch — "NOT FULLY MEASURED ... No
+  // exceptions among what has been measured" rendered directly above the
+  // red "stalled 6h 22m" banner, which already knows better from the SAME
+  // `chainVerdictContext[chartChainId]` this reuses verbatim (never a
+  // second liveness rule — see ChainLivenessBanner's own doc comment for
+  // the precedent this follows).
+  const verdictChainIds = useMemo(() => {
+    if (selected === 'all' || freshChainIds.includes(selected)) return freshChainIds;
+    return [...freshChainIds, selected].sort((a, b) => a - b);
+  }, [freshChainIds, selected]);
+
+  // Fleet-wide (never scoped to `filteredNodes`) chain liveness + per-node
+  // verdict inputs for the new verdict line + attention list. Reuses
+  // `chainVerdictContext`/`nodeBaselines` computed above and
   // `resolveNodeVerdict` (already exported by StatsNodeTable for exactly
   // this kind of direct reuse) — no second liveness/lag rule.
   const fleetChainInputs = useMemo(() => {
     const allNodes = nodes?.nodes ?? [];
-    return freshChainIds.map((chainId) => {
+    return verdictChainIds.map((chainId) => {
       const ctx = chainVerdictContext[chainId];
       const activeNodeCount = allNodes.filter((n) => n.chainId === chainId && n.active).length;
       return {
@@ -431,7 +451,7 @@ export default function StatsPageContent({
         activeNodeCount,
       };
     });
-  }, [freshChainIds, chainVerdictContext, nodes]);
+  }, [verdictChainIds, chainVerdictContext, nodes]);
 
   const fleetNodeVerdicts = useMemo(() => {
     const out: FleetNodeEntry[] = [];
