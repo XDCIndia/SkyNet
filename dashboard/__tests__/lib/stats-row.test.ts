@@ -349,104 +349,185 @@ describe('matchesLatestProducer', () => {
 });
 
 // ===========================================================================
-// #942 part 1 — deriveNodeRole. The non-negotiable fixture: chain 747 has 11
-// live nodes sharing ONE producer coinbase, and this must NEVER collapse to
-// "11 sealing validators" — only the nodes that also self-report
-// `mining: true` are `sealing_validator`; the rest of the sharers must land
-// in one of the two honest middle states.
+// #942 part 1 / #946 — deriveNodeRole. The non-negotiable fixture: chain 747
+// has 11 live nodes sharing ONE producer coinbase, and this must NEVER
+// collapse to "11 sealing validators". #946 replaced the ORIGINAL basis
+// (self-reported `mining`) with OBSERVED recency + how many live monitored
+// nodes carry the coinbase — so the 11-sharer fixture now proves the
+// stronger claim the issue actually requires: when N (>1) nodes share a
+// currently-producing coinbase, ALL N read `sealing_ambiguous` and ZERO read
+// `sealing_validator` — never one, never all eleven.
 // ===========================================================================
-describe('deriveNodeRole (#942 part 1)', () => {
+describe('deriveNodeRole (#942 part 1, revised #946)', () => {
   const PRODUCER = '0x951312719a8a501336ddd0fd2fdf4cd199733157';
   const producers = new Set([PRODUCER]);
+  const AGREE = { measured: true as const, value: false };
+  const NOW = 1_000_000;
 
-  it('CRITICAL: 11 nodes sharing one producer coinbase must NOT all resolve to sealing_validator', () => {
-    // 1 of the 11 actually reports sealing; the rest share the same
-    // configured coinbase (a shared etherbase) but are not the one sealing.
-    const nodes = Array.from({ length: 11 }, (_, i) => ({
-      coinbase: PRODUCER,
-      mining: i === 0 ? true : false,
-    }));
-    const roles = nodes.map((n) => deriveNodeRole(n, 'geth', producers));
-    const sealingCount = roles.filter((r) => r.state === 'sealing_validator').length;
-    expect(sealingCount).toBe(1); // NOT 11 — the exact defect this issue exists to prevent.
-    expect(roles.filter((r) => r.state === 'configured_not_sealing')).toHaveLength(10);
+  const sealingOne = { state: 'sealing' as const, lastBlockNumber: 100, ageSeconds: 5 };
+  const sealingAmbiguous11 = { state: 'ambiguous' as const, nodeCount: 11, lastBlockNumber: 100, ageSeconds: 5 };
+  const notSealing = { state: 'not_sealing' as const, lastBlockNumber: 90, ageSeconds: 900, windowSeconds: 400, toleranceTurns: 4 };
+  const unmeasuredSealing = { state: 'unmeasured' as const, reason: 'no measured block period for this chain' };
+
+  it('CRITICAL: 11 nodes sharing one currently-sealing producer coinbase must ALL resolve to sealing_ambiguous, NONE to sealing_validator', () => {
+    const nodes = Array.from({ length: 11 }, () => ({ coinbase: PRODUCER, mining: false }));
+    const roles = nodes.map((n) => deriveNodeRole(n, 'geth', producers, sealingAmbiguous11));
+    expect(roles.filter((r) => r.state === 'sealing_validator')).toHaveLength(0); // NOT 1, NOT 11 — the exact defect class this issue exists to prevent.
+    expect(roles.filter((r) => r.state === 'sealing_ambiguous')).toHaveLength(11);
   });
 
-  it('producer coinbase + mining true -> sealing_validator', () => {
-    expect(deriveNodeRole({ coinbase: PRODUCER, mining: true }, 'geth', producers)).toEqual({
+  it('producer coinbase + sealing state "sealing" (exactly 1 node carries it) -> sealing_validator, with block/age', () => {
+    const role = deriveNodeRole({ coinbase: PRODUCER, mining: null }, 'geth', producers, sealingOne);
+    expect(role).toEqual({
       state: 'sealing_validator',
+      lastBlockNumber: 100,
+      ageSeconds: 5,
+      selfReportedMining: { measured: false, value: null, reason: expect.any(String) },
     });
   });
 
-  it('producer coinbase + mining false -> configured_not_sealing (never "miner")', () => {
-    expect(deriveNodeRole({ coinbase: PRODUCER, mining: false }, 'geth', producers)).toEqual({
-      state: 'configured_not_sealing',
+  it('producer coinbase + sealing state "ambiguous" -> sealing_ambiguous, with nodeCount/block/age', () => {
+    const role = deriveNodeRole({ coinbase: PRODUCER, mining: false }, 'geth', producers, sealingAmbiguous11);
+    expect(role).toEqual({
+      state: 'sealing_ambiguous',
+      nodeCount: 11,
+      lastBlockNumber: 100,
+      ageSeconds: 5,
+      selfReportedMining: AGREE,
     });
   });
 
-  it('producer coinbase + mining null -> sealing_unreported, naming the client', () => {
-    expect(deriveNodeRole({ coinbase: PRODUCER, mining: null }, 'besu', producers)).toEqual({
-      state: 'sealing_unreported',
-      client: 'besu',
+  it('producer coinbase + sealing state "not_sealing" -> validator_not_sealing, with window/tolerance', () => {
+    const role = deriveNodeRole({ coinbase: PRODUCER, mining: false }, 'geth', producers, notSealing);
+    expect(role).toEqual({
+      state: 'validator_not_sealing',
+      lastBlockNumber: 90,
+      ageSeconds: 900,
+      windowSeconds: 400,
+      toleranceTurns: 4,
+      selfReportedMining: AGREE,
     });
   });
 
-  it('non-producer coinbase -> follower, regardless of mining', () => {
-    expect(deriveNodeRole({ coinbase: '0xdeadbeef00000000000000000000000000dead', mining: true }, 'geth', producers)).toEqual({
+  it('producer coinbase + sealing state "unmeasured" -> validator_sealing_unmeasured, naming the reason (never "not sealing")', () => {
+    const role = deriveNodeRole({ coinbase: PRODUCER, mining: true }, 'geth', producers, unmeasuredSealing);
+    expect(role).toEqual({ state: 'validator_sealing_unmeasured', reason: unmeasuredSealing.reason });
+  });
+
+  it('producer coinbase + no sealing data passed at all -> follower, never a fabricated sealing claim', () => {
+    expect(deriveNodeRole({ coinbase: PRODUCER, mining: true }, 'geth', producers, null)).toEqual({ state: 'follower' });
+    expect(deriveNodeRole({ coinbase: PRODUCER, mining: true }, 'geth', producers, undefined)).toEqual({
       state: 'follower',
     });
   });
 
+  it('non-producer coinbase -> follower, regardless of sealing state passed', () => {
+    expect(
+      deriveNodeRole(
+        { coinbase: '0xdeadbeef00000000000000000000000000dead', mining: true },
+        'geth',
+        producers,
+        sealingOne
+      )
+    ).toEqual({ state: 'follower' });
+  });
+
   it('no coinbase reported -> no_etherbase', () => {
-    expect(deriveNodeRole({ coinbase: null, mining: true }, 'geth', producers)).toEqual({ state: 'no_etherbase' });
+    expect(deriveNodeRole({ coinbase: null, mining: true }, 'geth', producers, sealingOne)).toEqual({
+      state: 'no_etherbase',
+    });
   });
 
   it('zero-address coinbase -> no_etherbase (#935 reuse, not a distinct third "empty" state)', () => {
-    expect(deriveNodeRole({ coinbase: ZERO_ADDRESS, mining: true }, 'geth', producers)).toEqual({
+    expect(deriveNodeRole({ coinbase: ZERO_ADDRESS, mining: true }, 'geth', producers, sealingOne)).toEqual({
       state: 'no_etherbase',
     });
   });
 
   it('no producer-address data at all (route not resolved / chain has nothing observable) -> follower, never a fabricated sealing claim', () => {
-    expect(deriveNodeRole({ coinbase: PRODUCER, mining: true }, 'geth', null)).toEqual({ state: 'follower' });
-    expect(deriveNodeRole({ coinbase: PRODUCER, mining: true }, 'geth', undefined)).toEqual({ state: 'follower' });
+    expect(deriveNodeRole({ coinbase: PRODUCER, mining: true }, 'geth', null, sealingOne)).toEqual({
+      state: 'follower',
+    });
+    expect(deriveNodeRole({ coinbase: PRODUCER, mining: true }, 'geth', undefined, sealingOne)).toEqual({
+      state: 'follower',
+    });
   });
 
   it('matches the producer set case-insensitively', () => {
-    expect(deriveNodeRole({ coinbase: PRODUCER.toUpperCase(), mining: true }, 'geth', producers)).toEqual({
-      state: 'sealing_validator',
-    });
+    const role = deriveNodeRole({ coinbase: PRODUCER.toUpperCase(), mining: null }, 'geth', producers, sealingOne);
+    expect(role.state).toBe('sealing_validator');
   });
 
   it('FOLLOWER_REASON never uses the rejected "not available"/"no data" wording', () => {
     expect(FOLLOWER_REASON.toLowerCase()).not.toContain('not available');
     expect(FOLLOWER_REASON.toLowerCase()).not.toContain('no data');
   });
+
+  // NOW is unused directly by deriveNodeRole (the caller resolves ageSeconds
+  // before calling it) — retained as a fixture constant so future tests
+  // adding a nowMs-driven case have a single obvious value to reuse.
+  void NOW;
 });
 
-describe('nodeRoleCopy (#942 part 1) — one place for badge + detail text, all 5 states', () => {
-  it('sealing_validator', () => {
-    const { badge, detail } = nodeRoleCopy({ state: 'sealing_validator' }, { state: 'configured', address: '0xabc' });
+describe('nodeRoleCopy (#942 part 1, revised #946) — one place for badge + detail text, all 6 states', () => {
+  const AGREE = { measured: true as const, value: true };
+  const DISAGREE = { measured: true as const, value: false };
+  const UNREPORTED = { measured: false as const, value: null, reason: 'node did not report a mining/sealing status' };
+
+  it('sealing_validator — names the block and age, and agreement with self-report', () => {
+    const { badge, detail } = nodeRoleCopy(
+      { state: 'sealing_validator', lastBlockNumber: 105_582_952, ageSeconds: 8, selfReportedMining: AGREE },
+      { state: 'configured', address: '0xabc' }
+    );
     expect(badge).toBe('Validator (sealing)');
+    expect(detail).toContain('105,582,952');
     expect(detail.toLowerCase()).toContain('sealing right now');
+    expect(detail.toLowerCase()).toContain('agrees');
   });
 
-  it('configured_not_sealing — names the shared-etherbase caveat', () => {
+  it('sealing_validator — flags a disagreement with self-reported mining as informative, never overriding the verdict', () => {
+    const { detail } = nodeRoleCopy(
+      { state: 'sealing_validator', lastBlockNumber: 1, ageSeconds: 1, selfReportedMining: DISAGREE },
+      { state: 'configured', address: '0xabc' }
+    );
+    expect(detail.toUpperCase()).toContain('DISAGREES');
+  });
+
+  it('sealing_ambiguous — states the address is sealing AND that the instance cannot be determined, names N', () => {
     const { badge, detail } = nodeRoleCopy(
-      { state: 'configured_not_sealing' },
+      { state: 'sealing_ambiguous', nodeCount: 11, lastBlockNumber: 240_562, ageSeconds: 2, selfReportedMining: UNREPORTED },
+      { state: 'configured', address: '0xabc' }
+    );
+    expect(badge).toContain('11');
+    expect(detail).toContain('11');
+    expect(detail.toLowerCase()).toContain('cannot be determined');
+  });
+
+  it('validator_not_sealing — names the block/age AND the expected window + tolerance', () => {
+    const { badge, detail } = nodeRoleCopy(
+      {
+        state: 'validator_not_sealing',
+        lastBlockNumber: 22_340,
+        ageSeconds: 900,
+        windowSeconds: 400,
+        toleranceTurns: 4,
+        selfReportedMining: AGREE,
+      },
       { state: 'configured', address: '0xabc' }
     );
     expect(badge).toBe('Validator address (not sealing)');
     expect(detail).toContain('#935');
+    expect(detail.toLowerCase()).toContain('window');
   });
 
-  it('sealing_unreported — names the client in both badge and detail', () => {
+  it('validator_sealing_unmeasured — names the reason, never renders as "not sealing"', () => {
     const { badge, detail } = nodeRoleCopy(
-      { state: 'sealing_unreported', client: 'besu' },
+      { state: 'validator_sealing_unmeasured', reason: 'no measured block period for this chain' },
       { state: 'configured', address: '0xabc' }
     );
-    expect(badge).toContain('besu');
-    expect(detail).toContain('besu');
+    expect(badge.toLowerCase()).toContain('unmeasured');
+    expect(detail).toContain('no measured block period for this chain');
+    expect(detail.toLowerCase()).not.toContain('not sealing');
   });
 
   it('follower — reuses FOLLOWER_REASON verbatim', () => {

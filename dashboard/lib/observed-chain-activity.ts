@@ -37,6 +37,7 @@ import {
   type ObservedProducerSet,
   type ObservedRotationInfo,
 } from './xdpos-panel';
+import { deriveObservedBlockPeriod } from './observed-sealing';
 
 /** Same window #935 settled on (5,000 blocks, ~6ms worst-case measured) — see this module's header. */
 export const OBSERVED_ACTIVITY_WINDOW_BLOCKS = 5_000;
@@ -46,6 +47,14 @@ export const OBSERVED_ACTIVITY_CACHE_TTL_MS = 60_000;
 export interface ObservedChainActivity {
   producers: Measured<ObservedProducerSet>;
   rotation: Measured<ObservedRotationInfo>;
+  /** #946 — this chain's own measured block period (seconds), derived from
+   *  the SAME rows this query already fetched (no third scan) — see
+   *  `lib/observed-sealing.ts`'s `deriveObservedBlockPeriod`. `unmeasured`
+   *  when fewer than 2 usable intervals exist in the window. Chains WITH a
+   *  configured RPC (50/51) get a MORE authoritative period from #944's
+   *  `XDPoS_networkInformation` instead — route callers prefer that source
+   *  when it is available and only fall back to this one otherwise. */
+  blockPeriodSeconds: Measured<number>;
 }
 
 async function fetchObservedChainActivityUncached(chainId: number): Promise<ObservedChainActivity> {
@@ -59,6 +68,7 @@ async function fetchObservedChainActivityUncached(chainId: number): Promise<Obse
     return {
       producers: unmeasured<ObservedProducerSet>(reason),
       rotation: unmeasured<ObservedRotationInfo>(reason),
+      blockPeriodSeconds: unmeasured<number>(reason),
     };
   }
 
@@ -68,9 +78,13 @@ async function fetchObservedChainActivityUncached(chainId: number): Promise<Obse
 
   // ONE ordered SELECT — both the aggregate counts and the sequence are
   // derived from these same rows in JS below, rather than issuing a second
-  // GROUP BY query for the counts.
-  const rows = await queryAll<{ number: string | number; miner: string | null }>(
-    `SELECT number, miner
+  // GROUP BY query for the counts. #946 adds `block_ts` to this SAME query
+  // (one extra column, not an extra scan) so the per-producer "last block
+  // number AND when" (needed to derive observed sealing) comes from these
+  // same rows too — see the per-producer `lastBlockNumber`/`lastBlockTs`
+  // tracking below.
+  const rows = await queryAll<{ number: string | number; miner: string | null; block_ts: string | null }>(
+    `SELECT number, miner, block_ts
      FROM skynet.stats_blocks
      WHERE chain_id = $1
        AND number > $2
@@ -78,23 +92,48 @@ async function fetchObservedChainActivityUncached(chainId: number): Promise<Obse
     [chainId, windowStart]
   );
   const samples = rows.map((r) => ({ number: Number(r.number), miner: r.miner }));
+  // #946 — same rows, normalized numeric `number` (the DB driver may return
+  // BIGINT columns as strings) for the period measurement below.
+  const periodSamples = rows.map((r) => ({ number: Number(r.number), block_ts: r.block_ts }));
 
+  // Rows arrive newest-first (`ORDER BY number DESC`), so the FIRST row seen
+  // for a given miner during this single pass is automatically that miner's
+  // highest (most recent) block number in the window — captured once, never
+  // overwritten by an older row encountered later in the same loop.
   const producerCounts = new Map<string, number>();
-  for (const s of samples) {
-    if (!s.miner || isZeroAddress(s.miner)) continue;
-    const lower = s.miner.toLowerCase();
+  const producerLastBlock = new Map<string, { lastBlockNumber: number; lastBlockTs: string | null }>();
+  for (const r of rows) {
+    if (!r.miner || isZeroAddress(r.miner)) continue;
+    const lower = r.miner.toLowerCase();
+    const number = Number(r.number);
     producerCounts.set(lower, (producerCounts.get(lower) ?? 0) + 1);
+    if (!producerLastBlock.has(lower)) {
+      producerLastBlock.set(lower, { lastBlockNumber: number, lastBlockTs: r.block_ts });
+    }
   }
 
   const producers = deriveObservedProducerSet({
     chainId,
-    producerCounts: Array.from(producerCounts.entries()).map(([miner, blocks]) => ({ miner, blocks })),
+    producerCounts: Array.from(producerCounts.entries()).map(([miner, blocks]) => {
+      const last = producerLastBlock.get(miner);
+      return {
+        miner,
+        blocks,
+        ...(last?.lastBlockNumber != null ? { lastBlockNumber: last.lastBlockNumber } : {}),
+        ...(last?.lastBlockTs != null ? { lastBlockTs: last.lastBlockTs } : {}),
+      };
+    }),
     windowStartBlock,
     windowEndBlock,
   });
   const rotation = deriveObservedRotation({ chainId, samples, windowStartBlock, windowEndBlock });
+  // #946 — same `rows` (already the most-recent-first 5,000-block window),
+  // no additional query: take the newest slice and measure this chain's own
+  // inter-block interval, mirroring app/api/v1/stats/chain-tip/route.ts's
+  // SQL-side computation but done here in JS against rows already in hand.
+  const blockPeriodSeconds = deriveObservedBlockPeriod(chainId, periodSamples);
 
-  return { producers, rotation };
+  return { producers, rotation, blockPeriodSeconds };
 }
 
 /**

@@ -20,6 +20,7 @@ import {
   sealingStatus,
   committedLag,
   coinbaseShareCounts,
+  coinbaseShareCountsByChain,
   groupNodesByChain,
   medianGasPrice,
   uniformCountry,
@@ -32,6 +33,7 @@ import {
 } from '@/lib/stats-row';
 import { resolveNodeEndpoints } from '@/lib/node-endpoints';
 import type { ObservedProducerSet } from '@/lib/xdpos-panel';
+import { deriveAddressSealingState, type SealingBasis } from '@/lib/observed-sealing';
 import type { Measured } from '@/lib/measured-contract';
 import {
   evaluateNode,
@@ -134,6 +136,24 @@ export interface StatsNodeTableProps {
    * `deriveNodeRole`'s own doc comment).
    */
   observedProducersByChain?: Record<number, Measured<ObservedProducerSet>>;
+  /**
+   * #946 — per-chain sealing window basis (expected turn interval, derived
+   * from this chain's own measured block period × observed validator-set
+   * size × the data-justified tolerance — see lib/observed-sealing.ts),
+   * sourced from the SAME `/api/v1/stats/observed-producers` batch fetch as
+   * `observedProducersByChain` above. Optional, same convention: a chain
+   * with no entry here renders every one of its producer-coinbase nodes as
+   * `validator_sealing_unmeasured` (never a fabricated "not sealing").
+   */
+  sealingWindowsByChain?: Record<number, Measured<SealingBasis>>;
+  /**
+   * #946 — wall-clock reference for "how long ago did this coinbase last
+   * produce", passed down (never `Date.now()` read inside a pure
+   * derivation) so the sealing verdict is reproducible and testable. Reuses
+   * the same 500ms-ticking `now` StatsPageContent already threads through
+   * `bestBlocks`' own age computation — one clock, not a second one.
+   */
+  nowMs?: number | null;
 }
 
 /** Pure helper: slice a sorted list into a page window. */
@@ -299,17 +319,21 @@ function truncateAddress(addr: string): string {
 }
 
 /**
- * #912: three states, never two. Rendered inside the Flags column —
- * "not sealing" (measured false) is the default/expected state for most
- * rows on most pushes and renders nothing; only the two exception cases
- * (currently sealing, or genuinely unknown) render a badge. Shape AND text
- * differ between the two (a filled dot + "Sealing" vs a question-mark
- * glyph + "Unknown"), never colour alone.
+ * #912: three states, never two. Rendered inside the Flags column — this is
+ * the SELF-REPORTED signal only (`node.mining`), kept distinct from #946's
+ * OBSERVED sealing verdict (`ValidatorSealingFlag` below) per the epic's
+ * instruction to keep the two "clearly distinguished... the two disagreeing
+ * is itself informative" rather than merge them. "Not sealing" (measured
+ * false) is the default/expected state for most rows on most pushes and
+ * renders nothing; only the two exception cases (currently sealing, or
+ * genuinely unknown) render a badge. Shape AND text differ between the two
+ * (a filled dot + "Sealing" vs a question-mark glyph + "Unknown"), never
+ * colour alone.
  */
 function SealingFlag({ node }: { node: StatsNode }) {
   const status = sealingStatus(node);
   if (!status.measured) {
-    const label = `Sealing status unknown — ${status.reason}`;
+    const label = `Self-reported sealing status unknown — ${status.reason}`;
     return (
       <span
         title={label}
@@ -324,30 +348,56 @@ function SealingFlag({ node }: { node: StatsNode }) {
   if (!status.value) return null; // not sealing: the silent, default state
   return (
     <span
-      title="Currently sealing (self-reported mining: true)"
+      title="Self-reports mining: true (this is the RAW self-report, not the observed verdict — see the Validator role badge)"
       className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium bg-[var(--success)]/15 text-[var(--success)]"
     >
-      ● Sealing
+      ● Sealing (self-reported)
     </span>
   );
 }
 
 /**
- * #942 part 1: the honest middle ground between "Sealing" (SealingFlag
- * above, already renders for `mining: true`) and the silent default
- * (follower / no etherbase). Renders ONLY for the two states that were
- * previously indistinguishable from an ordinary follower — a node sharing a
- * producer coinbase but not itself sealing (`configured_not_sealing`), or
- * one whose client simply does not report sealing at all
- * (`sealing_unreported`, names the client). `sealing_validator` needs no
- * separate badge here (SealingFlag already renders "● Sealing" for that
- * case); `follower`/`no_etherbase` stay silent, matching this column's own
- * "only exceptions render" convention. Shape (dashed border, distinct from
- * SealingFlag's filled pill) AND text always differ — never colour alone.
+ * #946: the OBSERVED sealing verdict, replacing #942 part 1's
+ * self-report-driven `ValidatorAddressFlag`. Renders for every state except
+ * the two silent defaults (`follower`/`no_etherbase`) — including
+ * `sealing_validator` now, which previously needed no separate badge here
+ * because it always coincided with `SealingFlag`'s self-report chip; #946
+ * derives sealing from OBSERVED block production instead, so the two can
+ * now diverge (in fact do, fleet-wide: mining IS TRUE measures 0 across the
+ * entire fleet). Four distinct shapes, never colour alone:
+ *   - `sealing_validator` — filled pill, filled dot (the identified instance).
+ *   - `sealing_ambiguous` — filled pill, a "⇄" glyph (sealing, but which
+ *     instance is undetermined — never rendered as a confident dot).
+ *   - `validator_not_sealing` / `validator_sealing_unmeasured` — dashed
+ *     border (the same "known validator address, not currently confirmed
+ *     sealing" family #942 part 1 established).
  */
-function ValidatorAddressFlag({ role, coinbase }: { role: NodeRole; coinbase: ReturnType<typeof coinbaseDisplay> }) {
-  if (role.state !== 'configured_not_sealing' && role.state !== 'sealing_unreported') return null;
+function ValidatorSealingFlag({ role, coinbase }: { role: NodeRole; coinbase: ReturnType<typeof coinbaseDisplay> }) {
+  if (role.state === 'follower' || role.state === 'no_etherbase') return null;
   const { badge, detail } = nodeRoleCopy(role, coinbase);
+
+  if (role.state === 'sealing_validator') {
+    return (
+      <span
+        title={detail}
+        aria-label={detail}
+        className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium bg-[var(--success)]/15 text-[var(--success)]"
+      >
+        ● {badge}
+      </span>
+    );
+  }
+  if (role.state === 'sealing_ambiguous') {
+    return (
+      <span
+        title={detail}
+        aria-label={detail}
+        className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium bg-[var(--warning)]/15 text-[var(--warning)]"
+      >
+        ⇄ {badge}
+      </span>
+    );
+  }
   return (
     <span
       title={detail}
@@ -379,6 +429,52 @@ function SyncingFlag() {
       ◐ Syncing
     </span>
   );
+}
+
+/**
+ * #946 — resolve one row's OBSERVED sealing state (the input `deriveNodeRole`
+ * combines with #935's producer-membership check to classify `NodeRole`).
+ * Pure and exported for direct unit testing, same precedent as
+ * `resolveNodeVerdict` below.
+ *
+ * Three `null`-shaped "nothing to measure yet" cases, all distinct from a
+ * real verdict:
+ *   - no chainId/coinbase on the node at all;
+ *   - no `sealingWindowsByChain` entry for this chain yet (route not
+ *     resolved) — `deriveNodeRole` then falls back to `follower` exactly as
+ *     it always has for "no producer data yet";
+ *   - no `nowMs` yet (the ticking clock hasn't fired its first tick).
+ * A chain WITH an entry that is itself `unmeasured` (period and/or
+ * validator-set size unavailable) returns `{ state: 'unmeasured', reason }`
+ * — `deriveNodeRole` renders that as `validator_sealing_unmeasured`, never
+ * as a fabricated "not sealing".
+ */
+export function resolveNodeSealingState(
+  node: Pick<StatsNode, 'chainId' | 'coinbase'>,
+  sealingWindowsByChain: Record<number, Measured<SealingBasis>> | undefined,
+  lastProducedByChain: ReadonlyMap<number, ReadonlyMap<string, { lastBlockNumber: number; lastBlockTs: string }>>,
+  coinbaseCountsLowerByChain: Record<number, Record<string, number>> | undefined,
+  nowMs: number | null | undefined
+): ReturnType<typeof deriveAddressSealingState> | { state: 'unmeasured'; reason: string } | null {
+  if (node.chainId == null || !node.coinbase) return null;
+  const windowMeasured = sealingWindowsByChain?.[node.chainId];
+  if (!windowMeasured) return null;
+  if (!windowMeasured.measured) return { state: 'unmeasured', reason: windowMeasured.reason };
+  if (nowMs == null) return null;
+
+  const lower = node.coinbase.toLowerCase();
+  const last = lastProducedByChain.get(node.chainId)?.get(lower);
+  if (!last) return null; // never produced — deriveNodeRole's producerAddresses check already resolves this to `follower`.
+
+  const nodeCount = coinbaseCountsLowerByChain?.[node.chainId]?.[lower] ?? 0;
+  return deriveAddressSealingState({
+    lastBlockNumber: last.lastBlockNumber,
+    lastBlockTs: last.lastBlockTs,
+    nodeCount,
+    windowSeconds: windowMeasured.value.windowSeconds,
+    toleranceTurns: windowMeasured.value.toleranceTurns,
+    nowMs,
+  });
 }
 
 /**
@@ -533,7 +629,7 @@ function FlagsCell({ node, verdict, role }: { node: StatsNode; verdict: NodeVerd
   }
 
   badges.push(<SealingFlag key="sealing" node={node} />);
-  badges.push(<ValidatorAddressFlag key="validator-address" role={role} coinbase={coinbaseDisplay(node)} />);
+  badges.push(<ValidatorSealingFlag key="validator-sealing" role={role} coinbase={coinbaseDisplay(node)} />);
 
   if (netState !== 'consistent') {
     badges.push(<NetworkConsistencyBadge key="network" node={node} />);
@@ -669,6 +765,8 @@ interface NodeTableRowProps {
    * component already derives via `parseClient` — no second parse.
    */
   producerAddresses: ReadonlySet<string> | undefined;
+  /** #946 — this row's precomputed observed-sealing state (`resolveNodeSealingState`), threaded straight into `deriveNodeRole`. */
+  sealingState: ReturnType<typeof resolveNodeSealingState>;
 }
 
 /**
@@ -728,6 +826,7 @@ function NodeTableRow({
   columnCount,
   verdict,
   producerAddresses,
+  sealingState,
 }: NodeTableRowProps) {
   const rowRef = useRef<HTMLTableRowElement | null>(null);
 
@@ -749,9 +848,10 @@ function NodeTableRow({
 
   const chainCfg = node.chainId != null ? getChainConfig(node.chainId) : null;
   const client = parseClient(node.clientVersion, node.clientType);
-  // #942 part 1 — see deriveNodeRole's own doc comment for why coinbase
-  // membership alone never asserts sealing.
-  const role = deriveNodeRole(node, client.name, producerAddresses);
+  // #942 part 1 / #946 — see deriveNodeRole's own doc comment for why
+  // coinbase membership alone never asserts sealing, and why self-reported
+  // mining alone never does either.
+  const role = deriveNodeRole(node, client.name, producerAddresses, sealingState);
   const geoParts: string[] = [];
   if (node.country) geoParts.push(node.country);
   if (node.lat != null && node.lng != null) geoParts.push(`${node.lat.toFixed(2)}, ${node.lng.toFixed(2)}`);
@@ -1171,6 +1271,8 @@ export default function StatsNodeTable({
   listId = 'all',
   exceptionsFirst = false,
   observedProducersByChain,
+  sealingWindowsByChain,
+  nowMs,
 }: StatsNodeTableProps) {
   // #942 part 1: per-chain lowercased producer-address Set, derived once
   // from the (optional) Measured<ObservedProducerSet> map — a plain Set is
@@ -1184,6 +1286,25 @@ export default function StatsNodeTable({
     for (const [chainIdKey, measured] of Object.entries(observedProducersByChain)) {
       if (!measured.measured) continue;
       map.set(Number(chainIdKey), new Set(measured.value.producers.map((p) => p.miner)));
+    }
+    return map;
+  }, [observedProducersByChain]);
+  // #946 — per-chain lowercased-address -> last-produced-block map, from the
+  // SAME `observedProducersByChain` fetch above (no second fetch): each
+  // producer already carries `lastBlockNumber`/`lastBlockTs` from
+  // lib/observed-chain-activity.ts's single query.
+  const lastProducedByChain = useMemo(() => {
+    const map = new Map<number, ReadonlyMap<string, { lastBlockNumber: number; lastBlockTs: string }>>();
+    if (!observedProducersByChain) return map;
+    for (const [chainIdKey, measured] of Object.entries(observedProducersByChain)) {
+      if (!measured.measured) continue;
+      const inner = new Map<string, { lastBlockNumber: number; lastBlockTs: string }>();
+      for (const p of measured.value.producers) {
+        if (p.lastBlockNumber != null && p.lastBlockTs != null) {
+          inner.set(p.miner, { lastBlockNumber: p.lastBlockNumber, lastBlockTs: p.lastBlockTs });
+        }
+      }
+      map.set(Number(chainIdKey), inner);
     }
     return map;
   }, [observedProducersByChain]);
@@ -1356,6 +1477,13 @@ export default function StatsNodeTable({
     }
     return map;
   }, [chainGroupsAll]);
+  // #946 — lowercased-address share counts, one per chain (reuses
+  // lib/stats-row.ts's own `coinbaseShareCountsByChain`, not a second
+  // count): `resolveNodeSealingState` needs "how many live nodes carry
+  // THIS lowercased address" to decide sealing vs ambiguous, and the
+  // observed-producer addresses this compares against are always
+  // lowercased.
+  const coinbaseCountsLowerByChain = useMemo(() => coinbaseShareCountsByChain(sorted), [sorted]);
   const nodesByChain = useMemo(() => {
     const map = new Map<number, StatsNode[]>();
     for (const g of chainGroupsAll) {
@@ -1461,6 +1589,13 @@ export default function StatsNodeTable({
                     : 0;
                 const producer = node.chainId != null ? latestProducers?.[node.chainId] : null;
                 const verdict = resolveNodeVerdict(node, rowKey, chainVerdictContext, nodeBaselines);
+                const sealingState = resolveNodeSealingState(
+                  node,
+                  sealingWindowsByChain,
+                  lastProducedByChain,
+                  coinbaseCountsLowerByChain,
+                  nowMs
+                );
                 return (
                   // #879: the row's identity is `rowKey` (nodeRowKey — stable,
                   // chainId-disambiguated) alone. It must never incorporate
@@ -1485,6 +1620,7 @@ export default function StatsNodeTable({
                     columnCount={COLUMNS.length}
                     verdict={verdict}
                     producerAddresses={node.chainId != null ? producerAddressesByChain.get(node.chainId) : undefined}
+                    sealingState={sealingState}
                   />
                 );
               })}

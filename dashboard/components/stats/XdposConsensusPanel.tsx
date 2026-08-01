@@ -26,7 +26,9 @@ import {
 } from '@/lib/xdpos-panel';
 import { hasConfiguredRpcEnvKey } from '@/lib/chains';
 import { unmeasured, type Measured } from '@/lib/measured-contract';
-import type { ValidatorSetCounts } from '@/lib/xdpos-panel';
+import type { ValidatorSetCounts, RotationDeviation } from '@/lib/xdpos-panel';
+import type { SealingBasis, StaleProducer } from '@/lib/observed-sealing';
+import { formatDurationHuman } from '@/lib/chain-tip-age';
 
 export interface XdposConsensusPanelProps {
   chainId: number;
@@ -78,6 +80,27 @@ interface PanelApiData {
    * authoritative source chains 50/51 use instead).
    */
   observedRotation: Measured<ObservedRotationInfo> | null;
+  /**
+   * #947 — whether `observedRotation`'s globally-inferred cycle/deviations
+   * are even a fit for the FULL window (live-measured 2026-08-01: every
+   * non-RPC chain with production showed MORE deviations than full cycles
+   * observed). `null` exactly when `observedRotation` itself is `null`/
+   * unmeasured — nothing to assess. When `reliable: false`, the component
+   * MUST withdraw the cycle/deviations rendering entirely rather than cap
+   * the list — see the render logic below.
+   */
+  rotationReliability: { reliable: boolean; reason: string } | null;
+  /**
+   * #947 — the signal withdrawing `observedRotation`'s deviations falls back
+   * to: cycle members that have produced NOTHING within this chain's own
+   * #946 sealing window — a real, defensible fact, reusing #946's window
+   * arithmetic rather than a second invented threshold. `null` when
+   * `sealingWindow` (below) is itself unmeasured or `observedRotation` is
+   * `null`.
+   */
+  staleProducers: StaleProducer[] | null;
+  /** #946's sealing-window basis for THIS chain — shown so "0 stale producers" is legible against the window it was checked over. `null` for RPC chains (50/51) and whenever `observedRotation` is `null`. */
+  sealingWindow: Measured<SealingBasis> | null;
   /**
    * #941 — TIER 1 ONLY, unlike everything above: always `Measured<T>`, never
    * `null`, for EVERY chain id, including 747/20931/5151/34093. For chains
@@ -273,6 +296,156 @@ function unmeasuredReasonOf<T>(m: Measured<T> | undefined, fallback: string): st
   return m.measured ? fallback : m.reason;
 }
 
+// ---------------------------------------------------------------------------
+// #947 — Validator rotation tile fix. Two defects: an unbounded per-item
+// list (128,361 px measured live on chain 747; #936 already cut Recent
+// Blocks the same way) and the underlying model not fitting the full
+// window (3,374 deviations against 1,236 cycles — more deviations than
+// cycles observed). `DeviationList` addresses the FIRST defect (capped,
+// collapsed behind `<details>`) as defense in depth even though
+// `rotationReliability` should route almost every real chain away from
+// this branch entirely. `RotationUnreliableFallback` addresses the SECOND:
+// it withdraws the cycle/deviations rendering and substitutes the one
+// signal #947 calls unambiguous — reusing #946's own sealing-window
+// arithmetic, not a second invented threshold.
+// ---------------------------------------------------------------------------
+
+/** Same cap-and-collapse treatment #936 applied to Recent Blocks — shown
+ *  even in the (rare/defensive) `reliable: true` branch. */
+const ROTATION_LIST_CAP = 20;
+
+function DeviationList({
+  deviations,
+  coinbaseCounts,
+}: {
+  deviations: RotationDeviation[];
+  coinbaseCounts?: Record<string, number>;
+}) {
+  const shown = deviations.slice(0, ROTATION_LIST_CAP);
+  const rest = deviations.slice(ROTATION_LIST_CAP);
+  const renderRow = (d: RotationDeviation) => {
+    const match = matchValidatorToCoinbase(d.actualMiner, coinbaseCounts);
+    return (
+      <li key={`${d.number}-${d.actualMiner}`} className="font-mono text-xs text-[var(--text-primary)] flex items-center gap-1 flex-wrap">
+        block {d.number.toLocaleString()}: expected {truncateValidatorAddress(d.expectedMiner)}, got{' '}
+        {truncateValidatorAddress(d.actualMiner)}
+        {match.matched && (
+          <InlineNote
+            summary={`↔ ${match.nodeCount} monitored node${match.nodeCount === 1 ? '' : 's'}`}
+            detail={COINBASE_MATCH_CAVEAT}
+          />
+        )}
+      </li>
+    );
+  };
+  return (
+    <>
+      <ul className="mt-1 space-y-0.5">{shown.map(renderRow)}</ul>
+      {rest.length > 0 && (
+        <details className="mt-1">
+          <summary className="cursor-pointer select-none text-xs text-[var(--text-muted)] underline decoration-dotted">
+            + {rest.length.toLocaleString()} more
+          </summary>
+          <ul className="mt-1 space-y-0.5">{rest.map(renderRow)}</ul>
+        </details>
+      )}
+    </>
+  );
+}
+
+function StaleProducerList({
+  staleProducers,
+  coinbaseCounts,
+}: {
+  staleProducers: StaleProducer[];
+  coinbaseCounts?: Record<string, number>;
+}) {
+  const shown = staleProducers.slice(0, ROTATION_LIST_CAP);
+  const rest = staleProducers.slice(ROTATION_LIST_CAP);
+  const renderRow = (p: StaleProducer) => {
+    const match = matchValidatorToCoinbase(p.miner, coinbaseCounts);
+    return (
+      <li key={p.miner} className="font-mono text-xs text-[var(--text-primary)] flex items-center gap-1 flex-wrap">
+        {truncateValidatorAddress(p.miner)}: last produced block {p.lastBlockNumber.toLocaleString()},{' '}
+        {formatDurationHuman(p.ageSeconds * 1000)} ago
+        {match.matched && (
+          <InlineNote
+            summary={`↔ ${match.nodeCount} monitored node${match.nodeCount === 1 ? '' : 's'}`}
+            detail={COINBASE_MATCH_CAVEAT}
+          />
+        )}
+      </li>
+    );
+  };
+  return (
+    <>
+      <ul className="mt-1 space-y-0.5">{shown.map(renderRow)}</ul>
+      {rest.length > 0 && (
+        <details className="mt-1">
+          <summary className="cursor-pointer select-none text-xs text-[var(--text-muted)] underline decoration-dotted">
+            + {rest.length.toLocaleString()} more
+          </summary>
+          <ul className="mt-1 space-y-0.5">{rest.map(renderRow)}</ul>
+        </details>
+      )}
+    </>
+  );
+}
+
+/**
+ * The withdrawal message + fallback signal for a chain whose
+ * globally-inferred rotation does not fit the full window
+ * (`rotationReliability.reliable === false`). Never renders the
+ * cycle/deviations at all in this branch — showing nothing beats showing a
+ * number this large as fact (#947's own framing).
+ */
+function RotationUnreliableFallback({
+  reliability,
+  staleProducers,
+  sealingWindow,
+  coinbaseCounts,
+}: {
+  reliability: { reliable: boolean; reason: string };
+  staleProducers: StaleProducer[] | null;
+  sealingWindow: Measured<SealingBasis> | null;
+  coinbaseCounts?: Record<string, number>;
+}) {
+  return (
+    <div>
+      <p className="text-xs text-[var(--text-tertiary)]">
+        This chain's rotation order is not reliably determinable across the observed window: {reliability.reason}
+      </p>
+      {!sealingWindow || !sealingWindow.measured || !staleProducers ? (
+        <ReasonDetails
+          summary="why there is no fallback signal either"
+          reason={
+            !sealingWindow
+              ? 'No sealing-window basis (measured block period × observed validator-set size) is available for this chain yet.'
+              : !sealingWindow.measured
+                ? sealingWindow.reason
+                : 'No per-producer recency data is available for this chain yet.'
+          }
+        />
+      ) : staleProducers.length === 0 ? (
+        <p className="mt-1 text-xs text-[var(--text-tertiary)]">
+          0 of this chain's known validator addresses have gone quiet beyond the expected{' '}
+          {formatDurationHuman(sealingWindow.value.windowSeconds * 1000)} sealing window — a real measured zero, not
+          the same as no data.
+        </p>
+      ) : (
+        <>
+          <p className="mt-1 text-xs text-[var(--text-tertiary)]">
+            {staleProducers.length} known validator address{staleProducers.length === 1 ? '' : 'es'} produced nothing
+            within the expected {formatDurationHuman(sealingWindow.value.windowSeconds * 1000)} sealing window:
+          </p>
+          <StaleProducerList staleProducers={staleProducers} coinbaseCounts={coinbaseCounts} />
+        </>
+      )}
+      <ReasonDetails summary="why this replaced the rotation sequence" reason={OBSERVED_ROTATION_BASIS_NOTE} />
+    </div>
+  );
+}
+
 /**
  * XDPoS consensus panel (#913 phase 2) — the honest substitute for a
  * "current validator / next validator / live quorum" panel that cannot be
@@ -322,6 +495,9 @@ export default function XdposConsensusPanel({
           liveQuorum: json.data.liveQuorum ?? null,
           observedProducers: json.data.observedProducers ?? null,
           observedRotation: json.data.observedRotation ?? null,
+          rotationReliability: json.data.rotationReliability ?? null,
+          staleProducers: json.data.staleProducers ?? null,
+          sealingWindow: json.data.sealingWindow ?? null,
           missedRounds: unmeasuredFallback<MissedRoundsInfo>(json.data.missedRounds),
           networkConsensusConfig: unmeasuredFallback<NetworkConsensusConfig>(json.data.networkConsensusConfig),
           v2Block: unmeasuredFallback<V2BlockInfo>(json.data.v2Block),
@@ -736,15 +912,24 @@ export default function XdposConsensusPanel({
           )}
         </div>
 
-        {/* 8. Validator rotation (#942 part 2) — two tiers, labelled
-            differently, never merged:
+        {/* 8. Validator rotation (#942 part 2, revised #947) — two tiers,
+            labelled differently, never merged:
               - RPC chains (expectsLiveQuorum): the authoritative source
                 already ships above (#941's Missed rounds tile) — this tile
                 just points there rather than re-deriving or duplicating it.
-              - Non-RPC chains: the rotation cycle OBSERVED from consecutive
-                stats_blocks producers, plus any block that deviated from
-                it. Never a "next validator" prediction (#913 rejected
-                that) — only past deviations, which are facts. */}
+              - Non-RPC chains: #947 found the globally-inferred cycle does
+                NOT fit the full window (live-measured 2026-08-01: every
+                such chain with production showed MORE deviations than full
+                cycles observed, 2.6x-7.15x) — a model disagreeing with the
+                data at least as often as it agrees. `rotationReliability`
+                gates this: reliable renders the cycle + a CAPPED deviation
+                list (defense in depth, #936's own treatment); unreliable
+                WITHDRAWS the cycle/deviations rendering and falls back to
+                `staleProducers` — cycle members that produced NOTHING
+                within #946's own sealing window, a real defensible fact
+                that reuses that window rather than inventing a second
+                threshold. Never a "next validator" prediction either way
+                (#913 rejected that). */}
         <div>
           <h3 className="text-xs font-medium text-[var(--text-tertiary)] uppercase tracking-wide mb-1">
             Validator rotation
@@ -757,51 +942,41 @@ export default function XdposConsensusPanel({
           ) : loading ? (
             <p className="text-sm text-[var(--text-tertiary)]">Measuring…</p>
           ) : data?.observedRotation?.measured ? (
-            <>
-              <p className="font-mono text-xs text-[var(--text-primary)] break-all">
-                {data.observedRotation.value.cycle.map((addr, i) => (
-                  <span key={addr}>
-                    {i > 0 && <span className="text-[var(--text-tertiary)]"> → </span>}
-                    {truncateValidatorAddress(addr)}
-                  </span>
-                ))}
-              </p>
-              <span className="block text-xs text-[var(--text-tertiary)] mt-0.5">
-                {data.observedRotation.value.fullCyclesObserved} full cycle
-                {data.observedRotation.value.fullCyclesObserved === 1 ? '' : 's'} observed ·{' '}
-                {data.observedRotation.value.deviations.length === 0
-                  ? 'no deviation in this window'
-                  : `${data.observedRotation.value.deviations.length} deviation${
-                      data.observedRotation.value.deviations.length === 1 ? '' : 's'
-                    }`}
-              </span>
-              {data.observedRotation.value.deviations.length > 0 && (
-                <ul className="mt-1 space-y-0.5">
-                  {data.observedRotation.value.deviations.map((d) => {
-                    const match = matchValidatorToCoinbase(d.actualMiner, coinbaseCounts);
-                    return (
-                      <li
-                        key={`${d.number}-${d.actualMiner}`}
-                        className="font-mono text-xs text-[var(--text-primary)] flex items-center gap-1 flex-wrap"
-                      >
-                        block {d.number.toLocaleString()}: expected {truncateValidatorAddress(d.expectedMiner)},
-                        got {truncateValidatorAddress(d.actualMiner)}
-                        {match.matched && (
-                          <InlineNote
-                            summary={`↔ ${match.nodeCount} monitored node${match.nodeCount === 1 ? '' : 's'}`}
-                            detail={COINBASE_MATCH_CAVEAT}
-                          />
-                        )}
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-              <div className="mt-1">
-                <ObservedRotationTag />
-              </div>
-              <ReasonDetails summary="limits of this data" reason={OBSERVED_ROTATION_BASIS_NOTE} />
-            </>
+            data.rotationReliability && !data.rotationReliability.reliable ? (
+              <RotationUnreliableFallback
+                reliability={data.rotationReliability}
+                staleProducers={data.staleProducers}
+                sealingWindow={data.sealingWindow}
+                coinbaseCounts={coinbaseCounts}
+              />
+            ) : (
+              <>
+                <p className="font-mono text-xs text-[var(--text-primary)] break-all">
+                  {data.observedRotation.value.cycle.map((addr, i) => (
+                    <span key={addr}>
+                      {i > 0 && <span className="text-[var(--text-tertiary)]"> → </span>}
+                      {truncateValidatorAddress(addr)}
+                    </span>
+                  ))}
+                </p>
+                <span className="block text-xs text-[var(--text-tertiary)] mt-0.5">
+                  {data.observedRotation.value.fullCyclesObserved} full cycle
+                  {data.observedRotation.value.fullCyclesObserved === 1 ? '' : 's'} observed ·{' '}
+                  {data.observedRotation.value.deviations.length === 0
+                    ? 'no deviation in this window'
+                    : `${data.observedRotation.value.deviations.length} deviation${
+                        data.observedRotation.value.deviations.length === 1 ? '' : 's'
+                      }`}
+                </span>
+                {data.observedRotation.value.deviations.length > 0 && (
+                  <DeviationList deviations={data.observedRotation.value.deviations} coinbaseCounts={coinbaseCounts} />
+                )}
+                <div className="mt-1">
+                  <ObservedRotationTag />
+                </div>
+                <ReasonDetails summary="limits of this data" reason={OBSERVED_ROTATION_BASIS_NOTE} />
+              </>
+            )
           ) : (
             <UnmeasuredBlock
               reason={unmeasuredReasonOf(

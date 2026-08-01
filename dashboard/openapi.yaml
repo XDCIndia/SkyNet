@@ -5974,8 +5974,17 @@ paths:
         (lib/observed-chain-activity.ts) — a lower-bound producer set and an
         observed rotation cycle + deviations, explicitly labelled "observed"
         and never conflated with the authoritative RPC-sourced
-        `missedRounds` chains 50/51 get instead. Requires chainId query
-        param.
+        `missedRounds` chains 50/51 get instead. Also returns (#946/#947):
+        `rotationReliability` (null unless observedRotation is measured) —
+        whether the globally-inferred cycle/deviations are even a fit for
+        the full window (live-measured 2026-08-01: every non-RPC chain with
+        production showed MORE deviations than full cycles observed);
+        `staleProducers` — the fallback signal when unreliable: cycle
+        members that produced nothing within this chain's own #946 sealing
+        window; `sealingWindow` — the Measured<SealingBasis> basis
+        (measured block period × observed validator-set size × a
+        data-justified tolerance) both #946's node-role sealing verdict and
+        this fallback reuse. Requires chainId query param.
       operationId: getXdposPanel
       tags: [v1, stats]
       security: []
@@ -5984,7 +5993,10 @@ paths:
           description: >-
             Validator set (Measured<>), measuredEpoch, liveQuorum
             (Measured<LiveQuorumInfo> | null), observedProducers/
-            observedRotation (Measured<> | null) for the requested chain
+            observedRotation (Measured<> | null), rotationReliability
+            ({reliable, reason} | null), staleProducers (StaleProducer[] |
+            null), sealingWindow (Measured<SealingBasis> | null) for the
+            requested chain
         '400':
           description: Missing or invalid chainId
   /api/v1/stats/node-baselines:
@@ -6010,17 +6022,26 @@ paths:
           description: Missing or invalid chainIds
   /api/v1/stats/observed-producers:
     get:
-      summary: Batch per-chain observed block-producer sets for the node table's role classification (#942 part 1)
+      summary: Batch per-chain observed block-producer sets + sealing windows for the node table's role classification (#942 part 1, #946)
       description: >-
-        Per-chain Measured<ObservedProducerSet>, one per requested chainId,
-        used by the /stats node table to classify each node's role (sealing
-        validator / configured-but-not-sealing / sealing-not-reported /
-        follower / no etherbase) by checking whether a node's coinbase
-        belongs to an address that has actually produced a block on its
-        chain (skynet.stats_blocks, bounded 5,000-block window). Called for
-        EVERY live chain, including 50/51 (which have a configured RPC) —
-        unlike xdpos-panel's observedProducers field, this is not
-        RPC-conditional: #942 part 1's coinbase-vs-producer check applies
+        Per-chain Measured<ObservedProducerSet> (`producers`), one per
+        requested chainId, used by the /stats node table to classify each
+        node's role — sealing validator / sealing (ambiguous, N nodes share
+        the address) / validator address (not currently sealing) / sealing
+        unmeasured / follower / no etherbase — by checking whether a node's
+        coinbase belongs to an address that has actually produced a block on
+        its chain (skynet.stats_blocks, bounded 5,000-block window), and (via
+        `sealingWindows`, #946) whether it produced within this chain's own
+        expected turn interval (measured block period × observed
+        validator-set size × a data-justified tolerance — see
+        lib/observed-sealing.ts). `sealing_validator` requires the address to
+        have produced recently AND exactly one live monitored node to carry
+        it; N > 1 renders the ambiguous state instead — never all N marked
+        sealing. Called for EVERY live chain, including 50/51 (which have a
+        configured RPC, and therefore get their period from #944's
+        XDPoS_networkInformation rather than the stats_blocks-measured
+        fallback) — unlike xdpos-panel's observedProducers field, this is
+        not RPC-conditional: the coinbase-vs-producer check applies
         fleet-wide. Reuses the SAME shared query as xdpos-panel
         (lib/observed-chain-activity.ts) rather than a second one. Requires
         a chainIds query param (comma-separated positive integers).
@@ -6029,7 +6050,10 @@ paths:
       security: []
       responses:
         '200':
-          description: Per-chain Measured<ObservedProducerSet>, keyed by chainId
+          description: >-
+            `producers` (Per-chain Measured<ObservedProducerSet>) and
+            `sealingWindows` (Per-chain Measured<SealingBasis>), both keyed
+            by chainId
         '400':
           description: Missing or invalid chainIds
   /api/v1/stats/chain-tip:
