@@ -160,6 +160,20 @@ export interface AttentionEntry {
    *  hover-only title (fixes the H3 pattern this page has twice been
    *  faulted for). */
   detail: string;
+  /**
+   * #955 R4 — a stable grouping key naming WHY this entry exists, distinct
+   * from `kind` (which only says failing/degraded/offline/stalled): e.g.
+   * `lag-frozen` vs `lag-losing-ground` vs `coverage` vs `propagation` vs
+   * `offline` vs `chain-stalled`. `groupAttentionEntries` groups same-
+   * chain, same-kind, same-cause entries into one row (four frozen Apothem
+   * nodes -> one row) — never used for anything else (not styling, not
+   * sorting by itself).
+   */
+  cause: string;
+  /** The affected node's name, for node-scoped entries (undefined for
+   *  `chain-stalled`) — what a grouped row's expansion lists so every
+   *  affected node stays individually reachable. */
+  nodeName?: string;
 }
 
 export interface FleetChainEntry {
@@ -211,23 +225,31 @@ function describeStalledChain(c: FleetChainEntry): AttentionEntry {
     severity: 'critical',
     headline: `STALLED — ${c.chainLabel}`,
     detail,
+    cause: 'chain-stalled',
   };
 }
 
 /** Picks the single worst-scoring MEASURED component to explain a degraded/
  *  failing verdict with — the same "name a mechanism" convention as every
- *  other reason string in this codebase, not a generic "score below N". */
-function componentReason(verdict: Extract<NodeVerdict, { state: 'failing' | 'degraded' }>): string {
+ *  other reason string in this codebase, not a generic "score below N".
+ *  Returns both the full sentence AND a stable `cause` key (#955 R4) so
+ *  `groupAttentionEntries` can fold same-mechanism entries together without
+ *  re-deriving the mechanism from the prose. */
+function componentReasonAndCause(
+  verdict: Extract<NodeVerdict, { state: 'failing' | 'degraded' }>
+): { reason: string; cause: string } {
   const { lag, coverage, propagation } = verdict.components;
   const candidates = [lag, coverage, propagation].filter(
     (c): c is typeof c & { score: number } => c.score != null
   );
-  if (candidates.length === 0) return 'no measured signal was available to explain this verdict';
+  if (candidates.length === 0) {
+    return { reason: 'no measured signal was available to explain this verdict', cause: 'unmeasured' };
+  }
   const worst = candidates.reduce((a, b) => (a.score <= b.score ? a : b));
 
   if (worst.key === 'lag') {
     const d = worst.details as LagDetails;
-    if (d.behind == null) return 'lag was not measured for this node';
+    if (d.behind == null) return { reason: 'lag was not measured for this node', cause: 'lag-unmeasured' };
     const blocksText = `${d.behind.toLocaleString()} block${d.behind === 1 ? '' : 's'} behind tip`;
     const timeText =
       d.lagSeconds != null
@@ -246,35 +268,55 @@ function componentReason(verdict: Extract<NodeVerdict, { state: 'failing' | 'deg
       const nodeRate = Math.round(d.advancement.nodeBlocksPerHour).toLocaleString();
       const chainRate = Math.round(d.advancement.chainBlocksPerHour).toLocaleString();
       if (d.advancement.state === 'frozen') {
-        return `${blocksText}${timeText} — frozen: no block-height advancement observed in the sample window`;
+        return {
+          reason: `${blocksText}${timeText} — frozen: no block-height advancement observed in the sample window`,
+          cause: 'lag-frozen',
+        };
       }
       if (d.advancement.state === 'losing-ground') {
-        return `${blocksText}${timeText} — importing ~${nodeRate} blocks/h, slower than the chain's own ~${chainRate} blocks/h — falling further behind`;
+        return {
+          reason: `${blocksText}${timeText} — importing ~${nodeRate} blocks/h, slower than the chain's own ~${chainRate} blocks/h — falling further behind`,
+          cause: 'lag-losing-ground',
+        };
       }
       // 'syncing' never reaches this function in practice — evaluateNode
       // reroutes a converging node to the 'syncing' terminal state before it
       // can become 'failing'/'degraded' (see stats-underperformance.ts).
       // Kept only for exhaustiveness/defence in depth.
-      return `${blocksText}${timeText} — importing ~${nodeRate} blocks/h, at or above the chain's own ~${chainRate} blocks/h — converging`;
+      return {
+        reason: `${blocksText}${timeText} — importing ~${nodeRate} blocks/h, at or above the chain's own ~${chainRate} blocks/h — converging`,
+        cause: 'lag-syncing',
+      };
     }
-    return `${blocksText}${timeText} — reporting to ethstats; block-height advancement over the sample window was not measured`;
+    return {
+      reason: `${blocksText}${timeText} — reporting to ethstats; block-height advancement over the sample window was not measured`,
+      cause: 'lag-advancement-unmeasured',
+    };
   }
 
   const d = worst.details as BaselineDetails;
   if (worst.key === 'coverage') {
-    return d.ratio != null
-      ? `reporting only ${Math.round(d.ratio * 100)}% of its own recent block-coverage baseline`
-      : 'block coverage is below its own recent baseline';
+    return {
+      reason:
+        d.ratio != null
+          ? `reporting only ${Math.round(d.ratio * 100)}% of its own recent block-coverage baseline`
+          : 'block coverage is below its own recent baseline',
+      cause: 'coverage',
+    };
   }
   // propagation
-  return d.ratio != null
-    ? `propagation is ${d.ratio.toFixed(1)}x slower than its own recent baseline`
-    : 'propagation is slower than its own recent baseline';
+  return {
+    reason:
+      d.ratio != null
+        ? `propagation is ${d.ratio.toFixed(1)}x slower than its own recent baseline`
+        : 'propagation is slower than its own recent baseline',
+    cause: 'propagation',
+  };
 }
 
 function describeUnderperformingNode(n: FleetNodeEntry, verdict: Extract<NodeVerdict, { state: 'failing' | 'degraded' }>): AttentionEntry {
   const isFailing = verdict.state === 'failing';
-  const reason = componentReason(verdict);
+  const { reason, cause } = componentReasonAndCause(verdict);
   const clientText = n.clientType ? ` · ${n.clientType}` : '';
   return {
     kind: isFailing ? 'node-failing' : 'node-degraded',
@@ -283,7 +325,13 @@ function describeUnderperformingNode(n: FleetNodeEntry, verdict: Extract<NodeVer
     chainLabel: n.chainLabel,
     severity: isFailing ? 'critical' : 'warning',
     headline: `${isFailing ? 'FAILING' : 'DEGRADED'} — ${n.nodeName}`,
-    detail: `${reason}. ${n.chainLabel}${clientText} · verdict score ${verdict.score}/100.`,
+    // #955 R4: the trailing "verdict score N/100" is dropped — a band
+    // constant identical on every card of the same state (measured live:
+    // "20/100" on all 15 FAILING cards), re-encoding the word already in
+    // the headline without adding information.
+    detail: `${reason}. ${n.chainLabel}${clientText}.`,
+    cause,
+    nodeName: n.nodeName,
   };
 }
 
@@ -307,6 +355,8 @@ function describeOfflineNode(n: FleetNodeEntry): AttentionEntry {
     severity: 'critical',
     headline: `OFFLINE — ${n.nodeName}`,
     detail: `Not reporting within the fleet's 5-minute active window (is_active = false) — offline is a measurement, not a grade. ${n.chainLabel}${clientText}.`,
+    cause: 'offline',
+    nodeName: n.nodeName,
   };
 }
 
@@ -340,6 +390,102 @@ export function buildAttentionList(
     if (rankDiff !== 0) return rankDiff;
     if (a.chainId !== b.chainId) return a.chainId - b.chainId;
     return a.key.localeCompare(b.key);
+  });
+}
+
+// ---------------------------------------------------------------------------
+// #955 R4 — group by chain × cause. 15 near-identical FAILING cards (e.g.
+// four frozen Apothem nodes) collapse to one row with a count, expandable
+// to every affected node — never hidden, just not repeated at full height.
+// A group's sort key (kind rank, chainId, cause) never depends on live
+// counts, so the ordering does not reshuffle under a reader as counts
+// change during churn (the observed 18->40-card flood) — only the count on
+// an existing row changes, or a genuinely new group is inserted at its own
+// stable position.
+// ---------------------------------------------------------------------------
+
+export interface AttentionGroup {
+  /** Stable across churn — never includes a count. */
+  key: string;
+  chainId: number;
+  chainLabel: string;
+  kind: AttentionEntryKind;
+  cause: string;
+  severity: 'critical' | 'warning';
+  /** One row's worth of summary text. For a single-entry group this is just
+   *  that entry's own headline (unchanged rendering for the common single-
+   *  chain-stalled-entry case); for a multi-entry group it names the count
+   *  and shared cause instead of repeating N near-identical headlines. */
+  headline: string;
+  count: number;
+  /** Every member entry — always reachable, never hidden by the grouping
+   *  (#955 R4's explicit requirement). */
+  entries: AttentionEntry[];
+}
+
+const CAUSE_LABEL: Record<string, string> = {
+  'lag-frozen': 'frozen — no advancement',
+  'lag-losing-ground': 'losing ground — importing slower than the chain produces',
+  'lag-advancement-unmeasured': 'behind tip, import rate not measured',
+  'lag-syncing': 'behind tip, converging',
+  'lag-unmeasured': 'lag not measured',
+  coverage: 'below their own coverage baseline',
+  propagation: 'propagating slower than their own baseline',
+  unmeasured: 'no measured signal to explain the verdict',
+  offline: 'not reporting',
+};
+
+function causeLabel(cause: string): string {
+  return CAUSE_LABEL[cause] ?? cause;
+}
+
+function groupHeadline(first: AttentionEntry, count: number): string {
+  if (count === 1) return first.headline;
+  const word = first.kind === 'node-offline' ? 'OFFLINE' : first.kind === 'node-degraded' ? 'DEGRADED' : 'FAILING';
+  return `${word} — ${first.chainLabel}: ${count} nodes ${causeLabel(first.cause)}`;
+}
+
+/**
+ * Groups `buildAttentionList`'s flat entries by (chainId, kind, cause).
+ * Pure and exported for direct unit testing (same precedent as every other
+ * function in this module) — the render layer (FleetVerdictPanel) never
+ * re-derives this grouping itself.
+ */
+export function groupAttentionEntries(entries: readonly AttentionEntry[]): AttentionGroup[] {
+  const order: string[] = [];
+  const map = new Map<string, AttentionEntry[]>();
+  for (const e of entries) {
+    const groupKey = `${e.chainId}-${e.kind}-${e.cause}`;
+    const existing = map.get(groupKey);
+    if (existing) {
+      existing.push(e);
+    } else {
+      map.set(groupKey, [e]);
+      order.push(groupKey);
+    }
+  }
+
+  const groups: AttentionGroup[] = order.map((groupKey) => {
+    const members = map.get(groupKey)!;
+    const first = members[0]!;
+    return {
+      key: groupKey,
+      chainId: first.chainId,
+      chainLabel: first.chainLabel,
+      kind: first.kind,
+      cause: first.cause,
+      severity: first.severity,
+      headline: groupHeadline(first, members.length),
+      count: members.length,
+      entries: members,
+    };
+  });
+
+  return groups.sort((a, b) => {
+    const rankDiff = ATTENTION_KIND_RANK[a.kind] - ATTENTION_KIND_RANK[b.kind];
+    if (rankDiff !== 0) return rankDiff;
+    if (a.chainId !== b.chainId) return a.chainId - b.chainId;
+    return a.cause.localeCompare(b.cause);
   });
 }
 

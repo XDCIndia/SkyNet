@@ -12,6 +12,7 @@ import {
   buildFleetVerdict,
   fleetVerdictLevelWord,
   buildAttentionList,
+  groupAttentionEntries,
   groupUnmeasuredNodeReasons,
   notEvaluableChainLabels,
   type FleetChainEntry,
@@ -332,6 +333,117 @@ describe('buildAttentionList', () => {
     // "attention") — the fix is upstream (feed evaluateNode a real tip via
     // the fallback), not a change to buildAttentionList's own filtering.
     expect(entries).toEqual([]);
+  });
+});
+
+// ===========================================================================
+// #955 R4 — groupAttentionEntries: chain × cause grouping, every node
+// reachable, stable ordering that doesn't depend on live counts.
+// ===========================================================================
+describe('groupAttentionEntries', () => {
+  function frozenApothemNode(name: string): FleetNodeEntry {
+    const chain = liveChain({ tip: measuredValue(84_948_001), periodMs: 2172.1 });
+    const verdict = evaluateNode(
+      {
+        blockNumber: 9_301_074,
+        active: true,
+        coverage: noBaseline,
+        propagation: noBaseline,
+        advancement: { deltaBlocks: 0, windowSeconds: 86_400, bucketCount: 8 },
+      },
+      chain
+    );
+    expect(verdict.state).toBe('failing');
+    return { chainId: 51, chainLabel: 'XDC Apothem', nodeName: name, clientType: 'erigon', verdict };
+  }
+
+  it('groups four frozen Apothem nodes into one row, every node still reachable', () => {
+    const nodes = [
+      frozenApothemNode('erigon-apothem'),
+      frozenApothemNode('geth-apothem-167.235.13.113'),
+      frozenApothemNode('xdc02-apothem-erigon'),
+      frozenApothemNode('itlocal-modern-geth-550055'),
+    ];
+    const entries = buildAttentionList([], nodes);
+    expect(entries).toHaveLength(4);
+
+    const groups = groupAttentionEntries(entries);
+    expect(groups).toHaveLength(1);
+    expect(groups[0]!.count).toBe(4);
+    expect(groups[0]!.cause).toBe('lag-frozen');
+    expect(groups[0]!.headline).toContain('4 nodes');
+    expect(groups[0]!.headline).toContain('frozen');
+    // Every affected node must stay reachable via the group's entries.
+    expect(groups[0]!.entries.map((e) => e.nodeName).sort()).toEqual(
+      ['erigon-apothem', 'geth-apothem-167.235.13.113', 'itlocal-modern-geth-550055', 'xdc02-apothem-erigon'].sort()
+    );
+  });
+
+  it('does not group entries with different causes on the same chain', () => {
+    const frozen = frozenApothemNode('frozen-1');
+    const chain = liveChain({ tip: measuredValue(84_948_001), periodMs: 2172.1 });
+    const losingGround = evaluateNode(
+      {
+        blockNumber: 500_000,
+        active: true,
+        coverage: noBaseline,
+        propagation: noBaseline,
+        advancement: { deltaBlocks: 100, windowSeconds: 86_400, bucketCount: 8 },
+      },
+      chain
+    );
+    expect(losingGround.state).toBe('failing');
+    const nodes: FleetNodeEntry[] = [
+      { chainId: 51, chainLabel: 'XDC Apothem', nodeName: 'frozen-1', clientType: null, verdict: frozen.verdict },
+      { chainId: 51, chainLabel: 'XDC Apothem', nodeName: 'losing-ground-1', clientType: null, verdict: losingGround },
+    ];
+    const groups = groupAttentionEntries(buildAttentionList([], nodes));
+    expect(groups).toHaveLength(2);
+    expect(groups.map((g) => g.cause).sort()).toEqual(['lag-frozen', 'lag-losing-ground']);
+  });
+
+  it('does not group entries for the same cause on different chains', () => {
+    const a = frozenApothemNode('a');
+    const nodes: FleetNodeEntry[] = [
+      { chainId: 51, chainLabel: 'XDC Apothem', nodeName: 'a', clientType: null, verdict: a.verdict },
+      { chainId: 20777, chainLabel: 'Net 20777', nodeName: 'b', clientType: null, verdict: a.verdict },
+    ];
+    const groups = groupAttentionEntries(buildAttentionList([], nodes));
+    expect(groups).toHaveLength(2);
+  });
+
+  it('a single-entry group keeps that entry\'s own headline unchanged', () => {
+    const nodes: FleetNodeEntry[] = [
+      {
+        chainId: 51,
+        chainLabel: 'XDC Apothem',
+        nodeName: 'apothem-follower-3',
+        clientType: 'besu',
+        verdict: { state: 'offline', reason: 'node has not reported within the freshness window (is_active = false)' },
+      },
+    ];
+    const groups = groupAttentionEntries(buildAttentionList([], nodes));
+    expect(groups).toHaveLength(1);
+    expect(groups[0]!.headline).toBe('OFFLINE — apothem-follower-3');
+  });
+
+  it('sort order (kind, chainId, cause) does not depend on group counts — stable under churn', () => {
+    const chains: FleetChainEntry[] = [
+      { chainId: 5151, chainLabel: 'Devnet 5151', liveness: 'stalled', activeNodeCount: 12, tipAge: null },
+    ];
+    const frozenNodes = [frozenApothemNode('f1'), frozenApothemNode('f2')];
+    const before = groupAttentionEntries(buildAttentionList(chains, [frozenNodes[0]!]));
+    const after = groupAttentionEntries(buildAttentionList(chains, frozenNodes));
+    // Same group keys/order before and after a second frozen node joins —
+    // only the count on the existing row changes.
+    expect(before.map((g) => g.key)).toEqual(after.map((g) => g.key));
+    expect(after.find((g) => g.cause === 'lag-frozen')!.count).toBe(2);
+  });
+
+  it('never drops the score suffix requirement backwards — detail text no longer states a verdict score', () => {
+    const node = frozenApothemNode('n1');
+    const entries = buildAttentionList([], [node]);
+    expect(entries[0]!.detail).not.toMatch(/verdict score/);
   });
 });
 
