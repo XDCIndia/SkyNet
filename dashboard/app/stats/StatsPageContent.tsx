@@ -486,7 +486,9 @@ export default function StatsPageContent({
 
   const chartSeries = chartChainId != null ? blocks?.charts?.[String(chartChainId)] ?? null : null;
   const histogram = chartChainId != null ? blocks?.propagationHistogram?.[String(chartChainId)] ?? [] : [];
-  const topMiners = chartChainId != null ? blocks?.topMiners?.[String(chartChainId)] ?? [] : [];
+  // #955 R7: Top Miners is dropped from StatsCharts (uniform by construction
+  // on a round-robin validator set — #947), so blocks.topMiners is no
+  // longer read here at all.
 
   // #523: staleness of the chain the charts are showing.
   const chartChainStale = useMemo(() => {
@@ -757,7 +759,6 @@ export default function StatsPageContent({
               <StatsCharts
                 series={chartSeries}
                 histogram={histogram}
-                topMiners={topMiners}
                 chainLabel={networkLabel(chartChainId)}
                 stale={chartChainStale}
               />

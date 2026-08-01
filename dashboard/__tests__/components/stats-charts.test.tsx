@@ -44,7 +44,6 @@ describe('StatsCharts', () => {
       <StatsCharts
         series={null}
         histogram={[]}
-        topMiners={[]}
         chainLabel="XDC Mainnet"
       />
     );
@@ -52,16 +51,15 @@ describe('StatsCharts', () => {
   });
 
   // #925 step 6: a chain-wide absence (no fresh blocks) states the fact
-  // ONCE, not six times across Block Time / Difficulty / Transactions /
-  // Gas Used / Block Propagation / Top Miners — the epic's "one scope-level
-  // fact repeated N times collapses to one line" principle, measured at
-  // 732px before this fix on ?net=747.
-  it('collapses the whole block to one line when the chain is stale, instead of six repeated empty charts', () => {
+  // ONCE, not several times across Block Time / Transactions / Gas Used /
+  // Propagation — the epic's "one scope-level fact repeated N times
+  // collapses to one line" principle, measured at 732px before this fix on
+  // ?net=747.
+  it('collapses the whole block to one line when the chain is stale, instead of repeated empty charts', () => {
     const html = renderToString(
       <StatsCharts
         series={null}
         histogram={[]}
-        topMiners={[]}
         chainLabel="Network 747"
         stale
       />
@@ -71,7 +69,6 @@ describe('StatsCharts', () => {
     expect(html).toContain('Network 747');
     expect(html).not.toContain('Block Time');
     expect(html).not.toContain('Transactions per Block');
-    expect(html).not.toContain('Top Miners');
   });
 
   it('still renders the individual charts (not collapsed) when the chain is not stale, even with no data yet', () => {
@@ -79,13 +76,54 @@ describe('StatsCharts', () => {
       <StatsCharts
         series={null}
         histogram={[]}
-        topMiners={[]}
         chainLabel="Network 747"
         stale={false}
       />
     );
     expect(html).toContain('Block Time');
-    expect(html).toContain('Top Miners');
+    expect(html).toContain('Propagation Latency Histogram');
     expect((html.match(/No data yet/g) ?? []).length).toBeGreaterThan(1);
+  });
+
+  // ===========================================================================
+  // #955 R7 — Difficulty and Top Miners are dropped (flat/uniform by
+  // construction on XDPoS); the propagation chart is renamed to stop
+  // colliding with the standalone "Block propagation" panel's own title.
+  // ===========================================================================
+  describe('#955 R7 — dropped charts and renamed propagation histogram', () => {
+    it('never renders Difficulty or Top Miners, even with data available', () => {
+      const html = renderToString(
+        <StatsCharts
+          series={makeSeries(10)}
+          histogram={[{ bucketMs: 100, count: 3 }]}
+          chainLabel="XDC Mainnet"
+        />
+      );
+      expect(html).not.toContain('Difficulty');
+      expect(html).not.toContain('Top Miners');
+    });
+
+    it('renames the propagation chart so it no longer collides with the "Block propagation" panel title', () => {
+      const html = renderToString(
+        <StatsCharts
+          series={makeSeries(10)}
+          histogram={[{ bucketMs: 100, count: 3 }, { bucketMs: 250, count: 5 }]}
+          chainLabel="XDC Mainnet"
+        />
+      );
+      expect(html).toContain('Propagation Latency Histogram');
+      expect(html).not.toContain('>Block Propagation<');
+    });
+
+    it('states n (total samples across all buckets) next to the histogram', () => {
+      const html = renderToString(
+        <StatsCharts
+          series={makeSeries(10)}
+          histogram={[{ bucketMs: 100, count: 3 }, { bucketMs: 250, count: 5 }]}
+          chainLabel="XDC Mainnet"
+        />
+      );
+      expect(html.replace(/<!--\s*-->/g, '')).toContain('n = 8 node reports');
+    });
   });
 });
