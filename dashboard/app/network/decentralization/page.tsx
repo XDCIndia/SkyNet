@@ -12,7 +12,10 @@ import type { ConcentrationReport, DecentralizationReport } from '@/lib/decentra
 import type { DecentralizationTrendPoint } from '@/lib/decentralization-db';
 import type { SanctionsScreeningStat } from '@/lib/sanctions-screening';
 
-// Defer echarts out of the initial bundle — same pattern as StatsNodeMap.
+// Defer echarts (~1.13 MB min / 372 KB gzip) out of the initial bundle: this map
+// renders below the fold. Same pattern as PeerMapChart on the home page. (The
+// original reference here was /stats' StatsNodeMap, removed in #925 step 6 —
+// masked IPs plus co-located fleets gave it 1–2 dots for ~1 bit of information.)
 const GeoConcentrationMap = dynamic(
   () => import('@/components/decentralization/GeoConcentrationMap'),
   { ssr: false, loading: () => <LoadingState variant="skeleton" height={320} /> }
