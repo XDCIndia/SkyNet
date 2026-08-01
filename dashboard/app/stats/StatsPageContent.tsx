@@ -470,22 +470,19 @@ export default function StatsPageContent({
     return out;
   }, [nodes, chainVerdictContext, nodeBaselines, nodeAdvancements]);
 
-  // Chain used for the charts: the selection, or (for 'all') the chain with the highest best block.
-  const chartChainId = useMemo((): number | null => {
-    if (selected !== 'all') return selected;
-    if (blocks?.best) {
-      let bestId: number | null = null;
-      let bestNum = -1;
-      for (const [key, value] of Object.entries(blocks.best)) {
-        if (value && typeof value.number === 'number' && value.number > bestNum) {
-          bestNum = value.number;
-          bestId = Number(key);
-        }
-      }
-      if (bestId != null) return bestId;
-    }
-    return chainIds[0] ?? null;
-  }, [selected, blocks, chainIds]);
+  // #954 R3: the chain used for every single-chain panel below (liveness
+  // banner, XDPoS consensus, block propagation, recent blocks, charts) is
+  // ONLY the user's own explicit selection — never a "highest-block chain"
+  // guess for the 'all' view. That fallback made mainnet's consensus panel,
+  // propagation panel and six charts (~2,400 px) permanent residents of the
+  // FLEET view with no chain selected, labelled only by a small chip; the
+  // fleet's own question ("is anything wrong across the whole fleet") is
+  // already answered above by the fleet verdict + chain board, and any
+  // single chain is one click away. `null` here means exactly what it
+  // says: no chain selected, so no single-chain panel renders (see the
+  // `chartChainId != null` gates below) — empty is preferable to an
+  // arbitrary tiebreak (the review's own judgment call).
+  const chartChainId = useMemo((): number | null => (selected !== 'all' ? selected : null), [selected]);
 
   const chartSeries = chartChainId != null ? blocks?.charts?.[String(chartChainId)] ?? null : null;
   const histogram = chartChainId != null ? blocks?.propagationHistogram?.[String(chartChainId)] ?? [] : [];
@@ -721,14 +718,20 @@ export default function StatsPageContent({
               />
             </div>
 
-            {/* ⑤ Charts (T11) */}
-            <StatsCharts
-              series={chartSeries}
-              histogram={histogram}
-              topMiners={topMiners}
-              chainLabel={chartChainId != null ? networkLabel(chartChainId) : null}
-              stale={chartChainStale}
-            />
+            {/* ⑤ Charts (T11) — #954 R3: single-chain by construction, so
+                gated on chartChainId != null exactly like the panels above;
+                the fleet view ('all', chartChainId === null) renders none of
+                them rather than falling back to a "highest-block chain"
+                guess. */}
+            {chartChainId != null && (
+              <StatsCharts
+                series={chartSeries}
+                histogram={histogram}
+                topMiners={topMiners}
+                chainLabel={networkLabel(chartChainId)}
+                stale={chartChainStale}
+              />
+            )}
 
             {/* World map — cut (#925 step 6). Masked IPs + co-located
                 fleets mean a fresh check today still shows exactly ~2
