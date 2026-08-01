@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { maskEmbeddedIps, maskPublicIp } from '@/lib/mask-ip';
+import { buildMaskedKeyedMap, maskEmbeddedIps, maskPublicIp } from '@/lib/mask-ip';
 
 describe('maskPublicIp (R9)', () => {
   it('blanks the last IPv4 octet', () => {
@@ -48,5 +48,49 @@ describe('maskEmbeddedIps (R10)', () => {
 
   it('does not mangle version-like numbers', () => {
     expect(maskEmbeddedIps('Geth/v1.13.14-stable/linux')).toBe('Geth/v1.13.14-stable/linux');
+  });
+});
+
+// #957/#958 — the shared dual-keying + collision guard used by both
+// app/api/v1/stats/node-advancement/route.ts and
+// app/api/v1/stats/node-baselines/route.ts.
+describe('buildMaskedKeyedMap (#957/#958)', () => {
+  it('keys a row with an embedded IPv4 under both its raw and masked name', () => {
+    const map = buildMaskedKeyedMap([
+      { chainId: 50, name: 'geth-mainnet-167.235.13.113', value: 42 },
+    ]);
+    expect(map['50:geth-mainnet-167.235.13.113']).toBe(42);
+    expect(map['50:geth-mainnet-167.235.13.x']).toBe(42);
+    expect(Object.keys(map).sort()).toEqual(
+      ['50:geth-mainnet-167.235.13.113', '50:geth-mainnet-167.235.13.x'].sort()
+    );
+  });
+
+  it('does not add a redundant masked entry when masking is a no-op', () => {
+    const map = buildMaskedKeyedMap([{ chainId: 51, name: 'erigon-apothem', value: 1 }]);
+    expect(Object.keys(map)).toEqual(['51:erigon-apothem']);
+  });
+
+  it('drops both keys — never merges — when two distinct raw names mask to the same key', () => {
+    const map = buildMaskedKeyedMap([
+      { chainId: 51, name: 'geth-apothem-167.235.13.113', value: 'a' },
+      { chainId: 51, name: 'geth-apothem-167.235.13.9', value: 'b' },
+    ]);
+    expect(map['51:geth-apothem-167.235.13.x']).toBeUndefined();
+    expect(map['51:geth-apothem-167.235.13.113']).toBe('a');
+    expect(map['51:geth-apothem-167.235.13.9']).toBe('b');
+  });
+
+  it('drops a masked key that collides with a different row\'s raw name', () => {
+    const map = buildMaskedKeyedMap([
+      { chainId: 50, name: 'geth-mainnet-167.235.13.x', value: 'raw-literal' },
+      { chainId: 50, name: 'geth-mainnet-167.235.13.113', value: 'masks-to-collision' },
+    ]);
+    expect(map['50:geth-mainnet-167.235.13.x']).toBeUndefined();
+    expect(map['50:geth-mainnet-167.235.13.113']).toBe('masks-to-collision');
+  });
+
+  it('returns an empty map for no rows', () => {
+    expect(buildMaskedKeyedMap([])).toEqual({});
   });
 });

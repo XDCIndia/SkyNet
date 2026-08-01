@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { queryAll } from '@/lib/db';
+import { buildMaskedKeyedMap } from '@/lib/mask-ip';
 
 export const dynamic = 'force-dynamic';
 
@@ -43,6 +44,28 @@ const MAX_CHAIN_IDS = 50;
  * `nodes_name_chain_key`), so this key is guaranteed unique at the source;
  * the client re-keys onto `nodeRowKey(node)` when wiring the response into
  * StatsNodeTable's `nodeBaselines` prop.
+ *
+ * #957 (second instance) — this is the SAME raw-name-vs-masked-name key
+ * mismatch `node-advancement` (#958) fixed: the client
+ * (app/stats/StatsPageContent.tsx `nodeBaselines`) looks this map up as
+ * `rawBaselines[\`${n.chainId}:${n.name}\`]`, where `n.name` comes from the
+ * anon WS `nodes` payload with embedded IPs masked (`maskEmbeddedIps`,
+ * lib/mask-ip.ts, applied at lib/stats-payload.ts:107) — but was NOT masked
+ * for an admin-token viewer on the same page (`maskIps = false` is that
+ * function's default). Keying this route only on the raw `skynet.nodes.name`
+ * meant Signal B's own-baseline comparison never resolved for anonymous
+ * viewers for any node whose name embeds its host IP (verified live: chain
+ * 50's one `block_propagation`-covered node keys as
+ * `50:xdc01-mainnet-snapfull-1.17.3-stable-02ebae0d-95.217.112.125`, while
+ * the anon client asks for `…95.217.112.x` — never matches). Fixed with the
+ * exact same approach node-advancement used, via the shared
+ * `buildMaskedKeyedMap` helper (lib/mask-ip.ts): every row claims BOTH its
+ * raw-name and masked-name key, with a collision guard that DROPS (never
+ * merges) any key two different raw names both claim, so the client falls
+ * back to its existing not-measured wording rather than attributing one
+ * node's baseline to another. Masking-only would fix anonymous viewers
+ * while silently breaking admin-token ones, who join on the raw name — do
+ * not narrow this to masked-only.
  *
  * Coverage is `(this node's distinct blocks reported in a 15-min bucket) /
  * (distinct blocks ANY node on the chain reported in that bucket)` — a
@@ -158,30 +181,32 @@ export async function GET(request: NextRequest) {
       [chainIds, BUCKET_SECONDS]
     );
 
-    const baselines: Record<
-      string,
-      {
-        coverage: { current: number | null; baseline: number | null; bucketCount: number };
-        propagation: { current: number | null; baseline: number | null; bucketCount: number };
-      }
-    > = {};
-
-    for (const row of rows) {
-      const bucketCount = Number(row.bucket_count) || 0;
-      const key = `${row.chain_id}:${row.name}`;
-      baselines[key] = {
-        coverage: {
-          current: row.current_coverage != null ? Number(row.current_coverage) : null,
-          baseline: row.baseline_coverage != null ? Number(row.baseline_coverage) : null,
-          bucketCount,
-        },
-        propagation: {
-          current: row.current_propagation != null ? Number(row.current_propagation) : null,
-          baseline: row.baseline_propagation != null ? Number(row.baseline_propagation) : null,
-          bucketCount,
-        },
-      };
-    }
+    // #957 (second instance) — dual-keyed (raw name + masked name) via the
+    // same shared helper node-advancement (#958) uses; see the doc comment
+    // above for why both keys are required and why the collision guard
+    // drops rather than merges. Shared with node-advancement via
+    // `buildMaskedKeyedMap` — see lib/mask-ip.ts.
+    const baselines = buildMaskedKeyedMap(
+      rows.map((row) => {
+        const bucketCount = Number(row.bucket_count) || 0;
+        return {
+          chainId: row.chain_id,
+          name: row.name,
+          value: {
+            coverage: {
+              current: row.current_coverage != null ? Number(row.current_coverage) : null,
+              baseline: row.baseline_coverage != null ? Number(row.baseline_coverage) : null,
+              bucketCount,
+            },
+            propagation: {
+              current: row.current_propagation != null ? Number(row.current_propagation) : null,
+              baseline: row.baseline_propagation != null ? Number(row.baseline_propagation) : null,
+              bucketCount,
+            },
+          },
+        };
+      })
+    );
 
     return NextResponse.json(
       { success: true, data: { baselines }, timestamp: new Date().toISOString() },

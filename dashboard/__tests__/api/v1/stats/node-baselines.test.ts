@@ -87,4 +87,142 @@ describe('GET /api/v1/stats/node-baselines', () => {
     expect(res.status).toBe(200);
     expect(json.data.baselines).toEqual({});
   });
+
+  // #957 (second instance): node-baselines was keyed by unmasked name but
+  // the client looks it up by the masked anon WS name — Signal B's
+  // own-baseline comparison never resolved for anonymous viewers for any
+  // node whose name embeds its host IP. Fixed the same way node-advancement
+  // (#958) was, via the shared buildMaskedKeyedMap helper.
+  describe('#957 — masked-name keying', () => {
+    it('also keys the response under the masked form of a name with an embedded IPv4', async () => {
+      mockQuery.mockResolvedValueOnce([
+        {
+          name: 'xdc01-mainnet-snapfull-1.17.3-stable-02ebae0d-95.217.112.125',
+          chain_id: 50,
+          current_coverage: '0.95',
+          current_propagation: '1900',
+          baseline_coverage: '0.96',
+          baseline_propagation: '1950',
+          bucket_count: 88,
+        },
+      ]);
+
+      const req = createMockRequest('GET', '/api/v1/stats/node-baselines?chainIds=50');
+      const res = await GET(req);
+      const json = await res.json();
+
+      expect(res.status).toBe(200);
+      // Raw-name key: what an admin-token (unmasked-WS) viewer looks up.
+      const rawEntry = json.data.baselines['50:xdc01-mainnet-snapfull-1.17.3-stable-02ebae0d-95.217.112.125'];
+      expect(rawEntry.coverage).toEqual({ current: 0.95, baseline: 0.96, bucketCount: 88 });
+      // Masked-name key: what an anonymous (masked-WS) viewer looks up — the
+      // exact join #957 reports broken (second instance, after
+      // node-advancement).
+      const maskedEntry = json.data.baselines['50:xdc01-mainnet-snapfull-1.17.3-stable-02ebae0d-95.217.112.x'];
+      expect(maskedEntry.coverage).toEqual({ current: 0.95, baseline: 0.96, bucketCount: 88 });
+      expect(maskedEntry.propagation).toEqual({ current: 1900, baseline: 1950, bucketCount: 88 });
+    });
+
+    it('does not add a redundant masked entry when masking is a no-op (name has no embedded IP)', async () => {
+      mockQuery.mockResolvedValueOnce([
+        {
+          name: 'xdclabs-v12-erigon-follow-follower-0x000000',
+          chain_id: 34093,
+          current_coverage: '0.98',
+          current_propagation: '2045',
+          baseline_coverage: '0.97',
+          baseline_propagation: '2050',
+          bucket_count: 92,
+        },
+      ]);
+      const req = createMockRequest('GET', '/api/v1/stats/node-baselines?chainIds=34093');
+      const res = await GET(req);
+      const json = await res.json();
+      expect(Object.keys(json.data.baselines)).toEqual([
+        '34093:xdclabs-v12-erigon-follow-follower-0x000000',
+      ]);
+    });
+
+    it('drops BOTH keys — never merges — when two distinct raw names mask to the same key', async () => {
+      mockQuery.mockResolvedValueOnce([
+        {
+          name: 'geth-apothem-167.235.13.113',
+          chain_id: 51,
+          current_coverage: '0.10',
+          current_propagation: '100',
+          baseline_coverage: '0.11',
+          baseline_propagation: '110',
+          bucket_count: 10,
+        },
+        {
+          name: 'geth-apothem-167.235.13.9',
+          chain_id: 51,
+          current_coverage: '0.90',
+          current_propagation: '900',
+          baseline_coverage: '0.91',
+          baseline_propagation: '910',
+          bucket_count: 10,
+        },
+      ]);
+
+      const req = createMockRequest('GET', '/api/v1/stats/node-baselines?chainIds=51');
+      const res = await GET(req);
+      const json = await res.json();
+
+      expect(res.status).toBe(200);
+      // The colliding masked key must be absent entirely — never resolve to
+      // either node's figures, and never a merged/averaged value.
+      expect(json.data.baselines['51:geth-apothem-167.235.13.x']).toBeUndefined();
+      // Each node's own raw-name key is unaffected.
+      expect(json.data.baselines['51:geth-apothem-167.235.13.113'].coverage).toEqual({
+        current: 0.1,
+        baseline: 0.11,
+        bucketCount: 10,
+      });
+      expect(json.data.baselines['51:geth-apothem-167.235.13.9'].coverage).toEqual({
+        current: 0.9,
+        baseline: 0.91,
+        bucketCount: 10,
+      });
+    });
+
+    it('drops a masked key that collides with a DIFFERENT node\'s raw name', async () => {
+      mockQuery.mockResolvedValueOnce([
+        // This node's raw name is already the literal masked form.
+        {
+          name: 'geth-mainnet-167.235.13.x',
+          chain_id: 50,
+          current_coverage: '0.5',
+          current_propagation: '500',
+          baseline_coverage: '0.5',
+          baseline_propagation: '500',
+          bucket_count: 10,
+        },
+        // A different node whose masked form collides with the above.
+        {
+          name: 'geth-mainnet-167.235.13.113',
+          chain_id: 50,
+          current_coverage: '0.7',
+          current_propagation: '700',
+          baseline_coverage: '0.7',
+          baseline_propagation: '700',
+          bucket_count: 10,
+        },
+      ]);
+
+      const req = createMockRequest('GET', '/api/v1/stats/node-baselines?chainIds=50');
+      const res = await GET(req);
+      const json = await res.json();
+
+      expect(res.status).toBe(200);
+      // The shared key must never resolve to either node's figures.
+      expect(json.data.baselines['50:geth-mainnet-167.235.13.x']).toBeUndefined();
+      // The unambiguous raw-name key for the IP-suffixed node still works.
+      expect(json.data.baselines['50:geth-mainnet-167.235.13.113'].coverage).toEqual({
+        current: 0.7,
+        baseline: 0.7,
+        bucketCount: 10,
+      });
+    });
+  });
 });
