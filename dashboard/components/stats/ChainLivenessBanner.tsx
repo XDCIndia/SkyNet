@@ -188,6 +188,17 @@ export default function ChainLivenessBanner({ chainId, chainLabel, liveness }: C
           healthy).
           {missedText ? ` This is ${missedText}.` : ''}
         </p>
+        {/* #955 R5: the consensus panel, Recent Blocks and block propagation
+            panel are not rendered at all while this chain reads stalled
+            (see StatsPageContent.tsx's `chartChainStalled` gate) — each
+            would otherwise restate this exact fact as absence (three
+            "Unmeasured" tiles, an empty Recent Blocks card, "no propagation
+            reports"). One line here, naming what and why, replaces all of
+            that rather than reorganising it by measurability. */}
+        <p className="text-xs text-[var(--text-tertiary)]">
+          Consensus telemetry, recent blocks and propagation are suspended while this chain is down — none of
+          them have anything to add beyond this banner.
+        </p>
       </div>
     </div>
   );

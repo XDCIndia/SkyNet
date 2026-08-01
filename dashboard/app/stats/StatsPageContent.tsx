@@ -495,6 +495,23 @@ export default function StatsPageContent({
     return summary?.blocksFresh === false;
   }, [nodes, chartChainId]);
 
+  // #955 R5: when Gate 0 (reused verbatim — never a second liveness rule,
+  // same reuse contract as #954 R2) says the drilled-into chain is stalled,
+  // the consensus panel, Recent Blocks and block-propagation panel have
+  // nothing left to say beyond what the liveness banner already states —
+  // measured live on a real stalled chain: a header claiming nothing is
+  // wrong, an empty Recent Blocks card hedging "may be halted", the
+  // definitive stall banner, three "Unmeasured" consensus tiles, an
+  // "Observed QC: unmeasured" chip, a withdrawn rotation sequence, a
+  // "Not measurable on this chain" footer, "No nodes reporting", and a
+  // charts card explaining why there are no charts — one fact ("this chain
+  // is dead") restated as absence six more times. `chartChainStalled` gates
+  // those three panels off entirely in that state (StatsCharts already
+  // collapses to one line via `chartChainStale` above, which is the same
+  // underlying blocksFresh signal); the banner itself (never suppressed)
+  // is the one place the fact is now stated.
+  const chartChainStalled = chartChainId != null && chainVerdictContext[chartChainId]?.liveness === 'stalled';
+
   return (
     <DashboardLayout>
       <div className="p-4 sm:p-6 space-y-5 max-w-[1600px] mx-auto tracking-[-0.15px]">
@@ -623,8 +640,12 @@ export default function StatsPageContent({
                 chain board above (its chevron + Seen column). Rendering this
                 only for a concrete chain selection means the board's own
                 "All chains" view never carries a second, duplicate block
-                panel underneath it (#936 step 2's whole point). */}
-            {selected !== 'all' && (
+                panel underneath it (#936 step 2's whole point).
+                #955 R5: also suppressed on a STALLED chain — an empty
+                Recent Blocks card restates "may be halted" one card above
+                the banner that already knows definitively; folded into the
+                banner instead of repeated. */}
+            {selected !== 'all' && !chartChainStalled && (
               <RecentBlocks
                 recentByChain={blocks?.recent ?? null}
                 networks={nodes.network ?? []}
@@ -651,9 +672,16 @@ export default function StatsPageContent({
 
             {/* ②a.5 XDPoS consensus panel (#913 phase 2) — chain-scoped, so it
                 follows the same effective single-chain context the charts/
-                recent-blocks ticker use (chartChainId: the selection, or the
-                highest-block chain when viewing 'all'). */}
-            {chartChainId != null && (
+                recent-blocks ticker use (chartChainId: the selection).
+                #955 R5: suppressed on a STALLED chain — its own micro-state
+                is moot once Gate 0 already knows the whole chain is dead
+                (measured live: three "Unmeasured" tiles, an "Observed QC:
+                unmeasured" chip, a withdrawn rotation sequence and a
+                "Not measurable" footer, none of it new information beyond
+                the banner). Unaffected on a live chain, including a
+                live non-RPC one (34093) — this gate is on `liveness`, not
+                on whether an RPC is configured. */}
+            {chartChainId != null && !chartChainStalled && (
               <XdposConsensusPanel
                 chainId={chartChainId}
                 chainLabel={networkLabel(chartChainId)}
@@ -665,8 +693,10 @@ export default function StatsPageContent({
 
             {/* ②a.6 Block propagation panel (#913 phase 4) — chain-scoped like
                 the XDPoS panel above, surfacing skynet.block_propagation
-                (5M+ rows, previously read by no view on /stats). */}
-            {chartChainId != null && (
+                (5M+ rows, previously read by no view on /stats).
+                #955 R5: same stalled-chain suppression as the consensus
+                panel above — nothing propagates on a dead chain. */}
+            {chartChainId != null && !chartChainStalled && (
               <BlockPropagationPanel chainId={chartChainId} chainLabel={networkLabel(chartChainId)} />
             )}
 
