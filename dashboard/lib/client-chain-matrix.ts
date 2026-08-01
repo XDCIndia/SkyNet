@@ -181,3 +181,112 @@ export function findSingleInstanceEverywhere(matrix: ClientChainMatrix): ClientC
     return presentCells.length > 0 && presentCells.every((c) => c.presence.measured && c.presence.value.count === 1);
   });
 }
+
+/**
+ * Per-chain client strip (#972 — regression fix for #952/#925 step 5).
+ *
+ * Step 5 replaced the per-chain `ClientDiversity` panel with the fleet-wide
+ * matrix above and gated the matrix to `selected === 'all'` (correctly —
+ * RT-SERVER-2 narrows the WS `nodes` payload to one chain once a chain is
+ * selected, so an un-gated matrix would collapse to a degenerate single
+ * column). But that left drill-in views (`?net=34093` etc.) with NO client
+ * information at all, losing the owner's original per-chain ask ("besu,
+ * nethermind, reth and other client are yet to sync" on a given network).
+ *
+ * This reuses `computeClientCoverage()` verbatim — the same single coverage
+ * rule the matrix uses — rather than inventing a second one, so the two
+ * views can never disagree about the same chain's coverage.
+ *
+ * The one honest subtlety: `computeClientCoverage`'s `absent-elsewhere` vs
+ * `absent-fleet` split requires genuine fleet-wide entries (nodes from
+ * chains other than the one being viewed) to tell "running elsewhere" apart
+ * from "nowhere at all". Once RT-SERVER-2 has narrowed the WS payload to the
+ * selected chain, `fleetEntries` degenerates to exactly the same nodes as
+ * `chainEntries` — there is no "elsewhere" left in the data at all, not
+ * because the fleet doesn't have one, but because this view can no longer
+ * see it. Passing that degenerate set to `computeClientCoverage` as-is would
+ * make it report `absent-fleet` ("not deployed on any network") for a client
+ * that may well be running on ten other chains — a guess dressed up as a
+ * measurement. So this function checks, at call time, whether `fleetEntries`
+ * actually carries a chain id other than `chainId` (real cross-chain
+ * visibility — e.g. a still-fleet-wide `initialData` snapshot from before a
+ * client-side drill-in, or the matrix's own entries before RT-SERVER-2's
+ * narrow completes). When it does, the two absent states are trusted
+ * verbatim. When it doesn't, every absent-but-expected client is reported as
+ * `unmeasured` with the cause named (RT-SERVER-2's narrowing), never
+ * relabeled as `absent-fleet` — this is the one case where the shared
+ * coverage rule's own conclusion is deliberately NOT surfaced, because this
+ * caller knows something the function itself does not: that its `fleetGroups`
+ * input isn't real fleet data here.
+ */
+export interface ChainClientStripEntry {
+  key: string;
+  name: string;
+  /** True for a `KNOWN_CLIENT_KEYS` member — the coverage-eligible domain,
+   *  identical to the matrix's row split (xOne in, classic xdc out — #935). */
+  expected: boolean;
+  /** Node count + share on THIS chain. Always a real measurement straight
+   *  from `chainEntries` — never guessed, regardless of `fleetContextAvailable`. */
+  presence: Measured<{ count: number; pct: number }>;
+  /** Set only alongside an unmeasured presence. `computeClientCoverage`'s own
+   *  two states when fleet context was genuinely available; `'unknown-elsewhere'`
+   *  — a third, strip-local state, never fed back into the shared coverage
+   *  rule — when it wasn't. */
+  coverageState?: ClientCoverageState | 'unknown-elsewhere';
+}
+
+export interface ChainClientStrip {
+  chainId: number;
+  entries: ChainClientStripEntry[];
+  /** Whether `fleetEntries` (as passed to `buildChainClientStrip`) carried at
+   *  least one node from a chain other than `chainId` — i.e. this render
+   *  actually had cross-chain visibility, distinct from RT-SERVER-2 having
+   *  already narrowed everything down to one chain. */
+  fleetContextAvailable: boolean;
+}
+
+const NARROWED_PAYLOAD_REASON =
+  "the WS payload for a selected chain is narrowed to that chain only (RT-SERVER-2) — whether this client is running elsewhere in the fleet or nowhere at all can't be told from here.";
+
+/**
+ * Build the per-chain strip. `chainEntries` is the selected chain's own node
+ * list (e.g. the page's `filteredNodes`, active-filtered). `fleetEntries` is
+ * whatever fleet-wide-by-construction entries the caller has cheaply on hand
+ * (e.g. `clientMatrixEntries` and/or a still-unnarrowed `initialData` node
+ * list) — it is allowed to be chain-scoped too; this function detects that
+ * itself rather than trusting a caller-supplied flag.
+ */
+export function buildChainClientStrip(
+  chainId: number,
+  chainEntries: readonly ClientDiversityEntry[],
+  fleetEntries: readonly ClientChainMatrixEntry[],
+  knownKeys: readonly string[] = KNOWN_CLIENT_KEYS
+): ChainClientStrip {
+  const chainGroups = aggregateClientDiversity([...chainEntries]);
+  const fleetContextAvailable = fleetEntries.some((e) => e.chainId !== chainId);
+  // Degenerate fallback (chainGroups standing in for fleetGroups) mirrors
+  // computeClientCoverage's own documented "same value for both" case: every
+  // absent key comes back 'absent-fleet' — deliberately relabeled below,
+  // never shown to the user under that name, since it isn't a real fleet read.
+  const fleetGroups = fleetContextAvailable ? aggregateClientDiversity([...fleetEntries]) : chainGroups;
+
+  const coverage = computeClientCoverage(chainGroups, fleetGroups, knownKeys);
+
+  const entries: ChainClientStripEntry[] = coverage.map((c) => {
+    if (c.state === 'present') {
+      return { key: c.key, name: c.name, expected: knownKeys.includes(c.key), presence: c.presence };
+    }
+    if (!fleetContextAvailable) {
+      return {
+        key: c.key,
+        name: c.name,
+        expected: true,
+        presence: unmeasured(`${c.name}: ${NARROWED_PAYLOAD_REASON}`),
+        coverageState: 'unknown-elsewhere',
+      };
+    }
+    return { key: c.key, name: c.name, expected: true, presence: c.presence, coverageState: c.state };
+  });
+
+  return { chainId, entries, fleetContextAvailable };
+}
