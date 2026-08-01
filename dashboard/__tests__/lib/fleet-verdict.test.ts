@@ -105,7 +105,7 @@ describe('buildFleetVerdict', () => {
 
   it('production-shaped example matches the design mockup\'s sentence structure', () => {
     const chains = summariseChainLiveness(Array.from({ length: 11 }, (_, i) => ({ liveness: i === 0 ? 'stalled' as const : 'live' as const })));
-    const nodes = { atHead: 74, degraded: 0, failing: 1, offline: 1, unmeasured: 4, total: 80 };
+    const nodes = { atHead: 74, syncing: 0, degraded: 0, failing: 1, offline: 1, unmeasured: 4, total: 80 };
     const v = buildFleetVerdict(chains, nodes);
     expect(v.level).toBe('attention');
     expect(v.sentence).toBe(
@@ -208,7 +208,11 @@ describe('buildAttentionList', () => {
     expect(entries[0]!.headline).toContain('FAILING');
     expect(entries[0]!.headline).toContain('xdclabs-v12-xone-prod-validator-0xcd0775');
     expect(entries[0]!.detail).toMatch(/163,798 blocks behind tip/);
-    expect(entries[0]!.detail).toMatch(/reporting to ethstats but not importing/);
+    // #954 R1: no advancement data was supplied for this fixture, so the
+    // honest fallback ("not measured") renders — never the blanket, now-
+    // falsified "not importing" claim.
+    expect(entries[0]!.detail).toMatch(/block-height advancement over the sample window was not measured/);
+    expect(entries[0]!.detail).not.toMatch(/reporting to ethstats but not importing/);
   });
 
   it('lists an offline node without fabricating a last-seen time it does not have', () => {

@@ -273,10 +273,68 @@ export function resolveTipReference(input: {
 // Signal A — lag vs the tip.
 // -----------------------------------------------------------------------
 
+/**
+ * #954 R1 — a node's own observed block-height advancement over a trailing
+ * window (skynet.node_metrics, via /api/v1/stats/node-advancement), used
+ * ONLY to classify an already-lagging node (beyond clock-noise tolerance)
+ * instead of asserting "not importing" for every such node regardless of
+ * whether it is actually stuck. `bucketCount` reuses the SAME 15-min bucket
+ * definition and `MIN_BASELINE_BUCKETS` minimum Signal B already established
+ * below — not a second invented minimum-history rule.
+ */
+export interface NodeAdvancementInput {
+  /** Blocks gained between the earliest and latest non-zero-height sample
+   *  in the window, or null when there is nothing to derive a delta from. */
+  deltaBlocks: number | null;
+  /** Wall-clock span (seconds) actually covered by those samples — the real
+   *  span, never a nominal 24h (a node with 3h of history yields a ~3h
+   *  window). */
+  windowSeconds: number | null;
+  /** Count of 15-min buckets with at least one non-zero-height sample. */
+  bucketCount: number;
+}
+
+export type LagAdvancementState = 'frozen' | 'losing-ground' | 'syncing';
+
+export interface LagAdvancement {
+  state: LagAdvancementState;
+  /** blocks/hour this node itself advanced, for human-readable copy. */
+  nodeBlocksPerHour: number;
+  /** blocks/hour the CHAIN produces, from its own measured block period —
+   *  the only basis this classification uses; never a constant. */
+  chainBlocksPerHour: number;
+}
+
+/**
+ * The only boundary this classification uses: whether the node's own
+ * import rate is at or above the CHAIN's own measured production rate
+ * (1000/periodMs blocks/sec). Not an invented constant — three have already
+ * been falsified in this programme (see this module's file header) — this
+ * is a direct comparison to a rate the chain itself is already measured to
+ * produce at. A node importing at or above that rate will converge no
+ * matter how far behind it currently is; one importing slower than that
+ * never will while the gap persists.
+ */
+function classifyAdvancement(deltaBlocks: number, windowSeconds: number, periodMs: number): LagAdvancement {
+  const nodeRateBps = deltaBlocks / windowSeconds;
+  const chainRateBps = 1000 / periodMs;
+  const state: LagAdvancementState = nodeRateBps <= 0 ? 'frozen' : nodeRateBps >= chainRateBps ? 'syncing' : 'losing-ground';
+  return {
+    state,
+    nodeBlocksPerHour: nodeRateBps * 3600,
+    chainBlocksPerHour: chainRateBps * 3600,
+  };
+}
+
 export interface LagDetails {
   behind: number | null;
   lagSeconds: number | null;
   periodMs: number | null;
+  /** #954 R1 — null when not classified: either the lag is within the
+   *  commit-depth/clock-noise floor (nothing to classify) or there is not
+   *  enough sampled history yet (see `classifyAdvancement`'s callers). Never
+   *  fabricated from too little data. */
+  advancement: LagAdvancement | null;
 }
 
 /**
@@ -284,10 +342,18 @@ export interface LagDetails {
  * (never `v_stats_network.best_block`) by the caller — this function only
  * turns a block-count lag into a verdict-shaped ComponentInput.
  */
-export function evaluateLag(input: { behind: number | null; periodMs: number | null }): ComponentInput<LagDetails> {
-  const { behind, periodMs } = input;
+export function evaluateLag(input: {
+  behind: number | null;
+  periodMs: number | null;
+  /** #954 R1 — optional: a caller that has not wired this yet (or a node
+   *  with too little sampled history) gets the same conservative fallback
+   *  wording this module used before the fix, never a fabricated frozen/
+   *  losing-ground/syncing claim. */
+  advancement?: NodeAdvancementInput;
+}): ComponentInput<LagDetails> {
+  const { behind, periodMs, advancement } = input;
   const lagSeconds = behind != null && periodMs != null ? (behind * periodMs) / 1000 : null;
-  const details: LagDetails = { behind, lagSeconds, periodMs };
+  const details: LagDetails = { behind, lagSeconds, periodMs, advancement: null };
   const key = 'lag';
   const weight = LAG_WEIGHT;
 
@@ -316,6 +382,26 @@ export function evaluateLag(input: { behind: number | null; periodMs: number | n
   if (lagSeconds! <= SKEW_TOLERANCE_S) {
     return { key, weight, score: 90, details }; // beyond commit depth but within clock-noise tolerance
   }
+
+  // #954 R1: beyond clock-noise tolerance, classify frozen/losing-ground/
+  // syncing whenever there is enough sampled history to trust a rate —
+  // reuses MIN_BASELINE_BUCKETS (Signal B's own minimum), never a second
+  // invented threshold. This does not change the numeric score below (the
+  // existing degraded/failing bands are untouched) — it only attaches the
+  // honest mechanism `componentReason` (lib/fleet-verdict.ts) needs so a
+  // bulk-syncing node is never described as "not importing", and lets
+  // `evaluateNode` reroute a genuinely-converging node out of degraded/
+  // failing entirely (see the 'syncing' terminal state there).
+  if (
+    advancement &&
+    advancement.deltaBlocks != null &&
+    advancement.windowSeconds != null &&
+    advancement.windowSeconds > 0 &&
+    advancement.bucketCount >= MIN_BASELINE_BUCKETS
+  ) {
+    details.advancement = classifyAdvancement(advancement.deltaBlocks, advancement.windowSeconds, periodMs);
+  }
+
   if (lagSeconds! <= MAX_MEASURABLE_LAG_S) {
     return { key, weight, score: 60, details }; // degraded
   }
@@ -520,6 +606,10 @@ export interface NodeVerdictInput {
   active: boolean;
   coverage: NodeBaselineInput;
   propagation: NodeBaselineInput;
+  /** #954 R1 — see `NodeAdvancementInput`. Optional; omitted means this
+   *  node's lag (if it flags at all) keeps the pre-fix conservative wording
+   *  rather than a fabricated frozen/losing-ground/syncing claim. */
+  advancement?: NodeAdvancementInput;
 }
 
 /**
@@ -545,17 +635,27 @@ export interface VerdictComponents {
 }
 
 /**
- * Five terminal states, never collapsed into each other:
- *   - 'at-head' | 'degraded' | 'failing' carry a numeric `score` (the
- *     combineComponents() overall score, 0-100).
+ * Six terminal states, never collapsed into each other:
+ *   - 'at-head' | 'syncing' | 'degraded' | 'failing' carry a numeric `score`
+ *     (the combineComponents() overall score, 0-100).
  *   - 'unmeasured' and 'offline' carry a `reason` string instead — the type
  *     itself makes "unmeasured with no reason" or "healthy with no score"
  *     impossible to construct (the lib/data-state.ts pattern).
+ *
+ * #954 R1 — 'syncing' is a node whose own lag would otherwise combine to
+ * 'degraded'/'failing', but whose OWN observed advancement rate is at or
+ * above the chain's own measured production rate (see `LagAdvancement`):
+ * it will converge, so it must not be presented as an incident (never
+ * counted in `nodes.failing`/`nodes.degraded`, never in the attention
+ * list — see lib/fleet-verdict.ts). It is deliberately its own state, not
+ * folded into 'at-head': the node genuinely is not at head yet, and
+ * `nodes.atHead`'s "X of Y at head" count must stay literally true.
  */
 export type NodeVerdict =
   | { state: 'unmeasured'; reason: string }
   | { state: 'offline'; reason: string }
   | { state: 'at-head'; score: number; components: VerdictComponents }
+  | { state: 'syncing'; score: number; components: VerdictComponents }
   | { state: 'degraded'; score: number; components: VerdictComponents }
   | { state: 'failing'; score: number; components: VerdictComponents };
 
@@ -586,7 +686,7 @@ export function evaluateNode(node: NodeVerdictInput, chain: ChainVerdictContext)
       weight: LAG_WEIGHT,
       score: null,
       unmeasuredReason: chain.tip.reason,
-      details: { behind: null, lagSeconds: null, periodMs: chain.periodMs },
+      details: { behind: null, lagSeconds: null, periodMs: chain.periodMs, advancement: null },
     };
   } else if (node.blockNumber === 0) {
     // #927: 0 is ethstats' "not reported" sentinel, not a real height — see
@@ -600,11 +700,11 @@ export function evaluateNode(node: NodeVerdictInput, chain: ChainVerdictContext)
       weight: LAG_WEIGHT,
       score: null,
       unmeasuredReason: ZERO_HEIGHT_UNMEASURED_REASON,
-      details: { behind: null, lagSeconds: null, periodMs: chain.periodMs },
+      details: { behind: null, lagSeconds: null, periodMs: chain.periodMs, advancement: null },
     };
   } else {
     const behind = node.blockNumber != null ? Math.max(0, chain.tip.value - node.blockNumber) : null;
-    lag = evaluateLag({ behind, periodMs: chain.periodMs });
+    lag = evaluateLag({ behind, periodMs: chain.periodMs, advancement: node.advancement });
   }
 
   const coverage = evaluateVsOwnBaseline({
@@ -636,6 +736,13 @@ export function evaluateNode(node: NodeVerdictInput, chain: ChainVerdictContext)
     };
   }
   if (combined.status === 'green') return { state: 'at-head', score: combined.overallScore, components };
+  // #954 R1 — a node whose OWN observed advancement rate is at or above the
+  // chain's own measured production rate will converge; it must not be
+  // presented as an incident (see NodeVerdict's own doc comment) even
+  // though its raw lag score alone would combine to degraded/failing.
+  if (lag.details.advancement?.state === 'syncing') {
+    return { state: 'syncing', score: combined.overallScore, components };
+  }
   if (combined.status === 'yellow') return { state: 'degraded', score: combined.overallScore, components };
   return { state: 'failing', score: combined.overallScore, components };
 }
@@ -647,6 +754,10 @@ export function evaluateNode(node: NodeVerdictInput, chain: ChainVerdictContext)
 
 export interface FleetSummary {
   atHead: number;
+  /** #954 R1 — behind but converging at or above the chain's own measured
+   *  production rate; counted here, never folded into `atHead` (not yet
+   *  true) and never into `failing`/`degraded` (not an incident). */
+  syncing: number;
   degraded: number;
   failing: number;
   offline: number;
@@ -655,11 +766,22 @@ export interface FleetSummary {
 }
 
 export function summariseFleet(verdicts: readonly NodeVerdict[]): FleetSummary {
-  const summary: FleetSummary = { atHead: 0, degraded: 0, failing: 0, offline: 0, unmeasured: 0, total: verdicts.length };
+  const summary: FleetSummary = {
+    atHead: 0,
+    syncing: 0,
+    degraded: 0,
+    failing: 0,
+    offline: 0,
+    unmeasured: 0,
+    total: verdicts.length,
+  };
   for (const v of verdicts) {
     switch (v.state) {
       case 'at-head':
         summary.atHead++;
+        break;
+      case 'syncing':
+        summary.syncing++;
         break;
       case 'degraded':
         summary.degraded++;

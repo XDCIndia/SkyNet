@@ -99,9 +99,18 @@ export function buildFleetVerdict(chains: ChainLivenessSummary, nodes: FleetSumm
   }
 
   const hasProblem = chains.stalled > 0 || nodes.failing > 0 || nodes.degraded > 0 || nodes.offline > 0;
+  // #954 R1: a node that is still `syncing` (behind, but converging at or
+  // above the chain's own measured rate) is not a PROBLEM — it must never
+  // push the level to 'attention' — but it also is not confirmed `at-head`,
+  // so a fleet with only syncing+at-head nodes left must not round up to
+  // 'all-clear' either (the file header's own "all-clear must be earned"
+  // rule). It therefore withholds all-clear the same way an unmeasured
+  // reading does, without being described as "not fully measured" itself —
+  // see the parenthetical clause below, which names it honestly.
   const hasUnmeasured = chains.unknown > 0 || nodes.unmeasured > 0;
+  const hasUnresolved = hasUnmeasured || nodes.syncing > 0;
 
-  const level: FleetVerdictLevel = hasProblem ? 'attention' : hasUnmeasured ? 'incomplete' : 'all-clear';
+  const level: FleetVerdictLevel = hasProblem ? 'attention' : hasUnresolved ? 'incomplete' : 'all-clear';
 
   const clauses: string[] = [];
   clauses.push(chains.total > 0 ? `${pluralize(chains.total, 'chain')} reporting` : 'no chains reporting');
@@ -114,6 +123,7 @@ export function buildFleetVerdict(chains: ChainLivenessSummary, nodes: FleetSumm
   const parenBits: string[] = [];
   if (nodes.unmeasured > 0) parenBits.push(`${nodes.unmeasured} unmeasured`);
   if (nodes.offline > 0) parenBits.push(`${nodes.offline} offline`);
+  if (nodes.syncing > 0) parenBits.push(`${pluralize(nodes.syncing, 'node')} syncing — behind but converging, not counted as an exception`);
   const parenText = parenBits.length > 0 ? ` (${parenBits.join(' · ')})` : '';
 
   const main = clauses.join(' · ');
@@ -225,7 +235,29 @@ function componentReason(verdict: Extract<NodeVerdict, { state: 'failing' | 'deg
             d.periodMs != null ? ` at ${(d.periodMs / 1000).toFixed(1)}s/block` : ''
           })`
         : '';
-    return `${blocksText}${timeText} — reporting to ethstats but not importing`;
+    // #954 R1: this used to unconditionally assert "reporting to ethstats
+    // but not importing" for EVERY lag-failing/degraded node — false for
+    // any node whose height is still advancing (measured live: several
+    // imported 3-24 million blocks in the prior 24h). Name the actual
+    // mechanism `evaluateLag`'s advancement classification found, and only
+    // fall back to an honest "not measured" when there isn't enough sampled
+    // history to classify at all — never the blanket claim.
+    if (d.advancement) {
+      const nodeRate = Math.round(d.advancement.nodeBlocksPerHour).toLocaleString();
+      const chainRate = Math.round(d.advancement.chainBlocksPerHour).toLocaleString();
+      if (d.advancement.state === 'frozen') {
+        return `${blocksText}${timeText} — frozen: no block-height advancement observed in the sample window`;
+      }
+      if (d.advancement.state === 'losing-ground') {
+        return `${blocksText}${timeText} — importing ~${nodeRate} blocks/h, slower than the chain's own ~${chainRate} blocks/h — falling further behind`;
+      }
+      // 'syncing' never reaches this function in practice — evaluateNode
+      // reroutes a converging node to the 'syncing' terminal state before it
+      // can become 'failing'/'degraded' (see stats-underperformance.ts).
+      // Kept only for exhaustiveness/defence in depth.
+      return `${blocksText}${timeText} — importing ~${nodeRate} blocks/h, at or above the chain's own ~${chainRate} blocks/h — converging`;
+    }
+    return `${blocksText}${timeText} — reporting to ethstats; block-height advancement over the sample window was not measured`;
   }
 
   const d = worst.details as BaselineDetails;

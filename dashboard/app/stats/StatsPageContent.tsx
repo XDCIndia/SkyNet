@@ -19,7 +19,12 @@ import { formatAgo, nodeRowKey } from '@/lib/stats-freshness';
 import { ICON_CARD } from '@/lib/design-tokens';
 import { chainLabel } from '@/lib/chains';
 import { latestProducerByChain, coinbaseShareCountsByChain } from '@/lib/stats-row';
-import { buildChainVerdictContext, type ChainVerdictContext, type NodeBaselineInput } from '@/lib/stats-underperformance';
+import {
+  buildChainVerdictContext,
+  type ChainVerdictContext,
+  type NodeBaselineInput,
+  type NodeAdvancementInput,
+} from '@/lib/stats-underperformance';
 import type { FleetNodeEntry } from '@/lib/fleet-verdict';
 import type { Measured } from '@/lib/measured-contract';
 import type { ObservedProducerSet } from '@/lib/xdpos-panel';
@@ -363,6 +368,51 @@ export default function StatsPageContent({
     return map;
   }, [nodes, rawBaselines]);
 
+  // #954 R1: per-node observed block-height advancement (skynet.node_metrics,
+  // via the standalone /api/v1/stats/node-advancement route — same "avoid
+  // lib/stats-payload.ts" precedent as node-baselines/xdpos-panel above).
+  // This is the ONE signal `evaluateLag` was missing that let it assert
+  // "not importing" for nodes that were, in fact, importing millions of
+  // blocks a day. A ~60s refetch matches the route's own Cache-Control
+  // s-maxage=60 — an advancement rate over a 24h window moves slowly.
+  const [rawAdvancement, setRawAdvancement] = useState<Record<string, NodeAdvancementInput>>({});
+  useEffect(() => {
+    if (chainIdsKey === '') return;
+    let cancelled = false;
+    const fetchAdvancement = () => {
+      fetch(`/api/v1/stats/node-advancement?chainIds=${chainIdsKey}`)
+        .then((res) => (res.ok ? res.json() : null))
+        .then((json) => {
+          if (!cancelled && json?.success) setRawAdvancement(json.data.advancement ?? {});
+        })
+        .catch(() => {
+          // Network/route failure: keep the previous readings rather than
+          // clearing to {} — a transient fetch failure must not make every
+          // lag-failing node fall back to "not measured" wording when it was
+          // classified a moment ago.
+        });
+    };
+    fetchAdvancement();
+    const id = setInterval(fetchAdvancement, 60_000);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
+  }, [chainIdsKey]);
+
+  // Re-keyed from `${chainId}:${name}` onto `nodeRowKey(node)`, same pattern
+  // as `nodeBaselines` above.
+  const nodeAdvancements = useMemo(() => {
+    const map: Record<string, NodeAdvancementInput> = {};
+    if (!nodes) return map;
+    for (const n of nodes.nodes ?? []) {
+      if (n.chainId == null) continue;
+      const raw = rawAdvancement[`${n.chainId}:${n.name}`];
+      if (raw) map[nodeRowKey(n)] = raw;
+    }
+    return map;
+  }, [nodes, rawAdvancement]);
+
   // Fleet-wide (never scoped to `selected`/`filteredNodes`) chain liveness +
   // per-node verdict inputs for the new verdict line + attention list.
   // Reuses `chainVerdictContext`/`nodeBaselines` computed above and
@@ -387,7 +437,7 @@ export default function StatsPageContent({
     const out: FleetNodeEntry[] = [];
     for (const n of nodes?.nodes ?? []) {
       if (n.chainId == null) continue;
-      const verdict = resolveNodeVerdict(n, nodeRowKey(n), chainVerdictContext, nodeBaselines);
+      const verdict = resolveNodeVerdict(n, nodeRowKey(n), chainVerdictContext, nodeBaselines, nodeAdvancements);
       if (!verdict) continue; // chainVerdictContext not wired for this chain at all — feature dormant for it, never fabricated
       out.push({
         chainId: n.chainId,
@@ -398,7 +448,7 @@ export default function StatsPageContent({
       });
     }
     return out;
-  }, [nodes, chainVerdictContext, nodeBaselines]);
+  }, [nodes, chainVerdictContext, nodeBaselines, nodeAdvancements]);
 
   // Chain used for the charts: the selection, or (for 'all') the chain with the highest best block.
   const chartChainId = useMemo((): number | null => {
@@ -641,6 +691,7 @@ export default function StatsPageContent({
                 listId={selected}
                 chainVerdictContext={chainVerdictContext}
                 nodeBaselines={nodeBaselines}
+                nodeAdvancements={nodeAdvancements}
                 // #925 step 4: 'all' mode only — a specific chain's drill-in
                 // keeps today's full-census behaviour unchanged.
                 exceptionsFirst={selected === 'all'}

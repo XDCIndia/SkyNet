@@ -928,7 +928,10 @@ describe('StatsNodeTable exceptionsFirst — filters to attention rows, counts h
         <StatsNodeTable nodes={nodes} bestBlocks={{}} chainVerdictContext={chainVerdictContext} exceptionsFirst pageSize={25} />
       );
       expect(html).toContain('No nodes need attention');
-      expect(stripReactComments(html)).toContain('all 2 measured nodes at head');
+      // #954 R1: the bar now states the actual healthy count rather than
+      // asserting "all N measured" — honest even once syncing nodes (which
+      // are neither an exception nor confirmed at-head) exist.
+      expect(stripReactComments(html)).toContain('2 of 2 measured nodes at head');
     });
 
     // ── THE dangerous case this whole feature exists to prevent ──────────
@@ -944,7 +947,7 @@ describe('StatsNodeTable exceptionsFirst — filters to attention rows, counts h
         <StatsNodeTable nodes={nodes} bestBlocks={{}} chainVerdictContext={{}} exceptionsFirst pageSize={25} />
       );
       expect(html).not.toContain('No nodes need attention');
-      expect(html).not.toContain('all 2 measured nodes at head');
+      expect(html).not.toContain('2 of 2 measured nodes at head');
       expect(html).toContain('not the same as all clear');
       expect(html).toContain('2 of 2');
     });

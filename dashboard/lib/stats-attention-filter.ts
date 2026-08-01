@@ -67,6 +67,10 @@ export interface AttentionFilterResult {
   attentionNodes: StatsNode[];
   /** Positively confirmed 'at-head' — counted, never listed. */
   healthyCount: number;
+  /** #954 R1 — behind but converging at or above the chain's own measured
+   *  rate: counted, never listed (not an incident — see NodeVerdict's own
+   *  doc comment) and never folded into `healthyCount` (not yet at head). */
+  syncingCount: number;
   /** No verdict at all: `resolveNodeVerdict` returned `null` (chain
    *  verdict context not wired for this node's chain, or the node reported
    *  no chain id). Distinct from an 'unmeasured' NodeVerdict, which DOES
@@ -89,6 +93,7 @@ export function filterNodesNeedingAttention(
 ): AttentionFilterResult {
   const attentionNodes: StatsNode[] = [];
   let healthyCount = 0;
+  let syncingCount = 0;
   let dormantCount = 0;
 
   for (const node of nodes) {
@@ -101,6 +106,13 @@ export function filterNodesNeedingAttention(
       healthyCount++;
       continue;
     }
+    // #954 R1 — a converging node is not an incident: counted separately,
+    // never listed as an exception and never folded into `healthyCount`
+    // (it genuinely is not at head yet).
+    if (verdict.state === 'syncing') {
+      syncingCount++;
+      continue;
+    }
     // failing | degraded | offline | unmeasured — all four need attention;
     // 'unmeasured' still carries a reason (the NodeVerdict union guarantees
     // it) and is rendered like any other exception row, never hidden the way
@@ -108,7 +120,7 @@ export function filterNodesNeedingAttention(
     attentionNodes.push(node);
   }
 
-  return { attentionNodes, healthyCount, dormantCount, totalCount: nodes.length };
+  return { attentionNodes, healthyCount, syncingCount, dormantCount, totalCount: nodes.length };
 }
 
 /**

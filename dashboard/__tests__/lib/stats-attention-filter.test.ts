@@ -50,6 +50,7 @@ function makeNode(overrides: Partial<StatsNode> = {}): StatsNode {
 }
 
 const atHead: NodeVerdict = { state: 'at-head', score: 100, components: {} as never };
+const syncing: NodeVerdict = { state: 'syncing', score: 20, components: {} as never };
 const degraded: NodeVerdict = { state: 'degraded', score: 55, components: {} as never };
 const failing: NodeVerdict = { state: 'failing', score: 10, components: {} as never };
 const offline: NodeVerdict = { state: 'offline', reason: 'node has not reported within the freshness window (is_active = false)' };
@@ -81,8 +82,23 @@ describe('filterNodesNeedingAttention', () => {
       ['degraded-1', 'failing-1', 'offline-1', 'unmeasured-1'].sort()
     );
     expect(result.healthyCount).toBe(2);
+    expect(result.syncingCount).toBe(0);
     expect(result.dormantCount).toBe(0);
     expect(result.totalCount).toBe(6);
+  });
+
+  // #954 R1 — a converging node is counted separately, never listed as an
+  // exception and never folded into healthyCount (it is not yet at head).
+  it('counts syncing nodes separately — never listed, never folded into healthyCount', () => {
+    const nodes = [makeNode({ name: 'healthy' }), makeNode({ name: 'bulk-syncing' })];
+    const getVerdict: NodeVerdictLookup = (n) => (n.name === 'healthy' ? atHead : syncing);
+
+    const result = filterNodesNeedingAttention(nodes, getVerdict);
+
+    expect(result.attentionNodes).toEqual([]);
+    expect(result.healthyCount).toBe(1);
+    expect(result.syncingCount).toBe(1);
+    expect(result.totalCount).toBe(2);
   });
 
   // ── The converse: a failing node must always be reachable ──────────────
@@ -162,7 +178,7 @@ describe('groupDormantReasons', () => {
 // ===========================================================================
 describe('attentionListDataState', () => {
   it('is `loading` when there are no nodes at all', () => {
-    const state = attentionListDataState({ attentionNodes: [], healthyCount: 0, dormantCount: 0, totalCount: 0 });
+    const state = attentionListDataState({ attentionNodes: [], healthyCount: 0, syncingCount: 0, dormantCount: 0, totalCount: 0 });
     expect(state.status).toBe('loading');
   });
 
@@ -170,6 +186,7 @@ describe('attentionListDataState', () => {
     const state = attentionListDataState({
       attentionNodes: [makeNode()],
       healthyCount: 5,
+      syncingCount: 0,
       dormantCount: 3,
       totalCount: 9,
     });
@@ -180,6 +197,7 @@ describe('attentionListDataState', () => {
     const state = attentionListDataState({
       attentionNodes: [],
       healthyCount: 74,
+      syncingCount: 0,
       dormantCount: 0,
       totalCount: 74,
     });
@@ -198,6 +216,7 @@ describe('attentionListDataState', () => {
     const state = attentionListDataState({
       attentionNodes: [],
       healthyCount: 0,
+      syncingCount: 0,
       dormantCount: 81,
       totalCount: 81,
     });
@@ -214,6 +233,7 @@ describe('attentionListDataState', () => {
     const state = attentionListDataState({
       attentionNodes: [],
       healthyCount: 70,
+      syncingCount: 0,
       dormantCount: 4,
       totalCount: 74,
     });
@@ -221,7 +241,7 @@ describe('attentionListDataState', () => {
   });
 
   it('handles the singular "1 of 1" grammatically', () => {
-    const state = attentionListDataState({ attentionNodes: [], healthyCount: 0, dormantCount: 1, totalCount: 1 });
+    const state = attentionListDataState({ attentionNodes: [], healthyCount: 0, syncingCount: 0, dormantCount: 1, totalCount: 1 });
     expect(state.status).toBe('unmeasured');
     if (state.status === 'unmeasured') {
       expect(state.reason).toMatch(/1 of 1 node /);

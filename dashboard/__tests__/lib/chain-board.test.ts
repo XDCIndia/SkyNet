@@ -67,7 +67,7 @@ const STALLED_CTX: ChainVerdictContext = {
 };
 
 describe('chainAttentionBucket', () => {
-  const emptySummary: FleetSummary = { atHead: 0, degraded: 0, failing: 0, offline: 0, unmeasured: 0, total: 0 };
+  const emptySummary: FleetSummary = { atHead: 0, syncing: 0, degraded: 0, failing: 0, offline: 0, unmeasured: 0, total: 0 };
 
   it('stalled liveness always wins, regardless of node verdicts', () => {
     expect(chainAttentionBucket('stalled', { ...emptySummary, atHead: 10 })).toBe('stalled');
@@ -118,12 +118,12 @@ describe('deriveChainTrend', () => {
 describe('formatVerdictSummary', () => {
   it('renders every non-zero bucket, atHead last', () => {
     expect(
-      formatVerdictSummary({ atHead: 13, degraded: 0, failing: 1, offline: 0, unmeasured: 0, total: 14 })
+      formatVerdictSummary({ atHead: 13, syncing: 0, degraded: 0, failing: 1, offline: 0, unmeasured: 0, total: 14 })
     ).toBe('1 failing, 13 at head');
   });
 
   it('is honest about zero nodes rather than an empty string', () => {
-    expect(formatVerdictSummary({ atHead: 0, degraded: 0, failing: 0, offline: 0, unmeasured: 0, total: 0 })).toBe(
+    expect(formatVerdictSummary({ atHead: 0, syncing: 0, degraded: 0, failing: 0, offline: 0, unmeasured: 0, total: 0 })).toBe(
       'no nodes reporting'
     );
   });
@@ -252,7 +252,7 @@ describe('compareChainBoardRows', () => {
       nodeCount: 1,
       liveness: 'live',
       tip: unmeasured('x'),
-      verdictSummary: { atHead: 1, degraded: 0, failing: 0, offline: 0, unmeasured: 0, total: 1 },
+      verdictSummary: { atHead: 1, syncing: 0, degraded: 0, failing: 0, offline: 0, unmeasured: 0, total: 1 },
       verdictSummaryText: '1 at head',
       clientBreakdown: [{ key: 'geth', count: 1 }],
       hasExplorer: false,
