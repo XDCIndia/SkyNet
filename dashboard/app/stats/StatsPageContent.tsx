@@ -8,6 +8,7 @@ import FleetVerdictPanel from '@/components/stats/FleetVerdictPanel';
 import ChainBoard from '@/components/stats/ChainBoard';
 import RecentBlocks from '@/components/stats/RecentBlocks';
 import ClientChainMatrix from '@/components/stats/ClientChainMatrix';
+import ChainClientStrip from '@/components/stats/ChainClientStrip';
 import XdposConsensusPanel from '@/components/stats/XdposConsensusPanel';
 import BlockPropagationPanel from '@/components/stats/BlockPropagationPanel';
 import ChainLivenessBanner from '@/components/stats/ChainLivenessBanner';
@@ -167,6 +168,36 @@ export default function StatsPageContent({
         .filter((n) => n.active && n.chainId != null)
         .map((n) => ({ chainId: n.chainId as number, clientType: n.clientType, clientVersion: n.clientVersion })),
     [nodes]
+  );
+
+  // #972: the per-chain client strip's fleet-context input. `clientMatrixEntries`
+  // is fleet-wide-by-construction only until RT-SERVER-2 narrows `nodes.nodes`
+  // to the selected chain — the normal state on a drill-in — at which point it
+  // degenerates to exactly this chain, same as `initialData` when a `?net=`
+  // deep link is the ENTRY point (app/stats/page.tsx SSR-filters `initialData`
+  // itself in that case). `initialData` recovers real fleet-wide visibility
+  // only when a chain was picked client-side from the 'all' view, since it
+  // then still holds the original unfiltered SSR snapshot from before the
+  // drill-in. Both are handed to buildChainClientStrip (lib/client-chain-matrix.ts),
+  // which detects at call time whether either one actually carries a chain id
+  // other than the selected one, and degrades honestly (never guesses) when
+  // neither does.
+  const initialDataFleetEntries = useMemo(
+    () =>
+      (initialData?.nodes ?? [])
+        .filter((n) => n.active && n.chainId != null)
+        .map((n) => ({ chainId: n.chainId as number, clientType: n.clientType, clientVersion: n.clientVersion })),
+    [initialData]
+  );
+  const chainClientFleetEntries = useMemo(
+    () => [...clientMatrixEntries, ...initialDataFleetEntries],
+    [clientMatrixEntries, initialDataFleetEntries]
+  );
+  // This chain's own entries for the strip — same active+chainId filter as
+  // the matrix's rows, just scoped to `selected` instead of every chain.
+  const chainClientEntries = useMemo(
+    () => (selected === 'all' ? [] : clientMatrixEntries.filter((e) => e.chainId === selected)),
+    [clientMatrixEntries, selected]
   );
 
   // #925 step 2: the chain scope for the fleet verdict/attention list is
@@ -707,17 +738,32 @@ export default function StatsPageContent({
                 clients as rows, EVERY fresh chain as a column, comparing
                 across chains at once — the design doc's hierarchy puts this
                 at the fleet level (position 4), same tier as the chain
-                board, not the single-chain drill-in (whose own mockup has
-                no client panel at all — a chain's client column is read off
-                the matrix, not repeated per chain).
+                board.
                 Gated to `selected === 'all'` for the same reason ChainBoard
                 is: RT-SERVER-2 narrows the WS `nodes` payload to ONE chain
                 once a chain is selected, so `freshChainIds`/`nodes.nodes`
                 (which this and the board both read) would silently collapse
                 to a one-column "matrix" — not wrong data, just the wrong
-                shape for what a matrix is for. */}
-            {selected === 'all' && (
+                shape for what a matrix is for. UNCHANGED by #972 — do not
+                un-gate this; the per-chain answer below is additive, not a
+                replacement.
+                #972: the single-chain drill-in gets its own compact strip
+                instead — step 5 removed the old per-chain ClientDiversity
+                panel outright and left drill-in views with no client
+                information at all, losing the owner's original per-chain
+                "which clients are yet to sync on THIS network" ask. Reuses
+                computeClientCoverage() via buildChainClientStrip — same
+                single coverage rule as the matrix, so the two views can
+                never disagree about a chain's coverage. */}
+            {selected === 'all' ? (
               <ClientChainMatrix entries={clientMatrixEntries} chainIds={freshChainIds} />
+            ) : (
+              <ChainClientStrip
+                chainId={selected}
+                chainLabel={networkLabel(selected)}
+                entries={chainClientEntries}
+                fleetEntries={chainClientFleetEntries}
+              />
             )}
 
             {/* ③ Node table heading — the network selector is removed
