@@ -181,6 +181,77 @@ describe('evaluateLag', () => {
     expect(r.score).toBeNull();
     expect(r.unmeasuredReason).toMatch(/block period is not measured/);
   });
+
+  // =========================================================================
+  // #954 R1 — frozen / losing-ground / syncing. Fixture rates below are the
+  // live-measured shapes from the issue: chain 51's own period (~2172ms,
+  // ~0.46 blocks/s) vs. four real nodes' 24h advancement.
+  // =========================================================================
+  describe('#954 R1 — advancement classification', () => {
+    const chain51PeriodMs = 2172.1;
+
+    it('classifies frozen (rate 0) — erigon-apothem/geth-apothem/xdc02-apothem-erigon shape (0 delta over a full day)', () => {
+      const r = evaluateLag({
+        behind: 75_600_000,
+        periodMs: chain51PeriodMs,
+        advancement: { deltaBlocks: 0, windowSeconds: 86_400, bucketCount: MIN_BASELINE_BUCKETS },
+      });
+      expect(r.score).toBe(20);
+      expect(r.details.advancement).toEqual({
+        state: 'frozen',
+        nodeBlocksPerHour: 0,
+        chainBlocksPerHour: expect.any(Number),
+      });
+    });
+
+    it('classifies losing-ground — xdclabs-mn-reth shape (475 blocks in ~2.6h, well under chain rate)', () => {
+      const r = evaluateLag({
+        behind: 105_600_000,
+        periodMs: chain51PeriodMs,
+        advancement: { deltaBlocks: 475, windowSeconds: 9_363, bucketCount: MIN_BASELINE_BUCKETS },
+      });
+      expect(r.score).toBe(20);
+      expect(r.details.advancement?.state).toBe('losing-ground');
+      expect(r.details.advancement!.nodeBlocksPerHour).toBeLessThan(r.details.advancement!.chainBlocksPerHour);
+    });
+
+    it('classifies syncing (converging) — xdclabs-fleet51-oldxdc shape (25.4M blocks in ~5.5h, far above chain rate)', () => {
+      const r = evaluateLag({
+        behind: 60_700_000,
+        periodMs: chain51PeriodMs,
+        advancement: { deltaBlocks: 25_417_785, windowSeconds: 19_640, bucketCount: MIN_BASELINE_BUCKETS },
+      });
+      expect(r.score).toBe(20); // numeric score unchanged — evaluateNode reroutes the STATE, not this score
+      expect(r.details.advancement?.state).toBe('syncing');
+      expect(r.details.advancement!.nodeBlocksPerHour).toBeGreaterThanOrEqual(r.details.advancement!.chainBlocksPerHour);
+    });
+
+    it('does not classify (stays null) with fewer than MIN_BASELINE_BUCKETS of history — never a rate from too little data', () => {
+      const r = evaluateLag({
+        behind: 75_600_000,
+        periodMs: chain51PeriodMs,
+        advancement: { deltaBlocks: 0, windowSeconds: 86_400, bucketCount: MIN_BASELINE_BUCKETS - 1 },
+      });
+      expect(r.details.advancement).toBeNull();
+    });
+
+    it('does not classify when advancement is omitted entirely — the pre-fix conservative fallback, no regression', () => {
+      const r = evaluateLag({ behind: 75_600_000, periodMs: chain51PeriodMs });
+      expect(r.details.advancement).toBeNull();
+      expect(r.score).toBe(20);
+    });
+
+    it('also classifies within the degraded band (30s < lag <= 600s), not only failing', () => {
+      const behind = Math.ceil((SKEW_TOLERANCE_S * 1000) / chain51PeriodMs) + 5; // degraded shape
+      const r = evaluateLag({
+        behind,
+        periodMs: chain51PeriodMs,
+        advancement: { deltaBlocks: 0, windowSeconds: 86_400, bucketCount: MIN_BASELINE_BUCKETS },
+      });
+      expect(r.score).toBe(60);
+      expect(r.details.advancement?.state).toBe('frozen');
+    });
+  });
 });
 
 // ===========================================================================
@@ -493,6 +564,66 @@ describe('evaluateNode', () => {
     // (both green), so this should NOT be unmeasured.
     expect(v.state).toBe('at-head');
   });
+
+  // ===========================================================================
+  // #954 R1 — a converging node reads 'syncing', never 'failing'/'degraded',
+  // even though its raw lag score alone would combine to one of those.
+  // ===========================================================================
+  describe('#954 R1 — syncing reroute', () => {
+    it('reroutes a bulk-syncing node to "syncing", not "failing" — xdclabs-fleet51-oldxdc shape (60.7M behind, 25.4M imported in ~5.5h)', () => {
+      const v = evaluateNode(
+        {
+          blockNumber: 24_248_000,
+          active: true,
+          coverage: noBaseline,
+          propagation: noBaseline,
+          advancement: { deltaBlocks: 25_417_785, windowSeconds: 19_640, bucketCount: 8 },
+        },
+        liveChain({ tip: measuredValue(84_948_001), periodMs: 2172.1 })
+      );
+      expect(v.state).toBe('syncing');
+      expect(v.state).not.toBe('failing');
+      if (v.state === 'syncing') {
+        expect(v.components.lag.details.advancement?.state).toBe('syncing');
+      }
+    });
+
+    it('keeps a frozen node "failing" — erigon-apothem shape (0 imported over a full day)', () => {
+      const v = evaluateNode(
+        {
+          blockNumber: 9_301_074,
+          active: true,
+          coverage: noBaseline,
+          propagation: noBaseline,
+          advancement: { deltaBlocks: 0, windowSeconds: 86_400, bucketCount: 8 },
+        },
+        liveChain({ tip: measuredValue(84_948_001), periodMs: 2172.1 })
+      );
+      expect(v.state).toBe('failing');
+    });
+
+    it('keeps a losing-ground node "failing" — xdclabs-mn-reth shape (475 imported in ~2.6h, under chain rate)', () => {
+      const v = evaluateNode(
+        {
+          blockNumber: 105_599_525,
+          active: true,
+          coverage: noBaseline,
+          propagation: noBaseline,
+          advancement: { deltaBlocks: 475, windowSeconds: 9_363, bucketCount: 8 },
+        },
+        liveChain({ tip: measuredValue(105_691_129), periodMs: 2754.98 })
+      );
+      expect(v.state).toBe('failing');
+    });
+
+    it('without advancement data (omitted), a catastrophically-behind node still reads "failing" — no regression', () => {
+      const v = evaluateNode(
+        { blockNumber: 24_248_000, active: true, coverage: noBaseline, propagation: noBaseline },
+        liveChain({ tip: measuredValue(84_948_001), periodMs: 2172.1 })
+      );
+      expect(v.state).toBe('failing');
+    });
+  });
 });
 
 // ===========================================================================
@@ -510,6 +641,7 @@ describe('summariseFleet', () => {
     ];
     expect(summariseFleet(verdicts)).toEqual({
       atHead: 1,
+      syncing: 0,
       degraded: 1,
       failing: 1,
       offline: 1,
@@ -519,7 +651,32 @@ describe('summariseFleet', () => {
   });
 
   it('is all-zero for an empty fleet, never throws', () => {
-    expect(summariseFleet([])).toEqual({ atHead: 0, degraded: 0, failing: 0, offline: 0, unmeasured: 0, total: 0 });
+    expect(summariseFleet([])).toEqual({
+      atHead: 0,
+      syncing: 0,
+      degraded: 0,
+      failing: 0,
+      offline: 0,
+      unmeasured: 0,
+      total: 0,
+    });
+  });
+
+  it('#954 R1 — counts syncing as its own bucket, distinct from at-head and degraded/failing', () => {
+    const verdicts: NodeVerdict[] = [
+      { state: 'syncing', score: 60, components: {} as never },
+      { state: 'syncing', score: 20, components: {} as never },
+      { state: 'at-head', score: 100, components: {} as never },
+    ];
+    expect(summariseFleet(verdicts)).toEqual({
+      atHead: 1,
+      syncing: 2,
+      degraded: 0,
+      failing: 0,
+      offline: 0,
+      unmeasured: 0,
+      total: 3,
+    });
   });
 });
 

@@ -14,6 +14,7 @@ import {
   LIVE_QUORUM_BASIS_NOTE,
   OBSERVED_PRODUCER_BASIS_NOTE,
   OBSERVED_ROTATION_BASIS_NOTE,
+  QC_UNMEASURED_REASON,
   type ChainParamSource,
   type EpochCrossCheck,
   type LiveQuorumInfo,
@@ -767,11 +768,8 @@ export default function XdposConsensusPanel({
               }
             />
           )}
-          <div className="mt-1.5">
-            {!quorum.observedQuorum.measured && (
-              <UnmeasuredChip label="Observed QC: unmeasured" reason={quorum.observedQuorum.reason} />
-            )}
-          </div>
+          {/* #955 R8: the per-tile "Observed QC: unmeasured" chip is
+              retired — see the panel-wide footer below, rendered once. */}
         </div>
 
         {/* 4. Validator set — real on mainnet, Unmeasured elsewhere. */}
@@ -1069,6 +1067,22 @@ export default function XdposConsensusPanel({
           reason={`has no dedicated RPC endpoint configured (chainSpecificRpcUrl returned null) — penalized-validator addresses need a live XDPoS_getMasternodesByNumber call, missed-round counts need XDPoS_getMissedRoundsInEpochByBlockNum, and round/commit status needs XDPoS_getV2BlockByNumber. None of these have an observed/registry fallback the way producer identity and quorum do.`}
         />
       )}
+
+      {/* #955 R8 — the "Observed QC: unmeasured" chip previously rendered
+          on EVERY chain's Quorum tile (its only possible value — no writer
+          has ever recorded an observed QC signature: skynet.qc_metrics has
+          0 rows, node_metrics.qc_valid has 0 non-null values across 24M+
+          rows). A chip whose only possible state is "unmeasured" teaches a
+          reader to ignore unmeasured chips, devaluing the ones that carry
+          real information. Stated ONCE here instead, in the method footer
+          — a narrow, deliberate exception to "always show the basis per
+          instance": this basis is permanent and structural, not a
+          transient absence, and the note returns to being a per-instance
+          chip automatically the moment qc_metrics gains a single row
+          (nothing here special-cases that; it just stops being true). */}
+      <div className="mt-3 pt-3 border-t border-[var(--border-subtle)]">
+        <ReasonDetails summary="Observed QC signatures: not recorded anywhere in this system" reason={QC_UNMEASURED_REASON} />
+      </div>
     </section>
   );
 }

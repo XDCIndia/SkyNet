@@ -19,7 +19,12 @@ import { formatAgo, nodeRowKey } from '@/lib/stats-freshness';
 import { ICON_CARD } from '@/lib/design-tokens';
 import { chainLabel } from '@/lib/chains';
 import { latestProducerByChain, coinbaseShareCountsByChain } from '@/lib/stats-row';
-import { buildChainVerdictContext, type ChainVerdictContext, type NodeBaselineInput } from '@/lib/stats-underperformance';
+import {
+  buildChainVerdictContext,
+  type ChainVerdictContext,
+  type NodeBaselineInput,
+  type NodeAdvancementInput,
+} from '@/lib/stats-underperformance';
 import type { FleetNodeEntry } from '@/lib/fleet-verdict';
 import type { Measured } from '@/lib/measured-contract';
 import type { ObservedProducerSet } from '@/lib/xdpos-panel';
@@ -363,14 +368,79 @@ export default function StatsPageContent({
     return map;
   }, [nodes, rawBaselines]);
 
-  // Fleet-wide (never scoped to `selected`/`filteredNodes`) chain liveness +
-  // per-node verdict inputs for the new verdict line + attention list.
-  // Reuses `chainVerdictContext`/`nodeBaselines` computed above and
+  // #954 R1: per-node observed block-height advancement (skynet.node_metrics,
+  // via the standalone /api/v1/stats/node-advancement route — same "avoid
+  // lib/stats-payload.ts" precedent as node-baselines/xdpos-panel above).
+  // This is the ONE signal `evaluateLag` was missing that let it assert
+  // "not importing" for nodes that were, in fact, importing millions of
+  // blocks a day. A ~60s refetch matches the route's own Cache-Control
+  // s-maxage=60 — an advancement rate over a 24h window moves slowly.
+  const [rawAdvancement, setRawAdvancement] = useState<Record<string, NodeAdvancementInput>>({});
+  useEffect(() => {
+    if (chainIdsKey === '') return;
+    let cancelled = false;
+    const fetchAdvancement = () => {
+      fetch(`/api/v1/stats/node-advancement?chainIds=${chainIdsKey}`)
+        .then((res) => (res.ok ? res.json() : null))
+        .then((json) => {
+          if (!cancelled && json?.success) setRawAdvancement(json.data.advancement ?? {});
+        })
+        .catch(() => {
+          // Network/route failure: keep the previous readings rather than
+          // clearing to {} — a transient fetch failure must not make every
+          // lag-failing node fall back to "not measured" wording when it was
+          // classified a moment ago.
+        });
+    };
+    fetchAdvancement();
+    const id = setInterval(fetchAdvancement, 60_000);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
+  }, [chainIdsKey]);
+
+  // Re-keyed from `${chainId}:${name}` onto `nodeRowKey(node)`, same pattern
+  // as `nodeBaselines` above.
+  const nodeAdvancements = useMemo(() => {
+    const map: Record<string, NodeAdvancementInput> = {};
+    if (!nodes) return map;
+    for (const n of nodes.nodes ?? []) {
+      if (n.chainId == null) continue;
+      const raw = rawAdvancement[`${n.chainId}:${n.name}`];
+      if (raw) map[nodeRowKey(n)] = raw;
+    }
+    return map;
+  }, [nodes, rawAdvancement]);
+
+  // #954 R2: the chain-id set the verdict panel scores is `freshChainIds`
+  // PLUS the currently drilled-into chain (`selected`), even when that
+  // chain currently has zero actively-reporting nodes. Without this, a
+  // stalled chain with no active nodes (e.g. `?net=747`) is invisible to
+  // `freshChainIds` (which only includes chains with >=1 entry in the
+  // already-narrowed `nodes.nodes` — see that memo's own doc comment), so
+  // `fleetChainInputs`/`fleetNodeVerdicts` both come back empty on that
+  // exact render (RT-SERVER-2 has already narrowed the WHOLE `nodes`/
+  // `blocks` WS payload to just this one chain) and `buildFleetVerdict`
+  // hits its "no chains reporting yet" branch — "NOT FULLY MEASURED ... No
+  // exceptions among what has been measured" rendered directly above the
+  // red "stalled 6h 22m" banner, which already knows better from the SAME
+  // `chainVerdictContext[chartChainId]` this reuses verbatim (never a
+  // second liveness rule — see ChainLivenessBanner's own doc comment for
+  // the precedent this follows).
+  const verdictChainIds = useMemo(() => {
+    if (selected === 'all' || freshChainIds.includes(selected)) return freshChainIds;
+    return [...freshChainIds, selected].sort((a, b) => a - b);
+  }, [freshChainIds, selected]);
+
+  // Fleet-wide (never scoped to `filteredNodes`) chain liveness + per-node
+  // verdict inputs for the new verdict line + attention list. Reuses
+  // `chainVerdictContext`/`nodeBaselines` computed above and
   // `resolveNodeVerdict` (already exported by StatsNodeTable for exactly
   // this kind of direct reuse) — no second liveness/lag rule.
   const fleetChainInputs = useMemo(() => {
     const allNodes = nodes?.nodes ?? [];
-    return freshChainIds.map((chainId) => {
+    return verdictChainIds.map((chainId) => {
       const ctx = chainVerdictContext[chainId];
       const activeNodeCount = allNodes.filter((n) => n.chainId === chainId && n.active).length;
       return {
@@ -381,13 +451,13 @@ export default function StatsPageContent({
         activeNodeCount,
       };
     });
-  }, [freshChainIds, chainVerdictContext, nodes]);
+  }, [verdictChainIds, chainVerdictContext, nodes]);
 
   const fleetNodeVerdicts = useMemo(() => {
     const out: FleetNodeEntry[] = [];
     for (const n of nodes?.nodes ?? []) {
       if (n.chainId == null) continue;
-      const verdict = resolveNodeVerdict(n, nodeRowKey(n), chainVerdictContext, nodeBaselines);
+      const verdict = resolveNodeVerdict(n, nodeRowKey(n), chainVerdictContext, nodeBaselines, nodeAdvancements);
       if (!verdict) continue; // chainVerdictContext not wired for this chain at all — feature dormant for it, never fabricated
       out.push({
         chainId: n.chainId,
@@ -398,28 +468,27 @@ export default function StatsPageContent({
       });
     }
     return out;
-  }, [nodes, chainVerdictContext, nodeBaselines]);
+  }, [nodes, chainVerdictContext, nodeBaselines, nodeAdvancements]);
 
-  // Chain used for the charts: the selection, or (for 'all') the chain with the highest best block.
-  const chartChainId = useMemo((): number | null => {
-    if (selected !== 'all') return selected;
-    if (blocks?.best) {
-      let bestId: number | null = null;
-      let bestNum = -1;
-      for (const [key, value] of Object.entries(blocks.best)) {
-        if (value && typeof value.number === 'number' && value.number > bestNum) {
-          bestNum = value.number;
-          bestId = Number(key);
-        }
-      }
-      if (bestId != null) return bestId;
-    }
-    return chainIds[0] ?? null;
-  }, [selected, blocks, chainIds]);
+  // #954 R3: the chain used for every single-chain panel below (liveness
+  // banner, XDPoS consensus, block propagation, recent blocks, charts) is
+  // ONLY the user's own explicit selection — never a "highest-block chain"
+  // guess for the 'all' view. That fallback made mainnet's consensus panel,
+  // propagation panel and six charts (~2,400 px) permanent residents of the
+  // FLEET view with no chain selected, labelled only by a small chip; the
+  // fleet's own question ("is anything wrong across the whole fleet") is
+  // already answered above by the fleet verdict + chain board, and any
+  // single chain is one click away. `null` here means exactly what it
+  // says: no chain selected, so no single-chain panel renders (see the
+  // `chartChainId != null` gates below) — empty is preferable to an
+  // arbitrary tiebreak (the review's own judgment call).
+  const chartChainId = useMemo((): number | null => (selected !== 'all' ? selected : null), [selected]);
 
   const chartSeries = chartChainId != null ? blocks?.charts?.[String(chartChainId)] ?? null : null;
   const histogram = chartChainId != null ? blocks?.propagationHistogram?.[String(chartChainId)] ?? [] : [];
-  const topMiners = chartChainId != null ? blocks?.topMiners?.[String(chartChainId)] ?? [] : [];
+  // #955 R7: Top Miners is dropped from StatsCharts (uniform by construction
+  // on a round-robin validator set — #947), so blocks.topMiners is no
+  // longer read here at all.
 
   // #523: staleness of the chain the charts are showing.
   const chartChainStale = useMemo(() => {
@@ -427,6 +496,23 @@ export default function StatsPageContent({
     const summary = (nodes.network ?? []).find(s => s.chainId === chartChainId);
     return summary?.blocksFresh === false;
   }, [nodes, chartChainId]);
+
+  // #955 R5: when Gate 0 (reused verbatim — never a second liveness rule,
+  // same reuse contract as #954 R2) says the drilled-into chain is stalled,
+  // the consensus panel, Recent Blocks and block-propagation panel have
+  // nothing left to say beyond what the liveness banner already states —
+  // measured live on a real stalled chain: a header claiming nothing is
+  // wrong, an empty Recent Blocks card hedging "may be halted", the
+  // definitive stall banner, three "Unmeasured" consensus tiles, an
+  // "Observed QC: unmeasured" chip, a withdrawn rotation sequence, a
+  // "Not measurable on this chain" footer, "No nodes reporting", and a
+  // charts card explaining why there are no charts — one fact ("this chain
+  // is dead") restated as absence six more times. `chartChainStalled` gates
+  // those three panels off entirely in that state (StatsCharts already
+  // collapses to one line via `chartChainStale` above, which is the same
+  // underlying blocksFresh signal); the banner itself (never suppressed)
+  // is the one place the fact is now stated.
+  const chartChainStalled = chartChainId != null && chainVerdictContext[chartChainId]?.liveness === 'stalled';
 
   return (
     <DashboardLayout>
@@ -556,8 +642,12 @@ export default function StatsPageContent({
                 chain board above (its chevron + Seen column). Rendering this
                 only for a concrete chain selection means the board's own
                 "All chains" view never carries a second, duplicate block
-                panel underneath it (#936 step 2's whole point). */}
-            {selected !== 'all' && (
+                panel underneath it (#936 step 2's whole point).
+                #955 R5: also suppressed on a STALLED chain — an empty
+                Recent Blocks card restates "may be halted" one card above
+                the banner that already knows definitively; folded into the
+                banner instead of repeated. */}
+            {selected !== 'all' && !chartChainStalled && (
               <RecentBlocks
                 recentByChain={blocks?.recent ?? null}
                 networks={nodes.network ?? []}
@@ -584,9 +674,16 @@ export default function StatsPageContent({
 
             {/* ②a.5 XDPoS consensus panel (#913 phase 2) — chain-scoped, so it
                 follows the same effective single-chain context the charts/
-                recent-blocks ticker use (chartChainId: the selection, or the
-                highest-block chain when viewing 'all'). */}
-            {chartChainId != null && (
+                recent-blocks ticker use (chartChainId: the selection).
+                #955 R5: suppressed on a STALLED chain — its own micro-state
+                is moot once Gate 0 already knows the whole chain is dead
+                (measured live: three "Unmeasured" tiles, an "Observed QC:
+                unmeasured" chip, a withdrawn rotation sequence and a
+                "Not measurable" footer, none of it new information beyond
+                the banner). Unaffected on a live chain, including a
+                live non-RPC one (34093) — this gate is on `liveness`, not
+                on whether an RPC is configured. */}
+            {chartChainId != null && !chartChainStalled && (
               <XdposConsensusPanel
                 chainId={chartChainId}
                 chainLabel={networkLabel(chartChainId)}
@@ -598,8 +695,10 @@ export default function StatsPageContent({
 
             {/* ②a.6 Block propagation panel (#913 phase 4) — chain-scoped like
                 the XDPoS panel above, surfacing skynet.block_propagation
-                (5M+ rows, previously read by no view on /stats). */}
-            {chartChainId != null && (
+                (5M+ rows, previously read by no view on /stats).
+                #955 R5: same stalled-chain suppression as the consensus
+                panel above — nothing propagates on a dead chain. */}
+            {chartChainId != null && !chartChainStalled && (
               <BlockPropagationPanel chainId={chartChainId} chainLabel={networkLabel(chartChainId)} />
             )}
 
@@ -641,6 +740,7 @@ export default function StatsPageContent({
                 listId={selected}
                 chainVerdictContext={chainVerdictContext}
                 nodeBaselines={nodeBaselines}
+                nodeAdvancements={nodeAdvancements}
                 // #925 step 4: 'all' mode only — a specific chain's drill-in
                 // keeps today's full-census behaviour unchanged.
                 exceptionsFirst={selected === 'all'}
@@ -650,14 +750,19 @@ export default function StatsPageContent({
               />
             </div>
 
-            {/* ⑤ Charts (T11) */}
-            <StatsCharts
-              series={chartSeries}
-              histogram={histogram}
-              topMiners={topMiners}
-              chainLabel={chartChainId != null ? networkLabel(chartChainId) : null}
-              stale={chartChainStale}
-            />
+            {/* ⑤ Charts (T11) — #954 R3: single-chain by construction, so
+                gated on chartChainId != null exactly like the panels above;
+                the fleet view ('all', chartChainId === null) renders none of
+                them rather than falling back to a "highest-block chain"
+                guess. */}
+            {chartChainId != null && (
+              <StatsCharts
+                series={chartSeries}
+                histogram={histogram}
+                chainLabel={networkLabel(chartChainId)}
+                stale={chartChainStale}
+              />
+            )}
 
             {/* World map — cut (#925 step 6). Masked IPs + co-located
                 fleets mean a fresh check today still shows exactly ~2

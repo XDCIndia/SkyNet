@@ -906,6 +906,40 @@ describe('StatsNodeTable exceptionsFirst — filters to attention rows, counts h
     expect(html).toMatch(/Show all \d+ nodes?/);
   });
 
+  // ===========================================================================
+  // #955 R6 — the exceptions-only view never paginates: every exception is
+  // reachable on one render, even when it exceeds the (25-row) page size
+  // that still governs the "show all nodes" census path.
+  // ===========================================================================
+  describe('#955 R6 — unpaginated exceptions view', () => {
+    it('renders every failing node with no pagination controls, even past the page size', () => {
+      const chainVerdictContext = { 51: liveChainCtx(100) };
+      const nodes = Array.from({ length: 40 }, (_, i) =>
+        makeNode({ name: `failing-${i}`, chainId: 51, blockNumber: 10, active: true })
+      );
+      const html = renderToString(
+        <StatsNodeTable nodes={nodes} bestBlocks={{}} chainVerdictContext={chainVerdictContext} exceptionsFirst pageSize={25} />
+      );
+      for (let i = 0; i < 40; i++) expect(html).toContain(`failing-${i}`);
+      expect(html).not.toMatch(/Page \d+ \/ \d+/);
+      expect(html).not.toContain('Previous page');
+      expect(html).not.toContain('Next page');
+    });
+
+    it('keeps pagination for the census path — a single-chain drill-in (exceptionsFirst false) still paginates past the page size (#872 untouched)', () => {
+      const chainVerdictContext = { 51: liveChainCtx(1_000_000) };
+      const nodes = Array.from({ length: 40 }, (_, i) =>
+        makeNode({ name: `node-${i}`, chainId: 51, blockNumber: 1_000_000, active: true })
+      );
+      // No `exceptionsFirst` — the shape every single-chain drill-in and the
+      // static /share/[token] snapshot already use, unaffected by R6.
+      const html = renderToString(
+        <StatsNodeTable nodes={nodes} bestBlocks={{}} chainVerdictContext={chainVerdictContext} pageSize={25} />
+      );
+      expect(stripReactComments(html)).toMatch(/Page \d+ \/ \d+/);
+    });
+  });
+
   it('never renders the exceptions-first bar or toggle when exceptionsFirst is not passed (every existing caller)', () => {
     const nodes = [makeNode({ name: 'n' })];
     const html = renderToString(<StatsNodeTable nodes={nodes} bestBlocks={{}} pageSize={25} />);
@@ -928,7 +962,10 @@ describe('StatsNodeTable exceptionsFirst — filters to attention rows, counts h
         <StatsNodeTable nodes={nodes} bestBlocks={{}} chainVerdictContext={chainVerdictContext} exceptionsFirst pageSize={25} />
       );
       expect(html).toContain('No nodes need attention');
-      expect(stripReactComments(html)).toContain('all 2 measured nodes at head');
+      // #954 R1: the bar now states the actual healthy count rather than
+      // asserting "all N measured" — honest even once syncing nodes (which
+      // are neither an exception nor confirmed at-head) exist.
+      expect(stripReactComments(html)).toContain('2 of 2 measured nodes at head');
     });
 
     // ── THE dangerous case this whole feature exists to prevent ──────────
@@ -944,7 +981,7 @@ describe('StatsNodeTable exceptionsFirst — filters to attention rows, counts h
         <StatsNodeTable nodes={nodes} bestBlocks={{}} chainVerdictContext={{}} exceptionsFirst pageSize={25} />
       );
       expect(html).not.toContain('No nodes need attention');
-      expect(html).not.toContain('all 2 measured nodes at head');
+      expect(html).not.toContain('2 of 2 measured nodes at head');
       expect(html).toContain('not the same as all clear');
       expect(html).toContain('2 of 2');
     });

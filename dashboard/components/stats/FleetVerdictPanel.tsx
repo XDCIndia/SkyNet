@@ -7,12 +7,14 @@ import {
   buildFleetVerdict,
   fleetVerdictLevelWord,
   buildAttentionList,
+  groupAttentionEntries,
   groupUnmeasuredNodeReasons,
   notEvaluableChainLabels,
   type FleetChainEntry,
   type FleetNodeEntry,
   type FleetVerdictLevel,
   type AttentionEntry,
+  type AttentionGroup,
 } from '@/lib/fleet-verdict';
 import { summariseFleet } from '@/lib/stats-underperformance';
 import type { ChainLiveness } from '@/lib/stats-underperformance';
@@ -130,6 +132,18 @@ export default function FleetVerdictPanel({ chains, nodes }: FleetVerdictPanelPr
   const nodeSummary = useMemo(() => summariseFleet(nodes.map((n) => n.verdict)), [nodes]);
   const verdict = useMemo(() => buildFleetVerdict(chainSummary, nodeSummary), [chainSummary, nodeSummary]);
   const attentionList = useMemo(() => buildAttentionList(chainEntries, nodes), [chainEntries, nodes]);
+  // #955 R4 — chain × cause grouping: four near-identical frozen-Apothem
+  // cards become one row with a count, expandable to every affected node.
+  const attentionGroups = useMemo(() => groupAttentionEntries(attentionList), [attentionList]);
+  // #955 R6 — the header's own count never visibly reconciled with the
+  // verdict sentence's "N nodes failing" above it (measured live: 15
+  // failing / 18 attention, no stated relationship — 18 = 3 STALLED chains
+  // + 15 failing nodes, but the page never showed that arithmetic). Split
+  // here so the two numbers in this SAME panel agree by construction.
+  const attentionBreakdown = useMemo(() => {
+    const chainCount = attentionList.filter((e) => e.kind === 'chain-stalled').length;
+    return { chainCount, nodeCount: attentionList.length - chainCount };
+  }, [attentionList]);
   const unmeasuredReasons = useMemo(() => groupUnmeasuredNodeReasons(nodes), [nodes]);
   const notEvaluableChains = useMemo(() => notEvaluableChainLabels(chainEntries), [chainEntries]);
 
@@ -223,7 +237,19 @@ export default function FleetVerdictPanel({ chains, nodes }: FleetVerdictPanelPr
 
       <div>
         <h2 className="text-xs font-medium uppercase tracking-wide text-[var(--text-tertiary)] mb-1.5">
-          Attention{attentionList.length > 0 ? ` (${attentionList.length})` : ''}
+          Attention
+          {attentionList.length > 0 && (
+            <span className="normal-case font-normal">
+              {' '}
+              ({attentionList.length}
+              {attentionBreakdown.chainCount > 0 && attentionBreakdown.nodeCount > 0
+                ? ` — ${attentionBreakdown.chainCount} chain${attentionBreakdown.chainCount === 1 ? '' : 's'} + ${
+                    attentionBreakdown.nodeCount
+                  } node${attentionBreakdown.nodeCount === 1 ? '' : 's'}`
+                : ''}
+              )
+            </span>
+          )}
         </h2>
         {/* aria-relevant="additions text": a new exception appearing (a
             chain entering STALLED, a node starting to FAIL) is announced;
@@ -239,9 +265,14 @@ export default function FleetVerdictPanel({ chains, nodes }: FleetVerdictPanelPr
                 : 'No exceptions among what has been measured so far.'}
             </p>
           ) : (
+            // #955 R4: grouped by chain × cause — a group's `key` never
+            // includes a count, so an existing row's position is stable
+            // while only its count changes during churn; a genuinely new
+            // group is inserted at its own stable (kind, chainId, cause)
+            // position rather than reshuffling the rows already on screen.
             <ul className="space-y-2">
-              {attentionList.map((entry) => (
-                <AttentionRow key={entry.key} entry={entry} />
+              {attentionGroups.map((group) => (
+                <AttentionGroupRow key={group.key} group={group} />
               ))}
             </ul>
           )}
@@ -251,23 +282,58 @@ export default function FleetVerdictPanel({ chains, nodes }: FleetVerdictPanelPr
   );
 }
 
-function AttentionRow({ entry }: { entry: AttentionEntry }) {
-  const Icon = entry.kind === 'node-offline' ? CircleOff : entry.kind === 'node-degraded' ? TrendingDown : AlertTriangle;
-  const colorClass = entry.severity === 'critical' ? 'text-[var(--critical)]' : 'text-[var(--warning)]';
+function attentionIcon(kind: AttentionEntry['kind']) {
+  return kind === 'node-offline' ? CircleOff : kind === 'node-degraded' ? TrendingDown : AlertTriangle;
+}
+
+/**
+ * One attention row — a single entry renders exactly as before (unchanged
+ * for the common single-chain-stalled-entry case); a group of >1 renders
+ * the shared cause once with a count, and expands (nested `<details>`,
+ * never a second click needed to reach any one node — #955 R4's "every
+ * affected node must stay reachable") to every member's own headline+detail.
+ */
+function AttentionGroupRow({ group }: { group: AttentionGroup }) {
+  const Icon = attentionIcon(group.kind);
+  const colorClass = group.severity === 'critical' ? 'text-[var(--critical)]' : 'text-[var(--warning)]';
+
+  if (group.count === 1) {
+    const entry = group.entries[0]!;
+    return (
+      <li className="rounded-xl border border-[var(--border-subtle)] px-3 py-2">
+        {/* `<details open>`, never `title=`: the mechanism explanation is
+            always visible by default (readable without any interaction at
+            all — the strongest form of "without a mouse"), while still being
+            a real `<details>` element so it can be collapsed/reopened via
+            keyboard or touch, matching the design's explicit "tap-to-expand
+            <details>, not title=" requirement. */}
+        <details open>
+          <summary className={`cursor-pointer select-none flex items-center gap-2 text-sm font-medium ${colorClass}`}>
+            <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
+            {entry.headline}
+          </summary>
+          <p className="mt-1 pl-6 text-xs text-[var(--text-secondary)]">{entry.detail}</p>
+        </details>
+      </li>
+    );
+  }
+
   return (
     <li className="rounded-xl border border-[var(--border-subtle)] px-3 py-2">
-      {/* `<details open>`, never `title=`: the mechanism explanation is
-          always visible by default (readable without any interaction at
-          all — the strongest form of "without a mouse"), while still being
-          a real `<details>` element so it can be collapsed/reopened via
-          keyboard or touch, matching the design's explicit "tap-to-expand
-          <details>, not title=" requirement. */}
       <details open>
         <summary className={`cursor-pointer select-none flex items-center gap-2 text-sm font-medium ${colorClass}`}>
           <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
-          {entry.headline}
+          {group.headline}
         </summary>
-        <p className="mt-1 pl-6 text-xs text-[var(--text-secondary)]">{entry.detail}</p>
+        <ul className="mt-1.5 pl-6 space-y-1.5">
+          {group.entries.map((entry) => (
+            <li key={entry.key} className="text-xs text-[var(--text-secondary)]">
+              <span className="font-medium text-[var(--text-primary)]">{entry.nodeName ?? entry.chainLabel}</span>
+              {' — '}
+              {entry.detail}
+            </li>
+          ))}
+        </ul>
       </details>
     </li>
   );

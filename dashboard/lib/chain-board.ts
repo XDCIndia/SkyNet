@@ -169,6 +169,9 @@ export function formatVerdictSummary(summary: FleetSummary): string {
   if (summary.degraded > 0) parts.push(`${summary.degraded} degraded`);
   if (summary.offline > 0) parts.push(`${summary.offline} offline`);
   if (summary.unmeasured > 0) parts.push(`${summary.unmeasured} unmeasured`);
+  // #954 R1 — syncing (behind, converging) is neither a problem nor
+  // confirmed at-head; named on its own rather than folded into either.
+  if (summary.syncing > 0) parts.push(`${summary.syncing} syncing`);
   if (summary.atHead > 0) parts.push(`${summary.atHead} at head`);
   return parts.length > 0 ? parts.join(', ') : 'no nodes reporting';
 }

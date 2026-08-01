@@ -39,6 +39,7 @@ import {
   evaluateNode,
   type ChainVerdictContext,
   type NodeBaselineInput,
+  type NodeAdvancementInput,
   type NodeVerdict,
 } from '@/lib/stats-underperformance';
 import {
@@ -89,6 +90,16 @@ export interface StatsNodeTableProps {
    * unmeasured (0 baseline buckets), never as a fabricated pass.
    */
   nodeBaselines?: Record<string, { coverage: NodeBaselineInput; propagation: NodeBaselineInput }>;
+  /**
+   * #954 R1: per-node observed block-height advancement over a trailing
+   * window (from `skynet.node_metrics`, via `/api/v1/stats/node-
+   * advancement`), keyed by `nodeRowKey(node)` — same keying convention as
+   * `nodeBaselines`. Optional: a caller that hasn't wired this yet gets the
+   * pre-fix conservative fallback wording for any lag-failing/degraded node
+   * (see `evaluateLag`'s own doc comment), never a fabricated frozen/
+   * losing-ground/syncing classification.
+   */
+  nodeAdvancements?: Record<string, NodeAdvancementInput>;
   /** #768: number of rows rendered per page (default 25). */
   pageSize?: number;
   /**
@@ -496,7 +507,12 @@ export function resolveNodeVerdict(
   node: Pick<StatsNode, 'chainId' | 'blockNumber' | 'active'>,
   rowKey: string,
   chainVerdictContext: Record<number, ChainVerdictContext> | undefined,
-  nodeBaselines: Record<string, { coverage: NodeBaselineInput; propagation: NodeBaselineInput }> | undefined
+  nodeBaselines: Record<string, { coverage: NodeBaselineInput; propagation: NodeBaselineInput }> | undefined,
+  /** #954 R1 — optional, same convention as `nodeBaselines`: omitted means
+   *  no advancement data was wired for this row, so a lag-failing/degraded
+   *  node keeps the pre-fix conservative wording rather than a fabricated
+   *  frozen/losing-ground/syncing claim. */
+  nodeAdvancements?: Record<string, NodeAdvancementInput>
 ): NodeVerdict | null {
   if (node.chainId == null) return null;
   const chainCtx = chainVerdictContext?.[node.chainId];
@@ -509,6 +525,7 @@ export function resolveNodeVerdict(
       active: node.active,
       coverage: baselines?.coverage ?? noBaseline,
       propagation: baselines?.propagation ?? noBaseline,
+      advancement: nodeAdvancements?.[rowKey],
     },
     chainCtx
   );
@@ -575,6 +592,29 @@ function UnderperformanceFlag({ verdict }: { verdict: NodeVerdict | null }) {
       >
         <HelpCircle className="w-3 h-3" aria-hidden="true" />
         Unmeasured
+      </span>
+    );
+  }
+
+  // #954 R1 — a node that is behind but converging (its own advancement
+  // rate is at or above the chain's own measured production rate) is NOT an
+  // incident: a distinct, non-alarming chip, never silence (silence next to
+  // a huge red "behind" figure in the Block column would read as "nothing
+  // was checked") and never the Failing/Degraded chip below.
+  if (verdict.state === 'syncing') {
+    const adv = verdict.components.lag.details.advancement;
+    const rateText =
+      adv != null
+        ? ` — importing ~${Math.round(adv.nodeBlocksPerHour).toLocaleString()} blocks/h vs chain ~${Math.round(adv.chainBlocksPerHour).toLocaleString()} blocks/h`
+        : '';
+    const label = `Syncing — behind, but converging${rateText}`;
+    return (
+      <span
+        title={label}
+        aria-label={label}
+        className="inline-flex items-center gap-1 rounded-full border border-solid border-[var(--accent-blue)] px-2 py-0.5 text-xs font-medium text-[var(--accent-blue)]"
+      >
+        ◑ Syncing
       </span>
     );
   }
@@ -1185,8 +1225,14 @@ function AttentionModeBar({
   showAllNodes: boolean;
   onToggle: () => void;
 }) {
-  const { attentionNodes, healthyCount, dormantCount, totalCount } = result;
+  const { attentionNodes, healthyCount, syncingCount, dormantCount, totalCount } = result;
   const nodeWord = (n: number) => `node${n === 1 ? '' : 's'}`;
+  // #954 R1 — syncing (behind, converging) is never an incident, so it never
+  // appears in `attentionNodes`, but it also is not `healthyCount` (not yet
+  // at head) — named on its own everywhere this bar states counts, so the
+  // arithmetic on screen stays honest instead of silently rounding syncing
+  // nodes into "at head".
+  const syncingClause = syncingCount > 0 ? ` · ${syncingCount} syncing (converging, not an exception)` : '';
   const toggleLabel = showAllNodes
     ? 'Show only nodes needing attention'
     : `Show all ${totalCount} ${nodeWord(totalCount)}`;
@@ -1198,16 +1244,19 @@ function AttentionModeBar({
           <span>
             Showing all {totalCount} {nodeWord(totalCount)} · {attentionNodes.length} need attention ·{' '}
             {healthyCount} at head
+            {syncingClause}
             {dormantCount > 0 ? ` · ${dormantCount} not yet evaluated` : ''}
           </span>
         ) : attentionNodes.length > 0 ? (
           <span>
             {attentionNodes.length} of {totalCount} {nodeWord(totalCount)} need attention · {healthyCount} at head, not
-            shown{dormantCount > 0 ? ` · ${dormantCount} not yet evaluated, not shown` : ''}
+            shown{syncingClause}
+            {dormantCount > 0 ? ` · ${dormantCount} not yet evaluated, not shown` : ''}
           </span>
         ) : dataState.status === 'empty' ? (
           <span className="text-[var(--success)]">
-            ✓ No nodes need attention — all {totalCount} measured {nodeWord(totalCount)} at head.
+            ✓ No nodes need attention — {healthyCount} of {totalCount} measured {nodeWord(totalCount)} at head
+            {syncingClause}.
           </span>
         ) : dataState.status === 'unmeasured' ? (
           <details open>
@@ -1227,6 +1276,24 @@ function AttentionModeBar({
           </details>
         ) : (
           <span>Loading node verdicts…</span>
+        )}
+        {/* #955 R6 — this count never visibly reconciled with the fleet
+            verdict's own "N nodes failing" above it (measured live: 15
+            failing / 18 attention / 45 need attention, no stated
+            relationship). Reachable without a mouse (<details>, not
+            title=), rendered whenever there is something to reconcile. */}
+        {attentionNodes.length > 0 && (
+          <details className="mt-1">
+            <summary className="cursor-pointer select-none text-xs text-[var(--text-tertiary)]">
+              why does this differ from the fleet verdict above?
+            </summary>
+            <p className="mt-1 text-xs text-[var(--text-tertiary)]">
+              This count is scoped to {showAllNodes ? 'every node currently shown in this table' : 'this table'} and
+              includes every node not confirmed at head — failing, degraded, offline AND unmeasured — while the fleet
+              verdict panel above only names nodes it has positively confirmed failing or degraded. Different scopes,
+              not disagreeing counts.
+            </p>
+          </details>
         )}
       </div>
       {totalCount > 0 && (
@@ -1271,6 +1338,7 @@ export default function StatsNodeTable({
   latestProducers,
   chainVerdictContext,
   nodeBaselines,
+  nodeAdvancements,
   pageSize = DEFAULT_PAGE_SIZE,
   listId = 'all',
   exceptionsFirst = false,
@@ -1320,9 +1388,9 @@ export default function StatsNodeTable({
   const attentionResult = useMemo(
     () =>
       filterNodesNeedingAttention(nodes, (node) =>
-        resolveNodeVerdict(node, nodeRowKey(node), chainVerdictContext, nodeBaselines)
+        resolveNodeVerdict(node, nodeRowKey(node), chainVerdictContext, nodeBaselines, nodeAdvancements)
       ),
-    [nodes, chainVerdictContext, nodeBaselines]
+    [nodes, chainVerdictContext, nodeBaselines, nodeAdvancements]
   );
   const attentionDataState = useMemo(() => attentionListDataState(attentionResult), [attentionResult]);
   // Only meaningful to a viewer when attentionDataState is 'unmeasured' (see
@@ -1331,9 +1399,9 @@ export default function StatsNodeTable({
   const dormantReasons = useMemo(
     () =>
       groupDormantReasons(nodes, (node) =>
-        resolveNodeVerdict(node, nodeRowKey(node), chainVerdictContext, nodeBaselines)
+        resolveNodeVerdict(node, nodeRowKey(node), chainVerdictContext, nodeBaselines, nodeAdvancements)
       ),
-    [nodes, chainVerdictContext, nodeBaselines]
+    [nodes, chainVerdictContext, nodeBaselines, nodeAdvancements]
   );
 
   // "Show all nodes" restores the full census on demand (the epic's own
@@ -1373,8 +1441,20 @@ export default function StatsNodeTable({
     [effectiveNodes]
   );
 
-  // #768: paginate the node list so the DOM never grows unbounded.
-  const totalPages = Math.max(1, Math.ceil(sorted.length / pageSize));
+  // #955 R6: the exceptions-only view (exceptionsFirst && !showAllNodes)
+  // never paginates — measured live, 25/page while showing ~33 of 96 nodes
+  // hid part of the exception set behind a page control, exactly backwards
+  // for a list whose whole point is "here is everything that needs
+  // attention". #872's clampPage/listIdentityChanged machinery below is
+  // untouched — it still governs the "show all nodes" census path and any
+  // single-chain drill-in (exceptionsFirst false) exactly as before; this
+  // only changes how many rows render when the exceptions-only filter is
+  // the active view, via `totalPages`/`pageNodes` below.
+  const unpaginated = exceptionsFirst && !showAllNodes;
+
+  // #768: paginate the node list so the DOM never grows unbounded (skipped
+  // entirely in the unpaginated exceptions-only view above).
+  const totalPages = unpaginated ? 1 : Math.max(1, Math.ceil(sorted.length / pageSize));
   const [page, setPage] = useState(1);
 
   // #872: reset to page 1 only when the *logical list* changes — the
@@ -1426,7 +1506,10 @@ export default function StatsNodeTable({
     setPage(p => clampPage(p, totalPages));
   }, [totalPages]);
 
-  const pageNodes = useMemo(() => paginateNodes(sorted, page, pageSize), [sorted, page, pageSize]);
+  const pageNodes = useMemo(
+    () => (unpaginated ? sorted : paginateNodes(sorted, page, pageSize)),
+    [unpaginated, sorted, page, pageSize]
+  );
 
   // RT-UI-2: diff this payload against the previous one to find rows whose
   // telemetry moved. `flashGen` bumps per row per change so the flash
@@ -1592,7 +1675,7 @@ export default function StatsNodeTable({
                     ? coinbaseCountsByChain.get(node.chainId)?.get(node.coinbase ?? '') ?? 0
                     : 0;
                 const producer = node.chainId != null ? latestProducers?.[node.chainId] : null;
-                const verdict = resolveNodeVerdict(node, rowKey, chainVerdictContext, nodeBaselines);
+                const verdict = resolveNodeVerdict(node, rowKey, chainVerdictContext, nodeBaselines, nodeAdvancements);
                 const sealingState = resolveNodeSealingState(
                   node,
                   sealingWindowsByChain,
@@ -1633,7 +1716,10 @@ export default function StatsNodeTable({
         </tbody>
       </table>
 
-      {/* #768: pagination controls — only render when multiple pages exist. */}
+      {/* #768: pagination controls — only render when multiple pages exist.
+          #955 R6: `totalPages` is forced to 1 in the unpaginated
+          exceptions-only view above, so this naturally never renders there
+          without a second condition. */}
       {totalPages > 1 && (
         <div className="flex items-center justify-between px-3 py-2 border-t border-[var(--border-subtle)] text-sm">
           <span className="text-[var(--text-tertiary)]">
