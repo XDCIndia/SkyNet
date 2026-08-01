@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { queryAll } from '@/lib/db';
+import { maskEmbeddedIps } from '@/lib/mask-ip';
 
 export const dynamic = 'force-dynamic';
 
@@ -50,6 +51,42 @@ interface AdvancementRow {
  *
  * Deliberately NOT part of lib/stats-payload.ts — standalone client-fetched
  * route, same precedent as node-baselines/xdpos-panel/observed-producers.
+ *
+ * #957 — the response is keyed on BOTH the raw `skynet.nodes.name` AND the
+ * SAME masked form the anon WS payload uses (`maskEmbeddedIps`,
+ * lib/mask-ip.ts, also applied at lib/stats-payload.ts:107). Two distinct
+ * client populations look this map up by two different names for the same
+ * node, because ws-server.ts's `nodes` channel sends a DIFFERENT name per
+ * socket depending on auth (broadcastToChannel's `anon` branch):
+ *   - An anonymous viewer's `nodes` payload has this node's name IP-masked —
+ *     keying this route only on the raw name meant the two sides could never
+ *     match for any node whose name embeds its host IP (most of the fleet),
+ *     so every such node fell back to "import rate not measured" regardless
+ *     of what this query found. This is the join #957 reports broken.
+ *   - An operator with an admin token (sessionStorage, lib/admin-token.ts)
+ *     gets the UNMASKED `nodes` payload on this same page, and its join
+ *     against the raw name already worked — keying this route ONLY on the
+ *     masked form would fix anonymous viewers while silently breaking that
+ *     working case. Emitting both keys keeps both populations correct.
+ * Do NOT un-mask the WS payload instead — the masking there is deliberate
+ * (R9/R10) and this fix must not widen what a public consumer sees. Note
+ * this HTTP route itself has no auth gate and already returns the raw name
+ * in `AdvancementRow.name` to any caller regardless of the requester's WS
+ * auth state (unchanged by this fix, and not this issue's scope) — adding a
+ * masked-name key alongside the existing raw-name key exposes nothing this
+ * route wasn't already returning.
+ *
+ * Masking is not guaranteed collision-free in general (two differently-IP'd
+ * names could in principle share a masked form, or — much less likely — a
+ * node literally named e.g. "foo-10.0.0.x" could collide with another
+ * node's masked form). Measured against every row in `skynet.nodes` (826
+ * rows, active and inactive) at the time this was written: grouping by
+ * (chain_id, masked name) produced zero groups with more than one distinct
+ * raw name. The collision guard below exists anyway, covering both the
+ * masked-vs-masked and masked-vs-raw directions, so a future collision fails
+ * safe (both keys omitted entirely, client's existing "not measured"
+ * fallback applies) rather than silently attributing one node's import rate
+ * to another.
  */
 export async function GET(request: NextRequest) {
   try {
@@ -124,13 +161,49 @@ export async function GET(request: NextRequest) {
       { deltaBlocks: number | null; windowSeconds: number | null; bucketCount: number }
     > = {};
 
+    // #957 — every row claims TWO keys (raw-name and masked-name; see the
+    // route doc comment above for why both are needed), and no key may ever
+    // be silently shared between two DIFFERENT raw node names. `keyOwner`
+    // records which raw name first claimed a given key; a second, different
+    // raw name claiming the same key (whether via its raw or masked form) is
+    // a collision, and every key touched by a collision is dropped entirely
+    // (see `collidedKeys`) rather than one node's rate being attributed to
+    // another. The raw-name key can never collide on its own (UNIQUE(name,
+    // chain_id) on skynet.nodes), but a DIFFERENT row's masked form could
+    // still land on it — `claim` catches that direction too.
+    const keyOwner = new Map<string, string>();
+    const collidedKeys = new Set<string>();
+
+    const claim = (
+      key: string,
+      ownerName: string,
+      value: { deltaBlocks: number | null; windowSeconds: number | null; bucketCount: number }
+    ) => {
+      const owner = keyOwner.get(key);
+      if (owner !== undefined && owner !== ownerName) {
+        collidedKeys.add(key);
+        return;
+      }
+      keyOwner.set(key, ownerName);
+      advancement[key] = value;
+    };
+
     for (const row of rows) {
-      const key = `${row.chain_id}:${row.name}`;
-      advancement[key] = {
+      const value = {
         deltaBlocks: row.delta_blocks != null ? Number(row.delta_blocks) : null,
         windowSeconds: row.window_seconds != null ? Number(row.window_seconds) : null,
         bucketCount: Number(row.bucket_count) || 0,
       };
+
+      claim(`${row.chain_id}:${row.name}`, row.name, value);
+
+      const maskedName = maskEmbeddedIps(row.name);
+      if (maskedName !== row.name) {
+        claim(`${row.chain_id}:${maskedName}`, row.name, value);
+      }
+    }
+    for (const key of collidedKeys) {
+      delete advancement[key];
     }
 
     return NextResponse.json(
