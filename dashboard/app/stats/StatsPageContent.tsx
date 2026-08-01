@@ -8,7 +8,7 @@ import StatsNodeTable, { resolveNodeVerdict } from '@/components/stats/StatsNode
 import FleetVerdictPanel from '@/components/stats/FleetVerdictPanel';
 import ChainBoard from '@/components/stats/ChainBoard';
 import RecentBlocks from '@/components/stats/RecentBlocks';
-import ClientDiversity from '@/components/stats/ClientDiversity';
+import ClientChainMatrix from '@/components/stats/ClientChainMatrix';
 import XdposConsensusPanel from '@/components/stats/XdposConsensusPanel';
 import BlockPropagationPanel from '@/components/stats/BlockPropagationPanel';
 import ChainLivenessBanner from '@/components/stats/ChainLivenessBanner';
@@ -163,6 +163,19 @@ export default function StatsPageContent({
   // (not `filteredNodes`) so a chain's chip is correct even while the
   // selector is scoped to a different chain or 'all'.
   const coinbasesByChain = useMemo(() => coinbaseShareCountsByChain(nodes?.nodes ?? []), [nodes]);
+
+  // #925 step 5: fleet-wide client x chain matrix entries — every fresh
+  // node (not `filteredNodes`, which follows the chain selector; the matrix
+  // deliberately does not), `.active` filtered to match the old per-chain
+  // ClientDiversity panel's own semantics (5-min heartbeat window, not just
+  // the 15-min staleness filter already applied to `nodes.nodes`).
+  const clientMatrixEntries = useMemo(
+    () =>
+      (nodes?.nodes ?? [])
+        .filter((n) => n.active && n.chainId != null)
+        .map((n) => ({ chainId: n.chainId as number, clientType: n.clientType, clientVersion: n.clientVersion })),
+    [nodes]
+  );
 
   // #925 step 2: the chain scope for the fleet verdict/attention list is
   // NOT `chainIds` (network ∪ nodes) — `chainIds` includes every row
@@ -603,26 +616,23 @@ export default function StatsPageContent({
               <BlockPropagationPanel chainId={chartChainId} chainLabel={networkLabel(chartChainId)} />
             )}
 
-            {/* ②b Client diversity (ethernodes-style share of the listed fleet) */}
-            <ClientDiversity
-              entries={filteredNodes.filter(n => n.active).map(n => ({
-                clientType: n.clientType,
-                clientVersion: n.clientVersion,
-              }))}
-              // #909: whole-fleet entries (every chain, not just `selected`)
-              // so the panel can tell "not yet syncing on this network" (the
-              // client runs elsewhere) apart from "not deployed anywhere in
-              // this fleet" (besu, at time of writing). Degenerates
-              // correctly when selected === 'all': entries === fleetEntries,
-              // so every known client is either present or absent-fleet —
-              // there is no "elsewhere" left once the scope IS the fleet.
-              fleetEntries={(nodes.nodes ?? []).filter(n => n.active).map(n => ({
-                clientType: n.clientType,
-                clientVersion: n.clientVersion,
-              }))}
-              context={selected === 'all' ? 'All networks' : networkLabel(selected)}
-              trendLink
-            />
+            {/* ②b Client x chain matrix (#925 step 5) — replaces the
+                per-chain ClientDiversity panel. Fleet-wide by construction:
+                clients as rows, EVERY fresh chain as a column, comparing
+                across chains at once — the design doc's hierarchy puts this
+                at the fleet level (position 4), same tier as the chain
+                board, not the single-chain drill-in (whose own mockup has
+                no client panel at all — a chain's client column is read off
+                the matrix, not repeated per chain).
+                Gated to `selected === 'all'` for the same reason ChainBoard
+                is: RT-SERVER-2 narrows the WS `nodes` payload to ONE chain
+                once a chain is selected, so `freshChainIds`/`nodes.nodes`
+                (which this and the board both read) would silently collapse
+                to a one-column "matrix" — not wrong data, just the wrong
+                shape for what a matrix is for. */}
+            {selected === 'all' && (
+              <ClientChainMatrix entries={clientMatrixEntries} chainIds={freshChainIds} />
+            )}
 
             {/* ③ Node table heading — the network selector is removed
                 (#925 step 3); the chain board above and the "All chains"
