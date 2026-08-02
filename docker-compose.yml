@@ -5,8 +5,10 @@
 # - All credentials are REQUIRED via `.env` (see .env.example). Compose refuses
 #   to start with an explicit error if any of them is unset — there are no
 #   insecure defaults.
-# - Postgres, Redis, Prometheus and Grafana bind to 127.0.0.1 only. Expose them
-#   through a reverse proxy (see deploy/nginx) if remote access is needed.
+# - Every published port is bound to 127.0.0.1, including the dashboard,
+#   WebSocket and ethstats servers — deploy/nginx/stats.xdcindia.com.conf is
+#   the only thing meant to be reachable from outside the host (80/443),
+#   proxying to these loopback ports. See deploy/nginx for the reverse proxy.
 # - Images are pinned to specific versions, and every service has CPU/memory
 #   limits.
 
@@ -25,7 +27,9 @@ services:
       dockerfile: Dockerfile
     container_name: skynet-dashboard
     ports:
-      - "3005:3005"
+      # Loopback only — reached via the nginx reverse proxy (deploy/nginx),
+      # not published directly. See deploy/nginx/stats.xdcindia.com.conf.
+      - "127.0.0.1:3005:3005"
     environment:
       - NODE_ENV=production
       - DATABASE_URL=postgresql://skynet:${DB_PASSWORD:?DB_PASSWORD must be set in .env}@postgres:5432/skynet
@@ -61,7 +65,8 @@ services:
     container_name: skynet-websocket
     command: ["npx", "tsx", "ws-server.ts"]
     ports:
-      - "3006:3006"
+      # Loopback only — reached via the nginx reverse proxy (deploy/nginx).
+      - "127.0.0.1:3006:3006"
     environment:
       - NODE_ENV=production
       - DATABASE_URL=postgresql://skynet:${DB_PASSWORD:?DB_PASSWORD must be set in .env}@postgres:5432/skynet
@@ -75,8 +80,11 @@ services:
     deploy: *default-deploy
 
   # Ethstats-compatible WebSocket ingestion server.
-  # XDC/geth nodes connect with: --ethstats nodename:SECRET@host:3007
-  # (or wss://host:443/api via the nginx exact-match block, see dashboard/docs/ETHSTATS.md)
+  # XDC/geth nodes connect via wss://host:443/api through the nginx
+  # exact-match block (deploy/nginx/stats.xdcindia.com.conf), which proxies
+  # to 127.0.0.1:3007 — see dashboard/docs/ETHSTATS.md. The port is not
+  # published beyond loopback; front it with nginx (or your own reverse
+  # proxy/firewall rule) for remote node ingestion.
   ethstats:
     build:
       context: ./dashboard
@@ -85,7 +93,8 @@ services:
     container_name: skynet-ethstats
     command: ["npx", "tsx", "ethstats-server.ts"]
     ports:
-      - "3007:3007"
+      # Loopback only — reached via the nginx reverse proxy (deploy/nginx).
+      - "127.0.0.1:3007:3007"
     environment:
       - NODE_ENV=production
       - DATABASE_URL=postgresql://skynet:${DB_PASSWORD:?DB_PASSWORD must be set in .env}@postgres:5432/skynet
@@ -103,7 +112,7 @@ services:
     deploy: *default-deploy
 
   postgres:
-    image: postgres:16.4-alpine
+    image: postgres:16.14-alpine
     container_name: skynet-postgres
     environment:
       - POSTGRES_USER=skynet
@@ -130,7 +139,7 @@ services:
     deploy: *default-deploy
 
   redis:
-    image: redis:7.4-alpine
+    image: redis:7.4.10-alpine
     container_name: skynet-redis
     command:
       - "redis-server"
@@ -167,7 +176,7 @@ services:
 
   # Optional: Prometheus for metrics
   prometheus:
-    image: prom/prometheus:v2.54.1
+    image: prom/prometheus:v2.55.1
     container_name: skynet-prometheus
     volumes:
       - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
@@ -185,7 +194,7 @@ services:
 
   # Optional: Grafana for dashboards
   grafana:
-    image: grafana/grafana:11.2.0
+    image: grafana/grafana:11.6.16
     container_name: skynet-grafana
     environment:
       - GF_SECURITY_ADMIN_USER=${GRAFANA_USER:-admin}

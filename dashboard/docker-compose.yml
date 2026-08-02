@@ -2,9 +2,11 @@ services:
   xdc-dashboard:
     build: .
     ports:
-      - "3005:3005"
-      - "3006:3006"
-      - "5443:5443"
+      # Loopback only — front with a reverse proxy for remote access
+      # (see deploy/nginx and docker-compose.yml at the repo root).
+      - "127.0.0.1:3005:3005"
+      - "127.0.0.1:3006:3006"
+      - "127.0.0.1:5443:5443"
     environment:
       - PROMETHEUS_URL=http://prometheus:9090
       - RPC_URL=http://xdc-node:8545
