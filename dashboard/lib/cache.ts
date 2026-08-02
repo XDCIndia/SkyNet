@@ -11,6 +11,8 @@
  *   - Metrics: 30s
  */
 
+import { logger } from '@/lib/logger';
+
 // ──────────────────────────────────────────────────────────────
 // In-Memory Cache (always available, zero dependencies)
 // ──────────────────────────────────────────────────────────────
@@ -20,7 +22,49 @@ interface MemCacheEntry<T = unknown> {
   expiresAt: number;
 }
 
+/**
+ * Issue #984 — hard cap on live entries.
+ *
+ * The 60s TTL-based prune below only reclaims a key *after* it expires; it
+ * does nothing to stop a burst of distinct keys from growing the map in
+ * between prune cycles. Several call sites key this cache with values that
+ * have no small fixed cardinality of their own — e.g.
+ * app/api/v1/stats/xdpos-panel's `chainId` query param (any integer,
+ * `lib/chains.ts`'s `getChainConfig` falls back to a synthetic config for
+ * unregistered ids rather than rejecting them) and
+ * `lib/sealing-accountability.ts`'s per-epoch key (any epoch up to current
+ * chain height). A caller hitting either with many distinct values inside
+ * one TTL window grows the map with no ceiling. The cap has to be enforced
+ * here, not by trusting every caller to bound its own key space.
+ *
+ * Derived from what today's call sites actually need to keep warm at once,
+ * not a round number:
+ *   - app/api/v1/consensus/signing-grid: up to MAX_BLOCKS (500) distinct
+ *     block-window keys (`skynet:signing-grid:<count>`).
+ *   - app/api/v1/consensus/sealing-accountability: MAX_EPOCHS_BACK (100)
+ *     epochs kept warm for the default "recent" view
+ *     (`skynet:sealing:<epoch>`).
+ *   - the remaining call sites (xdpos-panel's 4 sub-keys, clients/diversity,
+ *     fleet/status, gas/oracle, network/benchmarks, network/upgrades,
+ *     observed-chain-activity, xdpos-rpc) are each keyed by a small number
+ *     of real chains/networks in normal operation — 200 is generous
+ *     headroom across all of them combined.
+ * Total: 500 + 100 + 200 = 800. Legitimate traffic across every known call
+ * site fits comfortably under this; a caller supplying many distinct
+ * chainId/epoch/etc. values gets the oldest entry evicted instead of
+ * growing the map further. An eviction is just an early, synthetic cache
+ * miss (see memGet/withCacheMem below) — it never surfaces as an error, and
+ * the caller's existing miss-path fetch behavior is unchanged.
+ */
+export const MAX_MEM_ENTRIES = 800;
+
 const memStore = new Map<string, MemCacheEntry>();
+
+/** Re-insert `key` so it becomes the most-recently-used for eviction order. */
+function touchLru(key: string, entry: MemCacheEntry): void {
+  memStore.delete(key);
+  memStore.set(key, entry);
+}
 
 /** In-memory TTL cache — get a value or undefined if missing/expired */
 export function memGet<T>(key: string): T | undefined {
@@ -30,12 +74,28 @@ export function memGet<T>(key: string): T | undefined {
     memStore.delete(key);
     return undefined;
   }
+  touchLru(key, entry);
   return entry.value as T;
 }
 
 /** In-memory TTL cache — set a value with TTL in seconds */
 export function memSet<T>(key: string, value: T, ttlSeconds: number): void {
+  // Delete-then-set (rather than a bare overwrite) so an updated key also
+  // moves to the most-recently-used end — Map iteration order is insertion
+  // order, and a plain re-set of an existing key does NOT move it.
+  memStore.delete(key);
   memStore.set(key, { value, expiresAt: Date.now() + ttlSeconds * 1000 });
+
+  // Evict oldest entries (Map preserves insertion/access order via
+  // touchLru) until back under the cap. A cache miss is always a safe
+  // outcome for every caller of this module (see module doc above), so
+  // evicting the least-recently-used entry never breaks correctness — it
+  // just costs the next lookup a real fetch instead of a cache hit.
+  while (memStore.size > MAX_MEM_ENTRIES) {
+    const oldestKey = memStore.keys().next().value;
+    if (oldestKey === undefined) break;
+    memStore.delete(oldestKey);
+  }
 }
 
 /** In-memory TTL cache — delete a key */
@@ -48,6 +108,17 @@ export function memDelPrefix(prefix: string): void {
   for (const key of memStore.keys()) {
     if (key.startsWith(prefix)) memStore.delete(key);
   }
+}
+
+/** Test-only: current entry count, to assert the cap holds under load. */
+export function _memStoreSizeForTesting(): number {
+  return memStore.size;
+}
+
+/** Test-only: clear both maps between test cases. */
+export function _resetMemStoreForTesting(): void {
+  memStore.clear();
+  inFlightMap.clear();
 }
 
 /**
@@ -148,11 +219,18 @@ export function getRedisClient(): Redis {
     });
 
     redis.on('error', (err) => {
-      console.error('Redis error:', err);
+      // Issue #984: was console.error — invisible to the structured JSON
+      // logs the rest of the app is monitored through (lib/logger.ts emits
+      // JSON in production; a bare console.error line doesn't match what
+      // log-based alerting parses for). This fires on every connection
+      // hiccup, so getRedisClient()'s callers already treat Redis failure
+      // as recoverable (fall through to source) — this is observability
+      // only, not a behavior change.
+      logger.error('Cache: Redis client error', err instanceof Error ? err : new Error(String(err)));
     });
 
     redis.on('connect', () => {
-      console.log('Redis connected');
+      logger.info('Cache: Redis connected');
     });
   }
 
@@ -183,7 +261,14 @@ export async function getCached<T>(
       return JSON.parse(cached);
     }
   } catch (error) {
-    console.warn('Redis get failed, fetching from source:', error);
+    // Issue #984: was a bare console.warn — a real fetch still runs below
+    // (semantics unchanged), but the failure itself was invisible to the
+    // structured logger the rest of the app is monitored through.
+    logger.warn(
+      'Cache: Redis get failed, falling back to source fetch',
+      { key },
+      error instanceof Error ? error : new Error(String(error))
+    );
   }
 
   // Fetch fresh data
@@ -194,7 +279,11 @@ export async function getCached<T>(
     const client = getRedisClient();
     await client.setex(key, ttl, JSON.stringify(data));
   } catch (error) {
-    console.warn('Redis set failed:', error);
+    logger.warn(
+      'Cache: Redis set failed (fresh value returned but not cached)',
+      { key, ttl },
+      error instanceof Error ? error : new Error(String(error))
+    );
   }
 
   return data;
@@ -212,7 +301,11 @@ export async function setCache<T>(
     const client = getRedisClient();
     await client.setex(key, ttl, JSON.stringify(value));
   } catch (error) {
-    console.warn('Redis set failed:', error);
+    logger.warn(
+      'Cache: setCache failed',
+      { key, ttl },
+      error instanceof Error ? error : new Error(String(error))
+    );
   }
 }
 
@@ -224,7 +317,11 @@ export async function deleteCache(key: string): Promise<void> {
     const client = getRedisClient();
     await client.del(key);
   } catch (error) {
-    console.warn('Redis delete failed:', error);
+    logger.warn(
+      'Cache: deleteCache failed',
+      { key },
+      error instanceof Error ? error : new Error(String(error))
+    );
   }
 }
 
@@ -247,7 +344,11 @@ export async function invalidateCache(pattern: string): Promise<void> {
       }
     } while (cursor !== '0');
   } catch (error) {
-    console.warn('Redis invalidate failed:', error);
+    logger.warn(
+      'Cache: invalidateCache (SCAN) failed',
+      { pattern },
+      error instanceof Error ? error : new Error(String(error))
+    );
   }
 }
 
