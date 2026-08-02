@@ -15,14 +15,25 @@ the whole UI (axe scans only, 8 routes, light theme only). This adds:
 ## How to run
 
 ```bash
-# same infra the existing a11y-axe CI job already provisions:
-npm run build && npm start &          # or: npm run dev
 npx playwright install chromium       # first time only
-BASE_URL=http://localhost:3005 npm run test:e2e            # everything
-BASE_URL=http://localhost:3005 npm run test:e2e:a11y       # a11y.spec.ts only
-BASE_URL=http://localhost:3005 npx playwright test tests/journeys.spec.ts
-BASE_URL=http://localhost:3005 npx playwright test tests/regressions.spec.ts
+
+# #999 Phase 0: one command, safe by construction — provisions a disposable
+# database, builds the app, and runs it on the dedicated E2E port (3010,
+# never the live 3005 dashboard) with RUN_BACKGROUND_JOBS=false.
+npm run e2e                                    # everything
+npm run e2e -- tests/a11y.spec.ts              # a11y.spec.ts only
+npm run e2e -- tests/journeys.spec.ts
+npm run e2e -- tests/regressions.spec.ts
 ```
+
+Do **not** start the app yourself (`npm run build && npm start` / `npm run
+dev`) and point `BASE_URL` at it — `playwright.config.ts`'s safety guard
+(`tests/e2e-support/safety-guard.ts`, #999 Phase 0) hard-fails any run whose
+resolved `baseURL` is port 3005 (the live production dashboard) or whose
+`DATABASE_URL` isn't a disposable `skynet_itest_*` database. `npm run
+test:e2e` / `test:e2e:a11y` still work directly, but only with your own
+disposable `DATABASE_URL` already exported — `npm run e2e` provisions and
+tears that down for you.
 
 All three files were run against a real `npm run build && npm start`
 locally while writing this (see the PR description for the exact pass/fail

@@ -19,7 +19,10 @@ let execFileImpl = childProcess.execFile;
 // Configuration
 const CONFIG = {
   apiUrl: process.env.SKYNET_API_URL || 'http://localhost:3005/api/v1/nodes?limit=1',
-  pm2AppName: process.env.SKYNET_PM2_APP || 'xdcnetown',
+  // #988: production's pm2 app is 'skynet-dashboard' (see ecosystem.config.js
+  // and skynet-monitor.config.js's SKYNET_PM2_APP) — 'xdcnetown' was the old
+  // repo/app name and no pm2 app by that name exists on the deployed host.
+  pm2AppName: process.env.SKYNET_PM2_APP || 'skynet-dashboard',
   checkIntervalMs: 60000, // 60 seconds
   healthTimeoutMs: 10000, // 10 seconds timeout for health check
   maxConsecutiveFailures: 3,
