@@ -10,6 +10,11 @@
 /coverage
 /reports/
 
+# daily historical exports written to EXPORTS_DIR (default cwd()/exports —
+# see lib/historical-exports.ts); generated report data, not source, and
+# two dated CSVs were accidentally committed before this rule existed (#988)
+/exports/
+
 # playwright (#999)
 /test-results/
 /playwright-report/
