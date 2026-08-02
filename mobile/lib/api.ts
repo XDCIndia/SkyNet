@@ -1,5 +1,8 @@
-const API_BASE = process.env.EXPO_PUBLIC_API_URL || "http://localhost:3000";
-const API_KEY = process.env.EXPO_PUBLIC_API_KEY || "";
+import { API_BASE, getApiKey, setApiKey } from "./config";
+
+// Re-exported so screens have a single import surface ("../lib/api") for
+// the SDK's config + credential storage, same as everything else here.
+export { API_BASE, getApiKey, setApiKey };
 
 /** Operator name recorded on timeline events / role assignments. */
 export const OPERATOR_NAME =
@@ -39,8 +42,9 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     "Content-Type": "application/json",
     ...(options.headers as Record<string, string> | undefined),
   };
-  if (API_KEY) {
-    headers.Authorization = `Bearer ${API_KEY}`;
+  const apiKey = await getApiKey();
+  if (apiKey) {
+    headers.Authorization = `Bearer ${apiKey}`;
   }
 
   const res = await fetch(`${API_BASE}${path}`, { ...options, headers });

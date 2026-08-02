@@ -19,25 +19,47 @@ Scan the QR code with Expo Go (iOS/Android) or press `i`/`a` for simulators.
 
 ## Configuration
 
-Set the dashboard API URL:
+Set the dashboard API URL (must be `https://` for any real, non-loopback
+host — the app refuses a cleartext `http://` URL against a non-loopback
+host and falls back to `http://localhost:3005`, matching the dashboard's
+own default port):
 
 ```bash
 # .env
 EXPO_PUBLIC_API_URL=https://your-dashboard.example.com
 ```
 
-Incident command actions (acknowledge, lifecycle transitions, role
-assignment, timeline notes) require authentication. Provide an API key and
-the operator name recorded on timeline events:
+Set the operator name recorded on timeline events:
 
 ```bash
 # .env
-EXPO_PUBLIC_API_KEY=<one of the dashboard API_KEYS>
 EXPO_PUBLIC_OPERATOR_NAME=alice
 ```
 
-Without an API key the incident list still loads (public fields only), but
-all command actions will fail with 401.
+### API key (#983)
+
+Incident command actions (acknowledge, lifecycle transitions, role
+assignment, timeline notes) require authentication. **The API key is no
+longer set at build time** — it used to be passed via
+`EXPO_PUBLIC_API_KEY`, but Expo inlines any `EXPO_PUBLIC_`-prefixed variable
+as a literal string into the JS bundle, which ships inside the .apk/.ipa.
+Anyone with the built app — not just your operators — could pull the key
+back out with `strings`/`unzip`, so nothing that must stay secret can be an
+`EXPO_PUBLIC_*` variable.
+
+Each operator now enters their key at runtime from the **Settings** screen
+(gear button on the Dashboard header). It is written only to that device's
+secure keychain/keystore (`expo-secure-store`), never into source, env, or
+the bundle.
+
+Ask your dashboard admin for a **per-node scoped key** from
+`skynet.api_keys` (see `dashboard/lib/auth.ts`), not one of the master keys
+in `API_KEYS` in `dashboard/.env` — a master key grants full admin access
+to the entire dashboard API, not just incident actions, and must not be
+handed to every operator's phone.
+
+Without a key stored, the incident list still loads (public fields only),
+but all command actions will fail with 401.
 
 ## Screens
 
@@ -45,7 +67,7 @@ all command actions will fail with 401.
 - Lists all monitored nodes with health status indicators
 - Pull-to-refresh for live updates
 - Tap a node to view details
-- "Incidents" header button opens the incident list
+- "Incidents" and "Settings" header buttons
 
 ### Node Detail
 - Real-time metrics: CPU, memory, disk, block height, peer count
@@ -68,18 +90,25 @@ all command actions will fail with 401.
 - Incident timeline (`GET/POST /api/v1/incidents/[id]/timeline`) with
   append-note support
 
+### Settings (#983)
+- Enter/clear the dashboard API key used for incident command actions
+- Key is stored on-device via `expo-secure-store`; shows the (build-time,
+  non-secret) dashboard URL for reference
+
 ## Project Structure
 
 ```
 mobile/
 ├── App.tsx                          # Navigation setup
 ├── lib/
-│   └── api.ts                       # Incident API client (auth, types)
+│   ├── api.ts                       # Incident API client (auth, types)
+│   └── config.ts                    # API base URL + secure API-key storage
 ├── screens/
 │   ├── DashboardScreen.tsx          # Node list
 │   ├── NodeDetailScreen.tsx         # Node metrics
 │   ├── IncidentsScreen.tsx          # Incident list
-│   └── IncidentDetailScreen.tsx     # Incident command & timeline
+│   ├── IncidentDetailScreen.tsx     # Incident command & timeline
+│   └── SettingsScreen.tsx           # Runtime API key entry (#983)
 ├── package.json
 └── tsconfig.json
 ```
