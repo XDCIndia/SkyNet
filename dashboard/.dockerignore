@@ -1,0 +1,32 @@
+# Build context for dashboard/Dockerfile.
+# Keep secrets and host artifacts out of the image build context — `COPY . .`
+# in the builder stage must never bake real credentials into an image layer.
+#
+# Docker's ignore patterns are NOT gitignore-style: they are matched against the
+# path relative to the context root, and a leading `**/` is required to match at
+# any depth. An earlier revision of this file used bare `.env` / `*.pem` / `*.key`,
+# which only ever excluded context-root files — and it still missed a real secret
+# at the root, because `.env.bak.*` does not match `.env.local.bak.<ts>`. That file
+# exists in this directory today and was entering the build context.
+#
+# So: exclude every `.env*` at any depth, then re-admit only the two committed
+# templates. Verify changes here by listing the actual context (see
+# __tests__/dockerignore-secrets.test.ts), never by reading these patterns.
+
+**/.env
+**/.env.*
+**/*.env
+!**/.env.example
+!**/.env.local.example
+
+**/*.pem
+**/*.key
+**/id_rsa
+**/id_ed25519
+
+.next
+node_modules
+.git
+coverage
+playwright-report
+test-results
