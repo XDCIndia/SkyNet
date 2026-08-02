@@ -1,0 +1,19 @@
+# Build context for dashboard/Dockerfile.
+# Keep secrets and host artifacts out of the image build context — `COPY . .`
+# in the builder stage must never bake real credentials into an image layer.
+
+.env
+.env.local
+.env.*.local
+.env.bak.*
+*.env
+!.env.example
+
+.next
+node_modules
+.git
+coverage
+playwright-report
+test-results
+*.pem
+*.key
