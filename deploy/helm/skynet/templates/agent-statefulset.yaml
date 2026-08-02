@@ -1,7 +1,7 @@
 {{- if .Values.agent.enabled }}
 {{- if .Values.agent.xdcNode.enabled }}
 {{- $_ := required "agent.xdcNode.ethstatsNodeName is required when agent.xdcNode.enabled=true" .Values.agent.xdcNode.ethstatsNodeName }}
-{{- $_ := required "agent.xdcNode.ethstatsSecret is required when agent.xdcNode.enabled=true (must match one entry of secrets.ethstatsWsSecret)" .Values.agent.xdcNode.ethstatsSecret }}
+{{/* secrets.agentEthstatsSecret is validated by skynet.validateSecrets (templates/secret.yaml) */}}
 {{- end }}
 apiVersion: apps/v1
 kind: StatefulSet
@@ -52,6 +52,18 @@ spec:
         - name: xdc-node
           image: "{{ .Values.agent.xdcNode.image.repository }}:{{ .Values.agent.xdcNode.image.tag }}"
           imagePullPolicy: {{ .Values.agent.xdcNode.image.pullPolicy }}
+          env:
+            - name: XDC_ETHSTATS_NODE_NAME
+              value: {{ .Values.agent.xdcNode.ethstatsNodeName | quote }}
+            - name: XDC_ETHSTATS_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "skynet.secretName" . }}
+                  key: agent-ethstats-secret
+          # --ethstats uses $(VAR) references into the env above (expanded by
+          # the kubelet, not the shell) so the secret is never a literal in
+          # this Pod spec's args — matches the redis-statefulset.yaml pattern
+          # for $(REDIS_PASSWORD). See #978.
           args:
             - XDC
             - --syncmode={{ .Values.agent.xdcNode.syncmode }}
@@ -61,14 +73,14 @@ spec:
             - --rpc
             - --rpcaddr=0.0.0.0
             - --rpcport=8545
-            - --rpcapi=eth,net,web3,txpool,admin,debug
+            - --rpcapi={{ .Values.agent.xdcNode.rpcApi }}
             - --ws
             - --wsaddr=0.0.0.0
             - --wsport=8546
             - --verbosity=3
             - --maxpeers={{ .Values.agent.xdcNode.maxPeers }}
             - --bootnodes={{ .Values.agent.xdcNode.bootnodes }}
-            - --ethstats={{ .Values.agent.xdcNode.ethstatsNodeName }}:{{ .Values.agent.xdcNode.ethstatsSecret }}@{{ include "skynet.fullname" . }}-ethstats:{{ .Values.ethstats.service.port }}
+            - --ethstats=$(XDC_ETHSTATS_NODE_NAME):$(XDC_ETHSTATS_SECRET)@{{ include "skynet.fullname" . }}-ethstats:{{ .Values.ethstats.service.port }}
           ports:
             - name: xdc-rpc
               containerPort: 8545

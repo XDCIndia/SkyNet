@@ -44,7 +44,17 @@ helm install skynet ./deploy/helm/skynet \
 ```
 
 Or manage your own Secret with keys `db-password`, `redis-password`,
-`api-keys`, `ethstats-ws-secret` and set `secrets.existingSecret=<name>`.
+`api-keys`, `ethstats-ws-secret`, `agent-ethstats-secret` and set
+`secrets.existingSecret=<name>` (the last key is only read when
+`agent.xdcNode.enabled=true`). Either way, no credential is ever committed to
+this chart — `secrets.*` values default to empty and rendering fails closed
+until they're supplied at deploy time.
+
+Postgres and Redis run with `runAsNonRoot: true` at the uid/gid baked into
+their respective official Alpine images (`postgresql.podSecurityContext`,
+`redis.podSecurityContext` in `values.yaml`) — override those only if you
+change `postgresql.image`/`redis.image` to a variant with a different
+in-image user.
 
 After install, apply the database schema from `dashboard/migrations/` (see the
 post-install NOTES).
@@ -73,14 +83,21 @@ helm install skynet ./deploy/helm/skynet \
   --set agent.image.repository=<registry>/skynet-agent \
   --set agent.xdcNode.enabled=true \
   --set agent.xdcNode.ethstatsNodeName=k8s-xdc-1 \
-  --set agent.xdcNode.ethstatsSecret=node-secret-1
+  --set secrets.agentEthstatsSecret=node-secret-1
 ```
 
-`agent.xdcNode.ethstatsSecret` must be one of the pipe-delimited entries in
-`secrets.ethstatsWsSecret`. The node exposes RPC (8545), WS (8546) and P2P
-(30303) through the `<release>-skynet-xdc-node` Service; set
-`agent.xdcNode.service.type=NodePort` (or LoadBalancer) if P2P must be
-reachable from outside the cluster.
+`secrets.agentEthstatsSecret` must be one of the pipe-delimited entries in
+`secrets.ethstatsWsSecret`. It is injected into the xdc-node container via a
+Secret and `$(VAR)` substitution — never as a literal in the container's
+`args` — so it doesn't appear in `kubectl describe pod`/`get pod -o yaml`.
+
+The node exposes RPC (8545), WS (8546) and P2P (30303) through the
+`<release>-skynet-xdc-node` Service; set `agent.xdcNode.service.type=NodePort`
+(or LoadBalancer) if P2P must be reachable from outside the cluster. Note
+this Service has a single `type` for all three ports, so doing so also
+exposes RPC/WS externally — `agent.xdcNode.rpcApi` defaults to the safe
+`eth,net,web3,txpool` set (no `admin`/`debug`) for this reason; only widen it
+if you understand the exposure.
 
 ## Ingress
 

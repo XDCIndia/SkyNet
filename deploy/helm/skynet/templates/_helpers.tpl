@@ -117,5 +117,8 @@ Validate that required secrets are provided when not using an existing Secret.
 {{- required "secrets.dbPassword is required (or set secrets.existingSecret)" .Values.secrets.dbPassword }}
 {{- required "secrets.redisPassword is required (or set secrets.existingSecret)" .Values.secrets.redisPassword }}
 {{- required "secrets.apiKeys is required (or set secrets.existingSecret)" .Values.secrets.apiKeys }}
+{{- if and .Values.agent.enabled .Values.agent.xdcNode.enabled }}
+{{- required "secrets.agentEthstatsSecret is required when agent.xdcNode.enabled=true (or set secrets.existingSecret)" .Values.secrets.agentEthstatsSecret }}
+{{- end }}
 {{- end }}
 {{- end }}
