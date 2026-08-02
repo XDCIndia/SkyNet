@@ -109,6 +109,25 @@ describe('ws-server.ts — #352 WS_AUTH_REQUIRED=false dev opt-out', () => {
   });
 });
 
+describe('ws-server.ts — #975 DB API keys verified against key_hash, not plaintext', () => {
+  // ws-server.ts self-executes and cannot be imported (see file banner), so
+  // this is a source scan like the #444 suite above: it pins the SQL shape
+  // of authenticateWsKey's DB lookup rather than exercising it at runtime.
+  it('hashes the presented token before querying the DB', () => {
+    expect(wsServerSource).toContain("import { hashApiKey } from './lib/api-keys'");
+    expect(wsServerSource).toMatch(/const tokenHash = hashApiKey\(token\)/);
+  });
+
+  it('matches on key_hash (with a time-boxed NULL-key_hash plaintext fallback), never plaintext key alone', () => {
+    expect(wsServerSource).toMatch(
+      /WHERE is_active = true AND \(key_hash = \$1 OR \(key_hash IS NULL AND key = \$2\)\)/
+    );
+    // The pre-#975 vulnerable query (plaintext-only, no key_hash arm) must
+    // never return.
+    expect(wsServerSource).not.toMatch(/WHERE\s+key\s*=\s*\$1\s+AND\s+is_active\s*=\s*true/);
+  });
+});
+
 describe('ws-acl — #444 anonymous sockets can never reach private ops channels', () => {
   it('every channel named in #444 is private, none is public', () => {
     for (const ch of ['metrics', 'incidents', 'peers', 'health']) {

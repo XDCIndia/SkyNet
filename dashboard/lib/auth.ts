@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { verifySessionToken } from './rbac';
+import { hashApiKey } from './api-keys';
 
 export interface AuthResult {
   valid: boolean;
@@ -90,24 +91,40 @@ export async function authenticateRequest(req: NextRequest): Promise<AuthResult>
     };
   }
 
-  // Check if token is a node-specific API key in the database
+  // Check if token is a node-specific API key in the database.
+  //
+  // #975: verify against key_hash (hash-at-rest, migrations 121/226), not
+  // the plaintext `key` column. hashApiKey() is a pure sync function (never
+  // throws for a string input) so it is computed here, OUTSIDE the try/catch
+  // below — that catch's error path ('Authentication service error') must
+  // stay a signal for an actual DB failure, never conflated with a hashing
+  // step.
+  //
+  // `key_hash IS NULL AND key = $2` is a time-boxed fallback for any row
+  // migration 226 did not backfill (226 backfills every existing row, so in
+  // steady state this arm is dead) — it exists only to guard the fleet's
+  // live keys against a deploy-order race between the migration and this
+  // code landing. Remove this fallback arm once
+  // `SELECT count(*) FROM skynet.api_keys WHERE is_active AND key_hash IS NULL`
+  // is confirmed 0 in production.
+  const tokenHash = hashApiKey(token);
   try {
     const { getPool } = await import('./db');
     const pool = getPool();
     const result = await pool.query(
-      `SELECT node_id, permissions FROM skynet.api_keys 
-       WHERE key = $1 AND is_active = true`,
-      [token]
+      `SELECT id, node_id, permissions FROM skynet.api_keys
+       WHERE is_active = true AND (key_hash = $1 OR (key_hash IS NULL AND key = $2))`,
+      [tokenHash, token]
     );
-    
+
     if (result.rows.length === 0) {
       return { valid: false, error: 'Invalid API key' };
     }
 
     // Update last_used_at
     await pool.query(
-      `UPDATE skynet.api_keys SET last_used_at = NOW() WHERE key = $1`,
-      [token]
+      `UPDATE skynet.api_keys SET last_used_at = NOW() WHERE id = $1`,
+      [result.rows[0].id]
     );
 
     return {

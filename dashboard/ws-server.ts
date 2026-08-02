@@ -53,6 +53,9 @@ import { startMetricsHttpServer } from './lib/metrics-http';
 // __tests__/lib/ws-auth-policy.test.ts) so it can be verified without
 // spinning up this self-executing server.
 import { resolveWsAuthRequired } from './lib/ws-auth-policy';
+// #975: single hashing implementation for skynet.api_keys.key_hash — shared
+// with lib/auth.ts (REST) and lib/ethstats-auth.ts (ethstats hello).
+import { hashApiKey } from './lib/api-keys';
 
 // =============================================================================
 // Configuration
@@ -861,11 +864,16 @@ async function authenticateWsKey(token: string): Promise<WsAuthResult> {
     return { valid: true, userId: master.userId, allowedChannels: null };
   }
   try {
+    // #975: verify against key_hash (hash-at-rest), not the plaintext `key`
+    // column. `key_hash IS NULL AND key = $2` is a time-boxed fallback for
+    // any row migration 226 did not backfill — see lib/auth.ts for the
+    // removal condition (identical fallback, same reasoning).
+    const tokenHash = hashApiKey(token);
     const result = await dbQuery(
       `SELECT permissions, ws_channels, node_id
        FROM skynet.api_keys
-       WHERE key = $1 AND is_active = true`,
-      [token]
+       WHERE is_active = true AND (key_hash = $1 OR (key_hash IS NULL AND key = $2))`,
+      [tokenHash, token]
     );
     const row = result.rows[0] as
       | { permissions: string[] | null; ws_channels: string[] | null; node_id: string | null }

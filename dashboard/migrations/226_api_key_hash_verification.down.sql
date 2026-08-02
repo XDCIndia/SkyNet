@@ -1,0 +1,11 @@
+-- Reverse of 226.
+--
+-- 226 only backfills skynet.api_keys.key_hash data (an idempotent UPDATE);
+-- it owns no column or index (migration 121 does, and its own down.sql
+-- already handles those). There is nothing to structurally revert here, and
+-- clearing key_hash back to NULL would re-break verification for every key
+-- minted between 121 and this fix (#975) without restoring any prior state
+-- worth returning to. Intentionally a no-op — revert by rolling back the
+-- accompanying application code (this PR) instead, which is what actually
+-- re-enables plaintext-only comparison.
+SELECT 1;

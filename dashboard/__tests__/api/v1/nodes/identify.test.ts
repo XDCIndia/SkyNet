@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { POST } from '@/app/api/v1/nodes/identify/route';
 import { createMockRequest, mockWithTransaction } from '@/lib/test-utils';
 import { extractFingerprintIp } from '@/lib/fingerprint';
+import { hashApiKey } from '@/lib/api-keys';
 
 describe('extractFingerprintIp (#534)', () => {
   it('parses coinbase@IP:client:network', () => {
@@ -91,6 +92,36 @@ describe('POST /api/v1/nodes/identify', () => {
     const insert = calls.find((c) => c.sql.includes('INSERT INTO skynet.nodes'));
     expect(insert?.params).toContain(FINGERPRINT);
     expect(insert?.params).toContain(PUBLIC_IP);
+  });
+
+  // #975: the mint path must store the API key hash-only in
+  // skynet.api_keys.key_hash. skynet.nodes.agent_key keeping a plaintext
+  // copy is a separately-documented, out-of-scope residual exposure — this
+  // only guards the api_keys row itself.
+  it('#975: mints the api_keys row hash-only — key_hash = hashApiKey(apiKey), key column untouched', async () => {
+    const nodeId = '880e8400-e29b-41d4-a716-446655440000';
+    const calls = await runTransaction([
+      { rows: [] }, // SELECT by fingerprint → no existing node
+      { rows: [{ id: nodeId, name: 'xdc-geth-abc', created_at: new Date() }] }, // INSERT node
+      { rows: [] }, // INSERT api_keys
+      { rows: [] }, // UPDATE agent_key
+    ]);
+
+    const req = createMockRequest('POST', '/api/v1/nodes/identify', {
+      body: validBody(),
+    });
+
+    const res = await POST(req, {} as never);
+    const data = await res.json();
+
+    expect(res.status).toBe(201);
+    const returnedApiKey = data.data.apiKey as string;
+    expect(returnedApiKey).toMatch(/^xdc_[0-9a-f]{64}$/);
+
+    const apiKeysInsert = calls.find((c) => c.sql.includes('INSERT INTO skynet.api_keys'));
+    expect(apiKeysInsert?.sql).toMatch(/key_hash/);
+    expect(apiKeysInsert?.params).toContain(hashApiKey(returnedApiKey));
+    expect(apiKeysInsert?.params).not.toContain(returnedApiKey);
   });
 
   it('recovers an existing node by fingerprint when the peer IP matches', async () => {

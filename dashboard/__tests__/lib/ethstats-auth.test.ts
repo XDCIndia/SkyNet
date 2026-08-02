@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { resolveHelloAuth, type Queryable } from '@/lib/ethstats-auth';
+import { hashApiKey } from '@/lib/api-keys';
 
 // #585: per-node keyed hello — the shared secret must no longer be the only
 // way in, and usage of it on keyed names must be observable for the #586
@@ -48,8 +49,17 @@ describe('resolveHelloAuth (#585)', () => {
       secret: 'node-key-abc', name: 'gp5-109-mainnet', chainId: 50, sharedSecretsRaw: SHARED,
     });
     expect(d).toMatchObject({ ok: true, mode: 'keyed' });
-    // The lookup binds key AND name AND chain in one query.
-    expect(calls[0]).toEqual(['gp5-109-mainnet', 50, 'node-key-abc']);
+    // The lookup binds key AND name AND chain in one query. #975: the
+    // key-match arm compares a hash, not the plaintext secret — the 3rd
+    // bound param is hashApiKey(secret), never the raw secret itself (the
+    // raw secret is still passed as the 4th param for the time-boxed
+    // plaintext fallback).
+    expect(calls[0]).toEqual([
+      'gp5-109-mainnet',
+      50,
+      hashApiKey('node-key-abc'),
+      'node-key-abc',
+    ]);
   });
 
   it("rejects node A's key presented under node B's name (no cross-squat)", async () => {
@@ -168,5 +178,64 @@ describe('resolveHelloAuth enforcement knobs (#586)', () => {
       { enforceKeyedNames: true },
     );
     expect(d).toMatchObject({ ok: false, reason: 'invalid-secret' });
+  });
+});
+
+describe('resolveHelloAuth — #975 verifies against key_hash, not plaintext key', () => {
+  /**
+   * Models a real skynet.api_keys row plus the actual KEY_STATE_SQL match
+   * semantics (`k.key_hash = $3 OR (k.key_hash IS NULL AND k.key = $4)`),
+   * evaluated here against whatever params resolveHelloAuth actually sends.
+   * Unlike stubDb above (a canned has_key/key_match regardless of what was
+   * queried), this fails the way the real table would if resolveHelloAuth
+   * regressed to comparing the plaintext secret straight against $3 (the
+   * pre-#975 query shape) instead of hashing it first — which is the exact
+   * defect #975 reports.
+   */
+  function rowDb(row: { key: string | null; key_hash: string | null; is_active: boolean }): Queryable {
+    return {
+      async query(_text, params) {
+        const [, , hash, secret] = params as [string, number | null, string, string | undefined];
+        const keyMatch =
+          row.is_active &&
+          (row.key_hash !== null ? row.key_hash === hash : row.key === secret);
+        return { rows: [{ has_key: row.is_active, key_match: keyMatch }] };
+      },
+    };
+  }
+
+  it('authenticates a hashed row when the presented secret hashes to key_hash', async () => {
+    const db = rowDb({ key: null, key_hash: hashApiKey('the-real-key'), is_active: true });
+    const d = await resolveHelloAuth(db, {
+      secret: 'the-real-key', name: 'node-a', chainId: 50, sharedSecretsRaw: '',
+    });
+    expect(d).toMatchObject({ ok: true, mode: 'keyed' });
+  });
+
+  it('rejects a stale plaintext value once the row has been migrated to key_hash', async () => {
+    // The exact bug #975 reports: a row whose key_hash was backfilled from a
+    // DIFFERENT key than whatever plaintext copy still sits in `key`.
+    // Comparing against plaintext (the pre-fix behavior) would wrongly
+    // accept this.
+    const db = rowDb({
+      key: 'stale-plaintext-copy',
+      key_hash: hashApiKey('the-real-key'),
+      is_active: true,
+    });
+    const d = await resolveHelloAuth(db, {
+      secret: 'stale-plaintext-copy', name: 'node-a', chainId: 50, sharedSecretsRaw: '',
+    });
+    expect(d).toMatchObject({ ok: false, reason: 'invalid-secret' });
+  });
+
+  it('accepts the time-boxed plaintext fallback only while key_hash is still NULL', async () => {
+    // Covers the migration-226 deploy-order race: a row not yet backfilled
+    // must keep authenticating on its plaintext key until the backfill runs
+    // — the live fleet must never be locked out mid-rollout.
+    const db = rowDb({ key: 'not-yet-hashed-key', key_hash: null, is_active: true });
+    const d = await resolveHelloAuth(db, {
+      secret: 'not-yet-hashed-key', name: 'node-a', chainId: 50, sharedSecretsRaw: '',
+    });
+    expect(d).toMatchObject({ ok: true, mode: 'keyed' });
   });
 });
