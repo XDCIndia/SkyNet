@@ -14,11 +14,31 @@
  * mutations require hasPermission(auth, 'admin'); GET requires auth unless
  * isDashboardReadRequest() (a same-origin browser read with no Authorization
  * header).
+ *
+ * PR #994 follow-up: an earlier version of this fix also swapped
+ * authenticateRequest() for a `isDashboardReadRequest()`-gated check on four
+ * other GET routes — [id]/audit, [id]/logs, [id]/progress, and review — which
+ * made them reachable with *no credential at all* from any origin, not just
+ * the dashboard's own same-origin fetches (isDashboardReadRequest only checks
+ * for an absent Authorization header, which any anonymous caller can trivially
+ * satisfy). Those four routes are read-only-facing but expose fleet-wide
+ * upgrade state and operator audit detail, and every caller that needs them
+ * already sends Authorization, so relaxing them bought nothing and was
+ * reverted. The tests below pin their auth behavior back to unconditional
+ * authenticateRequest(), matching `main`.
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { GET as listUpgrades, POST as createUpgrade } from '@/app/api/upgrades/route';
+import { GET as listUpgrades, POST as createUpgrade, PATCH as patchUpgrade } from '@/app/api/upgrades/route';
+import { GET as auditUpgrade } from '@/app/api/upgrades/[id]/audit/route';
+import { GET as logsUpgrade } from '@/app/api/upgrades/[id]/logs/route';
+import { GET as progressUpgrade } from '@/app/api/upgrades/[id]/progress/route';
+import { GET as reviewUpgrades } from '@/app/api/upgrades/review/route';
 import { POST as executeUpgrade } from '@/app/api/upgrades/[id]/execute/route';
+import { POST as cancelUpgrade } from '@/app/api/upgrades/[id]/cancel/route';
+import { POST as pauseUpgrade } from '@/app/api/upgrades/[id]/pause/route';
+import { POST as resumeUpgrade } from '@/app/api/upgrades/[id]/resume/route';
+import { POST as continueUpgrade } from '@/app/api/upgrades/[id]/continue/route';
 import { createMockRequest, createAuthenticatedRequest, mockPgPool, mockQuery } from '@/lib/test-utils';
 
 vi.mock('@/lib/upgrade-planner', () => ({
@@ -27,9 +47,13 @@ vi.mock('@/lib/upgrade-planner', () => ({
     status: 'in_progress',
     nodesQueued: 1,
   }),
+  cancelUpgradePlan: vi.fn().mockResolvedValue({ planId: 1, status: 'cancelled' }),
+  pauseUpgradePlan: vi.fn().mockResolvedValue({ planId: 1, status: 'paused' }),
+  resumeUpgradePlan: vi.fn().mockResolvedValue({ planId: 1, status: 'in_progress' }),
+  continueUpgradePlan: vi.fn().mockResolvedValue({ planId: 1, status: 'in_progress' }),
 }));
 
-import { executeUpgradePlan } from '@/lib/upgrade-planner';
+import { executeUpgradePlan, cancelUpgradePlan, pauseUpgradePlan, resumeUpgradePlan, continueUpgradePlan } from '@/lib/upgrade-planner';
 
 function ctx(id: string) {
   return { params: Promise.resolve({ id }) };
@@ -113,5 +137,62 @@ describe('#976 — /api/upgrades mutation routes require admin permission', () =
     const res = await listUpgrades(createMockRequest('GET', '/api/upgrades'));
 
     expect(res.status).toBe(200);
+  });
+
+  it('PATCH /api/upgrades returns 403 for a node-scoped key without admin permission', async () => {
+    asNodeScopedKey(['heartbeat', 'metrics']);
+
+    const res = await patchUpgrade(
+      createMockRequest('PATCH', '/api/upgrades', {
+        headers: { Authorization: 'Bearer node_scoped_key' },
+        body: { id: 1, status: 'cancelled' },
+      })
+    );
+
+    expect(res.status).toBe(403);
+  });
+
+  it.each([
+    ['cancel', () => cancelUpgrade(createMockRequest('POST', '/api/upgrades/1/cancel', { headers: { Authorization: 'Bearer node_scoped_key' } }), ctx('1')), cancelUpgradePlan],
+    ['pause', () => pauseUpgrade(createMockRequest('POST', '/api/upgrades/1/pause', { headers: { Authorization: 'Bearer node_scoped_key' } }), ctx('1')), pauseUpgradePlan],
+    ['resume', () => resumeUpgrade(createMockRequest('POST', '/api/upgrades/1/resume', { headers: { Authorization: 'Bearer node_scoped_key' } }), ctx('1')), resumeUpgradePlan],
+    ['continue', () => continueUpgrade(createMockRequest('POST', '/api/upgrades/1/continue', { headers: { Authorization: 'Bearer node_scoped_key' } }), ctx('1')), continueUpgradePlan],
+  ] as const)('POST /api/upgrades/1/%s returns 403 for a node-scoped key without admin permission', async (_name, run, planFn) => {
+    asNodeScopedKey(['heartbeat', 'metrics']);
+
+    const res = await run();
+
+    expect(res.status).toBe(403);
+    expect(planFn).not.toHaveBeenCalled();
+  });
+
+  // --- Read-endpoint auth, restored to match `main` (see file header) -----
+  //
+  // [id]/audit, [id]/logs, [id]/progress, and review must reject a request
+  // with no credential at all — unlike the top-level GET /api/upgrades list,
+  // these were never a same-origin "dashboard read" exception on `main`, and
+  // that exception must not be reintroduced for them.
+  it.each([
+    ['audit', () => auditUpgrade(createMockRequest('GET', '/api/upgrades/1/audit'), ctx('1'))],
+    ['logs', () => logsUpgrade(createMockRequest('GET', '/api/upgrades/1/logs'), ctx('1'))],
+    ['progress', () => progressUpgrade(createMockRequest('GET', '/api/upgrades/1/progress'), ctx('1'))],
+    ['review', () => reviewUpgrades(createMockRequest('GET', '/api/upgrades/review'))],
+  ] as const)('GET /api/upgrades .../%s with no Authorization header returns 401 (matches main)', async (_name, run) => {
+    const res = await run();
+
+    expect(res.status).toBe(401);
+    const body = await res.json();
+    expect(body.error).toBe('Missing Authorization header');
+  });
+
+  it.each([
+    ['audit', () => auditUpgrade(createMockRequest('GET', '/api/upgrades/1/audit', { headers: { Authorization: 'Bearer not-a-real-key' } }), ctx('1'))],
+    ['logs', () => logsUpgrade(createMockRequest('GET', '/api/upgrades/1/logs', { headers: { Authorization: 'Bearer not-a-real-key' } }), ctx('1'))],
+    ['progress', () => progressUpgrade(createMockRequest('GET', '/api/upgrades/1/progress', { headers: { Authorization: 'Bearer not-a-real-key' } }), ctx('1'))],
+    ['review', () => reviewUpgrades(createMockRequest('GET', '/api/upgrades/review', { headers: { Authorization: 'Bearer not-a-real-key' } }))],
+  ] as const)('GET /api/upgrades .../%s with an invalid bearer token returns 401', async (_name, run) => {
+    const res = await run();
+
+    expect(res.status).toBe(401);
   });
 });

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
-import { authenticateRequest, unauthorizedResponse, isDashboardReadRequest } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
@@ -46,11 +46,9 @@ function normalizeVersion(version: string | null | undefined): string {
  */
 export async function GET(request: NextRequest) {
   try {
-    if (!isDashboardReadRequest(request)) {
-      const auth = await authenticateRequest(request);
-      if (!auth.valid) {
-        return unauthorizedResponse(auth.error);
-      }
+    const auth = await authenticateRequest(request);
+    if (!auth.valid) {
+      return unauthorizedResponse(auth.error);
     }
 
     const now = Date.now();
