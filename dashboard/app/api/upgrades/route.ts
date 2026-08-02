@@ -1,24 +1,39 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
-import { authenticateRequest, unauthorizedResponse } from '@/lib/auth';
+import {
+  authenticateRequest,
+  unauthorizedResponse,
+  forbiddenResponse,
+  hasPermission,
+  isDashboardReadRequest,
+} from '@/lib/auth';
 
 // GET /api/upgrades - List upgrade plans
 export async function GET(request: NextRequest) {
   try {
+    if (!isDashboardReadRequest(request)) {
+      const auth = await authenticateRequest(request);
+      if (!auth.valid) {
+        return unauthorizedResponse(auth.error);
+      }
+    }
+
     const { searchParams } = new URL(request.url);
     const status = searchParams.get('status');
-    
+
     let whereClause = '';
     const params: string[] = [];
-    
+
     if (status) {
       whereClause = 'WHERE status = $1';
       params.push(status);
     }
 
     const result = await query(`
-      SELECT 
-        u.*,
+      SELECT
+        u.id, u.name, u.target_version, u.strategy, u.node_ids, u.status,
+        u.scheduled_at, u.started_at, u.completed_at, u.paused_at,
+        u.cancelled_at, u.notes, u.created_at,
         ARRAY(
           SELECT json_build_object('id', n.id, 'name', n.name, 'role', n.role)
           FROM skynet.nodes n
@@ -49,6 +64,9 @@ export async function POST(request: NextRequest) {
     const auth = await authenticateRequest(request);
     if (!auth.valid) {
       return unauthorizedResponse(auth.error);
+    }
+    if (!hasPermission(auth, 'admin')) {
+      return forbiddenResponse('Admin permission required');
     }
 
     const body = await request.json();
@@ -116,6 +134,9 @@ export async function PATCH(request: NextRequest) {
     const auth = await authenticateRequest(request);
     if (!auth.valid) {
       return unauthorizedResponse(auth.error);
+    }
+    if (!hasPermission(auth, 'admin')) {
+      return forbiddenResponse('Admin permission required');
     }
 
     const body = await request.json();
