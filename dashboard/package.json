@@ -25,6 +25,7 @@
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "test:e2e": "playwright test",
     "test:e2e:a11y": "playwright test tests/a11y.spec.ts",
+    "e2e": "tsx tests/e2e-support/run-e2e.ts",
     "sdk:generate": "npx openapi-typescript openapi.yaml -o lib/sdk/api-types.ts",
     "openapi:generate": "node scripts/gen-openapi.mjs",
     "openapi:check": "node scripts/openapi-check.mjs",
