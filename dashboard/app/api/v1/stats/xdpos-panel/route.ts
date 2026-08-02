@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { queryOne } from '@/lib/db';
+import { parseChainIdParam } from '@/lib/validation';
 import { getCurrentEpoch } from '@/lib/consensus-epoch';
 import { withCacheMem, memGet, memSet } from '@/lib/cache';
 import { getObservedChainActivity } from '@/lib/observed-chain-activity';
@@ -244,11 +245,13 @@ function getTimeoutRate(chainId: number, v2Block: Measured<V2BlockInfo>): Measur
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
-    const chainIdRaw = searchParams.get('chainId');
-    const chainId = chainIdRaw != null ? Number(chainIdRaw) : NaN;
-    if (!Number.isInteger(chainId) || chainId <= 0) {
+    // #981: bounded at Postgres `integer` range — see parseChainIdParam. The old
+    // `Number.isInteger()` check let 1e21 through to a bigint comparison, turning an
+    // oversized chainId into a Postgres 500 instead of this 400.
+    const chainId = parseChainIdParam(searchParams.get('chainId'));
+    if (chainId === null) {
       return NextResponse.json(
-        { success: false, error: 'chainId query parameter is required and must be a positive integer' },
+        { success: false, error: 'chainId query parameter is required and must be a positive integer within int32 range' },
         { status: 400 }
       );
     }

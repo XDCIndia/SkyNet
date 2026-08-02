@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { isValidChainId } from '@/lib/validation';
 import { getObservedChainActivity } from '@/lib/observed-chain-activity';
 import { measuredValue, unmeasured, type Measured } from '@/lib/measured-contract';
 import type { ObservedProducerSet } from '@/lib/xdpos-panel';
@@ -66,7 +67,10 @@ export async function GET(request: NextRequest) {
         raw
           .split(',')
           .map((s) => Number(s.trim()))
-          .filter((n) => Number.isInteger(n) && n > 0)
+          // #981: isValidChainId bounds at Postgres `integer`. Number.isInteger
+          // alone let 1e21 through to a bigint comparison, so an oversized entry
+          // returned a Postgres 500 instead of the 400 below.
+          .filter(isValidChainId)
       )
     ).slice(0, MAX_CHAIN_IDS);
 

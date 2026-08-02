@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { queryAll } from '@/lib/db';
+import { parseChainIdParam } from '@/lib/validation';
 
 export const dynamic = 'force-dynamic';
 
@@ -57,11 +58,14 @@ const RECENT_BLOCK_LIMIT = 31;
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
-    const raw = searchParams.get('chainId');
-    const chainId = raw != null ? Number(raw) : NaN;
-    if (!Number.isInteger(chainId) || chainId <= 0) {
+    // #981: parseChainIdParam bounds the value at Postgres `integer` range.
+    // `Number.isInteger()` alone was not enough — Number('9'.repeat(21)) is 1e21,
+    // for which isInteger() is true, so the value reached a bigint comparison and
+    // Postgres's out-of-range error surfaced as a 500 instead of this 400.
+    const chainId = parseChainIdParam(searchParams.get('chainId'));
+    if (chainId === null) {
       return NextResponse.json(
-        { success: false, error: 'chainId query parameter is required (a single positive integer)' },
+        { success: false, error: 'chainId query parameter is required (a single positive integer within int32 range)' },
         { status: 400 }
       );
     }

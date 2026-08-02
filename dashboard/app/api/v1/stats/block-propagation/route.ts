@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { queryAll } from '@/lib/db';
 import { summarizePropagation, type BlockPropagationReport } from '@/lib/block-propagation-panel';
+import { parseChainIdParam } from '@/lib/validation';
 
 export const dynamic = 'force-dynamic';
 
@@ -26,11 +27,13 @@ const MAX_WINDOW_BLOCKS = 500;
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
-    const chainIdRaw = searchParams.get('chainId');
-    const chainId = chainIdRaw != null ? Number(chainIdRaw) : NaN;
-    if (!Number.isInteger(chainId) || chainId <= 0) {
+    // #981: bounded at Postgres `integer` range — see parseChainIdParam. The old
+    // `Number.isInteger()` check passed 1e21 through to a bigint comparison, so an
+    // oversized chainId returned a Postgres 500 rather than this 400.
+    const chainId = parseChainIdParam(searchParams.get('chainId'));
+    if (chainId === null) {
       return NextResponse.json(
-        { success: false, error: 'chainId query parameter is required and must be a positive integer' },
+        { success: false, error: 'chainId query parameter is required and must be a positive integer within int32 range' },
         { status: 400 }
       );
     }

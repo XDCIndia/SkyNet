@@ -326,3 +326,59 @@ export type ApiError = z.infer<typeof ApiErrorSchema>;
 // =============================================================================
 
 export { validateBody, validateQuery, ValidationError } from './errors';
+
+// =============================================================================
+// Chain-id query parsing (#981)
+// =============================================================================
+
+/**
+ * A chain id that Postgres can actually store.
+ *
+ * `Number.isInteger()` is not a sufficient guard on its own: `Number('9'.repeat(21))`
+ * is `1e21`, for which `Number.isInteger()` returns **true**. Six `/api/v1/stats/*`
+ * routes relied on that check alone, passed the oversized value into a `bigint`
+ * comparison, and returned HTTP 500 from Postgres's "out of range" error instead of
+ * a 400 — confirmed live against all six before this fix.
+ *
+ * The bound is Postgres `integer` (2^31 - 1), which is the declared type of
+ * `skynet.nodes.chain_id`, so anything above it could never match a row anyway.
+ */
+export const MAX_CHAIN_ID = 2147483647;
+
+/** True when `value` is a chain id this system could actually hold. */
+export function isValidChainId(value: unknown): value is number {
+  return (
+    typeof value === 'number' &&
+    Number.isSafeInteger(value) &&
+    value > 0 &&
+    value <= MAX_CHAIN_ID
+  );
+}
+
+/**
+ * Parse a single `chainId` query parameter. Returns `null` for anything that is
+ * not a storable chain id — callers turn that into a 400, never a 500.
+ */
+export function parseChainIdParam(raw: string | null): number | null {
+  if (raw == null || raw.trim() === '') return null;
+  const n = Number(raw);
+  return isValidChainId(n) ? n : null;
+}
+
+/**
+ * Parse a comma-separated `chainIds` list. Returns `null` when the parameter is
+ * absent or when ANY entry is invalid — a partial parse would silently answer a
+ * different question than the caller asked, which is worse than an error.
+ */
+export function parseChainIdsParam(raw: string | null): number[] | null {
+  if (raw == null || raw.trim() === '') return null;
+  const parts = raw.split(',').map((s) => s.trim()).filter((s) => s !== '');
+  if (parts.length === 0) return null;
+  const out: number[] = [];
+  for (const p of parts) {
+    const n = Number(p);
+    if (!isValidChainId(n)) return null;
+    out.push(n);
+  }
+  return out;
+}
