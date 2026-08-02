@@ -1,5 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { authenticateRequest, unauthorizedResponse } from '@/lib/auth';
+import {
+  authenticateRequest,
+  unauthorizedResponse,
+  forbiddenResponse,
+  hasPermission,
+} from '@/lib/auth';
 import { cancelUpgradePlan } from '@/lib/upgrade-planner';
 
 export const dynamic = 'force-dynamic';
@@ -12,6 +17,9 @@ export async function POST(
     const auth = await authenticateRequest(request);
     if (!auth.valid) {
       return unauthorizedResponse(auth.error);
+    }
+    if (!hasPermission(auth, 'admin')) {
+      return forbiddenResponse('Admin permission required');
     }
 
     const { id: planIdStr } = await params;
