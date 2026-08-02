@@ -10,6 +10,17 @@
 #   open http://localhost:3005
 #
 # See docs/INSTALL-ALL-IN-ONE.md for the full install guide.
+#
+# Ports: unlike docker-compose.yml (which sits behind SkyNet's own nginx and
+# binds loopback-only), these three ports are published on all interfaces on
+# purpose — this image is a standalone installer for solo operators with no
+# bundled reverse proxy, and both the dashboard (3005) and the ethstats
+# ingestor (3007) are meant to be reached remotely: operators view the
+# dashboard from another machine, and other masternodes dial the ingestor
+# directly (`--ethstats name:secret@<host>:3007`, see docs/INSTALL-ALL-IN-ONE.md).
+# If you don't need remote access, restrict them yourself, e.g.:
+#   SKYNET_PORT=127.0.0.1:3005 SKYNET_WS_PORT=127.0.0.1:3006 \
+#   SKYNET_ETHSTATS_PORT=127.0.0.1:3007 docker compose -f docker-compose.all-in-one.yml up -d
 
 services:
   skynet:

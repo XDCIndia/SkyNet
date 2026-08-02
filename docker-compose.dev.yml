@@ -36,7 +36,9 @@ services:
     ports:
       # 5433 on the host → avoids conflict with a locally-installed Postgres
       # that may already be listening on 5432.  Match DATABASE_URL in .env.example.
-      - "5433:5432"
+      # Loopback only — this is a local dev database, never publish it beyond
+      # the host running `npm run dev`.
+      - "127.0.0.1:5433:5432"
     networks:
       - skynet-dev-network
     restart: unless-stopped
@@ -56,7 +58,8 @@ services:
     container_name: skynet-redis-dev
     command: redis-server --save "" --appendonly no --maxmemory 64mb --maxmemory-policy allkeys-lru
     ports:
-      - "6379:6379"
+      # Loopback only — local dev cache, never publish it beyond the host.
+      - "127.0.0.1:6379:6379"
     networks:
       - skynet-dev-network
     restart: unless-stopped
