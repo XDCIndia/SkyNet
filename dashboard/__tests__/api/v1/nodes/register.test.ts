@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { POST } from '@/app/api/v1/nodes/register/route';
 import { createMockRequest, createAuthenticatedRequest, mockWithTransaction, mockPgPool } from '@/lib/test-utils';
+import { hashApiKey } from '@/lib/api-keys';
 
 // Registration is a PUBLIC endpoint (no auth) per the route header comment.
 // All request bodies must include the pre-flight fields added by issue #58:
@@ -224,5 +225,47 @@ describe('POST /api/v1/nodes/register', () => {
     expect(res.status).toBe(201);
     expect(data.success).toBe(true);
     expect(capturedChainId).toBe(20250);
+  });
+
+  // #975: the mint path must store the API key hash-only. A regression here
+  // (writing the plaintext key again) would silently reintroduce plaintext
+  // storage even though every verification path now checks key_hash.
+  it('#975: mints the api_keys row hash-only — key_hash = hashApiKey(apiKey), key column untouched', async () => {
+    const nodeId = '770e8400-e29b-41d4-a716-446655440000';
+    let insertParams: unknown[] | undefined;
+
+    mockWithTransaction.mockImplementation(async (fn: any) => {
+      const mockClient = {
+        query: vi.fn().mockImplementation((sql: string, params: unknown[]) => {
+          if (sql.includes('SELECT id FROM skynet.nodes')) return { rows: [] };
+          if (sql.includes('INSERT INTO skynet.nodes')) {
+            return { rows: [{ id: nodeId, name: 'hash-test-node', host: 'https://hash.example.com', role: 'fullnode', created_at: new Date() }] };
+          }
+          if (sql.includes('INSERT INTO skynet.api_keys')) {
+            insertParams = params;
+            return { rows: [] };
+          }
+          return { rows: [] };
+        }),
+      };
+      return fn(mockClient);
+    });
+
+    const req = createMockRequest('POST', '/api/v1/nodes/register', {
+      body: validBody({ name: 'hash-test-node' }),
+    });
+
+    const res = await POST(req, {} as never);
+    const data = await res.json();
+
+    expect(res.status).toBe(201);
+    const returnedApiKey = data.data.apiKey as string;
+    expect(returnedApiKey).toMatch(/^xdc_[0-9a-f]{64}$/);
+
+    // The INSERT must carry the hash of the returned key, never the
+    // plaintext key itself.
+    expect(insertParams).toBeDefined();
+    expect(insertParams).toContain(hashApiKey(returnedApiKey));
+    expect(insertParams).not.toContain(returnedApiKey);
   });
 });

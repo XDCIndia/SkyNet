@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withTransaction, query } from '@/lib/db';
+import { hashApiKey } from '@/lib/api-keys';
 import { createErrorResponse, withErrorHandling } from '@/lib/errors';
 import { logger } from '@/lib/logger';
 import { getClientIP } from '@/lib/rate-limiter';
@@ -89,7 +90,8 @@ async function postHandler(request: NextRequest) {
       // First, try to find existing node by fingerprint
       // Fingerprint format: coinbase@IP:client_type:network (includes network to prevent mainnet/apothem collision)
       // #204 — schema column is `agent_key`, not `api_key`. The full bearer
-      // token also lives in `skynet.api_keys.key` (already inserted below).
+      // token's hash also lives in `skynet.api_keys.key_hash` (#975; already
+      // inserted below).
       const existingByFingerprint = await client.query(
         'SELECT id, name, agent_key, fingerprint FROM skynet.nodes WHERE fingerprint = $1',
         [data.fingerprint]
@@ -240,22 +242,33 @@ async function postHandler(request: NextRequest) {
       );
       const node = nodeResult.rows[0];
 
-      // Create API key for this node
+      // Create API key for this node.
+      // #975: mint hash-only — only hashApiKey()'s digest is persisted to
+      // skynet.api_keys.key_hash, matching migration 226's backfill and what
+      // lib/auth.ts/ws-server.ts/lib/ethstats-auth.ts verify against. The
+      // plaintext apiKey is still returned to the caller below (it's the
+      // bearer token the node presents on every future request) and is still
+      // separately written to skynet.nodes.agent_key just below — that
+      // denormalized column is a documented, out-of-scope residual plaintext
+      // exposure for this issue (#975), not something this change fixes.
       await client.query(
-        `INSERT INTO skynet.api_keys 
-         (key, node_id, name, permissions)
+        `INSERT INTO skynet.api_keys
+         (key_hash, node_id, name, permissions)
          VALUES ($1, $2, $3, $4)`,
         [
-          apiKey, 
-          node.id, 
-          `${nodeName} auto-generated key`, 
+          hashApiKey(apiKey),
+          node.id,
+          `${nodeName} auto-generated key`,
           ['heartbeat', 'metrics', 'notifications', 'errors']
         ]
       );
 
       // #204 — schema column is `agent_key`, not `api_key`. Denormalized
-      // copy for fast lookup; the canonical bearer token lives in
-      // skynet.api_keys.key (inserted just above).
+      // plaintext copy for fast lookup (services/health-checker.ts's outbound
+      // Bearer header and the recovery path above read it directly); the
+      // canonical bearer token now lives hashed-only in
+      // skynet.api_keys.key_hash (inserted just above). Left as plaintext
+      // deliberately — out of scope for #975, see the PR description.
       await client.query(
         'UPDATE skynet.nodes SET agent_key = $1 WHERE id = $2',
         [apiKey, node.id]

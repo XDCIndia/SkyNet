@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withTransaction } from '@/lib/db';
 import { generateApiKey, authenticateRequest } from '@/lib/auth';
+import { hashApiKey } from '@/lib/api-keys';
 import { chainIdForNetwork } from '@/lib/chain-id';
 import { hostValidationError } from '@/lib/public-host';
 import { createErrorResponse, withErrorHandling } from '@/lib/errors';
@@ -229,14 +230,19 @@ async function postHandler(request: NextRequest) {
         // Delete old keys and create fresh one
         await client.query('DELETE FROM skynet.api_keys WHERE node_id = $1', [node.id]);
       }
+      // #975: mint hash-only. The plaintext key is returned to the caller
+      // below (it's the bearer token the node will present on every future
+      // request) but is never itself written to the row - only its
+      // hashApiKey() digest is, matching what migration 226 backfills onto
+      // legacy rows and what lib/auth.ts verifies against.
       await client.query(
-        `INSERT INTO skynet.api_keys 
-         (key, node_id, name, permissions)
+        `INSERT INTO skynet.api_keys
+         (key_hash, node_id, name, permissions)
          VALUES ($1, $2, $3, $4)`,
         [
-          apiKey, 
-          node.id, 
-          `${data.name} auto-generated key`, 
+          hashApiKey(apiKey),
+          node.id,
+          `${data.name} auto-generated key`,
           ['heartbeat', 'metrics', 'notifications', 'errors']
         ]
       );
