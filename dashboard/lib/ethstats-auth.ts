@@ -7,11 +7,13 @@
 // how each session authenticated, so the managed fleet can migrate off the
 // shared secret and the squat guard (#586) can be enforced safely.
 //
-// The presented key is compared the same way REST auth does it
-// (lib/auth.ts: `WHERE key = $1 AND is_active = true`) — one comparison
-// convention, no parallel scheme.
+// The presented key is compared the same way REST auth does it (lib/auth.ts):
+// hashed with hashApiKey() and matched against key_hash, with a time-boxed
+// plaintext fallback for any row migration 226 hasn't backfilled yet (#975)
+// — one comparison convention, no parallel scheme.
 
 import { validateSecret } from './ethstats-ingest';
+import { hashApiKey } from './api-keys';
 
 /** Minimal pool shape so unit tests can stub query(). */
 export interface Queryable {
@@ -81,7 +83,7 @@ SELECT
     SELECT 1 FROM skynet.nodes n
     JOIN skynet.api_keys k ON k.node_id = n.id
     WHERE n.name = $1 AND n.chain_id IS NOT DISTINCT FROM $2 AND k.is_active
-      AND k.key = $3
+      AND (k.key_hash = $3 OR (k.key_hash IS NULL AND k.key = $4))
   ) AS key_match`;
 
 /**
@@ -103,6 +105,12 @@ SELECT
  * (keyStateError: true): a database blip must not black out fleet ingest,
  * and the keyed path simply can't be offered without the lookup. Bounded by
  * the hello deadline + per-IP connection cap (#567).
+ *
+ * #975: the key_match arm above compares k.key_hash (hash-at-rest), with a
+ * `key_hash IS NULL AND k.key = $4` fallback that is time-boxed to the
+ * migration-226 backfill race and should be removed once
+ * `SELECT count(*) FROM skynet.api_keys WHERE is_active AND key_hash IS NULL`
+ * is confirmed 0 in production.
  */
 export async function resolveHelloAuth(
   db: Queryable,
@@ -112,10 +120,19 @@ export async function resolveHelloAuth(
   let hasKey = false;
   let keyMatch = false;
   let keyStateError = false;
+  // #975: hashApiKey() runs OUTSIDE the try/catch below on purpose. That
+  // catch's only job is to set keyStateError — the fail-OPEN-for-shared-
+  // secret signal for an actual DB failure — so a hashing failure caught
+  // there would be silently indistinguishable from a DB blip and would fail
+  // open for shared-secret hellos. hashApiKey never throws for a string
+  // input, but keeping it out of the catch means it never could be mistaken
+  // for a key-state error even if that changes.
+  const secretHash = hashApiKey(input.secret);
   try {
     const res = await db.query(KEY_STATE_SQL, [
       input.name,
       input.chainId ?? null,
+      secretHash,
       input.secret,
     ]);
     hasKey = Boolean(res.rows[0]?.has_key);
