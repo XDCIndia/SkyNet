@@ -6,6 +6,7 @@ import {
   hasPermission,
 } from '@/lib/auth';
 import { issueSessionToken, type RbacSession } from '@/lib/rbac';
+import { hashApiKey } from '@/lib/api-keys';
 
 function req(method: string, headers: Record<string, string> = {}): NextRequest {
   return new NextRequest(new URL('http://localhost/api/v1/test'), {
@@ -211,6 +212,103 @@ describe('isDashboardReadRequest — no longer honors ENABLE_AUTH=false (#161)',
     expect(
       isDashboardReadRequest(req('GET', { authorization: 'Bearer x' }))
     ).toBe(false);
+  });
+});
+
+describe('authenticateRequest — DB API key path verifies against key_hash, not plaintext (#975)', () => {
+  afterEach(() => {
+    process.env = { ...ORIGINAL_ENV };
+    vi.resetModules();
+    vi.doUnmock('@/lib/db');
+  });
+
+  /**
+   * Mocks @/lib/db to model a single skynet.api_keys row using the real
+   * verification query's match semantics (`key_hash = $1 OR (key_hash IS
+   * NULL AND key = $2)`), so these tests exercise the actual row-state
+   * transitions #975 covers instead of a canned true/false.
+   */
+  function mockDbRow(row: {
+    key: string | null;
+    key_hash: string | null;
+    is_active: boolean;
+    node_id: string;
+    permissions: string[];
+  }) {
+    vi.doMock('@/lib/db', () => ({
+      getPool: () => ({
+        query: vi.fn(async (text: string, params: unknown[]) => {
+          if (/^\s*SELECT/i.test(text)) {
+            const [tokenHash, token] = params as [string, string];
+            const matches =
+              row.is_active &&
+              (row.key_hash !== null ? row.key_hash === tokenHash : row.key === token);
+            return {
+              rows: matches
+                ? [{ id: 1, node_id: row.node_id, permissions: row.permissions }]
+                : [],
+            };
+          }
+          return { rows: [] };
+        }),
+      }),
+    }));
+  }
+
+  it('authenticates a hashed row when the presented token hashes to key_hash', async () => {
+    process.env.API_KEYS = 'unrelated-master-key';
+    mockDbRow({
+      key: null,
+      key_hash: hashApiKey('node-token-abc'),
+      is_active: true,
+      node_id: 'node-1',
+      permissions: ['heartbeat'],
+    });
+    const { authenticateRequest: freshAuthenticateRequest } = await import('@/lib/auth');
+    const result = await freshAuthenticateRequest(
+      req('POST', { authorization: 'Bearer node-token-abc' })
+    );
+    expect(result.valid).toBe(true);
+    expect(result.nodeId).toBe('node-1');
+  });
+
+  it('rejects a stale plaintext value once the row has been migrated to key_hash', async () => {
+    // The exact bug #975 reports: a row whose key_hash was backfilled from a
+    // DIFFERENT key than whatever plaintext copy still sits in `key`.
+    // Comparing against plaintext (the pre-fix query) would wrongly accept
+    // this.
+    process.env.API_KEYS = 'unrelated-master-key';
+    mockDbRow({
+      key: 'stale-plaintext-copy',
+      key_hash: hashApiKey('the-real-token'),
+      is_active: true,
+      node_id: 'node-1',
+      permissions: ['heartbeat'],
+    });
+    const { authenticateRequest: freshAuthenticateRequest } = await import('@/lib/auth');
+    const result = await freshAuthenticateRequest(
+      req('POST', { authorization: 'Bearer stale-plaintext-copy' })
+    );
+    expect(result.valid).toBe(false);
+  });
+
+  it('still authenticates a not-yet-backfilled row via the time-boxed plaintext fallback', async () => {
+    // Covers the migration-226 deploy-order race: a row not yet backfilled
+    // (key_hash IS NULL) must keep authenticating on its plaintext key so
+    // the live fleet is never locked out mid-rollout.
+    process.env.API_KEYS = 'unrelated-master-key';
+    mockDbRow({
+      key: 'not-yet-hashed-key',
+      key_hash: null,
+      is_active: true,
+      node_id: 'node-1',
+      permissions: ['heartbeat'],
+    });
+    const { authenticateRequest: freshAuthenticateRequest } = await import('@/lib/auth');
+    const result = await freshAuthenticateRequest(
+      req('POST', { authorization: 'Bearer not-yet-hashed-key' })
+    );
+    expect(result.valid).toBe(true);
   });
 });
 
