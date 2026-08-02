@@ -96,7 +96,12 @@ async function getHandler(request: NextRequest) {
         a.id,
         a.rule_id as "ruleId",
         a.node_id as "nodeId",
-        a.node_name as "nodeName",
+        -- a.node_name is a denormalised snapshot, NULL on 12,646 of the 20,894
+        -- alerts that carry a node_id — and 12,030 of those still resolve against
+        -- skynet.nodes. Reading the column alone left ~58% of history rows with no
+        -- node name (and the Diagnose button labelled just "Node") when the name is
+        -- one join away. The old pre-#1002 query joined nodes for exactly this.
+        COALESCE(a.node_name, n.name) as "nodeName",
         a.severity,
         a.title,
         a.message,
@@ -106,6 +111,7 @@ async function getHandler(request: NextRequest) {
         a.resolved_at as "resolvedAt",
         a.acknowledged_by as "acknowledgedBy"
       FROM skynet.alerts a
+      LEFT JOIN skynet.nodes n ON n.id = a.node_id
       ${whereClause}
       ORDER BY a.triggered_at DESC
       LIMIT $${paramIndex} OFFSET $${paramIndex + 1}
