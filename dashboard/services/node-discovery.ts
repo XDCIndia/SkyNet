@@ -14,7 +14,7 @@
  *   const targets = getPollerTargets(); // call wherever polling targets are needed
  */
 
-import { execSync } from 'child_process';
+import { execFileSync } from 'child_process';
 import { query } from '@/lib/db';
 import { logger } from '@/lib/logger';
 import { reportJobRun } from '@/lib/job-monitor';
@@ -133,13 +133,26 @@ export async function resolveContainerIp(target: PollerTarget): Promise<string |
   const [, scheme, host, portPath] = urlMatch;
 
   // Try docker inspect with the node ID as container name (common convention)
-  const candidates = [target.nodeId, target.name, host].filter(Boolean);
+  const candidates = [target.nodeId, target.name, host].filter(
+    (c): c is string => Boolean(c)
+  );
 
   for (const name of candidates) {
     try {
-      const output = execSync(
-        `docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "${name}" 2>/dev/null`,
-        { timeout: 5000, encoding: 'utf8' }
+      // #963: argv-array execFileSync — no shell parses `name`, so shell
+      // metacharacters ($(...), backticks, `;`) are inert. stdio ignores
+      // stderr in place of the old shell-level `2>/dev/null`; a missing
+      // container still throws (non-zero exit) and is caught below exactly
+      // as before.
+      const output = execFileSync(
+        'docker',
+        [
+          'inspect',
+          '--format',
+          '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}',
+          name,
+        ],
+        { timeout: 5000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }
       ).trim();
 
       if (output && /^\d{1,3}\./.test(output)) {
