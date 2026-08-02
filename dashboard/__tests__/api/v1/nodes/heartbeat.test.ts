@@ -263,6 +263,90 @@ describe('POST /api/v1/nodes/heartbeat', () => {
     expect(data.success).toBe(true);
   });
 
+  // #981: a non-numeric chainId (or one outside the safe-integer/BIGINT
+  // range) must be rejected with a clean 400 at the validation boundary —
+  // nodes.chain_id / node_metrics.chain_id are BIGINT columns, and before
+  // this fix the raw string reached the INSERT untouched, which fails
+  // Postgres's parameter cast and surfaces as an uncaught 500.
+  describe('chainId validation (#981)', () => {
+    it('rejects a non-numeric string chainId with 400, never reaching the query', async () => {
+      const req = createAuthenticatedRequest('POST', '/api/v1/nodes/heartbeat', {
+        body: {
+          nodeId: '550e8400-e29b-41d4-a716-446655440000',
+          blockHeight: 100,
+          chainId: 'not-a-number',
+        },
+      });
+
+      const res = await POST(req);
+      const data = await res.json();
+
+      expect(res.status).toBe(400);
+      expect(data.success).toBe(false);
+      expect(data.error).toBe('Validation failed');
+      // The defining assertion: the malformed value must never reach a
+      // write — before the fix this body produced a 500 out of
+      // withTransaction(), not a 400 before it.
+      expect(txClient.query).not.toHaveBeenCalled();
+      expect(mockWithTransaction).not.toHaveBeenCalled();
+    });
+
+    it('rejects a chainId outside the safe-integer range with 400', async () => {
+      const req = createAuthenticatedRequest('POST', '/api/v1/nodes/heartbeat', {
+        body: {
+          nodeId: '550e8400-e29b-41d4-a716-446655440000',
+          blockHeight: 100,
+          chainId: 1e21,
+        },
+      });
+
+      const res = await POST(req);
+      const data = await res.json();
+
+      expect(res.status).toBe(400);
+      expect(data.success).toBe(false);
+      expect(mockWithTransaction).not.toHaveBeenCalled();
+    });
+
+    it('rejects a negative chainId with 400', async () => {
+      const req = createAuthenticatedRequest('POST', '/api/v1/nodes/heartbeat', {
+        body: {
+          nodeId: '550e8400-e29b-41d4-a716-446655440000',
+          blockHeight: 100,
+          chainId: -50,
+        },
+      });
+
+      const res = await POST(req);
+      expect(res.status).toBe(400);
+      expect(mockWithTransaction).not.toHaveBeenCalled();
+    });
+
+    it('still accepts a valid numeric-string chainId (legacy senders, #544)', async () => {
+      mockQuery.mockResolvedValue([]);
+      const req = createAuthenticatedRequest('POST', '/api/v1/nodes/heartbeat', {
+        body: {
+          nodeId: '550e8400-e29b-41d4-a716-446655440000',
+          blockHeight: 100,
+          chainId: '50',
+        },
+      });
+
+      const res = await POST(req);
+      const data = await res.json();
+
+      expect(res.status).toBe(200);
+      expect(data.success).toBe(true);
+
+      const nodesUpsert = txClient.query.mock.calls.find(([sql]: [string]) =>
+        sql.includes('INSERT INTO skynet.nodes')
+      );
+      expect(nodesUpsert).toBeDefined();
+      // Coerced to a real number, not left as the string '50'.
+      expect(nodesUpsert![1]).toContain(50);
+    });
+  });
+
   // #474: multi-client nodes report each client's head via clients[]; the
   // route upserts them into skynet.node_client_heads (migration 155).
   it('persists per-client heads from the clients[] payload (#474)', async () => {

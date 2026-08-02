@@ -9,6 +9,7 @@ import { parseClient } from '@/lib/clients';
 import { isVersionMinorsBehind, latestVersionsByKey } from '@/lib/client-adoption';
 import { chainIdForNetwork } from '@/lib/chain-id';
 import { getChainConfig } from '@/lib/chains';
+import { ChainIdSchema } from '@/lib/validation';
 import { configDriftSchema, recordConfigDrift } from '@/lib/config-drift';
 import { normalizeHeartbeatBody } from '@/lib/heartbeat-normalize';
 
@@ -27,7 +28,11 @@ const HeartbeatSchema = z.object({
   nodeType: z.string().optional(),
   coinbase: z.string().optional(),
   ipv4: z.string().optional(),
-  chainId: z.union([z.string(), z.number()]).optional(),
+  // #981: chainId must be a validated non-negative integer, not any string —
+  // nodes.chain_id / node_metrics.chain_id are BIGINT columns and a
+  // non-numeric string previously reached the query untouched, crashing
+  // the handler with a 500 instead of a clean 400 (see ChainIdSchema).
+  chainId: ChainIdSchema.optional(),
   genesisHash: z.string().optional(),
   healthScore: z.number().optional(),
   rpcLatencyMs: z.number().optional(),
@@ -59,7 +64,7 @@ const HeartbeatSchema = z.object({
     round: z.number().optional(),
     v2Active: z.boolean().optional(),
     epochProgress: z.number().optional(),
-    chainId: z.union([z.string(), z.number()]).optional(),
+    chainId: ChainIdSchema.optional(),
   }).optional(),
   os: z.object({
     type: z.string().optional(),

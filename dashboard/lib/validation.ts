@@ -11,6 +11,32 @@ import { z } from 'zod';
 
 export const UUIDSchema = z.string().uuid();
 
+/**
+ * #981: chainId arrives from heartbeat/telemetry callers as either a JS
+ * number or a numeric string — legacy agents send strings, and #544 network
+ * strings can carry large numeric chain ids like "9821720740". Both
+ * `nodes.chain_id` and `node_metrics.chain_id` are BIGINT columns; a
+ * non-numeric string (or a value outside the safe-integer range) that
+ * previously reached the query untouched failed Postgres's cast with an
+ * uncaught error — surfaced to the caller as a 500 instead of a clean 400.
+ *
+ * This schema coerces a valid string|number chainId to a validated integer
+ * at the API boundary, or fails validation with a clear message. It never
+ * silently drops or defaults the value — a default would misattribute which
+ * chain a node belongs to, which is worse than rejecting the request.
+ */
+export const ChainIdSchema = z.union([z.string(), z.number()]).transform((val, ctx) => {
+  const num = typeof val === 'number' ? val : Number(val);
+  if (!Number.isFinite(num) || !Number.isInteger(num) || num < 0 || num > Number.MAX_SAFE_INTEGER) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'chainId must be a non-negative integer',
+    });
+    return z.NEVER;
+  }
+  return num;
+});
+
 export const PaginationSchema = z.object({
   cursor: z.string().optional(),
   limit: z.coerce.number().min(1).max(100).default(50),
