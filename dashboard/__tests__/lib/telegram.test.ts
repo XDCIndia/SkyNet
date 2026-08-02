@@ -115,4 +115,63 @@ describe('TelegramBot', () => {
     const result = await bot.sendMessage('test');
     expect(result).toBe(false);
   });
+
+  describe('HTML escaping (#977)', () => {
+    // Regression guard: a node name / alert description containing
+    // '<script>' or '&' must be escaped before being embedded in the
+    // Telegram HTML payload — otherwise Telegram's HTML parser either
+    // rejects the whole message (silently dropping the alert) or renders
+    // injected markup. Fails against the pre-fix formatAlertMessage(),
+    // which interpolated these fields raw next to literal <b> markup.
+    it('escapes a <script> tag and a bare & in nodeName and description', async () => {
+      mockFetch.mockResolvedValueOnce({ ok: true });
+      const bot = new TelegramBot();
+
+      await bot.sendAlert({
+        severity: 'critical',
+        type: 'node_down',
+        title: 'Node down',
+        nodeName: '<script>alert(1)</script>-node & co',
+        description: 'Payload: <img src=x onerror=alert(1)> & more',
+      });
+
+      const text = JSON.parse(mockFetch.mock.calls[0][1].body).text as string;
+      expect(text).not.toContain('<script>');
+      expect(text).not.toContain('<img');
+      expect(text).toContain('&lt;script&gt;');
+      expect(text).toContain('&amp;');
+      // Literal markup the code intends is preserved.
+      expect(text).toContain('<b>Node:</b>');
+    });
+
+    it('escapes an unknown alert type (no TYPE_LABELS entry) used as a raw fallback', async () => {
+      mockFetch.mockResolvedValueOnce({ ok: true });
+      const bot = new TelegramBot();
+
+      await bot.sendAlert({
+        severity: 'warning',
+        type: '<b>evil</b> & type',
+        title: 'x',
+        nodeName: 'node-1',
+      });
+
+      const text = JSON.parse(mockFetch.mock.calls[0][1].body).text as string;
+      expect(text).toContain('&lt;b&gt;evil&lt;/b&gt; &amp; type');
+    });
+
+    it('escapes markup in sendResolution nodeName/details', async () => {
+      mockFetch.mockResolvedValueOnce({ ok: true });
+      const bot = new TelegramBot();
+
+      await bot.sendResolution(
+        { severity: 'warning', type: 'peer_drop', title: 'Low peers', nodeName: '<b>x</b> & y' },
+        'Recovered <script>bad()</script> & ok'
+      );
+
+      const text = JSON.parse(mockFetch.mock.calls[0][1].body).text as string;
+      expect(text).not.toContain('<script>');
+      expect(text).toContain('&lt;b&gt;x&lt;/b&gt; &amp; y');
+      expect(text).toContain('&lt;script&gt;bad()&lt;/script&gt; &amp; ok');
+    });
+  });
 });

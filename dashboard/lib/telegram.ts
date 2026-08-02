@@ -17,6 +17,7 @@
 import { logger } from '@/lib/logger';
 import { getTelegramBreaker, PermanentDestinationError, RateLimitedError } from '@/lib/outbound-breakers';
 import { CircuitBreakerError } from '@/lib/circuit-breaker';
+import { escapeTelegramHtml as esc } from '@/lib/telegram-html';
 
 export interface TelegramConfig {
   botToken: string;
@@ -136,9 +137,10 @@ export class TelegramBot {
 
   /** Send a resolution notification */
   async sendResolution(alert: AlertPayload, details?: string): Promise<boolean> {
-    let msg = `✅ <b>RESOLVED: ${TYPE_LABELS[alert.type] || alert.type}</b>\n\n`;
-    msg += `<b>Node:</b> ${alert.nodeName || alert.nodeId || 'unknown'}\n`;
-    if (details) msg += `\n${details}\n`;
+    const label = TYPE_LABELS[alert.type] || esc(alert.type);
+    let msg = `✅ <b>RESOLVED: ${label}</b>\n\n`;
+    msg += `<b>Node:</b> ${esc(alert.nodeName || alert.nodeId || 'unknown')}\n`;
+    if (details) msg += `\n${esc(details)}\n`;
     msg += `\n<em>Auto-resolved at ${new Date().toLocaleString()}</em>`;
     return this.sendMessage(msg);
   }
@@ -147,10 +149,10 @@ export class TelegramBot {
 /** Format an alert payload into an HTML message */
 function formatAlertMessage(alert: AlertPayload): string {
   const emoji = SEVERITY_EMOJI[alert.severity] || '⚪';
-  const label = TYPE_LABELS[alert.type] || alert.type;
+  const label = TYPE_LABELS[alert.type] || esc(alert.type);
 
-  let msg = `${emoji} <b>${alert.severity.toUpperCase()}: ${label}</b>\n\n`;
-  msg += `<b>Node:</b> ${alert.nodeName || alert.nodeId || 'unknown'}\n`;
+  let msg = `${emoji} <b>${esc(alert.severity.toUpperCase())}: ${label}</b>\n\n`;
+  msg += `<b>Node:</b> ${esc(alert.nodeName || alert.nodeId || 'unknown')}\n`;
 
   if (alert.metrics?.blockHeight !== undefined) {
     msg += `<b>Block:</b> ${alert.metrics.blockHeight.toLocaleString()}\n`;
@@ -168,12 +170,12 @@ function formatAlertMessage(alert: AlertPayload): string {
     msg += `<b>Disk:</b> ${alert.metrics.diskPercent}%\n`;
   }
   if (alert.description) {
-    msg += `\n${alert.description}\n`;
+    msg += `\n${esc(alert.description)}\n`;
   }
 
   const dashUrl = alert.dashboardUrl || process.env.DASHBOARD_URL || 'https://xdc.openscan.ai';
   if (alert.nodeId) {
-    msg += `\n<a href="${dashUrl}/nodes/${alert.nodeId}">View Dashboard</a>`;
+    msg += `\n<a href="${dashUrl}/nodes/${esc(alert.nodeId)}">View Dashboard</a>`;
   }
 
   return msg;

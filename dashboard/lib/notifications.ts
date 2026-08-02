@@ -12,6 +12,7 @@ import {
   RateLimitedError,
 } from '@/lib/outbound-breakers';
 import { logger } from '@/lib/logger';
+import { escapeTelegramHtml as esc } from '@/lib/telegram-html';
 
 export interface AlertChannel {
   type: 'telegram' | 'webhook' | 'email';
@@ -246,12 +247,12 @@ function formatAlertMessage(incident: Incident): string {
   return `
 ${severityEmoji[incident.severity]} <b>XDC NetOwn Alert</b>
 
-<b>Type:</b> ${incident.type}
-<b>Severity:</b> ${incident.severity.toUpperCase()}
-<b>Node:</b> ${incident.node_id}
-<b>Title:</b> ${incident.title}
+<b>Type:</b> ${esc(incident.type)}
+<b>Severity:</b> ${esc(incident.severity.toUpperCase())}
+<b>Node:</b> ${esc(incident.node_id)}
+<b>Title:</b> ${esc(incident.title)}
 
-${incident.description || ''}
+${esc(incident.description || '')}
 
 Detected: ${new Date(incident.detected_at).toLocaleString()}
   `.trim();
@@ -296,12 +297,12 @@ export async function sendAlertNotification(
   const message = `
 ${severityEmoji[alert.severity]} <b>XDC SkyNet Alert</b>
 
-<b>Type:</b> ${alert.type}
-<b>Severity:</b> ${alert.severity.toUpperCase()}
-${alert.nodeName ? `<b>Node:</b> ${alert.nodeName}` : ''}
-<b>Title:</b> ${alert.title}
+<b>Type:</b> ${esc(alert.type)}
+<b>Severity:</b> ${esc(alert.severity.toUpperCase())}
+${alert.nodeName ? `<b>Node:</b> ${esc(alert.nodeName)}` : ''}
+<b>Title:</b> ${esc(alert.title)}
 
-${alert.description || ''}
+${esc(alert.description || '')}
 
 Detected: ${new Date(alert.detectedAt).toLocaleString()}
   `.trim();
