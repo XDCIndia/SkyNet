@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
-import { sendTelegramAlert, sendWebhookAlert, shouldTriggerAlert } from '@/lib/notifications';
+import { sendTelegramAlert, sendWebhookAlert, shouldTriggerAlert, sendAlert } from '@/lib/notifications';
 
 // Mock global fetch
 const mockFetch = vi.fn();
@@ -108,6 +108,53 @@ describe('Webhook Notifications (#460)', () => {
     await expect(
       sendWebhookAlert('https://hooks.example.com/alert', {})
     ).rejects.toThrow('timed out');
+  });
+});
+
+describe('formatAlertMessage HTML escaping (#977)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    process.env.TELEGRAM_BOT_TOKEN = 'test-bot-token';
+    process.env.TELEGRAM_CHAT_ID = 'test-chat-id';
+  });
+
+  afterEach(() => {
+    delete process.env.TELEGRAM_BOT_TOKEN;
+    delete process.env.TELEGRAM_CHAT_ID;
+  });
+
+  // Regression guard: an alert title (or type/node id) containing '<script>'
+  // or '&' must never reach Telegram unescaped — parse_mode 'HTML' would
+  // either reject the whole message (silently dropping the alert) or render
+  // injected markup in an operator's chat. This fails against the pre-fix
+  // formatAlertMessage(), which interpolated incident fields raw.
+  it('escapes a <script> tag and a bare & in the incident title/type before sending', async () => {
+    mockFetch.mockResolvedValueOnce({ ok: true, json: async () => ({ ok: true }) });
+
+    const incident = {
+      id: 1,
+      node_id: 'node-<b>1</b>',
+      type: 'sync_stall & <script>alert(1)</script>',
+      severity: 'critical' as const,
+      title: '<script>alert(document.cookie)</script> Title & More',
+      description: null,
+      suggested_fix: null,
+      status: 'active' as const,
+      detected_at: new Date(),
+      resolved_at: null,
+      auto_detected: true,
+    };
+
+    const results = await sendAlert(incident, [{ type: 'telegram' as const }]);
+    expect(results[0]?.success).toBe(true);
+
+    const sentText = JSON.parse(mockFetch.mock.calls[0][1].body).text as string;
+    expect(sentText).not.toContain('<script>');
+    expect(sentText).not.toContain('</script>');
+    expect(sentText).toContain('&lt;script&gt;');
+    expect(sentText).toContain('&amp;');
+    // The literal <b> markup the code intends is preserved.
+    expect(sentText).toContain('<b>Type:</b>');
   });
 });
 
