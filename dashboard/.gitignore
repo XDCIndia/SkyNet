@@ -10,6 +10,11 @@
 /coverage
 /reports/
 
+# playwright (#999)
+/test-results/
+/playwright-report/
+/blob-report/
+
 # next.js
 /.next/
 /out/
