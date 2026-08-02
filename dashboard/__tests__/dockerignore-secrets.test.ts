@@ -33,6 +33,11 @@ describe('dashboard/.dockerignore — excludes secrets from the build context (#
     '.env.production.local',
     '.env.bak.20260714',
     '.env.bak.1',
+    // The shape the original pattern set actually missed: `.env.bak.*` does NOT
+    // match `.env.local.bak.<ts>`, and a real file of that name was sitting in
+    // the build context carrying live credentials.
+    '.env.local.bak.1785002048',
+    '.env.local.bak.99',
     'secret.env',
     'id_rsa.key',
     'server.pem',
@@ -53,5 +58,31 @@ describe('dashboard/.dockerignore — excludes secrets from the build context (#
 
   it('dashboard/.dockerignore exists (regression: was absent before #961)', () => {
     expect(fs.existsSync(dockerignorePath)).toBe(true);
+  });
+
+  // A hardcoded list only covers the filenames someone thought of, and the one
+  // that actually leaked (`.env.local.bak.<ts>`) was not among them. This walks
+  // the real directory instead, so any future `.env*` variant an operator drops
+  // here — a new backup suffix, a per-environment file — fails the build rather
+  // than silently entering an image layer. Only the committed `.example`
+  // templates are allowed through.
+  it('excludes every real .env* file present in the context except the committed templates', () => {
+    const contextDir = path.resolve(__dirname, '..');
+    const envFiles = fs.readdirSync(contextDir).filter((f) => f.startsWith('.env'));
+
+    // If this ever hits zero the test has stopped proving anything — most likely
+    // because it is running somewhere without the real files (a bare worktree).
+    expect(envFiles.length).toBeGreaterThan(0);
+
+    const leaked = envFiles.filter((f) => !f.endsWith('.example') && !ig.ignores(f));
+    expect(
+      leaked,
+      `these secret-bearing files would enter the Docker build context: ${leaked.join(', ')}`
+    ).toEqual([]);
+
+    // And the templates must still ship, or the image loses its reference config.
+    for (const tmpl of envFiles.filter((f) => f.endsWith('.example'))) {
+      expect(ig.ignores(tmpl), `${tmpl} is a committed template and must not be excluded`).toBe(false);
+    }
   });
 });
