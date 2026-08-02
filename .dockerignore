@@ -1,6 +1,27 @@
 # Build context for deploy/all-in-one/Dockerfile is the repository root.
 # Keep host build artifacts and dependencies out of the context so the
 # dashboard stage always builds from clean sources.
+#
+# Secrets first (#961/#960). That Dockerfile does `COPY dashboard/ .` at the
+# dash-build stage, so without these every dashboard/.env* file — DATABASE_URL
+# with the live password, API_KEYS, ADMIN_SECRET, JWT_SECRET — would be baked
+# into an image layer. This file previously carried no secret patterns at all.
+#
+# Docker matches these against the path relative to the CONTEXT ROOT and needs
+# a leading `**/` to apply at depth; they are not gitignore-style. The committed
+# `.example` templates are deliberately re-admitted so the image keeps its
+# reference config.
+
+**/.env
+**/.env.*
+**/*.env
+!**/.env.example
+!**/.env.local.example
+
+**/*.pem
+**/*.key
+**/id_rsa
+**/id_ed25519
 
 .git
 **/node_modules

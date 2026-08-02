@@ -86,3 +86,33 @@ describe('dashboard/.dockerignore — excludes secrets from the build context (#
     }
   });
 });
+
+// The dashboard/.dockerignore above only governs the `./dashboard` context used
+// by docker-compose. `deploy/all-in-one/Dockerfile` builds from the REPOSITORY
+// ROOT and does `COPY dashboard/ .`, so it is governed by the root .dockerignore
+// instead — which carried no secret patterns at all until #961, meaning that
+// image baked every dashboard/.env* file including live credentials. Fixing only
+// the dashboard-context file would have closed #961 over the reachable path.
+describe('root .dockerignore — governs deploy/all-in-one (repo-root context)', () => {
+  const rootIgnorePath = path.resolve(__dirname, '../../.dockerignore');
+  const rootIg = ignore().add(fs.readFileSync(rootIgnorePath, 'utf-8'));
+
+  it('excludes every real dashboard/.env* secret from the repo-root context', () => {
+    const dashDir = path.resolve(__dirname, '..');
+    const envFiles = fs.readdirSync(dashDir).filter((f) => f.startsWith('.env'));
+    expect(envFiles.length).toBeGreaterThan(0);
+
+    const leaked = envFiles
+      .filter((f) => !f.endsWith('.example'))
+      .filter((f) => !rootIg.ignores(`dashboard/${f}`));
+    expect(
+      leaked,
+      `these would be baked into the all-in-one image: ${leaked.join(', ')}`
+    ).toEqual([]);
+  });
+
+  it('still ships the committed templates', () => {
+    expect(rootIg.ignores('dashboard/.env.example')).toBe(false);
+    expect(rootIg.ignores('dashboard/.env.local.example')).toBe(false);
+  });
+});
