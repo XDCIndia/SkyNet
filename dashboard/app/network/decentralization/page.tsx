@@ -38,14 +38,14 @@ type ReportData = DecentralizationReport & {
 function scoreColor(score: number): string {
   if (score >= 70) return 'text-[var(--success)]';
   if (score >= 40) return 'text-[var(--warning)]';
-  return 'text-[var(--error)]';
+  return 'text-[var(--critical)]';
 }
 
 function levelBadge(level: ConcentrationReport['level']) {
   const styles: Record<string, string> = {
     low: 'bg-[var(--success)]/10 text-[var(--success)] border-[var(--success)]/30',
     moderate: 'bg-[var(--warning)]/10 text-[var(--warning)] border-[var(--warning)]/30',
-    high: 'bg-[var(--error)]/10 text-[var(--error)] border-[var(--error)]/30',
+    high: 'bg-[var(--critical)]/10 text-[var(--critical)] border-[var(--critical)]/30',
   };
   return (
     <span className={`inline-block px-1.5 py-0.5 rounded-xl text-xs font-medium border ${styles[level]}`}>
@@ -125,7 +125,7 @@ export default function DecentralizationPage() {
 
         {loading && !report && <LoadingState variant="skeleton" height={320} />}
         {error && (
-          <p className="text-sm text-[var(--error)]" role="alert">
+          <p className="text-sm text-[var(--critical)]" role="alert">
             {error}
           </p>
         )}
@@ -298,7 +298,7 @@ export default function DecentralizationPage() {
                   </h2>
                   {report.sanctionsScreening.flaggedValidatorCount > 0 && (
                     <span
-                      className="inline-block px-1.5 py-0.5 rounded-xl text-xs font-medium border bg-[var(--error)]/10 text-[var(--error)] border-[var(--error)]/30"
+                      className="inline-block px-1.5 py-0.5 rounded-xl text-xs font-medium border bg-[var(--critical)]/10 text-[var(--critical)] border-[var(--critical)]/30"
                       role="alert"
                     >
                       {report.sanctionsScreening.flaggedValidatorCount} flagged validator

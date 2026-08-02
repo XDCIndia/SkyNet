@@ -81,7 +81,7 @@ export default function ChainAdoptionChart({ chain }: ChainAdoptionChartProps) {
         trigger: 'item' as const,
         backgroundColor: 'rgba(17, 24, 39, 0.95)',
         borderColor: 'rgba(255, 255, 255, 0.06)',
-        textStyle: { color: 'var(--text-primary)', fontFamily: 'var(--font-fira-sans)' },
+        textStyle: { color: 'var(--text-primary)', fontFamily: 'var(--font-sans)' },
         formatter: (params: any) => {
           const d = params?.data;
           if (!d) return '';

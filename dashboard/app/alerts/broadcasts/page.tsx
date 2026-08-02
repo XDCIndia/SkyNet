@@ -241,7 +241,7 @@ export default function BroadcastsAdminPage() {
         </div>
 
         {/* Admin token panel (#184 pattern) */}
-        <div className="flex items-center justify-between gap-3 px-3 py-2 rounded-xl border border-[var(--border-card)] bg-[var(--bg-elevated)] text-sm">
+        <div className="flex items-center justify-between gap-3 px-3 py-2 rounded-xl border border-[var(--border-card)] bg-[var(--raised)] text-sm">
           <div className="flex items-center gap-2 text-[var(--text-secondary)]">
             <span className={`inline-block w-2 h-2 rounded-full ${hasAdminToken ? 'bg-[var(--success)]' : 'bg-[var(--text-tertiary)]'}`} />
             <span>
@@ -272,7 +272,7 @@ export default function BroadcastsAdminPage() {
           </div>
         </div>
         {showTokenInput && (
-          <div className="flex items-center gap-2 px-3 py-2 rounded-xl border border-[var(--border-card)] bg-[var(--bg-base)]">
+          <div className="flex items-center gap-2 px-3 py-2 rounded-xl border border-[var(--border-card)] bg-[var(--bg-card)]">
             <input
               type="password"
               autoComplete="off"
@@ -298,7 +298,7 @@ export default function BroadcastsAdminPage() {
                 setTokenDraft('');
                 setShowTokenInput(false);
               }}
-              className="px-3 py-1 text-xs rounded-xl bg-[var(--accent)] text-[var(--bg-base)] font-medium"
+              className="px-3 py-1 text-xs rounded-xl bg-[var(--accent-blue)] text-[var(--bg-card)] font-medium"
             >
               Save
             </button>
@@ -315,7 +315,7 @@ export default function BroadcastsAdminPage() {
             maxLength={200}
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            className="w-full px-3 py-2 rounded-xl border border-[var(--border-card)] bg-[var(--bg-base)] text-sm text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)]"
+            className="w-full px-3 py-2 rounded-xl border border-[var(--border-card)] bg-[var(--bg-card)] text-sm text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)]"
           />
           <textarea
             aria-label="Broadcast body"
@@ -324,7 +324,7 @@ export default function BroadcastsAdminPage() {
             rows={4}
             value={body}
             onChange={(e) => setBody(e.target.value)}
-            className="w-full px-3 py-2 rounded-xl border border-[var(--border-card)] bg-[var(--bg-base)] text-sm text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)]"
+            className="w-full px-3 py-2 rounded-xl border border-[var(--border-card)] bg-[var(--bg-card)] text-sm text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)]"
           />
           <div className="flex flex-wrap items-center gap-3">
             <label className="text-sm text-[var(--text-secondary)] flex items-center gap-2">
@@ -333,7 +333,7 @@ export default function BroadcastsAdminPage() {
                 aria-label="Broadcast severity"
                 value={severity}
                 onChange={(e) => setSeverity(e.target.value as BroadcastRow['severity'])}
-                className="px-2 py-1 rounded-xl border border-[var(--border-card)] bg-[var(--bg-base)] text-sm text-[var(--text-primary)]"
+                className="px-2 py-1 rounded-xl border border-[var(--border-card)] bg-[var(--bg-card)] text-sm text-[var(--text-primary)]"
               >
                 <option value="info">info</option>
                 <option value="warning">warning</option>
@@ -346,12 +346,12 @@ export default function BroadcastsAdminPage() {
               placeholder="Details link (optional)"
               value={link}
               onChange={(e) => setLink(e.target.value)}
-              className="flex-1 min-w-[200px] px-3 py-1 rounded-xl border border-[var(--border-card)] bg-[var(--bg-base)] text-sm text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)]"
+              className="flex-1 min-w-[200px] px-3 py-1 rounded-xl border border-[var(--border-card)] bg-[var(--bg-card)] text-sm text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)]"
             />
             <button
               onClick={dispatch}
               disabled={!canSend}
-              className="flex items-center gap-2 px-4 py-2 rounded-xl bg-[var(--accent)] text-[var(--bg-base)] text-sm font-medium disabled:opacity-50"
+              className="flex items-center gap-2 px-4 py-2 rounded-xl bg-[var(--accent-blue)] text-[var(--bg-card)] text-sm font-medium disabled:opacity-50"
             >
               {sending ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <Send className="w-4 h-4" aria-hidden="true" />}
               Blast to all operators

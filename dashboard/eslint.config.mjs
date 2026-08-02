@@ -1,4 +1,5 @@
 import tsParser from '@typescript-eslint/parser';
+import tsEslintPlugin from '@typescript-eslint/eslint-plugin';
 import noHardcodedHex from './eslint-rules/no-hardcoded-hex.js';
 import noHardcodedColor from './eslint-rules/no-hardcoded-color.js';
 import noHexInClassnames from './eslint-rules/no-hex-in-classnames.js';
@@ -47,6 +48,16 @@ export default [
       },
     },
     plugins: {
+      // Registered (but not enabled — see rules below) so that ESLint can
+      // resolve `@typescript-eslint/*` rule IDs named in
+      // `// eslint-disable-next-line` comments across the test suite (e.g.
+      // __tests__/lib/*.test.ts use `@typescript-eslint/no-explicit-any`).
+      // Without this, `npx eslint .` fails outright with "Definition for
+      // rule '@typescript-eslint/no-explicit-any' was not found" — the
+      // flat config never registered the plugin even though
+      // @typescript-eslint/parser (and the disable comments that assume
+      // its plugin sibling) were already in use. #991.
+      '@typescript-eslint': tsEslintPlugin,
       'no-hardcoded-hex': {
         rules: {
           'no-hardcoded-hex': noHardcodedHex,

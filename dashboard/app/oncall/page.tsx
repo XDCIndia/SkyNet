@@ -247,7 +247,7 @@ export default function OnCallPage() {
               value={adminToken}
               onChange={(e) => setAdminTokenInput(e.target.value)}
               onBlur={() => adminToken && setAdminToken(adminToken)}
-              className="rounded-card border border-[var(--border)] bg-[var(--bg-secondary)] px-2 py-1 text-sm"
+              className="rounded-card border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 py-1 text-sm"
             />
             <button
               onClick={() => setShowCreate((v) => !v)}
@@ -257,7 +257,7 @@ export default function OnCallPage() {
             </button>
             <button
               onClick={loadSchedules}
-              className="rounded-card border border-[var(--border)] p-1.5"
+              className="rounded-card border border-[var(--border-subtle)] p-1.5"
               title="Refresh"
             >
               <RefreshCw className="h-4 w-4" />
@@ -266,7 +266,7 @@ export default function OnCallPage() {
         </div>
 
         {error && (
-          <div className="flex items-center gap-2 rounded-card border border-[var(--danger)]/40 bg-[var(--danger)]/10 p-3 text-sm text-[var(--danger)]">
+          <div className="flex items-center gap-2 rounded-card border border-[var(--critical)]/40 bg-[var(--critical)]/10 p-3 text-sm text-[var(--critical)]">
             <AlertTriangle className="h-4 w-4" /> {error}
           </div>
         )}
@@ -277,26 +277,26 @@ export default function OnCallPage() {
         )}
 
         {showCreate && (
-          <div className="space-y-3 rounded-card border border-[var(--border)] bg-[var(--bg-secondary)] p-4">
+          <div className="space-y-3 rounded-card border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4">
             <h2 className="font-medium">Create schedule</h2>
             <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
               <input
                 placeholder="Name (e.g. primary-rotation)"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                className="rounded-card border border-[var(--border)] bg-[var(--bg-primary)] px-2 py-1 text-sm"
+                className="rounded-card border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 py-1 text-sm"
               />
               <input
                 placeholder="Time zone (IANA, e.g. America/New_York)"
                 value={timeZone}
                 onChange={(e) => setTimeZone(e.target.value)}
-                className="rounded-card border border-[var(--border)] bg-[var(--bg-primary)] px-2 py-1 text-sm"
+                className="rounded-card border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 py-1 text-sm"
               />
               <div className="flex gap-2">
                 <select
                   value={rotationType}
                   onChange={(e) => setRotationType(e.target.value as typeof rotationType)}
-                  className="rounded-card border border-[var(--border)] bg-[var(--bg-primary)] px-2 py-1 text-sm"
+                  className="rounded-card border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 py-1 text-sm"
                 >
                   <option value="daily">daily</option>
                   <option value="weekly">weekly</option>
@@ -308,7 +308,7 @@ export default function OnCallPage() {
                     min={1}
                     value={intervalDays}
                     onChange={(e) => setIntervalDays(e.target.value)}
-                    className="w-20 rounded-card border border-[var(--border)] bg-[var(--bg-primary)] px-2 py-1 text-sm"
+                    className="w-20 rounded-card border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 py-1 text-sm"
                     title="Handoff interval (days)"
                   />
                 )}
@@ -317,13 +317,13 @@ export default function OnCallPage() {
                 placeholder="Participants, comma-separated (alice, bob, carol)"
                 value={participants}
                 onChange={(e) => setParticipants(e.target.value)}
-                className="rounded-card border border-[var(--border)] bg-[var(--bg-primary)] px-2 py-1 text-sm md:col-span-2"
+                className="rounded-card border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 py-1 text-sm md:col-span-2"
               />
               <input
                 type="datetime-local"
                 value={startAt}
                 onChange={(e) => setStartAt(e.target.value)}
-                className="rounded-card border border-[var(--border)] bg-[var(--bg-primary)] px-2 py-1 text-sm"
+                className="rounded-card border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 py-1 text-sm"
                 title="Rotation start (defaults to now)"
               />
             </div>
@@ -340,7 +340,7 @@ export default function OnCallPage() {
         {loading ? (
           <p className="text-sm text-[var(--text-secondary)]">Loading schedules…</p>
         ) : schedules.length === 0 ? (
-          <div className="flex flex-col items-center gap-2 rounded-card border border-[var(--border)] p-10 text-[var(--text-secondary)]">
+          <div className="flex flex-col items-center gap-2 rounded-card border border-[var(--border-subtle)] p-10 text-[var(--text-secondary)]">
             <CalendarClock className={ICON_EMPTY} />
             <p>No on-call schedules yet. Create one to start routing alerts to a rotation.</p>
           </div>
@@ -355,7 +355,7 @@ export default function OnCallPage() {
                   className={`w-full rounded-card border p-3 text-left ${
                     schedule.id === selectedId
                       ? 'border-[var(--accent-blue)] bg-[var(--accent-blue)]/5'
-                      : 'border-[var(--border)] bg-[var(--bg-secondary)]'
+                      : 'border-[var(--border-subtle)] bg-[var(--bg-card)]'
                   }`}
                 >
                   <div className="flex items-center justify-between">
@@ -376,7 +376,7 @@ export default function OnCallPage() {
                           void deleteSchedule(schedule.id);
                         }}
                         onKeyDown={(e) => e.key === 'Enter' && deleteSchedule(schedule.id)}
-                        className="rounded-card p-1 text-[var(--text-secondary)] hover:text-[var(--danger)]"
+                        className="rounded-card p-1 text-[var(--text-secondary)] hover:text-[var(--critical)]"
                         title="Delete schedule"
                       >
                         <Trash2 className="h-4 w-4" />
@@ -401,7 +401,7 @@ export default function OnCallPage() {
             {/* Timeline + overrides */}
             {selected && current && (
               <div className="space-y-4">
-                <div className="rounded-card border border-[var(--border)] bg-[var(--bg-secondary)] p-4">
+                <div className="rounded-card border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4">
                   <h2 className="flex items-center gap-2 font-medium">
                     <Clock className="h-4 w-4" /> Current &amp; upcoming — {selected.name}
                   </h2>
@@ -445,20 +445,20 @@ export default function OnCallPage() {
                   </ul>
                 </div>
 
-                <div className="space-y-3 rounded-card border border-[var(--border)] bg-[var(--bg-secondary)] p-4">
+                <div className="space-y-3 rounded-card border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4">
                   <h2 className="font-medium">Add override (PTO / swap)</h2>
                   <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                     <input
                       placeholder="Covering user (e.g. carol)"
                       value={overrideUser}
                       onChange={(e) => setOverrideUser(e.target.value)}
-                      className="rounded-card border border-[var(--border)] bg-[var(--bg-primary)] px-2 py-1 text-sm"
+                      className="rounded-card border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 py-1 text-sm"
                     />
                     <input
                       placeholder="Reason (optional)"
                       value={overrideReason}
                       onChange={(e) => setOverrideReason(e.target.value)}
-                      className="rounded-card border border-[var(--border)] bg-[var(--bg-primary)] px-2 py-1 text-sm"
+                      className="rounded-card border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 py-1 text-sm"
                     />
                     <label className="text-xs text-[var(--text-secondary)]">
                       Starts
@@ -466,7 +466,7 @@ export default function OnCallPage() {
                         type="datetime-local"
                         value={overrideStart}
                         onChange={(e) => setOverrideStart(e.target.value)}
-                        className="mt-1 w-full rounded-card border border-[var(--border)] bg-[var(--bg-primary)] px-2 py-1 text-sm"
+                        className="mt-1 w-full rounded-card border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 py-1 text-sm"
                       />
                     </label>
                     <label className="text-xs text-[var(--text-secondary)]">
@@ -475,7 +475,7 @@ export default function OnCallPage() {
                         type="datetime-local"
                         value={overrideEnd}
                         onChange={(e) => setOverrideEnd(e.target.value)}
-                        className="mt-1 w-full rounded-card border border-[var(--border)] bg-[var(--bg-primary)] px-2 py-1 text-sm"
+                        className="mt-1 w-full rounded-card border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 py-1 text-sm"
                       />
                     </label>
                   </div>

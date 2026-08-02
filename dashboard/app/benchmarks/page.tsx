@@ -154,8 +154,8 @@ export default function BenchmarksPage() {
       </div>
 
       {error && (
-        <div className="card-xdc mb-6 border-l-4 border-l-[var(--error)]">
-          <p className="text-sm text-[var(--error)]">
+        <div className="card-xdc mb-6 border-l-4 border-l-[var(--critical)]">
+          <p className="text-sm text-[var(--critical)]">
             Failed to load benchmarks: {error}. Retrying automatically.
           </p>
         </div>
@@ -190,7 +190,7 @@ export default function BenchmarksPage() {
               value={fmt(data?.theoreticalTps ?? null, 'tx/s')}
               subValue="gas limit ÷ 21,000 gas ÷ mean block time"
               icon={Gauge}
-              color="var(--accent-purple, #a78bfa)"
+              color="var(--purple)"
             />
           </div>
 

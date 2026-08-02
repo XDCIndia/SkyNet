@@ -782,7 +782,7 @@ export default function AlertsPage() {
         </div>
 
         {/* Admin token panel (#184) — required for save/update/delete on channels */}
-        <div className="flex items-center justify-between gap-3 px-3 py-2 rounded-xl border border-[var(--border-default)] bg-[var(--bg-elevated)] text-sm">
+        <div className="flex items-center justify-between gap-3 px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--raised)] text-sm">
           <div className="flex items-center gap-2 text-[var(--text-secondary)]">
             <span className={`inline-block w-2 h-2 rounded-full ${hasAdminToken ? 'bg-[var(--success)]' : 'bg-[var(--text-tertiary)]'}`} />
             <span>
@@ -799,21 +799,21 @@ export default function AlertsPage() {
                   clearAdminToken();
                   setHasAdminToken(false);
                 }}
-                className="px-2 py-1 text-xs rounded-xl border border-[var(--border-default)] hover:bg-[var(--bg-hover)] text-[var(--text-tertiary)]"
+                className="px-2 py-1 text-xs rounded-xl border border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] text-[var(--text-tertiary)]"
               >
                 Clear
               </button>
             )}
             <button
               onClick={() => setShowTokenInput(s => !s)}
-              className="px-2 py-1 text-xs rounded-xl border border-[var(--border-default)] hover:bg-[var(--bg-hover)] text-[var(--text-primary)]"
+              className="px-2 py-1 text-xs rounded-xl border border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] text-[var(--text-primary)]"
             >
               {showTokenInput ? 'Cancel' : hasAdminToken ? 'Update' : 'Set token'}
             </button>
           </div>
         </div>
         {showTokenInput && (
-          <div className="flex items-center gap-2 px-3 py-2 rounded-xl border border-[var(--border-default)] bg-[var(--bg-base)]">
+          <div className="flex items-center gap-2 px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)]">
             <input
               type="password"
               autoComplete="off"
@@ -839,7 +839,7 @@ export default function AlertsPage() {
                 setTokenDraft('');
                 setShowTokenInput(false);
               }}
-              className="px-3 py-1 text-xs rounded-xl bg-[var(--accent)] text-[var(--bg-base)] font-medium"
+              className="px-3 py-1 text-xs rounded-xl bg-[var(--accent-blue)] text-[var(--bg-card)] font-medium"
             >
               Save
             </button>

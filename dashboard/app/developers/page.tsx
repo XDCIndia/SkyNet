@@ -136,7 +136,7 @@ export default function DevelopersPage() {
                 className={`rounded-md border px-2 py-1 text-xs ${
                   window === w
                     ? 'border-[var(--accent-blue)] text-[var(--text-primary)]'
-                    : 'border-[var(--border-color)] text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)]'
+                    : 'border-[var(--border-subtle)] text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)]'
                 }`}
               >
                 {w}
@@ -147,7 +147,7 @@ export default function DevelopersPage() {
             type="button"
             onClick={load}
             disabled={loading}
-            className="flex items-center gap-1 rounded-md border border-[var(--border-color)] px-3 py-1.5 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] disabled:opacity-50"
+            className="flex items-center gap-1 rounded-md border border-[var(--border-subtle)] px-3 py-1.5 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] disabled:opacity-50"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
             Refresh
@@ -172,7 +172,7 @@ export default function DevelopersPage() {
 
         {quota && (
           <section aria-label="Monthly quota status">
-            <div className="flex items-center gap-2 rounded-lg border border-[var(--border-color)] bg-[var(--bg-secondary)] p-4">
+            <div className="flex items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4">
               <Gauge className="h-5 w-5 text-[var(--text-tertiary)]" aria-hidden="true" />
               <span
                 className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${SEVERITY_BADGE[quota.severity] ?? SEVERITY_BADGE.ok}`}
@@ -201,9 +201,9 @@ export default function DevelopersPage() {
               (see docs/API-USAGE-METERING.md).
             </p>
           ) : (
-            <div className="overflow-x-auto rounded-lg border border-[var(--border-color)]">
+            <div className="overflow-x-auto rounded-lg border border-[var(--border-subtle)]">
               <table className="w-full text-left text-xs">
-                <thead className="bg-[var(--bg-secondary)] text-[var(--text-tertiary)]">
+                <thead className="bg-[var(--bg-card)] text-[var(--text-tertiary)]">
                   <tr>
                     <th className="px-3 py-2 font-medium">Key</th>
                     <th className="px-3 py-2 text-right font-medium">Requests</th>
@@ -216,7 +216,7 @@ export default function DevelopersPage() {
                 </thead>
                 <tbody>
                   {keys.map((k) => (
-                    <tr key={k.keyLabel} className="border-t border-[var(--border-color)]">
+                    <tr key={k.keyLabel} className="border-t border-[var(--border-subtle)]">
                       <td className="px-3 py-2 font-mono text-[var(--text-primary)]">{k.keyLabel}</td>
                       <td className="px-3 py-2 text-right font-mono text-[var(--text-secondary)]">
                         {k.requests.toLocaleString()}
@@ -256,9 +256,9 @@ export default function DevelopersPage() {
           {endpoints.length === 0 ? (
             <p className="text-xs text-[var(--text-tertiary)]">No endpoint data in this window.</p>
           ) : (
-            <div className="overflow-x-auto rounded-lg border border-[var(--border-color)]">
+            <div className="overflow-x-auto rounded-lg border border-[var(--border-subtle)]">
               <table className="w-full text-left text-xs">
-                <thead className="bg-[var(--bg-secondary)] text-[var(--text-tertiary)]">
+                <thead className="bg-[var(--bg-card)] text-[var(--text-tertiary)]">
                   <tr>
                     <th className="px-3 py-2 font-medium">Endpoint</th>
                     <th className="px-3 py-2 text-right font-medium">Requests</th>
@@ -269,7 +269,7 @@ export default function DevelopersPage() {
                 </thead>
                 <tbody>
                   {endpoints.map((e) => (
-                    <tr key={e.endpoint} className="border-t border-[var(--border-color)]">
+                    <tr key={e.endpoint} className="border-t border-[var(--border-subtle)]">
                       <td className="px-3 py-2 font-mono text-[var(--text-primary)]">{e.endpoint}</td>
                       <td className="px-3 py-2 text-right font-mono text-[var(--text-secondary)]">
                         {e.requests.toLocaleString()}
