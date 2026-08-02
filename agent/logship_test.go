@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -91,7 +92,14 @@ func appendLog(t *testing.T, path, content string) {
 
 // collectBatches runs collect + ship against srv and returns every decoded
 // batch the server received (in arrival order).
+//
+// The handler runs on the httptest server's own goroutine, which can race
+// with the test goroutine reading batches back out (most visibly in
+// TestLogShipperRunCollectsAndStops, where a background Run loop keeps
+// posting while the test polls for results). mu guards every access so
+// go test -race sees no unsynchronised access to the slice.
 type batchRecorder struct {
+	mu      sync.Mutex
 	batches []LogBatch
 }
 
@@ -101,8 +109,27 @@ func (r *batchRecorder) handler(w http.ResponseWriter, req *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
+	r.mu.Lock()
 	r.batches = append(r.batches, b)
+	r.mu.Unlock()
 	w.WriteHeader(http.StatusOK)
+}
+
+// snapshot returns a copy of the batches received so far, safe to read
+// concurrently with the handler above.
+func (r *batchRecorder) snapshot() []LogBatch {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := make([]LogBatch, len(r.batches))
+	copy(out, r.batches)
+	return out
+}
+
+// count returns the number of batches received so far.
+func (r *batchRecorder) count() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.batches)
 }
 
 func TestLogShipperShipsNewLinesInBatches(t *testing.T) {
@@ -131,19 +158,20 @@ func TestLogShipperShipsNewLinesInBatches(t *testing.T) {
 	}
 	s.shipOnce(post)
 
-	if len(rec.batches) != 2 {
-		t.Fatalf("received %d batches, want 2", len(rec.batches))
+	batches := rec.snapshot()
+	if len(batches) != 2 {
+		t.Fatalf("received %d batches, want 2", len(batches))
 	}
-	if got := len(rec.batches[0].Entries) + len(rec.batches[1].Entries); got != 3 {
+	if got := len(batches[0].Entries) + len(batches[1].Entries); got != 3 {
 		t.Fatalf("received %d entries, want 3", got)
 	}
-	if rec.batches[0].NodeID != "node-1" {
-		t.Errorf("batch node_id = %q, want node-1", rec.batches[0].NodeID)
+	if batches[0].NodeID != "node-1" {
+		t.Errorf("batch node_id = %q, want node-1", batches[0].NodeID)
 	}
-	if rec.batches[0].Source != "xdc.log" {
-		t.Errorf("batch source = %q, want xdc.log", rec.batches[0].Source)
+	if batches[0].Source != "xdc.log" {
+		t.Errorf("batch source = %q, want xdc.log", batches[0].Source)
 	}
-	if got := rec.batches[1].Entries[0].Level; got != "ERROR" {
+	if got := batches[1].Entries[0].Level; got != "ERROR" {
 		t.Errorf("third entry level = %q, want ERROR", got)
 	}
 	if s.pendingLen() != 0 {
@@ -156,10 +184,11 @@ func TestLogShipperShipsNewLinesInBatches(t *testing.T) {
 		t.Fatalf("collectOnce: %v", err)
 	}
 	s.shipOnce(post)
-	if len(rec.batches) != 3 {
-		t.Fatalf("received %d batches after append, want 3", len(rec.batches))
+	batches = rec.snapshot()
+	if len(batches) != 3 {
+		t.Fatalf("received %d batches after append, want 3", len(batches))
 	}
-	last := rec.batches[2].Entries
+	last := batches[2].Entries
 	if len(last) != 1 || last[0].Line != "INFO [07-26|12:00:04.000] four" {
 		t.Errorf("incremental batch = %+v, want only the new line", last)
 	}
@@ -289,11 +318,12 @@ func TestLogShipperSpoolsAndReplaysOnFailure(t *testing.T) {
 	if got := spool.Len(); got != 0 {
 		t.Errorf("spool len = %d after replay, want 0", got)
 	}
-	if len(rec.batches) != 1 || len(rec.batches[0].Entries) != 1 {
-		t.Fatalf("replayed batches = %+v, want 1 batch with 1 entry", rec.batches)
+	batches := rec.snapshot()
+	if len(batches) != 1 || len(batches[0].Entries) != 1 {
+		t.Fatalf("replayed batches = %+v, want 1 batch with 1 entry", batches)
 	}
-	if rec.batches[0].Entries[0].Line != "ERROR something broke" {
-		t.Errorf("replayed line = %q", rec.batches[0].Entries[0].Line)
+	if batches[0].Entries[0].Line != "ERROR something broke" {
+		t.Errorf("replayed line = %q", batches[0].Entries[0].Line)
 	}
 }
 
@@ -316,11 +346,11 @@ func TestLogShipperRunCollectsAndStops(t *testing.T) {
 
 	appendLog(t, logFile, "INFO via run loop\n")
 	deadline := time.Now().Add(2 * time.Second)
-	for len(rec.batches) == 0 && time.Now().Before(deadline) {
+	for rec.count() == 0 && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	close(stop)
-	if len(rec.batches) == 0 {
+	if rec.count() == 0 {
 		t.Fatal("Run never shipped the appended line")
 	}
 }

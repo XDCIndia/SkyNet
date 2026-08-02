@@ -143,15 +143,28 @@ save_state() {
 # Auto-Detection
 #==============================================================================
 detect_node_info() {
-    # Detect location via ip-api.com (free, no key needed)
+    # Detect location via ipwho.is (free, no key needed, HTTPS).
+    #
+    # This used to call http://ip-api.com/json/ in plaintext. ip-api.com's
+    # free JSON endpoint does not support HTTPS at all (both ip-api.com and
+    # pro.ip-api.com return 403 Forbidden over TLS without a paid plan), so
+    # simply swapping the scheme on that host would have broken geolocation
+    # entirely. ipwho.is offers an equivalent free, keyless lookup that
+    # actually serves over HTTPS, so we moved to it instead.
+    #
+    # Any failure here (DNS/network error, timeout, non-2xx status, or a
+    # malformed/non-JSON body) must fall back to an empty object so every
+    # DETECT_* field below degrades to its safe default — this must never
+    # crash or block agent startup/registration.
     local geo
-    geo=$(curl -s -m 5 "http://ip-api.com/json/?fields=city,countryCode,lat,lon,isp" 2>/dev/null || echo '{}')
-    
+    geo=$(curl -sf -m 5 "https://ipwho.is/?fields=success,city,country_code,latitude,longitude,connection" 2>/dev/null || echo '{}')
+    echo "$geo" | jq -e . >/dev/null 2>&1 || geo='{}'
+
     DETECT_CITY=$(echo "$geo" | jq -r '.city // "Unknown"')
-    DETECT_COUNTRY=$(echo "$geo" | jq -r '.countryCode // "XX"')
-    DETECT_LAT=$(echo "$geo" | jq -r '.lat // 0')
-    DETECT_LNG=$(echo "$geo" | jq -r '.lon // 0')
-    DETECT_ISP=$(echo "$geo" | jq -r '.isp // "Unknown"')
+    DETECT_COUNTRY=$(echo "$geo" | jq -r '.country_code // "XX"')
+    DETECT_LAT=$(echo "$geo" | jq -r '.latitude // 0')
+    DETECT_LNG=$(echo "$geo" | jq -r '.longitude // 0')
+    DETECT_ISP=$(echo "$geo" | jq -r '.connection.isp // "Unknown"')
     
     # Detect client version and type
     local node_info
