@@ -5,9 +5,16 @@
  */
 
 const http = require('http');
-const { exec } = require('child_process');
+const childProcess = require('child_process');
 const fs = require('fs');
 const path = require('path');
+
+// #963: indirected through a mutable reference (rather than calling
+// childProcess.execFile directly) so tests can swap in a fake implementation
+// via _setExecFileForTest below and be guaranteed no real subprocess —
+// least of all `pm2` — is ever spawned, independent of whether module-level
+// mocking of 'child_process' happens to be wired up in a given test runner.
+let execFileImpl = childProcess.execFile;
 
 // Configuration
 const CONFIG = {
@@ -117,8 +124,11 @@ function restartApp() {
     lastRestartTime = now;
     
     log('INFO', `Restarting PM2 app: ${CONFIG.pm2AppName}`);
-    
-    exec(`pm2 restart ${CONFIG.pm2AppName}`, (error, stdout, stderr) => {
+
+    // #963: argv-array execFile — CONFIG.pm2AppName is operator-controlled
+    // (env var), but this removes the shell parse step entirely so it can
+    // never become an injection vector regardless of value.
+    execFileImpl('pm2', ['restart', CONFIG.pm2AppName], (error, stdout, stderr) => {
       isRestarting = false;
       
       if (error) {
@@ -194,9 +204,6 @@ function shutdown(signal) {
   process.exit(0);
 }
 
-process.on('SIGTERM', () => shutdown('SIGTERM'));
-process.on('SIGINT', () => shutdown('SIGINT'));
-
 // Main loop
 async function main() {
   log('INFO', 'SkyNet API Health Monitor started', {
@@ -205,24 +212,46 @@ async function main() {
     checkIntervalMs: CONFIG.checkIntervalMs,
     maxConsecutiveFailures: CONFIG.maxConsecutiveFailures
   });
-  
+
   // Initial check
   await performHealthCheck();
-  
+
   // Schedule periodic checks
   setInterval(performHealthCheck, CONFIG.checkIntervalMs);
 }
 
-// Handle uncaught errors
-process.on('uncaughtException', (err) => {
-  log('ERROR', 'Uncaught exception', { error: err.message, stack: err.stack });
-});
+// #963: only wire up signal handlers / uncaught-error handlers and start the
+// monitor loop when this file is run directly (`node skynet-monitor.js`),
+// not when it's `require()`-d — e.g. by a test that wants to exercise
+// restartApp()/checkApiHealth() in isolation with a mocked child_process,
+// without booting real process-level handlers or a real setInterval loop.
+if (require.main === module) {
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
 
-process.on('unhandledRejection', (reason, promise) => {
-  log('ERROR', 'Unhandled rejection', { reason });
-});
+  // Handle uncaught errors
+  process.on('uncaughtException', (err) => {
+    log('ERROR', 'Uncaught exception', { error: err.message, stack: err.stack });
+  });
 
-main().catch(err => {
-  log('ERROR', 'Monitor failed to start', { error: err.message });
-  process.exit(1);
-});
+  process.on('unhandledRejection', (reason, promise) => {
+    log('ERROR', 'Unhandled rejection', { reason });
+  });
+
+  main().catch(err => {
+    log('ERROR', 'Monitor failed to start', { error: err.message });
+    process.exit(1);
+  });
+}
+
+module.exports = {
+  restartApp,
+  checkApiHealth,
+  performHealthCheck,
+  CONFIG,
+  // Test-only seam: install a fake in place of the real execFile so unit
+  // tests can assert on argv construction without ever spawning `pm2`.
+  _setExecFileForTest(fn) {
+    execFileImpl = fn || childProcess.execFile;
+  },
+};
