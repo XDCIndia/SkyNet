@@ -25,6 +25,12 @@ secrets:
   # empty — no node can connect). May be left empty if no nodes report via
   # ethstats yet.
   ethstatsWsSecret: ""
+  # Secret this release's own agent.xdcNode sidecar reports to ethstats with.
+  # Must equal one of the pipe-delimited entries in ethstatsWsSecret above.
+  # Only required when agent.xdcNode.enabled=true. Injected into the xdc-node
+  # container via a Secret + env-var substitution ($(VAR) in args) — never
+  # rendered as a literal value in the Pod spec.
+  agentEthstatsSecret: ""
 
 # ---------------------------------------------------------------------------
 # Dashboard (Next.js, port 3005)
@@ -113,6 +119,21 @@ postgresql:
     requests:
       cpu: 50m
       memory: 128Mi
+  # postgres:16-alpine creates its "postgres" user at the Alpine-standard
+  # uid/gid 70 (verified against docker-library/postgres's alpine Dockerfile).
+  # If you override postgresql.image to a non-alpine or different-major tag,
+  # confirm the in-image uid/gid still matches before changing these.
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 70
+    runAsGroup: 70
+    fsGroup: 70
+  containerSecurityContext:
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop: ["ALL"]
+    seccompProfile:
+      type: RuntimeDefault
 
 # Used when postgresql.enabled=false. Full connection string, e.g.
 # postgresql://skynet:secret@my-db:5432/skynet — prefer a value sourced from
@@ -140,6 +161,21 @@ redis:
     requests:
       cpu: 25m
       memory: 64Mi
+  # redis:7.4-alpine creates its "redis" user at uid 999 / gid 1000 (verified
+  # against docker-library/redis's alpine Dockerfile). If you override
+  # redis.image to a non-alpine or different-major tag, confirm the in-image
+  # uid/gid still matches before changing these.
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 999
+    runAsGroup: 1000
+    fsGroup: 1000
+  containerSecurityContext:
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop: ["ALL"]
+    seccompProfile:
+      type: RuntimeDefault
 
 # Used when redis.enabled=false, e.g. redis://:secret@my-redis:6379
 externalRedis:
@@ -184,8 +220,12 @@ agent:
     maxPeers: 50
     # Name this node reports to ethstats as.
     ethstatsNodeName: ""
-    # Must be one of the pipe-delimited secrets in secrets.ethstatsWsSecret.
-    ethstatsSecret: ""
+    # RPC/WS APIs exposed by the node. Defaults to a safe read-only set.
+    # `admin` and `debug` grant peer management and internal-state access —
+    # only add them if you understand the exposure (this Service is
+    # ClusterIP by default, but the same port set is reused if you switch
+    # agent.xdcNode.service.type to NodePort/LoadBalancer for P2P — see #978).
+    rpcApi: "eth,net,web3,txpool"
     bootnodes: "enode://e1a69a7d766576e694adc3fc78d801a8a66926cbe8f4fe95b85f3b481444700a5d1b6d440b2715b5bb7cf4824df6a6702740afc8c52b20c72bc8c16f1ccde1f3@149.102.140.32:30303,enode://874589626a2b4fd7c57202533315885815eba51dbc434db88bbbebcec9b22cf2a01eafad2fd61651306fe85321669a30b3f41112eca230137ded24b86e064ba8@5.189.144.192:30303"
     persistence:
       size: 1500Gi
