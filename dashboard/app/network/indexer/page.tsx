@@ -144,7 +144,7 @@ export default function ChainIndexerPage() {
             type="button"
             onClick={load}
             disabled={loading}
-            className="flex items-center gap-1 rounded-md border border-[var(--border-color)] px-3 py-1.5 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] disabled:opacity-50"
+            className="flex items-center gap-1 rounded-md border border-[var(--border-subtle)] px-3 py-1.5 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] disabled:opacity-50"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
             Refresh
@@ -178,7 +178,7 @@ export default function ChainIndexerPage() {
               {chains.map((chain) => (
                 <div
                   key={chain.chainId}
-                  className="rounded-lg border border-[var(--border-color)] bg-[var(--bg-secondary)] p-4"
+                  className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4"
                 >
                   <div className="mb-3 flex items-center justify-between">
                     <span className="text-sm font-medium text-[var(--text-primary)]">
@@ -232,9 +232,9 @@ export default function ChainIndexerPage() {
           {contracts.length === 0 ? (
             <p className="text-xs text-[var(--text-tertiary)]">No contracts registered.</p>
           ) : (
-            <div className="overflow-x-auto rounded-lg border border-[var(--border-color)]">
+            <div className="overflow-x-auto rounded-lg border border-[var(--border-subtle)]">
               <table className="w-full text-left text-xs">
-                <thead className="bg-[var(--bg-secondary)] text-[var(--text-tertiary)]">
+                <thead className="bg-[var(--bg-card)] text-[var(--text-tertiary)]">
                   <tr>
                     <th className="px-3 py-2 font-medium">Contract</th>
                     <th className="px-3 py-2 font-medium">Chain</th>
@@ -244,7 +244,7 @@ export default function ChainIndexerPage() {
                 </thead>
                 <tbody>
                   {contracts.map((c) => (
-                    <tr key={c.id} className="border-t border-[var(--border-color)]">
+                    <tr key={c.id} className="border-t border-[var(--border-subtle)]">
                       <td className="px-3 py-2 text-[var(--text-primary)]">{c.name}</td>
                       <td className="px-3 py-2 text-[var(--text-secondary)]">
                         {CHAIN_LABEL[c.chainId] ?? c.chainId}
@@ -273,9 +273,9 @@ export default function ChainIndexerPage() {
               No decoded events yet — the indexer stores events as it follows the chain tip.
             </p>
           ) : (
-            <div className="overflow-x-auto rounded-lg border border-[var(--border-color)]">
+            <div className="overflow-x-auto rounded-lg border border-[var(--border-subtle)]">
               <table className="w-full text-left text-xs">
-                <thead className="bg-[var(--bg-secondary)] text-[var(--text-tertiary)]">
+                <thead className="bg-[var(--bg-card)] text-[var(--text-tertiary)]">
                   <tr>
                     <th className="px-3 py-2 font-medium">Block</th>
                     <th className="px-3 py-2 font-medium">Event</th>
@@ -288,7 +288,7 @@ export default function ChainIndexerPage() {
                   {events.map((e) => (
                     <tr
                       key={`${e.chainId}-${e.txHash}-${e.logIndex}`}
-                      className="border-t border-[var(--border-color)]"
+                      className="border-t border-[var(--border-subtle)]"
                     >
                       <td className="px-3 py-2 font-mono text-[var(--text-secondary)]">
                         {e.blockNumber.toLocaleString()}

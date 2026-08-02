@@ -63,7 +63,7 @@ export default function PeerMapChart({ peers }: PeerMapChartProps) {
             borderColor: 'rgba(255, 255, 255, 0.06)',
             textStyle: {
               color: 'var(--text-primary)',
-              fontFamily: 'var(--font-fira-sans)',
+              fontFamily: 'var(--font-sans)',
             },
             formatter: (params: any) => {
               if (params.seriesType === 'effectScatter') {

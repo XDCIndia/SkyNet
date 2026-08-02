@@ -175,7 +175,7 @@ export default function ValidatorHealthScorecardPage() {
             </p>
           </div>
           <div className="flex items-center gap-2">
-            <div className="flex rounded-xl border border-[var(--border-default)] bg-[var(--bg-base)]">
+            <div className="flex rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)]">
               {WINDOW_OPTIONS.map((option) => (
                 <button
                   key={option}
@@ -193,7 +193,7 @@ export default function ValidatorHealthScorecardPage() {
             <button
               onClick={() => load(days)}
               disabled={loading}
-              className="flex items-center gap-2 rounded-xl border border-[var(--border-default)] bg-[var(--bg-base)] px-3 py-1.5 text-sm text-[var(--text-tertiary)] hover:text-[var(--text-primary)] disabled:opacity-50"
+              className="flex items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 py-1.5 text-sm text-[var(--text-tertiary)] hover:text-[var(--text-primary)] disabled:opacity-50"
             >
               <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
               Refresh
@@ -212,13 +212,13 @@ export default function ValidatorHealthScorecardPage() {
         {/* Summary cards */}
         {summary && (
           <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-            <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-base)] p-4">
+            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4">
               <div className="flex items-center gap-2 text-xs text-[var(--text-tertiary)]">
                 <Activity className="h-3.5 w-3.5" /> Average score
               </div>
               <div className="mt-1 text-2xl font-medium text-[var(--text-primary)]">{summary.averageScore}</div>
             </div>
-            <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-base)] p-4">
+            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4">
               <div className="flex items-center gap-2 text-xs text-[var(--text-tertiary)]">
                 <ShieldCheck className="h-3.5 w-3.5" /> Healthy (A/B)
               </div>
@@ -227,13 +227,13 @@ export default function ValidatorHealthScorecardPage() {
                 <span className="text-sm font-normal text-[var(--text-tertiary)]"> / {summary.validatorCount}</span>
               </div>
             </div>
-            <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-base)] p-4">
+            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4">
               <div className="flex items-center gap-2 text-xs text-[var(--text-tertiary)]">
                 <AlertTriangle className="h-3.5 w-3.5" /> At risk (D/F)
               </div>
               <div className="mt-1 text-2xl font-medium text-red-500">{summary.atRiskCount}</div>
             </div>
-            <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-base)] p-4">
+            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4">
               <div className="flex items-center gap-2 text-xs text-[var(--text-tertiary)]">
                 <HeartPulse className="h-3.5 w-3.5" /> Penalized now
               </div>
@@ -250,10 +250,10 @@ export default function ValidatorHealthScorecardPage() {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search address or owner…"
-              className="w-full rounded-xl border border-[var(--border-default)] bg-[var(--bg-base)] py-2 pl-9 pr-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:outline-none focus:ring-1 focus:ring-emerald-500/50"
+              className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] py-2 pl-9 pr-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:outline-none focus:ring-1 focus:ring-emerald-500/50"
             />
           </div>
-          <div className="flex rounded-xl border border-[var(--border-default)] bg-[var(--bg-base)]">
+          <div className="flex rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)]">
             {(['all', 'A', 'B', 'C', 'D', 'F'] as const).map((g) => (
               <button
                 key={g}
@@ -271,10 +271,10 @@ export default function ValidatorHealthScorecardPage() {
         </div>
 
         {/* Table */}
-        <div className="overflow-x-auto rounded-xl border border-[var(--border-default)] bg-[var(--bg-base)]">
+        <div className="overflow-x-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)]">
           <table className="w-full text-sm">
             <thead>
-              <tr className="border-b border-[var(--border-default)] text-left text-xs uppercase tracking-wide text-[var(--text-tertiary)]">
+              <tr className="border-b border-[var(--border-subtle)] text-left text-xs uppercase tracking-wide text-[var(--text-tertiary)]">
                 <th className="px-4 py-3">Rank</th>
                 <th className="px-4 py-3">Validator</th>
                 <th className="px-4 py-3">Status</th>
@@ -332,7 +332,7 @@ export default function ValidatorHealthScorecardPage() {
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-2">
-                        <div className="h-1.5 w-24 overflow-hidden rounded-full bg-[var(--border-default)]">
+                        <div className="h-1.5 w-24 overflow-hidden rounded-full bg-[var(--border-subtle)]">
                           <div
                             className={`h-full ${GRADE_BAR[entry.grade]}`}
                             style={{ width: `${entry.score}%` }}

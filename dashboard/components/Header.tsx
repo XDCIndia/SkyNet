@@ -45,7 +45,7 @@ export default function Header({
             <img src="/xdc-logo.png" alt="XDC" width={40} height={40} className="rounded-full" />
           </div>
           <div>
-            <h1 className="text-base lg:text-base font-medium text-[var(--text-primary)]" style={{ fontFamily: 'var(--font-fira-sans)' }}>
+            <h1 className="text-base lg:text-base font-medium text-[var(--text-primary)]" style={{ fontFamily: 'var(--font-sans)' }}>
               Node Dashboard
             </h1>
             <div className="hidden sm:flex items-center gap-2 text-xs flex-wrap">

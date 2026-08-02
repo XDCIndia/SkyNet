@@ -15,7 +15,7 @@ function levelBadge(level: ConcentrationLevel) {
   const styles: Record<string, string> = {
     low: 'bg-[var(--success)]/10 text-[var(--success)] border-[var(--success)]/30',
     moderate: 'bg-[var(--warning)]/10 text-[var(--warning)] border-[var(--warning)]/30',
-    high: 'bg-[var(--error)]/10 text-[var(--error)] border-[var(--error)]/30',
+    high: 'bg-[var(--critical)]/10 text-[var(--critical)] border-[var(--critical)]/30',
   };
   return (
     <span className={`inline-block px-1.5 py-0.5 rounded-xl text-xs font-medium border ${styles[level]}`}>
@@ -27,7 +27,7 @@ function levelBadge(level: ConcentrationLevel) {
 function scoreColor(score: number): string {
   if (score >= 70) return 'text-[var(--success)]';
   if (score >= 40) return 'text-[var(--warning)]';
-  return 'text-[var(--error)]';
+  return 'text-[var(--critical)]';
 }
 
 /**
@@ -80,7 +80,7 @@ export default function HostingConcentrationPanel() {
       </div>
 
       {error && (
-        <p className="text-sm text-[var(--error)]" role="alert">
+        <p className="text-sm text-[var(--critical)]" role="alert">
           {error}
         </p>
       )}

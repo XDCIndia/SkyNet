@@ -166,7 +166,7 @@ export default function SecurityScorecardPage() {
           <>
             {/* Operator identity + live result summary */}
             <section className="grid gap-4 lg:grid-cols-3">
-              <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-base)] p-5 space-y-3">
+              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5 space-y-3">
                 <label className="block text-xs text-[var(--text-tertiary)]" htmlFor="scorecard-operator">
                   Operator / masternode label
                 </label>
@@ -176,7 +176,7 @@ export default function SecurityScorecardPage() {
                   value={operator}
                   onChange={(e) => setOperator(e.target.value)}
                   placeholder="anonymous"
-                  className="w-full rounded-xl border border-[var(--border-default)] bg-transparent px-3 py-2 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] outline-none"
+                  className="w-full rounded-xl border border-[var(--border-subtle)] bg-transparent px-3 py-2 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] outline-none"
                 />
                 <label className="block text-xs text-[var(--text-tertiary)]" htmlFor="scorecard-node">
                   Node ID (optional)
@@ -187,12 +187,12 @@ export default function SecurityScorecardPage() {
                   value={nodeId}
                   onChange={(e) => setNodeId(e.target.value)}
                   placeholder="SkyNet node id"
-                  className="w-full rounded-xl border border-[var(--border-default)] bg-transparent px-3 py-2 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] outline-none"
+                  className="w-full rounded-xl border border-[var(--border-subtle)] bg-transparent px-3 py-2 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] outline-none"
                 />
                 <p className="text-xs text-[var(--text-tertiary)]">{catalog.levelSemantics}.</p>
               </div>
 
-              <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-base)] p-5 flex flex-col items-center justify-center gap-2">
+              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5 flex flex-col items-center justify-center gap-2">
                 <span className={`text-2xl font-medium ${scoreColor(result.score)}`}>
                   {result.score}
                 </span>
@@ -207,7 +207,7 @@ export default function SecurityScorecardPage() {
                 </span>
               </div>
 
-              <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-base)] p-5 space-y-2">
+              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5 space-y-2">
                 <h2 className="text-sm font-medium text-[var(--text-primary)]">Aspect scores</h2>
                 {result.aspectScores.map((aspect) => (
                   <div key={aspect.aspect} className="space-y-1">
@@ -215,9 +215,9 @@ export default function SecurityScorecardPage() {
                       <span className="text-[var(--text-secondary)]">{aspect.label}</span>
                       <span className="text-[var(--text-tertiary)]">{aspect.score}</span>
                     </div>
-                    <div className="h-1.5 rounded-full bg-[var(--border-default)]">
+                    <div className="h-1.5 rounded-full bg-[var(--border-subtle)]">
                       <div
-                        className="h-1.5 rounded-full bg-[var(--accent)]"
+                        className="h-1.5 rounded-full bg-[var(--accent-blue)]"
                         style={{ width: `${aspect.score}%` }}
                       />
                     </div>
@@ -230,7 +230,7 @@ export default function SecurityScorecardPage() {
             {catalog.aspects.map((aspect) => (
               <section
                 key={aspect.id}
-                className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-base)] p-5 space-y-4"
+                className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5 space-y-4"
               >
                 <div>
                   <h2 className="text-sm font-medium text-[var(--text-primary)]">{aspect.label}</h2>
@@ -243,7 +243,7 @@ export default function SecurityScorecardPage() {
                     return (
                       <div
                         key={control.id}
-                        className="rounded-xl border border-[var(--border-default)] p-4 space-y-2"
+                        className="rounded-xl border border-[var(--border-subtle)] p-4 space-y-2"
                       >
                         <div className="flex flex-wrap items-start justify-between gap-2">
                           <div>
@@ -256,7 +256,7 @@ export default function SecurityScorecardPage() {
                             onChange={(e) =>
                               setAnswers((prev) => ({ ...prev, [control.id]: Number(e.target.value) }))
                             }
-                            className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-base)] px-2 py-1 text-xs text-[var(--text-primary)] outline-none"
+                            className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 py-1 text-xs text-[var(--text-primary)] outline-none"
                           >
                             <option value={0}>Level 0 — not implemented</option>
                             {control.levels.map((_, i) => (
@@ -284,7 +284,7 @@ export default function SecurityScorecardPage() {
 
             {/* Gaps */}
             {result.gaps.length > 0 && (
-              <section className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-base)] p-5 space-y-3">
+              <section className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5 space-y-3">
                 <h2 className="flex items-center gap-2 text-sm font-medium text-[var(--text-primary)]">
                   <AlertTriangle className="h-4 w-4 text-amber-500" aria-hidden="true" />
                   Top remediation gaps
@@ -310,7 +310,7 @@ export default function SecurityScorecardPage() {
               <button
                 onClick={save}
                 disabled={saving}
-                className="inline-flex items-center gap-2 rounded-xl bg-[var(--accent)] px-4 py-2 text-sm font-medium text-[var(--bg-base)] disabled:opacity-50"
+                className="inline-flex items-center gap-2 rounded-xl bg-[var(--accent-blue)] px-4 py-2 text-sm font-medium text-[var(--bg-card)] disabled:opacity-50"
               >
                 {saving ? (
                   <RefreshCw className="h-4 w-4 animate-spin" aria-hidden="true" />
@@ -324,7 +324,7 @@ export default function SecurityScorecardPage() {
             </section>
 
             {showTokenInput && (
-              <div className="flex items-center gap-2 rounded-xl border border-[var(--border-default)] bg-[var(--bg-base)] px-3 py-2">
+              <div className="flex items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 py-2">
                 <input
                   type="password"
                   autoComplete="off"
@@ -348,7 +348,7 @@ export default function SecurityScorecardPage() {
                     setTokenDraft('');
                     setShowTokenInput(false);
                   }}
-                  className="rounded-xl bg-[var(--accent)] px-3 py-1 text-xs font-medium text-[var(--bg-base)]"
+                  className="rounded-xl bg-[var(--accent-blue)] px-3 py-1 text-xs font-medium text-[var(--bg-card)]"
                 >
                   Save
                 </button>
@@ -357,12 +357,12 @@ export default function SecurityScorecardPage() {
 
             {/* History */}
             {history.length > 0 && (
-              <section className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-base)] p-5 space-y-3">
+              <section className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5 space-y-3">
                 <h2 className="flex items-center gap-2 text-sm font-medium text-[var(--text-primary)]">
                   <History className="h-4 w-4" aria-hidden="true" />
                   Recent assessments
                 </h2>
-                <ul className="divide-y divide-[var(--border-default)]">
+                <ul className="divide-y divide-[var(--border-subtle)]">
                   {history.map((row) => (
                     <li key={row.id} className="flex items-center justify-between py-2 text-xs">
                       <span className="text-[var(--text-secondary)]">
