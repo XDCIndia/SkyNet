@@ -30,6 +30,55 @@ function generateSecureApiKey(): string {
   return 'xdc_' + randomBytes;
 }
 
+// #1050: this endpoint is open by design (no credential-in-advance model
+// exists for the fleet — ~838 nodes arrive via ethstats, a handful via the
+// agent), so it cannot require auth without breaking legitimate onboarding.
+// These two caps bound the damage of automated farming instead: a hard
+// ceiling on total auto-minted keys (circuit breaker for runaway abuse) and
+// a per-peer-IP burst limit (the actual anti-farming control — a real
+// operator never registers dozens of nodes from one address in an hour).
+// Both are enforced against skynet.nodes.tags, which every row on this path
+// already populates — no new column/migration needed. Not a full fix: an
+// attacker rotating source IPs still mints one key per IP per window, up to
+// the global ceiling; see the PR description for what this does not stop.
+const MAX_AUTO_REGISTERED_NODES_TOTAL = 500; // ~4 in production today
+const MAX_AUTO_REGISTRATIONS_PER_IP_PER_HOUR = 20;
+const AUTO_REGISTRATION_CAP_WINDOW_HOURS = 1;
+
+/**
+ * Fire-and-forget anomaly alert for a capped registration burst. Reuses the
+ * existing skynet.alerts fingerprint-dedup convention (unique partial index
+ * on fingerprint, migration 006) rather than inventing a new channel — same
+ * pattern as lib/threat-intel.ts's raiseAlert. Never throws: an alerting
+ * failure (e.g. table not migrated yet) must not block the 429 response.
+ */
+async function raiseRegistrationCapAlert(
+  scope: 'global' | 'per_ip',
+  peerIp: string
+): Promise<void> {
+  const fingerprint =
+    scope === 'global' ? 'node-registration-cap:global' : `node-registration-cap:${peerIp}`;
+  const severity = scope === 'global' ? 'critical' : 'warning';
+  const title =
+    scope === 'global'
+      ? 'Auto-registration global cap reached'
+      : `Auto-registration burst from ${peerIp}`;
+  const message =
+    scope === 'global'
+      ? `skynet.nodes has reached the auto-registered node ceiling (${MAX_AUTO_REGISTERED_NODES_TOTAL}). New keyless registrations via /api/v1/nodes/identify are being refused until an operator reviews and either raises the limit or prunes stale auto-registered rows.`
+      : `More than ${MAX_AUTO_REGISTRATIONS_PER_IP_PER_HOUR} auto-registrations from ${peerIp} in the last ${AUTO_REGISTRATION_CAP_WINDOW_HOURS} hour(s). Registration refused for this source — investigate for credential farming (#1050).`;
+  try {
+    await query(
+      `INSERT INTO skynet.alerts (severity, title, message, status, fingerprint, triggered_at)
+       VALUES ($1, $2, $3, 'active', $4, NOW())
+       ON CONFLICT (fingerprint) DO UPDATE SET triggered_at = NOW(), status = 'active', message = EXCLUDED.message`,
+      [severity, title, message, fingerprint]
+    );
+  } catch {
+    // alerts table missing or insert failed — never block on this.
+  }
+}
+
 // Parse smart node name to extract components
 // Format: {client}-{version}-{type}-{ip}-{network}
 // Example: geth-v2.6.8-fullnode-65.21.27.213-mainnet
@@ -84,9 +133,19 @@ async function postHandler(request: NextRequest) {
 
   const data = validation.data;
   const apiKey = generateSecureApiKey();
-  
+  // Computed once and reused for both the recovery peer-IP binding (#534)
+  // and the new-registration cap check (#1050) below.
+  const peerIp = getClientIP(request);
+
+  type IdentifyResult =
+    | { rejected: true }
+    | { hostRejected: true; reason: string }
+    | { capped: true; scope: 'global' | 'per_ip'; peerIp: string }
+    | { nodeId: string; name: string; apiKey: string; isNew: false }
+    | { nodeId: string; name: string; apiKey: string; isNew: true; createdAt: Date };
+
   try {
-    const result = await withTransaction(async (client) => {
+    const result = await withTransaction<IdentifyResult>(async (client) => {
       // First, try to find existing node by fingerprint
       // Fingerprint format: coinbase@IP:client_type:network (includes network to prevent mainnet/apothem collision)
       // #204 — schema column is `agent_key`, not `api_key`. The full bearer
@@ -112,7 +171,6 @@ async function postHandler(request: NextRequest) {
         // see #533) must match the fingerprint's IP component. A remote
         // attacker cannot complete TCP from the victim's IP and receive the
         // response; a legitimate restart from the same host/NAT still works.
-        const peerIp = getClientIP(request);
         const fingerprintIp = extractFingerprintIp(data.fingerprint);
         if (!fingerprintIp || peerIp === 'unknown' || peerIp !== fingerprintIp) {
           logger.warn('Node identity recovery rejected: peer IP mismatch', {
@@ -221,6 +279,33 @@ async function postHandler(request: NextRequest) {
         }
       }
 
+      // #1050: bound keyless minting right before we actually mint one —
+      // checked here (not earlier) so SSRF/name-collision handling above
+      // still runs unconditionally, and only requests that would otherwise
+      // succeed are counted against the caps. registrationTag is stored on
+      // the new row below so this same query also serves as the per-IP
+      // burst counter for subsequent requests — no schema change needed,
+      // skynet.nodes.tags is already a flexible column every row here sets.
+      const registrationTag = `registered-from:${peerIp}`;
+      const capCheck = await client.query(
+        `SELECT
+           (SELECT COUNT(*) FROM skynet.nodes WHERE 'auto-registered' = ANY(tags)) AS total_auto,
+           (SELECT COUNT(*) FROM skynet.nodes
+              WHERE 'auto-registered' = ANY(tags)
+                AND $1 = ANY(tags)
+                AND created_at > NOW() - ($2 || ' hours')::interval) AS recent_from_ip`,
+        [registrationTag, String(AUTO_REGISTRATION_CAP_WINDOW_HOURS)]
+      );
+      const totalAuto = Number(capCheck.rows[0]?.total_auto ?? 0);
+      const recentFromIp = Number(capCheck.rows[0]?.recent_from_ip ?? 0);
+
+      if (totalAuto >= MAX_AUTO_REGISTERED_NODES_TOTAL) {
+        return { capped: true as const, scope: 'global' as const, peerIp };
+      }
+      if (recentFromIp >= MAX_AUTO_REGISTRATIONS_PER_IP_PER_HOUR) {
+        return { capped: true as const, scope: 'per_ip' as const, peerIp };
+      }
+
       // Insert new node with fingerprint and smart name metadata
       const nodeResult = await client.query(
         `INSERT INTO skynet.nodes
@@ -235,7 +320,7 @@ async function postHandler(request: NextRequest) {
           data.coinbase || null,
           smartNameInfo?.clientType || data.clientType || 'unknown',
           smartNameInfo?.version || data.clientVersion || null,
-          ['auto-registered', `fingerprint:${data.fingerprint}`, `smart-name:${nodeName}`],
+          ['auto-registered', `fingerprint:${data.fingerprint}`, `smart-name:${nodeName}`, registrationTag],
           data.network || 'mainnet',
           identifyChainId,
         ]
@@ -300,6 +385,25 @@ async function postHandler(request: NextRequest) {
       );
     }
 
+    if ('capped' in result) {
+      // #1050: surface the burst as an operator-facing alert (fingerprint
+      // deduped, so a sustained burst only creates one active row) rather
+      // than only logging it — this is exactly the signal an operator wants.
+      await raiseRegistrationCapAlert(result.scope, result.peerIp);
+      logger.warn('Node auto-registration capped', {
+        scope: result.scope,
+        peerIp: result.peerIp,
+      });
+      return NextResponse.json(
+        {
+          success: false,
+          error: 'Registration temporarily unavailable — capacity limit reached',
+          code: 'REGISTRATION_CAPPED',
+        },
+        { status: 429 }
+      );
+    }
+
     if ('hostRejected' in result) {
       return NextResponse.json(
         { success: false, error: `Invalid host: ${result.reason}` },
@@ -318,7 +422,7 @@ async function postHandler(request: NextRequest) {
         name: result.name,
         apiKey: result.apiKey,
         isNew: result.isNew,
-        ...(result.createdAt && { createdAt: result.createdAt }),
+        ...(result.isNew && { createdAt: result.createdAt }),
       },
       message,
     }, { status: result.isNew ? 201 : 200 });

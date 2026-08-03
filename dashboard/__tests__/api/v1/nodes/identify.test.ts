@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { POST } from '@/app/api/v1/nodes/identify/route';
-import { createMockRequest, mockWithTransaction } from '@/lib/test-utils';
+import { createMockRequest, mockWithTransaction, mockQuery } from '@/lib/test-utils';
 import { extractFingerprintIp } from '@/lib/fingerprint';
 import { hashApiKey } from '@/lib/api-keys';
 
@@ -71,6 +71,7 @@ describe('POST /api/v1/nodes/identify', () => {
     const nodeId = '550e8400-e29b-41d4-a716-446655440000';
     const calls = await runTransaction([
       { rows: [] }, // SELECT by fingerprint → no existing node
+      { rows: [{ total_auto: '0', recent_from_ip: '0' }] }, // #1050 cap check → well under both caps
       { rows: [{ id: nodeId, name: 'xdc-geth-abc', created_at: new Date() }] }, // INSERT node
       { rows: [] }, // INSERT api_keys
       { rows: [] }, // UPDATE agent_key
@@ -102,6 +103,7 @@ describe('POST /api/v1/nodes/identify', () => {
     const nodeId = '880e8400-e29b-41d4-a716-446655440000';
     const calls = await runTransaction([
       { rows: [] }, // SELECT by fingerprint → no existing node
+      { rows: [{ total_auto: '0', recent_from_ip: '0' }] }, // #1050 cap check → well under both caps
       { rows: [{ id: nodeId, name: 'xdc-geth-abc', created_at: new Date() }] }, // INSERT node
       { rows: [] }, // INSERT api_keys
       { rows: [] }, // UPDATE agent_key
@@ -215,6 +217,7 @@ describe('POST /api/v1/nodes/identify', () => {
     const calls = await runTransaction([
       { rows: [] }, // SELECT by fingerprint → none
       { rows: [] }, // SELECT name collision → none
+      { rows: [{ total_auto: '0', recent_from_ip: '0' }] }, // #1050 cap check → well under both caps
       { rows: [{ id: nodeId, name: smartName, created_at: new Date() }] }, // INSERT node
       { rows: [] }, // INSERT api_keys
       { rows: [] }, // UPDATE agent_key
@@ -251,5 +254,146 @@ describe('POST /api/v1/nodes/identify', () => {
     expect(res.status).toBe(400);
     expect(data.success).toBe(false);
     expect(data.error).toMatch(/Invalid host/i);
+  });
+});
+
+// ── #1050: bound keyless auto-registration minting ──────────────────────────
+//
+// The identify endpoint has no auth by design (fleet self-registration), so
+// these tests exercise the two caps that bound farming instead: a per-peer-IP
+// burst limit and a global ceiling on total auto-minted keys. Both are read
+// from a single SELECT issued right before the INSERT (see runTransaction's
+// response ordering below — one extra `{ total_auto, recent_from_ip }` row
+// ahead of the INSERT response in every new-registration test above).
+describe('POST /api/v1/nodes/identify — #1050 registration caps', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockQuery.mockResolvedValue({ rows: [] }); // backs raiseRegistrationCapAlert's INSERT INTO skynet.alerts
+  });
+
+  it('refuses a new registration once the per-IP burst cap is hit, and still leaves no credential minted', async () => {
+    const calls = await runTransaction([
+      { rows: [] }, // SELECT by fingerprint → no existing node
+      { rows: [{ total_auto: '4', recent_from_ip: '20' }] }, // #1050: at the per-IP cap (20)
+    ]);
+
+    const req = createMockRequest('POST', '/api/v1/nodes/identify', {
+      body: validBody(),
+      headers: { 'x-forwarded-for': PUBLIC_IP },
+    });
+
+    const res = await POST(req, {} as never);
+    const data = await res.json();
+
+    expect(res.status).toBe(429);
+    expect(data.success).toBe(false);
+    expect(data.code).toBe('REGISTRATION_CAPPED');
+    // No INSERT INTO skynet.nodes / skynet.api_keys happened — capped before minting.
+    expect(calls.some((c) => c.sql.includes('INSERT INTO skynet.nodes'))).toBe(false);
+    expect(calls.some((c) => c.sql.includes('INSERT INTO skynet.api_keys'))).toBe(false);
+    // No plaintext key leaked in the response.
+    expect(JSON.stringify(data)).not.toMatch(/xdc_[0-9a-f]{64}/);
+  });
+
+  it('fires an operator alert (fingerprint-deduped) when the per-IP cap trips', async () => {
+    await runTransaction([
+      { rows: [] },
+      { rows: [{ total_auto: '4', recent_from_ip: '25' }] }, // over the cap
+    ]);
+
+    const req = createMockRequest('POST', '/api/v1/nodes/identify', {
+      body: validBody(),
+      headers: { 'x-forwarded-for': PUBLIC_IP },
+    });
+
+    await POST(req, {} as never);
+
+    const alertCall = mockQuery.mock.calls.find(([sql]: [string]) =>
+      sql.includes('INSERT INTO skynet.alerts')
+    );
+    expect(alertCall).toBeDefined();
+    const [sql, params] = alertCall as [string, unknown[]];
+    expect(sql).toMatch(/ON CONFLICT \(fingerprint\)/);
+    expect(params).toContain(`node-registration-cap:${PUBLIC_IP}`);
+    expect(params).toContain('warning');
+  });
+
+  it('refuses a new registration once the global auto-registered ceiling is hit', async () => {
+    await runTransaction([
+      { rows: [] }, // SELECT by fingerprint → no existing node
+      { rows: [{ total_auto: '500', recent_from_ip: '1' }] }, // #1050: at the global ceiling (500)
+    ]);
+
+    const req = createMockRequest('POST', '/api/v1/nodes/identify', {
+      body: validBody(),
+      headers: { 'x-forwarded-for': PUBLIC_IP },
+    });
+
+    const res = await POST(req, {} as never);
+    const data = await res.json();
+
+    expect(res.status).toBe(429);
+    expect(data.code).toBe('REGISTRATION_CAPPED');
+
+    const alertCall = mockQuery.mock.calls.find(([sql]: [string]) =>
+      sql.includes('INSERT INTO skynet.alerts')
+    );
+    const [, params] = alertCall as [string, unknown[]];
+    expect(params).toContain('node-registration-cap:global');
+    expect(params).toContain('critical');
+  });
+
+  it('allows a legitimate registration comfortably under the per-IP cap (does not over-block onboarding)', async () => {
+    const nodeId = '990e8400-e29b-41d4-a716-446655440000';
+    await runTransaction([
+      { rows: [] }, // SELECT by fingerprint → no existing node
+      { rows: [{ total_auto: '4', recent_from_ip: '5' }] }, // well under the cap of 20
+      { rows: [{ id: nodeId, name: 'xdc-geth-abc', created_at: new Date() }] }, // INSERT node
+      { rows: [] }, // INSERT api_keys
+      { rows: [] }, // UPDATE agent_key
+    ]);
+
+    const req = createMockRequest('POST', '/api/v1/nodes/identify', {
+      body: validBody(),
+      headers: { 'x-forwarded-for': PUBLIC_IP },
+    });
+
+    const res = await POST(req, {} as never);
+    const data = await res.json();
+
+    expect(res.status).toBe(201);
+    expect(data.success).toBe(true);
+    expect(data.data.isNew).toBe(true);
+    expect(data.data.apiKey).toMatch(/^xdc_[0-9a-f]{64}$/);
+  });
+
+  it('the existing fingerprint recovery path is unaffected by the registration caps (no cap-check query on the recovery branch)', async () => {
+    const nodeId = '660e8400-e29b-41d4-a716-446655440000';
+    const calls = await runTransaction([
+      {
+        rows: [{
+          id: nodeId,
+          name: 'recovered-node',
+          agent_key: 'xdc_existingkey',
+          fingerprint: FINGERPRINT,
+        }],
+      }, // SELECT by fingerprint → existing node (recovery path)
+      { rows: [] }, // UPDATE network
+      { rows: [] }, // UPDATE client info
+    ]);
+
+    const req = createMockRequest('POST', '/api/v1/nodes/identify', {
+      body: validBody(),
+      headers: { 'x-forwarded-for': PUBLIC_IP },
+    });
+
+    const res = await POST(req, {} as never);
+    const data = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(data.data.apiKey).toBe('xdc_existingkey');
+    // Recovery never queries the cap-check SQL — only 3 client.query calls total.
+    expect(calls.length).toBe(3);
+    expect(calls.some((c) => c.sql.includes('total_auto'))).toBe(false);
   });
 });
