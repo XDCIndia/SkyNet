@@ -6679,19 +6679,44 @@ paths:
       description: Paginated audit log with optional filters (actor, action, target, date range).
       tags: [v2, audit]
       parameters:
-        - name: page
+        - name: actor
           in: query
           schema:
-            type: integer
-            minimum: 1
-            default: 1
+            type: string
+        - name: action
+          in: query
+          schema:
+            type: string
+        - name: targetType
+          in: query
+          schema:
+            type: string
+        - name: targetId
+          in: query
+          schema:
+            type: string
+        - name: from
+          in: query
+          description: ISO 8601 start of date range (inclusive).
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          description: ISO 8601 end of date range (inclusive).
+          schema:
+            type: string
+            format: date-time
         - name: limit
           in: query
           schema:
             type: integer
-            minimum: 1
-            maximum: 100
             default: 50
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            default: 0
       responses:
         '200':
           description: Paginated audit entries
@@ -7064,22 +7089,83 @@ paths:
           description: Telemetry node list
   /api/v2/telemetry/otlp/v1/metrics:
     post:
-      summary: Submit telemetry otlp v1 metrics
-      description: Auto-generated scaffold — hand-fill request/response details.
-      tags: [v2]
-      security: []
+      summary: Submit telemetry OTLP v1 metrics
+      operationId: pushTelemetryOtlp
+      description: >-
+        OTLP/HTTP+JSON metrics receiver (#634). Requires the same API-key auth
+        as `/api/v2/telemetry/push`, with `metrics:write` scope (legacy
+        `metrics` accepted). Protobuf bodies (`application/x-protobuf`) are
+        rejected with 415 — use JSON here, or `/api/v2/telemetry/prom/write`
+        for a compressed binary path.
+      tags: [v2, telemetry]
+      parameters:
+        - in: header
+          name: x-node-id
+          required: false
+          schema:
+            type: string
+          description: Target node (master keys only). Falls back to the `nodeId` query parameter, then the API key's own bound node.
+        - name: nodeId
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Target node (master keys only) when `x-node-id` is not set.
       responses:
         '200':
-          description: Success
+          description: Metrics ingested
+        '400':
+          description: Invalid JSON or malformed OTLP payload
+        '401':
+          description: Unauthorized
+        '403':
+          description: API key lacks metrics:write scope
+        '409':
+          description: Node unknown or ambiguous (NODE_UNRESOLVED)
+        '413':
+          description: Batch too large (BATCH_TOO_LARGE)
+        '415':
+          description: application/x-protobuf not supported on this endpoint
+        '429':
+          description: Per-API-key ingestion quota exceeded (QUOTA_EXCEEDED)
   /api/v2/telemetry/prom/write:
     post:
-      summary: Submit telemetry prom write
-      description: Auto-generated scaffold — hand-fill request/response details.
-      tags: [v2]
-      security: []
+      summary: Submit telemetry Prometheus remote-write
+      operationId: pushTelemetryPromWrite
+      description: >-
+        Prometheus remote-write receiver (#634): a snappy-compressed protobuf
+        `prompb.WriteRequest` body. Auth, node binding, and quotas are
+        identical to the OTLP endpoint — the same API-key auth with
+        `metrics:write` scope (legacy `metrics` accepted) is required.
+      tags: [v2, telemetry]
+      parameters:
+        - in: header
+          name: x-node-id
+          required: false
+          schema:
+            type: string
+          description: Target node (master keys only). Falls back to the `nodeId` query parameter, then the API key's own bound node.
+        - name: nodeId
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Target node (master keys only) when `x-node-id` is not set.
       responses:
         '200':
-          description: Success
+          description: Metrics ingested
+        '400':
+          description: Unreadable body or malformed remote-write payload
+        '401':
+          description: Unauthorized
+        '403':
+          description: API key lacks metrics:write scope
+        '409':
+          description: Node unknown or ambiguous (NODE_UNRESOLVED)
+        '413':
+          description: Batch too large (BATCH_TOO_LARGE)
+        '429':
+          description: Per-API-key ingestion quota exceeded (QUOTA_EXCEEDED)
   /api/v2/telemetry/push:
     post:
       summary: Push unified telemetry
@@ -7099,6 +7185,18 @@ paths:
             type: string
             maxLength: 128
           description: Client-supplied dedup key for safe retries / dual-writes.
+        - in: header
+          name: x-node-id
+          required: false
+          schema:
+            type: string
+          description: Target node (master keys only). Falls back to the `nodeId` query parameter, then the API key's own bound node.
+        - name: nodeId
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Target node (master keys only) when `x-node-id` is not set.
       responses:
         '200':
           description: Telemetry accepted (or acknowledged as duplicate)
@@ -7151,13 +7249,18 @@ paths:
         '401':
           description: Unauthorized
     post:
-      summary: Create a watchdog entry
-      operationId: createWatchdog
-      description: Watchdog monitor — register a new watchdog entry.
+      summary: Ping a watchdog entry
+      operationId: pingWatchdog
+      description: >-
+        Cron heartbeat (called by cron/watchdog). Upserts by `name`: creates
+        the watchdog job on first ping, otherwise updates `last_run_at` (and
+        `description`/`expectedIntervalSeconds` if supplied) on an existing
+        one. Always returns 200, including on first creation — this is an
+        idempotent ping, not a strict create.
       tags: [v2, watchdog]
       responses:
-        '201':
-          description: Watchdog entry created
+        '200':
+          description: Watchdog ping recorded (job created if it did not already exist)
         '400':
           description: Validation error
         '401':
