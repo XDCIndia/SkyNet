@@ -71,6 +71,25 @@ AGENT_URL="${AGENT_URL:-https://raw.githubusercontent.com/XDCIndia/SkyNet/main/a
 AGENT_PATH="/usr/local/bin/skynet-agent.sh"
 SERVICE="xdc-skynet-agent"
 
+# #974: expected SHA-256 of the agent, read from THIS checkout rather than
+# fetched alongside the artifact. That is the point — the digest reaches each
+# host out of band from the download, so a substituted AGENT_URL or a MITM'd
+# response cannot also supply a matching hash. Kept in a committed file rather
+# than hardcoded here because a stale hardcoded digest would fail against the
+# correct agent, which is worse than no check: it trains operators to bypass it.
+# __tests__/lib/onboarding-agent-checksum.test.ts asserts the file matches.
+AGENT_SHA_FILE="$(dirname "$0")/../../agents/skyone/agent.sh.sha256"
+EXPECTED_SHA=""
+if [ -r "${AGENT_SHA_FILE}" ]; then
+  EXPECTED_SHA="$(awk '{print $1; exit}' "${AGENT_SHA_FILE}")"
+fi
+if ! printf '%s' "${EXPECTED_SHA}" | grep -qE '^[0-9a-f]{64}$'; then
+  echo "ERROR: cannot read a valid SHA-256 from ${AGENT_SHA_FILE}" >&2
+  echo "Refusing to run: this script replaces the agent on every fleet host, and" >&2
+  echo "doing that without an integrity check is the defect #974 exists to fix." >&2
+  exit 1
+fi
+
 APPLY=0
 VERIFY=0
 ONE_HOST=""
@@ -223,6 +242,16 @@ curl -fsSL "${AGENT_URL}" -o "${AGENT_PATH}.new"
 # Refuse to install an empty or truncated download.
 if [ ! -s "${AGENT_PATH}.new" ] || [ "\$(wc -c < "${AGENT_PATH}.new")" -lt 512 ]; then
   echo "downloaded agent looks truncated — aborting, existing agent left in place" >&2
+  rm -f "${AGENT_PATH}.new"; exit 1
+fi
+# #974: integrity check before the artifact is ever made executable or moved
+# into place. EXPECTED_SHA was interpolated from the local checkout above.
+ACTUAL_SHA="\$(sha256sum "${AGENT_PATH}.new" | awk '{print \$1}')"
+if [ "\$ACTUAL_SHA" != "${EXPECTED_SHA}" ]; then
+  echo "REFUSING TO INSTALL: agent checksum mismatch" >&2
+  echo "  expected: ${EXPECTED_SHA}" >&2
+  echo "  actual:   \$ACTUAL_SHA" >&2
+  echo "existing agent left in place" >&2
   rm -f "${AGENT_PATH}.new"; exit 1
 fi
 chmod +x "${AGENT_PATH}.new"
