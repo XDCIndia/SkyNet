@@ -24,6 +24,23 @@ export async function GET(request: NextRequest) {
     }
     // Use CTE with DISTINCT ON to batch-fetch latest metrics for all nodes
     // instead of per-node LATERAL join (fixes N+1 query pattern - Issue #26)
+    //
+    // The `collected_at` bound is load-bearing, not a filter for correctness.
+    // Without it this DISTINCT ON scans and sorts every row in
+    // skynet.node_metrics — 34.4M rows and growing ~6.5M/day — which exceeded
+    // DB_STATEMENT_TIMEOUT (30s). Authenticated pollers then stacked concurrent
+    // copies, holding connections at 81/100 and timing out sibling endpoints
+    // (/api/v1/fleet/status returned 500 at exactly 30.0s) as collateral damage.
+    //
+    // 5 minutes matches the bound the sibling fleet routes already use
+    // (app/api/v1/fleet/{status,overview}/route.ts). It changes no answer that
+    // matters: this CTE exists to report each node's CURRENT state, and a node
+    // silent for 5 minutes has no current state to report — the LEFT JOIN below
+    // leaves its metric columns NULL, which is the honest result rather than a
+    // stale reading presented as live.
+    //
+    // Measured: bounded plan is an index scan on idx_metrics_collected_at,
+    // cost ~1061; unbounded timed out at 30s.
     const result = await query(`
       WITH latest_metrics AS (
         SELECT DISTINCT ON (node_id)
@@ -31,6 +48,7 @@ export async function GET(request: NextRequest) {
           memory_percent, disk_percent, rpc_latency_ms, is_syncing,
           client_version, collected_at
         FROM skynet.node_metrics
+        WHERE collected_at > NOW() - INTERVAL '5 minutes'
         ORDER BY node_id, collected_at DESC
       )
       SELECT 
