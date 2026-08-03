@@ -23,6 +23,7 @@ import { createHmac } from 'crypto';
 import { query } from '@/lib/db';
 import { logger } from '@/lib/logger';
 import { reportJobRun } from '@/lib/job-monitor';
+import { guardedFetch, GuardedFetchRefusedError } from '@/lib/guarded-fetch';
 
 export const WEBHOOK_SIGNATURE_HEADER = 'X-SkyNet-Signature';
 export const WEBHOOK_DELIVERY_HEADER = 'X-SkyNet-Delivery';
@@ -134,6 +135,15 @@ interface AttemptOutcome {
 /**
  * Single HTTP attempt of a queued delivery. Never throws. redirect:'manual'
  * + non-2xx-as-failure closes the redirect-to-internal-host bypass (#460).
+ *
+ * #965: this is the single fetch chokepoint for every webhook delivery
+ * path in the app (alert channels, event subscriptions, status-page
+ * subscribers, escalation) — row.url was only screened once, at write
+ * time, by webhookUrlValidationError(). guardedFetch() re-screens the
+ * resolved host right before the network call (closing the
+ * registration-time-vs-delivery-time DNS-rebinding window) and refuses
+ * redirects; a refusal surfaces as an ordinary failed attempt (retried with
+ * backoff same as any other network error) rather than a silent success.
  */
 async function attemptDelivery(row: WebhookDeliveryRow): Promise<AttemptOutcome> {
   const t0 = Date.now();
@@ -145,12 +155,12 @@ async function attemptDelivery(row: WebhookDeliveryRow): Promise<AttemptOutcome>
     };
     if (row.signature) headers[WEBHOOK_SIGNATURE_HEADER] = row.signature;
 
-    const res = await fetch(row.url, {
+    const res = await guardedFetch(row.url, {
       method: 'POST',
       headers,
       body: row.payload,
-      redirect: 'manual',
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      context: `webhook delivery ${row.id}`,
     });
 
     const text = await res.text().catch(() => '');
@@ -162,11 +172,15 @@ async function attemptDelivery(row: WebhookDeliveryRow): Promise<AttemptOutcome>
       durationMs: Date.now() - t0,
     };
   } catch (err) {
+    // GuardedFetchRefusedError is already logged loudly (host + reason)
+    // inside guardedFetch — no double-logging needed here, just fold it
+    // into the same failure/retry path as any other delivery error.
+    const error = err instanceof GuardedFetchRefusedError ? err.message : toError(err).message;
     return {
       ok: false,
       responseStatus: null,
       responseBody: null,
-      error: toError(err).message,
+      error,
       durationMs: Date.now() - t0,
     };
   }

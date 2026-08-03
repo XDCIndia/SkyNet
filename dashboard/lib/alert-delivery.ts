@@ -19,6 +19,7 @@ import { publishEvent } from '@/lib/event-subscriptions';
 import { logger } from '@/lib/logger';
 import { getTelegramBreaker, PermanentDestinationError, RateLimitedError } from '@/lib/outbound-breakers';
 import { CircuitBreakerError } from '@/lib/circuit-breaker';
+import { guardedFetch } from '@/lib/guarded-fetch';
 
 /**
  * Fan the alert lifecycle out to user-defined event subscriptions (#755).
@@ -148,6 +149,14 @@ export async function sendTelegramAlert(
  * need a one-shot send. When a secret is configured the payload is signed
  * with HMAC-SHA256 (X-SkyNet-Signature, "sha256=<hex>"); the legacy
  * X-Webhook-Secret header is kept for receivers that still expect it.
+ *
+ * #965: url is operator-supplied (alert_channels.config.url), screened once
+ * at write time only — unlike the durable path (lib/webhook-queue.ts's
+ * attemptDelivery), this direct-send fallback previously had no redirect
+ * policy at all (a plain `fetch` that follows redirects transparently), so
+ * a registered webhook could 302 straight to an internal host with zero
+ * DNS-rebinding required. guardedFetch() closes both gaps: resolve-time
+ * re-screening plus a hard no-redirect policy.
  */
 export async function sendWebhookAlert(
   url: string,
@@ -165,11 +174,12 @@ export async function sendWebhookAlert(
       headers[WEBHOOK_SIGNATURE_HEADER] = signWebhookPayload(body, secret);
     }
 
-    const res = await fetch(url, {
+    const res = await guardedFetch(url, {
       method: 'POST',
       headers,
       body,
       signal: AbortSignal.timeout(10000),
+      context: 'webhook alert (direct fallback)',
     });
     return res.ok;
   } catch {

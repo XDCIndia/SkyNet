@@ -3,6 +3,7 @@ import { query } from '@/lib/db';
 import { logger } from '@/lib/logger';
 import { authenticateRequest, hasPermission, unauthorizedResponse, forbiddenResponse } from '@/lib/auth';
 import { auditLog, extractRequestMeta } from '@/services/audit-log';
+import { guardedFetch } from '@/lib/guarded-fetch';
 
 export const dynamic = 'force-dynamic';
 
@@ -130,13 +131,19 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    // Call admin_addPeer on target node for each enode
+    // Call admin_addPeer on target node for each enode.
+    // #965: rpcUrl is node-supplied (skynet.nodes.rpc_url), screened once at
+    // write time only — guardedFetch() re-screens the resolved host right
+    // before each call and refuses redirects. Admin-gated above and the
+    // per-enode result is only counted, never reflected, so a refusal folds
+    // into the ordinary per-enode failure path exactly like any other
+    // network error.
     let injected = 0;
     let failed = 0;
 
     for (const enode of enodes) {
       try {
-        const rpcRes = await fetch(rpcUrl, {
+        const rpcRes = await guardedFetch(rpcUrl, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -146,6 +153,7 @@ export async function POST(request: NextRequest) {
             id: 1,
           }),
           signal: AbortSignal.timeout(5000),
+          context: `node ${nodeId} add-peer`,
         });
 
         const rpcData = await rpcRes.json();

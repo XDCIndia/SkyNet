@@ -192,7 +192,7 @@ function BlockTimeChart({ data }: { data: number[] }) {
                 y1={chartHeight - (val / maxValue) * chartHeight}
                 x2={data.length * 12 + 20}
                 y2={chartHeight - (val / maxValue) * chartHeight}
-                stroke="rgba(255,255,255,0.05)"
+                stroke="var(--bg-hover)"
                 strokeWidth="0.5"
               />
               <text
@@ -287,7 +287,7 @@ function TransactionsChart({ data }: { data: number[] }) {
                 y1={chartHeight - (val / maxValue) * chartHeight}
                 x2={data.length * 12 + 20}
                 y2={chartHeight - (val / maxValue) * chartHeight}
-                stroke="rgba(255,255,255,0.05)"
+                stroke="var(--bg-hover)"
                 strokeWidth="0.5"
               />
               <text
@@ -352,7 +352,7 @@ function GasUsageChart({ data, gasLimit }: { data: number[]; gasLimit: number })
                 y1={chartHeight - (val / maxValue) * chartHeight}
                 x2={data.length * 12 + 20}
                 y2={chartHeight - (val / maxValue) * chartHeight}
-                stroke="rgba(255,255,255,0.05)"
+                stroke="var(--bg-hover)"
                 strokeWidth="0.5"
               />
               <text
@@ -419,7 +419,7 @@ function EpochProgress({ epoch }: { epoch: NetworkStats['epoch'] }) {
               cy="60"
               r={normalizedRadius}
               fill="transparent"
-              stroke="rgba(255,255,255,0.05)"
+              stroke="var(--bg-hover)"
               strokeWidth={strokeWidth}
             />
             
@@ -495,7 +495,7 @@ function TpsGauge({ tps }: { tps: number }) {
             <path
               d="M 10 60 A 50 50 0 0 1 110 60"
               fill="none"
-              stroke="rgba(255,255,255,0.05)"
+              stroke="var(--bg-hover)"
               strokeWidth="8"
               strokeLinecap="round"
             />

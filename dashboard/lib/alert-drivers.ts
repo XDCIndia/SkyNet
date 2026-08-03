@@ -8,7 +8,19 @@
  *   block delivery to the others.
  * - Node-reported strings (names, messages) are hostile: escaped for Slack
  *   mrkdwn and mention-neutralized for Discord.
+ *
+ * #965: sendSlackAlert/sendDiscordAlert take webhookUrl from
+ * skynet.alert_channels.config — operator-supplied and, unlike the generic
+ * 'webhook' channel type, NOT screened by webhookUrlValidationError() at
+ * save time (app/api/v1/alerts/channels/route.ts's assertWebhookConfigSafe
+ * only checks channelType === 'webhook'; slack/discord configs only get
+ * zod's z.string().url() shape check). These two are converted to
+ * guardedFetch() so the SSRF guard applies regardless of that write-time
+ * gap. sendPagerDutyAlert/sendOpsGenieAlert stay on plain fetch — their
+ * hosts are hardcoded API endpoints, not operator-supplied.
  */
+
+import { guardedFetch } from '@/lib/guarded-fetch';
 
 export type AlertSeverity = 'critical' | 'warning' | 'info';
 
@@ -84,7 +96,7 @@ export async function sendSlackAlert(
     if (payload.message) lines.push(escapeSlack(payload.message));
     const text = `${SEVERITY_EMOJI[payload.severity]} ${lines.join('\n')}`;
 
-    const res = await fetch(webhookUrl, {
+    const res = await guardedFetch(webhookUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -92,6 +104,7 @@ export async function sendSlackAlert(
         blocks: [{ type: 'section', text: { type: 'mrkdwn', text } }],
       }),
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      context: 'slack alert channel',
     });
     return res.ok;
   } catch {
@@ -113,7 +126,7 @@ export async function sendDiscordAlert(
       ? [{ name: 'Node', value: sanitizeDiscord(payload.nodeName).slice(0, 1024), inline: true }]
       : [];
 
-    const res = await fetch(webhookUrl, {
+    const res = await guardedFetch(webhookUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -130,6 +143,7 @@ export async function sendDiscordAlert(
         ],
       }),
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      context: 'discord alert channel',
     });
     // Discord returns 200 or 204 for webhook posts
     return res.ok;

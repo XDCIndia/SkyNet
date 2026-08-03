@@ -37,7 +37,25 @@ module.exports = {
       return {};
     }
 
-    // Map common hex colors to design tokens (extracted from globals.css)
+    // Map common hex colors to design tokens (extracted from globals.css).
+    //
+    // #83 audit: this map is byte-verified against the *current*
+    // app/globals.css (dark :root, plus the [data-theme='light']/.light
+    // block — both are legitimate, since a hardcoded literal may already
+    // match either theme's value for a token). Nine entries were removed
+    // here because they matched **no** current token value in either
+    // theme (e.g. '#94a3b8', '#f9fafb' — stale leftovers from an earlier
+    // palette revision) or only matched a token whose name would be
+    // semantically misleading to suggest for an unrelated hex (e.g.
+    // '#6b7280' exactly equals --tier-offline, a node-status badge color,
+    // not a generic text tone). Two more were corrected to the token they
+    // actually match ('#475569' → --text-dimmed, not --text-secondary;
+    // '#cbd5e1' → --text-on-surface, not --border-subtle). Left
+    // uncorrected, any of these would have made `eslint --fix` silently
+    // apply a wrong-color autofix the moment a matching literal appeared
+    // in a className/style/template-literal context — this rule is
+    // 'error' severity, so nothing before this ever exercised the buggy
+    // entries (0 current violations), but the bug was live.
     const hexToTokenMap = {
       '#0a0e1a': '--bg-body',
       '#111827': '--bg-card',
@@ -46,25 +64,16 @@ module.exports = {
       '#1e90ff': '--accent-blue',
       '#4ba6ff': '--accent-blue-light',
       '#10b981': '--success',
-      '#059669': '--success',
       '#f59e0b': '--warning',
-      '#d97706': '--warning',
       '#ef4444': '--critical',
       '#dc2626': '--critical',
       '#8b5cf6': '--purple',
       '#7c3aed': '--purple',
       '#ec4899': '--pink',
       '#db2777': '--pink',
-      '#f1f5f9': '--text-primary',
-      '#0f172a': '--text-primary',
-      '#94a3b8': '--text-secondary',
-      '#475569': '--text-secondary',
-      '#64748b': '--text-muted',
-      '#4b5563': '--text-muted',
-      '#6b7280': '--text-secondary',
-      '#f9fafb': '--text-primary',
+      '#475569': '--text-dimmed',
+      '#cbd5e1': '--text-on-surface',
       '#e2e8f0': '--border-card',
-      '#cbd5e1': '--border-subtle',
       '#3b82f6': '--accent-blue',
       '#60a5fa': '--accent-blue-light',
     };

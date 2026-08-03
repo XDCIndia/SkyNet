@@ -272,7 +272,7 @@ function NodeTypeBadge({ nodeType, syncMode }: { nodeType?: string; syncMode?: s
   };
   
   return (
-    <span className="text-xs text-[var(--text-secondary)] bg-[rgba(255,255,255,0.05)] px-2 py-0.5 rounded-xl">
+    <span className="text-xs text-[var(--text-secondary)] bg-[var(--bg-hover)] px-2 py-0.5 rounded-xl">
       {getLabel()}
     </span>
   );
@@ -689,13 +689,13 @@ export default function FleetOverview() {
           {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
             <div key={i} className="animate-pulse">
               <div className="p-4 rounded-xl border bg-[var(--bg-card)] border-[var(--border-subtle)]">
-                <div className="h-4 bg-[rgba(255,255,255,0.1)] rounded-xl mb-3 w-2/3"></div>
-                <div className="h-3 bg-[rgba(255,255,255,0.1)] rounded-xl mb-2"></div>
-                <div className="h-3 bg-[rgba(255,255,255,0.1)] rounded-xl mb-4 w-1/2"></div>
+                <div className="h-4 bg-[var(--border-input)] rounded-xl mb-3 w-2/3"></div>
+                <div className="h-3 bg-[var(--border-input)] rounded-xl mb-2"></div>
+                <div className="h-3 bg-[var(--border-input)] rounded-xl mb-4 w-1/2"></div>
                 <div className="space-y-2">
-                  <div className="h-2 bg-[rgba(255,255,255,0.1)] rounded-xl"></div>
-                  <div className="h-2 bg-[rgba(255,255,255,0.1)] rounded-xl"></div>
-                  <div className="h-2 bg-[rgba(255,255,255,0.1)] rounded-xl"></div>
+                  <div className="h-2 bg-[var(--border-input)] rounded-xl"></div>
+                  <div className="h-2 bg-[var(--border-input)] rounded-xl"></div>
+                  <div className="h-2 bg-[var(--border-input)] rounded-xl"></div>
                 </div>
               </div>
             </div>
@@ -810,7 +810,7 @@ export default function FleetOverview() {
 
       {/* Network Health Card */}
       {networkHealth && (
-        <div className="mb-6 p-4 rounded-xl border border-[rgba(30,144,255,0.3)] bg-[rgba(30,144,255,0.05)]">
+        <div className="mb-6 p-4 rounded-xl border border-[var(--border-blue-glow)] bg-[rgba(30,144,255,0.05)]">
           <div className="flex items-center gap-3 mb-3">
             <Globe className="w-5 h-5 text-[var(--accent-blue)]" />
             <h3 className="text-sm font-medium text-[var(--text-primary)]">Network Health</h3>
@@ -925,7 +925,7 @@ export default function FleetOverview() {
           <select
             value={filterRegion}
             onChange={(e) => setFilterRegion(e.target.value)}
-            className="w-full sm:w-auto px-3 py-2 sm:py-1.5 rounded-xl bg-[var(--bg-body)] border border-[rgba(255,255,255,0.1)] text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)] min-h-[44px]"
+            className="w-full sm:w-auto px-3 py-2 sm:py-1.5 rounded-xl bg-[var(--bg-body)] border border-[var(--border-input)] text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)] min-h-[44px]"
           >
             <option value="all">All Regions</option>
             {regions.filter(r => r !== 'all').map(r => (
@@ -936,7 +936,7 @@ export default function FleetOverview() {
           <select
             value={filterRole}
             onChange={(e) => setFilterRole(e.target.value)}
-            className="w-full sm:w-auto px-3 py-2 sm:py-1.5 rounded-xl bg-[var(--bg-body)] border border-[rgba(255,255,255,0.1)] text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)] min-h-[44px]"
+            className="w-full sm:w-auto px-3 py-2 sm:py-1.5 rounded-xl bg-[var(--bg-body)] border border-[var(--border-input)] text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)] min-h-[44px]"
           >
             <option value="all">All Roles</option>
             {roles.filter(r => r !== 'all').map(r => (
@@ -947,7 +947,7 @@ export default function FleetOverview() {
           <select
             value={filterStatus}
             onChange={(e) => setFilterStatus(e.target.value)}
-            className="w-full sm:w-auto px-3 py-2 sm:py-1.5 rounded-xl bg-[var(--bg-body)] border border-[rgba(255,255,255,0.1)] text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)] min-h-[44px]"
+            className="w-full sm:w-auto px-3 py-2 sm:py-1.5 rounded-xl bg-[var(--bg-body)] border border-[var(--border-input)] text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)] min-h-[44px]"
           >
             <option value="all">All Statuses</option>
             {statuses.filter(s => s !== 'all').map(s => (
@@ -960,7 +960,7 @@ export default function FleetOverview() {
             placeholder="Filter by tag..."
             value={filterTag}
             onChange={(e) => setFilterTag(e.target.value)}
-            className="w-full sm:w-auto px-3 py-2 sm:py-1.5 rounded-xl bg-[var(--bg-body)] border border-[rgba(255,255,255,0.1)] text-sm text-[var(--text-primary)] placeholder-[var(--text-secondary)] focus:outline-none focus:border-[var(--accent-blue)] min-h-[44px]"
+            className="w-full sm:w-auto px-3 py-2 sm:py-1.5 rounded-xl bg-[var(--bg-body)] border border-[var(--border-input)] text-sm text-[var(--text-primary)] placeholder-[var(--text-secondary)] focus:outline-none focus:border-[var(--accent-blue)] min-h-[44px]"
           />
           
           {/* Network Filter (Issue #68) */}
@@ -973,7 +973,7 @@ export default function FleetOverview() {
           <div className="flex items-center gap-2 ml-auto">
           <button
             onClick={() => fetchNodes()}
-            className="p-2 rounded-xl transition-colors text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[rgba(255,255,255,0.05)]"
+            className="p-2 rounded-xl transition-colors text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
             title="Refresh nodes"
           >
             <RefreshCw className="w-4 h-4" />
@@ -1011,7 +1011,7 @@ export default function FleetOverview() {
             </button>
             <button 
               onClick={() => handleBulkAction('update')}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[rgba(30,144,255,0.15)] text-[var(--accent-blue)] hover:bg-[rgba(30,144,255,0.25)] transition-colors text-sm"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--accent-blue-glow)] text-[var(--accent-blue)] hover:bg-[rgba(30,144,255,0.25)] transition-colors text-sm"
             >
               <RefreshCw className="w-3.5 h-3.5" />
               Update
@@ -1072,25 +1072,25 @@ export default function FleetOverview() {
                       e.stopPropagation();
                       setShowActions(showActions === node.id ? null : node.id);
                     }}
-                    className="p-1 rounded-xl hover:bg-[rgba(255,255,255,0.1)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors"
+                    className="p-1 rounded-xl hover:bg-[var(--border-input)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors"
                   >
                     <MoreHorizontal className="w-4 h-4" />
                   </button>
                   
                   {showActions === node.id && (
-                    <div className="absolute right-0 top-8 w-40 rounded-xl bg-[var(--bg-card-alt)] border border-[rgba(255,255,255,0.1)] shadow-lg z-10">
+                    <div className="absolute right-0 top-8 w-40 rounded-xl bg-[var(--bg-card-alt)] border border-[var(--border-input)] shadow-lg z-10">
                       <Link href={`/nodes/${node.id}`} onClick={(e) => e.stopPropagation()}>
-                        <button className="w-full px-3 py-2 text-left text-sm text-[var(--text-primary)] hover:bg-[rgba(255,255,255,0.05)] flex items-center gap-2">
+                        <button className="w-full px-3 py-2 text-left text-sm text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-2">
                           <Activity className="w-3.5 h-3.5" /> Details
                         </button>
                       </Link>
-                      <button onClick={(e) => { e.stopPropagation(); handleNodeAction(node.id, 'restart'); }} className="w-full px-3 py-2 text-left text-sm text-[var(--text-primary)] hover:bg-[rgba(255,255,255,0.05)] flex items-center gap-2">
+                      <button onClick={(e) => { e.stopPropagation(); handleNodeAction(node.id, 'restart'); }} className="w-full px-3 py-2 text-left text-sm text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-2">
                         <RotateCcw className="w-3.5 h-3.5" /> Restart
                       </button>
-                      <button onClick={(e) => { e.stopPropagation(); handleNodeAction(node.id, 'logs'); }} className="w-full px-3 py-2 text-left text-sm text-[var(--text-primary)] hover:bg-[rgba(255,255,255,0.05)] flex items-center gap-2">
+                      <button onClick={(e) => { e.stopPropagation(); handleNodeAction(node.id, 'logs'); }} className="w-full px-3 py-2 text-left text-sm text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-2">
                         <Terminal className="w-3.5 h-3.5" /> View Logs
                       </button>
-                      <button onClick={(e) => { e.stopPropagation(); handleNodeAction(node.id, 'edit'); }} className="w-full px-3 py-2 text-left text-sm text-[var(--text-primary)] hover:bg-[rgba(255,255,255,0.05)] flex items-center gap-2">
+                      <button onClick={(e) => { e.stopPropagation(); handleNodeAction(node.id, 'edit'); }} className="w-full px-3 py-2 text-left text-sm text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-2">
                         <Edit3 className="w-3.5 h-3.5" /> Edit
                       </button>
                     </div>
@@ -1129,7 +1129,7 @@ export default function FleetOverview() {
                 )}
                 
                 {/* Block Height Section - PROMINENT */}
-                <div className="mb-3 p-3 rounded-xl bg-[rgba(30,144,255,0.1)] border border-[rgba(30,144,255,0.2)]">
+                <div className="mb-3 p-3 rounded-xl bg-[var(--bg-active)] border border-[rgba(30,144,255,0.2)]">
                   <div className="flex items-center justify-between mb-1">
                     <span className="text-xs text-[var(--text-secondary)]">Block Height</span>
                     <div className="flex items-center gap-2">
@@ -1177,7 +1177,7 @@ export default function FleetOverview() {
                       )}
                     </div>
                   </div>
-                  <div className="w-full h-2 bg-[rgba(255,255,255,0.1)] rounded-full overflow-hidden">
+                  <div className="w-full h-2 bg-[var(--border-input)] rounded-full overflow-hidden">
                     <div 
                       className={`h-full rounded-full transition-all ${
                         (node.syncPercent || 0) > 99 ? 'bg-[var(--success)]' :
@@ -1242,7 +1242,7 @@ export default function FleetOverview() {
                           {node.cpuUsage.toFixed(0)}%
                         </span>
                       </div>
-                      <div className="w-full h-1 bg-[rgba(255,255,255,0.1)] rounded-full overflow-hidden">
+                      <div className="w-full h-1 bg-[var(--border-input)] rounded-full overflow-hidden">
                         <div
                           className="h-full rounded-full transition-all"
                           style={{ 
@@ -1261,7 +1261,7 @@ export default function FleetOverview() {
                           {node.memoryUsage.toFixed(0)}%
                         </span>
                       </div>
-                      <div className="w-full h-1 bg-[rgba(255,255,255,0.1)] rounded-full overflow-hidden">
+                      <div className="w-full h-1 bg-[var(--border-input)] rounded-full overflow-hidden">
                         <div
                           className="h-full rounded-full transition-all"
                           style={{ 
@@ -1280,7 +1280,7 @@ export default function FleetOverview() {
                           {node.diskUsage.toFixed(0)}%
                         </span>
                       </div>
-                      <div className="w-full h-1 bg-[rgba(255,255,255,0.1)] rounded-full overflow-hidden">
+                      <div className="w-full h-1 bg-[var(--border-input)] rounded-full overflow-hidden">
                         <div
                           className="h-full rounded-full transition-all"
                           style={{ 
@@ -1310,12 +1310,12 @@ export default function FleetOverview() {
                 {/* Tags */}
                 <div className="flex flex-wrap gap-1 mt-2">
                   {node.tags.slice(0, 3).map(tag => (
-                    <span key={tag} className="px-1.5 py-0.5 rounded-xl text-xs bg-[rgba(255,255,255,0.05)] text-[var(--text-secondary)]">
+                    <span key={tag} className="px-1.5 py-0.5 rounded-xl text-xs bg-[var(--bg-hover)] text-[var(--text-secondary)]">
                       {tag}
                     </span>
                   ))}
                   {node.tags.length > 3 && (
-                    <span className="px-1.5 py-0.5 rounded-xl text-xs bg-[rgba(255,255,255,0.05)] text-[var(--text-secondary)]">+{node.tags.length - 3}</span>
+                    <span className="px-1.5 py-0.5 rounded-xl text-xs bg-[var(--bg-hover)] text-[var(--text-secondary)]">+{node.tags.length - 3}</span>
                   )}
                 </div>
               </div>
@@ -1438,7 +1438,7 @@ export default function FleetOverview() {
                             <span className="text-[var(--success)] text-xs">✓</span>
                           ) : null}
                         </div>
-                        <div className="w-full h-1.5 bg-[rgba(255,255,255,0.1)] rounded-full overflow-hidden mb-1">
+                        <div className="w-full h-1.5 bg-[var(--border-input)] rounded-full overflow-hidden mb-1">
                           <div 
                             className={`h-full rounded-full transition-all ${
                               (node.syncPercent || 0) > 99 ? 'bg-[var(--success)]' :
@@ -1486,7 +1486,7 @@ export default function FleetOverview() {
                       <div className="flex items-center justify-end gap-1">
                         <Link href={`/nodes/${node.id}`}>
                           <button 
-                            className="p-1.5 rounded-xl hover:bg-[rgba(30,144,255,0.15)] text-[var(--text-secondary)] hover:text-[var(--accent-blue)] transition-colors"
+                            className="p-1.5 rounded-xl hover:bg-[var(--accent-blue-glow)] text-[var(--text-secondary)] hover:text-[var(--accent-blue)] transition-colors"
                             title="Details"
                           >
                             <Activity className="w-4 h-4" />
@@ -1501,7 +1501,7 @@ export default function FleetOverview() {
                         </button>
                         <button 
                           onClick={() => handleNodeAction(node.id, 'logs')}
-                          className="p-1.5 rounded-xl hover:bg-[rgba(30,144,255,0.15)] text-[var(--text-secondary)] hover:text-[var(--accent-blue)] transition-colors"
+                          className="p-1.5 rounded-xl hover:bg-[var(--accent-blue-glow)] text-[var(--text-secondary)] hover:text-[var(--accent-blue)] transition-colors"
                           title="Logs"
                         >
                           <Terminal className="w-4 h-4" />

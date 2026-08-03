@@ -1,0 +1,58 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 0b9fc57..5064ac3 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -286,14 +286,26 @@ jobs:
+ 
+       - name: Wait for dashboard to be ready
+         run: |
++          # #1020: this loop used to fall through with exit 0 after 30 failed
++          # attempts, so a dashboard that never started produced a GREEN
++          # readiness step and the a11y job below then ran against nothing.
++          # `exit 1` in the else-branch is the whole fix: no ready server means
++          # no useful test result, and CI must say so rather than pass quietly.
+           for i in $(seq 1 30); do
+             if curl -sf http://localhost:3005/ > /dev/null 2>&1; then
+               echo "Dashboard is up."
++              ready=1
+               break
+             fi
+             echo "Waiting for dashboard... ($i/30)"
+             sleep 2
+           done
++          if [ "${ready:-0}" != "1" ]; then
++            echo "::error::Dashboard did not become ready after 30 attempts (60s)."
++            echo "--- server log (if any) ---"
++            cat dashboard/server.log 2>/dev/null || echo "(no server.log)"
++            exit 1
++          fi
+ 
+       - name: Run axe a11y tests
+         working-directory: dashboard
+@@ -402,14 +414,26 @@ jobs:
+ 
+       - name: Wait for dashboard to be ready
+         run: |
++          # #1020: this loop used to fall through with exit 0 after 30 failed
++          # attempts, so a dashboard that never started produced a GREEN
++          # readiness step and the a11y job below then ran against nothing.
++          # `exit 1` in the else-branch is the whole fix: no ready server means
++          # no useful test result, and CI must say so rather than pass quietly.
+           for i in $(seq 1 30); do
+             if curl -sf http://localhost:3005/ > /dev/null 2>&1; then
+               echo "Dashboard is up."
++              ready=1
+               break
+             fi
+             echo "Waiting... ($i/30)"
+             sleep 2
+           done
++          if [ "${ready:-0}" != "1" ]; then
++            echo "::error::Dashboard did not become ready after 30 attempts (60s)."
++            echo "--- server log (if any) ---"
++            cat dashboard/server.log 2>/dev/null || echo "(no server.log)"
++            exit 1
++          fi
+ 
+       - name: Run Lighthouse CI
+         working-directory: dashboard

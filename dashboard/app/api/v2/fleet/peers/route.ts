@@ -19,6 +19,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { logger } from '@/lib/logger';
 import { authenticateRequest, unauthorizedResponse } from '@/lib/auth';
+import { guardedFetch } from '@/lib/guarded-fetch';
 
 interface AdminPeer {
   id?: string;          // enode id (public key)
@@ -38,10 +39,19 @@ interface FleetNode {
   rpcUrl: string | null;
 }
 
-/** Call admin_peers on a node via its RPC URL */
+/**
+ * Call admin_peers on a node via its RPC URL.
+ *
+ * #965: rpcUrl comes straight from skynet.nodes.rpc_url — screened once at
+ * write time only. This route requires no more than auth.valid (any
+ * authenticated caller, including a node-scoped key), and echoes the raw
+ * admin_peers response back to the caller — a full-read SSRF oracle if the
+ * host is left unguarded at fetch time. guardedFetch() re-screens the
+ * resolved host immediately before the call and refuses redirects.
+ */
 async function fetchAdminPeers(rpcUrl: string): Promise<AdminPeer[]> {
   try {
-    const response = await fetch(rpcUrl, {
+    const response = await guardedFetch(rpcUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -51,6 +61,7 @@ async function fetchAdminPeers(rpcUrl: string): Promise<AdminPeer[]> {
         params: [],
       }),
       signal: AbortSignal.timeout(5000),
+      context: 'fleet admin_peers',
     });
 
     if (!response.ok) return [];

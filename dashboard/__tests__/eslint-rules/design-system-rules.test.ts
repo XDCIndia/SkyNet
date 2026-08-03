@@ -10,6 +10,7 @@ import { RuleTester } from 'eslint';
 
 import noHexInClassnames from '../../eslint-rules/no-hex-in-classnames.js';
 import noHardcodedHex from '../../eslint-rules/no-hardcoded-hex.js';
+import noHardcodedHexInStyle from '../../eslint-rules/no-hardcoded-hex-in-style.js';
 import noHardcodedColor from '../../eslint-rules/no-hardcoded-color.js';
 import noUndefinedCssVar from '../../eslint-rules/no-undefined-css-var.js';
 import fontSizeScale from '../../eslint-rules/font-size-scale.js';
@@ -216,8 +217,20 @@ describe('no-hardcoded-hex/no-hardcoded-hex (#147)', () => {
       ],
       invalid: [
         {
+          code: `<div className="text-[#111827]" />`,
+          output: `<div className="text-[var(--bg-card)]" />`,
+          errors: 1,
+        },
+        // #83 audit: '#6B7280' used to be (wrongly) mapped to
+        // --text-secondary, which is #A3A3A3/#5D5D5D — not #6B7280 in
+        // either theme. That stale entry (and eight others like it) was
+        // removed from hexToTokenMap: #6B7280 is exactly --tier-offline,
+        // but auto-suggesting a node-status badge token for an arbitrary
+        // grey text color would be a semantically wrong, if
+        // color-accurate, fix. The rule still reports the violation —
+        // just without a token suggestion — so no fix is applied.
+        {
           code: `<div className="text-[#6B7280]" />`,
-          output: `<div className="text-[var(--text-secondary)]" />`,
           errors: 1,
         },
         {
@@ -233,6 +246,72 @@ describe('no-hardcoded-hex/no-hardcoded-hex (#147)', () => {
           code: `<div className="bg-[#0a0e1a] text-[#1E90FF]" />`,
           output: `<div className="bg-[var(--bg-body)] text-[#1E90FF]" />`,
           errors: 2,
+        },
+      ],
+    });
+  });
+});
+
+describe('design-system/no-hardcoded-hex-in-style (#83)', () => {
+  it('passes RuleTester cases', () => {
+    ruleTester.run('no-hardcoded-hex-in-style', noHardcodedHexInStyle as any, {
+      valid: [
+        // design tokens are preferred
+        { code: `<div style={{ background: 'var(--bg-card)' }} />` },
+        { code: `<div className="text-[var(--text-primary)]" />` },
+        // className is out of scope here — already fully owned by
+        // design-system/no-hex-in-classnames (this rule would otherwise
+        // double-report the same `bg-[#hex]` pattern).
+        { code: `<div className="bg-[#1E90FF]" />` },
+        // hex in non-color-bearing object keys is out of scope
+        { code: `const x = { label: '#hex-shaped-but-not-a-color' };` },
+        { code: `<div data-testid="#111827" />` },
+        // globals.css and tailwind.config are exempt
+        { code: `const x = '#1E90FF';`, filename: 'app/globals.css' },
+        {
+          code: `module.exports = { theme: { extend: { colors: { foo: '#1E90FF' } } } };`,
+          filename: 'tailwind.config.ts',
+        },
+      ],
+      invalid: [
+        // The headline gap this rule closes: a hex literal one level
+        // deeper than className/style — the value of a style-object
+        // Property — which no-hardcoded-hex's narrower context check
+        // (immediate JSXAttribute/TemplateElement parent only) never
+        // reaches.
+        {
+          code: `<div style={{ background: '#111827' }} />`,
+          output: `<div style={{ background: 'var(--bg-card)' }} />`,
+          errors: 1,
+        },
+        // A plain "theme" object whose color values later flow into a
+        // real style prop (the app/upgrades/* THEME pattern).
+        {
+          code: `const THEME = { background: '#1E90FF' };`,
+          output: `const THEME = { background: 'var(--accent-blue)' };`,
+          errors: 1,
+        },
+        // SVG presentation attributes carry color directly as a string
+        // Literal via stroke/fill, not className/style.
+        {
+          code: `<circle stroke="#EF4444" />`,
+          output: `<circle stroke="var(--critical)" />`,
+          errors: 1,
+        },
+        {
+          code: `<path fill="#8B5CF6" />`,
+          output: `<path fill="var(--purple)" />`,
+          errors: 1,
+        },
+        // Hex values with no exact token match still get reported — just
+        // without a fix. This is deliberately conservative: #83 audit
+        // found the sibling no-hardcoded-hex.js rule's own token map had
+        // nine stale/wrong entries (removed in this same change) that
+        // would have applied a wrong-color fix had they ever been
+        // reachable, so this rule's map only carries verified matches.
+        {
+          code: `<div style={{ color: '#94a3b8' }} />`,
+          errors: 1,
         },
       ],
     });
@@ -304,9 +383,14 @@ describe('design-system/no-hardcoded-color (#907)', () => {
           code: `<div style={{ color: 'hsla(210, 40%, 96%, 0.5)' }} />`,
           errors: 1,
         },
-        // multiple matches in one literal, neither mapped
+        // Multiple matches in one literal, only one mapped (#83 audit:
+        // rgba(255,255,255,0.1) is now a verified --border-input match;
+        // rgba(0,0,0,0.1) still has no token). Only the mapped one is
+        // fixed — the unmapped one's fixer returns null, so there is no
+        // overlapping-range conflict for the fixer to drop.
         {
           code: `<div style={{ background: 'linear-gradient(90deg, rgba(0,0,0,0.1), rgba(255,255,255,0.1))' }} />`,
+          output: `<div style={{ background: 'linear-gradient(90deg, rgba(0,0,0,0.1), var(--border-input))' }} />`,
           errors: 2,
         },
       ],

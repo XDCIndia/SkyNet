@@ -33,7 +33,13 @@ function stubNode() {
   // route through the same mockQuery in test-utils.ts, and (per the
   // established convention here) it resolves to the already-unwrapped row —
   // matching what the real queryOne() returns — not a {rows: [...]} envelope.
-  mockQuery.mockResolvedValue({ id: 'n1', host: '10.0.0.9', client_type: 'geth', rpc_port: 8545 });
+  //
+  // #965: host must be a public-looking address — this file tests API-key
+  // auth and the rollback opt-in gate, not the SSRF guard (see
+  // __tests__/api/node-actions-ssrf.test.ts for that). skyoneRequest() now
+  // routes through guardedFetch, which would refuse a private/loopback host
+  // before the mocked fetch below is ever called.
+  mockQuery.mockResolvedValue({ id: 'n1', host: '65.21.71.4', client_type: 'geth', rpc_port: 8545 });
 }
 
 describe('v2/nodes/:id/actions (#457)', () => {
@@ -150,7 +156,8 @@ describe('v2/peers/inject (#457)', () => {
     mockQuery.mockImplementation(async (sql: string) => {
       if (sql.includes('FROM skynet.nodes WHERE id')) {
         return {
-          rows: [{ id: 'n1', name: 'node1', rpc_url: 'http://10.0.0.9:8545', client_type: 'geth' }],
+          // #965: public-looking address — see the #965 comment on stubNode() above.
+          rows: [{ id: 'n1', name: 'node1', rpc_url: 'http://65.21.71.4:8545', client_type: 'geth' }],
         };
       }
       if (sql.includes('FROM skynet.nodes n')) {

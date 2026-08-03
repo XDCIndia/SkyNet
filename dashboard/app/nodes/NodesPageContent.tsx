@@ -457,7 +457,7 @@ export default function NodesPageContent() {
           <div className="p-4 rounded-xl border bg-[var(--bg-card)] border-[var(--border-subtle)]">
             <h3 className="text-base font-medium text-[var(--text-primary)] mb-4">Fleet Status</h3>
             <div className="space-y-4">
-              <div className="flex items-center justify-between p-3 rounded-xl bg-[rgba(30,144,255,0.1)]">
+              <div className="flex items-center justify-between p-3 rounded-xl bg-[var(--bg-active)]">
                 <div className="flex items-center gap-2">
                   <Zap className="w-5 h-5 text-[var(--accent-blue)]" />
                   <span className="text-sm text-[var(--text-primary)]">Max Block Height</span>
@@ -731,7 +731,7 @@ export default function NodesPageContent() {
                 )}
 
                 {/* Block Height + Peak + Last Seen */}
-                <div className="mb-3 p-2 rounded-xl bg-[rgba(30,144,255,0.1)]">
+                <div className="mb-3 p-2 rounded-xl bg-[var(--bg-active)]">
                   <div className="flex items-center justify-between mb-1">
                     <span className="text-xs text-[var(--text-secondary)]">Block Height</span>
                     {node.peakBlock && node.peakBlock > 0 && (
@@ -756,7 +756,7 @@ export default function NodesPageContent() {
                       {node.syncPercent.toFixed(2)}%
                     </span>
                   </div>
-                  <div className="w-full h-2 bg-[rgba(255,255,255,0.1)] rounded-full overflow-hidden">
+                  <div className="w-full h-2 bg-[var(--border-input)] rounded-full overflow-hidden">
                     <div
                       className={`h-full rounded-full transition-all ${
                         node.syncPercent > 99
@@ -825,19 +825,19 @@ export default function NodesPageContent() {
                   const disk = presentAgentOnlyMetric(source, node.diskPercent, (v) => `${v.toFixed(0)}%`);
                   return (
                     <div className="mb-3 flex items-center gap-1.5 flex-wrap">
-                      <span className="flex items-center gap-1 px-1.5 py-0.5 rounded-xl bg-[rgba(255,255,255,0.05)] text-xs" title={cpu.tooltip || undefined}>
+                      <span className="flex items-center gap-1 px-1.5 py-0.5 rounded-xl bg-[var(--bg-hover)] text-xs" title={cpu.tooltip || undefined}>
                         <Cpu className="w-2.5 h-2.5 text-[var(--text-secondary)]" />
                         <span style={{ color: cpu.availability === 'value' ? getResourceColor(node.cpuPercent as number) : 'var(--text-muted)' }}>{cpu.display}</span>
                       </span>
-                      <span className="flex items-center gap-1 px-1.5 py-0.5 rounded-xl bg-[rgba(255,255,255,0.05)] text-xs" title={mem.tooltip || undefined}>
+                      <span className="flex items-center gap-1 px-1.5 py-0.5 rounded-xl bg-[var(--bg-hover)] text-xs" title={mem.tooltip || undefined}>
                         <MemoryStick className="w-2.5 h-2.5 text-[var(--text-secondary)]" />
                         <span style={{ color: mem.availability === 'value' ? getResourceColor(node.memoryPercent as number) : 'var(--text-muted)' }}>{mem.display}</span>
                       </span>
-                      <span className="flex items-center gap-1 px-1.5 py-0.5 rounded-xl bg-[rgba(255,255,255,0.05)] text-xs" title={disk.tooltip || undefined}>
+                      <span className="flex items-center gap-1 px-1.5 py-0.5 rounded-xl bg-[var(--bg-hover)] text-xs" title={disk.tooltip || undefined}>
                         <HardDrive className="w-2.5 h-2.5 text-[var(--text-secondary)]" />
                         <span style={{ color: disk.availability === 'value' ? getResourceColor(node.diskPercent as number) : 'var(--text-muted)' }}>{disk.display}</span>
                       </span>
-                      <span className="px-1.5 py-0.5 rounded-xl bg-[rgba(255,255,255,0.05)] text-xs text-[var(--text-secondary)]" title={node.osType || 'Linux'}>
+                      <span className="px-1.5 py-0.5 rounded-xl bg-[var(--bg-hover)] text-xs text-[var(--text-secondary)]" title={node.osType || 'Linux'}>
                         {getOSIcon(node.osType)} {node.osType ? node.osType.split(' ')[0] : 'Linux'}
                       </span>
                     </div>
@@ -866,7 +866,7 @@ export default function NodesPageContent() {
                     <div className="flex items-center justify-between text-xs text-[var(--text-secondary)] mb-2">
                       <span>Health</span>
                       <div className="flex items-center gap-1.5">
-                        <div className="w-16 h-1.5 bg-[rgba(255,255,255,0.1)] rounded-full overflow-hidden">
+                        <div className="w-16 h-1.5 bg-[var(--border-input)] rounded-full overflow-hidden">
                           <div
                             className="h-full rounded-full transition-all"
                             style={{ width: `${score}%`, backgroundColor: hColor }}

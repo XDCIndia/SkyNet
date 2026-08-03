@@ -219,7 +219,7 @@ export default function SocialCard() {
         </button>
         <button
           onClick={handleCopyToClipboard}
-          className="flex items-center gap-2 px-4 py-2 rounded-xl bg-[rgba(255,255,255,0.1)] text-[var(--text-primary)] hover:bg-[rgba(255,255,255,0.15)] transition-colors"
+          className="flex items-center gap-2 px-4 py-2 rounded-xl bg-[var(--border-input)] text-[var(--text-primary)] hover:bg-[rgba(255,255,255,0.15)] transition-colors"
         >
           {copied ? <Check className={`${ICON_NAV} text-[var(--success)]`} /> : <Copy className={ICON_NAV} />}
           {copied ? 'Copied!' : 'Copy Text'}
@@ -241,7 +241,7 @@ export default function SocialCard() {
           {['#XDC', '#XDCNetwork', '#WeAreXDC', '#Blockchain', '#EnterpriseBlockchain', '#Validator', '#DeFi', '#Web3'].map(tag => (
             <span 
               key={tag} 
-              className="px-2 py-1 rounded-full bg-[rgba(30,144,255,0.1)] text-[var(--accent-blue)] text-xs cursor-pointer hover:bg-[rgba(30,144,255,0.2)] transition-colors"
+              className="px-2 py-1 rounded-full bg-[var(--bg-active)] text-[var(--accent-blue)] text-xs cursor-pointer hover:bg-[rgba(30,144,255,0.2)] transition-colors"
               onClick={() => navigator.clipboard.writeText(tag)}
             >
               {tag}
@@ -256,7 +256,7 @@ export default function SocialCard() {
 // Stats Card Component
 function StatsCard({ stats }: { stats: NetworkStats }) {
   return (
-    <div className="rounded-xl overflow-hidden bg-gradient-to-br from-[var(--bg-body)] to-[var(--bg-card)] border border-[rgba(255,255,255,0.1)] p-6">
+    <div className="rounded-xl overflow-hidden bg-gradient-to-br from-[var(--bg-body)] to-[var(--bg-card)] border border-[var(--border-input)] p-6">
       {/* Card Header */}
       <div className="flex items-center justify-between mb-6">
         <div className="flex items-center gap-3">
@@ -303,7 +303,7 @@ function GrowthCard({ stats }: { stats: GrowthStats }) {
   ];
 
   return (
-    <div className="rounded-xl overflow-hidden bg-gradient-to-br from-[var(--bg-body)] to-[var(--bg-card)] border border-[rgba(255,255,255,0.1)] p-6">
+    <div className="rounded-xl overflow-hidden bg-gradient-to-br from-[var(--bg-body)] to-[var(--bg-card)] border border-[var(--border-input)] p-6">
       {/* Card Header */}
       <div className="flex items-center justify-between mb-6">
         <div className="flex items-center gap-3">
@@ -342,7 +342,7 @@ function GrowthCard({ stats }: { stats: GrowthStats }) {
         {metrics.slice(0, 2).map((metric, i) => (
           <div key={i} className="space-y-1">
             <div className="text-xs text-[var(--text-secondary)]">{metric.label}</div>
-            <div className="h-2 bg-[rgba(255,255,255,0.1)] rounded-full overflow-hidden">
+            <div className="h-2 bg-[var(--border-input)] rounded-full overflow-hidden">
               <div 
                 className="h-full rounded-full bg-gradient-to-r from-[var(--accent-blue)] to-[var(--success)]"
                 style={{ width: `${Math.min(100, (1 + metric.growth / 100) * 50)}%` }}
@@ -363,7 +363,7 @@ function GrowthCard({ stats }: { stats: GrowthStats }) {
 // Milestone Card Component
 function MilestoneCard({ data, stats }: { data: MilestoneData; stats: NetworkStats }) {
   return (
-    <div className="rounded-xl overflow-hidden bg-gradient-to-br from-[var(--bg-body)] via-[var(--bg-card)] to-[var(--accent-blue)]/10 border border-[rgba(30,144,255,0.3)] p-6">
+    <div className="rounded-xl overflow-hidden bg-gradient-to-br from-[var(--bg-body)] via-[var(--bg-card)] to-[var(--accent-blue)]/10 border border-[var(--border-blue-glow)] p-6">
       {/* Celebration Header */}
       <div className="text-center mb-6">
         <div className="text-2xl mb-2">🎉</div>

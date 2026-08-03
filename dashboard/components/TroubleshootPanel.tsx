@@ -415,7 +415,7 @@ export default function TroubleshootPanel() {
           icon: Info, 
           color: 'text-[var(--accent-blue)]', 
           bg: 'bg-[rgba(30,144,255,0.15)]',
-          border: 'border-[rgba(30,144,255,0.3)]'
+          border: 'border-[var(--border-blue-glow)]'
         };
     }
   };
@@ -584,13 +584,13 @@ export default function TroubleshootPanel() {
                         {alert.runbookUrl && (
                           <a 
                             href={alert.runbookUrl}
-                            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[rgba(30,144,255,0.15)] text-[var(--accent-blue)] text-xs hover:bg-[rgba(30,144,255,0.25)] transition-colors"
+                            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--accent-blue-glow)] text-[var(--accent-blue)] text-xs hover:bg-[rgba(30,144,255,0.25)] transition-colors"
                           >
                             <BookOpen className="w-3.5 h-3.5" />
                             View Runbook
                           </a>
                         )}
-                        <button className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[rgba(255,255,255,0.1)] text-[var(--text-primary)] text-xs hover:bg-[rgba(255,255,255,0.15)] transition-colors">
+                        <button className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--border-input)] text-[var(--text-primary)] text-xs hover:bg-[rgba(255,255,255,0.15)] transition-colors">
                           <CheckCircle2 className="w-3.5 h-3.5" />
                           Acknowledge
                         </button>
@@ -668,7 +668,7 @@ export default function TroubleshootPanel() {
                             {fix.command && (
                               <button 
                                 onClick={() => handleCopyCommand(fix.command!, `fix-${issue.id}-${i}`)}
-                                className="p-1.5 rounded-xl hover:bg-[rgba(255,255,255,0.1)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors"
+                                className="p-1.5 rounded-xl hover:bg-[var(--border-input)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors"
                               >
                                 {copiedCommand === `fix-${issue.id}-${i}` ? <Check className="w-4 h-4 text-[var(--success)]" /> : <Copy className="w-4 h-4" />}
                               </button>
@@ -787,7 +787,7 @@ export default function TroubleshootPanel() {
                   {commands.map((cmd) => (
                     <div 
                       key={cmd.id} 
-                      className="p-4 rounded-xl bg-[var(--bg-card)] border border-[var(--border-subtle)] hover:border-[rgba(30,144,255,0.3)] transition-colors"
+                      className="p-4 rounded-xl bg-[var(--bg-card)] border border-[var(--border-subtle)] hover:border-[var(--border-blue-glow)] transition-colors"
                     >
                       <div className="flex items-start justify-between mb-2">
                         <div>
@@ -801,14 +801,14 @@ export default function TroubleshootPanel() {
                       <div className="flex items-center gap-2">
                         <button 
                           onClick={() => handleCopyCommand(cmd.command, cmd.id)}
-                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[rgba(255,255,255,0.1)] text-[var(--text-primary)] text-xs hover:bg-[rgba(255,255,255,0.15)] transition-colors"
+                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--border-input)] text-[var(--text-primary)] text-xs hover:bg-[rgba(255,255,255,0.15)] transition-colors"
                         >
                           {copiedCommand === cmd.id ? <Check className="w-3.5 h-3.5 text-[var(--success)]" /> : <Copy className="w-3.5 h-3.5" />}
                           {copiedCommand === cmd.id ? 'Copied!' : 'Copy'}
                         </button>
                         <button 
                           onClick={() => handleRunDiagnostic(cmd)}
-                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[rgba(30,144,255,0.15)] text-[var(--accent-blue)] text-xs hover:bg-[rgba(30,144,255,0.25)] transition-colors"
+                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--accent-blue-glow)] text-[var(--accent-blue)] text-xs hover:bg-[rgba(30,144,255,0.25)] transition-colors"
                         >
                           <Play className="w-3.5 h-3.5" />
                           Run
