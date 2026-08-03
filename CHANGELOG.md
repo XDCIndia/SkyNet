@@ -45,6 +45,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added timing-safe API key comparison
 - Enhanced input validation to prevent SQL injection
 - Hardened `.env` handling: templates remain in git, live `.env` files blocked by `.gitignore` and CI (#144)
+- Closed a length side-channel in `lib/auth.ts`'s master-key comparison by hashing both sides to a fixed width before the constant-time compare (#1052)
+- `authenticateRequest()`'s local-dev fallback (no `API_KEYS` configured) now requires an explicit `ALLOW_INSECURE_AUTH=true` opt-in instead of keying off `NODE_ENV !== 'production'`, so a staging/preview deploy with a missing or typo'd `NODE_ENV` fails closed instead of accepting any bearer token (#1045)
+- Added a repo-wide census guard (`__tests__/lib/write-route-auth-guard.test.ts`) enforcing that every state-changing API route either calls `authenticateRequest()` or carries a reviewed, justified allowlist entry; found and tracked one real gap, `app/api/v2/telemetry/report` (#1049, #1062)
 
 ## [0.2.0] - 2026-02-13
 

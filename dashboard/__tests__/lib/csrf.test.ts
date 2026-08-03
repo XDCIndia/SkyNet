@@ -106,3 +106,72 @@ describe('validateCSRF — protection still applies elsewhere', () => {
     ).toBe(false);
   });
 });
+
+/**
+ * Design-decision pin for audit finding #1049 ("blanket CSRF bypass on any
+ * Bearer request").
+ *
+ * CSRF exists to stop a browser from being tricked into making a
+ * state-changing request that rides on AMBIENT credentials the browser
+ * attaches automatically — cookies. A request carrying an explicit
+ * `Authorization: Bearer` header is not ambient: no browser attaches that
+ * header on its own, so skipping Origin validation for it is the standard,
+ * correct behavior for a pure token API (see the `#304` bypass tested
+ * above) — PROVIDED the app never also authenticates state-changing
+ * requests via a cookie/session that a browser WOULD attach automatically.
+ *
+ * As of this fix, it does not: there is no cookie-based auth path anywhere
+ * in app/ or lib/ (grepped for `.cookies.get(`, `next/headers` cookies(),
+ * `document.cookie`, and reading the `Cookie` header — zero hits), and the
+ * one "session" concept in the codebase (lib/rbac.ts issueSessionToken /
+ * verifySessionToken) is carried via the Authorization header, not a
+ * cookie.
+ *
+ * This guard fails loudly the day someone adds a cookie/session-cookie auth
+ * path, because that is exactly the change that would turn the Bearer
+ * exemption in lib/csrf.ts into a real CSRF hole — at which point the
+ * exemption must be narrowed (e.g. back to the documented
+ * CSRF_EXEMPT_PATHS list) rather than left blanket.
+ */
+describe('validateCSRF — Bearer bypass is safe only because no cookie auth path exists (#1049)', () => {
+  it('has zero cookie-based auth surface in app/ or lib/', () => {
+    const fs = require('node:fs') as typeof import('node:fs');
+    const path = require('node:path') as typeof import('node:path');
+
+    const ROOTS = ['app', 'lib'].map((d) => path.resolve(__dirname, '../../', d));
+    const COOKIE_AUTH_PATTERNS = [
+      /\.cookies\.get\(/,
+      /\bcookies\(\)\.get\(/, // next/headers cookies()
+      /document\.cookie/,
+      /headers\.get\(\s*['"]cookie['"]\s*\)/i,
+    ];
+
+    const offenders: string[] = [];
+
+    function walk(dir: string) {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        if (entry.name === 'node_modules' || entry.name.startsWith('.')) continue;
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          walk(full);
+        } else if (/\.(ts|tsx)$/.test(entry.name) && !/\.test\.(ts|tsx)$/.test(entry.name)) {
+          const content = fs.readFileSync(full, 'utf8');
+          if (COOKIE_AUTH_PATTERNS.some((re) => re.test(content))) {
+            offenders.push(path.relative(path.resolve(__dirname, '../../'), full));
+          }
+        }
+      }
+    }
+
+    for (const root of ROOTS) walk(root);
+
+    expect(
+      offenders,
+      'A cookie-based auth path was found. lib/csrf.ts skips Origin validation ' +
+        'for ANY Authorization: Bearer request on the assumption that nothing in ' +
+        'this app authenticates state-changing requests via a browser-attached ' +
+        'cookie. That assumption just broke — re-scope the CSRF exemption ' +
+        '(e.g. back to CSRF_EXEMPT_PATHS) before merging.'
+    ).toEqual([]);
+  });
+});

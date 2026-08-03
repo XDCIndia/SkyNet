@@ -3,6 +3,25 @@ import crypto from 'crypto';
 import { verifySessionToken } from './rbac';
 import { hashApiKey } from './api-keys';
 
+/**
+ * Constant-time comparison of two secrets that may differ in length.
+ *
+ * `crypto.timingSafeEqual` throws if its two buffers are not the same
+ * length, so a naive "fix" for a length side-channel (comparing raw
+ * `Buffer.from(a)`/`Buffer.from(b)` directly) either has to keep a
+ * length-check fast path — which itself leaks length via timing, since it
+ * bails out before ever calling `timingSafeEqual` — or crashes on mismatched
+ * input. Hashing both sides to a fixed-width (32-byte) digest first removes
+ * the branch entirely: `timingSafeEqual` always runs over two 32-byte
+ * buffers, so the code takes the same path and does the same amount of work
+ * whether the inputs match in length or not (#1052).
+ */
+function timingSafeStringEqual(a: string, b: string): boolean {
+  const aHash = crypto.createHash('sha256').update(a, 'utf8').digest();
+  const bHash = crypto.createHash('sha256').update(b, 'utf8').digest();
+  return crypto.timingSafeEqual(aHash, bHash);
+}
+
 export interface AuthResult {
   valid: boolean;
   nodeId?: string;
@@ -46,18 +65,38 @@ export async function authenticateRequest(req: NextRequest): Promise<AuthResult>
       console.error('AUTH FAIL-CLOSED: API_KEYS not configured in production');
       return { valid: false, error: 'Authentication not configured' };
     }
-    // In non-production, still require a token but accept any non-empty value
-    // so contributors can run locally without setting API_KEYS at all.
-    return { valid: true, permissions: ['*'] };
+
+    // #1045: this branch used to key "insecure mode" off NODE_ENV !==
+    // 'production', which makes the unsafe path (any non-empty bearer token,
+    // full `*` permissions) the DEFAULT whenever NODE_ENV is missing or
+    // typo'd — e.g. a staging/preview deploy that forgot to set
+    // NODE_ENV=production gets silently wide open. Invert it: the insecure
+    // path now requires an explicit opt-in via ALLOW_INSECURE_AUTH=true, so a
+    // missing/mistyped NODE_ENV fails CLOSED instead of open. Contributors
+    // who want the old "run locally without setting API_KEYS at all"
+    // convenience set the flag themselves; this must never be set outside
+    // local development.
+    if (process.env.ALLOW_INSECURE_AUTH === 'true') {
+      console.warn(
+        'AUTH INSECURE MODE: API_KEYS not configured and ALLOW_INSECURE_AUTH=true — ' +
+        'accepting ANY non-empty bearer token with full (*) permissions. ' +
+        'This must never be set outside local development.'
+      );
+      return { valid: true, permissions: ['*'] };
+    }
+
+    console.error(
+      'AUTH FAIL-CLOSED: API_KEYS not configured and ALLOW_INSECURE_AUTH is not set ' +
+      '(refusing all requests). Set ALLOW_INSECURE_AUTH=true for local development, ' +
+      'or configure API_KEYS.'
+    );
+    return { valid: false, error: 'Authentication not configured' };
   }
 
-  // Check if token is a valid master API key (timing-safe comparison)
-  const tokenBuf = Buffer.from(token);
-  const isValidMasterKey = allowedKeys.some((key: string) => {
-    const keyBuf = Buffer.from(key);
-    if (tokenBuf.length !== keyBuf.length) return false;
-    return crypto.timingSafeEqual(tokenBuf, keyBuf);
-  });
+  // Check if token is a valid master API key (timing-safe comparison, and
+  // free of the length side-channel a raw-buffer timingSafeEqual would have
+  // — see timingSafeStringEqual above, #1052).
+  const isValidMasterKey = allowedKeys.some((key: string) => timingSafeStringEqual(token, key));
   if (isValidMasterKey) {
     return {
       valid: true,

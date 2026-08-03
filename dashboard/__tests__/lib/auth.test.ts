@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { NextRequest } from 'next/server';
+import crypto from 'crypto';
 import {
   authenticateRequest,
   isDashboardReadRequest,
@@ -67,6 +68,114 @@ describe('authenticateRequest — auth bypass removed (#161)', () => {
     process.env.API_KEYS = 'real_key';
     const result = await authenticateRequest(req('POST'));
     expect(result.valid).toBe(false);
+  });
+});
+
+describe('authenticateRequest — insecure-auth opt-in required outside production (#1045)', () => {
+  afterEach(() => {
+    process.env = { ...ORIGINAL_ENV };
+  });
+
+  it('fails closed when API_KEYS is unset and NODE_ENV is missing entirely (not just non-production)', async () => {
+    delete (process.env as Record<string, string | undefined>).NODE_ENV;
+    delete (process.env as Record<string, string | undefined>).API_KEYS;
+    delete (process.env as Record<string, string | undefined>).ALLOW_INSECURE_AUTH;
+
+    const result = await authenticateRequest(
+      req('POST', { authorization: 'Bearer anything-at-all' })
+    );
+
+    expect(result.valid).toBe(false);
+    expect(result.error).toMatch(/not configured/i);
+  });
+
+  it('fails closed when API_KEYS is unset and NODE_ENV is a typo (e.g. a staging deploy that forgot "production")', async () => {
+    (process.env as Record<string, string>).NODE_ENV = 'productoin';
+    delete (process.env as Record<string, string | undefined>).API_KEYS;
+    delete (process.env as Record<string, string | undefined>).ALLOW_INSECURE_AUTH;
+
+    const result = await authenticateRequest(
+      req('POST', { authorization: 'Bearer anything-at-all' })
+    );
+
+    expect(result.valid).toBe(false);
+  });
+
+  it('still allows the old local-dev convenience when ALLOW_INSECURE_AUTH=true is explicitly set', async () => {
+    delete (process.env as Record<string, string | undefined>).NODE_ENV;
+    delete (process.env as Record<string, string | undefined>).API_KEYS;
+    (process.env as Record<string, string>).ALLOW_INSECURE_AUTH = 'true';
+
+    const result = await authenticateRequest(
+      req('POST', { authorization: 'Bearer anything-at-all' })
+    );
+
+    expect(result.valid).toBe(true);
+    expect(result.permissions).toEqual(['*']);
+  });
+
+  it('does not let ALLOW_INSECURE_AUTH=true override the production fail-closed path', async () => {
+    (process.env as Record<string, string>).NODE_ENV = 'production';
+    delete (process.env as Record<string, string | undefined>).API_KEYS;
+    (process.env as Record<string, string>).ALLOW_INSECURE_AUTH = 'true';
+
+    const result = await authenticateRequest(
+      req('POST', { authorization: 'Bearer anything-at-all' })
+    );
+
+    expect(result.valid).toBe(false);
+  });
+});
+
+describe('authenticateRequest — master-key comparison has no length side-channel (#1052)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    process.env = { ...ORIGINAL_ENV };
+  });
+
+  it('hashes both sides to a fixed width before the constant-time compare, for a length-mismatched token', async () => {
+    process.env.API_KEYS = 'a-fairly-long-master-key-value';
+    const hashSpy = vi.spyOn(crypto, 'createHash');
+    const timingSpy = vi.spyOn(crypto, 'timingSafeEqual');
+
+    // Deliberately a very different length from the configured key — the old
+    // implementation compared raw buffers and bailed out via a length check
+    // BEFORE ever calling timingSafeEqual, so timingSafeEqual was never
+    // reached for a mismatched length. The fixed implementation always
+    // hashes first, so both crypto.createHash and crypto.timingSafeEqual run
+    // regardless of whether the lengths happen to match.
+    const result = await authenticateRequest(
+      req('POST', { authorization: 'Bearer x' })
+    );
+
+    expect(result.valid).toBe(false);
+    expect(hashSpy).toHaveBeenCalledWith('sha256');
+    expect(timingSpy).toHaveBeenCalled();
+    // Every timingSafeEqual call must be over equal-length (digest) buffers —
+    // a SHA-256 digest is always 32 bytes — never over the raw, unequal-length
+    // token/key buffers directly.
+    for (const call of timingSpy.mock.calls) {
+      const [a, b] = call as unknown as [Buffer, Buffer];
+      expect(a.length).toBe(32);
+      expect(b.length).toBe(32);
+    }
+  });
+
+  it('still rejects a length-mismatched token as invalid (no false accept)', async () => {
+    process.env.API_KEYS = 'a-fairly-long-master-key-value';
+    const result = await authenticateRequest(
+      req('POST', { authorization: 'Bearer short' })
+    );
+    expect(result.valid).toBe(false);
+  });
+
+  it('still accepts the exact configured master key', async () => {
+    process.env.API_KEYS = 'a-fairly-long-master-key-value';
+    const result = await authenticateRequest(
+      req('POST', { authorization: 'Bearer a-fairly-long-master-key-value' })
+    );
+    expect(result.valid).toBe(true);
+    expect(result.permissions).toEqual(['*']);
   });
 });
 
