@@ -3,8 +3,9 @@ import { query, withTransaction } from '@/lib/db';
 import { queryWithResilience } from '@/lib/db/resilient-client';
 import { authenticateRequest, unauthorizedResponse, forbiddenResponse } from '@/lib/auth';
 import { chainIdForNetwork } from '@/lib/chain-id';
-import { safeForLog } from '@/lib/logger';
+import { safeForLog, logger } from '@/lib/logger';
 import { normalizeHeartbeatBody } from '@/lib/heartbeat-normalize';
+import { guardedFetch, GuardedFetchRefusedError } from '@/lib/guarded-fetch';
 
 // Severity levels for incident classification (Issue #511)
 type Severity = 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
@@ -692,11 +693,16 @@ async function checkRethFCUStatus(nodeId: string): Promise<void> {
       ],
     };
 
-    const response = await fetch(node.rpc_url, {
+    // #965: node.rpc_url is a node-supplied value, screened at registration
+    // time (hostValidationError) but not re-checked here before this
+    // (mutating!) engine_forkchoiceUpdatedV1 call goes out — guardedFetch
+    // re-screens the resolved host right before the network call.
+    const response = await guardedFetch(node.rpc_url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
       signal: AbortSignal.timeout(5000),
+      context: `node ${nodeId} FCU`,
     });
 
     if (!response.ok) return;
@@ -718,6 +724,12 @@ async function checkRethFCUStatus(nodeId: string): Promise<void> {
       console.warn(`[FCU] Reth node ${nodeId} reports FCU=SYNCING`);
     }
   } catch (err: any) {
+    if (err instanceof GuardedFetchRefusedError) {
+      // Loud and attributable — never fold into the same silent debug path
+      // as an ordinary "engine API not exposed" failure.
+      logger.warn(`[FCU] ${nodeId} egress refused`, { nodeId, hostname: err.hostname, reason: err.reason });
+      return;
+    }
     // Non-fatal — engine API may not be exposed
     console.debug(`[FCU] ${nodeId} FCU check skipped: ${err.message}`);
   }

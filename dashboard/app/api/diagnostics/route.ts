@@ -2,11 +2,48 @@ import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { authenticateRequest, hasPermission, unauthorizedResponse, forbiddenResponse } from '@/lib/auth';
 import { hostValidationError } from '@/lib/public-host';
+import { guardedFetch, GuardedFetchRefusedError } from '@/lib/guarded-fetch';
 import { HOST_TELEMETRY_SQL } from '@/lib/node-metrics-stream';
 import { exec } from 'child_process';
 import { promisify } from 'util';
 
 const execAsync = promisify(exec);
+
+/**
+ * #965: JSON-RPC call against a node-supplied host via guardedFetch — the
+ * write-time hostValidationError() check above only screened the STRING at
+ * registration time; this re-screens the resolved host RIGHT BEFORE the
+ * network call (DNS-rebinding re-check) and refuses redirects. A refusal is
+ * surfaced as `blocked: true` with the stated reason — never silently
+ * folded into a default value that would render as healthy/empty data.
+ */
+async function nodeRpcCall(
+  host: string,
+  method: string,
+  params: unknown[],
+  nodeId: string,
+  timeoutMs = 5000
+): Promise<{ ok: true; result: unknown } | { ok: false; blocked: boolean; error: string }> {
+  try {
+    const response = await guardedFetch(host, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', method, params, id: 1 }),
+      signal: AbortSignal.timeout(timeoutMs),
+      context: `node ${nodeId}`,
+    });
+    const data = await response.json();
+    if (data.error) {
+      return { ok: false, blocked: false, error: data.error.message ?? 'RPC error' };
+    }
+    return { ok: true, result: data.result };
+  } catch (error) {
+    if (error instanceof GuardedFetchRefusedError) {
+      return { ok: false, blocked: true, error: `egress refused: ${error.reason}` };
+    }
+    return { ok: false, blocked: false, error: error instanceof Error ? error.message : 'Unknown error' };
+  }
+}
 
 // POST /api/diagnostics - Run diagnostics on a node (admin only — #547:
 // probes node.host and returns per-method results/errors, a readable SSRF
@@ -66,31 +103,20 @@ export async function POST(request: NextRequest) {
       case 'health_check': {
         // Check node health via RPC
         const startTime = Date.now();
-        try {
-          const response = await fetch(node.host, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              jsonrpc: '2.0',
-              method: 'eth_syncing',
-              params: [],
-              id: 1,
-            }),
-            signal: AbortSignal.timeout(5000),
-          });
-          const latency = Date.now() - startTime;
-          const data = await response.json();
-          
+        const call = await nodeRpcCall(node.host, 'eth_syncing', [], nodeId, 5000);
+        const latency = Date.now() - startTime;
+
+        if (call.ok) {
           diagnosticData = {
             status: 'healthy',
             rpcLatency: latency,
-            syncing: data.result,
+            syncing: call.result,
             timestamp: new Date().toISOString(),
           };
-        } catch (error) {
+        } else {
           diagnosticData = {
-            status: 'unhealthy',
-            error: error instanceof Error ? error.message : 'Unknown error',
+            status: call.blocked ? 'blocked' : 'unhealthy',
+            error: call.error,
             timestamp: new Date().toISOString(),
           };
         }
@@ -99,42 +125,42 @@ export async function POST(request: NextRequest) {
 
       case 'sync_status': {
         const [syncing, blockNumber, peers] = await Promise.all([
-          fetch(node.host, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ jsonrpc: '2.0', method: 'eth_syncing', params: [], id: 1 }),
-          }).then(r => r.json()).catch(() => ({ result: null })),
-          fetch(node.host, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ jsonrpc: '2.0', method: 'eth_blockNumber', params: [], id: 1 }),
-          }).then(r => r.json()).catch(() => ({ result: '0x0' })),
-          fetch(node.host, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ jsonrpc: '2.0', method: 'admin_peers', params: [], id: 1 }),
-          }).then(r => r.json()).catch(() => ({ result: [] })),
+          nodeRpcCall(node.host, 'eth_syncing', [], nodeId),
+          nodeRpcCall(node.host, 'eth_blockNumber', [], nodeId),
+          nodeRpcCall(node.host, 'admin_peers', [], nodeId),
         ]);
 
-        const currentBlock = parseInt(blockNumber.result || '0x0', 16);
+        // #965: a refused/failed call surfaces as null/blocked, never as a
+        // fabricated 0x0 block or empty peer list that would read as "node
+        // is at height 0 with no peers" — that used to be indistinguishable
+        // from a genuinely stalled node.
+        const blocked = [syncing, blockNumber, peers].some((c) => !c.ok && c.blocked);
         diagnosticData = {
-          currentBlock,
-          syncing: syncing.result,
-          peerCount: peers.result?.length || 0,
+          currentBlock: blockNumber.ok ? parseInt((blockNumber.result as string) || '0x0', 16) : null,
+          syncing: syncing.ok ? syncing.result : null,
+          peerCount: peers.ok ? (peers.result as unknown[])?.length ?? 0 : null,
+          blocked,
+          errors: [syncing, blockNumber, peers]
+            .filter((c): c is { ok: false; blocked: boolean; error: string } => !c.ok)
+            .map((c) => c.error),
           timestamp: new Date().toISOString(),
         };
         break;
       }
 
       case 'peer_discovery': {
-        const peersResponse = await fetch(node.host, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ jsonrpc: '2.0', method: 'admin_peers', params: [], id: 1 }),
-        });
-        const peersData = await peersResponse.json();
-        
-        const peers = peersData.result || [];
+        const call = await nodeRpcCall(node.host, 'admin_peers', [], nodeId);
+
+        if (!call.ok) {
+          diagnosticData = {
+            blocked: call.blocked,
+            error: call.error,
+            timestamp: new Date().toISOString(),
+          };
+          break;
+        }
+
+        const peers = (call.result as any[]) || [];
         const inbound = peers.filter((p: any) => p.network?.inbound).length;
         const outbound = peers.filter((p: any) => !p.network?.inbound).length;
 
@@ -204,28 +230,17 @@ export async function POST(request: NextRequest) {
         
         for (const method of methods) {
           const startTime = Date.now();
-          try {
-            const response = await fetch(node.host, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ jsonrpc: '2.0', method, params: [], id: 1 }),
-              signal: AbortSignal.timeout(5000),
-            });
-            const latency = Date.now() - startTime;
-            const data = await response.json();
-            
+          const call = await nodeRpcCall(node.host, method, [], nodeId, 5000);
+          const latency = Date.now() - startTime;
+
+          if (call.ok) {
+            tests.push({ method, status: 'success', latency, error: undefined });
+          } else {
             tests.push({
               method,
-              status: data.error ? 'error' : 'success',
+              status: call.blocked ? 'blocked' : 'failed',
               latency,
-              error: data.error?.message,
-            });
-          } catch (error) {
-            tests.push({
-              method,
-              status: 'failed',
-              latency: Date.now() - startTime,
-              error: error instanceof Error ? error.message : 'Unknown error',
+              error: call.error,
             });
           }
         }
