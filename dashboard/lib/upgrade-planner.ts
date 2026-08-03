@@ -15,11 +15,13 @@ import { logger } from './logger';
  * "Remote auto-update disabled"). Routing upgrade plans through it would
  * reintroduce exactly the risk that change removed.
  *
- * So the enqueue below stays, and `assertAgentExecutableCommand()` makes the
- * gap loud at write time instead of letting operators believe a scheduled
- * upgrade will execute. Making upgrades genuinely executable needs a design
- * decision about safe remote upgrade (signed artefacts, operator approval at
- * the node, or a pull-based flow) — see the follow-up issue.
+ * So `executeUpgradePlan` and `continueUpgradePlan` no longer enqueue this
+ * command at all: `assertAgentExecutableCommand()` fails the request closed
+ * (throws `UpgradeNotAgentExecutableError`) before any command_queue write,
+ * so the API refuses with an actionable reason instead of reporting success
+ * for an operation that provably does nothing. Making upgrades genuinely
+ * executable needs a design decision about safe remote upgrade (signed
+ * artefacts, operator approval at the node, or a pull-based flow) — see #845.
  */
 const UPGRADE_COMMAND = 'upgrade';
 
@@ -27,12 +29,32 @@ const UPGRADE_COMMAND = 'upgrade';
 const AGENT_EXECUTABLE_COMMANDS = new Set(['restart', 'update', 'add_peers']);
 
 /**
- * Log loudly when we enqueue something no agent will execute.
+ * Thrown to fail a scheduling request closed (#845) instead of enqueueing a
+ * command_queue row no agent will ever pick up. API routes should map this to
+ * a 4xx with `error.message` surfaced to the caller.
+ */
+export class UpgradeNotAgentExecutableError extends Error {
+  constructor(command: string) {
+    super(
+      `Cannot schedule this upgrade: no fleet agent implements the '${command}' command ` +
+        '(agents/skyone/agent.sh has no matching case and would reply "Unknown command", ' +
+        'so the row would be fetched and silently discarded). Enabling real remote upgrades ' +
+        'requires the safe remote-upgrade design decided in #845 (operator approval, ' +
+        "signed artefacts, or a pull-based signed manifest) — routing through the existing " +
+        "'update' command is not an option, since that handler was deliberately disabled as " +
+        'a remote-code-execution vector in #450.'
+    );
+    this.name = 'UpgradeNotAgentExecutableError';
+  }
+}
+
+/**
+ * Refuse to schedule a command no agent will execute, loudly.
  *
- * Non-throwing on purpose: the plan rows, batching and audit trail are all still
- * useful, and throwing here would break upgrade planning entirely rather than
- * merely marking it unexecutable. But it must never be silent — a queued
- * command that is fetched and dropped is indistinguishable from success.
+ * Throws on purpose: a queued command that is fetched and dropped is
+ * indistinguishable from success, and the worst outcome here is reporting
+ * success for an operation that provably does nothing. Callers must invoke
+ * this before performing any command_queue writes so the refusal is clean.
  */
 function assertAgentExecutableCommand(command: string, planId: number): void {
   if (AGENT_EXECUTABLE_COMMANDS.has(command)) return;
@@ -41,9 +63,10 @@ function assertAgentExecutableCommand(command: string, planId: number): void {
     planId,
     detail:
       'agents/skyone/agent.sh has no handler for this command and will reply ' +
-      '"Unknown command". The queued row will be fetched and discarded, so the ' +
-      'upgrade will NOT execute at the node. See #450 for why `update` is disabled.',
+      '"Unknown command". Refusing to schedule rather than enqueueing a command ' +
+      'that will NOT execute at the node. See #450 for why `update` is disabled.',
   });
+  throw new UpgradeNotAgentExecutableError(command);
 }
 
 
@@ -130,6 +153,10 @@ export async function executeUpgradePlan(
     throw new Error('Plan has no nodes');
   }
 
+  // Fail closed (#845): refuse before any writes rather than enqueueing a
+  // command_queue row no agent will execute.
+  assertAgentExecutableCommand(UPGRADE_COMMAND, planId);
+
   const nodesResult = await query(
     `SELECT id, name, client_version FROM skynet.nodes WHERE id = ANY($1)`,
     [nodeIds]
@@ -172,7 +199,6 @@ export async function executeUpgradePlan(
     }
 
     for (const nodeId of firstBatch) {
-      assertAgentExecutableCommand(UPGRADE_COMMAND, planId);
       await client.query(
         `INSERT INTO skynet.command_queue
            (node_id, command, params, status, source, upgrade_plan_id)
@@ -289,6 +315,10 @@ export async function continueUpgradePlan(
 
   const nextBatch = pendingNodes.slice(0, batchSize);
 
+  // Fail closed (#845): refuse before any writes rather than enqueueing a
+  // command_queue row no agent will execute.
+  assertAgentExecutableCommand(UPGRADE_COMMAND, planId);
+
   await withTransaction(async (client) => {
     for (const node of nextBatch) {
       await client.query(
@@ -298,7 +328,6 @@ export async function continueUpgradePlan(
         [planId, node.node_id]
       );
 
-      assertAgentExecutableCommand(UPGRADE_COMMAND, planId);
       await client.query(
         `INSERT INTO skynet.command_queue
            (node_id, command, params, status, source, upgrade_plan_id)

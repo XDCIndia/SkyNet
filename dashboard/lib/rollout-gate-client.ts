@@ -108,11 +108,11 @@ export async function evaluateGate(
 }
 
 /**
- * POST /api/upgrades/[id]/continue — unlock the next batch (#780). Enqueues
- * `command = 'upgrade'` into skynet.command_queue via lib/upgrade-planner.ts;
- * that command is not implemented by agents/skyone/agent.sh (see
- * UPGRADE_COMMAND there), so this advances the plan's own bookkeeping without
- * the node necessarily applying anything yet — see #845.
+ * POST /api/upgrades/[id]/continue — unlock the next batch (#780). As of
+ * #845, the route refuses with 501 instead: no agent implements the
+ * `upgrade` command in lib/upgrade-planner.ts, so nothing is written to
+ * skynet.command_queue or the plan's progress rows until a safe
+ * remote-upgrade design is chosen.
  */
 export async function continueUpgradePlan(
   planId: number,
