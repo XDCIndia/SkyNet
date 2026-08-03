@@ -192,6 +192,50 @@ npm run format
 - API routes: `route.ts` (Next.js convention)
 - Tests: `*.test.ts` or `*.test.tsx`
 
+### File Size — Split When Touched, Not On a Schedule
+
+SkyNet ships to production multiple times a day. A file's line count is not
+itself a defect, and a bulk pass to shrink "long" files produces a diff that
+is too large to meaningfully review while carrying zero functional benefit —
+all downside, no upside. So we don't schedule file-size cleanups (see #992).
+
+Instead, split a file **as part of** a feature/fix PR that already touches
+it, when — and only when — the split has a concrete, local payoff:
+
+- **Split when:** a single function mixes multiple, independently-testable
+  responsibilities (e.g. one component renders several unrelated tabs, each
+  with its own data model and handlers), or a file is a proven collision
+  hotspot for concurrent work and the pieces don't actually share state.
+- **Don't split for line count alone.** A long file is often fine as-is:
+  - Length coming from explanatory comments recording *why* code is the way
+    it is (this codebase deliberately keeps that context near the code it
+    explains — don't scatter it across files to hit a number).
+  - A cohesive single responsibility with many small, independent, already
+    well-named functions (e.g. a job registry or an alert-engine module with
+    one function per alert type) — moving each to its own file adds file
+    count without reducing anything real.
+  - A page already decomposed into clearly named sub-components/sections
+    within the file — the boundaries that matter already exist; new files
+    would just move them.
+  - Generated, vendored, or fixture/snapshot content.
+
+When you do split, keep it **behavior-preserving**: pure code motion, no
+logic changes bundled in, exports either stay stable or every importer is
+updated in the same commit, and the change is verified with `tsc`, lint, and
+the full test suite exactly as any other PR would be.
+
+Case in point: `app/alerts/page.tsx` (2523 lines) was split in #992 because
+`AlertsPage` was a single ~1300-line function juggling six independent tabs
+(active alerts, rules, channels, history, webhook deliveries, contract
+watches), each with its own fetch/handlers — a real, concrete multi-
+responsibility problem, not just a big number. `app/nodes/[id]/page.tsx` has
+the same six-tab-god-component shape and is a good candidate for the same
+treatment next time it's substantially touched — it was deliberately left
+alone here to keep this PR's diff reviewable. Most of the other files that
+show up on a ">1000 lines" scan (e.g. `lib/alert-engine.ts`,
+`services/background-jobs.ts`, `components/stats/StatsNodeTable.tsx`) did
+not meet the bar above and were left as-is.
+
 ## 🧪 Testing
 
 ### Running Tests
