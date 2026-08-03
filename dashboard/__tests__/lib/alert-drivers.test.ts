@@ -40,15 +40,24 @@ describe('Alert Drivers (#497)', () => {
     });
   });
 
+  // #965: sendSlackAlert/sendDiscordAlert now route through guardedFetch,
+  // which re-resolves the hostname at fetch time. Using IP literals here
+  // (rather than the real hooks.slack.com / discord.com hosts) keeps these
+  // tests from ever attempting a real DNS lookup — resolveTimeHostError()
+  // short-circuits on IP literals without touching the network. See
+  // alert-drivers-ssrf.test.ts for the guard-specific coverage.
+  const SLACK_URL = 'https://65.21.71.4/services/T/B/X';
+  const DISCORD_URL = 'https://65.21.71.4/api/webhooks/1/abc';
+
   describe('sendSlackAlert', () => {
     it('posts a Block Kit payload to the webhook with a timeout signal', async () => {
       mockFetch.mockResolvedValueOnce({ ok: true });
 
-      const ok = await sendSlackAlert('https://hooks.slack.com/services/T/B/X', basePayload);
+      const ok = await sendSlackAlert(SLACK_URL, basePayload);
 
       expect(ok).toBe(true);
       const [url, opts] = mockFetch.mock.calls[0];
-      expect(url).toBe('https://hooks.slack.com/services/T/B/X');
+      expect(url).toBe(SLACK_URL);
       expect(opts.signal).toBeInstanceOf(AbortSignal);
       const body = JSON.parse(opts.body);
       expect(body.blocks[0].type).toBe('section');
@@ -60,7 +69,7 @@ describe('Alert Drivers (#497)', () => {
     it('escapes hostile node-reported strings for mrkdwn', async () => {
       mockFetch.mockResolvedValueOnce({ ok: true });
 
-      await sendSlackAlert('https://hooks.slack.com/services/T/B/X', {
+      await sendSlackAlert(SLACK_URL, {
         ...basePayload,
         nodeName: '<script>alert(1)</script>',
       });
@@ -72,10 +81,10 @@ describe('Alert Drivers (#497)', () => {
 
     it('returns false on non-OK response and on network failure', async () => {
       mockFetch.mockResolvedValueOnce({ ok: false, status: 500 });
-      expect(await sendSlackAlert('https://hooks.slack.com/x', basePayload)).toBe(false);
+      expect(await sendSlackAlert(SLACK_URL, basePayload)).toBe(false);
 
       mockFetch.mockRejectedValueOnce(new Error('ECONNREFUSED'));
-      expect(await sendSlackAlert('https://hooks.slack.com/x', basePayload)).toBe(false);
+      expect(await sendSlackAlert(SLACK_URL, basePayload)).toBe(false);
     });
   });
 
@@ -83,7 +92,7 @@ describe('Alert Drivers (#497)', () => {
     it('posts an embed with severity color', async () => {
       mockFetch.mockResolvedValueOnce({ ok: true, status: 204 });
 
-      const ok = await sendDiscordAlert('https://discord.com/api/webhooks/1/abc', basePayload);
+      const ok = await sendDiscordAlert(DISCORD_URL, basePayload);
 
       expect(ok).toBe(true);
       const body = JSON.parse(mockFetch.mock.calls[0][1].body);
@@ -95,7 +104,7 @@ describe('Alert Drivers (#497)', () => {
     it('neutralizes @everyone mass-mentions in untrusted text', async () => {
       mockFetch.mockResolvedValueOnce({ ok: true });
 
-      await sendDiscordAlert('https://discord.com/api/webhooks/1/abc', {
+      await sendDiscordAlert(DISCORD_URL, {
         ...basePayload,
         message: 'ping @everyone now @here',
       });
@@ -180,12 +189,12 @@ describe('Alert Drivers (#497)', () => {
 
       const ok = await deliverToOnCallChannel(
         'slack',
-        { webhook_url: 'https://hooks.slack.com/services/T/B/X' },
+        { webhook_url: SLACK_URL },
         basePayload
       );
 
       expect(ok).toBe(true);
-      expect(mockFetch.mock.calls[0][0]).toBe('https://hooks.slack.com/services/T/B/X');
+      expect(mockFetch.mock.calls[0][0]).toBe(SLACK_URL);
     });
 
     it('returns false for missing config or unknown types without throwing', async () => {
