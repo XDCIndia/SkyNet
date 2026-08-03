@@ -7,6 +7,7 @@ import DashboardScreen from "./screens/DashboardScreen";
 import NodeDetailScreen from "./screens/NodeDetailScreen";
 import IncidentsScreen from "./screens/IncidentsScreen";
 import IncidentDetailScreen from "./screens/IncidentDetailScreen";
+import SettingsScreen from "./screens/SettingsScreen";
 import type { Incident } from "./lib/api";
 
 export type RootStackParamList = {
@@ -14,6 +15,7 @@ export type RootStackParamList = {
   NodeDetail: { nodeId: string };
   Incidents: undefined;
   IncidentDetail: { incident: Incident };
+  Settings: undefined;
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -42,6 +44,11 @@ export default function App() {
           name="IncidentDetail"
           component={IncidentDetailScreen}
           options={{ title: "Incident Command" }}
+        />
+        <Stack.Screen
+          name="Settings"
+          component={SettingsScreen}
+          options={{ title: "Settings" }}
         />
       </Stack.Navigator>
     </NavigationContainer>

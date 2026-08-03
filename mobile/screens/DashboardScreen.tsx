@@ -11,8 +11,7 @@ import {
 } from "react-native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "../App";
-
-const API_BASE = process.env.EXPO_PUBLIC_API_URL || "http://localhost:3000";
+import { API_BASE } from "../lib/api";
 
 type Node = {
   id: string;
@@ -49,10 +48,16 @@ export default function DashboardScreen({ navigation }: Props) {
   useEffect(() => {
     navigation.setOptions({
       headerRight: () => (
-        <Button
-          title="Incidents"
-          onPress={() => navigation.navigate("Incidents")}
-        />
+        <View style={styles.headerActions}>
+          <Button
+            title="Settings"
+            onPress={() => navigation.navigate("Settings")}
+          />
+          <Button
+            title="Incidents"
+            onPress={() => navigation.navigate("Incidents")}
+          />
+        </View>
       ),
     });
   }, [navigation]);
@@ -106,6 +111,7 @@ export default function DashboardScreen({ navigation }: Props) {
 
 const styles = StyleSheet.create({
   center: { flex: 1, justifyContent: "center", alignItems: "center" },
+  headerActions: { flexDirection: "row", alignItems: "center", gap: 4 },
   card: {
     padding: 16,
     marginHorizontal: 12,
