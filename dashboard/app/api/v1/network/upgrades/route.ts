@@ -114,10 +114,23 @@ interface NodeVersionRow {
 }
 
 async function getLatestNodeVersions(): Promise<NodeVersionRow[]> {
+  // The `collected_at` bound is what keeps this query finishing at all. Without
+  // it the DISTINCT ON scans and sorts all of skynet.node_metrics — 34.4M rows,
+  // growing ~6.5M/day — and the existing NULL predicate does not help, because
+  // client_version is populated on nearly every row. This endpoint returned
+  // HTTP 500 at exactly DB_STATEMENT_TIMEOUT (30s) on every request.
+  //
+  // 15 minutes rather than the 5 used by the fleet routes: this reports which
+  // client version each node runs, and version identity is stable across a
+  // restart gap in a way that block height and peer count are not, so a
+  // slightly wider window costs nothing and tolerates a node that missed a
+  // heartbeat cycle. A node silent longer than that is simply absent here,
+  // which is honest — better than reporting a version it may no longer run.
   const result = await query(
     `SELECT DISTINCT ON (node_id) node_id, client_version, protocol_version
      FROM skynet.node_metrics
-     WHERE client_version IS NOT NULL OR protocol_version IS NOT NULL
+     WHERE collected_at > NOW() - INTERVAL '15 minutes'
+       AND (client_version IS NOT NULL OR protocol_version IS NOT NULL)
      ORDER BY node_id, collected_at DESC`
   );
   return result.rows;
