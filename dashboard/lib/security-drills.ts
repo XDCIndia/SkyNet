@@ -257,6 +257,40 @@ export function resolveRehearsalRpc(
 // JSON-RPC helper — never throws
 // ─────────────────────────────────────────────────────────────
 
+/**
+ * SECURITY (#965 wave 3 — reviewed, deliberately NOT converted to
+ * guardedFetch): jsonRpcCall()'s rpcUrl argument, as called from
+ * runSecurityDrill() below, is resolveRehearsalRpc()'s output —
+ * ultimately drill.rehearsalRpcUrl, an admin-settable DB column
+ * (skynet.security_response_drills.rehearsal_rpc_url) validated only as
+ * z.string().url() at write time (app/api/v1/security-drills/route.ts).
+ * That is exactly the "DB-sourced URL, fetched again later with no
+ * resolve-time recheck" shape #965 exists to close everywhere else — see
+ * lib/guarded-fetch.ts.
+ *
+ * It is NOT wrapped in guardedFetch() here because guardedFetch refuses
+ * loopback/RFC1918/link-local targets, and THIS feature's entire purpose is
+ * rehearsing a relayer call against a local anvil/hardhat fork — almost
+ * always http://127.0.0.1:PORT (see __tests__/lib/security-drills.test.ts'
+ * FORK_RPC) — i.e. precisely what that guard exists to block everywhere
+ * else. Wrapping this call in the shared guard as-is would make every
+ * legitimate drill run fail, not just malicious ones.
+ *
+ * Residual risk, accepted for now rather than silently ignored: running a
+ * drill requires 'admin' auth (app/api/v1/security-drills/[id]/run/
+ * route.ts), but within that trust boundary an admin — or a session token
+ * stolen from one — can still set rehearsal_rpc_url to
+ * http://169.254.169.254/... or another internal service and trigger a
+ * run. This is not blind: block number, decoded revert reason, and gas
+ * estimate are persisted to the drill row and returned via the API. A
+ * narrower, PURPOSE-BUILT guard (block the cloud metadata address and
+ * other specifically-hostile targets; keep loopback/RFC1918 allowed, since
+ * those are the legitimate case here) would close this without breaking
+ * the feature — but that is a new, separate function, not a change to
+ * lib/guarded-fetch.ts's shared private-range-refusing semantics, and
+ * writing it was left as a follow-up rather than done opportunistically in
+ * this pass.
+ */
 const RPC_TIMEOUT_MS = 10_000;
 
 function sanitizeError(err: unknown, maxLen = 300): string {
