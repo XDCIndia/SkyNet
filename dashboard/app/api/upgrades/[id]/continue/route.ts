@@ -5,7 +5,7 @@ import {
   forbiddenResponse,
   hasPermission,
 } from '@/lib/auth';
-import { continueUpgradePlan } from '@/lib/upgrade-planner';
+import { continueUpgradePlan, UpgradeNotAgentExecutableError } from '@/lib/upgrade-planner';
 
 export const dynamic = 'force-dynamic';
 
@@ -36,6 +36,15 @@ export async function POST(
     return NextResponse.json(result);
   } catch (error: any) {
     console.error('Error continuing upgrade plan:', error);
+    if (error instanceof UpgradeNotAgentExecutableError) {
+      // 501, not 400/409: the request is well-formed and the plan's state is
+      // fine — the gap is that no fleet agent implements the command, a
+      // server-side capability that doesn't exist yet (#845).
+      return NextResponse.json(
+        { error: 'Upgrade cannot be scheduled', detail: error.message },
+        { status: 501 }
+      );
+    }
     const status = error.message?.includes('not found') ? 404 :
                    error.message?.includes('cannot continue') ? 409 : 500;
     return NextResponse.json(
