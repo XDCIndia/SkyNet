@@ -461,10 +461,89 @@ export async function runColdExportPass(
 // Lifecycle orchestration
 // =============================================================================
 
+export interface RawPrunePassResult {
+  /** Rows deleted this sweep (0 when nothing was past the boundary). */
+  deleted: number;
+  /** Batches issued; hitting the cap means more remains for the next sweep. */
+  batches: number;
+  /** True when the batch cap stopped the sweep early rather than exhaustion. */
+  capped: boolean;
+  boundary: string;
+}
+
 export interface MetricRetentionRunResult {
   rollup: RollupPassResult | { skipped: true; error: string };
+  rawPrune: RawPrunePassResult | { skipped: true; error: string };
   coldExport: ColdExportPassResult;
   ranAt: string;
+}
+
+/** Max DELETE batches per sweep; bounds one sweep's work, not total progress. */
+const RAW_PRUNE_MAX_BATCHES = 20;
+/** Rows per DELETE. Small enough to stay well inside DB_STATEMENT_TIMEOUT (30s). */
+const RAW_PRUNE_BATCH_ROWS = 50_000;
+
+/**
+ * Delete raw samples past `rawHotRetentionDays`, in bounded batches.
+ *
+ * #881: `rawHotBoundaryMs` was computed and then never used — no code path
+ * anywhere deleted from `skynet.node_metrics`. The only raw DELETE in the repo
+ * lives in `app/api/v1/maintenance/cleanup/route.ts`, which nothing schedules,
+ * so `METRICS_RAW_HOT_RETENTION_DAYS` was dead config. The table therefore grew
+ * monotonically — 34.4M rows at ~4.46M/day when this was written — regardless
+ * of how retention was configured. That growth is what pushed the rollup and
+ * two API endpoints past the statement timeout.
+ *
+ * Two safety properties:
+ *
+ *  1. **Never delete a raw row whose hourly aggregate does not exist.** The
+ *     boundary is clamped so pruning cannot outrun the rollup: if the rollup is
+ *     stalled or behind, the clamp holds raw data until it catches up. Losing
+ *     raw detail that was never aggregated would be irreversible.
+ *  2. **Bounded batches.** A single unqualified DELETE over millions of rows
+ *     would exceed the statement timeout and roll back, achieving nothing while
+ *     holding locks. Batching makes partial progress durable, and the cap keeps
+ *     one sweep short so the hourly cadence stays predictable.
+ */
+export async function runRawPrunePass(
+  q: QueryFn,
+  cfg: MetricRetentionConfig
+): Promise<RawPrunePassResult> {
+  const boundaryMs = Date.now() - cfg.rawHotRetentionDays * DAY_MS;
+  const boundary = new Date(boundaryMs).toISOString();
+
+  // Clamp to the newest fully-rolled-up bucket: never prune ahead of the rollup.
+  const guard = await q(
+    `SELECT MAX(bucket) AS max_bucket FROM skynet.node_metrics_hourly`
+  );
+  const maxBucket = guard.rows[0]?.max_bucket as Date | string | null | undefined;
+  if (maxBucket == null) {
+    // Nothing aggregated yet — pruning now would discard un-aggregated detail.
+    return { deleted: 0, batches: 0, capped: false, boundary };
+  }
+  const rollupFrontierMs = new Date(maxBucket as string).getTime();
+  const effectiveMs = Math.min(boundaryMs, rollupFrontierMs);
+  const effective = new Date(effectiveMs).toISOString();
+
+  let deleted = 0;
+  let batches = 0;
+  for (; batches < RAW_PRUNE_MAX_BATCHES; batches += 1) {
+    const res = await q(
+      `DELETE FROM skynet.node_metrics
+         WHERE ctid IN (
+           SELECT ctid FROM skynet.node_metrics
+             WHERE collected_at < $1
+             LIMIT $2
+         )`,
+      [effective, RAW_PRUNE_BATCH_ROWS]
+    );
+    const n = res.rowCount ?? 0;
+    deleted += n;
+    if (n < RAW_PRUNE_BATCH_ROWS) {
+      return { deleted, batches: batches + 1, capped: false, boundary: effective };
+    }
+  }
+  return { deleted, batches, capped: true, boundary: effective };
 }
 
 /**
@@ -484,8 +563,28 @@ export async function runMetricRetentionLifecycle(
     logger.warn('[MetricRetention] rollup pass failed (migration 198 applied?)', { message });
     rollup = { skipped: true, error: message };
   }
+  // Prune AFTER the rollup, never before: the prune clamps itself to the
+  // rollup frontier, so running it second means this sweep's fresh buckets are
+  // already available to clamp against.
+  let rawPrune: MetricRetentionRunResult['rawPrune'];
+  try {
+    rawPrune = await runRawPrunePass(q, cfg);
+    if (rawPrune.deleted > 0) {
+      logger.info('[MetricRetention] pruned raw samples past the hot window', {
+        deleted: rawPrune.deleted,
+        batches: rawPrune.batches,
+        capped: rawPrune.capped,
+        boundary: rawPrune.boundary,
+      });
+    }
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    logger.warn('[MetricRetention] raw prune pass failed', { message });
+    rawPrune = { skipped: true, error: message };
+  }
+
   const coldExport = await runColdExportPass(q, cfg);
-  return { rollup, coldExport, ranAt: new Date().toISOString() };
+  return { rollup, rawPrune, coldExport, ranAt: new Date().toISOString() };
 }
 
 // =============================================================================
