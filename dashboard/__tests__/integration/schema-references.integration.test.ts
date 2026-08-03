@@ -8,6 +8,16 @@
  * cause was that their DDL lives under `lib/db/` while the migration runner
  * only scans `migrations/` — so they were written, reviewed, and never created.
  *
+ * All six were decided CREATE (migrations 228–233), not delete-the-reader —
+ * every one turned out to have a genuine, reachable writer once traced past
+ * the route layer (see each migration file's header for the reader/writer
+ * evidence; `compliance_log` in particular overturns this file's earlier
+ * "no route found, likely dead" note — its writer is reached indirectly via
+ * `services/compliance-log.ts#logAction`, called from the oncall/SLA routes
+ * that back `app/oncall/page.tsx` and `app/sla/page.tsx`). `TOLERATED` is
+ * therefore empty again; kept (rather than deleted) so a future regression
+ * has somewhere to land under the same shrink-only convention.
+ *
  * `/api/v1/network/bootnodes` returned HTTP 500 on every request as a result,
  * unauthenticated, for as long as that was true. Nothing caught it because
  * unit tests mock `query()`: a mock has no schema, so it cannot fail this way
@@ -34,27 +44,18 @@ const DASHBOARD = path.resolve(__dirname, '../..');
 const SCANNED = ['app', 'lib', 'services'];
 
 /**
- * The six relations from #1042: referenced by live code, absent from the schema
- * `migrations/` produces. Each is a real defect, recorded rather than hidden.
- *
- * Seeded rather than left empty so this test can ship green and start blocking a
- * SEVENTH. A permanently-red test in a suite everyone expects green gets muted,
- * and then it protects nothing — the same reasoning behind
- * `KNOWN_PRE_EXISTING_GAPS` in __tests__/lib/table-writer-guard.test.ts, which
- * this deliberately mirrors so there is one convention here, not two.
+ * All six of the #1042 relations now have a migration (228–233) — see each
+ * file's header comment for the per-table reader/writer evidence backing a
+ * CREATE verdict. `TOLERATED` is empty again; left in place (rather than
+ * deleted) as the landing spot for a future tolerated gap, so this stays the
+ * one convention the suite uses (mirrors `KNOWN_PRE_EXISTING_GAPS` in
+ * __tests__/lib/table-writer-guard.test.ts).
  *
  * Shrink-only, and self-cleaning: a test below asserts every entry is STILL
  * missing, so the moment someone adds the migration this fails and tells them to
  * delete the tolerance. It cannot rot into a permanent excuse list.
  */
-const TOLERATED: ReadonlySet<string> = new Set<string>([
-  'alert_rule_channels', // join table for alert rules→channels; feature otherwise wired
-  'bootnodes', // /api/v1/network/bootnodes — was HTTP 500 live; degraded in this PR
-  'compliance_log', // services/compliance-log.ts; no route found, likely dead
-  'node_actions', // /api/v2/nodes/[id]/actions writes an audit row
-  'node_errors', // /api/v1/nodes/[id]/errors
-  'peer_injection_log', // /api/v1/nodes/[id]/peer-injection, /api/v2/peers/inject
-]);
+const TOLERATED: ReadonlySet<string> = new Set<string>([]);
 
 function walk(dir: string, out: string[]): void {
   let entries: fs.Dirent[];
