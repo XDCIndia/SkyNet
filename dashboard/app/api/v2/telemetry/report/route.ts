@@ -2,13 +2,46 @@
  * Public Telemetry — Accept community node reports
  * Issue: https://github.com/XDCIndia/SkyNet/issues/65
  * Rate limit: 1 report/min per IP
+ *
+ * #1062: this route performed 2 writes to skynet.community_nodes with no
+ * authentication at all. lib/csrf.ts's Bearer-header CSRF exemption (#304)
+ * is only safe under the assumption written right next to it — "the route's
+ * own authenticateRequest() still validates the Bearer value." This route
+ * didn't call it, so `Authorization: Bearer <anything>` (value never
+ * checked) passed CSRF and then hit a handler with no auth of its own —
+ * CSRF was the only gate, and CSRF is not authentication.
+ *
+ * Fix: require the same node-scoped API-key credential the sibling
+ * /api/v1/nodes/[id]/heartbeat and /api/v2/telemetry/push (#535) routes
+ * use, via the shared authenticateRequest(). 'metrics' permission (not
+ * '*'/admin) is the least-privileged fit: this ingests a self-reported
+ * liveness sample, the same trust class as heartbeat/push, both of which
+ * also gate on 'metrics'/node-scoped keys rather than an admin permission.
+ *
+ * Known tension with this route's original intent (see #65 below): #65
+ * asked for a channel for community-run masternodes — outside XDCIndia's
+ * fleet and holding no SkyNet-issued API key — to self-report. Requiring a
+ * fleet API key here defeats that for any such caller. No caller of this
+ * route (fleet or community) was found anywhere in this repo, including the
+ * Go agent under agent/ (which reports over /api/v1/nodes/heartbeat, not
+ * this route), so nothing in-repo breaks — see the PR description for the
+ * full search and the resulting recommendation.
  */
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
+import { authenticateRequest, hasPermission, unauthorizedResponse, forbiddenResponse } from '@/lib/auth';
 
 const rateLimit = new Map<string, number>(); // IP → last report timestamp
 
 export async function POST(req: NextRequest) {
+  const auth = await authenticateRequest(req);
+  if (!auth.valid) {
+    return unauthorizedResponse(auth.error);
+  }
+  if (!hasPermission(auth, 'metrics')) {
+    return forbiddenResponse('metrics permission required');
+  }
+
   const ip = req.headers.get('x-forwarded-for')?.split(',')[0] ?? req.headers.get('x-real-ip') ?? 'unknown';
   const now = Date.now();
   const last = rateLimit.get(ip) ?? 0;
