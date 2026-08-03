@@ -172,7 +172,7 @@ export default function DevelopersPage() {
 
         {quota && (
           <section aria-label="Monthly quota status">
-            <div className="flex items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4">
+            <div className="flex items-center gap-2 rounded-nav border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4">
               <Gauge className="h-5 w-5 text-[var(--text-tertiary)]" aria-hidden="true" />
               <span
                 className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${SEVERITY_BADGE[quota.severity] ?? SEVERITY_BADGE.ok}`}
@@ -201,7 +201,7 @@ export default function DevelopersPage() {
               (see docs/API-USAGE-METERING.md).
             </p>
           ) : (
-            <div className="overflow-x-auto rounded-lg border border-[var(--border-subtle)]">
+            <div className="overflow-x-auto rounded-nav border border-[var(--border-subtle)]">
               <table className="w-full text-left text-xs">
                 <thead className="bg-[var(--bg-card)] text-[var(--text-tertiary)]">
                   <tr>
@@ -256,7 +256,7 @@ export default function DevelopersPage() {
           {endpoints.length === 0 ? (
             <p className="text-xs text-[var(--text-tertiary)]">No endpoint data in this window.</p>
           ) : (
-            <div className="overflow-x-auto rounded-lg border border-[var(--border-subtle)]">
+            <div className="overflow-x-auto rounded-nav border border-[var(--border-subtle)]">
               <table className="w-full text-left text-xs">
                 <thead className="bg-[var(--bg-card)] text-[var(--text-tertiary)]">
                   <tr>

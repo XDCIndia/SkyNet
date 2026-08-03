@@ -149,7 +149,7 @@ export function ReplayTimeline({
 
           <div className="flex items-center gap-2">
             <span className="text-xs text-[var(--text-muted)] uppercase tracking-wider font-semibold">Speed</span>
-            <div className="flex rounded-lg overflow-hidden border border-[var(--border-input)]">
+            <div className="flex rounded-nav overflow-hidden border border-[var(--border-input)]">
               {SPEED_OPTIONS.map((s) => (
                 <button
                   key={s}

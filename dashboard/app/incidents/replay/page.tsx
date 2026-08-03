@@ -433,7 +433,7 @@ export default function IncidentReplayPage() {
               <div className="p-2 rounded-xl bg-[var(--bg-active)] border border-[var(--border-blue-glow)]">
                 <History className="w-6 h-6 text-[var(--accent-blue)]" />
               </div>
-              <h1 className="text-3xl font-extrabold tracking-tight text-gradient">Incident Replay</h1>
+              <h1 className="text-2xl font-extrabold tracking-tight text-gradient">Incident Replay</h1>
             </div>
             <p className="text-sm text-[var(--text-secondary)]">
               Reconstruct and replay fleet state across any time window.
@@ -441,7 +441,7 @@ export default function IncidentReplayPage() {
           </div>
           <button
             onClick={() => router.push('/')}
-            className="px-3.5 py-2 rounded-lg bg-[var(--bg-input)] border border-[var(--border-input)] text-[var(--text-secondary)] text-sm font-semibold hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors"
+            className="px-3.5 py-2 rounded-nav bg-[var(--bg-input)] border border-[var(--border-input)] text-[var(--text-secondary)] text-sm font-semibold hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors"
           >
             ← Back to Dashboard
           </button>
@@ -464,7 +464,7 @@ export default function IncidentReplayPage() {
                   type="datetime-local"
                   value={toLocalInputValue(startTime)}
                   onChange={(e) => setStartTime(new Date(e.target.value))}
-                  className="w-full pl-9 pr-3 py-2 rounded-lg text-sm"
+                  className="w-full pl-9 pr-3 py-2 rounded-nav text-sm"
                 />
               </div>
             </div>
@@ -484,7 +484,7 @@ export default function IncidentReplayPage() {
                     setEndTime(d);
                     setCurrentTime(d);
                   }}
-                  className="w-full pl-9 pr-3 py-2 rounded-lg text-sm"
+                  className="w-full pl-9 pr-3 py-2 rounded-nav text-sm"
                 />
               </div>
             </div>
@@ -501,7 +501,7 @@ export default function IncidentReplayPage() {
                   value={nodeFilter}
                   onChange={(e) => setNodeFilter(e.target.value)}
                   placeholder="e.g. uuid-1, uuid-2"
-                  className="w-full pl-9 pr-3 py-2 rounded-lg text-sm"
+                  className="w-full pl-9 pr-3 py-2 rounded-nav text-sm"
                 />
               </div>
             </div>
@@ -512,7 +512,7 @@ export default function IncidentReplayPage() {
                 loadSnapshot();
               }}
               disabled={loading}
-              className="inline-flex items-center gap-2 px-5 py-2 rounded-lg bg-[var(--accent-blue)] text-white text-sm font-bold hover:opacity-90 disabled:opacity-60 disabled:cursor-not-allowed transition-opacity"
+              className="inline-flex items-center gap-2 px-5 py-2 rounded-nav bg-[var(--accent-blue)] text-white text-sm font-bold hover:opacity-90 disabled:opacity-60 disabled:cursor-not-allowed transition-opacity"
             >
               {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
               Load Snapshot
@@ -582,7 +582,7 @@ export default function IncidentReplayPage() {
                   <Clock className="w-3.5 h-3.5 opacity-60" />
                   Snapshot
                 </div>
-                <div className="text-lg font-extrabold text-[var(--text-primary)]">
+                <div className="text-base font-extrabold text-[var(--text-primary)]">
                   {currentTime.toLocaleTimeString()}
                 </div>
                 <div className="text-[var(--text-muted)] text-xs mt-1 font-medium">
@@ -663,7 +663,7 @@ export default function IncidentReplayPage() {
                   <button
                     key={tab.id}
                     onClick={() => setActiveTab(tab.id)}
-                    className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-bold border transition-all ${
+                    className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-nav text-sm font-bold border transition-all ${
                       active
                         ? 'bg-[var(--bg-active)] border-[var(--accent-blue)] text-[var(--accent-blue)]'
                         : 'bg-[var(--bg-input)] border-[var(--border-input)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
@@ -708,24 +708,24 @@ export default function IncidentReplayPage() {
                       </div>
                       <div className="text-center">
                         <div className="text-[10px] uppercase tracking-wider font-semibold text-[var(--text-secondary)]">Health</div>
-                        <div className="text-lg font-extrabold" style={{ color: healthColor(n.healthScore) }}>
+                        <div className="text-base font-extrabold" style={{ color: healthColor(n.healthScore) }}>
                           {n.healthScore ?? '—'}
                         </div>
                       </div>
                       <div className="text-center">
                         <div className="text-[10px] uppercase tracking-wider font-semibold text-[var(--text-secondary)]">Block</div>
-                        <div className="text-lg font-extrabold text-[var(--text-primary)]">{n.blockHeight ?? '—'}</div>
+                        <div className="text-base font-extrabold text-[var(--text-primary)]">{n.blockHeight ?? '—'}</div>
                       </div>
                       <div className="text-center">
                         <div className="text-[10px] uppercase tracking-wider font-semibold text-[var(--text-secondary)]">Peers</div>
-                        <div className="text-lg font-extrabold text-[var(--text-primary)]">{n.peerCount ?? '—'}</div>
+                        <div className="text-base font-extrabold text-[var(--text-primary)]">{n.peerCount ?? '—'}</div>
                       </div>
                       <div className="text-center">
                         <div className="text-[10px] uppercase tracking-wider font-semibold text-[var(--text-secondary)] flex items-center justify-center gap-1">
                           <Cpu className="w-3 h-3" /> CPU
                         </div>
                         <div
-                          className="text-lg font-extrabold"
+                          className="text-base font-extrabold"
                           style={{ color: n.cpuPercent && n.cpuPercent > 80 ? 'var(--critical)' : 'var(--text-primary)' }}
                         >
                           {n.cpuPercent ?? '—'}%
@@ -736,7 +736,7 @@ export default function IncidentReplayPage() {
                           <MemoryStick className="w-3 h-3" /> RAM
                         </div>
                         <div
-                          className="text-lg font-extrabold"
+                          className="text-base font-extrabold"
                           style={{ color: n.memoryPercent && n.memoryPercent > 80 ? 'var(--critical)' : 'var(--text-primary)' }}
                         >
                           {n.memoryPercent ?? '—'}%
@@ -747,7 +747,7 @@ export default function IncidentReplayPage() {
                           <HardDrive className="w-3 h-3" /> Disk
                         </div>
                         <div
-                          className="text-lg font-extrabold"
+                          className="text-base font-extrabold"
                           style={{ color: n.diskPercent && n.diskPercent > 80 ? 'var(--critical)' : 'var(--text-primary)' }}
                         >
                           {n.diskPercent ?? '—'}%
@@ -812,7 +812,7 @@ export default function IncidentReplayPage() {
                           {i.description || `Type: ${i.type}`}
                         </div>
                         {i.context && Object.keys(i.context).length > 0 && (
-                          <pre className="mt-3 p-3 rounded-lg bg-[var(--bg-body)] text-[var(--text-secondary)] text-xs overflow-auto border border-[var(--border-subtle)]">
+                          <pre className="mt-3 p-3 rounded-nav bg-[var(--bg-body)] text-[var(--text-secondary)] text-xs overflow-auto border border-[var(--border-subtle)]">
                             {JSON.stringify(i.context, null, 2)}
                           </pre>
                         )}

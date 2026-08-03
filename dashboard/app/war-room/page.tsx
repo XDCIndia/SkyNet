@@ -64,7 +64,7 @@ export default function WarRoomPage() {
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="w-12 h-12 rounded-2xl bg-[var(--accent-blue-glow)] flex items-center justify-center text-[var(--accent-blue)]">
+            <div className="w-12 h-12 rounded-xl bg-[var(--accent-blue-glow)] flex items-center justify-center text-[var(--accent-blue)]">
               <Swords className="w-6 h-6" />
             </div>
             <div>
@@ -97,7 +97,7 @@ export default function WarRoomPage() {
             )}
             <button
               onClick={load}
-              className="p-2 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 transition-colors"
+              className="p-2 rounded-nav bg-white/5 hover:bg-white/10 border border-white/10 transition-colors"
               title="Refresh"
             >
               <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
@@ -158,14 +158,14 @@ export default function WarRoomPage() {
                 </h2>
                 <ParticipationGauge percent={state.health.participationPercent} />
                 <div className="grid grid-cols-2 gap-3 mt-4 text-center">
-                  <div className="p-3 rounded-lg bg-white/5">
-                    <div className="text-lg font-bold font-mono-nums">
+                  <div className="p-3 rounded-nav bg-white/5">
+                    <div className="text-base font-bold font-mono-nums">
                       {state.qc.signatureCount}/{state.qc.thresholdRequired}
                     </div>
                     <div className="text-xs text-[var(--text-secondary)]">QC signatures</div>
                   </div>
-                  <div className="p-3 rounded-lg bg-white/5">
-                    <div className="text-lg font-bold font-mono-nums">{state.qc.qcRatePercent}%</div>
+                  <div className="p-3 rounded-nav bg-white/5">
+                    <div className="text-base font-bold font-mono-nums">{state.qc.qcRatePercent}%</div>
                     <div className="text-xs text-[var(--text-secondary)]">QC rate (1h)</div>
                   </div>
                 </div>
@@ -199,15 +199,15 @@ export default function WarRoomPage() {
                 </div>
                 <HealthTrendChart health={state.health} />
                 <div className="grid grid-cols-3 gap-3 mt-2 text-center">
-                  <div className="p-2.5 rounded-lg bg-white/5">
+                  <div className="p-2.5 rounded-nav bg-white/5">
                     <div className="text-base font-bold font-mono-nums">{state.health.qcValidityPercent}%</div>
                     <div className="text-xs text-[var(--text-secondary)]">QC validity</div>
                   </div>
-                  <div className="p-2.5 rounded-lg bg-white/5">
+                  <div className="p-2.5 rounded-nav bg-white/5">
                     <div className="text-base font-bold font-mono-nums">{state.health.gapRatePercent}%</div>
                     <div className="text-xs text-[var(--text-secondary)]">Gap rate</div>
                   </div>
-                  <div className="p-2.5 rounded-lg bg-white/5">
+                  <div className="p-2.5 rounded-nav bg-white/5">
                     <div className="text-base font-bold font-mono-nums">{state.qc.avgTimeToQcMs}ms</div>
                     <div className="text-xs text-[var(--text-secondary)]">Avg time-to-QC</div>
                   </div>
@@ -245,7 +245,7 @@ export default function WarRoomPage() {
                 {state.gaps.recent.length > 0 ? (
                   <div className="space-y-2">
                     {state.gaps.recent.slice(0, 6).map((g) => (
-                      <div key={g.blockNumber} className="flex items-center justify-between text-sm p-2.5 rounded-lg bg-white/[0.03]">
+                      <div key={g.blockNumber} className="flex items-center justify-between text-sm p-2.5 rounded-nav bg-white/[0.03]">
                         <span className="font-mono-nums">#{g.blockNumber.toLocaleString()}</span>
                         <span className="text-xs text-[var(--text-secondary)]">{g.gapType.replace('_', ' ')}</span>
                         <Link
@@ -291,7 +291,7 @@ export default function WarRoomPage() {
                   </h2>
                 </div>
                 {state.fork.activeForks === 0 ? (
-                  <div className="flex items-center gap-3 p-4 rounded-lg bg-emerald-500/5 border border-emerald-500/20">
+                  <div className="flex items-center gap-3 p-4 rounded-nav bg-emerald-500/5 border border-emerald-500/20">
                     <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
                     <div>
                       <p className="text-sm font-medium text-[var(--text-primary)]">No active forks</p>
@@ -303,7 +303,7 @@ export default function WarRoomPage() {
                 ) : (
                   <div className="space-y-2">
                     {state.fork.recentForkIncidents.map((f) => (
-                      <div key={f.id} className="p-3 rounded-lg bg-red-500/5 border border-red-500/20">
+                      <div key={f.id} className="p-3 rounded-nav bg-red-500/5 border border-red-500/20">
                         <div className="flex items-center justify-between">
                           <span className="text-sm font-medium text-red-400">{f.title}</span>
                           <span className="text-xs text-[var(--text-secondary)]">{f.severity}</span>
