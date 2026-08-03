@@ -129,25 +129,24 @@ function checkAdminAuth(req: NextRequest): boolean {
   return adminSecret === ADMIN_SECRET;
 }
 
-/**
- * Check API key for write endpoints (future-proofing)
- */
-function checkApiKey(req: NextRequest): boolean {
-  // Heartbeat endpoints have their own auth - skip here
-  const path = req.nextUrl.pathname;
-  if (path.includes('/nodes/') && path.includes('/heartbeat')) {
-    return true; // Let heartbeat handler handle its own auth
-  }
-  
-  // Admin endpoints handled separately
-  if (path.startsWith('/api/v1/admin/')) {
-    return true; // Will be checked by checkAdminAuth
-  }
-  
-  // For now, allow all other requests (read-only GETs are public)
-  // Future write endpoints can check X-API-Key here
-  return true;
-}
+// #1048: there used to be a `checkApiKey(req)` gate here that always
+// returned `true` (including for every write method), which is worse than
+// having no gate at all — it read as a working middleware-level auth check
+// when it never rejected a single request. Removed rather than "fixed"
+// because per-route auth is the actual design here, not a middleware gate:
+// every write route (POST/PUT/PATCH/DELETE) in app/api/v1 either calls
+// authenticateRequest (lib/auth.ts) itself, or has its own explicit
+// credential check appropriate to its threat model (checkAdminAuth above
+// for /api/v1/admin/*, a timing-safe secret header for
+// /api/v1/maintenance/cleanup, a path/body capability token for
+// /api/v1/heartbeat/[token] and /api/v1/status/{subscribe,verify,unsubscribe},
+// or documented-open registration for /api/v1/nodes/{register,identify} —
+// see #1050 for the auto-registration hardening on the latter). Middleware
+// cannot express per-route authorization (which permission a given node key
+// needs, or "does this key own this node"), so gating here would either
+// duplicate the route's own check or be wrong. If a future write route ships
+// without its own auth, that is a bug in that route, not something a
+// blanket middleware boolean can catch.
 
 // =============================================================================
 // Main Middleware
@@ -199,14 +198,6 @@ export async function middleware(req: NextRequest) {
           }
         }
         
-        // API Key check for write endpoints (Issue #519)
-        if (!checkApiKey(req)) {
-          return NextResponse.json(
-            { error: 'Unauthorized', code: 'API_KEY_REQUIRED' },
-            { status: 401 }
-          );
-        }
-
         // Issue #60 / #287: Apply per-API-key rate limiting for all API routes.
         // Tries Redis first; falls back to in-memory when Redis is unavailable.
         // Bypassed automatically in tests (NODE_ENV=test) and via explicit
