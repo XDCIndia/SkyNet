@@ -183,9 +183,10 @@ export async function queryWithResilience<T extends QueryResultRow = any>(
  */
 export async function queryOne<T extends QueryResultRow = any>(
   text: string,
-  params?: any[]
+  params?: any[],
+  options?: { timeout?: number }
 ): Promise<T | null> {
-  const result = await queryWithResilience<T>(text, params);
+  const result = await queryWithResilience<T>(text, params, options);
   return result.rows[0] || null;
 }
 
@@ -194,9 +195,10 @@ export async function queryOne<T extends QueryResultRow = any>(
  */
 export async function queryAll<T extends QueryResultRow = any>(
   text: string,
-  params?: any[]
+  params?: any[],
+  options?: { timeout?: number }
 ): Promise<T[]> {
-  const result = await queryWithResilience<T>(text, params);
+  const result = await queryWithResilience<T>(text, params, options);
   return result.rows;
 }
 

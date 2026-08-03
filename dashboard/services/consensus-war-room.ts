@@ -75,6 +75,9 @@ const QC_RECENT_BLOCKS = 15;
 const VALIDATOR_LIMIT = 15;
 const GAP_RECENT_LIMIT = 10;
 
+/** Per-query timeout for war-room reads so one slow table cannot hang the endpoint. */
+const WAR_ROOM_QUERY_TIMEOUT_MS = 5000;
+
 export interface WarRoomEpoch {
   currentEpoch: number;
   currentBlock: number;
@@ -222,7 +225,9 @@ async function getEpochState(): Promise<WarRoomEpoch | null> {
        ORDER BY collected_at DESC
        LIMIT 10
      ) m ON true
-     ORDER BY m.collected_at DESC`
+      ORDER BY m.collected_at DESC`,
+    [],
+    { timeout: WAR_ROOM_QUERY_TIMEOUT_MS }
   );
   if (rows.length === 0) return null;
 
@@ -281,7 +286,8 @@ async function getQcState(): Promise<{ qc: WarRoomQc; available: boolean }> {
      FROM skynet.qc_metrics
      ORDER BY block_number DESC
      LIMIT $1`,
-    [QC_RECENT_BLOCKS]
+    [QC_RECENT_BLOCKS],
+    { timeout: WAR_ROOM_QUERY_TIMEOUT_MS }
   );
 
   const avg = await queryOne<{ avg_t: string | null; valid_count: string; total_count: string }>(
@@ -289,7 +295,9 @@ async function getQcState(): Promise<{ qc: WarRoomQc; available: boolean }> {
        COUNT(*) FILTER (WHERE qc_valid = true) AS valid_count,
        COUNT(*) AS total_count
      FROM skynet.qc_metrics
-     WHERE collected_at > NOW() - INTERVAL '1 hour'`
+     WHERE collected_at > NOW() - INTERVAL '1 hour'`,
+    [],
+    { timeout: WAR_ROOM_QUERY_TIMEOUT_MS }
   );
 
   if (recent.length > 0) {
@@ -331,7 +339,9 @@ async function getQcState(): Promise<{ qc: WarRoomQc; available: boolean }> {
      FROM skynet.node_metrics
      WHERE block_height IS NOT NULL AND qc_valid IS NOT NULL
      ORDER BY collected_at DESC
-     LIMIT 1`
+     LIMIT 1`,
+    [],
+    { timeout: WAR_ROOM_QUERY_TIMEOUT_MS }
   );
 
   const threshold = fallback?.qc_threshold || QUORUM_THRESHOLD;
@@ -370,7 +380,8 @@ async function getReadiness(currentEpoch: number): Promise<WarRoomReadiness> {
        WHERE epoch = $1
        ORDER BY address, collected_at DESC
      ) current_set`,
-    [currentEpoch]
+    [currentEpoch],
+    { timeout: WAR_ROOM_QUERY_TIMEOUT_MS }
   );
 
   const validators = await queryAll<{
@@ -400,7 +411,8 @@ async function getReadiness(currentEpoch: number): Promise<WarRoomReadiness> {
      WHERE vp.epoch_number = $1
      ORDER BY vp.address, vp.calculated_at DESC
      LIMIT $2`,
-    [currentEpoch, VALIDATOR_LIMIT * 4]
+    [currentEpoch, VALIDATOR_LIMIT * 4],
+    { timeout: WAR_ROOM_QUERY_TIMEOUT_MS }
   );
 
   const topValidators: WarRoomValidator[] = validators
@@ -438,12 +450,16 @@ async function getReadiness(currentEpoch: number): Promise<WarRoomReadiness> {
 
 async function getGapState(): Promise<{ gaps: WarRoomGaps; available: boolean }> {
   const countRow = await queryOne<{ total: string }>(
-    `SELECT COUNT(*) AS total FROM skynet.gap_blocks WHERE detected_at > NOW() - INTERVAL '24 hours'`
+    `SELECT COUNT(*) AS total FROM skynet.gap_blocks WHERE detected_at > NOW() - INTERVAL '24 hours'`,
+    [],
+    { timeout: WAR_ROOM_QUERY_TIMEOUT_MS }
   );
   const blocksRow = await queryOne<{ total: string }>(
     `SELECT COUNT(DISTINCT block_height) AS total
      FROM skynet.node_metrics
-     WHERE block_height IS NOT NULL AND collected_at > NOW() - INTERVAL '24 hours'`
+     WHERE block_height IS NOT NULL AND collected_at > NOW() - INTERVAL '24 hours'`,
+    [],
+    { timeout: WAR_ROOM_QUERY_TIMEOUT_MS }
   );
 
   const recent = await queryAll<{
@@ -457,7 +473,8 @@ async function getGapState(): Promise<{ gaps: WarRoomGaps; available: boolean }>
      FROM skynet.gap_blocks
      ORDER BY block_number DESC
      LIMIT $1`,
-    [GAP_RECENT_LIMIT]
+    [GAP_RECENT_LIMIT],
+    { timeout: WAR_ROOM_QUERY_TIMEOUT_MS }
   );
 
   const offenders = await queryAll<{ expected_producer: string; missed_count: string }>(
@@ -466,7 +483,9 @@ async function getGapState(): Promise<{ gaps: WarRoomGaps; available: boolean }>
      WHERE detected_at > NOW() - INTERVAL '24 hours'
      GROUP BY expected_producer
      ORDER BY missed_count DESC
-     LIMIT 10`
+     LIMIT 10`,
+    [],
+    { timeout: WAR_ROOM_QUERY_TIMEOUT_MS }
   );
 
   const count24h = num(countRow?.total);
@@ -526,7 +545,9 @@ export async function getHealthState(): Promise<{ health: WarRoomHealth; availab
     `SELECT AVG(vote_participation_percent) AS avg_p
      FROM skynet.node_metrics
      WHERE collected_at > NOW() - INTERVAL '1 hour'
-       AND block_producer IS NOT NULL`
+       AND block_producer IS NOT NULL`,
+    [],
+    { timeout: WAR_ROOM_QUERY_TIMEOUT_MS }
   );
   const participationMeasured = participation != null && participation.avg_p !== null;
   const participationPercent = participationMeasured ? clamp(num(participation!.avg_p)) : 0;
@@ -545,7 +566,9 @@ export async function getHealthState(): Promise<{ health: WarRoomHealth; availab
        COUNT(*) FILTER (WHERE qc_valid = true) AS valid,
        COUNT(*) AS total
      FROM skynet.qc_metrics
-     WHERE collected_at > NOW() - INTERVAL '1 hour'`
+     WHERE collected_at > NOW() - INTERVAL '1 hour'`,
+    [],
+    { timeout: WAR_ROOM_QUERY_TIMEOUT_MS }
   );
   const qcFallback = await queryOne<{ valid: string; total: string }>(
     `SELECT
@@ -553,7 +576,9 @@ export async function getHealthState(): Promise<{ health: WarRoomHealth; availab
        COUNT(*) FILTER (WHERE qc_valid IS NOT NULL) AS total
      FROM skynet.node_metrics
      WHERE collected_at > NOW() - INTERVAL '1 hour'
-       AND qc_valid IS NOT NULL`
+       AND qc_valid IS NOT NULL`,
+    [],
+    { timeout: WAR_ROOM_QUERY_TIMEOUT_MS }
   );
   const qcHasPrimary = num(qc?.total) > 0;
   const qcValid = qcHasPrimary ? num(qc?.valid) : num(qcFallback?.valid);
@@ -567,16 +592,22 @@ export async function getHealthState(): Promise<{ health: WarRoomHealth; availab
   // without checking all-time existence first, the same #850 correction
   // health-score/route.ts applies via GAP_BLOCKS_EVER_RECORDED_QUERY.
   const gapBlocksEverRecorded = await queryOne<{ has_ever_recorded: boolean }>(
-    `SELECT EXISTS (SELECT 1 FROM skynet.gap_blocks) AS has_ever_recorded`
+    `SELECT EXISTS (SELECT 1 FROM skynet.gap_blocks) AS has_ever_recorded`,
+    [],
+    { timeout: WAR_ROOM_QUERY_TIMEOUT_MS }
   );
   const gapBlocksHasWriter = gapBlocksEverRecorded?.has_ever_recorded === true;
   const gaps = await queryOne<{ count: string }>(
-    `SELECT COUNT(*) AS count FROM skynet.gap_blocks WHERE detected_at > NOW() - INTERVAL '1 hour'`
+    `SELECT COUNT(*) AS count FROM skynet.gap_blocks WHERE detected_at > NOW() - INTERVAL '1 hour'`,
+    [],
+    { timeout: WAR_ROOM_QUERY_TIMEOUT_MS }
   );
   const blocks = await queryOne<{ total: string }>(
     `SELECT COUNT(DISTINCT block_height) AS total
      FROM skynet.node_metrics
-     WHERE block_height IS NOT NULL AND collected_at > NOW() - INTERVAL '1 hour'`
+     WHERE block_height IS NOT NULL AND collected_at > NOW() - INTERVAL '1 hour'`,
+    [],
+    { timeout: WAR_ROOM_QUERY_TIMEOUT_MS }
   );
   const gapCount = num(gaps?.count);
   const totalBlocksInWindow = num(blocks?.total);
@@ -651,7 +682,9 @@ export async function getHealthState(): Promise<{ health: WarRoomHealth; availab
      FROM skynet.consensus_health
      WHERE calculated_at > NOW() - INTERVAL '24 hours'
      ORDER BY calculated_at ASC
-     LIMIT 100`
+     LIMIT 100`,
+    [],
+    { timeout: WAR_ROOM_QUERY_TIMEOUT_MS }
   );
 
   const trend = computeTrend(history, consensusHealthHasWriter, {
@@ -693,7 +726,9 @@ async function getForkState(): Promise<WarRoomFork> {
      FROM skynet.incidents
      WHERE type = 'fork_detected'
      ORDER BY detected_at DESC
-     LIMIT 5`
+     LIMIT 5`,
+    [],
+    { timeout: WAR_ROOM_QUERY_TIMEOUT_MS }
   );
 
   return {
