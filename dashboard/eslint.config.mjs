@@ -105,10 +105,14 @@ export default [
       // no-hex-in-classnames is promoted to 'error' now that the #147 sweep is
       // complete; the remaining guardrails stay at 'warn' until their sweeps land.
       'design-system/no-hex-in-classnames': 'error',
-      'design-system/font-size-scale': 'warn',
-      'design-system/font-weight-scale': 'warn',
-      'design-system/icon-size-tokens': 'warn',
-      'design-system/border-radius-tokens': 'warn',
+      'design-system/font-size-scale': 'warn', // 28 violations outstanding
+      'design-system/font-weight-scale': 'warn', // 51 outstanding
+      // #83 (rescoped): promoted because its backlog is already ZERO — measured
+      // 0 warnings across app/ and components/ on 2026-08-03. A rule left at
+      // 'warn' after its sweep completes silently reacquires violations, so
+      // promoting on reaching zero is what makes the ground won stay won.
+      'design-system/icon-size-tokens': 'error',
+      'design-system/border-radius-tokens': 'warn', // 58 outstanding
       // #907: no-hardcoded-hex only ever matched hex literals — it does
       // not match rgb()/rgba()/hsl()/hsla(), so 34+ files went through
       // that hole using e.g. `rgba(255,255,255,0.06)` (the literal form of
@@ -140,10 +144,13 @@ export default [
       // #907: a referenced CSS custom property (var(--x)) that is not
       // defined anywhere in app/globals.css never gets caught by the
       // color-literal rules above, since they only look at literal colors.
-      // `var(--border-default)` shipped this way in several files. 'warn'
-      // for the same reason as no-hardcoded-color: the same undefined
-      // token is used in files beyond this PR's fix scope (see PR body).
-      'design-system/no-undefined-css-var': 'warn',
+      // `var(--border-default)` shipped this way in several files.
+      // #83 (rescoped): promoted to 'error' — the backlog that kept it at
+      // 'warn' has since cleared, measured 0 warnings on 2026-08-03. An
+      // undefined custom property renders as *nothing*, so this rule catches
+      // a class of silent visual failure the colour-literal rules cannot see:
+      // there is no wrong colour to spot, just an absent one.
+      'design-system/no-undefined-css-var': 'error',
 
       // ── jsx-a11y (#149) ─────────────────────────────────────────────────────
       // Plugin added Sprint 14; codebase already clean so using 'error' severity
