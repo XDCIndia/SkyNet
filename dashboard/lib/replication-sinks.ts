@@ -30,6 +30,8 @@ import { Client } from 'pg';
 import { query } from '@/lib/db';
 import { logger } from '@/lib/logger';
 import { ValidationError } from '@/lib/errors';
+import { hostValidationError } from '@/lib/public-host';
+import { guardedFetch } from '@/lib/guarded-fetch';
 
 // ─────────────────────────────────────────────────────────────
 // Datasets
@@ -230,6 +232,19 @@ export function assertSinkConfigValid(type: SinkType, config: Record<string, unk
       if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
         throw new ValidationError('Invalid S3 endpoint', [
           { field: 'config.endpoint', message: 'must be http(s)', code: 'custom' },
+        ]);
+      }
+      // #965: unlike every other node-supplied host in this codebase, this
+      // endpoint previously had NO SSRF screening at all — an operator could
+      // point a sink at http://169.254.169.254/ and putS3Object() would PUT
+      // a real AWS-SigV4-signed request (Authorization header carrying the
+      // configured access key) at it on every delivery. Reuse the same
+      // screen as node registration (#548) rather than a second
+      // implementation.
+      const hostError = hostValidationError(String(c.endpoint));
+      if (hostError) {
+        throw new ValidationError('Invalid S3 endpoint', [
+          { field: 'config.endpoint', message: hostError, code: 'custom' },
         ]);
       }
     }
@@ -469,11 +484,16 @@ export async function putS3Object(
     accessKeyId: config.accessKeyId,
     secretAccessKey: config.secretAccessKey,
   });
-  const res = await fetch(target.url, {
+  // #965: operator-configured endpoint, re-screened at fetch time (DNS
+  // rebinding) — this PUT carries a real AWS-SigV4 Authorization header, one
+  // of the few sinks in this file that sends credentials to a
+  // user-configured destination.
+  const res = await guardedFetch(target.url, {
     method: 'PUT',
     headers: { 'content-type': contentType, ...sigHeaders },
     body: typeof body === 'string' ? body : new Uint8Array(body),
     signal: AbortSignal.timeout(SINK_REQUEST_TIMEOUT_MS),
+    context: `S3 sink ${target.host}`,
   });
   if (!res.ok) {
     const text = await res.text().catch(() => '');

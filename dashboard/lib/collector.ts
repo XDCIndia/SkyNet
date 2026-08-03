@@ -1,6 +1,7 @@
 import { query, Node, NodeMetric, withTransaction } from './db';
 import { queryPrometheus, PROMETHEUS_QUERIES } from './prometheus';
 import { resolveTimeHostError } from './public-host';
+import { guardedFetch, GuardedFetchRefusedError } from './guarded-fetch';
 // #690: publish self-monitoring samples (cycle duration, DB write latency,
 // error counters) after every collection tick.
 import { recordSelfMetric, SELF_METRIC } from './self-monitor';
@@ -82,19 +83,21 @@ async function rpcCall(method: string, params: unknown[] = [], url: string = RPC
     // result, not an infra failure, so it must not trip the breaker and is
     // returned as `null` exactly as before.
     return await getNodeRpcBreaker(normalizedUrl).execute(async () => {
-      const res = await fetch(normalizedUrl, {
+      const fetchInit = {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ jsonrpc: '2.0', method, params, id: 1 }),
         signal: AbortSignal.timeout(5000),
-        // #605: node-supplied hosts must not be allowed to redirect — a 302 to
-        // an internal address would bypass every host check (SSRF).
-        redirect: opts.nodeSupplied ? 'manual' : 'follow',
-      });
-      if (opts.nodeSupplied && res.status >= 300 && res.status < 400) {
-        console.error(`RPC redirect refused for node-supplied host (${res.status})`);
-        return null;
-      }
+      };
+      // #965: node-supplied hosts go through guardedFetch — it re-screens
+      // the resolved host at fetch time (lib/public-host.ts's
+      // resolveTimeHostError, the DNS-rebinding re-check) and refuses
+      // redirects (#605: a node-supplied host must not 302 to an internal
+      // address and have it followed). This is the shared implementation of
+      // the redirect/screening logic that used to be hand-rolled here.
+      const res = opts.nodeSupplied
+        ? await guardedFetch(normalizedUrl, { ...fetchInit, context: `RPC ${method}` })
+        : await fetch(normalizedUrl, { ...fetchInit, redirect: 'follow' });
       const data: RPCResponse = await res.json();
       if (data.error) {
         console.error(`RPC error for ${method}:`, data.error.message);
@@ -103,6 +106,11 @@ async function rpcCall(method: string, params: unknown[] = [], url: string = RPC
       return data.result;
     });
   } catch (error) {
+    if (error instanceof GuardedFetchRefusedError) {
+      // Already logged loudly (host + reason) inside guardedFetch — just
+      // fail this call rather than double-logging a generic message.
+      return null;
+    }
     if (error instanceof CircuitBreakerError) {
       console.error(`RPC circuit breaker OPEN for ${normalizedUrl} — skipping ${method} (retry in ${error.retryAfterMs}ms)`);
     } else {

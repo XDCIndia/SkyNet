@@ -128,6 +128,32 @@ describe('replication sinks (#697)', () => {
       expect(() => assertSinkConfigValid('s3', { ...base, prefix: '../escape' })).toThrow();
     });
 
+    // #965: the `endpoint` field previously had zero SSRF screening at all —
+    // an operator could point a sink at a private/metadata address and
+    // putS3Object() would PUT a real AWS-SigV4-signed request there on every
+    // delivery. Reuses hostValidationError (#548) rather than a second check.
+    it('rejects private-range and metadata S3 endpoints', () => {
+      const base = {
+        bucket: 'xdc-research',
+        region: 'us-east-1',
+        accessKeyId: 'AKIAEXAMPLE',
+        secretAccessKey: 'secret',
+      };
+      expect(() =>
+        assertSinkConfigValid('s3', { ...base, endpoint: 'http://169.254.169.254/latest/meta-data' })
+      ).toThrow();
+      expect(() =>
+        assertSinkConfigValid('s3', { ...base, endpoint: 'http://127.0.0.1:9000' })
+      ).toThrow();
+      expect(() =>
+        assertSinkConfigValid('s3', { ...base, endpoint: 'http://10.0.0.5:9000' })
+      ).toThrow();
+      // legitimate public S3-compatible endpoints still work
+      expect(() =>
+        assertSinkConfigValid('s3', { ...base, endpoint: 'https://minio.example.com' })
+      ).not.toThrow();
+    });
+
     it('accepts a valid Postgres config', () => {
       expect(() =>
         assertSinkConfigValid('postgres', {
