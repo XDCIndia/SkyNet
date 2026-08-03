@@ -41,7 +41,9 @@ describe('no production console logging (#380)', () => {
     const lines = content.split(/\r?\n/);
 
     for (let i = 0; i < lines.length; i++) {
-      const line = lines[i];
+      // #970: noUncheckedIndexedAccess types lines[i] as `string | undefined`
+      // even though the loop bound guarantees it exists here.
+      const line = lines[i] ?? '';
       const trimmed = line.trim();
       // Allow commented-out examples and documentation that mention console.
       if (trimmed.startsWith('//') || trimmed.startsWith('*')) continue;

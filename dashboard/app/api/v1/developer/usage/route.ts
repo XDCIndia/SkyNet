@@ -135,12 +135,6 @@ export async function GET(request: NextRequest) {
   }
 }
 
-const INSERT_SQL = `
-  INSERT INTO skynet.api_usage_events
-    (ts, key_label, endpoint, method, status_code, ok, latency_ms)
-  VALUES ($1, $2, $3, $4, $5, $6, $7)
-`;
-
 // Same fingerprint-upsert convention as the RPC-capacity alerts (#704).
 const ALERT_UPSERT_SQL = `
   INSERT INTO skynet.alerts
@@ -229,26 +223,37 @@ export async function POST(request: NextRequest) {
 
     let accepted = 0;
     let storageReady = true;
-    for (const e of valid) {
+    // #969: was one round-trip per event (up to MAX_INGEST_BATCH=500 per
+    // POST) — batched into a single multi-row INSERT so a full batch costs
+    // one query instead of up to 500. Values are still fully parameterized
+    // ($1.. per column per row); only placeholder positions are interpolated.
+    if (valid.length > 0) {
+      const cols = 7;
+      const placeholders: string[] = [];
+      const values: unknown[] = [];
+      valid.forEach((e, i) => {
+        const base = i * cols;
+        placeholders.push(
+          `($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6}, $${base + 7})`
+        );
+        values.push(e.ts, e.keyLabel, e.endpoint, e.method, e.statusCode, e.ok, e.latencyMs);
+      });
       try {
-        await query(INSERT_SQL, [
-          e.ts,
-          e.keyLabel,
-          e.endpoint,
-          e.method,
-          e.statusCode,
-          e.ok,
-          e.latencyMs,
-        ]);
-        accepted += 1;
+        await query(
+          `INSERT INTO skynet.api_usage_events
+             (ts, key_label, endpoint, method, status_code, ok, latency_ms)
+           VALUES ${placeholders.join(', ')}`,
+          values
+        );
+        accepted = valid.length;
       } catch (err: any) {
         // Migration 200 not applied yet — report storage as unavailable
         // instead of silently dropping the batch.
         if (isMissingTable(err)) {
           storageReady = false;
-          break;
+        } else {
+          throw err;
         }
-        throw err;
       }
     }
 
