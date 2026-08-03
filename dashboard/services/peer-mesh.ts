@@ -22,11 +22,33 @@
  * those. `syncPeerMeshFromSnapshots()` below does that on the same interval
  * cadence as the other lightweight fleet workers, reading the ingestion path
  * that already exists rather than adding a new one.
+ *
+ * Issue #814 rescope (investigated, rejected — do not re-attempt without new
+ * facts): the idea was to bridge `lib/p2p-crawler.ts` / `skynet.p2p_peers`
+ * into this mesh as an agentless edge source. Measured against production
+ * before writing any code:
+ *   1. `skynet.p2p_peers` has 0 rows. `ecosystem.config.js` documents that
+ *      `skynet-p2p-crawler` was removed from PM2 after never once starting —
+ *      there is no writer running, so there is nothing to bridge today.
+ *   2. Independent of (1), the crawler is structurally the wrong shape for
+ *      this purpose even when it does run. It performs discv4 ping/pong
+ *      liveness checks FROM the crawler's own transient node TO each
+ *      candidate (see lib/p2p-crawler.ts's module doc: "Not implemented:
+ *      findnode/neighbors DHT walking" — i.e. no RLPx handshake, no
+ *      admin_peers-equivalent). Each `p2p_peers` row is single-entity
+ *      liveness ("is this IP alive"), not a (peer_a, peer_b) adjacency pair —
+ *      there is no second-endpoint column to join on. A crawler-fed "mesh"
+ *      would just be a star graph centered on the crawler, indistinguishable
+ *      from real fleet-to-fleet adjacency and worse than no graph at all.
+ * Coverage (agent-monitored nodes reporting into peer_snapshots) remains the
+ * only real edge source; see getMeshDataState() below for how the topology
+ * response says so instead of rendering an empty graph as a healthy one.
  */
 
 import { query, queryAll } from '@/lib/db';
 import { logger } from '@/lib/logger';
 import { scheduleJob } from '@/lib/job-monitor';
+import { unmeasuredState, EMPTY_STATE, READY_STATE, type DataState } from '@/lib/data-state';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
@@ -62,6 +84,22 @@ export interface MeshTopology {
   nodes: NodeVertex[];
   edges: PeerEdge[];
   generatedAt: Date;
+  /**
+   * Honest coverage signal (#814, following the lib/data-state.ts /
+   * lib/measured-contract.ts convention): an edge requires TWO
+   * agent-monitored fleet nodes, so with today's ~0.6% agent coverage a
+   * `0`-edge response is usually "adjacency cannot be measured yet", not
+   * "the fleet has no peer connections". Consumers must render this instead
+   * of treating `edges: []` as a settled, healthy empty graph.
+   *   - 'unmeasured' — fewer than 2 active fleet nodes have reported into
+   *     skynet.peer_snapshots (the only current edge source); no pair can
+   *     exist structurally, regardless of what the edge query returns.
+   *   - 'empty'      — 2+ nodes are reporting but none of their observed
+   *     peers matched another fleet node's address; a genuine (if narrow)
+   *     zero-edge measurement.
+   *   - 'ready'       — at least one real edge was recorded.
+   */
+  dataState: DataState;
 }
 
 export interface PeerSuggestion {
@@ -170,11 +208,43 @@ export async function getMeshTopology(): Promise<MeshTopology> {
       };
     });
 
-    return { nodes, edges, generatedAt: new Date() };
+    const dataState = await getMeshDataState(edges.length);
+
+    return { nodes, edges, generatedAt: new Date(), dataState };
   } catch (err) {
     logger.error('[PeerMesh] getMeshTopology error', { err });
     throw err;
   }
+}
+
+/**
+ * Coverage check backing MeshTopology.dataState (#814). An edge requires two
+ * agent-monitored fleet nodes (peer_snapshots is populated exclusively by the
+ * Go agent's admin_peers probe, per this file's top-of-file comment), so
+ * count distinct reporting nodes before trusting a `0`-edge result.
+ */
+async function getMeshDataState(edgeCount: number): Promise<DataState> {
+  if (edgeCount > 0) return READY_STATE;
+
+  const reportingCount = await query(`
+    SELECT COUNT(DISTINCT node_id) AS n FROM skynet.peer_snapshots
+  `).then(
+    (r) => Number(r.rows[0]?.n ?? 0),
+    () => 0, // peer_snapshots missing/unreadable — treat as no coverage, not a crash
+  );
+
+  if (reportingCount < 2) {
+    return unmeasuredState(
+      `Mesh adjacency requires at least 2 agent-monitored fleet nodes reporting peer telemetry; ` +
+        `only ${reportingCount} node(s) currently report into skynet.peer_snapshots. ` +
+        `An edge source independent of agent adoption was investigated (issue #814) and found ` +
+        `unusable: skynet.p2p_peers has 0 rows (its worker was removed from PM2, never started) ` +
+        `and, structurally, that crawler records single-endpoint liveness, not peer-to-peer ` +
+        `adjacency, so it cannot supply fleet-to-fleet edges even when populated.`,
+    );
+  }
+
+  return EMPTY_STATE;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
