@@ -68,7 +68,7 @@ Response:
   "success": true,
   "data": {
     "nodeId": "1f17c6b2-b21c-48b5-8f48-a1a5dfcb2069",
-    "apiKey": "xdc_4dcc29a575654b7edf26594dcdd897e0f2ec3d6e2ab24503fa51efc9ba57340f"
+    "apiKey": "xdc_<64-hex-api-key-REDACTED>"  // #1053: real-looking key scrubbed
   }
 }
 ```
