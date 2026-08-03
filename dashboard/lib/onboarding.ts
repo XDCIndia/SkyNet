@@ -23,6 +23,41 @@ export const DEFAULT_API_URL = 'https://skynet.xdcindia.com/api';
 export const AGENT_RAW_URL =
   'https://raw.githubusercontent.com/XDCIndia/SkyNet/main/agents/skyone/agent.sh';
 
+/**
+ * SHA-256 of `agents/skyone/agent.sh`, embedded into the generated install
+ * snippet so the remote host can verify what it downloaded (#974).
+ *
+ * Read from the committed `agents/skyone/agent.sh.sha256` rather than hardcoded
+ * here, because a hardcoded digest goes stale silently on the next agent change
+ * — and a verification step that checks against a stale digest is worse than
+ * none, since it fails on the *correct* artifact and trains operators to skip it.
+ * `__tests__/lib/onboarding-agent-checksum.test.ts` asserts the checksum file
+ * matches the actual script, so a mismatch fails the suite instead of a deploy.
+ *
+ * What this does and does not buy: it defeats a substituted or tampered download
+ * (MITM, a redirected AGENT_URL, a compromised CDN edge) because the expected
+ * digest travels with the snippet the operator pastes, out of band from the
+ * artifact. It does NOT defend against someone who can modify the repository
+ * itself, since they would update both the script and its checksum. That is what
+ * signing addresses, and it needs a key — see #890 and the rest of #974.
+ */
+export function agentScriptSha256(): string | null {
+  try {
+    // Resolved at call time, not module load, so a missing file degrades to
+    // "no verification available" rather than breaking every onboarding call.
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const fs = require('fs') as typeof import('fs');
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const path = require('path') as typeof import('path');
+    const p = path.resolve(process.cwd(), '..', 'agents', 'skyone', 'agent.sh.sha256');
+    const raw = fs.readFileSync(p, 'utf-8').trim();
+    const digest = raw.split(/\s+/)[0];
+    return /^[0-9a-f]{64}$/.test(digest ?? '') ? (digest as string) : null;
+  } catch {
+    return null;
+  }
+}
+
 export type OnboardingNetwork = 'mainnet' | 'apothem';
 
 export interface OnboardingInput {
@@ -172,13 +207,54 @@ volumes:
 export function generateAgentInstallSnippet(input: OnboardingInput): string {
   const apiUrl = input.apiUrl ?? DEFAULT_API_URL;
 
+  const expectedSha = agentScriptSha256();
+
+  // #974: the download used to be chmod +x'd unverified. `set -euo pipefail`
+  // already meant a failed curl aborted rather than executing a missing file
+  // (so it fails closed), but nothing checked that what arrived was the agent
+  // we published. Verify the digest before making it executable.
+  //
+  // Fetch to a temp path, verify, THEN move into place: verifying after
+  // installing would leave a tampered script on disk at /usr/local/bin even
+  // when the check fails.
+  const verifyBlock = expectedSha
+    ? `EXPECTED_SHA=${expectedSha}
+ACTUAL_SHA="$(sha256sum /tmp/skynet-agent.sh.new | awk '{print $1}')"
+if [ "$ACTUAL_SHA" != "$EXPECTED_SHA" ]; then
+  echo "REFUSING TO INSTALL: agent checksum mismatch." >&2
+  echo "  expected: $EXPECTED_SHA" >&2
+  echo "  actual:   $ACTUAL_SHA" >&2
+  echo "The download does not match the published agent. Do not run it." >&2
+  rm -f /tmp/skynet-agent.sh.new
+  exit 1
+fi`
+    : `echo "WARNING: no published checksum available — installing UNVERIFIED." >&2
+echo "See issue #974. Verify /tmp/skynet-agent.sh.new by hand before trusting this node." >&2`;
+
   return `#!/usr/bin/env bash
 # XDC SkyNet heartbeat agent — node "${input.name}"
 # Installs agents/skyone as a systemd service (heartbeats every 30s).
 set -euo pipefail
 
-curl -fsSL ${shellQuote(AGENT_RAW_URL)} -o /usr/local/bin/skynet-agent.sh
-chmod +x /usr/local/bin/skynet-agent.sh
+# NOTE: XDCIndia/SkyNet is a PRIVATE repository, so this anonymous fetch returns
+# 404 (verified 2026-08-03). set -euo pipefail means the script stops here rather
+# than continuing with nothing installed — but it does mean this snippet cannot
+# complete as-is. Either publish the agent to a reachable location, or copy
+# agents/skyone/agent.sh to the host out of band (scp) and skip to the config
+# step below. Tracked in #974.
+curl -fsSL ${shellQuote(AGENT_RAW_URL)} -o /tmp/skynet-agent.sh.new
+
+# Refuse an empty or truncated download before hashing it.
+if [ ! -s /tmp/skynet-agent.sh.new ] || [ "$(wc -c < /tmp/skynet-agent.sh.new)" -lt 512 ]; then
+  echo "REFUSING TO INSTALL: download is empty or truncated." >&2
+  rm -f /tmp/skynet-agent.sh.new
+  exit 1
+fi
+
+${verifyBlock}
+
+sudo mv /tmp/skynet-agent.sh.new /usr/local/bin/skynet-agent.sh
+sudo chmod +x /usr/local/bin/skynet-agent.sh
 
 sudo mkdir -p /etc/xdc-node
 sudo tee /etc/xdc-node/skynet.conf >/dev/null <<'EOF'
