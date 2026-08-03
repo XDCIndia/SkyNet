@@ -12,13 +12,21 @@
  * That comment is an invariant across every state-changing route in the
  * repo, and until this guard, NOTHING enforced it — it was just a comment.
  * #1062 found the gap it was hiding: `app/api/v2/telemetry/report/route.ts`
- * accepts POST, performs two writes, and calls `authenticateRequest`
+ * accepted POST, performed two writes, and called `authenticateRequest`
  * nowhere. Any request with `Authorization: Bearer <anything>` — the value
- * is never checked — passes CSRF (because of the Bearer bypass) and then
- * hits a handler with no auth of its own. CSRF stopped being "not the only
+ * was never checked — passed CSRF (because of the Bearer bypass) and then
+ * hit a handler with no auth of its own. CSRF stopped being "not the only
  * lock" and became "the only lock", and CSRF is not a lock against a
  * credentialed attacker; it only stops a *browser* being tricked into
  * riding ambient cookies it does not have here.
+ *
+ * #1062's fix added a real `authenticateRequest(` call to that route (node-
+ * scoped API key, 'metrics' permission — same trust class as the sibling
+ * heartbeat/telemetry-push routes), so it no longer needs, and no longer
+ * carries, an allowlist entry here. The `known-vulnerability-tracked`
+ * verdict below is kept as a documented option for the future — a genuinely
+ * new, deliberately-not-fixed-here gap — even though no entry currently
+ * uses it.
  *
  * This test makes the invariant enforceable instead of documented. It
  * statically censuses every `route.ts`/`route.tsx` under `app/api/` that
@@ -193,11 +201,15 @@ interface AllowlistEntry {
 
 // Seeded with every write-route file that does not call authenticateRequest(
 // directly, as of this guard's introduction (#1062) — 25 files out of 151
-// write-route files repo-wide. Shrink-only: an entry should only ever be
-// removed (route gained real auth, or a wrapper the scanner should also
-// recognize was added), never added to silence a NEW violation. A genuinely
-// new public-by-design route needs its own reviewed entry with a real
-// verdict and note, not a rubber stamp.
+// write-route files repo-wide at seeding time. Shrink-only: an entry should
+// only ever be removed (route gained real auth, or a wrapper the scanner
+// should also recognize was added), never added to silence a NEW violation.
+// A genuinely new public-by-design route needs its own reviewed entry with a
+// real verdict and note, not a rubber stamp.
+//
+// #1062's own fix (app/api/v2/telemetry/report/route.ts gaining a real
+// authenticateRequest() call) removed one entry — down to 24 — proving the
+// shrink-only shape works: the entry is gone, not left behind as cover.
 const WRITE_ROUTE_ALLOWLIST: AllowlistEntry[] = [
   {
     relPath: 'app/api/cron/cleanup/route.ts',
@@ -320,12 +332,6 @@ const WRITE_ROUTE_ALLOWLIST: AllowlistEntry[] = [
     note:
       'Agent self-registration/recovery endpoint — by definition the caller has no API key yet (this route MINTS one). Documented at lib/csrf.ts CSRF_EXEMPT_PATHS (#304) and gated by its own IP/fingerprint matching plus hostValidationError() SSRF guard. Owned by a concurrent fix for #1050/#1048 — not edited by this change.',
   },
-  {
-    relPath: 'app/api/v2/telemetry/report/route.ts',
-    verdict: 'known-vulnerability-tracked',
-    note:
-      '#1062: CONFIRMED REAL, NOT FIXED HERE. Zero authenticateRequest/hasPermission/isDashboardReadRequest calls; performs 2 writes; only gate is the CSRF origin check, which the #304 Bearer bypass defeats with any non-empty Authorization: Bearer value. Needs an explicit decision on which credential telemetry ingestion should use (node-scoped key like heartbeat, or a dedicated ingestion secret like the OTLP/prom-write endpoints\' authenticateIngest) — out of scope for this PR. Seeded here as a known violation specifically so this guard ships green and blocks an eighth unguarded write route from landing the same way.',
-  },
 ];
 
 const ALLOWLIST_BY_PATH = new Map(WRITE_ROUTE_ALLOWLIST.map((e) => [e.relPath, e]));
@@ -349,10 +355,10 @@ describe('write-route auth guard (#1049, #1062)', () => {
     expect(results.length).toBeGreaterThan(100);
   });
 
-  it('finds the known #1062 violation by direct scan (sanity check on the scanner itself)', () => {
+  it('confirms #1062 is fixed: app/api/v2/telemetry/report/route.ts now has a genuine authenticateRequest() call (sanity check on the scanner itself)', () => {
     const telemetry = results.find((r) => r.relPath === 'app/api/v2/telemetry/report/route.ts');
     expect(telemetry).toBeDefined();
-    expect(telemetry!.hasAuthCall).toBe(false);
+    expect(telemetry!.hasAuthCall).toBe(true);
   });
 
   it('finds a route with a genuine authenticateRequest() call and does not flag it (sanity check)', () => {
@@ -376,13 +382,13 @@ describe('write-route auth guard (#1049, #1062)', () => {
     }
   });
 
-  it('does not let the allowlist silently grow beyond the 25 entries seeded at guard introduction', () => {
-    // Shrink-only: a future PR that fixes app/api/v2/telemetry/report (#1062)
-    // must remove that entry and update this count down, not leave it here
-    // as permanent cover. A future PR that tries to add a new entry to hide
-    // a new violation gets a nudge to open an issue and justify it here,
-    // the same way KNOWN_PRE_EXISTING_GAPS works in table-writer-guard.
-    expect(WRITE_ROUTE_ALLOWLIST.length).toBe(25);
+  it('does not let the allowlist silently grow beyond the 24 entries remaining after #1062', () => {
+    // Shrink-only: #1062 fixed app/api/v2/telemetry/report (removed its
+    // entry, count dropped 25 -> 24) instead of leaving it here as
+    // permanent cover. A future PR that tries to add a new entry to hide a
+    // new violation gets a nudge to open an issue and justify it here, the
+    // same way KNOWN_PRE_EXISTING_GAPS works in table-writer-guard.
+    expect(WRITE_ROUTE_ALLOWLIST.length).toBe(24);
   });
 
   it('every allowlist entry corresponds to a real write-route file the scanner actually saw', () => {
@@ -399,10 +405,14 @@ describe('write-route auth guard (#1049, #1062)', () => {
     }
   });
 
-  it('the one known-vulnerability entry is exactly app/api/v2/telemetry/report/route.ts, tracked and not silently multiplied', () => {
+  it('no known-vulnerability-tracked entries remain — #1062 was fixed, not allow-listed', () => {
+    // Before this fix, app/api/v2/telemetry/report/route.ts was the one
+    // 'known-vulnerability-tracked' entry, seeded so this guard shipped
+    // green while the gap was still open. It is fixed now, so the verdict
+    // must have zero users — an entry surviving here after the fix would be
+    // a lie about the route's actual state.
     const knownVulns = WRITE_ROUTE_ALLOWLIST.filter((e) => e.verdict === 'known-vulnerability-tracked');
-    expect(knownVulns.map((e) => e.relPath)).toEqual(['app/api/v2/telemetry/report/route.ts']);
-    expect(knownVulns[0]!.note).toMatch(/#1062/);
+    expect(knownVulns).toEqual([]);
   });
 
   it('no allowlist entry has an empty or placeholder note', () => {
@@ -509,11 +519,11 @@ describe('write-route auth guard — detection without accountability (synthetic
 
   it('an existing allowlist entry never silences an unrelated new violation', () => {
     const synthetic = [
-      result('app/api/v2/telemetry/report/route.ts', false), // already allow-listed
+      result('app/api/cron/cleanup/route.ts', false), // already allow-listed
       result('app/api/v1/another-new-thing/route.ts', false), // not allow-listed
     ];
     const unauthorized = findUnauthorizedWriteRoutes(synthetic, ALLOWLIST_BY_PATH);
-    expect(unauthorized.map((r) => r.relPath)).not.toContain('app/api/v2/telemetry/report/route.ts');
+    expect(unauthorized.map((r) => r.relPath)).not.toContain('app/api/cron/cleanup/route.ts');
     expect(unauthorized.map((r) => r.relPath)).toContain('app/api/v1/another-new-thing/route.ts');
   });
 });
