@@ -12,6 +12,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query, queryOne } from '@/lib/db';
 import crypto from 'crypto';
+import { guardedFetch, GuardedFetchRefusedError } from '@/lib/guarded-fetch';
 
 // SkyOne agent port map (matches TOOLS.md)
 const SKYONE_PORTS: Record<string, number> = {
@@ -45,6 +46,14 @@ interface ActionPayload {
   enode?: string;
 }
 
+/**
+ * #965: host is node-supplied (skynet.nodes.host), screened once at write
+ * time only. Every action here is destructive (container restart/resync,
+ * debug_setHead chain rollback, admin_addPeer) and the RPC result is
+ * reflected straight back to the caller — a full-read SSRF surface behind
+ * a single static API key. guardedFetch() re-screens the resolved host
+ * immediately before the call and refuses redirects.
+ */
 async function skyoneRequest(
   host: string,
   port: number,
@@ -53,11 +62,12 @@ async function skyoneRequest(
 ) {
   const url = `http://${host}:${port}`;
   const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method, params });
-  const res = await fetch(url, {
+  const res = await guardedFetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body,
     signal: AbortSignal.timeout(10_000),
+    context: `node ${host} action ${method}`,
   });
   if (!res.ok) throw new Error(`SkyOne RPC error: HTTP ${res.status}`);
   return res.json();
@@ -195,6 +205,14 @@ export async function POST(
       { headers: corsHeaders() }
     );
   } catch (err: unknown) {
+    // #965: a guardedFetch refusal is a rejected request, not an upstream
+    // outage — surface it as 400 (bad/unsafe target) rather than 502.
+    if (err instanceof GuardedFetchRefusedError) {
+      return NextResponse.json(
+        { success: false, error: `egress refused: ${err.reason}` },
+        { status: 400, headers: corsHeaders() }
+      );
+    }
     const message = err instanceof Error ? err.message : 'Action failed';
     return NextResponse.json(
       { success: false, error: message },

@@ -13,12 +13,18 @@ import { createAuthenticatedRequest, mockQuery, mockPgPool } from '@/lib/test-ut
 
 const ENODE = `enode://${'ab'.repeat(64)}@10.0.0.2:30303`;
 const NODE_ID = '11111111-1111-1111-1111-111111111111';
+// #965: rpc_url must be a public-looking address here — this file tests the
+// admin-permission gate (#815), not the SSRF guard (see
+// __tests__/api/peers-inject-ssrf.test.ts for that). Since POST
+// /api/v2/peers/inject now routes through guardedFetch, a loopback address
+// here would be refused before ever reaching the mocked fetch below.
+const PUBLIC_RPC_URL = 'http://65.21.71.4:9999';
 
 function mockNodeAndSideEffects() {
   mockQuery.mockImplementation((sql: string) => {
     if (sql.includes('FROM skynet.nodes') && sql.includes('rpc_url')) {
       return Promise.resolve({
-        rows: [{ id: NODE_ID, name: 'node-a', rpc_url: 'http://127.0.0.1:9999', client_type: 'geth' }],
+        rows: [{ id: NODE_ID, name: 'node-a', rpc_url: PUBLIC_RPC_URL, client_type: 'geth' }],
         rowCount: 1,
       });
     }
@@ -79,7 +85,7 @@ describe('POST /api/v2/peers/inject — requires admin permission (#815)', () =>
     mockQuery.mockImplementation((sql: string) => {
       if (sql.includes('FROM skynet.nodes') && sql.includes('rpc_url')) {
         return Promise.resolve({
-          rows: [{ id: NODE_ID, name: 'node-a', rpc_url: 'http://127.0.0.1:9999', client_type: 'geth' }],
+          rows: [{ id: NODE_ID, name: 'node-a', rpc_url: PUBLIC_RPC_URL, client_type: 'geth' }],
           rowCount: 1,
         });
       }

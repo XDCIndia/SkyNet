@@ -8,6 +8,7 @@
 import { query } from '@/lib/db';
 import { logger } from '@/lib/logger';
 import { reportJobRun } from '@/lib/job-monitor';
+import { guardedFetch } from '@/lib/guarded-fetch';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
@@ -33,6 +34,12 @@ export interface ContainerHealth {
 // SkyOne API helper (calls agent on each fleet node)
 // ─────────────────────────name──────────────────────────────────────────────
 
+// #965: agentUrl is node-supplied (skynet.nodes.agent_url), screened once
+// at write time only. This is a background-job-only call site (no route
+// reflects the result on demand), but guardedFetch() re-screens the
+// resolved host right before every poll anyway — the same DNS-rebinding
+// window lib/collector.ts already closed for RPC polling applies equally
+// here.
 async function fetchAgentHealth(
   agentUrl: string,
   apiKey: string
@@ -42,13 +49,14 @@ async function fetchAgentHealth(
   details?: Record<string, unknown>;
 } | null> {
   try {
-    const res = await fetch(`${agentUrl}/api/health`, {
+    const res = await guardedFetch(`${agentUrl}/api/health`, {
       method: 'GET',
       headers: {
         Authorization: `Bearer ${apiKey}`,
         Accept: 'application/json',
       },
       signal: AbortSignal.timeout(5000),
+      context: 'health-checker agent',
     });
 
     if (!res.ok) return null;
@@ -68,7 +76,9 @@ async function fetchAgentHealth(
 // Core health check loop
 // ─────────────────────────────────────────────────────────────────────────────
 
-async function checkAllContainers(): Promise<void> {
+// Exported for direct unit testing (#965 SSRF-guard coverage) without
+// spinning up the setInterval-driven scheduler.
+export async function checkAllContainers(): Promise<void> {
   let nodes: any[] = [];
   try {
     const result = await query(`
@@ -189,7 +199,8 @@ async function fireHealthAlert(
 // Docker image tag drift detection — Issue #57
 // ─────────────────────────────────────────────────────────────────────────────
 
-async function checkImageTagDrift(): Promise<void> {
+// Exported for direct unit testing (#965 SSRF-guard coverage).
+export async function checkImageTagDrift(): Promise<void> {
   let nodes: any[] = [];
   try {
     const result = await query(`
@@ -206,9 +217,11 @@ async function checkImageTagDrift(): Promise<void> {
 
   for (const node of nodes) {
     try {
-      const res = await fetch(`${node.agent_url}/api/container/image`, {
+      // #965: same node-supplied agent_url as fetchAgentHealth() above.
+      const res = await guardedFetch(`${node.agent_url}/api/container/image`, {
         headers: { Authorization: `Bearer ${node.agent_key ?? ''}` },
         signal: AbortSignal.timeout(5000),
+        context: `node ${node.id} image drift check`,
       });
       if (!res.ok) continue;
 
