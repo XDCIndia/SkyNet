@@ -67,12 +67,27 @@ describe('Telegram Notifications', () => {
   });
 
   it('should use env vars as fallback', async () => {
-    mockFetch.mockResolvedValueOnce({ ok: true });
+    // #970: this test previously called sendTelegramAlert and asserted
+    // nothing afterwards — it "passed" whether or not the fallback actually
+    // worked. botToken/chatId are '' (falsy), so the function must fall
+    // back to TELEGRAM_BOT_TOKEN/TELEGRAM_CHAT_ID (set in beforeEach)
+    // rather than throwing 'Missing Telegram configuration' or delivering
+    // to an empty destination.
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ ok: true, result: { message_id: 1 } }),
+    });
 
     await sendTelegramAlert('', '', 'Test');
-    // Should throw because empty strings after fallback check
-    // Actually the function checks: const token = botToken || process.env.TELEGRAM_BOT_TOKEN
-    // So empty string is falsy, it'll use env var
+
+    expect(mockFetch).toHaveBeenCalledOnce();
+    expect(mockFetch).toHaveBeenCalledWith(
+      'https://api.telegram.org/bottest-bot-token/sendMessage',
+      expect.objectContaining({
+        method: 'POST',
+        body: expect.stringContaining('test-chat-id'),
+      })
+    );
   });
 });
 

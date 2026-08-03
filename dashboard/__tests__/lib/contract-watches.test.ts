@@ -280,7 +280,10 @@ describe('pollContractWatches', () => {
       throw new Error('relation "skynet.contract_watches" does not exist');
     });
 
-    const summary = await pollContractWatches({ queryFn });
+    // #970: fireFn is a required PollDeps field — this poll never reaches
+    // it (queryFn throws before any watch is fired), but the call must still
+    // satisfy the type.
+    const summary = await pollContractWatches({ queryFn, fireFn: vi.fn() });
     expect(summary.tableMissing).toBe(true);
     expect(summary.activeWatches).toBe(0);
   });

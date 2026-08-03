@@ -13,7 +13,7 @@
 
 import 'server-only';
 import Redis from 'ioredis';
-import { config } from './config';
+import { env } from './env';
 
 // =============================================================================
 // Redis Client Singleton
@@ -25,12 +25,12 @@ let isRedisAvailable = false;
 export function getRedis(): Redis | null {
   if (redis) return redis;
   
-  if (!config.REDIS_URL) {
+  if (!env.REDIS_URL) {
     return null;
   }
-  
+
   try {
-    redis = new Redis(config.REDIS_URL, {
+    redis = new Redis(env.REDIS_URL, {
       maxRetriesPerRequest: 3,
       enableReadyCheck: true,
       lazyConnect: true,

@@ -39,7 +39,11 @@ function runEnvModule(
     env.API_KEYS = extraEnv.API_KEYS ?? 'test_key';
     const result = spawnSync(tsxBin, [path.join(dir, 'entry.ts')], {
       cwd: dir,
-      env: env as Record<string, string>,
+      // #970: spawnSync's `env` overload wants NodeJS.ProcessEnv (which
+      // next/types/global.d.ts augments with a required NODE_ENV literal
+      // union) — `Record<string, string>` doesn't structurally satisfy that,
+      // even though every value here is a plain string at runtime.
+      env: env as unknown as NodeJS.ProcessEnv,
       encoding: 'utf-8',
     });
     return {

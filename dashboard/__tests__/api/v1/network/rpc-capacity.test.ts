@@ -150,12 +150,17 @@ describe('POST /api/v1/network/rpc-capacity (#704)', () => {
     expect(data.data.accepted).toBe(2);
     expect(data.data.rejected).toBe(1);
 
-    // First insert: eth_getLogs must be charged 20 CU server-side.
-    const insertCall = mockQuery.mock.calls.find((c) =>
+    // #969: both accepted events must be written in a single round trip
+    // (one multi-row INSERT), not one query per event. First row:
+    // eth_getLogs must be charged 20 CU server-side; second row:
+    // debug_traceTransaction falls back to the debug_ namespace default (50 CU).
+    const insertCalls = mockQuery.mock.calls.filter((c) =>
       String(c[0]).includes('INSERT INTO skynet.rpc_meter_events')
     );
-    expect(insertCall).toBeDefined();
-    expect(insertCall![1]).toEqual([
+    expect(insertCalls).toHaveLength(1);
+    const insertCall = insertCalls[0];
+    expect(String(insertCall[0])).toContain('($1, $2, $3, $4, $5, $6, $7), ($8, $9, $10, $11, $12, $13, $14)');
+    expect(insertCall[1]).toEqual([
       expect.any(Date),
       'integrator-a',
       'eth_getLogs',
@@ -163,7 +168,36 @@ describe('POST /api/v1/network/rpc-capacity (#704)', () => {
       true,
       250,
       null,
+      expect.any(Date),
+      'integrator-a',
+      'debug_traceTransaction',
+      50,
+      false,
+      null,
+      null,
     ]);
+  });
+
+  it('#969: a full 500-event batch costs exactly one INSERT round trip', async () => {
+    const events = Array.from({ length: 500 }, () => ({
+      consumer: 'integrator-a',
+      method: 'eth_blockNumber',
+    }));
+
+    const res = await POST(
+      createAuthenticatedRequest('POST', '/api/v1/network/rpc-capacity', { body: { events } })
+    );
+    const data = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(data.data.accepted).toBe(500);
+
+    const insertCalls = mockQuery.mock.calls.filter((c) =>
+      String(c[0]).includes('INSERT INTO skynet.rpc_meter_events')
+    );
+    expect(insertCalls).toHaveLength(1);
+    // 500 rows * 7 columns = 3500 bound values in the single round trip.
+    expect(insertCalls[0][1]).toHaveLength(3500);
   });
 
   it('upserts a burn-rate alert when the 1h rate is over budget', async () => {

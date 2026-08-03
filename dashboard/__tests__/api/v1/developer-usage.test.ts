@@ -174,11 +174,15 @@ describe('POST /api/v1/developer/usage (#670)', () => {
     expect(data.data.accepted).toBe(2);
     expect(data.data.rejected).toBe(1);
 
-    const insertCall = mockQuery.mock.calls.find((c) =>
+    // #969: both accepted events must be written in a single round trip
+    // (one multi-row INSERT), not one query per event.
+    const insertCalls = mockQuery.mock.calls.filter((c) =>
       String(c[0]).includes('INSERT INTO skynet.api_usage_events')
     );
-    expect(insertCall).toBeDefined();
-    expect(insertCall![1]).toEqual([
+    expect(insertCalls).toHaveLength(1);
+    const insertCall = insertCalls[0];
+    expect(String(insertCall[0])).toContain('($1, $2, $3, $4, $5, $6, $7), ($8, $9, $10, $11, $12, $13, $14)');
+    expect(insertCall[1]).toEqual([
       expect.any(String),
       'integrator-a',
       '/api/v1/nodes',
@@ -186,7 +190,39 @@ describe('POST /api/v1/developer/usage (#670)', () => {
       200,
       true,
       120,
+      expect.any(String),
+      'integrator-a',
+      '/api/v1/peers',
+      'GET',
+      500,
+      false,
+      null,
     ]);
+  });
+
+  it('#969: a full 500-event batch costs exactly one INSERT round trip', async () => {
+    const events = Array.from({ length: 500 }, (_, i) => ({
+      keyLabel: 'integrator-a',
+      endpoint: '/api/v1/nodes',
+      method: 'GET',
+      statusCode: 200,
+      latencyMs: i,
+    }));
+
+    const res = await POST(
+      createAuthenticatedRequest('POST', '/api/v1/developer/usage', { body: { events } })
+    );
+    const data = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(data.data.accepted).toBe(500);
+
+    const insertCalls = mockQuery.mock.calls.filter((c) =>
+      String(c[0]).includes('INSERT INTO skynet.api_usage_events')
+    );
+    expect(insertCalls).toHaveLength(1);
+    // 500 rows * 7 columns = 3500 bound values in the single round trip.
+    expect(insertCalls[0][1]).toHaveLength(3500);
   });
 
   it('upserts a quota alert when a key is over the warning ratio', async () => {
