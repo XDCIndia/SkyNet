@@ -44,27 +44,47 @@
  * so the allowlist states a verdict instead of silently treating every
  * entry as equally unwritten.
  *
- * #883 (full burn-down): the remaining 7 entries have now each been
- * individually verified by a repo-wide census (migrations/*.sql,
- * lib/db/schema.sql, every .ts/.tsx/.go file — no live-DB access was used;
- * "verified" below means "no writer found anywhere in the source tree",
- * the same standard #850/#882 already applied to gap_blocks/qc_metrics/
- * consensus_health). Two additional verdicts were needed beyond
- * 'gap'/'db-function-writer':
- *   - 'migration-seeded-config': a fixed, small set of rows is inserted
- *     once by the migration itself (an `INSERT INTO ... ON CONFLICT DO
- *     NOTHING` in the .up.sql, not a Postgres function) — a legitimate
- *     out-of-band writer this scanner cannot see because it only scans
- *     .ts/.tsx app code, not .sql migrations. Consuming code reads these as
- *     static reference/policy data and has a documented, honest fallback
- *     when the table is absent — this is not the #811/#814/#850 defect
- *     shape (nothing here is presented as a live measurement).
+ * #883 (full burn-down): all 8 entries have now been individually verified —
+ * a repo-wide census (migrations/*.sql, lib/db/schema.sql, every .ts/.tsx/.go
+ * file) AND a production read-only row count / freshness check for each
+ * table (never a write; see the PR body for the exact counts). Two verdicts
+ * beyond plain 'gap' were already in use before this pass:
+ *   - 'db-function-writer': written by a Postgres function this scanner
+ *     cannot see in .ts/.tsx app code (e.g. skynet.rollup_node_metrics_1h).
  *   - 'optional-operator-config': the migration creates the table with no
  *     seed rows at all; it is designed to stay empty until an operator
  *     inserts an override row directly. The one consumer already reports
  *     which source it used (`source: 'db' | 'env'`) rather than silently
- *     treating "no override" as a real measured value — also not the
- *     defect shape, by construction rather than by accident.
+ *     treating "no override" as a real measured value — not the #811/#814/
+ *     #850 defect shape, by construction rather than by accident.
+ *
+ * This pass adds a third resolution, not a verdict but a scanner fix: three
+ * entries (node_metrics_hourly, alert_escalations, chain_indexer_contracts)
+ * turned out to have a writer that is a plain, literal `INSERT INTO
+ * skynet.<table>` — just sitting in a .sql migration file or inside a
+ * function body in lib/db/schema.sql, which the old scanner never read (it
+ * only walked .ts/.tsx). Rather than leaving these three permanently
+ * allow-listed as documented false positives, scanRepo() above now also
+ * walks migrations/*.sql and lib/db/schema.sql for the same INSERT/UPDATE
+ * literal. That closes the blind spot for real: the scanner now correctly
+ * reports these three as written, so they no longer need (or get) an
+ * allowlist entry at all — verified below by asserting `writes.has(...)`
+ * directly (see "the .sql census correctly resolves..." test).
+ *
+ * The remaining 5 entries are genuine gaps/by-design-empty tables with no
+ * writer anywhere, in app code, migrations, or a DB function, confirmed
+ * empty in production as of this pass. Four of them (consensus_health,
+ * gap_blocks, qc_metrics, validator_performance) back live, user-facing
+ * scored endpoints (health-score, war-room, validator scorecards) that
+ * cannot be deleted and cannot be trivially wired (each needs a
+ * never-implemented agent-side data collector) — those endpoints already
+ * apply the #850/#882/#883 measured/unmeasured contract to these specific
+ * fields (score: null / available: false / an explicit unmeasuredReason)
+ * instead of fabricating a 0/100/'stable' value, but a full API-wide
+ * retrofit onto the shared lib/measured-contract.ts helper for *every*
+ * score/health/analytics endpoint is #883 work item 1 and is intentionally
+ * not done here. The fifth (validator_slo_configs) is empty by design,
+ * unchanged from before this pass.
  */
 
 import { describe, it, expect } from 'vitest';
@@ -110,94 +130,75 @@ interface KnownGapEntry {
 // node_metrics_hourly entry, which was verified to be a false positive.
 const KNOWN_PRE_EXISTING_GAP_DETAILS: KnownGapEntry[] = [
   {
-    table: 'alert_escalations',
-    verdict: 'migration-seeded-config',
-    note:
-      '#883: migrations/102_alert_escalations.up.sql inserts exactly 3 fixed rows ' +
-      '(critical/warning/info) via `INSERT ... ON CONFLICT (severity) DO NOTHING` in the ' +
-      'migration itself — a legitimate writer this scanner cannot see (it only scans ' +
-      '.ts/.tsx app code, not .sql migrations). lib/alert-escalation.ts\'s ' +
-      'loadEscalationPolicies() reads this table and falls back to a documented ' +
-      'FALLBACK_POLICIES constant (with a logged warning) if the table is missing or ' +
-      'empty — the table is a table-driven policy config, not a live measurement, so ' +
-      'its absence is not the #811/#814/#850 defect shape.',
-  },
-  {
-    table: 'chain_indexer_contracts',
-    verdict: 'migration-seeded-config',
-    note:
-      '#883: migrations/199_chain_indexer.up.sql inserts exactly 2 fixed rows (the XDC ' +
-      'masternode validator contract and Wrapped XDC) via `INSERT ... ON CONFLICT ' +
-      '(chain_id, address) DO NOTHING` in the migration itself. lib/chain-indexer.ts and ' +
-      'app/api/v1/chain/indexer/status/route.ts read this as a static contract registry; ' +
-      'there is no route to add contracts at runtime, so app-code INSERT/UPDATE was never ' +
-      'expected here. Same false-positive shape as alert_escalations above.',
-  },
-  {
     table: 'consensus_health',
     verdict: 'gap',
     note:
-      '#882: confirmed 0 rows in production and no writer anywhere (app code or DB function). ' +
-      'app/api/v1/consensus/health-score/route.ts and (#896) services/consensus-war-room.ts ' +
-      'now both report trend/history as explicitly unmeasured, via the shared ' +
-      'lib/measured-contract.ts helper (#883), instead of reading this table as a ' +
-      'fabricated "stable" trend.',
+      '#883: CONFIRMED GENUINE GAP. Repo-wide census (migrations/*.sql, lib/db/schema.sql, ' +
+      'every .ts/.tsx/.go file) finds no writer anywhere — migrations/127_consensus_scoring_tables.up.sql ' +
+      'and 218_war_room_indexes.up.sql only add unrelated tables/indexes; the one other hit for ' +
+      '"consensus_health" (migrations/186_replication_sinks.up.sql) is an unrelated dataset-name ' +
+      'string in a replication-sink config table, not a write to this table. Production (checked ' +
+      'read-only): 0 rows. Readers app/api/v1/consensus/health-score/route.ts and ' +
+      'services/consensus-war-room.ts (#882/#896) already report trend/history as explicitly ' +
+      'unmeasured via lib/measured-contract.ts instead of a fabricated "stable" trend — both are ' +
+      'live user-facing endpoints (cannot delete) and wiring a real writer needs a ' +
+      'never-implemented agent-side consensus snapshot (not a small fix), so this stays a ' +
+      'documented, mitigated gap. Full API-wide contract retrofit is #883 work item 1 (out of scope here).',
   },
   {
     table: 'gap_blocks',
     verdict: 'gap',
     note:
-      '#850: confirmed no writer anywhere in app code, migrations, or DB functions. ' +
-      'app/api/v1/consensus/health-score/route.ts and (#896) services/consensus-war-room.ts ' +
-      'both treat gapRate as unmeasured rather than a false 100, via lib/measured-contract.ts (#883).',
-  },
-  {
-    table: 'node_metrics_hourly',
-    verdict: 'db-function-writer',
-    note:
-      '#882: FALSE POSITIVE — this table IS written, by the Postgres function ' +
-      'skynet.rollup_node_metrics_1h (migration 198, lib/db/schema.sql), called from ' +
-      'lib/metric-retention.ts via `SELECT skynet.rollup_node_metrics_1h(...)`. The ' +
-      'INSERT lives inside the function body (schema.sql), not as an INSERT/UPDATE ' +
-      'literal in app-code .ts/.tsx, so the static regex census above cannot see it. ' +
-      'Verified directly against production: rollup_node_metrics_1h present in pg_proc, ' +
-      'skynet.node_metrics_hourly non-empty (2,663+ rows). Kept in this allowlist (the ' +
-      'scanner will always flag it) but no longer mischaracterized as an unwritten gap.',
+      '#850/#883: CONFIRMED GENUINE GAP. No writer anywhere in app code, migrations (only ' +
+      'migrations/004_xdpos_consensus_metrics.up.sql creates the table; 218_war_room_indexes.up.sql ' +
+      'only indexes it), or DB functions. Production (checked read-only): 0 rows. ' +
+      'app/api/v1/consensus/health-score/route.ts and services/consensus-war-room.ts\'s ' +
+      'getGapState() both already treat gapRate/gap counts as unmeasured rather than a false 100, ' +
+      'via lib/measured-contract.ts (#883). Live scored endpoints; wiring a real writer needs the ' +
+      'never-implemented agent-side gap detector. Documented, mitigated gap; full contract retrofit ' +
+      'is work item 1.',
   },
   {
     table: 'qc_metrics',
     verdict: 'gap',
     note:
-      '#850: confirmed no writer anywhere in app code, migrations, or DB functions ' +
-      '(migrations/004_xdpos_consensus_metrics.up.sql creates the table; the agent Go ' +
-      'code (agent/) never sends QC data, matching consensus-war-room.ts\'s own doc ' +
-      'comment on the dead node_metrics consensus columns). Both ' +
-      'app/api/v1/consensus/health-score/route.ts and (#896) services/consensus-war-room.ts ' +
-      'treat qcValidity as unmeasured rather than scored 0, via lib/measured-contract.ts (#883).',
+      '#850/#883: CONFIRMED GENUINE GAP. No writer anywhere in app code, migrations ' +
+      '(migrations/004_xdpos_consensus_metrics.up.sql creates the table; 218_war_room_indexes.up.sql ' +
+      'only indexes it), or DB functions — the agent Go code (agent/) never sends QC data. ' +
+      'Production (checked read-only): 0 rows. Both app/api/v1/consensus/health-score/route.ts and ' +
+      'services/consensus-war-room.ts\'s getQcState() treat qcValidity/QC availability as unmeasured ' +
+      'rather than scored 0, via lib/measured-contract.ts (#883). Live scored endpoints; documented, ' +
+      'mitigated gap; full contract retrofit is work item 1.',
   },
   {
     table: 'validator_performance',
     verdict: 'gap',
     note:
-      '#883: confirmed no writer anywhere — migrations/004_xdpos_consensus_metrics.up.sql ' +
-      'creates the table (alongside qc_metrics/consensus_health/gap_blocks, all part of the ' +
-      'same never-implemented "agent computes and sends a consensus object" design), and no ' +
-      '.ts/.tsx/.go file anywhere inserts or updates it. Read by services/validator-score.ts, ' +
-      'app/api/v1/consensus/validators/route.ts and services/consensus-war-room.ts\'s ' +
-      'getReadiness() — all read-only. Not yet retrofitted onto the measured/unmeasured ' +
-      'contract; tracked as remaining work for a follow-up (#883 scope note).',
+      '#883: CONFIRMED GENUINE GAP. migrations/004_xdpos_consensus_metrics.up.sql creates the table ' +
+      '(alongside qc_metrics/consensus_health/gap_blocks, all part of the same never-implemented ' +
+      '"agent computes and sends a consensus object" design; 218_war_room_indexes.up.sql only ' +
+      'indexes it); no .ts/.tsx/.go file anywhere inserts or updates it. Production (checked ' +
+      'read-only): 0 rows. Readers already disclose this rather than fabricating a score: ' +
+      'services/validator-score.ts\'s getPerformanceBreakdown() returns `available: false` with an ' +
+      'explicit unmeasuredReason (via lib/measured-contract.ts\'s combineComponents), ' +
+      'app/api/v1/consensus/validators/route.ts sets a matching unmeasuredReason, and ' +
+      'services/consensus-war-room.ts\'s getReadiness()/dataAvailability.validatorPerformance drives ' +
+      'an "awaiting collector" banner instead of silently rendering an empty leaderboard. Live ' +
+      'scorecard/war-room pages (cannot delete); documented, mitigated gap; full contract retrofit ' +
+      'onto the shared helper for every endpoint is work item 1.',
   },
   {
     table: 'validator_slo_configs',
     verdict: 'optional-operator-config',
     note:
-      '#883: migrations/206_validator_slo.up.sql creates the table with zero seed rows ' +
-      '(unlike alert_escalations/chain_indexer_contracts above) — by design, an operator ' +
-      'inserts a row directly only if they want to override the env-var SLO defaults. No ' +
-      'app-code writer exists or was ever intended. app/api/v1/validators/slo/route.ts\'s ' +
-      'loadSloConfig() already discloses provenance (`source: \'db\' | \'env\'`) rather than ' +
-      'silently treating an empty table as a measured override, so this is not the ' +
-      '#811/#814/#850 defect shape.',
+      '#883: migrations/206_validator_slo.up.sql creates the table with zero seed rows — by ' +
+      'design, an operator inserts a row directly only if they want to override the env-var SLO ' +
+      'defaults. No app-code, migration, or DB-function writer exists or was ever intended ' +
+      '(confirmed via the same repo-wide census as the gap entries above). Production (checked ' +
+      'read-only): 0 rows, consistent with no operator override having been configured yet — not ' +
+      'evidence of a bug. app/api/v1/validators/slo/route.ts\'s loadSloConfig() already discloses ' +
+      'provenance (`source: \'db\' | \'env\'`) rather than silently treating an empty table as a ' +
+      'measured override, so this is not the #811/#814/#850 defect shape.',
   },
 ];
 
@@ -210,6 +211,27 @@ function walk(dir: string, out: string[]): void {
     if (entry.isDirectory()) {
       walk(full, out);
     } else if (/\.(ts|tsx)$/.test(entry.name)) {
+      out.push(full);
+    }
+  }
+}
+
+// #883 (guard upgrade, work item 3): a table written exclusively by a
+// migration's own .up.sql (a fixed seed INSERT) or a Postgres function body
+// (defined in migrations/*.sql or lib/db/schema.sql) is *not* actually
+// invisible to a static census — the previous version of this scanner just
+// never looked at .sql files, only .ts/.tsx app code. Walking migrations/
+// and lib/db/schema.sql for the same INSERT INTO / UPDATE literal closes
+// that blind spot for real, instead of permanently allow-listing tables that
+// do, in fact, have a discoverable writer. This only ever *adds* entries to
+// `writes` (on top of the .ts/.tsx census below), so it can only shrink the
+// allowlist, never require growing it.
+function walkSqlFiles(dir: string, out: string[]): void {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      walkSqlFiles(full, out);
+    } else if (/\.sql$/.test(entry.name)) {
       out.push(full);
     }
   }
@@ -243,6 +265,29 @@ function scanRepo(): { reads: Map<string, string[]>; writes: Map<string, string[
       if (!reads.has(table)) reads.set(table, []);
       reads.get(table)!.push(rel);
     }
+    for (const m of content.matchAll(writeRe)) {
+      const table = m[1]!.toLowerCase();
+      if (!writes.has(table)) writes.set(table, []);
+      writes.get(table)!.push(rel);
+    }
+  }
+
+  // Writer-only census over .sql sources: migrations/*.sql (both up and down
+  // files — harmless for down files, they only ever DROP) and the dumped
+  // lib/db/schema.sql (which also carries full CREATE FUNCTION bodies, e.g.
+  // skynet.rollup_node_metrics_1h's INSERT INTO skynet.node_metrics_hourly).
+  // Deliberately scoped to these two known-authoritative locations rather
+  // than every *.sql in the tree (e.g. one-off root-level scratch scripts
+  // are not schema sources and would just add noise).
+  const sqlFiles: string[] = [];
+  const migrationsDir = path.join(DASHBOARD_ROOT, 'migrations');
+  if (fs.existsSync(migrationsDir)) walkSqlFiles(migrationsDir, sqlFiles);
+  const schemaSql = path.join(DASHBOARD_ROOT, 'lib', 'db', 'schema.sql');
+  if (fs.existsSync(schemaSql)) sqlFiles.push(schemaSql);
+
+  for (const file of sqlFiles) {
+    const rel = path.relative(DASHBOARD_ROOT, file);
+    const content = fs.readFileSync(file, 'utf8');
     for (const m of content.matchAll(writeRe)) {
       const table = m[1]!.toLowerCase();
       if (!writes.has(table)) writes.set(table, []);
@@ -290,49 +335,53 @@ describe('table writer guard (#811, #814)', () => {
   });
 
   it('does not let KNOWN_PRE_EXISTING_GAPS silently grow (shrink it as gaps get fixed, do not add to it)', () => {
-    // A soft ceiling: this documents the exact set of pre-existing gaps as
-    // of #811/#814 so a future PR that fixes one of them notices this test
-    // and shrinks the allow-list, and a future PR that tries to allow-list
-    // something new gets a nudge to open an issue instead. #883's full
-    // verdict burn-down reclassified 5 entries (see below) but did not add
-    // or remove any table from the list, so the count is unchanged.
-    expect(KNOWN_PRE_EXISTING_GAPS.size).toBe(8);
-    expect(KNOWN_PRE_EXISTING_GAP_DETAILS).toHaveLength(8);
+    // A soft ceiling: this documents the exact set of pre-existing gaps so a
+    // future PR that fixes one of them notices this test and shrinks the
+    // allow-list, and a future PR that tries to allow-list something new
+    // gets a nudge to open an issue instead. #883's full burn-down verified
+    // all 8 original entries and, by teaching the census to also read .sql
+    // migrations/schema (see scanRepo() above), found real, literal writers
+    // for 3 of them (node_metrics_hourly, alert_escalations,
+    // chain_indexer_contracts) — those are no longer allow-listed at all,
+    // shrinking this list from 8 to 5.
+    expect(KNOWN_PRE_EXISTING_GAPS.size).toBe(5);
+    expect(KNOWN_PRE_EXISTING_GAP_DETAILS).toHaveLength(5);
   });
 
-  it('#882: node_metrics_hourly is corrected from a genuine gap to a verified db-function writer', () => {
-    // rollup_node_metrics_1h (migration 198 / lib/db/schema.sql), called from
-    // lib/metric-retention.ts, does the actual INSERT inside a Postgres
-    // function body — invisible to this file's static INSERT/UPDATE regex
-    // scan of .ts/.tsx app code, which is exactly why it was misfiled as an
-    // unwritten gap. Verified directly against production for this fix:
-    // rollup_node_metrics_1h present in pg_proc, node_metrics_hourly non-empty.
-    const entry = KNOWN_PRE_EXISTING_GAP_DETAILS.find((g) => g.table === 'node_metrics_hourly');
-    expect(entry?.verdict).toBe('db-function-writer');
-    expect(entry?.note).toMatch(/rollup_node_metrics_1h/);
-    expect(entry?.note).toMatch(/FALSE POSITIVE/);
+  it('#883: the .sql census correctly resolves node_metrics_hourly, alert_escalations and chain_indexer_contracts as written, so they need no allowlist entry', () => {
+    // These three are no longer in KNOWN_PRE_EXISTING_GAP_DETAILS at all —
+    // this asserts *why* that is safe: the writer census (now including
+    // migrations/*.sql and lib/db/schema.sql) genuinely finds a writer for
+    // each, so the "every read has a writer" test above passes for them on
+    // its own merits, without needing the allowlist as a crutch.
+    expect(writes.get('node_metrics_hourly') ?? []).toContain('lib/db/schema.sql');
+    expect((writes.get('alert_escalations') ?? []).some((f) => f.includes('102_alert_escalations'))).toBe(true);
+    expect((writes.get('chain_indexer_contracts') ?? []).some((f) => f.includes('199_chain_indexer'))).toBe(true);
+    // And none of the three remain allow-listed.
+    expect(KNOWN_PRE_EXISTING_GAPS.has('node_metrics_hourly')).toBe(false);
+    expect(KNOWN_PRE_EXISTING_GAPS.has('alert_escalations')).toBe(false);
+    expect(KNOWN_PRE_EXISTING_GAPS.has('chain_indexer_contracts')).toBe(false);
   });
 
   it('#883: every allow-listed entry has now been individually verified — no entry is silently unverified', () => {
-    // Before #883, only node_metrics_hourly had been individually checked;
-    // the other 7 carried a placeholder "not individually verified yet" note.
-    // This guards against ever regressing back to that state: every note
-    // must describe real, checkable evidence, not a deferral.
+    // This guards against ever regressing back to a placeholder
+    // "not individually verified yet" note: every note must describe real,
+    // checkable evidence.
     for (const g of KNOWN_PRE_EXISTING_GAP_DETAILS) {
       expect(g.note).not.toMatch(/not individually verified/i);
       expect(g.note.length).toBeGreaterThan(20);
     }
   });
 
-  it('#883: verdicts reflect the full census — 3 genuine gaps, 1 db-function writer, 2 migration-seeded configs, 1 optional operator config', () => {
+  it('#883: verdicts reflect the full census — 4 genuine gaps, 1 optional operator config', () => {
     const byVerdict = (v: KnownGapEntry['verdict']) =>
       KNOWN_PRE_EXISTING_GAP_DETAILS.filter((g) => g.verdict === v)
         .map((g) => g.table)
         .sort();
 
     expect(byVerdict('gap')).toEqual(['consensus_health', 'gap_blocks', 'qc_metrics', 'validator_performance']);
-    expect(byVerdict('db-function-writer')).toEqual(['node_metrics_hourly']);
-    expect(byVerdict('migration-seeded-config')).toEqual(['alert_escalations', 'chain_indexer_contracts']);
+    expect(byVerdict('db-function-writer')).toEqual([]);
+    expect(byVerdict('migration-seeded-config')).toEqual([]);
     expect(byVerdict('optional-operator-config')).toEqual(['validator_slo_configs']);
   });
 
