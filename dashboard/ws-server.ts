@@ -1075,6 +1075,15 @@ async function handleClientMessage(wss: WebSocketServer, ws: HardenedWebSocket, 
 // =============================================================================
 
 function scheduleNextPing(ws: HardenedWebSocket): void {
+  // #967: an unsolicited pong — a plain browser socket never sends one, but
+  // any non-browser `ws`-protocol client legitimately can, per RFC 6455 —
+  // reaches here via the same `scheduleNextPing` call as a real ping
+  // response. Without clearing the still-pending timer first, each extra
+  // pong armed a second concurrent ping cycle without cancelling the first,
+  // so a chatty/misbehaving socket's per-connection timer chains could
+  // compound without bound over a long-lived connection. Clearing here makes
+  // scheduleNextPing idempotent: at most one pending ping timer per socket.
+  if (ws.pingTimer) clearTimeout(ws.pingTimer);
   ws.pingTimer = setTimeout(() => {
     if (ws.readyState !== WebSocket.OPEN) return;
 

@@ -18,6 +18,7 @@ import {
   Bell,
 } from 'lucide-react';
 import UpgradeProgressPanel from './components/UpgradeProgressPanel';
+import { fetchWithAdminAuth, MissingAdminTokenError, getAdminToken, setAdminToken } from '@/lib/admin-token';
 
 interface UpgradePlan {
   id: number;
@@ -179,11 +180,27 @@ export default function UpgradesPage() {
   const [notifications, setNotifications] = useState<{ id: number; title: string; message: string; type: string; createdAt: string }[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [showNotifications, setShowNotifications] = useState(false);
+  const [adminTokenInput, setAdminTokenInput] = useState('');
+  const [hasAdminToken, setHasAdminToken] = useState(false);
+
+  useEffect(() => {
+    setHasAdminToken(Boolean(getAdminToken()));
+  }, []);
+
+  // Read-only calls: send the stored admin token if present (same #184
+  // credential the rest of the dashboard uses), otherwise let the request
+  // go out unauthenticated — these routes 401 either way with no token, and
+  // that failure is caught below and logged rather than surfaced as a
+  // blocking page error.
+  const authHeader = useCallback((): HeadersInit => {
+    const token = getAdminToken();
+    return token ? { Authorization: `Bearer ${token}` } : {};
+  }, []);
 
   const fetchNotifications = useCallback(async () => {
     try {
       const res = await fetch('/api/notifications?status=unread&limit=10', {
-        headers: { Authorization: 'Bearer dev-local-key-1' },
+        headers: authHeader(),
         cache: 'no-store',
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -193,38 +210,40 @@ export default function UpgradesPage() {
     } catch (e) {
       console.error('Failed to fetch notifications:', e);
     }
-  }, []);
+  }, [authHeader]);
 
   const markNotificationRead = async (id: number) => {
     try {
-      const res = await fetch('/api/notifications', {
+      const res = await fetchWithAdminAuth('/api/notifications', {
         method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: 'Bearer dev-local-key-1',
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id }),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       await fetchNotifications();
     } catch (e) {
+      if (e instanceof MissingAdminTokenError) {
+        setError('Admin token required — enter it above to manage notifications.');
+        return;
+      }
       console.error('Failed to mark notification read:', e);
     }
   };
 
   const markAllRead = async () => {
     try {
-      const res = await fetch('/api/notifications', {
+      const res = await fetchWithAdminAuth('/api/notifications', {
         method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: 'Bearer dev-local-key-1',
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ markAll: true }),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       await fetchNotifications();
     } catch (e) {
+      if (e instanceof MissingAdminTokenError) {
+        setError('Admin token required — enter it above to manage notifications.');
+        return;
+      }
       console.error('Failed to mark all read:', e);
     }
   };
@@ -233,7 +252,7 @@ export default function UpgradesPage() {
     try {
       setDriftLoading(true);
       const res = await fetch('/api/upgrades/review', {
-        headers: { Authorization: 'Bearer dev-local-key-1' },
+        headers: authHeader(),
         cache: 'no-store',
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -244,7 +263,7 @@ export default function UpgradesPage() {
     } finally {
       setDriftLoading(false);
     }
-  }, []);
+  }, [authHeader]);
 
   const fetchPlans = useCallback(async () => {
     try {
@@ -261,7 +280,7 @@ export default function UpgradesPage() {
   const fetchNodes = useCallback(async () => {
     try {
       const res = await fetch('/api/nodes', {
-        headers: { Authorization: 'Bearer dev-local-key-1' },
+        headers: authHeader(),
         cache: 'no-store',
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -270,7 +289,7 @@ export default function UpgradesPage() {
     } catch (e) {
       console.error('Failed to fetch nodes:', e);
     }
-  }, []);
+  }, [authHeader]);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -292,12 +311,9 @@ export default function UpgradesPage() {
     if (!form.name || !form.targetVersion || form.nodeIds.length === 0) return;
     setSubmitting(true);
     try {
-      const res = await fetch('/api/upgrades', {
+      const res = await fetchWithAdminAuth('/api/upgrades', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: 'Bearer dev-local-key-1',
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           name: form.name,
           targetVersion: form.targetVersion,
@@ -328,10 +344,7 @@ export default function UpgradesPage() {
   const deletePlan = async (id: number) => {
     if (!confirm('Delete this upgrade plan?')) return;
     try {
-      const res = await fetch(`/api/upgrades?id=${id}`, {
-        method: 'DELETE',
-        headers: { Authorization: 'Bearer dev-local-key-1' },
-      });
+      const res = await fetchWithAdminAuth(`/api/upgrades?id=${id}`, { method: 'DELETE' });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       await fetchPlans();
     } catch (e: any) {
@@ -369,6 +382,31 @@ export default function UpgradesPage() {
           <p style={{ fontSize: 14, color: THEME.textSecondary, margin: 0 }}>Plan, schedule, and track software rollouts across the fleet.</p>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <input
+            type="password"
+            placeholder={hasAdminToken ? 'Admin token set' : 'Admin token'}
+            value={adminTokenInput}
+            onChange={(e) => setAdminTokenInput(e.target.value)}
+            onBlur={() => {
+              if (adminTokenInput) {
+                setAdminToken(adminTokenInput);
+                setHasAdminToken(true);
+                setAdminTokenInput('');
+                loadAll();
+              }
+            }}
+            title="Paste an API_KEYS token to enable node/notification reads and plan writes (stored in sessionStorage only)"
+            style={{
+              width: 140,
+              background: 'var(--bg-input)',
+              border: `1px solid ${THEME.border}`,
+              color: THEME.textPrimary,
+              padding: '8px 12px',
+              borderRadius: 10,
+              fontSize: 13,
+              outline: 'none',
+            }}
+          />
           <button
             onClick={() => setShowNotifications((s) => !s)}
             style={{
@@ -844,7 +882,7 @@ export default function UpgradesPage() {
                     planId={plan.id}
                     planStatus={plan.status}
                     planStrategy={plan.strategy}
-                    authHeader={{ Authorization: 'Bearer dev-local-key-1' }}
+                    authHeader={authHeader()}
                     onPlanUpdated={fetchPlans}
                   />
 
