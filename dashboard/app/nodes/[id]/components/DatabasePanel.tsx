@@ -212,7 +212,7 @@ export default function DatabasePanel({ nodeId, dbEngine }: DatabasePanelProps) 
           <div className="w-10 h-10 rounded-xl bg-[var(--accent-blue)]/10 flex items-center justify-center">
             <Database className="w-5 h-5 text-[var(--accent-blue)]" />
           </div>
-          <h2 className="text-lg font-semibold text-[var(--text-primary)]">Database Deep-Dive</h2>
+          <h2 className="text-base font-semibold text-[var(--text-primary)]">Database Deep-Dive</h2>
         </div>
         <ErrorState
           title="Could not load database metrics"

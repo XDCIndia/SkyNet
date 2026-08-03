@@ -155,7 +155,7 @@ export default function RunbooksPage() {
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="w-12 h-12 rounded-2xl bg-[var(--accent-blue-glow)] flex items-center justify-center text-[var(--accent-blue)]">
+            <div className="w-12 h-12 rounded-xl bg-[var(--accent-blue-glow)] flex items-center justify-center text-[var(--accent-blue)]">
               <Workflow className="w-6 h-6" />
             </div>
             <div>
@@ -167,7 +167,7 @@ export default function RunbooksPage() {
           </div>
           <button
             onClick={load}
-            className="p-2 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 transition-colors"
+            className="p-2 rounded-nav bg-white/5 hover:bg-white/10 border border-white/10 transition-colors"
             title="Refresh"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
@@ -208,7 +208,7 @@ export default function RunbooksPage() {
             </h2>
             <div className="space-y-3">
               {pendingApprovals.map((run) => (
-                <div key={run.id} className="flex flex-wrap items-center gap-4 p-4 rounded-lg bg-white/[0.04]">
+                <div key={run.id} className="flex flex-wrap items-center gap-4 p-4 rounded-nav bg-white/[0.04]">
                   <Zap className="w-5 h-5 text-amber-400 shrink-0" />
                   <div className="flex-1 min-w-0">
                     <div className="font-medium text-[var(--text-primary)]">
@@ -224,7 +224,7 @@ export default function RunbooksPage() {
                     <button
                       onClick={() => decideRun(run, 'approve')}
                       disabled={busyId !== null}
-                      className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-500/15 text-emerald-400 hover:bg-emerald-500/25 transition-colors text-sm font-medium disabled:opacity-50"
+                      className="flex items-center gap-1.5 px-4 py-2 rounded-nav bg-emerald-500/15 text-emerald-400 hover:bg-emerald-500/25 transition-colors text-sm font-medium disabled:opacity-50"
                     >
                       <CheckCircle2 className="w-4 h-4" />
                       Approve
@@ -232,7 +232,7 @@ export default function RunbooksPage() {
                     <button
                       onClick={() => decideRun(run, 'reject')}
                       disabled={busyId !== null}
-                      className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-red-500/15 text-red-400 hover:bg-red-500/25 transition-colors text-sm font-medium disabled:opacity-50"
+                      className="flex items-center gap-1.5 px-4 py-2 rounded-nav bg-red-500/15 text-red-400 hover:bg-red-500/25 transition-colors text-sm font-medium disabled:opacity-50"
                     >
                       <XCircle className="w-4 h-4" />
                       Reject
@@ -287,7 +287,7 @@ export default function RunbooksPage() {
                   <button
                     onClick={() => toggleRunbook(rb, { is_active: !rb.is_active })}
                     disabled={busyId !== null}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors disabled:opacity-50"
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-nav bg-white/5 hover:bg-white/10 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors disabled:opacity-50"
                   >
                     {rb.is_active ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
                     {rb.is_active ? 'Disable' : 'Enable'}
@@ -295,7 +295,7 @@ export default function RunbooksPage() {
                   <button
                     onClick={() => toggleRunbook(rb, { mode: rb.mode === 'live' ? 'dry-run' : 'live' })}
                     disabled={busyId !== null}
-                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors disabled:opacity-50 ${
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-nav text-xs font-medium transition-colors disabled:opacity-50 ${
                       rb.mode === 'live'
                         ? 'bg-amber-500/15 text-amber-400 hover:bg-amber-500/25'
                         : 'bg-emerald-500/15 text-emerald-400 hover:bg-emerald-500/25'
@@ -321,7 +321,7 @@ export default function RunbooksPage() {
           ) : (
             <div className="space-y-2">
               {runs.map((run) => (
-                <div key={run.id} className="rounded-lg bg-white/[0.03] overflow-hidden">
+                <div key={run.id} className="rounded-nav bg-white/[0.03] overflow-hidden">
                   <button
                     onClick={() => setExpandedRun(expandedRun === run.id ? null : run.id)}
                     className="w-full flex items-center gap-3 p-3 text-left hover:bg-white/[0.04] transition-colors"
@@ -382,7 +382,7 @@ export default function RunbooksPage() {
                           <button
                             onClick={() => rollbackRunAction(run)}
                             disabled={busyId !== null}
-                            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-purple-500/15 text-purple-400 hover:bg-purple-500/25 text-xs font-medium transition-colors disabled:opacity-50"
+                            className="flex items-center gap-1.5 px-3 py-1.5 rounded-nav bg-purple-500/15 text-purple-400 hover:bg-purple-500/25 text-xs font-medium transition-colors disabled:opacity-50"
                           >
                             <Undo2 className="w-3.5 h-3.5" />
                             Roll back executed actions

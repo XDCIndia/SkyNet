@@ -116,7 +116,7 @@ export default function MarketplacePage() {
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="w-12 h-12 rounded-2xl bg-[var(--accent-blue-glow)] flex items-center justify-center text-[var(--accent-blue)]">
+            <div className="w-12 h-12 rounded-xl bg-[var(--accent-blue-glow)] flex items-center justify-center text-[var(--accent-blue)]">
               <Store className="w-6 h-6" />
             </div>
             <div>
@@ -129,14 +129,14 @@ export default function MarketplacePage() {
           <div className="flex items-center gap-2">
             <button
               onClick={() => setShowSubmit(true)}
-              className="flex items-center gap-2 px-3 py-2 rounded-lg bg-[var(--accent-blue)]/10 hover:bg-[var(--accent-blue)]/20 border border-[var(--accent-blue)]/30 text-sm text-[var(--accent-blue)] transition-colors"
+              className="flex items-center gap-2 px-3 py-2 rounded-nav bg-[var(--accent-blue)]/10 hover:bg-[var(--accent-blue)]/20 border border-[var(--accent-blue)]/30 text-sm text-[var(--accent-blue)] transition-colors"
             >
               <PlusCircle className="w-4 h-4" />
               Submit listing
             </button>
             <button
               onClick={load}
-              className="p-2 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 transition-colors"
+              className="p-2 rounded-nav bg-white/5 hover:bg-white/10 border border-white/10 transition-colors"
               title="Refresh"
             >
               <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
@@ -173,7 +173,7 @@ export default function MarketplacePage() {
             <button
               key={c}
               onClick={() => setCategory(c)}
-              className={`px-3 py-1.5 rounded-lg text-sm border transition-colors ${
+              className={`px-3 py-1.5 rounded-nav text-sm border transition-colors ${
                 category === c
                   ? 'bg-[var(--accent-blue)]/15 border-[var(--accent-blue)]/40 text-[var(--accent-blue)]'
                   : 'bg-white/5 border-white/10 text-[var(--text-secondary)] hover:bg-white/10'
@@ -188,7 +188,7 @@ export default function MarketplacePage() {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search listings..."
-              className="w-full pl-9 pr-3 py-2 rounded-lg bg-white/5 border border-white/10 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none focus:border-[var(--accent-blue)]/40"
+              className="w-full pl-9 pr-3 py-2 rounded-nav bg-white/5 border border-white/10 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none focus:border-[var(--accent-blue)]/40"
             />
           </div>
         </div>
@@ -265,8 +265,8 @@ export default function MarketplacePage() {
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={() => setShowSubmit(false)}>
             <div className="card-xdc w-full max-w-lg space-y-4" onClick={(e) => e.stopPropagation()}>
               <div className="flex items-center justify-between">
-                <h2 className="text-lg font-semibold text-[var(--text-primary)]">Submit a listing</h2>
-                <button onClick={() => setShowSubmit(false)} className="p-1 rounded-lg hover:bg-white/10">
+                <h2 className="text-base font-semibold text-[var(--text-primary)]">Submit a listing</h2>
+                <button onClick={() => setShowSubmit(false)} className="p-1 rounded-nav hover:bg-white/10">
                   <X className="w-4 h-4 text-[var(--text-secondary)]" />
                 </button>
               </div>
@@ -275,12 +275,12 @@ export default function MarketplacePage() {
                   value={form.name}
                   onChange={(e) => setForm({ ...form, name: e.target.value })}
                   placeholder="Name *"
-                  className="w-full px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)]/40"
+                  className="w-full px-3 py-2 rounded-nav bg-white/5 border border-white/10 text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)]/40"
                 />
                 <select
                   value={form.category}
                   onChange={(e) => setForm({ ...form, category: e.target.value as Category })}
-                  className="w-full px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)]/40"
+                  className="w-full px-3 py-2 rounded-nav bg-white/5 border border-white/10 text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)]/40"
                 >
                   <option value="plugin">Plugin</option>
                   <option value="integration">Integration</option>
@@ -290,46 +290,46 @@ export default function MarketplacePage() {
                   value={form.tagline}
                   onChange={(e) => setForm({ ...form, tagline: e.target.value })}
                   placeholder="Tagline * (one sentence)"
-                  className="w-full px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)]/40"
+                  className="w-full px-3 py-2 rounded-nav bg-white/5 border border-white/10 text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)]/40"
                 />
                 <textarea
                   value={form.description}
                   onChange={(e) => setForm({ ...form, description: e.target.value })}
                   placeholder="Description"
                   rows={3}
-                  className="w-full px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)]/40"
+                  className="w-full px-3 py-2 rounded-nav bg-white/5 border border-white/10 text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)]/40"
                 />
                 <input
                   value={form.author}
                   onChange={(e) => setForm({ ...form, author: e.target.value })}
                   placeholder="Author / organization *"
-                  className="w-full px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)]/40"
+                  className="w-full px-3 py-2 rounded-nav bg-white/5 border border-white/10 text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)]/40"
                 />
                 <input
                   value={form.homepageUrl}
                   onChange={(e) => setForm({ ...form, homepageUrl: e.target.value })}
                   placeholder="Homepage URL (https://...)"
-                  className="w-full px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)]/40"
+                  className="w-full px-3 py-2 rounded-nav bg-white/5 border border-white/10 text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)]/40"
                 />
                 <div className="flex gap-3">
                   <input
                     value={form.version}
                     onChange={(e) => setForm({ ...form, version: e.target.value })}
                     placeholder="Version"
-                    className="w-1/2 px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)]/40"
+                    className="w-1/2 px-3 py-2 rounded-nav bg-white/5 border border-white/10 text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)]/40"
                   />
                   <input
                     value={form.tags}
                     onChange={(e) => setForm({ ...form, tags: e.target.value })}
                     placeholder="Tags, comma separated"
-                    className="w-1/2 px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)]/40"
+                    className="w-1/2 px-3 py-2 rounded-nav bg-white/5 border border-white/10 text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)]/40"
                   />
                 </div>
               </div>
               <button
                 onClick={submit}
                 disabled={submitting}
-                className="w-full py-2 rounded-lg bg-[var(--accent-blue)]/20 hover:bg-[var(--accent-blue)]/30 border border-[var(--accent-blue)]/40 text-sm text-[var(--accent-blue)] transition-colors disabled:opacity-50"
+                className="w-full py-2 rounded-nav bg-[var(--accent-blue)]/20 hover:bg-[var(--accent-blue)]/30 border border-[var(--accent-blue)]/40 text-sm text-[var(--accent-blue)] transition-colors disabled:opacity-50"
               >
                 {submitting ? 'Submitting...' : 'Submit for review'}
               </button>

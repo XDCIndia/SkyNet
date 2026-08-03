@@ -468,7 +468,7 @@ export default function ExecutiveDashboard() {
                         <span>{client.icon}</span>
                         <span className="text-xs text-[var(--text-secondary)]">{client.type}</span>
                       </div>
-                      <div className="text-lg font-medium font-mono-nums">{client.count}</div>
+                      <div className="text-base font-medium font-mono-nums">{client.count}</div>
                     </div>
                   ))}
                 </div>

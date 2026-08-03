@@ -105,14 +105,31 @@ export default [
       // no-hex-in-classnames is promoted to 'error' now that the #147 sweep is
       // complete; the remaining guardrails stay at 'warn' until their sweeps land.
       'design-system/no-hex-in-classnames': 'error',
-      'design-system/font-size-scale': 'warn', // 28 violations outstanding
-      'design-system/font-weight-scale': 'warn', // 51 outstanding
+      // #83 sweep (2026-08-04): 29 -> 14. The 14 remaining are all
+      // text-[10px]/text-[11px] arbitrary sizes with no exact match on the
+      // 12/13/14/24 scale (nearest is 12px, a real ~9-20% size change) —
+      // left for the owner rather than guessed. Not promotable until those
+      // are resolved one way or the other.
+      'design-system/font-size-scale': 'warn', // 14 outstanding
+      // #83 sweep (2026-08-04): still 61. Every violation is font-semibold/
+      // bold/extrabold/black (600-900), and the design system only defines
+      // 400/500 — there is no token equivalent for any bolder weight, so
+      // "fixing" these would visibly lighten every one of them. Left
+      // entirely for an owner design decision; none were touched.
+      'design-system/font-weight-scale': 'warn', // 61 outstanding
       // #83 (rescoped): promoted because its backlog is already ZERO — measured
       // 0 warnings across app/ and components/ on 2026-08-03. A rule left at
       // 'warn' after its sweep completes silently reacquires violations, so
       // promoting on reaching zero is what makes the ground won stay won.
       'design-system/icon-size-tokens': 'error',
-      'design-system/border-radius-tokens': 'warn', // 58 outstanding
+      // #83 sweep (2026-08-04): 65 -> 17. rounded-lg (8px, matches the nav
+      // token exactly) and rounded-2xl (16px override, matches xl/card
+      // exactly) were swapped for rounded-nav/rounded-xl — pixel-identical,
+      // theme-independent (border-radius isn't driven by a CSS var here).
+      // The remaining 17 are bare `rounded` (4px) and `rounded-md` (6px),
+      // neither of which has an exact match on the 8/16/9999px scale —
+      // left for the owner rather than rounded to the nearest token.
+      'design-system/border-radius-tokens': 'warn', // 17 outstanding
       // #907: no-hardcoded-hex only ever matched hex literals — it does
       // not match rgb()/rgba()/hsl()/hsla(), so 34+ files went through
       // that hole using e.g. `rgba(255,255,255,0.06)` (the literal form of

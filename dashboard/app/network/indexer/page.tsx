@@ -178,7 +178,7 @@ export default function ChainIndexerPage() {
               {chains.map((chain) => (
                 <div
                   key={chain.chainId}
-                  className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4"
+                  className="rounded-nav border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4"
                 >
                   <div className="mb-3 flex items-center justify-between">
                     <span className="text-sm font-medium text-[var(--text-primary)]">
@@ -232,7 +232,7 @@ export default function ChainIndexerPage() {
           {contracts.length === 0 ? (
             <p className="text-xs text-[var(--text-tertiary)]">No contracts registered.</p>
           ) : (
-            <div className="overflow-x-auto rounded-lg border border-[var(--border-subtle)]">
+            <div className="overflow-x-auto rounded-nav border border-[var(--border-subtle)]">
               <table className="w-full text-left text-xs">
                 <thead className="bg-[var(--bg-card)] text-[var(--text-tertiary)]">
                   <tr>
@@ -273,7 +273,7 @@ export default function ChainIndexerPage() {
               No decoded events yet — the indexer stores events as it follows the chain tip.
             </p>
           ) : (
-            <div className="overflow-x-auto rounded-lg border border-[var(--border-subtle)]">
+            <div className="overflow-x-auto rounded-nav border border-[var(--border-subtle)]">
               <table className="w-full text-left text-xs">
                 <thead className="bg-[var(--bg-card)] text-[var(--text-tertiary)]">
                   <tr>

@@ -227,7 +227,7 @@ export default function BroadcastsAdminPage() {
     <DashboardLayout>
       <div className="space-y-4">
         <div className="flex items-center justify-between">
-          <h1 className="text-xl font-semibold text-[var(--text-primary)] flex items-center gap-2">
+          <h1 className="text-base font-semibold text-[var(--text-primary)] flex items-center gap-2">
             <Megaphone className="w-5 h-5" aria-hidden="true" />
             Network Broadcasts
           </h1>

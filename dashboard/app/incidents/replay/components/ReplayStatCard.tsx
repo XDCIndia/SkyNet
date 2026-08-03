@@ -38,7 +38,7 @@ export function ReplayStatCard({
       <AnimatedNumber
         value={value}
         suffix={suffix}
-        className={`text-3xl font-extrabold tracking-tight ${colorClass}`}
+        className={`text-2xl font-extrabold tracking-tight ${colorClass}`}
       />
       {sub && (
         <div className="text-[var(--text-muted)] text-xs mt-1 font-medium">{sub}</div>
