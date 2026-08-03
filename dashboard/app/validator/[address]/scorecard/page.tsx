@@ -37,6 +37,9 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   const title = `Validator ${truncateAddress(scorecard.xdcAddress, 8, 6)} — Score ${Math.round(scorecard.composite)}/100 (${scorecard.grade}) | XDC SkyNet`;
   const description = `Public scorecard for XDC validator ${truncateAddress(scorecard.xdcAddress, 10, 8)}: composite score ${Math.round(scorecard.composite)}/100 (Grade ${scorecard.grade}), status ${scorecard.status}, stake ${scorecard.stake ?? '0'} XDC. Performance, infrastructure, security, decentralization and economics — by XDC SkyNet.`;
 
+  const baseUrl = (process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3005').replace(/\/$/, '');
+  const imageUrl = `${baseUrl}/validator/${address}/scorecard/opengraph-image`;
+
   return {
     title,
     description,
@@ -45,11 +48,20 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
       description,
       type: 'website',
       siteName: 'XDC SkyNet',
+      images: [
+        {
+          url: imageUrl,
+          width: 1200,
+          height: 630,
+          alt: 'XDC Validator Scorecard',
+        },
+      ],
     },
     twitter: {
       card: 'summary_large_image',
       title,
       description,
+      images: [imageUrl],
     },
   };
 }
