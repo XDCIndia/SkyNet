@@ -19,7 +19,24 @@ let initialized = false;
  * jobs so the standalone worker can run them without double-firing (#167).
  */
 export function shouldRunBackgroundJobsInProcess(env: Record<string, string | undefined> = process.env): boolean {
-  return env.RUN_BACKGROUND_JOBS !== 'false';
+  if (env.RUN_BACKGROUND_JOBS === 'false') return false;
+
+  // Never run jobs during `next build` (#1030). Next imports the root layout in
+  // every build worker to collect page data, and app/layout.tsx imports this
+  // module unconditionally — so a build that forgets RUN_BACKGROUND_JOBS=false
+  // starts the full scheduler suite once per worker against whatever database
+  // .env points at. That is how a deploy came to log seven jobs failing with
+  // "Circuit breaker 'database' is OPEN", and how an earlier build spawned 19
+  // workers and saturated a connection limit.
+  //
+  // deploy.sh now passes the flag explicitly, but relying on every caller to
+  // remember it makes the safe path the one that requires knowledge. A build
+  // has no use for a scheduler in any environment, so refuse structurally and
+  // let the flag be the belt rather than the only brace. NEXT_PHASE is set by
+  // Next itself during a production build.
+  if (env.NEXT_PHASE === 'phase-production-build') return false;
+
+  return true;
 }
 
 /**

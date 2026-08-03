@@ -82,8 +82,28 @@ error() { echo -e "${RED}[ERROR]${NC} $*" >&2; }
 build_and_verify() {
   cd "${DASHBOARD_DIR}"
 
-  log "Step 1/5: npm run build"
-  if ! npm run build; then
+  log "Step 1/5: npm run build (RUN_BACKGROUND_JOBS=false)"
+  # RUN_BACKGROUND_JOBS=false is load-bearing here, not tidiness (#1030). Next
+  # imports the root layout in every build worker to collect page data, and
+  # app/layout.tsx imports @/lib/server-init unconditionally, so a bare
+  # `npm run build` starts the full ~36-job scheduler suite *per worker*
+  # against production Postgres. Observed on the #1029 deploy: build workers
+  # (tagged version 0.3.0, distinct from the running process) logged
+  # ChainIndexer, BridgeInvariants, PrivilegedOps, TreasuryWatch,
+  # ExchangeFlows, MultisigWatch and WebhookQueue all failing with
+  # "Circuit breaker 'database' is OPEN". The breaker tripping is what limited
+  # the damage, not any safeguard we designed. An earlier build in a separate
+  # worktree spawned 19 concurrent workers and saturated a connection limit.
+  #
+  # Some of those jobs write (MasternodeSnapshotCollector inserts into
+  # masternode_snapshots; the alert engine writes alerts), so on a quieter
+  # database they would succeed — build-time processes mutating production
+  # data during a deploy.
+  #
+  # This also matches how the app is actually run: pm2 starts the web process
+  # with RUN_BACKGROUND_JOBS=false as well, because only skynet-worker is
+  # meant to run jobs. Build-time page-data collection needs no scheduler.
+  if ! RUN_BACKGROUND_JOBS=false npm run build; then
     error "npm run build exited non-zero — pm2 was NOT restarted. Previous build/process is untouched."
     exit 1
   fi
