@@ -45,7 +45,7 @@ describe('#881 raw prune', () => {
     const { q, deletes } = queryStub(frontier, [0]);
     const r = await runRawPrunePass(q as never, cfg);
     expect(deletes.length).toBe(1);
-    const usedBoundary = new Date(String(deletes[0][0])).getTime();
+    const usedBoundary = new Date(String(deletes[0]![0])).getTime();
     expect(usedBoundary).toBeLessThanOrEqual(new Date(frontier).getTime());
     expect(r.boundary).toBe(new Date(frontier).toISOString());
   });
@@ -54,7 +54,7 @@ describe('#881 raw prune', () => {
     const frontier = new Date(Date.now() - 3_600_000).toISOString();
     const { q, deletes } = queryStub(frontier, [10]);
     await runRawPrunePass(q as never, cfg);
-    const usedMs = new Date(String(deletes[0][0])).getTime();
+    const usedMs = new Date(String(deletes[0]![0])).getTime();
     const sevenDaysAgo = Date.now() - 7 * 86_400_000;
     // Within a minute of the 7-day boundary, i.e. the boundary won, not the frontier.
     expect(Math.abs(usedMs - sevenDaysAgo)).toBeLessThan(60_000);
@@ -70,7 +70,7 @@ describe('#881 raw prune', () => {
     expect(r.deleted).toBe(deletes.length * 50_000);
     // Each DELETE must carry a LIMIT parameter — an unqualified delete over
     // millions of rows would exceed the statement timeout and roll back.
-    expect(deletes[0][1]).toBe(50_000);
+    expect(deletes[0]![1]).toBe(50_000);
   });
 
   it('stops early and reports not-capped once a batch comes back short', async () => {
