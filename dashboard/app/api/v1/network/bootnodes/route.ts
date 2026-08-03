@@ -65,6 +65,31 @@ export async function GET(request: NextRequest) {
       })),
     });
   } catch (err: any) {
+    // 42P01 = undefined_table. skynet.bootnodes does not exist in production:
+    // its DDL lives under lib/db/ rather than migrations/, and the migration
+    // runner only scans migrations/ — so it was never applied. This endpoint has
+    // therefore returned HTTP 500 on EVERY request, unauthenticated
+    // (isDashboardReadRequest lets browser reads through), for as long as that
+    // has been true. Confirmed live 2026-08-03.
+    //
+    // Degrading to an empty, explicitly-unavailable result rather than 500:
+    // "no bootnodes are being collected" is the honest answer and is what a
+    // caller can act on, whereas 500 says only "something broke". The `reason`
+    // names the ACTUAL cause per the lib/measured-contract.ts convention, so it
+    // cannot be mistaken for "collected, and there are none".
+    //
+    // Deliberately NOT creating the table here: migration ids are owner-assigned
+    // (#885), and an empty table would swap a loud 500 for a silent zero, which
+    // is the #883 defect class. See the tracking issue for the migration.
+    if (err?.code === '42P01') {
+      console.error('[Bootnodes GET] skynet.bootnodes does not exist — DDL never applied');
+      return NextResponse.json({
+        success: true,
+        available: false,
+        reason: 'bootnode collection is not deployed: skynet.bootnodes does not exist (DDL lives outside migrations/ and was never applied)',
+        bootnodes: [],
+      });
+    }
     console.error('[Bootnodes GET] Error:', err);
     return NextResponse.json({ success: false, error: 'Internal server error' }, { status: 500 });
   }
