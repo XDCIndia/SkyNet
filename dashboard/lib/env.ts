@@ -61,6 +61,11 @@ const envSchema = z.object({
   RATE_LIMIT_PUBLIC: z.coerce.number().optional().default(600),
   RATE_LIMIT_AUTHENTICATED: z.coerce.number().optional().default(1200),
   RATE_LIMIT_HEARTBEAT: z.coerce.number().optional().default(600),
+  // #1046: trusted reverse-proxy hop count for X-Real-IP/X-Forwarded-For.
+  // 0 (default) = untrusted; production behind our nginx front sets 1.
+  // Read directly via process.env in lib/rate-limiter.ts (not via this
+  // parsed object), matching the other RATE_LIMIT_* entries above.
+  RATE_LIMIT_TRUST_PROXY_HOPS: z.coerce.number().optional().default(0),
 
   // Optional database pool — keep the dashboard process conservative so the
   // deployed stack (Next.js + WebSocket + ethstats + workers + Prisma) stays
@@ -240,6 +245,7 @@ function parseEnv(): ValidatedEnv {
       RATE_LIMIT_PUBLIC: 600,
       RATE_LIMIT_AUTHENTICATED: 1200,
       RATE_LIMIT_HEARTBEAT: 600,
+      RATE_LIMIT_TRUST_PROXY_HOPS: 0,
       DB_POOL_MAX: 20,
       DB_POOL_MIN: 5,
       DB_CONNECTION_TIMEOUT: 10000,

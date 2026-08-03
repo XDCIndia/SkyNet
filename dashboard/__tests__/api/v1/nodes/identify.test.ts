@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { POST } from '@/app/api/v1/nodes/identify/route';
 import { createMockRequest, mockWithTransaction, mockQuery } from '@/lib/test-utils';
 import { extractFingerprintIp } from '@/lib/fingerprint';
@@ -63,8 +63,24 @@ async function runTransaction(responses: Array<{ rows: unknown[] }>) {
 }
 
 describe('POST /api/v1/nodes/identify', () => {
+  const ORIGINAL_TRUST_PROXY_HOPS = process.env.RATE_LIMIT_TRUST_PROXY_HOPS;
+
   beforeEach(() => {
     vi.clearAllMocks();
+    // #1046: lib/rate-limiter.ts getClientIP() no longer trusts X-Forwarded-
+    // For/X-Real-IP unless a trusted proxy hop count is configured — this
+    // route's fingerprint IP-match check (#534) relies on getClientIP
+    // reflecting the peer IP our nginx front resolves in production, which
+    // is exactly the RATE_LIMIT_TRUST_PROXY_HOPS=1 case.
+    process.env.RATE_LIMIT_TRUST_PROXY_HOPS = '1';
+  });
+
+  afterEach(() => {
+    if (ORIGINAL_TRUST_PROXY_HOPS === undefined) {
+      delete process.env.RATE_LIMIT_TRUST_PROXY_HOPS;
+    } else {
+      process.env.RATE_LIMIT_TRUST_PROXY_HOPS = ORIGINAL_TRUST_PROXY_HOPS;
+    }
   });
 
   it('auto-registers a new node for a valid fingerprint', async () => {

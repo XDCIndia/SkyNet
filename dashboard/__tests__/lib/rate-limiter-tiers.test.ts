@@ -1,11 +1,27 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { determineRateLimitTier, getIdentifierForTier, RATE_LIMIT_TIERS } from '@/lib/rate-limiter';
 
 function reqWith(headers: Record<string, string>): Request {
   return new Request('http://localhost/api/v1/nodes/identify', { headers });
 }
 
+const ORIGINAL_TRUST_PROXY_HOPS = process.env.RATE_LIMIT_TRUST_PROXY_HOPS;
+
 describe('getIdentifierForTier — identify keyed by IP, not Bearer (R10)', () => {
+  // These tests assert IP-keying behavior; RATE_LIMIT_TRUST_PROXY_HOPS=1
+  // simulates the configured-trusted-proxy case (#1046) so X-Real-IP is
+  // honored the same way it is in production behind nginx.
+  beforeEach(() => {
+    process.env.RATE_LIMIT_TRUST_PROXY_HOPS = '1';
+  });
+  afterEach(() => {
+    if (ORIGINAL_TRUST_PROXY_HOPS === undefined) {
+      delete process.env.RATE_LIMIT_TRUST_PROXY_HOPS;
+    } else {
+      process.env.RATE_LIMIT_TRUST_PROXY_HOPS = ORIGINAL_TRUST_PROXY_HOPS;
+    }
+  });
+
   const proxyHeaders = { 'x-real-ip': '203.0.113.99' };
 
   it('ignores the Bearer value for the identify tier', () => {

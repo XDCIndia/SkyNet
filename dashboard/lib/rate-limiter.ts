@@ -344,7 +344,11 @@ const observations = new Map<string, ObservationBucket>();
 function identifierTypeOf(identifier: string): IdentifierType {
   if (identifier.startsWith('key:')) return 'key';
   if (identifier.startsWith('ip:')) return 'ip';
-  return 'node'; // heartbeat tier uses raw node-id
+  // #1046: getHeartbeatIdentifier now always returns a 'key:'/'ip:'-prefixed
+  // string (never a raw x-node-id), so this arm is unreached by real
+  // callers. Kept as a safe catch-all — any future unprefixed identifier
+  // still classifies as something rather than throwing.
+  return 'node';
 }
 
 function recordObservation(
@@ -434,24 +438,70 @@ export function createRateLimitHeaders(result: RateLimitResult): Record<string, 
 // =============================================================================
 
 /**
+ * Number of trusted reverse-proxy hops in front of this process (#1046).
+ *
+ * `X-Real-IP` / `X-Forwarded-For` are attacker-controlled on any request
+ * that does not actually pass through a proxy we control — a standard Fetch
+ * API `Request` (what Next.js Route Handlers and middleware receive) has no
+ * socket to fall back to (NextRequest dropped `.ip`/`.geo` in Next 15), so
+ * the only way to know these headers mean anything is an explicit operator
+ * opt-in. Defaults to `0` (untrusted) — a fresh clone, CI run, or a
+ * deployment that is directly internet-reachable (no proxy in front) must
+ * never honor client-supplied headers.
+ *
+ * Production (`skynet.xdcindia.com`, `net.xdc.network`, `xdc.openscan.ai`,
+ * the internal `skynet-api.internal` vhost — see `/etc/nginx/sites-available/*`
+ * and `deploy/nginx/`) runs exactly one nginx hop in front of port 3005, so
+ * operators there should set `RATE_LIMIT_TRUST_PROXY_HOPS=1`. Values above 1
+ * are supported for a future chained-proxy topology but are not exercised
+ * against this deployment.
+ */
+function getTrustedProxyHops(): number {
+  const raw = process.env.RATE_LIMIT_TRUST_PROXY_HOPS;
+  if (!raw) return 0;
+  const hops = parseInt(raw, 10);
+  return Number.isFinite(hops) && hops > 0 ? hops : 0;
+}
+
+/**
  * Get the client IP address from request headers.
  *
- * Trust only what OUR reverse proxy sets (#533): nginx sets
- * `X-Real-IP: $remote_addr` (the true peer) and APPENDS the real peer to
- * `X-Forwarded-For` ($proxy_add_x_forwarded_for). The FIRST XFF entry is
- * client-controlled — trusting it let any caller mint a fresh rate-limit
- * bucket per request by sending `X-Forwarded-For: <random>`.
+ * Trust only what a CONFIGURED, known-trusted reverse proxy sets (#1046,
+ * hardening #533). Our nginx front sets `X-Real-IP: $remote_addr` (a full
+ * overwrite of any client-supplied value, never an append) and APPENDS the
+ * real peer it saw to `X-Forwarded-For` ($proxy_add_x_forwarded_for). If
+ * `RATE_LIMIT_TRUST_PROXY_HOPS` is unset/0, neither header is read at all —
+ * trusting them unconditionally let any caller mint a fresh rate-limit
+ * bucket per request just by sending a fresh `X-Real-IP` (#1046) or the
+ * first `X-Forwarded-For` entry (#533), and there is no way to independently
+ * verify from a framework `Request` that a trusted proxy actually sits in
+ * front. Every caller collapses into one shared 'unknown' bucket instead —
+ * safe (if coarse) rather than a total bypass.
  *
- * Order: X-Real-IP (proxy-set) → LAST XFF entry (the one our proxy appended)
- * → 'unknown'. Without our proxy in front there is no trustworthy source in
- * a framework Request, so direct deployments still get a single bucket.
+ * When >=1 hop is configured: X-Real-IP wins if present (our proxy always
+ * overwrites it, so it is authoritative regardless of hop count). Otherwise
+ * X-Forwarded-For is read at the position `length - hops` from the left —
+ * i.e. skip the `hops - 1` innermost entries (each trusted proxy's own
+ * upstream-peer bookkeeping) and take the one the outermost trusted proxy
+ * captured from `$remote_addr` — never the leftmost entry, which is always
+ * attacker-controlled. Falls back to 'unknown' if the header has fewer
+ * entries than the configured hop count (misconfiguration should not
+ * silently trust an attacker-supplied entry).
  */
 export function getClientIP(req: Request): string {
+  const hops = getTrustedProxyHops();
+  if (hops < 1) return 'unknown';
+
   const realIp = req.headers.get('x-real-ip')?.trim();
   if (realIp) return realIp;
+
   const forwarded = req.headers.get('x-forwarded-for');
-  const last = forwarded?.split(',').pop()?.trim();
-  return last || 'unknown';
+  if (forwarded) {
+    const parts = forwarded.split(',').map((p) => p.trim()).filter(Boolean);
+    const idx = parts.length - hops;
+    if (idx >= 0 && parts[idx]) return parts[idx];
+  }
+  return 'unknown';
 }
 
 /**
@@ -516,18 +566,34 @@ export function determineRateLimitTier(
 }
 
 /**
- * Extract node ID from request for heartbeat rate limiting
- * For heartbeat endpoints, we rate limit per node, not per IP
+ * Extract the heartbeat rate-limit identifier (#1046).
+ *
+ * `x-node-id` is a self-asserted, unauthenticated header — a caller could
+ * rotate it on every request and mint a fresh per-node heartbeat bucket,
+ * defeating the tier entirely. It is therefore never used as bucket key
+ * material (advisory only, e.g. for logging).
+ *
+ * Authenticated callers (a Bearer token was presented) are keyed on that
+ * credential instead, matching `getRateLimitIdentifier`'s `authenticated`
+ * tier: `skynet.api_keys` node-scoped keys are 1:1 with a node (verified:
+ * all 4 live rows are node-scoped), so the hash of the key the caller must
+ * actually possess is equivalent bucket-key material to the node identity
+ * without adding a synchronous DB lookup to this hot, per-request path —
+ * rotating `x-node-id` no longer has any effect because the header is never
+ * read. A caller cannot widen their own limit by asserting a different
+ * identity; they would need a different node's real credential.
+ *
+ * Unauthenticated callers fall back to IP-based limiting (subject to the
+ * same trusted-proxy gating as `getClientIP`).
  */
-export function getHeartbeatIdentifier(req: Request): string | null {
-  // Try to get node ID from headers first
-  const nodeIdHeader = req.headers.get('x-node-id');
-  if (nodeIdHeader) {
-    return nodeIdHeader;
+export function getHeartbeatIdentifier(
+  req: Request,
+  apiKey?: string | null
+): string {
+  if (apiKey) {
+    return `key:${hashString(apiKey)}`;
   }
-  
-  // Fall back to IP if no node ID available
-  return getClientIP(req);
+  return `ip:${getClientIP(req)}`;
 }
 
 /**
@@ -544,7 +610,7 @@ export function getIdentifierForTier(
   apiKey?: string | null
 ): string {
   if (tier === 'heartbeat') {
-    return getHeartbeatIdentifier(req) || getClientIP(req);
+    return getHeartbeatIdentifier(req, apiKey);
   }
   if (tier === 'identify') {
     return `ip:${getClientIP(req)}`;
