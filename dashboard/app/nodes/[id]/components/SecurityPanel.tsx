@@ -66,7 +66,7 @@ function ScoreArc({ score }: { score: number }) {
         <path
           d={`M ${strokeWidth / 2},${size / 2} A ${radius},${radius} 0 0 1 ${size - strokeWidth / 2},${size / 2}`}
           fill="none"
-          stroke="rgba(255,255,255,0.05)"
+          stroke="var(--bg-hover)"
           strokeWidth={strokeWidth}
           strokeLinecap="round"
         />

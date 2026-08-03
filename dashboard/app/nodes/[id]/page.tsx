@@ -220,7 +220,7 @@ function SecurityGauge({ score = 0 }: { score?: number }) {
     <div className="flex flex-col items-center">
       <div className="relative">
         <svg width="90" height="90" className="transform -rotate-90">
-          <circle cx="45" cy="45" r={radius} fill="none" stroke="rgba(255,255,255,0.1)" strokeWidth="10" />
+          <circle cx="45" cy="45" r={radius} fill="none" stroke="var(--border-input)" strokeWidth="10" />
           <circle
             cx="45" cy="45" r={radius} fill="none" stroke={color} strokeWidth="10"
             strokeLinecap="round" strokeDasharray={circumference} strokeDashoffset={strokeDashoffset}
@@ -489,7 +489,7 @@ function MetricsChart({ data, series }: { data: MetricHistory[]; series: string[
       <svg viewBox={`0 0 ${width} ${height}`} className="w-full min-w-[600px]">
         {/* Grid lines */}
         {[0, 0.25, 0.5, 0.75, 1].map(t => (
-          <line key={t} x1={padding.left} y1={padding.top + t * chartHeight} x2={width - padding.right} y2={padding.top + t * chartHeight} stroke="rgba(255,255,255,0.05)" strokeWidth="1" />
+          <line key={t} x1={padding.left} y1={padding.top + t * chartHeight} x2={width - padding.right} y2={padding.top + t * chartHeight} stroke="var(--bg-hover)" strokeWidth="1" />
         ))}
         
         {/* Series lines */}

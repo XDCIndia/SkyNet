@@ -71,7 +71,7 @@ export default function ClientDiversityChart({ data, total, className = '' }: Cl
             cy="50"
             r="40"
             fill="none"
-            stroke="rgba(255,255,255,0.05)"
+            stroke="var(--bg-hover)"
             strokeWidth="12"
           />
           

@@ -204,7 +204,7 @@ function StakeDistributionChart({ validators }: { validators: { address: string;
             y1={20 + t * 140}
             x2={580}
             y2={20 + t * 140}
-            stroke="rgba(255,255,255,0.05)"
+            stroke="var(--bg-hover)"
             strokeWidth="1"
           />
         ))}
@@ -979,7 +979,7 @@ export default function MasternodesPage() {
             {/* Nakamoto Coefficient */}
             <div className="card-xdc">
               <div className="flex items-center gap-3 mb-4">
-                <div className="w-10 h-10 rounded-xl bg-[rgba(30,144,255,0.1)] flex items-center justify-center text-[var(--accent-blue)]">
+                <div className="w-10 h-10 rounded-xl bg-[var(--bg-active)] flex items-center justify-center text-[var(--accent-blue)]">
                   <Shield className={ICON_CARD} />
                 </div>
                 <div>

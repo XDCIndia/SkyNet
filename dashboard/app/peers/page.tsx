@@ -647,7 +647,7 @@ export default function PeersPage() {
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <div className="card-xdc lg:col-span-2">
             <div className="flex items-center gap-3 mb-4">
-              <div className="w-10 h-10 rounded-xl bg-[rgba(30,144,255,0.1)] flex items-center justify-center text-[var(--accent-blue)]">
+              <div className="w-10 h-10 rounded-xl bg-[var(--bg-active)] flex items-center justify-center text-[var(--accent-blue)]">
                 <Network className={ICON_CARD} />
               </div>
               <div>
@@ -952,7 +952,7 @@ export default function PeersPage() {
         <div className="section-label">connection matrix</div>
         <div className="card-xdc">
           <div className="flex items-center gap-3 mb-4">
-            <div className="w-10 h-10 rounded-xl bg-[rgba(30,144,255,0.1)] flex items-center justify-center text-[var(--accent-blue)]">
+            <div className="w-10 h-10 rounded-xl bg-[var(--bg-active)] flex items-center justify-center text-[var(--accent-blue)]">
               <LayoutGrid className={ICON_CARD} />
             </div>
             <div>

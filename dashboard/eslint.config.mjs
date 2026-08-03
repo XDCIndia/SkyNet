@@ -1,6 +1,7 @@
 import tsParser from '@typescript-eslint/parser';
 import tsEslintPlugin from '@typescript-eslint/eslint-plugin';
 import noHardcodedHex from './eslint-rules/no-hardcoded-hex.js';
+import noHardcodedHexInStyle from './eslint-rules/no-hardcoded-hex-in-style.js';
 import noHardcodedColor from './eslint-rules/no-hardcoded-color.js';
 import noHexInClassnames from './eslint-rules/no-hex-in-classnames.js';
 import fontSizeScale from './eslint-rules/font-size-scale.js';
@@ -71,6 +72,7 @@ export default [
           'icon-size-tokens': iconSizeTokens,
           'border-radius-tokens': borderRadiusTokens,
           'no-hardcoded-color': noHardcodedColor,
+          'no-hardcoded-hex-in-style': noHardcodedHexInStyle,
           'no-undefined-css-var': noUndefinedCssVar,
         },
       },
@@ -120,6 +122,21 @@ export default [
       // canvas, where CSS custom properties do not reliably resolve; one
       // hover-state border shade has no equivalent token yet).
       'design-system/no-hardcoded-color': 'warn',
+      // #83 audit: sibling to no-hardcoded-color, but for hex literals
+      // instead of rgb()/rgba(). no-hardcoded-hex only recognizes a hex
+      // Literal whose *immediate* parent is the className/style
+      // JSXAttribute itself — one nested further, as a style-object
+      // Property value (`style={{ color: '#hex' }}`) or a "theme" object
+      // literal, is invisible to it (already documented as a deferred,
+      // known gap in __tests__/eslint-rules/design-system-rules.test.ts).
+      // 'warn' for the same reason as no-hardcoded-color: not yet clean.
+      // Remaining violations are documented in the PR body — mostly
+      // echarts chart-option objects (canvas rendering, no CSS custom
+      // property support) and Satori-rendered opengraph-image.tsx routes
+      // (next/og ImageResponse, same limitation), plus app/global-error.tsx
+      // (explicitly cannot depend on globals.css) and app/v2/** (out of
+      // scope per ADR-002).
+      'design-system/no-hardcoded-hex-in-style': 'warn',
       // #907: a referenced CSS custom property (var(--x)) that is not
       // defined anywhere in app/globals.css never gets caught by the
       // color-literal rules above, since they only look at literal colors.

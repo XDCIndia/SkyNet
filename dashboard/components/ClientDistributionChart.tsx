@@ -126,7 +126,7 @@ export default function ClientDistributionChart({
             </g>
           ))}
           
-          <circle cx={size / 2} cy={size / 2} r={radius} fill="none" stroke="rgba(255, 255, 255, 0.05)" strokeWidth={strokeWidth} />
+          <circle cx={size / 2} cy={size / 2} r={radius} fill="none" stroke="var(--bg-hover)" strokeWidth={strokeWidth} />
           
           {segments.map((segment, index) => {
             const isHovered = hoveredIndex === index;
@@ -163,7 +163,7 @@ export default function ClientDistributionChart({
             );
           })}
           
-          <circle cx={size / 2} cy={size / 2} r={radius - strokeWidth} fill="var(--bg-card)" stroke="rgba(255,255,255,0.05)" strokeWidth="1" />
+          <circle cx={size / 2} cy={size / 2} r={radius - strokeWidth} fill="var(--bg-card)" stroke="var(--bg-hover)" strokeWidth="1" />
           
           {showCenterGlow && is3D && (
             <circle cx={size / 2} cy={size / 2} r={radius - strokeWidth - 5} fill="url(#glow-center)" opacity="0.5" />

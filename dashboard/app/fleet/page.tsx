@@ -686,7 +686,7 @@ export default function FleetPage() {
         {!showSkeleton && clientDistribution.length > 0 && (
           <div className="card-xdc">
             <div className="flex items-center gap-3 mb-4">
-              <div className="w-10 h-10 rounded-xl bg-[rgba(30,144,255,0.1)] flex items-center justify-center text-[var(--accent-blue)]">
+              <div className="w-10 h-10 rounded-xl bg-[var(--bg-active)] flex items-center justify-center text-[var(--accent-blue)]">
                 <CircleDot className={ICON_CARD} />
               </div>
               <div>
@@ -780,7 +780,7 @@ export default function FleetPage() {
           <div className="card-xdc lg:col-span-2">
             <div className="flex items-center justify-between mb-6 flex-wrap gap-4">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-[rgba(30,144,255,0.1)] flex items-center justify-center text-[var(--accent-blue)]">
+                <div className="w-10 h-10 rounded-xl bg-[var(--bg-active)] flex items-center justify-center text-[var(--accent-blue)]">
                   <Server className={ICON_CARD} />
                 </div>
                 <div>

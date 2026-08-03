@@ -299,7 +299,7 @@ export default function RolloutGatePanel({ planId, strategy, authHeader, onLates
               gap: 6,
               padding: '6px 10px',
               borderRadius: 8,
-              background: 'rgba(255,255,255,0.05)',
+              background: 'var(--bg-hover)',
               border: `1px solid ${THEME.border}`,
               color: THEME.textSecondary,
               fontSize: 12,

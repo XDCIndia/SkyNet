@@ -68,7 +68,7 @@ export default function NetworkFilter({ value, onChange, className = '' }: Netwo
         <div className="
           absolute top-full left-0 mt-1 
           w-full min-w-[200px] rounded-xl 
-          bg-[var(--bg-card-alt)] border border-[rgba(255,255,255,0.1)]
+          bg-[var(--bg-card-alt)] border border-[var(--border-input)]
           shadow-lg z-50 overflow-hidden
         ">
           {NETWORK_OPTIONS.map((option) => (
