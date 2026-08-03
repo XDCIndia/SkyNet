@@ -9,7 +9,13 @@
  *      METRICS_ROLLUP_HOT_RETENTION_DAYS (default 90d) to the configured
  *      S3-compatible bucket as one NDJSON object per UTC day, recorded in the
  *      skynet.cold_tier_exports manifest, then removed from the warm tier
- *      (unless METRICS_COLD_DELETE_AFTER_EXPORT=false).
+ *      (unless METRICS_COLD_DELETE_AFTER_EXPORT=false). Logs (and reports in
+ *      the response) exactly which METRICS_COLD_TIER_* var is missing when
+ *      unconfigured, rather than a silent no-op (#886).
+ *   3. stall check — raises/resolves a deduped skynet.alerts row
+ *      (fingerprint `metric-retention-stall`) when node_metrics_hourly's
+ *      newest bucket has fallen behind NOW() past the allowed rollup lag,
+ *      and/or raw rows survive past the prune+grace boundary (#886).
  *
  * The same pass runs in-process as the MetricRetentionLifecycle background job
  * every METRICS_RETENTION_SWEEP_INTERVAL_MS (default 1 h); this endpoint exists
@@ -57,7 +63,13 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         pendingDays: result.coldExport.pendingDays,
         days: result.coldExport.exported,
         ...(result.coldExport.error && { error: result.coldExport.error }),
+        // #886: this used to be silently 0 rows forever with no field explaining why.
+        ...(result.coldExport.reason && { reason: result.coldExport.reason }),
       },
+      // #886: acceptance-criteria stall alert — see lib/metric-retention.ts's
+      // checkMetricRetentionStall. `stalled` reflects the data (rollup lag /
+      // raw backlog), not "did this sweep run".
+      stall: result.stall,
     });
   } catch (error: any) {
     console.error('[Cron MetricRetention Error]', error);

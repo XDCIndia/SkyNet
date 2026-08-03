@@ -19,6 +19,8 @@ import {
   runColdExportPass,
   fetchColdHistory,
   runMetricRetentionLifecycle,
+  getMetricRetentionStatus,
+  coldTierUnconfiguredReason,
   sha256Hex,
   HOUR_MS,
   DAY_MS,
@@ -263,14 +265,35 @@ function makeExportFake(opts: {
 const DAY = Date.UTC(2026, 3, 10); // 2026-04-10 (older than 90d before NOW)
 
 describe('runColdExportPass (#681)', () => {
-  it('is a no-op when the cold tier is not configured', async () => {
+  it('is a no-op when the cold tier is not configured, but now reports why (#886)', async () => {
     const { q, queries } = makeExportFake({ days: [] });
-    const cfg = makeCfg();
-    cfg.coldTier.enabled = false;
+    // Mirrors production: no bucket, no credentials — retentionConfigFromEnv({})'s shape.
+    const cfg = makeCfg({
+      coldTier: {
+        enabled: false,
+        bucket: '',
+        region: 'us-east-1',
+        prefix: 'metrics-cold/',
+        accessKeyId: '',
+        secretAccessKey: '',
+      },
+    });
     const result = await runColdExportPass(q, cfg, { nowMs: NOW });
     expect(result.enabled).toBe(false);
     expect(result.exported).toEqual([]);
     expect(queries).toHaveLength(0);
+    // #886: this used to be silent — no field said why 0 rows were ever exported.
+    expect(result.reason).toMatch(/METRICS_COLD_TIER_BUCKET/);
+    expect(result.reason).toMatch(/METRICS_COLD_TIER_ACCESS_KEY_ID/);
+    expect(result.reason).toMatch(/METRICS_COLD_TIER_SECRET_ACCESS_KEY/);
+  });
+
+  it('is enabled (no reason) once bucket + both credentials are set', async () => {
+    const { q } = makeExportFake({ days: [] });
+    const cfg = makeCfg();
+    const result = await runColdExportPass(q, cfg, { nowMs: NOW });
+    expect(result.enabled).toBe(true);
+    expect(result.reason).toBeUndefined();
   });
 
   it('exports a pending day: PUT → manifest → warm delete, with a real sha256', async () => {
@@ -430,16 +453,113 @@ describe('runMetricRetentionLifecycle (#681)', () => {
     const result = await runMetricRetentionLifecycle(q, makeCfg());
     expect('skipped' in result.rollup && result.rollup.skipped).toBe(true);
     expect(result.coldExport.enabled).toBe(true);
+    expect(result.stall).toBeDefined();
   });
 
-  it('runs rollup then cold export on a healthy system', async () => {
+  it('runs rollup then cold export on a healthy system, and reports the lifecycle unstalled', async () => {
+    // runMetricRetentionLifecycle's stall check defaults nowMs to Date.now() (it has no override
+    // param), so the "newest bucket" fixture must be relative to real time, not the fixed NOW.
     const q = async (text: string): Promise<{ rows: any[] }> => {
       if (/rollup_node_metrics_1h/.test(text)) return { rows: [{ buckets: 3 }] };
       if (/SELECT DISTINCT date_trunc\('day'/.test(text)) return { rows: [] };
+      if (/MAX\(bucket\)/.test(text)) return { rows: [{ newest: new Date(Date.now() - 24 * HOUR_MS).toISOString() }] };
       return { rows: [] };
     };
     const result = await runMetricRetentionLifecycle(q, makeCfg());
     expect('bucketsUpserted' in result.rollup && result.rollup.bucketsUpserted).toBe(3);
     expect(result.coldExport.exported).toEqual([]);
+    expect(result.stall.measured).toBe(true);
+    expect(result.stall.stalled).toBe(false);
+  });
+});
+
+// =============================================================================
+// #886: cold-tier "unconfigured" reason (measured-contract convention)
+// =============================================================================
+
+describe('coldTierUnconfiguredReason (#886)', () => {
+  it('returns null once the cold tier is fully configured', () => {
+    expect(
+      coldTierUnconfiguredReason({
+        enabled: true,
+        bucket: 'b',
+        region: 'us-east-1',
+        prefix: 'metrics-cold/',
+        accessKeyId: 'a',
+        secretAccessKey: 's',
+      })
+    ).toBeNull();
+  });
+
+  it('names every missing env var, not just the first', () => {
+    const reason = coldTierUnconfiguredReason({
+      enabled: false,
+      bucket: '',
+      region: 'us-east-1',
+      prefix: 'metrics-cold/',
+      accessKeyId: '',
+      secretAccessKey: '',
+    });
+    expect(reason).toContain('METRICS_COLD_TIER_BUCKET');
+    expect(reason).toContain('METRICS_COLD_TIER_ACCESS_KEY_ID');
+    expect(reason).toContain('METRICS_COLD_TIER_SECRET_ACCESS_KEY');
+  });
+
+  it('names only the actually-missing var when only one is unset', () => {
+    const reason = coldTierUnconfiguredReason({
+      enabled: false,
+      bucket: 'b',
+      region: 'us-east-1',
+      prefix: 'metrics-cold/',
+      accessKeyId: 'a',
+      secretAccessKey: '',
+    });
+    expect(reason).toContain('METRICS_COLD_TIER_SECRET_ACCESS_KEY');
+    expect(reason).not.toContain('METRICS_COLD_TIER_BUCKET');
+    expect(reason).not.toContain('METRICS_COLD_TIER_ACCESS_KEY_ID');
+  });
+});
+
+// =============================================================================
+// #886: retention status surfaces the cold-tier gap and stall assessment
+// =============================================================================
+
+describe('getMetricRetentionStatus (#886)', () => {
+  it('reports exportCapability as unmeasured with a reason when the cold tier is off, and surfaces the warm backlog', async () => {
+    const q = async (text: string): Promise<{ rows: any[] }> => {
+      if (/FROM skynet\.node_metrics_hourly/.test(text) && /MIN\(bucket\)/.test(text)) {
+        return { rows: [{ rows: '1000', nodes: '5', oldest: new Date(NOW - 100 * DAY_MS), newest: new Date(NOW - 24 * HOUR_MS) }] };
+      }
+      if (/SELECT DISTINCT date_trunc\('day'/.test(text)) {
+        return { rows: [{ day: new Date(NOW - 100 * DAY_MS) }, { day: new Date(NOW - 95 * DAY_MS) }] };
+      }
+      if (/SELECT object_key FROM skynet\.cold_tier_exports/.test(text)) return { rows: [] };
+      if (/MAX\(bucket\) AS newest/.test(text)) return { rows: [{ newest: new Date(NOW - 24 * HOUR_MS) }] };
+      return { rows: [] };
+    };
+    const cfg = makeCfg({
+      coldTier: {
+        enabled: false,
+        bucket: '',
+        region: 'us-east-1',
+        prefix: 'metrics-cold/',
+        accessKeyId: '',
+        secretAccessKey: '',
+      },
+    });
+    const status = await getMetricRetentionStatus(q, cfg);
+
+    expect(status.cold.exportCapability.measured).toBe(false);
+    if (!status.cold.exportCapability.measured) {
+      expect(status.cold.exportCapability.reason).toMatch(/METRICS_COLD_TIER/);
+    }
+    // Backlog visibility must not depend on the cold tier being configured (#886).
+    expect(status.cold.pendingExportDays).toBe(2);
+  });
+
+  it('reports exportCapability as measured when the cold tier is configured', async () => {
+    const q = async (): Promise<{ rows: any[] }> => ({ rows: [] });
+    const status = await getMetricRetentionStatus(q, makeCfg());
+    expect(status.cold.exportCapability.measured).toBe(true);
   });
 });
