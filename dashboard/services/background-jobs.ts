@@ -1028,13 +1028,26 @@ function startHistoricalExportScheduler(): void {
 }
 
 // ─────────────────────────────────────────────────────────────
-// Issue #681: Metric retention lifecycle
+// Issue #681/#886: Metric retention lifecycle
 // Hourly sweep. Rolls raw skynet.node_metrics samples older than
 // METRICS_ROLLUP_AFTER_HOURS (default 24 h) up into 1-hour rollups
 // (skynet.rollup_node_metrics_1h, migration 198), then exports rollups older
 // than METRICS_ROLLUP_HOT_RETENTION_DAYS (default 90 d) to the S3 cold tier
 // (skynet.cold_tier_exports manifest) and prunes them from the warm tier.
 // Tolerates migration 198 not being applied.
+//
+// #886: the cold-tier export is a real no-op until METRICS_COLD_TIER_BUCKET +
+// METRICS_COLD_TIER_ACCESS_KEY_ID + METRICS_COLD_TIER_SECRET_ACCESS_KEY are
+// all set — it logs a warning naming exactly which are missing every sweep
+// instead of silently doing nothing (previously: 0 rows ever exported,
+// nothing in the logs to explain why). Every sweep also assesses the
+// lifecycle for a stall (node_metrics_hourly falling behind NOW(), or raw
+// rows surviving past the prune+grace boundary) and raises/resolves a
+// deduped skynet.alerts row (fingerprint `metric-retention-stall`) — the
+// acceptance-criteria alert from #886. This is deliberately independent of
+// "did the job start": the rollup's own ~4-day death spiral timed out
+// repeatedly without ever throwing past runMetricRetentionLifecycle, so
+// lib/job-monitor.ts's generic failure-streak alert never fired for it.
 // ─────────────────────────────────────────────────────────────
 
 function startMetricRetentionLifecycle(): void {
@@ -1410,12 +1423,14 @@ const jobs: JobConfig[] = [
     intervalMs: parseInt(process.env.HISTORICAL_EXPORT_SWEEP_INTERVAL_MS || String(60 * 60_000), 10),
     startFunction: startHistoricalExportScheduler,
   },
-  // Issue #681: Metric retention lifecycle — hourly sweep rolling raw
+  // Issue #681/#886: Metric retention lifecycle — hourly sweep rolling raw
   // node_metrics up to 1-hour aggregates (skynet.node_metrics_hourly,
   // migration 198) and exporting aged rollups to the S3 cold tier
   // (skynet.cold_tier_exports manifest). The job degrades silently until
-  // migration 198 is applied; the cold export is a no-op until the cold tier
-  // is configured via METRICS_COLD_TIER_*.
+  // migration 198 is applied; the cold export logs loudly (rather than
+  // no-op'ing silently) until the cold tier is configured via
+  // METRICS_COLD_TIER_*, and the sweep raises a skynet.alerts row if the
+  // lifecycle stalls (#886).
   {
     name: 'MetricRetentionLifecycle',
     enabled: process.env.ENABLE_METRIC_RETENTION !== 'false',

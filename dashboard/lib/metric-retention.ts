@@ -1,5 +1,6 @@
 /**
- * Issue #681 — Metric retention lifecycle: 1h downsampling rollups + S3 cold tier.
+ * Issue #681/#886 — Metric retention lifecycle: 1h downsampling rollups + S3 cold tier
+ * + stall detection.
  *
  * Three tiers, one lifecycle:
  *
@@ -28,6 +29,18 @@
  * (#697), so AWS S3 and S3-compatible stores (MinIO, …) both work via
  * METRICS_COLD_TIER_ENDPOINT.
  *
+ * #886 findings (measured against production 2026-08-03): the rollup and raw
+ * prune passes both run correctly (bounded by migration 227 / #881); the cold
+ * export has *never run* — `cold_tier_exports` sat at 0 rows with the pass
+ * silently no-op'ing on missing S3 config. That's now loud: see
+ * `coldTierUnconfiguredReason`, the `reason` field on `ColdExportPassResult`,
+ * and `MetricRetentionStatus.cold.exportCapability`/`pendingExportDays`. This
+ * module also now assesses (and alerts on) a lifecycle stall every sweep —
+ * see `assessRetentionStall` / `checkMetricRetentionStall` — because the
+ * rollup's own prior failure mode (repeated statement timeouts) never
+ * rethrew far enough to trip the generic job-failure alert in
+ * lib/job-monitor.ts.
+ *
  * Knobs (all optional):
  *   METRICS_ROLLUP_AFTER_HOURS            — raw→rollup age (default 24)
  *   METRICS_RAW_HOT_RETENTION_DAYS        — raw hot window (default 90, matches migration 018)
@@ -36,11 +49,16 @@
  *   METRICS_COLD_TIER_ACCESS_KEY_ID / _SECRET_ACCESS_KEY — cold tier on when bucket+keys set
  *   METRICS_COLD_DELETE_AFTER_EXPORT      — drop exported rollups from warm tier (default true)
  *   METRICS_COLD_EXPORT_MAX_DAYS_PER_RUN  — export budget per sweep (default 7)
+ *   METRICS_RETENTION_STALL_GRACE_HOURS   — extra hours past rollupAfterHours before the
+ *                                           rollup lag counts as stalled (default 6)
+ *   METRICS_RETENTION_STALL_RAW_GRACE_DAYS — extra days past rawHotRetentionDays before
+ *                                           un-pruned raw rows count as stalled (default 3)
  */
 
 import crypto from 'crypto';
 import { logger } from '@/lib/logger';
 import { putS3Object, signSigV4, buildS3ObjectTarget, type S3SinkConfig } from '@/lib/replication-sinks';
+import { measuredValue, unmeasured, type Measured } from '@/lib/measured-contract';
 
 export const HOUR_MS = 3_600_000;
 export const DAY_MS = 86_400_000;
@@ -133,6 +151,25 @@ export function coldTierSinkConfig(cold: ColdTierConfig): S3SinkConfig {
     accessKeyId: cold.accessKeyId,
     secretAccessKey: cold.secretAccessKey,
   };
+}
+
+/**
+ * #886: `cold_tier_exports` sat at 0 rows in production and nothing ever said
+ * why — `runColdExportPass` just returned early on `!cfg.coldTier.enabled`.
+ * Names exactly which env var(s) are unset, mirroring the
+ * lib/measured-contract.ts convention that an unmeasured/disabled state must
+ * carry a reason naming the actual cause rather than a bare boolean.
+ * Returns null when the cold tier is actually enabled.
+ */
+export function coldTierUnconfiguredReason(cold: ColdTierConfig): string | null {
+  if (cold.enabled) return null;
+  const missing: string[] = [];
+  if (cold.bucket === '') missing.push('METRICS_COLD_TIER_BUCKET');
+  if (cold.accessKeyId === '') missing.push('METRICS_COLD_TIER_ACCESS_KEY_ID');
+  if (cold.secretAccessKey === '') missing.push('METRICS_COLD_TIER_SECRET_ACCESS_KEY');
+  return missing.length > 0
+    ? `cold-tier export disabled: ${missing.join(', ')} not set`
+    : 'cold-tier export disabled';
 }
 
 // =============================================================================
@@ -349,6 +386,8 @@ export interface ColdExportPassResult {
   exported: ColdExportDayResult[];
   pendingDays: number;
   error?: string;
+  /** Populated (only) when `enabled` is false — names the actual missing config, per #886. */
+  reason?: string;
 }
 
 export interface ColdExportOptions {
@@ -358,51 +397,78 @@ export interface ColdExportOptions {
 }
 
 /**
+ * UTC days with `node_metrics_hourly` rollups past the warm window that have
+ * not yet been recorded in the `cold_tier_exports` manifest, oldest first.
+ * Shared by `runColdExportPass` (which then PUTs and deletes) and
+ * `getMetricRetentionStatus`/`assessCurrentRetentionStall` (read-only, so the
+ * warm-tier backlog stays visible even when the cold tier is disabled — #886).
+ */
+async function queryPendingColdExportDays(
+  q: QueryFn,
+  cfg: MetricRetentionConfig,
+  nowMs: number
+): Promise<number[]> {
+  const warmBoundary = new Date(retentionBoundaries(cfg, nowMs).rollupHotBoundaryMs);
+  // Candidate UTC days with rollups older than the warm window.
+  const daysRes = await q(
+    `SELECT DISTINCT date_trunc('day', bucket) AS day
+       FROM skynet.node_metrics_hourly
+      WHERE bucket < $1
+      ORDER BY day ASC
+      LIMIT 400`,
+    [warmBoundary]
+  );
+  const days: number[] = daysRes.rows
+    .map((r) => new Date(r.day).getTime())
+    .filter((ms) => Number.isFinite(ms));
+  if (days.length === 0) return [];
+
+  // Skip days already exported (manifest dedupe).
+  const keys = days.map((d) => buildColdObjectKey(cfg.coldTier.prefix, d));
+  const exportedRes = await q(
+    `SELECT object_key FROM skynet.cold_tier_exports WHERE object_key = ANY($1)`,
+    [keys]
+  );
+  const alreadyExported = new Set(exportedRes.rows.map((r) => r.object_key as string));
+  return days.filter((d, i) => !alreadyExported.has(keys[i]!));
+}
+
+/**
  * Export warm-tier rollups past the warm window to the cold tier, one NDJSON
  * object per UTC day. Per day: PUT object → write manifest row → (optionally)
  * delete the warm rows. A failure at any step stops before the delete, so a
- * rerun re-exports the same deterministic key idempotently. Never throws on a
- * missing cold-tier config — exporting is strictly auxiliary.
+ * rerun re-exports the same deterministic key idempotently.
+ *
+ * #886: when the cold tier is unconfigured this used to return silently —
+ * `cold_tier_exports` sat at 0 rows in production with nothing in the logs to
+ * explain why. It now logs a loud warning naming the exact missing env
+ * var(s) every sweep instead of no-op'ing quietly.
  */
 export async function runColdExportPass(
   q: QueryFn,
   cfg: MetricRetentionConfig,
   options: ColdExportOptions = {}
 ): Promise<ColdExportPassResult> {
-  const result: ColdExportPassResult = { enabled: cfg.coldTier.enabled, exported: [], pendingDays: 0 };
-  if (!cfg.coldTier.enabled) return result;
+  if (!cfg.coldTier.enabled) {
+    const reason = coldTierUnconfiguredReason(cfg.coldTier) ?? 'cold-tier export disabled';
+    logger.warn(
+      '[MetricRetention] cold-tier export is unconfigured; warm-tier rollups will accumulate unbounded until this is set',
+      { reason }
+    );
+    return { enabled: false, exported: [], pendingDays: 0, reason };
+  }
 
+  const result: ColdExportPassResult = { enabled: true, exported: [], pendingDays: 0 };
   const nowMs = options.nowMs ?? Date.now();
-  const warmBoundary = new Date(retentionBoundaries(cfg, nowMs).rollupHotBoundaryMs);
   const sink = coldTierSinkConfig(cfg.coldTier);
   const putObject =
     options.putObject ??
     ((key: string, body: string) => putS3Object(sink, key, body, 'application/x-ndjson'));
 
   try {
-    // Candidate UTC days with rollups older than the warm window.
-    const daysRes = await q(
-      `SELECT DISTINCT date_trunc('day', bucket) AS day
-         FROM skynet.node_metrics_hourly
-        WHERE bucket < $1
-        ORDER BY day ASC
-        LIMIT 400`,
-      [warmBoundary]
-    );
-    const days: number[] = daysRes.rows
-      .map((r) => new Date(r.day).getTime())
-      .filter((ms) => Number.isFinite(ms));
-    if (days.length === 0) return result;
-
-    // Skip days already exported (manifest dedupe).
-    const keys = days.map((d) => buildColdObjectKey(cfg.coldTier.prefix, d));
-    const exportedRes = await q(
-      `SELECT object_key FROM skynet.cold_tier_exports WHERE object_key = ANY($1)`,
-      [keys]
-    );
-    const alreadyExported = new Set(exportedRes.rows.map((r) => r.object_key as string));
-    const pending = days.filter((d, i) => !alreadyExported.has(keys[i]!));
+    const pending = await queryPendingColdExportDays(q, cfg, nowMs);
     result.pendingDays = pending.length;
+    if (pending.length === 0) return result;
 
     for (const dayMs of pending.slice(0, cfg.maxExportDaysPerRun)) {
       const key = buildColdObjectKey(cfg.coldTier.prefix, dayMs);
@@ -475,6 +541,7 @@ export interface MetricRetentionRunResult {
   rollup: RollupPassResult | { skipped: true; error: string };
   rawPrune: RawPrunePassResult | { skipped: true; error: string };
   coldExport: ColdExportPassResult;
+  stall: RetentionStallCheckResult;
   ranAt: string;
 }
 
@@ -546,14 +613,311 @@ export async function runRawPrunePass(
   return { deleted, batches, capped: true, boundary: effective };
 }
 
+// =============================================================================
+// Stall detection + alert (#886)
+//
+// The rollup's ~4-day death spiral (each hourly run re-aggregated all
+// history, timed out at DB_STATEMENT_TIMEOUT, and grew the backlog for the
+// next run) never surfaced as a job failure: runRollupPass's exception is
+// caught right here in runMetricRetentionLifecycle and downgraded to
+// `{ skipped: true }` — it never rethrows to services/background-jobs.ts's
+// scheduleJob(), so lib/job-monitor.ts's generic "N consecutive failures"
+// alert never fired; the scheduler kept reporting the job as started and
+// successful every hour. "Did the job start" is therefore not a sufficient
+// signal for this specific failure mode.
+//
+// What actually would have caught it is the data: node_metrics_hourly's
+// newest bucket falling further behind NOW() than the rollup's own configured
+// window allows, and/or raw skynet.node_metrics rows surviving well past the
+// prune boundary (runRawPrunePass's clamp deliberately holds raw data back
+// when the rollup is behind, so a stalled rollup shows up here too). Both are
+// assessed directly from the tables the lifecycle is supposed to be
+// advancing, independent of whether the job runner thinks it succeeded.
+// =============================================================================
+
+export interface RetentionStallConfig {
+  /** Extra hours of tolerance past cfg.rollupAfterHours before rollup lag counts as stalled. */
+  rollupStallGraceHours: number;
+  /** Extra days of tolerance past cfg.rawHotRetentionDays before un-pruned raw rows count as stalled. */
+  rawPruneStallGraceDays: number;
+}
+
+export const DEFAULT_STALL_CONFIG: RetentionStallConfig = {
+  rollupStallGraceHours: 6,
+  rawPruneStallGraceDays: 3,
+};
+
+export function retentionStallConfigFromEnv(
+  env: Record<string, string | undefined> = process.env
+): RetentionStallConfig {
+  return {
+    rollupStallGraceHours: envInt(
+      env,
+      'METRICS_RETENTION_STALL_GRACE_HOURS',
+      DEFAULT_STALL_CONFIG.rollupStallGraceHours
+    ),
+    rawPruneStallGraceDays: envInt(
+      env,
+      'METRICS_RETENTION_STALL_RAW_GRACE_DAYS',
+      DEFAULT_STALL_CONFIG.rawPruneStallGraceDays
+    ),
+  };
+}
+
+/** One sweep's DELETE budget (RAW_PRUNE_MAX_BATCHES * RAW_PRUNE_BATCH_ROWS) — anything past this is "a lot", not an exact count. */
+const RAW_STALL_COUNT_CAP = RAW_PRUNE_MAX_BATCHES * RAW_PRUNE_BATCH_ROWS;
+
+export interface RetentionStallInputs {
+  /** MAX(bucket) from node_metrics_hourly, epoch ms; null when the warm tier has no rows at all. */
+  newestRollupBucketMs: number | null;
+  /** True when raw rows older than cfg.rollupAfterHours exist — i.e. the rollup has real work waiting. */
+  hasRollupableRawBacklog: boolean;
+  /** Raw rows older than (rawHotRetentionDays + rawPruneStallGraceDays), capped at RAW_STALL_COUNT_CAP. */
+  rawRowsPastGraceBoundary: number;
+  nowMs: number;
+}
+
+export interface RetentionStallAssessment {
+  stalled: boolean;
+  /** Human-readable reasons, empty when healthy. */
+  reasons: string[];
+  rollupLagHours: number | null;
+  rollupLagAllowedHours: number;
+  rawRowsPastGraceBoundary: number;
+  /** True when rawRowsPastGraceBoundary hit RAW_STALL_COUNT_CAP (the real count is >= this). */
+  rawRowsPastGraceBoundaryCapped: boolean;
+}
+
 /**
- * One lifecycle sweep: roll up aged raw samples, then export aged rollups to
- * the cold tier. The rollup failure never blocks the export pass and vice
- * versa; tolerates migration 198 not being applied yet.
+ * Pure stall assessment — no I/O, fully unit-testable. See the module header
+ * above for why this checks the data rather than "did the job run".
+ */
+export function assessRetentionStall(
+  inputs: RetentionStallInputs,
+  cfg: Pick<MetricRetentionConfig, 'rollupAfterHours' | 'rawHotRetentionDays'>,
+  stallCfg: RetentionStallConfig = DEFAULT_STALL_CONFIG
+): RetentionStallAssessment {
+  const rollupLagAllowedHours = cfg.rollupAfterHours + stallCfg.rollupStallGraceHours;
+  const reasons: string[] = [];
+
+  let rollupLagHours: number | null = null;
+  if (inputs.newestRollupBucketMs == null) {
+    if (inputs.hasRollupableRawBacklog) {
+      reasons.push(
+        'node_metrics_hourly has no rows at all even though raw rows old enough to roll up exist'
+      );
+    }
+    // else: system is simply younger than rollupAfterHours — nothing to roll up yet, not a stall.
+  } else {
+    rollupLagHours = (inputs.nowMs - inputs.newestRollupBucketMs) / HOUR_MS;
+    if (rollupLagHours > rollupLagAllowedHours) {
+      reasons.push(
+        `node_metrics_hourly's newest bucket is ${rollupLagHours.toFixed(1)}h behind now, ` +
+          `exceeding the ${rollupLagAllowedHours}h allowed (rollupAfterHours=${cfg.rollupAfterHours} ` +
+          `+ ${stallCfg.rollupStallGraceHours}h grace)`
+      );
+    }
+  }
+
+  const rawRowsPastGraceBoundaryCapped = inputs.rawRowsPastGraceBoundary >= RAW_STALL_COUNT_CAP;
+  if (inputs.rawRowsPastGraceBoundary > 0) {
+    const boundaryDays = cfg.rawHotRetentionDays + stallCfg.rawPruneStallGraceDays;
+    reasons.push(
+      `${inputs.rawRowsPastGraceBoundary}${rawRowsPastGraceBoundaryCapped ? '+' : ''} raw node_metrics ` +
+        `rows are older than the ${boundaryDays}-day prune+grace boundary (rawHotRetentionDays=` +
+        `${cfg.rawHotRetentionDays} + ${stallCfg.rawPruneStallGraceDays}d grace)`
+    );
+  }
+
+  return {
+    stalled: reasons.length > 0,
+    reasons,
+    rollupLagHours,
+    rollupLagAllowedHours,
+    rawRowsPastGraceBoundary: inputs.rawRowsPastGraceBoundary,
+    rawRowsPastGraceBoundaryCapped,
+  };
+}
+
+export interface RetentionStallStatus extends RetentionStallAssessment {
+  /** False when node_metrics_hourly is unreachable (migration 198 not applied) — stall cannot be assessed. */
+  measured: boolean;
+  unmeasuredReason?: string;
+}
+
+function unmeasuredStallStatus(
+  cfg: Pick<MetricRetentionConfig, 'rollupAfterHours' | 'rawHotRetentionDays'>,
+  stallCfg: RetentionStallConfig,
+  reason: string
+): RetentionStallStatus {
+  return {
+    stalled: false,
+    reasons: [],
+    rollupLagHours: null,
+    rollupLagAllowedHours: cfg.rollupAfterHours + stallCfg.rollupStallGraceHours,
+    rawRowsPastGraceBoundary: 0,
+    rawRowsPastGraceBoundaryCapped: false,
+    measured: false,
+    unmeasuredReason: reason,
+  };
+}
+
+/**
+ * Read-only stall assessment against live tables — no alert side effects, so
+ * this is safe to call from a GET status endpoint. `checkMetricRetentionStall`
+ * below wraps this with the alert raise/resolve.
+ */
+export async function assessCurrentRetentionStall(
+  q: QueryFn,
+  cfg: MetricRetentionConfig,
+  stallCfg: RetentionStallConfig = retentionStallConfigFromEnv(),
+  nowMs: number = Date.now()
+): Promise<RetentionStallStatus> {
+  let newestRollupBucketMs: number | null;
+  try {
+    const res = await q(`SELECT MAX(bucket) AS newest FROM skynet.node_metrics_hourly`);
+    const newest = res.rows[0]?.newest;
+    newestRollupBucketMs = newest ? new Date(newest as string).getTime() : null;
+  } catch (err) {
+    // migration 198 not applied — nothing installed yet, not a stall.
+    return unmeasuredStallStatus(
+      cfg,
+      stallCfg,
+      `node_metrics_hourly unreachable: ${err instanceof Error ? err.message : String(err)}`
+    );
+  }
+
+  const rollupBoundaryMs = nowMs - cfg.rollupAfterHours * HOUR_MS;
+  let hasRollupableRawBacklog = false;
+  try {
+    const res = await q(
+      `SELECT EXISTS (SELECT 1 FROM skynet.node_metrics WHERE collected_at < $1) AS has_backlog`,
+      [new Date(rollupBoundaryMs)]
+    );
+    hasRollupableRawBacklog = Boolean(res.rows[0]?.has_backlog);
+  } catch (err) {
+    logger.warn('[MetricRetention] stall check: raw backlog probe failed', {
+      message: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  const rawGraceBoundaryMs = nowMs - (cfg.rawHotRetentionDays + stallCfg.rawPruneStallGraceDays) * DAY_MS;
+  let rawRowsPastGraceBoundary = 0;
+  try {
+    const res = await q(
+      `SELECT COUNT(*)::BIGINT AS n FROM (
+         SELECT 1 FROM skynet.node_metrics WHERE collected_at < $1 LIMIT $2
+       ) capped`,
+      [new Date(rawGraceBoundaryMs), RAW_STALL_COUNT_CAP]
+    );
+    rawRowsPastGraceBoundary = Number(res.rows[0]?.n ?? 0);
+  } catch (err) {
+    logger.warn('[MetricRetention] stall check: raw grace-boundary count failed', {
+      message: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  const assessment = assessRetentionStall(
+    { newestRollupBucketMs, hasRollupableRawBacklog, rawRowsPastGraceBoundary, nowMs },
+    cfg,
+    stallCfg
+  );
+  return { ...assessment, measured: true };
+}
+
+const RETENTION_STALL_FINGERPRINT = 'metric-retention-stall';
+
+/**
+ * Fire (or refresh) the deduped stall alert. Follows lib/job-monitor.ts's
+ * `ON CONFLICT (fingerprint) WHERE status = 'active' AND fingerprint IS NOT
+ * NULL` idiom — the only unique index on skynet.alerts.fingerprint is that
+ * exact partial index (migration 038/113), so a bare `ON CONFLICT
+ * (fingerprint)` 42P10s on every insert once one active row exists. DO
+ * NOTHING (not DO UPDATE) so the still-stalled case doesn't re-notify
+ * on-call every sweep.
+ */
+async function raiseRetentionStallAlert(q: QueryFn, assessment: RetentionStallAssessment): Promise<boolean> {
+  const message =
+    `Metric retention lifecycle appears stalled: ${assessment.reasons.join('; ')}. ` +
+    `The rollup or raw-prune pass may be failing silently (e.g. timing out without throwing) while the ` +
+    `job scheduler still reports success — check node_metrics_hourly freshness and node_metrics row age ` +
+    `directly, not just job-run status (#886).`;
+
+  const res = await q(
+    `INSERT INTO skynet.alerts
+       (severity, title, message, status, fingerprint, triggered_at, rule_type)
+     VALUES ('critical', $1, $2, 'active', $3, NOW(), 'metric_retention_stall')
+     ON CONFLICT (fingerprint) WHERE status = 'active' AND fingerprint IS NOT NULL
+     DO NOTHING
+     RETURNING id`,
+    ['Metric retention lifecycle stalled', message, RETENTION_STALL_FINGERPRINT]
+  ).catch((err) => {
+    logger.error('[MetricRetention] failed to raise stall alert', {
+      message: err instanceof Error ? err.message : String(err),
+    });
+    return { rows: [] as any[] };
+  });
+  return (res?.rows?.length ?? 0) > 0;
+}
+
+async function resolveRetentionStallAlert(q: QueryFn): Promise<boolean> {
+  const res = await q(
+    `UPDATE skynet.alerts
+        SET status = 'resolved', resolved_at = NOW()
+      WHERE fingerprint = $1 AND status = 'active'`,
+    [RETENTION_STALL_FINGERPRINT]
+  ).catch((err) => {
+    logger.error('[MetricRetention] failed to resolve stall alert', {
+      message: err instanceof Error ? err.message : String(err),
+    });
+    return { rows: [] as any[], rowCount: 0 };
+  });
+  return (res?.rowCount ?? 0) > 0;
+}
+
+export interface RetentionStallCheckResult extends RetentionStallStatus {
+  alerted: boolean;
+  resolved: boolean;
+}
+
+/**
+ * Assess the lifecycle for a stall and raise/resolve skynet.alerts
+ * accordingly (fingerprint `metric-retention-stall`, deduped like every other
+ * background-job alert in this codebase — see lib/job-monitor.ts,
+ * lib/snapshot-watchdog.ts, lib/config-drift.ts). Never throws: an unmeasured
+ * result (migration not applied, or a probe query failing) resolves any open
+ * alert rather than leaving a stale one active on a database that can't be
+ * assessed.
+ */
+export async function checkMetricRetentionStall(
+  q: QueryFn,
+  cfg: MetricRetentionConfig,
+  stallCfg: RetentionStallConfig = retentionStallConfigFromEnv(),
+  nowMs: number = Date.now()
+): Promise<RetentionStallCheckResult> {
+  const status = await assessCurrentRetentionStall(q, cfg, stallCfg, nowMs);
+
+  let alerted = false;
+  let resolved = false;
+  if (status.measured && status.stalled) {
+    alerted = await raiseRetentionStallAlert(q, status);
+  } else {
+    resolved = await resolveRetentionStallAlert(q);
+  }
+
+  return { ...status, alerted, resolved };
+}
+
+/**
+ * One lifecycle sweep: roll up aged raw samples, export aged rollups to the
+ * cold tier, then assess (and alert on) a stall. Each pass is independent —
+ * one failing never blocks the others; tolerates migration 198 not being
+ * applied yet.
  */
 export async function runMetricRetentionLifecycle(
   q: QueryFn,
-  cfg: MetricRetentionConfig = retentionConfigFromEnv()
+  cfg: MetricRetentionConfig = retentionConfigFromEnv(),
+  stallCfg: RetentionStallConfig = retentionStallConfigFromEnv()
 ): Promise<MetricRetentionRunResult> {
   let rollup: MetricRetentionRunResult['rollup'];
   try {
@@ -584,7 +948,24 @@ export async function runMetricRetentionLifecycle(
   }
 
   const coldExport = await runColdExportPass(q, cfg);
-  return { rollup, rawPrune, coldExport, ranAt: new Date().toISOString() };
+
+  let stall: MetricRetentionRunResult['stall'];
+  try {
+    stall = await checkMetricRetentionStall(q, cfg, stallCfg);
+    if (stall.measured && stall.stalled) {
+      logger.error('[MetricRetention] retention lifecycle stall detected', {
+        reasons: stall.reasons,
+        rollupLagHours: stall.rollupLagHours,
+        rawRowsPastGraceBoundary: stall.rawRowsPastGraceBoundary,
+      });
+    }
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    logger.warn('[MetricRetention] stall check failed', { message });
+    stall = { ...unmeasuredStallStatus(cfg, stallCfg, message), alerted: false, resolved: false };
+  }
+
+  return { rollup, rawPrune, coldExport, stall, ranAt: new Date().toISOString() };
 }
 
 // =============================================================================
@@ -741,7 +1122,24 @@ export interface MetricRetentionStatus {
     oldestRange: string | null;
     newestRange: string | null;
     lastExportedAt: string | null;
+    /**
+     * Whether the cold tier can actually export right now (#886). `measured:
+     * false` names the exact missing env var(s) via coldTierUnconfiguredReason
+     * rather than leaving `config.coldTier.enabled: false` to speak for
+     * itself — follows the lib/measured-contract.ts convention.
+     */
+    exportCapability: Measured<true>;
+    /**
+     * Warm-tier rollup days past the export window with no manifest row yet.
+     * Always computed when the warm tier is reachable — including while the
+     * cold tier is unconfigured — so unbounded warm-tier growth is visible
+     * instead of silent (#886). `null` only when node_metrics_hourly itself
+     * is unreachable (migration 198 not applied) or the probe query failed.
+     */
+    pendingExportDays: number | null;
   };
+  /** Retention lifecycle stall assessment (#886) — see assessCurrentRetentionStall. */
+  stall: RetentionStallStatus;
   checkedAt: string;
 }
 
@@ -750,6 +1148,10 @@ export async function getMetricRetentionStatus(
   q: QueryFn,
   cfg: MetricRetentionConfig = retentionConfigFromEnv()
 ): Promise<MetricRetentionStatus> {
+  const exportCapability: Measured<true> = cfg.coldTier.enabled
+    ? measuredValue(true)
+    : unmeasured(coldTierUnconfiguredReason(cfg.coldTier) ?? 'cold-tier export disabled');
+
   const status: MetricRetentionStatus = {
     config: {
       rollupAfterHours: cfg.rollupAfterHours,
@@ -775,7 +1177,12 @@ export async function getMetricRetentionStatus(
       oldestRange: null,
       newestRange: null,
       lastExportedAt: null,
+      exportCapability,
+      pendingExportDays: null,
     },
+    stall: await assessCurrentRetentionStall(q, cfg).catch((err) =>
+      unmeasuredStallStatus(cfg, retentionStallConfigFromEnv(), err instanceof Error ? err.message : String(err))
+    ),
     checkedAt: new Date().toISOString(),
   };
 
@@ -792,6 +1199,15 @@ export async function getMetricRetentionStatus(
       oldestBucket: warm.rows[0]?.oldest ? new Date(warm.rows[0].oldest).toISOString() : null,
       newestBucket: warm.rows[0]?.newest ? new Date(warm.rows[0].newest).toISOString() : null,
     };
+
+    // Backlog visibility regardless of whether the cold tier is configured —
+    // this is what makes warm-tier growth observable instead of silent (#886).
+    try {
+      const pending = await queryPendingColdExportDays(q, cfg, Date.now());
+      status.cold.pendingExportDays = pending.length;
+    } catch {
+      // cold_tier_exports manifest not applied yet — leave null (unknown), never fabricate 0.
+    }
   } catch {
     // migration 198 not applied yet
   }
@@ -803,15 +1219,15 @@ export async function getMetricRetentionStatus(
               MIN(range_start) AS oldest, MAX(range_end) AS newest, MAX(exported_at) AS last_export
          FROM skynet.cold_tier_exports`
     );
-    status.cold = {
-      available: true,
-      exports: Number(cold.rows[0]?.exports ?? 0),
-      rows: Number(cold.rows[0]?.rows ?? 0),
-      bytes: Number(cold.rows[0]?.bytes ?? 0),
-      oldestRange: cold.rows[0]?.oldest ? new Date(cold.rows[0].oldest).toISOString() : null,
-      newestRange: cold.rows[0]?.newest ? new Date(cold.rows[0].newest).toISOString() : null,
-      lastExportedAt: cold.rows[0]?.last_export ? new Date(cold.rows[0].last_export).toISOString() : null,
-    };
+    status.cold.available = true;
+    status.cold.exports = Number(cold.rows[0]?.exports ?? 0);
+    status.cold.rows = Number(cold.rows[0]?.rows ?? 0);
+    status.cold.bytes = Number(cold.rows[0]?.bytes ?? 0);
+    status.cold.oldestRange = cold.rows[0]?.oldest ? new Date(cold.rows[0].oldest).toISOString() : null;
+    status.cold.newestRange = cold.rows[0]?.newest ? new Date(cold.rows[0].newest).toISOString() : null;
+    status.cold.lastExportedAt = cold.rows[0]?.last_export
+      ? new Date(cold.rows[0].last_export).toISOString()
+      : null;
   } catch {
     // migration 198 not applied yet
   }
