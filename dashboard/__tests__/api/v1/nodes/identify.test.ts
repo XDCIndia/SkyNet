@@ -282,9 +282,32 @@ describe('POST /api/v1/nodes/identify', () => {
 // response ordering below — one extra `{ total_auto, recent_from_ip }` row
 // ahead of the INSERT response in every new-registration test above).
 describe('POST /api/v1/nodes/identify — #1050 registration caps', () => {
+  // This block is a SIBLING of the describe above, so it does not inherit that
+  // block's `RATE_LIMIT_TRUST_PROXY_HOPS = '1'` setup. Without it, getClientIP()
+  // returns 'unknown' (#1046's default is to trust no proxy header), which
+  // breaks these tests two ways: the per-IP cap tag becomes
+  // `node-registration-cap:unknown` rather than the peer IP, and the
+  // fingerprint-recovery branch answers 403 because route.ts treats
+  // `peerIp === 'unknown'` as a non-match.
+  //
+  // These two tests passed when #1064 was validated only because the validating
+  // command was prefixed with `RATE_LIMIT_TRUST_PROXY_HOPS=1` in the shell,
+  // which masked the gap. Set here rather than at file scope so each block
+  // stays explicit about the environment it needs.
+  const ORIGINAL_TRUST_PROXY_HOPS = process.env.RATE_LIMIT_TRUST_PROXY_HOPS;
+
   beforeEach(() => {
     vi.clearAllMocks();
+    process.env.RATE_LIMIT_TRUST_PROXY_HOPS = '1';
     mockQuery.mockResolvedValue({ rows: [] }); // backs raiseRegistrationCapAlert's INSERT INTO skynet.alerts
+  });
+
+  afterEach(() => {
+    if (ORIGINAL_TRUST_PROXY_HOPS === undefined) {
+      delete process.env.RATE_LIMIT_TRUST_PROXY_HOPS;
+    } else {
+      process.env.RATE_LIMIT_TRUST_PROXY_HOPS = ORIGINAL_TRUST_PROXY_HOPS;
+    }
   });
 
   it('refuses a new registration once the per-IP burst cap is hit, and still leaves no credential minted', async () => {
