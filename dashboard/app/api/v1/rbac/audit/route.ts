@@ -1,4 +1,16 @@
 /**
+ * ⚠️ INERT: this endpoint manages state nobody can authenticate as (#891).
+ *
+ * `issueSessionToken()` in lib/rbac.ts has zero callers — there is no login
+ * route and no SSO callback — so no RBAC session can ever exist, and every
+ * request is authorised by the env `API_KEYS` path in lib/auth.ts instead
+ * (those keys carry `permissions: ['*']`). Roles and permissions created here
+ * are recorded but never enforced.
+ *
+ * This route IS authenticated and admin-gated, so it is not an exposure. It is
+ * simply unreachable in effect. See the header of lib/rbac.ts before building
+ * anything that depends on RBAC actually gating access.
+ *
  * RBAC Admin Audit Trail — Issue #680
  *
  * GET /api/v1/rbac/audit[?org=<slug>&limit=N] → newest-first audit entries
