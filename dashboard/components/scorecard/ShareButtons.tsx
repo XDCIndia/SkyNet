@@ -9,14 +9,17 @@ interface ShareButtonsProps {
   xdcAddress: string;
   composite: number;
   status: string;
+  ogImageUrl?: string;
 }
 
-export default function ShareButtons({ xdcAddress, composite, status }: ShareButtonsProps) {
+export default function ShareButtons({ xdcAddress, composite, status, ogImageUrl }: ShareButtonsProps) {
   const [copied, setCopied] = useState(false);
 
   const pageUrl = typeof window !== 'undefined' ? window.location.href : '';
-  const ogImageUrl =
-    typeof window !== 'undefined' ? `${window.location.pathname}/opengraph-image` : '';
+  const shareCardUrl =
+    ogImageUrl || (typeof window !== 'undefined'
+      ? `${window.location.origin}${window.location.pathname}/opengraph-image`
+      : '');
   const grade = scoreGrade(composite);
 
   const shareText = `XDC Validator Scorecard: ${truncateAddress(xdcAddress, 8, 6)}\nScore: ${Math.round(composite)}/100 (Grade ${grade}) — ${status.toUpperCase()}\n\nView the full public scorecard on XDC SkyNet:\n${pageUrl}\n\n#XDC #XDCNetwork #Validator`;
@@ -59,7 +62,7 @@ export default function ShareButtons({ xdcAddress, composite, status }: ShareBut
         LinkedIn
       </button>
       <a
-        href={ogImageUrl}
+        href={shareCardUrl}
         target="_blank"
         rel="noopener noreferrer"
         className="flex items-center gap-2 px-4 py-2 rounded-xl bg-white/5 text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-white/10 transition-colors text-sm"
