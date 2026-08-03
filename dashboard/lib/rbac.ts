@@ -1,4 +1,35 @@
 /**
+ * ⚠️ INERT IN PRODUCTION — NOTHING CAN AUTHENTICATE AS AN RBAC IDENTITY.
+ *
+ * `issueSessionToken()` below has **zero callers** in `app/`, `lib/` or
+ * `services/` — the only other matches in the repo are comments in
+ * `lib/auth.ts` referring to it. There is no login route and no SSO callback,
+ * so no session token is ever minted, so `verifySessionToken()` never returns
+ * non-null in production, so every request falls through to the env
+ * `API_KEYS` path in `lib/auth.ts` — and those keys carry `permissions: ['*']`.
+ *
+ * The consumer half IS complete: `lib/auth.ts` calls `verifySessionToken()`
+ * and, on success, populates `permissions` and `rbacIdentity`
+ * ({email, org, roles}) (#815). So this is a fully-built consumer with no
+ * producer — not dead code, and not a partial implementation.
+ *
+ * **This is not a live vulnerability** (#891, closed 2026-08-03 as
+ * not-worth-building). All six `/api/v1/rbac/*` routes are authenticated AND
+ * admin-gated, verified route by route, so nothing unauthenticated reaches
+ * them — and what they manage is state nobody can currently authenticate as.
+ *
+ * **Do not read this module as a working permission system.** If you are
+ * about to rely on roles or per-permission checks for access control: they
+ * are not enforced. `lib/auth.ts`'s API-key model is the only thing gating
+ * requests today. Activating this needs an SSO callback that mints sessions,
+ * which in turn needs a real IdP, an org-provisioning flow, and a
+ * session-revocation story — work #891 judged not worth it for a
+ * single-operator dashboard whose operator already holds a wildcard key.
+ *
+ * Everything below describes the design as built, not as active.
+ *
+ * ─────────────────────────────────────────────────────────────────────────────
+ *
  * Issue #680 — RBAC: organizations, roles, SSO, admin audit trail.
  *
  * SkyNet's request auth (lib/auth.ts) is a flat API-key model: a master key
