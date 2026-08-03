@@ -268,20 +268,23 @@ func (c *xdcClient) Health(ctx context.Context) (XDCHealth, error) {
 		}
 	}
 
-	// admin_peers
-	raw, err = c.call(ctx, "admin_peers", nil)
-	if err != nil {
-		return h, err
+	// admin_peers. Many production RPC endpoints intentionally expose only
+	// eth/net (not admin) over HTTP, so a failure here (RPC error, "method
+	// not found", timeout) must never fail the whole Health() call — that
+	// would silently drop the block height/syncing data already collected
+	// above, on every heartbeat cycle, for every node with admin disabled.
+	// Best-effort only: on failure, Peers stays nil and PeerCount falls back
+	// to 0 (same as before admin_peers existed) rather than aborting.
+	if raw, err := c.call(ctx, "admin_peers", nil); err == nil {
+		var peers []json.RawMessage
+		if err := json.Unmarshal(raw, &peers); err == nil {
+			h.PeerCount = len(peers)
+			// Parsing the peer detail we already fetched costs nothing extra
+			// over the wire (#837) — sendHeartbeat decides how often to
+			// actually attach it to the outgoing payload.
+			h.Peers = parseAdminPeers(peers)
+		}
 	}
-	var peers []json.RawMessage
-	if err := json.Unmarshal(raw, &peers); err != nil {
-		return h, err
-	}
-	h.PeerCount = len(peers)
-	// Parsing the peer detail we already fetched costs nothing extra over
-	// the wire (#837) — sendHeartbeat decides how often to actually attach
-	// it to the outgoing payload.
-	h.Peers = parseAdminPeers(peers)
 
 	h.Reachable = true
 	h.RPCLatencyMs = time.Since(start).Milliseconds()
