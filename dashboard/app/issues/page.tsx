@@ -284,7 +284,7 @@ function TrendsChart({ data }: { data: TrendData[] }) {
             y1={padding.top + t * chartHeight}
             x2={width - padding.right}
             y2={padding.top + t * chartHeight}
-            stroke="rgba(255,255,255,0.05)"
+            stroke="var(--bg-hover)"
             strokeWidth="1"
           />
         ))}

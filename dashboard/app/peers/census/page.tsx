@@ -179,7 +179,7 @@ export default function PeersCensusPage() {
         <div className="card-xdc">
           <div className="flex items-center justify-between mb-4 flex-wrap gap-3">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-[rgba(30,144,255,0.1)] flex items-center justify-center text-[var(--accent-blue)]">
+              <div className="w-10 h-10 rounded-xl bg-[var(--bg-active)] flex items-center justify-center text-[var(--accent-blue)]">
                 <Radar className={ICON_CARD} />
               </div>
               <div>

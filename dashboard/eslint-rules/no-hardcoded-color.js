@@ -67,6 +67,23 @@ module.exports = {
     const colorFnToTokenMap = {
       'rgba(255,255,255,0.06)': '--border-subtle',
       'rgba(255, 255, 255, 0.06)': '--border-subtle',
+      // #83 audit: same conservative, exact-match-only extension as the
+      // border-subtle entry above. Verified against the default (dark)
+      // :root block in app/globals.css — each value byte-matches exactly
+      // one token there. Note these tokens are theme-adaptive (their
+      // light-theme values differ), same as --border-subtle already did
+      // before this change; the fix preserves default (dark) rendering
+      // exactly and follows the existing precedent rather than a new one.
+      'rgba(255,255,255,0.1)': '--border-input',
+      'rgba(255, 255, 255, 0.1)': '--border-input',
+      'rgba(255,255,255,0.05)': '--bg-hover',
+      'rgba(255, 255, 255, 0.05)': '--bg-hover',
+      'rgba(30,144,255,0.1)': '--bg-active',
+      'rgba(30, 144, 255, 0.1)': '--bg-active',
+      'rgba(30,144,255,0.15)': '--accent-blue-glow',
+      'rgba(30, 144, 255, 0.15)': '--accent-blue-glow',
+      'rgba(30,144,255,0.3)': '--border-blue-glow',
+      'rgba(30, 144, 255, 0.3)': '--border-blue-glow',
     };
 
     function isColorLiteralContext(parent) {

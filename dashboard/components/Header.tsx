@@ -92,7 +92,7 @@ export default function Header({
           <div className="flex items-center gap-2">
             <button
               onClick={handleRefreshClick}
-              className="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl hover:bg-[rgba(30,144,255,0.1)] transition-colors"
+              className="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl hover:bg-[var(--bg-active)] transition-colors"
               aria-label="Refresh dashboard"
             >
               <RefreshCw 

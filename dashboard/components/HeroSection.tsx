@@ -155,7 +155,7 @@ export default function HeroSection({ data }: HeroSectionProps) {
         
         {/* Right: Peers + Uptime + Network */}
         <div className="lg:col-span-4 grid grid-cols-1 gap-4">
-          <div className="flex items-center justify-between p-4 rounded-xl bg-[rgba(30,144,255,0.05)] border border-[rgba(30,144,255,0.1)]">
+          <div className="flex items-center justify-between p-4 rounded-xl bg-[rgba(30,144,255,0.05)] border border-[var(--bg-active)]">
             <div>
               <div className="section-header mb-1">Peers Connected</div>
               <div className="text-2xl font-medium font-mono-nums text-[var(--accent-blue)]">

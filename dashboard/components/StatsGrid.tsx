@@ -39,7 +39,7 @@ function StatCard({ icon, label, value, change, changeType = 'neutral', suffix =
   return (
     <div className="card-xdc">
       <div className="flex items-start justify-between mb-3">
-        <div className="w-10 h-10 rounded-xl bg-[rgba(30,144,255,0.1)] flex items-center justify-center text-[var(--accent-blue)]">
+        <div className="w-10 h-10 rounded-xl bg-[var(--bg-active)] flex items-center justify-center text-[var(--accent-blue)]">
           {icon}
         </div>
         {change !== undefined && (

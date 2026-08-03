@@ -64,7 +64,7 @@ function ETACountdown({ eta }: { eta: number }) {
   };
   
   return (
-    <div className="flex items-center gap-3 p-4 rounded-xl bg-[rgba(30,144,255,0.05)] border border-[rgba(30,144,255,0.15)]">
+    <div className="flex items-center gap-3 p-4 rounded-xl bg-[rgba(30,144,255,0.05)] border border-[var(--accent-blue-glow)]">
       <div className="relative w-12 h-12">
         <div className="w-12 h-12 rounded-full border-4 border-[var(--accent-blue)] border-t-transparent animate-spin" />
         <Clock className="w-5 h-5 text-[var(--accent-blue)] absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2" />
