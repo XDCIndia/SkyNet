@@ -290,9 +290,18 @@ interface FleetPeerRow {
 /**
  * Read each fleet node's most recently reported peer_snapshots batch and,
  * for every observed peer whose remote_ip matches another fleet node's
- * node_ip, record a peer-mesh edge between the two. This is the only place
+ * IP, record a peer-mesh edge between the two. This is the only place
  * fleet-to-fleet adjacency can be derived today: peer_snapshots knows which
- * IPs a node saw, and nodes.node_ip is the fleet's own address book.
+ * IPs a node saw, and nodes.node_ip / nodes.ipv4 is the fleet's own address
+ * book.
+ *
+ * The match is against COALESCE(NULLIF(node_ip, ''), host(ipv4)), not
+ * node_ip alone: per migrations 009/030, heartbeat/agent-ingested nodes
+ * (the only source of peer_snapshots rows, since only the Go agent's
+ * admin_peers probe populates that table) only ever populate the `ipv4`
+ * inet column — node_ip is exclusively an ethstats-ingest field and stays
+ * NULL/'' for agent nodes. Joining on node_ip alone would silently match
+ * zero rows for the very nodes this feature exists to connect.
  *
  * Peers that are not themselves fleet-monitored nodes (the overwhelming
  * majority of a real XDC node's peer set) are intentionally not recorded —
@@ -313,7 +322,7 @@ export async function syncPeerMeshFromSnapshots(): Promise<{ edgesRecorded: numb
       FROM skynet.peer_snapshots
       GROUP BY node_id
     ) latest ON latest.node_id = ps.node_id AND latest.latest_at = ps.collected_at
-    JOIN skynet.nodes n2 ON n2.node_ip = ps.remote_ip
+    JOIN skynet.nodes n2 ON COALESCE(NULLIF(n2.node_ip, ''), host(n2.ipv4)) = ps.remote_ip
     WHERE ps.remote_ip IS NOT NULL
       AND ps.remote_ip <> ''
       AND n2.id <> ps.node_id

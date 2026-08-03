@@ -135,6 +135,47 @@ func TestXDCHealthParsesPeerDetail(t *testing.T) {
 	}
 }
 
+// TestXDCHealthSurvivesAdminPeersDisabled ensures a node with the admin API
+// disabled (common on production RPC endpoints, which expose only eth/net
+// over HTTP) still reports block height / syncing / peer count — only the
+// per-peer detail is skipped. Before this fix, an admin_peers error aborted
+// the whole Health() call and every heartbeat cycle silently lost its block
+// height too.
+func TestXDCHealthSurvivesAdminPeersDisabled(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req rpcRequest
+		json.NewDecoder(r.Body).Decode(&req)
+		w.Header().Set("Content-Type", "application/json")
+		switch req.Method {
+		case "eth_blockNumber":
+			json.NewEncoder(w).Encode(rpcResponse{JSONRPC: "2.0", Result: json.RawMessage(`"0x2a"`), ID: 1})
+		case "eth_syncing":
+			json.NewEncoder(w).Encode(rpcResponse{JSONRPC: "2.0", Result: json.RawMessage(`false`), ID: 1})
+		case "admin_peers":
+			json.NewEncoder(w).Encode(rpcResponse{JSONRPC: "2.0", Error: &rpcError{Code: -32601, Message: "the method admin_peers does not exist/is not available"}, ID: 1})
+		}
+	}))
+	defer server.Close()
+
+	c := newXDCClient(server.URL)
+	h, err := c.Health(context.Background())
+	if err != nil {
+		t.Fatalf("Health should not fail when admin_peers is unavailable: %v", err)
+	}
+	if !h.Reachable {
+		t.Error("expected Reachable=true even when admin_peers fails")
+	}
+	if h.BlockHeight != 0x2a {
+		t.Errorf("BlockHeight = %d, want %d", h.BlockHeight, 0x2a)
+	}
+	if h.PeerCount != 0 {
+		t.Errorf("PeerCount = %d, want 0 (admin_peers unavailable)", h.PeerCount)
+	}
+	if h.Peers != nil {
+		t.Errorf("Peers = %+v, want nil", h.Peers)
+	}
+}
+
 func TestPeerIP(t *testing.T) {
 	cases := []struct{ in, want string }{
 		{"1.2.3.4:30303", "1.2.3.4"},
