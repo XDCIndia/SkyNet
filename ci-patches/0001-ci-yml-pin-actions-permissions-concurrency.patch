@@ -1,0 +1,317 @@
+# 0001-ci-yml-pin-actions-permissions-concurrency.patch
+#
+# Addresses #985 (CI workflow hardening) for .github/workflows/ci.yml.
+# Cannot be committed directly — the automation token this repo's agents
+# push with lacks the `workflow` scope, and GitHub rejects the ENTIRE push
+# (not just this file) if a commit touches anything under
+# .github/workflows/. Apply by hand with a token that has that scope:
+#
+#   cd <repo root>
+#   git apply ci-patches/0001-ci-yml-pin-actions-permissions-concurrency.patch
+#   git add .github/workflows/ci.yml
+#   git commit -m "ci: pin actions to SHA, add permissions + concurrency (#985)"
+#   git push
+#
+# Safe to apply together with 0002-ci-yml-add-go-and-e2e-jobs.patch and
+# 0003-pr-scope-yml-pin-permissions-concurrency.patch in the same
+# `git apply` invocation (or one at a time, in any order) — verified with
+# `git apply --check` against the current ci.yml/pr-scope.yml on
+# origin/main @ 172fac2.
+#
+# What this patch does:
+#
+#  1. Pins every `uses:` action reference from a mutable major-version tag
+#     (e.g. `actions/checkout@v4`) to the commit SHA of the latest release
+#     under that tag, with the human-readable version kept as a trailing
+#     `# vX.Y.Z` comment. A tag can be re-pointed by the action's publisher
+#     (accidentally or via a compromised account) to different, potentially
+#     malicious code without changing the workflow file at all; a commit
+#     SHA cannot be silently repointed. SHAs were resolved via the GitHub
+#     API (`gh api repos/<owner>/<repo>/git/refs/tags/<tag>`) against the
+#     real upstream repos on 2026-08-03, i.e. looked up, not invented:
+#       actions/checkout@v4.4.0            -> 11d5960a326750d5838078e36cf38b85af677262
+#       actions/setup-node@v4.4.0          -> 49933ea5288caeca8642d1e84afbd3f7d6820020
+#       actions/upload-artifact@v4.6.2     -> ea165f8d65b6e75b540449e92b4886f43607fa02
+#       codecov/codecov-action@v4.6.0      -> b9fd7d16f6d7d1b5d2bec1a2887e65ceed900238
+#         (v4.6.0 is an annotated tag pointing at commit 0f8570b...; that
+#          commit object itself is of type "tag", not "commit" — dereferenced
+#          one level further via `gh api .../git/tags/<sha>` to get the real
+#          commit b9fd7d1..., which is what's pinned here.)
+#       docker/setup-buildx-action@v3.12.0 -> 8d2750c68a42422c14e847fe6c8ac0403b4cbd6f
+#       docker/login-action@v3.7.0         -> c94ce9fb468520275223c153574b00df6fe4bcc9
+#       docker/metadata-action@v5.10.0     -> c299e40c65443455700f0fdfc63efafe5b349051
+#       docker/build-push-action@v5.4.0    -> ca052bb54ab0790a636c9b5f226502c73d547a25
+#     (actions/github-script and actions/setup-go are only used in
+#     pr-scope.yml / the new go-tests job — see patches 0002 and 0003.)
+#
+#  2. Adds a workflow-level `permissions: {}` (default-deny) plus an
+#     explicit `permissions: contents: read` on every job that previously
+#     had none (migration-smoke, typecheck, tests, a11y-axe, bundle-budget,
+#     lighthouse-ci, deploy). `docker` already declared
+#     `contents: read` + `packages: write` and needs both — it pushes to
+#     GHCR — so that job's permissions block is left as-is (only its
+#     `uses:` lines get pinned). No job in this file needs any permission
+#     beyond `contents: read` and, for `docker`, `packages: write`.
+#
+#  3. Adds workflow-level `concurrency: { group: ci-<ref>, cancel-in-progress: true }`
+#     so a superseded push/PR run is cancelled instead of running to
+#     completion alongside its replacement (relevant on `main` too — an
+#     in-flight docker-build-and-deploy run for an older commit should not
+#     race a newer one for the same GHCR tag).
+#
+#  4. Fixes the "readiness loop never fails" gap (also part of #985): the
+#     `a11y-axe` and `lighthouse-ci` jobs each polled
+#     `curl -sf http://localhost:3005/` in a `for i in $(seq 1 30); do ...;
+#     done` shell loop with no failure path — if the dashboard never came
+#     up, the loop simply exhausted its 30 iterations and the step still
+#     exited 0, so the next step (axe / Lighthouse) then ran against a dead
+#     server instead of failing clearly at the real point of failure. Both
+#     steps now call the new `dashboard/scripts/wait-for-http.mjs` (a
+#     normal committed file, not part of this patch — see that file's own
+#     header) which exits non-zero if the target URL never responds within
+#     the attempt budget. Same timing as before (30 attempts, 2s apart).
+#
+# NOT in this patch (see 0002): the two brand-new CI jobs (go-tests, e2e)
+# that address #971's "no Go job at all" / "no E2E gate" gaps — kept
+# separate so this patch is pure hardening of what already existed, and
+# 0002 is pure addition of new coverage.
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 0b9fc57..25052e0 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -13,6 +13,18 @@ on:
+   pull_request:
+     branches: [main]
+ 
++# #985 — default-deny at the workflow level; every job below states its own
++# minimal grant explicitly. Only `docker` needs `packages: write` (to push
++# the image to GHCR); every other job only ever reads the checked-out repo.
++permissions: {}
++
++# #985 — a superseded run (new push/PR update) cancels its predecessor
++# instead of both running to completion and racing for the same GHCR tag /
++# deploy environment.
++concurrency:
++  group: ${{ github.workflow }}-${{ github.ref }}
++  cancel-in-progress: true
++
+ env:
+   NODE_VERSION: '20'
+   REGISTRY: ghcr.io
+@@ -33,6 +45,8 @@ jobs:
+     name: "REQUIRED | migration-smoke + schema-drift"
+     runs-on: ubuntu-latest
+     timeout-minutes: 8
++    permissions:
++      contents: read
+ 
+     services:
+       postgres:
+@@ -50,10 +64,10 @@ jobs:
+           --health-retries 10
+ 
+     steps:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+ 
+       - name: Setup Node.js
+-        uses: actions/setup-node@v4
++        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+         with:
+           node-version: ${{ env.NODE_VERSION }}
+           cache: 'npm'
+@@ -144,12 +158,14 @@ jobs:
+     name: "REQUIRED | typecheck (baseline)"
+     runs-on: ubuntu-latest
+     timeout-minutes: 6
++    permissions:
++      contents: read
+ 
+     steps:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+ 
+       - name: Setup Node.js
+-        uses: actions/setup-node@v4
++        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+         with:
+           node-version: ${{ env.NODE_VERSION }}
+           cache: 'npm'
+@@ -173,6 +189,8 @@ jobs:
+     runs-on: ubuntu-latest
+     timeout-minutes: 8
+     continue-on-error: true
++    permissions:
++      contents: read
+ 
+     services:
+       postgres:
+@@ -200,10 +218,10 @@ jobs:
+           --health-retries 5
+ 
+     steps:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+ 
+       - name: Setup Node.js
+-        uses: actions/setup-node@v4
++        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+         with:
+           node-version: ${{ env.NODE_VERSION }}
+           cache: 'npm'
+@@ -224,7 +242,7 @@ jobs:
+ 
+       - name: Upload coverage reports
+         if: always()
+-        uses: codecov/codecov-action@v4
++        uses: codecov/codecov-action@b9fd7d16f6d7d1b5d2bec1a2887e65ceed900238 # v4.6.0
+         continue-on-error: true
+         with:
+           token: ${{ secrets.CODECOV_TOKEN }}
+@@ -244,12 +262,14 @@ jobs:
+     runs-on: ubuntu-latest
+     timeout-minutes: 12
+     # continue-on-error removed — this is now a REQUIRED gate
++    permissions:
++      contents: read
+ 
+     steps:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+ 
+       - name: Setup Node.js
+-        uses: actions/setup-node@v4
++        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+         with:
+           node-version: ${{ env.NODE_VERSION }}
+           cache: 'npm'
+@@ -285,15 +305,13 @@ jobs:
+         run: npm start &
+ 
+       - name: Wait for dashboard to be ready
+-        run: |
+-          for i in $(seq 1 30); do
+-            if curl -sf http://localhost:3005/ > /dev/null 2>&1; then
+-              echo "Dashboard is up."
+-              break
+-            fi
+-            echo "Waiting for dashboard... ($i/30)"
+-            sleep 2
+-          done
++        # #985 — the previous inline `for i in $(seq 1 30); do curl ...; done`
++        # loop had no failure path: if the dashboard never came up, the loop
++        # just ran out of iterations and this step still exited 0, letting
++        # the next step run axe against a dead server. wait-for-http.mjs
++        # exits non-zero when the app never becomes reachable.
++        working-directory: dashboard
++        run: node scripts/wait-for-http.mjs http://localhost:3005/ 30 2
+ 
+       - name: Run axe a11y tests
+         working-directory: dashboard
+@@ -311,12 +329,14 @@ jobs:
+     name: "REQUIRED | bundle-budget (#142)"
+     runs-on: ubuntu-latest
+     timeout-minutes: 8
++    permissions:
++      contents: read
+ 
+     steps:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+ 
+       - name: Setup Node.js
+-        uses: actions/setup-node@v4
++        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+         with:
+           node-version: ${{ env.NODE_VERSION }}
+           cache: 'npm'
+@@ -344,7 +364,7 @@ jobs:
+         run: node scripts/check-bundle-budget.mjs
+ 
+       - name: Upload build artifacts
+-        uses: actions/upload-artifact@v4
++        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+         if: always()
+         with:
+           name: build-${{ github.sha }}
+@@ -365,12 +385,14 @@ jobs:
+     timeout-minutes: 8
+     continue-on-error: true
+     needs: [bundle-budget]
++    permissions:
++      contents: read
+ 
+     steps:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+ 
+       - name: Setup Node.js
+-        uses: actions/setup-node@v4
++        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+         with:
+           node-version: ${{ env.NODE_VERSION }}
+           cache: 'npm'
+@@ -401,15 +423,10 @@ jobs:
+         run: npm start &
+ 
+       - name: Wait for dashboard to be ready
+-        run: |
+-          for i in $(seq 1 30); do
+-            if curl -sf http://localhost:3005/ > /dev/null 2>&1; then
+-              echo "Dashboard is up."
+-              break
+-            fi
+-            echo "Waiting... ($i/30)"
+-            sleep 2
+-          done
++        # #985 — same "never fails" gap as a11y-axe's identical loop; see
++        # that job's comment. Fixed the same way, via wait-for-http.mjs.
++        working-directory: dashboard
++        run: node scripts/wait-for-http.mjs http://localhost:3005/ 30 2
+ 
+       - name: Run Lighthouse CI
+         working-directory: dashboard
+@@ -431,13 +448,13 @@ jobs:
+       packages: write
+ 
+     steps:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+ 
+       - name: Set up Docker Buildx
+-        uses: docker/setup-buildx-action@v3
++        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+ 
+       - name: Log in to Container Registry
+-        uses: docker/login-action@v3
++        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+         with:
+           registry: ${{ env.REGISTRY }}
+           username: ${{ github.actor }}
+@@ -445,7 +462,7 @@ jobs:
+ 
+       - name: Extract metadata
+         id: meta
+-        uses: docker/metadata-action@v5
++        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
+         with:
+           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+           tags: |
+@@ -454,7 +471,7 @@ jobs:
+             type=semver,pattern={{version}}
+ 
+       - name: Build and push Docker image
+-        uses: docker/build-push-action@v5
++        uses: docker/build-push-action@ca052bb54ab0790a636c9b5f226502c73d547a25 # v5.4.0
+         with:
+           context: ./dashboard
+           push: true
+@@ -469,6 +486,8 @@ jobs:
+     needs: [docker]
+     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+     environment: production
++    permissions:
++      contents: read
+ 
+     steps:
+       - name: Deploy notification

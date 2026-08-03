@@ -1,0 +1,179 @@
+# 0002-ci-yml-add-go-and-e2e-jobs.patch
+#
+# Addresses #971 (CI/CD and test pipeline gaps) for .github/workflows/ci.yml.
+# Same apply-by-hand constraint as 0001 — see that patch's header for why
+# and the exact commands. Quick version:
+#
+#   git apply ci-patches/0002-ci-yml-add-go-and-e2e-jobs.patch
+#   git add .github/workflows/ci.yml
+#   git commit -m "ci: add agent go-tests and e2e jobs (#971)"
+#   git push
+#
+# Independent of 0001 — this patch only INSERTS two new job blocks (it
+# does not touch any line 0001 modifies), so it applies whether 0001 has
+# been applied yet or not, and both apply together cleanly in one
+# `git apply` invocation. Verified with `git apply --check` against the
+# current ci.yml on origin/main @ 172fac2.
+#
+# What this patch does — two new ADVISORY jobs (continue-on-error: true),
+# following this file's own established pattern of landing a new gate
+# advisory and promoting it to REQUIRED once it has run green for a while
+# (a11y-axe and bundle-budget both did exactly this):
+#
+#  1. `go-tests` — closes the gap that ci.yml is Node/dashboard-only: there
+#     is no Go job at all, so agent/'s ~20 *_test.go files and
+#     `go test -race ./...` never ran in CI. That race gate is newly
+#     meaningful: it used to be impossible to run `-race` cleanly at all
+#     because of a data race in the httptest harness itself, fixed in
+#     #966. Confirmed locally on this branch before writing this patch:
+#       $ cd agent && go test -race ./...
+#       ok  	github.com/AnilChinchawale/XDCNetOwn/agent	4.049s
+#     (Not confirmed in the actual hosted GitHub Actions runner — CI is
+#     currently disabled repo-wide for an unrelated billing reason, so no
+#     real run of this workflow is possible right now. Promote out of
+#     advisory once it's been seen green there.)
+#
+#  2. `e2e` — runs the new `npm run e2e` command (added today, see
+#     dashboard/tests/e2e-support/run-e2e.ts and playwright.config.ts) in
+#     CI. That script is fully self-contained and already safe by
+#     construction — it creates its own disposable `skynet_itest_*`
+#     database, migrates it to head, and starts the app on the dedicated
+#     port 3010 with RUN_BACKGROUND_JOBS=false (never port 3005, never the
+#     live `skynet` database; enforced by
+#     dashboard/tests/e2e-support/safety-guard.ts at config-load time
+#     regardless of what this job's env sets). The only thing this job
+#     needs to provide is a reachable Postgres server for the script's own
+#     disposable-database machinery to connect to as an admin — added here
+#     as a `postgres:16-alpine` service container on port 5432, with
+#     ITEST_PG_* env vars pointed at it (ITEST_PG_ADMIN_DB=postgres, the
+#     database every stock postgres image creates by default — the
+#     disposable per-run database is created inside that server, not
+#     named `postgres` itself).
+#
+# Both new jobs use SHA-pinned actions (actions/checkout, actions/setup-go,
+# actions/setup-node) consistent with 0001's hardening, using the same SHAs
+# resolved there for checkout/setup-node, plus:
+#   actions/setup-go@v5.6.0 -> 40f1582b2485089dde7abd97c1529aa768e1baff
+#   (resolved via `gh api repos/actions/setup-go/git/refs/tags/v5.6.0` on
+#   2026-08-03, same method as 0001's table.)
+#
+# Neither new job is added to `docker`'s `needs:` list — they stay
+# advisory-only and do not currently gate the production image build/push
+# or deploy. Wiring go-tests/e2e into that gate is a reasonable follow-up
+# once they've proven stable, but is a bigger behavioral change than this
+# patch intends to make in one step.
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 0b9fc57..4a0d5ff 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -230,6 +230,110 @@ jobs:
+           token: ${{ secrets.CODECOV_TOKEN }}
+           files: dashboard/coverage/coverage-final.json
+ 
++# ─────────────────────────────────────────────────────────────────────────────
++# ADVISORY — go-tests (#971)
++# ci.yml was Node/dashboard-only — agent/'s Go module had NO CI job at all,
++# so a regression in agent/ (including a real data race) could merge without
++# ever being caught. `go test -race ./...` was previously *impossible* to
++# run cleanly because of a data race in the httptest harness itself; that
++# was fixed in #966, and `go test -race ./...` now passes on main (confirmed
++# locally: `ok github.com/AnilChinchawale/XDCNetOwn/agent 4.049s`). Starting
++# advisory (continue-on-error: true) rather than required, matching this
++# file's own convention (a11y-axe/bundle-budget both started advisory and
++# were promoted once green for 10+ consecutive runs) — promote once this
++# job has been green for a similar stretch in the real hosted runner.
++# ─────────────────────────────────────────────────────────────────────────────
++  go-tests:
++    name: "ADVISORY | agent go test -race (#971)"
++    runs-on: ubuntu-latest
++    timeout-minutes: 8
++    continue-on-error: true
++    permissions:
++      contents: read
++
++    steps:
++      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
++
++      - name: Setup Go
++        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
++        with:
++          go-version-file: agent/go.mod
++          cache-dependency-path: agent/go.sum
++
++      - name: go vet
++        working-directory: agent
++        run: go vet ./...
++
++      - name: go test -race
++        working-directory: agent
++        run: go test -race ./...
++
++# ─────────────────────────────────────────────────────────────────────────────
++# ADVISORY — e2e (#971)
++# `npm run e2e` (added today — see dashboard/tests/e2e-support/run-e2e.ts)
++# runs the Playwright suite against a disposable app instance on a
++# dedicated port (3010, never the live 3005) and a disposable
++# `skynet_itest_*` database, created and dropped by the script itself. It
++# needs a reachable Postgres server to create that disposable database
++# against — provided here as a service container, distinct from the
++# `skynet`-seeded one used by migration-smoke/tests, since e2e only ever
++# needs an admin connection to spin up its own throwaway database.
++# Starting advisory: this gate did not exist in CI before today in any
++# form, so — same reasoning as go-tests above — it should prove itself
++# green across real hosted runs before blocking merges.
++# ─────────────────────────────────────────────────────────────────────────────
++  e2e:
++    name: "ADVISORY | e2e (Playwright, disposable DB) (#971)"
++    runs-on: ubuntu-latest
++    timeout-minutes: 20
++    continue-on-error: true
++    permissions:
++      contents: read
++
++    services:
++      postgres:
++        image: postgres:16-alpine
++        env:
++          POSTGRES_USER: skynet
++          POSTGRES_PASSWORD: skynet
++          POSTGRES_DB: postgres
++        ports:
++          - 5432:5432
++        options: >-
++          --health-cmd pg_isready
++          --health-interval 5s
++          --health-timeout 3s
++          --health-retries 10
++
++    steps:
++      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
++
++      - name: Setup Node.js
++        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
++        with:
++          node-version: ${{ env.NODE_VERSION }}
++          cache: 'npm'
++          cache-dependency-path: dashboard/package-lock.json
++
++      - name: Install dependencies
++        working-directory: dashboard
++        run: npm ci
++
++      - name: Install Playwright browsers
++        working-directory: dashboard
++        run: npx playwright install chromium --with-deps
++
++      - name: Run E2E suite (npm run e2e)
++        working-directory: dashboard
++        env:
++          ITEST_PG_HOST: localhost
++          ITEST_PG_PORT: '5432'
++          ITEST_PG_USER: skynet
++          ITEST_PG_PASSWORD: skynet
++          ITEST_PG_ADMIN_DB: postgres
++          API_KEYS: e2e_ci_placeholder_key
++        run: npm run e2e
++
+ # ─────────────────────────────────────────────────────────────────────────────
+ # REQUIRED GATE 4 — a11y-axe (#149)
+ # Promoted from advisory to REQUIRED in Sprint 14 Track C.

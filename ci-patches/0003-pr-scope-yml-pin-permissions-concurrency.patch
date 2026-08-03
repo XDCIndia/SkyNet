@@ -1,0 +1,76 @@
+# 0003-pr-scope-yml-pin-permissions-concurrency.patch
+#
+# Addresses #985 (CI workflow hardening) for .github/workflows/pr-scope.yml
+# — the "one Closes #N per PR" scope guard. Same apply-by-hand constraint
+# as 0001/0002. Quick version:
+#
+#   git apply ci-patches/0003-pr-scope-yml-pin-permissions-concurrency.patch
+#   git add .github/workflows/pr-scope.yml
+#   git commit -m "ci: pin action to SHA, add permissions + concurrency to pr-scope.yml (#985)"
+#   git push
+#
+# Independent of 0001/0002 (different file entirely) — applies in any
+# order, together or separately. Verified with `git apply --check` against
+# the current pr-scope.yml on origin/main @ 172fac2. This patch does NOT
+# touch the guard's actual logic (the one-issue-per-PR / "Why this scope"
+# rule) — that behavior is untouched and still works exactly as before.
+#
+# What this patch does:
+#
+#  1. Pins `actions/github-script@v7` to the commit SHA of the latest v7
+#     release, same rationale and lookup method as 0001:
+#       actions/github-script@v7.1.0 -> f28e40c7f34bde8b3046d885e986cb6290c5673b
+#     (resolved via `gh api repos/actions/github-script/git/refs/tags/v7.1.0`
+#     on 2026-08-03.)
+#
+#  2. Adds workflow-level `permissions: {}` (default-deny) plus an explicit
+#     job-level `permissions: contents: read` on `one-issue-per-pr`. This
+#     job never checks out the repo and never calls the GitHub API — it
+#     only reads `context.payload.pull_request.title`/`.body`, already
+#     supplied by the `pull_request` trigger event — so it does not
+#     strictly need even `contents: read`, but it's stated explicitly so a
+#     future addition to the script (e.g. reading the diff or changed
+#     files) doesn't silently inherit a broader default than intended.
+#
+#  3. Adds `concurrency: { group: pr-scope-<PR number>, cancel-in-progress: true }`
+#     so repeated `synchronize` events on the same PR (every push while
+#     iterating) don't queue up stale re-runs of this cheap check — grouped
+#     by PR number so it never cancels a check on a *different* PR.
+diff --git a/.github/workflows/pr-scope.yml b/.github/workflows/pr-scope.yml
+index bea4e2e..dfbaed9 100644
+--- a/.github/workflows/pr-scope.yml
++++ b/.github/workflows/pr-scope.yml
+@@ -4,13 +4,32 @@ on:
+   pull_request:
+     types: [opened, edited, synchronize, reopened]
+ 
++# #985 — default-deny; the one job below states its own minimal grant.
++permissions: {}
++
++# #985 — re-running this cheap, fast check on every `synchronize` push to a
++# PR should not queue up behind its own stale runs; only the latest push's
++# result matters, and only within that one PR (grouped by PR number so
++# unrelated PRs never cancel each other).
++concurrency:
++  group: pr-scope-${{ github.event.pull_request.number }}
++  cancel-in-progress: true
++
+ jobs:
+   one-issue-per-pr:
+     name: Enforce one issue per PR
+     runs-on: ubuntu-latest
++    # This job only reads context.payload.pull_request (title/body) already
++    # supplied by the trigger event — it never checks out the repo and never
++    # calls the GitHub API, so no grant beyond the default-deny above is
++    # needed. `contents: read` is stated explicitly anyway for clarity and
++    # so a future script addition (e.g. reading changed files) doesn't
++    # silently inherit a wider scope than intended.
++    permissions:
++      contents: read
+     steps:
+       - name: Check PR body for Closes/Fixes count
+-        uses: actions/github-script@v7
++        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
+         with:
+           script: |
+             const body = context.payload.pull_request.body || '';
