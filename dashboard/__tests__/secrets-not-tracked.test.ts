@@ -171,3 +171,132 @@ describe('committed env templates contain no live secret (#960)', () => {
     ).toEqual([]);
   });
 });
+
+// #1053 — the gap the checks above do not cover, found by an external audit
+// rather than by me.
+//
+// Everything above inspects `.env*` files: secret-bearing FILENAMES, and
+// template VALUES. Nothing looked inside an ordinary tracked file. So
+// `docs/SKYNET-BLOCK-DISPLAY-FIX.md:71` carried
+// `"apiKey": "xdc_<64 hex>"` for as long as it had existed, invisible to
+// this suite.
+//
+// It gets worse, and the detail is the useful part. When auditing #960 I ran an
+// ad-hoc entropy sweep over every tracked file with a `> 4.0` threshold, and
+// reported two candidates, both benign. This key was not among them —
+// Shannon entropy of a pure-hex string is at most log2(16) = 4.000 exactly, and
+// this key measures 3.966. A `> 4.0` threshold therefore cannot flag ANY
+// hex-only secret, which is the most common secret format in existence
+// (`openssl rand -hex`, most SDK key generators, this project's own `xdc_`
+// keys). The sweep was structurally blind, not merely unlucky, and it reported
+// "clean" with confidence.
+//
+// So this suite now scans tracked file CONTENT, and does it by SHAPE first
+// rather than entropy: a project key format is a far stronger signal than any
+// statistical threshold, and it has no false-negative cliff.
+describe('no secret-shaped string is committed in any tracked file (#1053)', () => {
+  // The project's own key format, from lib/api-keys / the api_keys table:
+  // `xdc_` followed by 64 hex characters. Matching the format directly means no
+  // entropy threshold can hide one.
+  const XDC_KEY = /\bxdc_[0-9a-f]{64}\b/gi;
+
+  // Other unambiguous, high-confidence formats worth catching in passing. Each
+  // is a literal vendor prefix, so a match is a real credential shape and not a
+  // guess about randomness.
+  const VENDOR_SHAPES: Array<[string, RegExp]> = [
+    ['GitHub token', /\bgh[pousr]_[A-Za-z0-9]{36,}\b/g],
+    ['AWS access key', /\bAKIA[0-9A-Z]{16}\b/g],
+    ['Slack token', /\bxox[baprs]-[A-Za-z0-9-]{10,}\b/g],
+    ['private key block', /-----BEGIN (?:RSA |EC |OPENSSH |PGP )?PRIVATE KEY-----/g],
+    ['JWT', /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\./g],
+  ];
+
+  // Files that legitimately contain a key-shaped string. Documenting a FORMAT
+  // needs an example, and this test itself contains the patterns above.
+  const ALLOWED = new Set<string>([
+    'dashboard/__tests__/secrets-not-tracked.test.ts', // the patterns themselves
+    // A security-agent brief that LISTS credential formats to look for — PEM
+    // headers, connection-string shapes, cloud key prefixes. Same category as
+    // this file: documenting a format requires writing the format down. Checked
+    // by hand; it contains headers only, no key bodies.
+    '.claude/agents/security-senior-secops.md',
+  ]);
+
+  const SKIP = /\.(png|jpe?g|gif|svg|ico|woff2?|ttf|eot|pdf|zip|gz|mp4|webm)$|package-lock\.json$|(^|\/)node_modules\//;
+
+  const trackedFiles = execFileSync('git', ['ls-files', '-z'], {
+    cwd: REPO_ROOT,
+    encoding: 'utf-8',
+    maxBuffer: 64 * 1024 * 1024,
+  })
+    .split('\0')
+    .filter((f) => f && !SKIP.test(f) && !ALLOWED.has(f));
+
+  it('has files to scan (else this proves nothing)', () => {
+    expect(trackedFiles.length).toBeGreaterThan(100);
+  });
+
+  it('contains no xdc_ API key', () => {
+    // The exact defect from #1053. That key turned out to be dead — it matched
+    // neither API_KEYS nor any row in skynet.api_keys, by raw value or by
+    // sha256 — so nothing needed rotating. But a real-looking key in tracked
+    // docs is indistinguishable from a live one to a reader, and the next one
+    // committed this way might not be dead.
+    const hits: string[] = [];
+    for (const f of trackedFiles) {
+      let content: string;
+      try {
+        content = fs.readFileSync(path.join(REPO_ROOT, f), 'utf-8');
+      } catch {
+        continue;
+      }
+      for (const m of content.matchAll(XDC_KEY)) {
+        const line = content.slice(0, m.index ?? 0).split('\n').length;
+        // Report location and prefix only — never the value, even in a failure
+        // message, since CI logs are themselves a disclosure channel.
+        hits.push(`${f}:${line} (${m[0].slice(0, 12)}…)`);
+      }
+    }
+    expect(
+      hits,
+      `xdc_ API key(s) committed in tracked files. Verify against skynet.api_keys and ` +
+        `API_KEYS; rotate if live, then scrub. Locations:\n${hits.join('\n')}`
+    ).toEqual([]);
+  });
+
+  it.each(VENDOR_SHAPES)('contains no %s', (_label, re) => {
+    const hits: string[] = [];
+    for (const f of trackedFiles) {
+      let content: string;
+      try {
+        content = fs.readFileSync(path.join(REPO_ROOT, f), 'utf-8');
+      } catch {
+        continue;
+      }
+      // Fresh regex per file: these are /g and carry lastIndex between calls.
+      const perFile = new RegExp(re.source, re.flags);
+      for (const m of content.matchAll(perFile)) {
+        const line = content.slice(0, m.index ?? 0).split('\n').length;
+        hits.push(`${f}:${line}`);
+      }
+    }
+    expect(hits, `credential-shaped string(s) committed:\n${hits.join('\n')}`).toEqual([]);
+  });
+
+  it('would catch a pure-hex secret — the case a >4.0 entropy threshold cannot', () => {
+    // Guards the reasoning, not just the current state. If someone later
+    // "simplifies" this to an entropy heuristic, this documents why that
+    // regresses: hex tops out at exactly 4.000, so any `> 4.0` test is blind to
+    // the single most common secret format.
+    const hexKey = `xdc_${'4dcc29a575654b7edf26594dcdd897e0f2ec3d6e2ab24503fa51efc9ba57340f'}`;
+    const freq = new Map<string, number>();
+    for (const ch of hexKey.slice(4)) freq.set(ch, (freq.get(ch) ?? 0) + 1);
+    const entropy = [...freq.values()].reduce(
+      (h, n) => h - (n / 64) * Math.log2(n / 64),
+      0
+    );
+
+    expect(entropy).toBeLessThan(4.0); // the blind spot, demonstrated
+    expect(new RegExp(XDC_KEY.source, 'i').test(hexKey)).toBe(true); // shape catches it anyway
+  });
+});
