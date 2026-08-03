@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Boot-time deprecation warning when `XDC_RPC_URL` is used without `RPC_URL` (#135)
 
 ### Changed
+- Split `app/alerts/page.tsx` (2523 lines, a single ~1300-line component juggling six unrelated tabs) into a thin page shell plus per-tab and per-modal components under `app/alerts/components/`; documented a "split when touched" file-size policy in `CONTRIBUTING.md` (#992)
 - Rebranded from XDCNetOwn to XDC SkyNet
 - Migrated database schema from `netown` to `skynet`
 - Enhanced database client with retry logic and connection pooling
