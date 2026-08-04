@@ -30,6 +30,9 @@ function mockGapBlocksQueries(
     offenders: object[];
     hourly: object[];
     totalBlocks: number;
+    /** #883: skynet.gap_blocks all-time existence check. Defaults to true — every
+     *  pre-existing test in this file assumes a table with real (mocked) rows. */
+    hasEverRecorded: boolean;
   }> = {}
 ) {
   const {
@@ -38,6 +41,7 @@ function mockGapBlocksQueries(
     offenders = [],
     hourly = [],
     totalBlocks = 1000,
+    hasEverRecorded = true,
   } = overrides;
 
   mockQuery
@@ -45,7 +49,8 @@ function mockGapBlocksQueries(
     .mockResolvedValueOnce({ rows: [{ total: String(count) }] }) // countResult
     .mockResolvedValueOnce({ rows: offenders }) // offendersResult
     .mockResolvedValueOnce({ rows: hourly }) // hourlyResult
-    .mockResolvedValueOnce({ rows: [{ total: String(totalBlocks) }] }); // totalBlocksResult
+    .mockResolvedValueOnce({ rows: [{ total: String(totalBlocks) }] }) // totalBlocksResult
+    .mockResolvedValueOnce({ rows: [{ has_ever_recorded: hasEverRecorded }] }); // everRecordedResult
 }
 
 describe('GET /api/v1/consensus/gap-blocks — hours clamp (#819)', () => {
@@ -219,5 +224,60 @@ describe('GET /api/v1/consensus/gap-blocks — totalBlocks denominator (gap-rate
     const totalBlocksCall = mockQuery.mock.calls[4] as [string, unknown[]];
     expect(totalBlocksCall[0]).toMatch(/block_height > 0/);
     expect(totalBlocksCall[0]).not.toMatch(/block_height IS NOT NULL/);
+  });
+});
+
+/**
+ * #883 — skynet.gap_blocks is a confirmed no-writer gap table
+ * (__tests__/lib/table-writer-guard.test.ts). Before this fix, a windowed
+ * `COUNT(*)` of 0 against a table nothing has ever written to was reported
+ * as `totalGapBlocks: 0, gapRate: 0` — the exact "absent data rendered as a
+ * healthy value" defect #883 exists to burn down, already fixed for this
+ * same table in app/api/v1/consensus/health-score/route.ts and
+ * services/consensus-war-room.ts but never retrofitted onto this sibling
+ * endpoint, which app/dashboard/consensus/page.tsx also renders directly
+ * (the "Gap Rate" / "Total Gap Blocks (24h)" tiles).
+ */
+describe('GET /api/v1/consensus/gap-blocks — measured/unmeasured contract (#883)', () => {
+  beforeEach(() => {
+    mockQuery.mockReset();
+  });
+
+  it('reports measured: false with a reason naming the actual cause when gap_blocks has never been written', async () => {
+    // gaps left at the default (non-empty) so recentGapBlocks stays non-empty
+    // and the route never falls through to its node_metrics fallback query —
+    // that fallback is a separate concern (per-block signal), not mocked
+    // here; count/hasEverRecorded are what this test exercises.
+    mockGapBlocksQueries({ count: 0, totalBlocks: 500, hasEverRecorded: false });
+    const req = createMockRequest('GET', '/api/v1/consensus/gap-blocks');
+    const res = await GET(req);
+    expect(res.status).toBe(200);
+    const body = await res.json();
+
+    expect(body.data.measured).toBe(false);
+    expect(body.data.unmeasuredReason).toMatch(/no writer for skynet\.gap_blocks/);
+    // #850's exact failure mode, mirrored for gap_blocks: totalGapBlocks/gapRate
+    // must not be presented as a genuine "zero gaps" reading when unmeasured.
+    expect(body.data.totalGapBlocks).toBe(0);
+    expect(body.data.gapRate).toBe(0);
+  });
+
+  it('reports measured: true (no unmeasuredReason) once gap_blocks has ever recorded a row', async () => {
+    mockGapBlocksQueries({ totalBlocks: 500, count: 5, hasEverRecorded: true });
+    const req = createMockRequest('GET', '/api/v1/consensus/gap-blocks');
+    const res = await GET(req);
+    const body = await res.json();
+
+    expect(body.data.measured).toBe(true);
+    expect(body.data.unmeasuredReason).toBeUndefined();
+  });
+
+  it('queries all-time existence with no time window (EXISTS, not a windowed COUNT)', async () => {
+    mockGapBlocksQueries();
+    const req = createMockRequest('GET', '/api/v1/consensus/gap-blocks');
+    await GET(req);
+    const everRecordedCall = mockQuery.mock.calls[5] as [string, unknown[] | undefined];
+    expect(everRecordedCall[0]).toMatch(/EXISTS\s*\(\s*SELECT 1 FROM skynet\.gap_blocks\s*\)/i);
+    expect(everRecordedCall[0]).not.toMatch(/INTERVAL/i);
   });
 });

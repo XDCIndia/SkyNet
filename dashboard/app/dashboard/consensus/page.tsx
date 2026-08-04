@@ -76,6 +76,12 @@ interface QCStats {
     signatures: number;
     timeToQC: number;
   }[];
+  // #883: skynet.qc_metrics is a confirmed no-writer gap table — `measured`
+  // is false (with unmeasuredReason set) when neither it nor the
+  // node_metrics fallback has ever recorded a row, so `latestQCValid`/
+  // `qcRate` render as "not measured" rather than a fabricated QC failure.
+  measured: boolean;
+  unmeasuredReason?: string;
 }
 
 interface GapBlock {
@@ -147,6 +153,12 @@ interface GapBlockStats {
     xdcAddress: string;
     missedCount: number;
   }[];
+  // #883: skynet.gap_blocks is a confirmed no-writer gap table — `measured`
+  // is false (with unmeasuredReason set) when the table has never recorded a
+  // row, so totalGapBlocks/gapRate render as "not measured" rather than a
+  // fabricated "0 gaps, perfectly healthy".
+  measured: boolean;
+  unmeasuredReason?: string;
 }
 
 interface MasternodeSealing {
@@ -662,24 +674,34 @@ export default function ConsensusDashboard() {
                 <span className="text-sm font-medium text-[var(--text-secondary)]">Latest QC</span>
               </div>
               {qcStats ? (
-                <>
-                  <div className="flex items-center gap-2">
-                    {qcStats.latestQCValid ? (
-                      <CheckCircle className="w-6 h-6 text-green-500" />
-                    ) : (
-                      <XCircle className="w-6 h-6 text-red-500" />
-                    )}
-                    <span className="text-2xl font-medium text-[var(--text-primary)] font-mono-nums">
-                      {qcStats.signatureCount} / {qcStats.thresholdRequired}
-                    </span>
-                  </div>
-                  <p className="text-sm text-[var(--text-muted)] mt-2 font-mono-nums">
-                    Signatures ({qcStats.thresholdPercent}% threshold)
+                qcStats.measured ? (
+                  <>
+                    <div className="flex items-center gap-2">
+                      {qcStats.latestQCValid ? (
+                        <CheckCircle className="w-6 h-6 text-green-500" />
+                      ) : (
+                        <XCircle className="w-6 h-6 text-red-500" />
+                      )}
+                      <span className="text-2xl font-medium text-[var(--text-primary)] font-mono-nums">
+                        {qcStats.signatureCount} / {qcStats.thresholdRequired}
+                      </span>
+                    </div>
+                    <p className="text-sm text-[var(--text-muted)] mt-2 font-mono-nums">
+                      Signatures ({qcStats.thresholdPercent}% threshold)
+                    </p>
+                    <p className="text-xs text-[var(--text-tertiary)] mt-1 font-mono-nums">
+                      Time to QC: {qcStats.timeToQC}ms (avg: {qcStats.averageTimeToQC}ms)
+                    </p>
+                  </>
+                ) : (
+                  // #883: skynet.qc_metrics has no writer — never render a red
+                  // XCircle / "0 / 0 signatures" here, which would read as an
+                  // actively failing QC rather than the absence of any data
+                  // source to measure at all.
+                  <p className="text-sm text-[var(--text-tertiary)]" title={qcStats.unmeasuredReason}>
+                    Not measured — no QC data source
                   </p>
-                  <p className="text-xs text-[var(--text-tertiary)] mt-1 font-mono-nums">
-                    Time to QC: {qcStats.timeToQC}ms (avg: {qcStats.averageTimeToQC}ms)
-                  </p>
-                </>
+                )
               ) : (
                 <div className="skeleton h-16 rounded-xl" />
               )}
@@ -902,13 +924,28 @@ export default function ConsensusDashboard() {
           {/* Gap Stats */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
             <div className="card-xdc text-center">
-              <p className="text-2xl font-medium text-red-500 font-mono-nums">{gapStats?.totalGapBlocks || 0}</p>
+              {gapStats?.measured ? (
+                <p className="text-2xl font-medium text-red-500 font-mono-nums">{gapStats.totalGapBlocks}</p>
+              ) : (
+                // #883: skynet.gap_blocks has no writer — a real "0" and an
+                // unmeasured "no data" must render differently, never both as
+                // a plain "0" that reads as "zero gaps, perfectly healthy".
+                <p className="text-2xl font-medium text-[var(--text-tertiary)]" title={gapStats?.unmeasuredReason}>
+                  N/A
+                </p>
+              )}
               <p className="text-sm text-[var(--text-secondary)]">Total Gap Blocks (24h)</p>
             </div>
             <div className="card-xdc text-center">
-              <p className="text-2xl font-medium text-[var(--warning)] font-mono-nums">
-                {gapStats?.gapRate?.toFixed(2) || 0}%
-              </p>
+              {gapStats?.measured ? (
+                <p className="text-2xl font-medium text-[var(--warning)] font-mono-nums">
+                  {gapStats.gapRate.toFixed(2)}%
+                </p>
+              ) : (
+                <p className="text-2xl font-medium text-[var(--text-tertiary)]" title={gapStats?.unmeasuredReason}>
+                  N/A
+                </p>
+              )}
               <p className="text-sm text-[var(--text-secondary)]">Gap Rate</p>
             </div>
             <div className="card-xdc text-center">
