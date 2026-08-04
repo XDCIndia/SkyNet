@@ -239,6 +239,51 @@ export function maybeWarnNoRedis(): void {
   }
 }
 
+let trustProxyHopsWarningEmitted = false;
+
+/**
+ * Emit a one-time warning when RATE_LIMIT_TRUST_PROXY_HOPS is not configured
+ * (#1068).
+ *
+ * Deliberately NOT gated to `NODE_ENV === 'production'` the way
+ * `maybeWarnNoRedis` is above: that warning covers a durability/scaling
+ * concern that only matters once you're actually running production
+ * traffic. This one covers a silent security-relevant default — an unset
+ * hop count makes every `getClientIP()` call return the neutral
+ * `UNTRUSTED_CLIENT_IP` sentinel, which collapses all rate limiting into one
+ * shared bucket (a caller-induced DoS vector) and makes node identity
+ * recovery (`/api/v1/nodes/identify`) permanently unable to verify the peer
+ * IP. Staging, CI, and a fresh clone are exposed exactly as much as an
+ * unconfigured production box, and the failure mode in each ("nodes can't
+ * recover", "rate limits trip for everyone") doesn't point at a missing env
+ * var — so this warns everywhere except unit tests (`NODE_ENV === 'test'`),
+ * which routinely and intentionally exercise the unconfigured path.
+ */
+export function maybeWarnNoTrustedProxyHops(): void {
+  if (trustProxyHopsWarningEmitted) return;
+  if (process.env.NODE_ENV === 'test') return;
+  if (getTrustedProxyHops() < 1) {
+    trustProxyHopsWarningEmitted = true;
+    // eslint-disable-next-line no-console
+    console.warn(
+      'RATE_LIMIT_WARNING: RATE_LIMIT_TRUST_PROXY_HOPS is not set (or is ' +
+      '0/invalid). Client IPs cannot be read from request headers: rate ' +
+      'limiting collapses into a single shared bucket for every caller, and ' +
+      'node identity recovery (/api/v1/nodes/identify) cannot verify the ' +
+      'peer IP and will treat every recovery attempt as unverifiable. If ' +
+      'this process runs behind a reverse proxy that overwrites X-Real-IP ' +
+      'with the true peer address (as production nginx does), set ' +
+      'RATE_LIMIT_TRUST_PROXY_HOPS to the number of trusted hops. See ' +
+      '.env.example and #1068.'
+    );
+  }
+}
+
+/** Test-only: reset the proxy-hops warning latch between assertions. */
+export function _resetTrustProxyHopsWarningLatchForTesting(): void {
+  trustProxyHopsWarningEmitted = false;
+}
+
 // =============================================================================
 // Redis-backed fixed-window rate limiter (#287)
 // =============================================================================
@@ -464,6 +509,33 @@ function getTrustedProxyHops(): number {
 }
 
 /**
+ * Sentinel returned by `getClientIP()` when no trusted proxy hop is
+ * configured at all (`RATE_LIMIT_TRUST_PROXY_HOPS` unset, `0`, or invalid) —
+ * i.e. policy says the request's proxy headers must not be read in the
+ * first place (#1068).
+ *
+ * This is a *configuration* fact ("we are not looking at the headers"), not
+ * a *data* fact ("we looked and found nothing usable") — deliberately
+ * distinct from `UNKNOWN_CLIENT_IP` below. Callers that need to tell "cannot
+ * evaluate this check at all" apart from "evaluated it and it didn't match"
+ * (e.g. the node-identity peer-IP binding in
+ * `app/api/v1/nodes/identify/route.ts`, #534) must compare against this
+ * constant rather than the literal string, and must not treat it the same
+ * as a genuine mismatch.
+ */
+export const UNTRUSTED_CLIENT_IP = 'untrusted';
+
+/**
+ * Sentinel returned by `getClientIP()` when a trusted proxy IS configured
+ * (hops >= 1) but this specific request did not carry a usable value —  no
+ * `X-Real-IP` and an `X-Forwarded-For` shorter than the configured hop
+ * count. Unlike `UNTRUSTED_CLIENT_IP`, this does not indicate a
+ * configuration problem; it means a legitimately-configured deployment saw
+ * one request that skipped the proxy or had a malformed header.
+ */
+export const UNKNOWN_CLIENT_IP = 'unknown';
+
+/**
  * Get the client IP address from request headers.
  *
  * Trust only what a CONFIGURED, known-trusted reverse proxy sets (#1046,
@@ -475,8 +547,10 @@ function getTrustedProxyHops(): number {
  * bucket per request just by sending a fresh `X-Real-IP` (#1046) or the
  * first `X-Forwarded-For` entry (#533), and there is no way to independently
  * verify from a framework `Request` that a trusted proxy actually sits in
- * front. Every caller collapses into one shared 'unknown' bucket instead —
- * safe (if coarse) rather than a total bypass.
+ * front. Every caller collapses into one shared `UNTRUSTED_CLIENT_IP` bucket
+ * instead — safe (if coarse) rather than a total bypass. See
+ * `maybeWarnNoTrustedProxyHops()` above: this silent collapse is exactly the
+ * failure mode #1068 asks to stop being silent.
  *
  * When >=1 hop is configured: X-Real-IP wins if present (our proxy always
  * overwrites it, so it is authoritative regardless of hop count). Otherwise
@@ -484,13 +558,13 @@ function getTrustedProxyHops(): number {
  * i.e. skip the `hops - 1` innermost entries (each trusted proxy's own
  * upstream-peer bookkeeping) and take the one the outermost trusted proxy
  * captured from `$remote_addr` — never the leftmost entry, which is always
- * attacker-controlled. Falls back to 'unknown' if the header has fewer
- * entries than the configured hop count (misconfiguration should not
+ * attacker-controlled. Falls back to `UNKNOWN_CLIENT_IP` if the header has
+ * fewer entries than the configured hop count (misconfiguration should not
  * silently trust an attacker-supplied entry).
  */
 export function getClientIP(req: Request): string {
   const hops = getTrustedProxyHops();
-  if (hops < 1) return 'unknown';
+  if (hops < 1) return UNTRUSTED_CLIENT_IP;
 
   const realIp = req.headers.get('x-real-ip')?.trim();
   if (realIp) return realIp;
@@ -501,7 +575,7 @@ export function getClientIP(req: Request): string {
     const idx = parts.length - hops;
     if (idx >= 0 && parts[idx]) return parts[idx];
   }
-  return 'unknown';
+  return UNKNOWN_CLIENT_IP;
 }
 
 /**

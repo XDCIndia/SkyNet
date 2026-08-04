@@ -15,6 +15,7 @@ import {
   getClientIP,
   isRateLimitingEnabled,
   maybeWarnNoRedis,
+  maybeWarnNoTrustedProxyHops,
 } from './lib/rate-limiter';
 import { csrfMiddleware } from './lib/csrf';
 import { handleCORS } from './lib/cors';
@@ -121,12 +122,53 @@ async function applyRateLimit(
 const ADMIN_SECRET = process.env.ADMIN_SECRET;
 
 /**
+ * Constant-time comparison of two secrets that may differ in length (#1047).
+ *
+ * `crypto.timingSafeEqual` throws when its two buffers are not the same
+ * length, so a naive swap of the old `===` for it either needs a
+ * length-check fast path — which itself leaks length via timing, since it
+ * returns before `timingSafeEqual` ever runs — or crashes on a
+ * wrong-length header. `lib/auth.ts`'s `timingSafeStringEqual` (#1052, added
+ * for #1065) solves this by hashing both sides to a fixed-width digest
+ * first, so the comparison always runs over equal-length buffers regardless
+ * of input length or content.
+ *
+ * This file (Next.js Middleware) runs on the Edge runtime, not Node.js —
+ * Node's `crypto` module is not reliably bundleable here (see the
+ * `webpackIgnore` note on `checkRateLimitRedis` in lib/rate-limiter.ts for
+ * the same class of problem with ioredis), and this codebase already uses
+ * the Edge-native Web Crypto global elsewhere in this exact file's import
+ * chain (`lib/csp.ts`'s `crypto.getRandomValues`, `lib/request-context.ts`'s
+ * `crypto.randomUUID`). So this reimplements the same
+ * hash-to-fixed-width-then-compare pattern using `crypto.subtle.digest`
+ * (Web Crypto, async) instead of `crypto.createHash`/`timingSafeEqual`
+ * (Node crypto) — same shape, Edge-safe. The manual XOR-accumulate loop
+ * below is constant-time for the same reason `timingSafeEqual` is: it
+ * always runs over two fixed-length (32-byte, SHA-256) buffers and never
+ * exits early on the first mismatching byte.
+ */
+export async function timingSafeSecretEqual(a: string, b: string): Promise<boolean> {
+  const enc = new TextEncoder();
+  const [aDigest, bDigest] = await Promise.all([
+    crypto.subtle.digest('SHA-256', enc.encode(a)),
+    crypto.subtle.digest('SHA-256', enc.encode(b)),
+  ]);
+  const aBytes = new Uint8Array(aDigest);
+  const bBytes = new Uint8Array(bDigest);
+  let diff = 0;
+  for (let i = 0; i < aBytes.length; i++) {
+    diff |= (aBytes[i] ?? 0) ^ (bBytes[i] ?? 0);
+  }
+  return diff === 0;
+}
+
+/**
  * Check if request is authenticated for admin endpoints
  */
-function checkAdminAuth(req: NextRequest): boolean {
+export async function checkAdminAuth(req: NextRequest): Promise<boolean> {
   const adminSecret = req.headers.get('X-Admin-Secret');
   if (!ADMIN_SECRET || !adminSecret) return false;
-  return adminSecret === ADMIN_SECRET;
+  return timingSafeSecretEqual(adminSecret, ADMIN_SECRET);
 }
 
 // #1048: there used to be a `checkApiKey(req)` gate here that always
@@ -155,6 +197,8 @@ function checkAdminAuth(req: NextRequest): boolean {
 export async function middleware(req: NextRequest) {
   // Emit one-time startup warning if production + no Redis (#287)
   maybeWarnNoRedis();
+  // Emit one-time startup warning if RATE_LIMIT_TRUST_PROXY_HOPS is unset (#1068)
+  maybeWarnNoTrustedProxyHops();
 
   const startTime = Date.now();
   const requestId = getRequestIdFromHeader(req) || generateRequestId();
@@ -189,7 +233,7 @@ export async function middleware(req: NextRequest) {
         
         // Admin endpoint authentication (Issue #519)
         if (path.startsWith('/api/v1/admin/')) {
-          if (!checkAdminAuth(req)) {
+          if (!(await checkAdminAuth(req))) {
             logger.warn('Admin auth failed', { path, ip: getClientIP(req) });
             return NextResponse.json(
               { error: 'Unauthorized', code: 'ADMIN_AUTH_REQUIRED' },
