@@ -24,6 +24,19 @@ import {
  *   window — 1h | 24h | 7d | 30d (default 24h)
  *   key    — optional key-label filter
  *
+ * #883: `storageReady` (below) only distinguishes "migration 200 hasn't run
+ * yet" (table missing) from "the table exists". It does NOT distinguish
+ * "the table exists and has real history but nothing in this window" from
+ * "the table exists but nothing has EVER written to it" — which is the
+ * live production state: the ingest handler at POST /api/v1/developer/usage
+ * exists, but nothing calls it (see #887 item 1). With zero rows ever,
+ * `keys: []` and `quota.severity: 'ok'` used to read as "no usage this
+ * window, every key comfortably under quota" — a fabricated healthy
+ * verdict computed from a metering pipeline that has never ingested a
+ * single event. `measured`/`unmeasuredReason` (an all-time existence
+ * check, no time window) disclose that distinctly from `storageReady`.
+ *
+
  * POST — ingest metered API calls. Body: { events: [{ keyLabel, endpoint,
  * method, statusCode, ok?, latencyMs?, ts? }] } (max 500). Invalid events
  * are rejected individually. After ingestion the trailing-30-day per-key
@@ -95,6 +108,7 @@ export async function GET(request: NextRequest) {
     let rows: UsageEventRow[] = [];
     let storageReady = true;
     let quota = evaluateQuota(new Map());
+    let hasEverRecorded = false;
     try {
       rows = await queryAll(
         `SELECT key_label, endpoint, method, status_code, ok, latency_ms, ts
@@ -105,6 +119,13 @@ export async function GET(request: NextRequest) {
         params
       );
       quota = evaluateQuota(await queryMonthlyCounts(), getQuotaConfig());
+      // #883: all-time existence check (no time window) — distinguishes
+      // "nothing has ever been ingested" from "nothing new in this window
+      // / this 30-day quota period", which the two queries above cannot.
+      const everRecordedResult = await query(
+        `SELECT EXISTS (SELECT 1 FROM skynet.api_usage_events) as has_ever_recorded`
+      );
+      hasEverRecorded = everRecordedResult.rows[0]?.has_ever_recorded === true;
     } catch (err: any) {
       // Migration 200 not applied yet — degrade gracefully with empty stats.
       if (isMissingTable(err)) {
@@ -120,6 +141,15 @@ export async function GET(request: NextRequest) {
       data: {
         window: windowParam,
         storageReady,
+        measured: hasEverRecorded,
+        ...(hasEverRecorded
+          ? {}
+          : {
+              unmeasuredReason:
+                'no writer for skynet.api_usage_events: the ingest handler (POST ' +
+                '/api/v1/developer/usage) exists but nothing calls it yet (see #887 item 1), ' +
+                'so keys/endpoints/quota below are not a measured "no usage" reading.',
+            }),
         keys: aggregateKeyUsage(rows),
         endpoints: aggregateEndpointUsage(rows),
         quota,

@@ -155,7 +155,7 @@ export async function GET(request: NextRequest) {
 
     // Get peer stats from DB (last 24h)
     const statsResult = await query(`
-      SELECT 
+      SELECT
         COUNT(DISTINCT peer_enode) as unique_peers_24h,
         COUNT(DISTINCT remote_ip) as unique_ips_24h,
         COUNT(*) FILTER (WHERE direction = 'inbound') as inbound_24h,
@@ -163,6 +163,18 @@ export async function GET(request: NextRequest) {
       FROM skynet.peer_snapshots
       WHERE collected_at > NOW() - INTERVAL '24 hours'
     `);
+
+    // #883: skynet.peer_snapshots is populated exclusively by the Go
+    // agent's admin_peers probe, and only ~3 of 851 fleet nodes currently
+    // run that agent (see #890). A windowed COUNT(*) of 0 above cannot by
+    // itself distinguish "no agent has ever reported peer telemetry" from
+    // "genuinely nothing new in this 24h window" — an all-time existence
+    // check (EXISTS, no time window) disambiguates, same convention as
+    // services/peer-mesh.ts's getMeshDataState().
+    const everRecordedResult = await query(
+      `SELECT EXISTS (SELECT 1 FROM skynet.peer_snapshots) as has_ever_recorded`
+    );
+    const peerSnapshotsHasWriter = everRecordedResult.rows[0]?.has_ever_recorded === true;
 
     return NextResponse.json({
       live: {
@@ -187,6 +199,15 @@ export async function GET(request: NextRequest) {
         uniqueIps24h: parseInt(statsResult.rows[0]?.unique_ips_24h || '0'),
         inbound24h: parseInt(statsResult.rows[0]?.inbound_24h || '0'),
         outbound24h: parseInt(statsResult.rows[0]?.outbound_24h || '0'),
+        measured: peerSnapshotsHasWriter,
+        ...(peerSnapshotsHasWriter
+          ? {}
+          : {
+              unmeasuredReason:
+                'skynet.peer_snapshots has never been populated fleet-wide: only ' +
+                'agent-monitored nodes report peer telemetry (~3 of 851 nodes today; ' +
+                'see #890), so the 24h counts above are not yet measurable fleet-wide.',
+            }),
       },
       banned: isAuthenticated ? bannedResult.rows : [],
       timestamp: new Date().toISOString(),

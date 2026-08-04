@@ -54,7 +54,11 @@ interface GeoConcentration {
   hhi: number;
   topCountry: string | null;
   topCountryShare: number;
-  level: 'low' | 'moderate' | 'high';
+  // #883: null (not a fabricated 'low') when there were zero peers to
+  // measure a distribution over — see lib/peer-intelligence.ts.
+  level: 'low' | 'moderate' | 'high' | null;
+  measured: boolean;
+  unmeasuredReason?: string;
   byCountry: { country: string; count: number; share: number }[];
 }
 
@@ -79,6 +83,9 @@ interface IntelligenceResponse {
     unstablePeers: number;
     isolationRisks: number;
   };
+  // #883: whole-response coverage disclosure — see app/api/v1/peers/intelligence/route.ts.
+  measured: boolean;
+  unmeasuredReason?: string;
   timestamp: string;
 }
 
@@ -177,7 +184,7 @@ export default function PeerIntelligencePage() {
     [data]
   );
 
-  const geoLevelColor = data
+  const geoLevelColor = data?.geo.level
     ? data.geo.level === 'low'
       ? 'var(--success)'
       : data.geo.level === 'moderate'
@@ -450,6 +457,15 @@ export default function PeerIntelligencePage() {
 
               {!data ? (
                 <Shimmer className="h-16" />
+              ) : !data.geo.measured ? (
+                <EmptyState
+                  icon={<MapPin className={ICON_EMPTY} />}
+                  title="Not measured"
+                  description={
+                    data.geo.unmeasuredReason ||
+                    'No peers reported to compute a geographic concentration over.'
+                  }
+                />
               ) : (
                 <>
                   <div className="text-center mb-4">

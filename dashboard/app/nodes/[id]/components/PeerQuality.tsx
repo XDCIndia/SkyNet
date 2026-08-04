@@ -27,6 +27,11 @@ interface PeerResponse {
   diversity: Diversity;
   peers: PeerData[];
   capturedAt: string | null;
+  // #883: distinguishes "this node has no peers" from "this node has
+  // never reported into skynet.peer_snapshots" (agent coverage gap) — see
+  // app/api/v1/nodes/[id]/peers/route.ts.
+  measured?: boolean;
+  unmeasuredReason?: string;
 }
 
 interface PeerQualityProps {
@@ -280,7 +285,9 @@ export default function PeerQuality({ nodeId }: PeerQualityProps) {
                   {displayedPeers.length === 0 ? (
                     <tr>
                       <td colSpan={5} className="py-6 text-center text-[var(--text-tertiary)]">
-                        No peer data available
+                        {data.measured === false
+                          ? data.unmeasuredReason || 'Not measured: this node has never reported peer telemetry.'
+                          : 'No peer data available'}
                       </td>
                     </tr>
                   ) : (

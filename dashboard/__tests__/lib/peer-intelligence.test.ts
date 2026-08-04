@@ -112,6 +112,7 @@ describe('computeGeoConcentration', () => {
     );
     const geo = computeGeoConcentration(snapshots);
     expect(geo.uniqueCountries).toBe(10);
+    expect(geo.measured).toBe(true);
     expect(geo.level).toBe('low');
     expect(geo.hhi).toBeLessThan(0.15);
   });
@@ -123,6 +124,7 @@ describe('computeGeoConcentration', () => {
       snap({ enode: 'enode://sg1', country: 'SG' }),
     ];
     const geo = computeGeoConcentration(snapshots);
+    expect(geo.measured).toBe(true);
     expect(geo.level).toBe('high');
     expect(geo.topCountry).toBe('DE');
     expect(geo.topCountryShare).toBeCloseTo(0.8, 1);
@@ -137,11 +139,17 @@ describe('computeGeoConcentration', () => {
     expect(geo.totalPeers).toBe(1);
   });
 
-  it('handles an empty peer set', () => {
+  it('#883: reports unmeasured (not a fabricated "low" risk) for an empty peer set', () => {
     const geo = computeGeoConcentration([]);
     expect(geo.totalPeers).toBe(0);
     expect(geo.hhi).toBe(0);
     expect(geo.topCountry).toBeNull();
+    // Before the fix, an empty set fell through the hhi>=0.25/>=0.15 checks
+    // into a hardcoded `level: 'low'` — a confident "low concentration risk"
+    // verdict computed from zero peers. It must now be unmeasured with no
+    // level at all, not a fabricated healthy value.
+    expect(geo.measured).toBe(false);
+    expect(geo.level).toBeNull();
   });
 });
 

@@ -52,7 +52,8 @@ describe('GET /api/peers optional auth + redaction', () => {
   it('returns redacted peer data for anonymous callers', async () => {
     mockQuery
       .mockResolvedValueOnce({ rows: [] }) // banned peers
-      .mockResolvedValueOnce({ rows: [{ unique_peers_24h: '1', unique_ips_24h: '1', inbound_24h: '0', outbound_24h: '1' }] }); // stats
+      .mockResolvedValueOnce({ rows: [{ unique_peers_24h: '1', unique_ips_24h: '1', inbound_24h: '0', outbound_24h: '1' }] }) // stats
+      .mockResolvedValueOnce({ rows: [{ has_ever_recorded: true }] }); // #883 everRecordedResult
 
     const res = await peersGET(createMockRequest('GET', 'http://localhost/api/peers'));
     expect(res.status).toBe(200);
@@ -72,7 +73,8 @@ describe('GET /api/peers optional auth + redaction', () => {
   it('returns full peer data for authenticated callers', async () => {
     mockQuery
       .mockResolvedValueOnce({ rows: [{ id: 1, enode: 'enode://banned@5.6.7.8:30303', remote_ip: '5.6.7.8', reason: 'spam', banned_at: new Date().toISOString() }] }) // banned peers
-      .mockResolvedValueOnce({ rows: [{ unique_peers_24h: '1', unique_ips_24h: '1', inbound_24h: '0', outbound_24h: '1' }] }); // stats
+      .mockResolvedValueOnce({ rows: [{ unique_peers_24h: '1', unique_ips_24h: '1', inbound_24h: '0', outbound_24h: '1' }] }) // stats
+      .mockResolvedValueOnce({ rows: [{ has_ever_recorded: true }] }); // #883 everRecordedResult
 
     const res = await peersGET(
       createAuthenticatedRequest('GET', 'http://localhost/api/peers')
@@ -86,6 +88,39 @@ describe('GET /api/peers optional auth + redaction', () => {
     expect(peer.clientVersion).toBe('XDC/v1.0');
     expect(body.banned).toHaveLength(1);
   });
+
+  /**
+   * #883 — skynet.peer_snapshots is populated exclusively by the Go
+   * agent's admin_peers probe, and only ~3 of 851 fleet nodes currently
+   * run it (see #890). `history.uniquePeers24h` etc. used to read as
+   * genuine 24h measurements even when the table has never been written.
+   */
+  it('#883: reports history.measured: false with a reason naming agent coverage when peer_snapshots has never been written', async () => {
+    mockQuery
+      .mockResolvedValueOnce({ rows: [] }) // banned peers
+      .mockResolvedValueOnce({ rows: [{ unique_peers_24h: '0', unique_ips_24h: '0', inbound_24h: '0', outbound_24h: '0' }] }) // stats
+      .mockResolvedValueOnce({ rows: [{ has_ever_recorded: false }] }); // everRecordedResult
+
+    const res = await peersGET(createMockRequest('GET', 'http://localhost/api/peers'));
+    const body = await res.json();
+
+    expect(body.history.measured).toBe(false);
+    expect(body.history.unmeasuredReason).toMatch(/agent-monitored/);
+    expect(body.history.unmeasuredReason).toMatch(/peer_snapshots/);
+  });
+
+  it('#883: reports history.measured: true (no unmeasuredReason) once peer_snapshots has ever recorded a row', async () => {
+    mockQuery
+      .mockResolvedValueOnce({ rows: [] }) // banned peers
+      .mockResolvedValueOnce({ rows: [{ unique_peers_24h: '0', unique_ips_24h: '0', inbound_24h: '0', outbound_24h: '0' }] }) // stats
+      .mockResolvedValueOnce({ rows: [{ has_ever_recorded: true }] }); // everRecordedResult
+
+    const res = await peersGET(createMockRequest('GET', 'http://localhost/api/peers'));
+    const body = await res.json();
+
+    expect(body.history.measured).toBe(true);
+    expect(body.history.unmeasuredReason).toBeUndefined();
+  });
 });
 
 describe('GET /api/v1/peers/healthy optional auth + redaction', () => {
@@ -96,6 +131,7 @@ describe('GET /api/v1/peers/healthy optional auth + redaction', () => {
 
   it('returns only aggregate counts for anonymous callers', async () => {
     mockQuery
+      .mockResolvedValueOnce({ rows: [{ has_ever_recorded: true }] }) // #883 everRecordedResult
       .mockResolvedValueOnce({
         rows: [
           {
