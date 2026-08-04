@@ -541,6 +541,8 @@ export interface MetricRetentionRunResult {
   rollup: RollupPassResult | { skipped: true; error: string };
   rawPrune: RawPrunePassResult | { skipped: true; error: string };
   coldExport: ColdExportPassResult;
+  /** #886: bounds node_metrics_hourly growth whether or not the cold tier is configured. */
+  warmPrune: WarmPrunePassResult | { skipped: true; error: string };
   stall: RetentionStallCheckResult;
   ranAt: string;
 }
@@ -611,6 +613,242 @@ export async function runRawPrunePass(
     }
   }
   return { deleted, batches, capped: true, boundary: effective };
+}
+
+// =============================================================================
+// Warm prune pass (bounds node_metrics_hourly growth without requiring S3) (#886)
+//
+// #1039 made the cold-export silence honest (a named `reason` instead of a
+// bare no-op), but it did not make warm-tier growth *bounded*: cold export is
+// what permits `node_metrics_hourly` rows to be pruned, so as long as the
+// cold tier is unconfigured, rollups accumulate forever. An S3 integration
+// needs owner-provided bucket + credentials and is explicitly out of scope
+// here — this pass makes warm-tier growth bounded either way:
+//
+//  - cold tier configured: this is a *safety net*, not the primary deletion
+//    path. `runColdExportPass` already deletes each day's rows immediately
+//    after a successful export+manifest write (when `deleteAfterExport` is
+//    true) — that is the normal path and this pass does not duplicate it. It
+//    only cleans up rows for days that are **already recorded** in
+//    `cold_tier_exports` (a prior sweep exported them) but are still present
+//    in the warm table, e.g. because `deleteAfterExport` was `false` at
+//    export time and later flipped to `true`, or a crash landed between the
+//    manifest INSERT and the DELETE in a previous run. It never deletes a day
+//    that has not been recorded in the manifest — an un-exported day is
+//    always left for `runColdExportPass` to decide, never force-pruned here.
+//  - cold tier unconfigured: the data past the warm window is never going to
+//    be archived, so keeping it forever is not "safe", it is just growth
+//    with a status flag nobody is watching. This branch deletes it — but
+//    loudly: every sweep logs a warning naming the exact reason
+//    (`coldTierUnconfiguredReason`) and the boundary used, so an operator can
+//    see rollups are being discarded rather than silently kept or silently
+//    dropped.
+//
+// Both branches reuse the existing `rollupHotRetentionDays` config surface
+// (default 90d) rather than adding a new knob — the same number that already
+// gates cold-export eligibility now also gates warm deletion when there is no
+// cold tier to defer to. And both branches reuse `runRawPrunePass`'s shape:
+// ctid-batched DELETEs capped per sweep, never an unbounded DELETE.
+// =============================================================================
+
+export interface WarmPrunePassResult {
+  /** Rows deleted this sweep (0 when nothing was past the boundary, or pruning was skipped). */
+  deleted: number;
+  /** Batches issued; hitting the cap means more remains for the next sweep. */
+  batches: number;
+  /** True when the batch cap stopped the sweep early rather than exhaustion. */
+  capped: boolean;
+  /** The boundary actually used, after the recent-data clamp. */
+  boundary: string;
+  /**
+   * - `archived-safety-net`: cold tier configured; only rows already recorded
+   *   in `cold_tier_exports` were considered.
+   * - `unarchived-explicit`: cold tier unconfigured; rows past the warm
+   *   window were deleted without ever being archived. Always logged.
+   * - `skipped`: cold tier configured with `deleteAfterExport: false` — warm
+   *   copies are being kept intentionally, so nothing was pruned here either.
+   */
+  mode: 'archived-safety-net' | 'unarchived-explicit' | 'skipped';
+  /** UTC days considered past the warm boundary (before filtering to already-exported ones). */
+  daysConsidered: number;
+  /** Present on `unarchived-explicit` (why this is allowed to delete un-archived data) and `skipped`. */
+  reason?: string;
+}
+
+/** Max DELETE batches per sweep; mirrors RAW_PRUNE_MAX_BATCHES's role for the warm tier. */
+const WARM_PRUNE_MAX_BATCHES = 20;
+/** Rows per DELETE. Same budget as raw pruning — stays well inside DB_STATEMENT_TIMEOUT (30s). */
+const WARM_PRUNE_BATCH_ROWS = 50_000;
+/** UTC days considered per sweep in the archived-safety-net branch; mirrors maxExportDaysPerRun. */
+const WARM_PRUNE_MAX_DAYS_PER_RUN = 7;
+
+/**
+ * The warm-prune boundary, clamped so a misconfigured (too-short)
+ * `rollupHotRetentionDays` can never reach into data more recent than one
+ * full rollup cycle (`rollupAfterHours`). Buckets younger than that may still
+ * be receiving incremental rollup upserts (migration 198's
+ * `ON CONFLICT ... DO UPDATE` keyed on `last_sample_at > h.rolled_up_at`), so
+ * they are never eligible for deletion regardless of how aggressively
+ * `rollupHotRetentionDays` is configured.
+ */
+function warmPruneBoundaryMs(cfg: MetricRetentionConfig, nowMs: number): number {
+  const configuredBoundaryMs = retentionBoundaries(cfg, nowMs).rollupHotBoundaryMs;
+  const rollupSafetyBoundaryMs = nowMs - cfg.rollupAfterHours * HOUR_MS;
+  return Math.min(configuredBoundaryMs, rollupSafetyBoundaryMs);
+}
+
+/**
+ * Batched, capped DELETE of `node_metrics_hourly` rows in [dayStartMs, dayEndMs).
+ * Shares `runRawPrunePass`'s ctid-batched shape so a single call cannot run away.
+ */
+async function deleteWarmRowsBatched(
+  q: QueryFn,
+  fromMs: number,
+  toMs: number | null,
+  maxBatches: number,
+  batchRows: number
+): Promise<{ deleted: number; batches: number; capped: boolean }> {
+  let deleted = 0;
+  let batches = 0;
+  const whereClause =
+    toMs == null
+      ? `WHERE bucket < $1 LIMIT $2`
+      : `WHERE bucket >= $1 AND bucket < $2 LIMIT $3`;
+  const params = toMs == null ? [new Date(fromMs), batchRows] : [new Date(fromMs), new Date(toMs), batchRows];
+  for (; batches < maxBatches; batches += 1) {
+    const res = await q(
+      `DELETE FROM skynet.node_metrics_hourly
+         WHERE ctid IN (
+           SELECT ctid FROM skynet.node_metrics_hourly
+             ${whereClause}
+         )`,
+      params
+    );
+    const n = res.rowCount ?? 0;
+    deleted += n;
+    if (n < batchRows) return { deleted, batches: batches + 1, capped: false };
+  }
+  return { deleted, batches, capped: true };
+}
+
+/**
+ * Bound `node_metrics_hourly` growth regardless of whether the cold tier is
+ * configured. See the module section header above for the full rationale;
+ * in short: cold-configured only cleans up rows the manifest already says
+ * were archived (a safety net — the normal deletion happens inline in
+ * `runColdExportPass`), cold-unconfigured explicitly (and loudly) prunes past
+ * the warm window since that data will never be archived.
+ */
+export async function runWarmPrunePass(
+  q: QueryFn,
+  cfg: MetricRetentionConfig,
+  nowMs: number = Date.now()
+): Promise<WarmPrunePassResult> {
+  const boundaryMs = warmPruneBoundaryMs(cfg, nowMs);
+  const boundary = new Date(boundaryMs).toISOString();
+
+  if (cfg.coldTier.enabled) {
+    if (!cfg.deleteAfterExport) {
+      return {
+        deleted: 0,
+        batches: 0,
+        capped: false,
+        boundary,
+        mode: 'skipped',
+        daysConsidered: 0,
+        reason: 'cold tier configured with deleteAfterExport=false; warm rollups are being retained intentionally',
+      };
+    }
+
+    // Safety net only: find days past the boundary that are ALREADY recorded
+    // in the cold_tier_exports manifest but still linger in the warm table.
+    // Days not yet in the manifest are left entirely to runColdExportPass —
+    // never force-deleted here, so an un-exported day is never lost.
+    const daysRes = await q(
+      `SELECT DISTINCT date_trunc('day', bucket) AS day
+         FROM skynet.node_metrics_hourly
+        WHERE bucket < $1
+        ORDER BY day ASC
+        LIMIT 400`,
+      [new Date(boundaryMs)]
+    );
+    const days: number[] = daysRes.rows
+      .map((r) => new Date(r.day).getTime())
+      .filter((ms) => Number.isFinite(ms));
+    if (days.length === 0) {
+      return { deleted: 0, batches: 0, capped: false, boundary, mode: 'archived-safety-net', daysConsidered: 0 };
+    }
+
+    const keys = days.map((d) => buildColdObjectKey(cfg.coldTier.prefix, d));
+    const exportedRes = await q(
+      `SELECT object_key FROM skynet.cold_tier_exports WHERE object_key = ANY($1)`,
+      [keys]
+    );
+    const alreadyExported = new Set(exportedRes.rows.map((r) => r.object_key as string));
+    const archivedDays = days.filter((_, i) => alreadyExported.has(keys[i]!));
+
+    if (archivedDays.length === 0) {
+      return { deleted: 0, batches: 0, capped: false, boundary, mode: 'archived-safety-net', daysConsidered: days.length };
+    }
+
+    logger.info(
+      '[MetricRetention] warm-tier safety-net prune: rows already archived to the cold tier are still present in node_metrics_hourly; cleaning up',
+      { archivedDays: archivedDays.length, daysConsidered: days.length, boundary }
+    );
+
+    let deleted = 0;
+    let batches = 0;
+    let capped = false;
+    for (const dayMs of archivedDays.slice(0, WARM_PRUNE_MAX_DAYS_PER_RUN)) {
+      const remainingBatches = WARM_PRUNE_MAX_BATCHES - batches;
+      if (remainingBatches <= 0) {
+        capped = true;
+        break;
+      }
+      const dayResult = await deleteWarmRowsBatched(
+        q,
+        dayMs,
+        dayMs + DAY_MS,
+        remainingBatches,
+        WARM_PRUNE_BATCH_ROWS
+      );
+      deleted += dayResult.deleted;
+      batches += dayResult.batches;
+      if (dayResult.capped) {
+        capped = true;
+        break;
+      }
+    }
+
+    return { deleted, batches, capped, boundary, mode: 'archived-safety-net', daysConsidered: days.length };
+  }
+
+  // Cold tier unconfigured: pruning past the warm window is the honest
+  // behaviour (this data is not being archived and never will be), but it
+  // must be explicit and logged — never silent.
+  const reason = coldTierUnconfiguredReason(cfg.coldTier) ?? 'cold-tier export disabled';
+  logger.warn(
+    '[MetricRetention] cold-tier export is unconfigured; pruning node_metrics_hourly rows past the warm retention ' +
+      'window without archiving them — this permanently discards aggregated history older than rollupHotRetentionDays',
+    { reason, boundary, rollupHotRetentionDays: cfg.rollupHotRetentionDays }
+  );
+
+  const { deleted, batches, capped } = await deleteWarmRowsBatched(
+    q,
+    boundaryMs,
+    null,
+    WARM_PRUNE_MAX_BATCHES,
+    WARM_PRUNE_BATCH_ROWS
+  );
+  if (deleted > 0) {
+    logger.warn('[MetricRetention] pruned un-archived warm-tier rollups past the retention window', {
+      deleted,
+      batches,
+      capped,
+      boundary,
+    });
+  }
+  return { deleted, batches, capped, boundary, mode: 'unarchived-explicit', daysConsidered: 0, reason };
 }
 
 // =============================================================================
@@ -949,6 +1187,26 @@ export async function runMetricRetentionLifecycle(
 
   const coldExport = await runColdExportPass(q, cfg);
 
+  // Runs after cold export so a day exported earlier in this same sweep is
+  // already visible in the manifest to the archived-safety-net branch.
+  let warmPrune: MetricRetentionRunResult['warmPrune'];
+  try {
+    warmPrune = await runWarmPrunePass(q, cfg);
+    if (warmPrune.deleted > 0) {
+      logger.info('[MetricRetention] warm-tier prune pass complete', {
+        mode: warmPrune.mode,
+        deleted: warmPrune.deleted,
+        batches: warmPrune.batches,
+        capped: warmPrune.capped,
+        boundary: warmPrune.boundary,
+      });
+    }
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    logger.warn('[MetricRetention] warm prune pass failed', { message });
+    warmPrune = { skipped: true, error: message };
+  }
+
   let stall: MetricRetentionRunResult['stall'];
   try {
     stall = await checkMetricRetentionStall(q, cfg, stallCfg);
@@ -965,7 +1223,7 @@ export async function runMetricRetentionLifecycle(
     stall = { ...unmeasuredStallStatus(cfg, stallCfg, message), alerted: false, resolved: false };
   }
 
-  return { rollup, rawPrune, coldExport, stall, ranAt: new Date().toISOString() };
+  return { rollup, rawPrune, coldExport, warmPrune, stall, ranAt: new Date().toISOString() };
 }
 
 // =============================================================================

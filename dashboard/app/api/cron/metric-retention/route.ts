@@ -12,7 +12,14 @@
  *      (unless METRICS_COLD_DELETE_AFTER_EXPORT=false). Logs (and reports in
  *      the response) exactly which METRICS_COLD_TIER_* var is missing when
  *      unconfigured, rather than a silent no-op (#886).
- *   3. stall check — raises/resolves a deduped skynet.alerts row
+ *   3. warm prune — bounds node_metrics_hourly growth regardless of whether
+ *      the cold tier is configured (#886). When configured this is only a
+ *      safety net for days the export pass already recorded but failed to
+ *      delete inline; when unconfigured, rollups past
+ *      METRICS_ROLLUP_HOT_RETENTION_DAYS are pruned explicitly (and logged),
+ *      since they will never be archived otherwise — this is what makes
+ *      warm-tier growth bounded without requiring S3.
+ *   4. stall check — raises/resolves a deduped skynet.alerts row
  *      (fingerprint `metric-retention-stall`) when node_metrics_hourly's
  *      newest bucket has fallen behind NOW() past the allowed rollup lag,
  *      and/or raw rows survive past the prune+grace boundary (#886).
@@ -52,7 +59,10 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   try {
     const result = await runMetricRetentionLifecycle(query, retentionConfigFromEnv());
     return NextResponse.json({
-      success: !('skipped' in result.rollup) && !result.coldExport.error,
+      success:
+        !('skipped' in result.rollup) &&
+        !result.coldExport.error &&
+        !('skipped' in result.warmPrune),
       ranAt: result.ranAt,
       rollup: result.rollup,
       coldExport: {
@@ -66,6 +76,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         // #886: this used to be silently 0 rows forever with no field explaining why.
         ...(result.coldExport.reason && { reason: result.coldExport.reason }),
       },
+      // #886: bounds node_metrics_hourly growth whether or not the cold tier
+      // is configured — see lib/metric-retention.ts's runWarmPrunePass.
+      warmPrune: result.warmPrune,
       // #886: acceptance-criteria stall alert — see lib/metric-retention.ts's
       // checkMetricRetentionStall. `stalled` reflects the data (rollup lag /
       // raw backlog), not "did this sweep run".
