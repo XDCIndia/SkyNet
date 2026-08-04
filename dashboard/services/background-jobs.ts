@@ -1040,14 +1040,23 @@ function startHistoricalExportScheduler(): void {
 // METRICS_COLD_TIER_ACCESS_KEY_ID + METRICS_COLD_TIER_SECRET_ACCESS_KEY are
 // all set — it logs a warning naming exactly which are missing every sweep
 // instead of silently doing nothing (previously: 0 rows ever exported,
-// nothing in the logs to explain why). Every sweep also assesses the
-// lifecycle for a stall (node_metrics_hourly falling behind NOW(), or raw
-// rows surviving past the prune+grace boundary) and raises/resolves a
-// deduped skynet.alerts row (fingerprint `metric-retention-stall`) — the
-// acceptance-criteria alert from #886. This is deliberately independent of
-// "did the job start": the rollup's own ~4-day death spiral timed out
-// repeatedly without ever throwing past runMetricRetentionLifecycle, so
-// lib/job-monitor.ts's generic failure-streak alert never fired for it.
+// nothing in the logs to explain why). Because that export is what used to
+// permit warm-tier rollups to be pruned, leaving it unconfigured left
+// node_metrics_hourly growth unbounded even after raw growth was capped —
+// every sweep now also runs a warm-prune pass (runWarmPrunePass) that bounds
+// node_metrics_hourly regardless: a safety net when the cold tier IS
+// configured (the export pass already deletes exported days inline), or an
+// explicit, logged prune of rows past METRICS_ROLLUP_HOT_RETENTION_DAYS when
+// it is not — that data will never be archived otherwise. No S3 integration
+// was added; this closes the growth path without one. Every sweep also
+// assesses the lifecycle for a stall (node_metrics_hourly falling behind
+// NOW(), or raw rows surviving past the prune+grace boundary) and
+// raises/resolves a deduped skynet.alerts row (fingerprint
+// `metric-retention-stall`) — the acceptance-criteria alert from #886. This
+// is deliberately independent of "did the job start": the rollup's own
+// ~4-day death spiral timed out repeatedly without ever throwing past
+// runMetricRetentionLifecycle, so lib/job-monitor.ts's generic
+// failure-streak alert never fired for it.
 // ─────────────────────────────────────────────────────────────
 
 function startMetricRetentionLifecycle(): void {
