@@ -14,8 +14,21 @@ const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
  * {
  *   diversity: { geth: N, erigon: N, nethermind: N, reth: N, unknown: N, total: N },
  *   peers: [{ ip, clientType, clientVersion, caps, direction, country, city, lat, lng }],
- *   capturedAt: ISO string | null
+ *   capturedAt: ISO string | null,
+ *   measured: boolean,
+ *   unmeasuredReason?: string
  * }
+ *
+ * #883: `diversity` (peer_geth/peer_erigon/... on skynet.nodes) is written
+ * on every heartbeat regardless of agent coverage — a real, broadly
+ * populated source, so `diversity.total === 0` is a genuine "no diversity
+ * counted yet" empty state, not fabricated. `peers`, however, reads
+ * skynet.peer_snapshots, populated exclusively by the Go agent's
+ * admin_peers probe (~3 of 851 fleet nodes today; see #890) — for this
+ * specific node, an empty `peers` array is ambiguous between "genuinely no
+ * peers" and "this node has never been agent-monitored". `measured` (an
+ * all-time existence check scoped to this node_id, not fleet-wide)
+ * disambiguates.
  */
 export async function GET(
   _request: NextRequest,
@@ -106,7 +119,34 @@ export async function GET(
       city: r.city ?? null,
     }));
 
-    return NextResponse.json({ diversity, peers, capturedAt });
+    // All-time existence check scoped to this node (no time window) — a
+    // node with zero current-window peers is only a genuine measurement if
+    // it has ever reported into peer_snapshots at all; otherwise it has
+    // simply never been agent-monitored.
+    let measured = peers.length > 0;
+    if (!measured) {
+      const everRecordedResult = await queryWithResilience(
+        `SELECT EXISTS (SELECT 1 FROM skynet.peer_snapshots WHERE node_id = $1) as has_ever_recorded`,
+        [nodeId],
+        { maxRetries: 2, baseDelay: 100 }
+      );
+      measured = everRecordedResult.rows[0]?.has_ever_recorded === true;
+    }
+
+    return NextResponse.json({
+      diversity,
+      peers,
+      capturedAt,
+      measured,
+      ...(measured
+        ? {}
+        : {
+            unmeasuredReason:
+              'This node has never reported into skynet.peer_snapshots: only agent-monitored ' +
+              'fleet nodes populate it (~3 of 851 nodes today; see #890), so an empty peer ' +
+              'list here reflects a coverage gap, not a measured zero-peer node.',
+          }),
+    });
   } catch (error) {
     console.error(`[Peers API] Error fetching peers for node ${nodeId}:`, error);
     return NextResponse.json(

@@ -150,6 +150,12 @@ export default function PeersPage() {
   // #105: connection matrix + fleet nodes (inject targets)
   const [matrix, setMatrix] = useState<MatrixNode[]>([]);
   const [matrixLoaded, setMatrixLoaded] = useState(false);
+  // #883: skynet.peer_snapshots coverage disclosure — see
+  // app/api/v1/peers/matrix/route.ts. Starts `true` so the loading/empty
+  // states above aren't misrepresented as unmeasured before the first
+  // response arrives.
+  const [matrixMeasured, setMatrixMeasured] = useState(true);
+  const [matrixUnmeasuredReason, setMatrixUnmeasuredReason] = useState<string | null>(null);
   const [fleetNodes, setFleetNodes] = useState<FleetNode[]>([]);
   const [injectTarget, setInjectTarget] = useState<string>('');
   const [injecting, setInjecting] = useState<string | null>(null);
@@ -180,6 +186,8 @@ export default function PeersPage() {
       if (res.ok) {
         const data = await res.json();
         setMatrix(data.nodes || []);
+        setMatrixMeasured(data.measured !== false);
+        setMatrixUnmeasuredReason(data.unmeasuredReason || null);
       }
     } catch (err) {
       console.error('Failed to fetch peer matrix:', err);
@@ -286,12 +294,16 @@ export default function PeersPage() {
     return { entries, total };
   }, [protocols]);
 
-  // #105: avg peers per fleet node from the connection matrix
+  // #105: avg peers per fleet node from the connection matrix.
+  // #883: when the matrix itself is unmeasured (no agent-monitored node has
+  // ever reported into skynet.peer_snapshots), every peerCount is 0 and this
+  // average would compute a genuine-looking "0.0 peers/node" over data that
+  // was never collected — null (rendered as "—") instead.
   const avgPeersPerNode = useMemo(() => {
-    if (!matrix.length) return null;
+    if (!matrix.length || !matrixMeasured) return null;
     const total = matrix.reduce((sum, node) => sum + node.peerCount, 0);
     return Math.round((total / matrix.length) * 10) / 10;
-  }, [matrix]);
+  }, [matrix, matrixMeasured]);
 
   // #105: top peers across the fleet (columns of the connection matrix)
   const matrixColumns = useMemo(() => {
@@ -962,6 +974,12 @@ export default function PeersPage() {
               </p>
             </div>
           </div>
+
+          {matrixLoaded && !matrixMeasured && (
+            <div className="mb-3 text-xs text-[var(--warning)]">
+              Not measured — {matrixUnmeasuredReason || 'no agent-monitored fleet node has reported peer telemetry yet.'}
+            </div>
+          )}
 
           {!matrixLoaded ? (
             <div className="space-y-2">

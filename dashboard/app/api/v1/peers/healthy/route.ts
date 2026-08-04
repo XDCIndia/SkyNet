@@ -103,11 +103,26 @@ async function checkPortsBatch(
  *
  * Query params:
  * - format: json (default) | static-nodes | text
+ *
+ * #883: `allPeers`/`healthyPeers` are seeded from TWO sources — (1)
+ * skynet.peer_snapshots, populated exclusively by the Go agent's
+ * admin_peers probe (~3 of 851 fleet nodes today, see #890), and (2) each
+ * node's own self-reported `enode` column on skynet.nodes (populated by
+ * every heartbeat, not agent-gated). So a `0` peer count here is not
+ * uniformly fabricated the way it is in the other peer_snapshots readers —
+ * source (2) still contributes real, broadly-covered data. `coverage`
+ * below discloses source (1)'s gap specifically, without touching the
+ * existing (legitimately-sourced) counts.
  */
 export async function GET(request: NextRequest) {
   try {
     const auth = await authenticateRequest(request);
     const isAuthenticated = auth.valid;
+
+    const everRecordedResult = await query(
+      `SELECT EXISTS (SELECT 1 FROM skynet.peer_snapshots) as has_ever_recorded`
+    );
+    const peerSnapshotsHasWriter = everRecordedResult.rows[0]?.has_ever_recorded === true;
 
     const { searchParams } = new URL(request.url);
     const format = searchParams.get('format') || 'json';
@@ -326,6 +341,22 @@ export async function GET(request: NextRequest) {
           unhealthyPeersCount: unhealthyPeers.length,
           checkedAt,
           cached: !!cachedData,
+          // #883: peer_snapshots-specific coverage disclosure — see module
+          // doc above. totalPeers/healthyPeers above are not zeroed or
+          // hidden; this only discloses that the peer_snapshots half of
+          // their sourcing has no data yet.
+          coverage: {
+            peerSnapshotsMeasured: peerSnapshotsHasWriter,
+            ...(peerSnapshotsHasWriter
+              ? {}
+              : {
+                  unmeasuredReason:
+                    'skynet.peer_snapshots has never been populated fleet-wide: only ' +
+                    'agent-monitored nodes report peer telemetry (~3 of 851 nodes today; ' +
+                    'see #890). Peers listed above may still include self-reported node ' +
+                    'enodes from skynet.nodes, which are not gated on agent coverage.',
+                }),
+          },
         }, {
           headers: {
             'Cache-Control': 'public, max-age=300',

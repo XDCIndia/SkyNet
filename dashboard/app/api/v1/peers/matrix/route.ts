@@ -19,11 +19,25 @@ export const dynamic = 'force-dynamic';
  *
  * Issue #162 / SEC-006: optional auth. Anonymous callers receive the node
  * list with peer counts only — peer identities (enode/IP) require auth.
+ *
+ * #883: skynet.peer_snapshots is populated exclusively by the Go agent's
+ * admin_peers probe, and only ~3 of 851 fleet nodes currently run that
+ * agent (see #890). With 0 rows fleet-wide, every node's `peerCount: 0`
+ * used to read as a genuine "this node has no peers" measurement rather
+ * than "this node isn't agent-monitored". `measured`/`unmeasuredReason`
+ * below disclose the coverage gap, following the same all-time-existence
+ * (EXISTS, no time window) convention as services/peer-mesh.ts's
+ * getMeshDataState() and app/api/v1/consensus/gap-blocks/route.ts.
  */
 export async function GET(request: NextRequest) {
   try {
     const auth = await authenticateRequest(request);
     const isAuthenticated = auth.valid;
+
+    const everRecordedResult = await query(
+      `SELECT EXISTS (SELECT 1 FROM skynet.peer_snapshots) as has_ever_recorded`
+    );
+    const peerSnapshotsHasWriter = everRecordedResult.rows[0]?.has_ever_recorded === true;
 
     // Active fleet nodes (left side of the matrix)
     const nodesResult = await query(
@@ -78,6 +92,15 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({
       nodes,
+      measured: peerSnapshotsHasWriter,
+      ...(peerSnapshotsHasWriter
+        ? {}
+        : {
+            unmeasuredReason:
+              'skynet.peer_snapshots has never been populated fleet-wide: only agent-monitored ' +
+              'nodes report peer telemetry (~3 of 851 nodes today; see #890), so every ' +
+              'peerCount: 0 above reflects a coverage gap, not a measured empty peer set.',
+          }),
       timestamp: new Date().toISOString(),
     });
   } catch (error) {

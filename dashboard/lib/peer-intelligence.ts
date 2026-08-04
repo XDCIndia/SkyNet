@@ -93,7 +93,19 @@ export interface GeoConcentration {
   hhi: number;
   topCountry: string | null;
   topCountryShare: number;
-  level: ConcentrationLevel;
+  /**
+   * #883: `hhi` over zero peers is `0`, which used to fall through the
+   * `else` branch below into `level: 'low'` — a confident "well
+   * distributed, low concentration risk" verdict computed from no data at
+   * all. `level` is `null` (not a synthesized 'low', and not a fourth
+   * 'unknown' string in this union — callers should gate on `measured`
+   * instead of widening the enum) whenever `measured` is false; a careless
+   * consumer that reads `level` without checking `measured` first gets
+   * `null`, not a value that renders as healthy.
+   */
+  level: ConcentrationLevel | null;
+  /** False when there were zero peers to compute a distribution over. */
+  measured: boolean;
   byCountry: { country: string; count: number; share: number }[];
 }
 
@@ -263,9 +275,16 @@ export function computeGeoConcentration(
   const hhi = byCountry.reduce((sum, c) => sum + c.share * c.share, 0);
   const top = byCountry[0] ?? null;
 
-  let level: ConcentrationLevel = 'low';
-  if (hhi >= 0.25) level = 'high';
-  else if (hhi >= 0.15) level = 'moderate';
+  // #883: a concentration verdict requires at least one peer to be
+  // concentrated or distributed. With totalPeers === 0 there is nothing to
+  // measure — level stays null instead of defaulting to 'low'.
+  const measured = totalPeers > 0;
+  let level: ConcentrationLevel | null = null;
+  if (measured) {
+    level = 'low';
+    if (hhi >= 0.25) level = 'high';
+    else if (hhi >= 0.15) level = 'moderate';
+  }
 
   return {
     uniqueCountries: counts.size,
@@ -274,6 +293,7 @@ export function computeGeoConcentration(
     topCountry: top?.country ?? null,
     topCountryShare: top ? Math.round(top.share * 1000) / 1000 : 0,
     level,
+    measured,
     byCountry,
   };
 }

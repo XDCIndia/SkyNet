@@ -56,6 +56,12 @@ interface UsageResponse {
   data?: {
     window: string;
     storageReady: boolean;
+    // #883: distinct from `storageReady` — the table can exist (migration
+    // applied) yet have never been written to, because the ingest handler
+    // has no caller yet (see #887 item 1). See
+    // app/api/v1/developer/usage/route.ts.
+    measured: boolean;
+    unmeasuredReason?: string;
     keys: KeyUsageRow[];
     endpoints: EndpointUsageRow[];
     quota: QuotaStatus;
@@ -87,6 +93,8 @@ export default function DevelopersPage() {
   const [endpoints, setEndpoints] = useState<EndpointUsageRow[]>([]);
   const [quota, setQuota] = useState<QuotaStatus | null>(null);
   const [storageReady, setStorageReady] = useState(true);
+  const [measured, setMeasured] = useState(true);
+  const [unmeasuredReason, setUnmeasuredReason] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -100,6 +108,8 @@ export default function DevelopersPage() {
         throw new Error(body.error ?? `Usage request failed (${res.status})`);
       }
       setStorageReady(body.data.storageReady);
+      setMeasured(body.data.measured);
+      setUnmeasuredReason(body.data.unmeasuredReason ?? null);
       setKeys(body.data.keys);
       setEndpoints(body.data.endpoints);
       setQuota(body.data.quota);
@@ -170,19 +180,36 @@ export default function DevelopersPage() {
           </div>
         )}
 
+        {/* #883: storage can be ready (table exists) while still unmeasured
+            (nothing has ever been ingested) — distinct from the
+            storageReady banner above, and distinct from the quota badge
+            below, which must not present a bare "ok" severity computed
+            from zero measured events. */}
+        {storageReady && !measured && (
+          <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-500">
+            Not measured — {unmeasuredReason || 'no usage has ever been ingested into skynet.api_usage_events.'}
+          </div>
+        )}
+
         {quota && (
           <section aria-label="Monthly quota status">
             <div className="flex items-center gap-2 rounded-nav border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4">
               <Gauge className="h-5 w-5 text-[var(--text-tertiary)]" aria-hidden="true" />
-              <span
-                className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${SEVERITY_BADGE[quota.severity] ?? SEVERITY_BADGE.ok}`}
-              >
-                {quota.severity}
-              </span>
+              {measured ? (
+                <span
+                  className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${SEVERITY_BADGE[quota.severity] ?? SEVERITY_BADGE.ok}`}
+                >
+                  {quota.severity}
+                </span>
+              ) : (
+                <span className="rounded-full border border-[var(--border-subtle)] px-2 py-0.5 text-[10px] font-medium text-[var(--text-tertiary)]">
+                  not measured
+                </span>
+              )}
               <span className="text-sm text-[var(--text-secondary)]">
                 Monthly quota {quota.monthlyQuota.toLocaleString()} requests / key (trailing 30 days)
               </span>
-              {quota.keys.length > 0 && (
+              {measured && quota.keys.length > 0 && (
                 <span className="text-xs text-[var(--text-tertiary)]">
                   {quota.keys
                     .map((k) => `${k.keyLabel} at ${fmtPct(k.ratio)}`)

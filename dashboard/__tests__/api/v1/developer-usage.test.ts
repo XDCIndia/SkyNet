@@ -26,6 +26,7 @@ describe('GET /api/v1/developer/usage (#670)', () => {
       { key_label: 'integrator-a', requests: '10' },
       { key_label: 'integrator-b', requests: '5' },
     ]); // trailing-30-day counts
+    mockQuery.mockResolvedValueOnce({ rows: [{ has_ever_recorded: true }] }); // #883 everRecordedResult
 
     const req = createMockRequest('GET', '/api/v1/developer/usage', {
       headers: { 'x-dashboard-read': '1' },
@@ -54,6 +55,7 @@ describe('GET /api/v1/developer/usage (#670)', () => {
   it('applies the key filter to the window query', async () => {
     mockQuery.mockResolvedValueOnce([usageRow]);
     mockQuery.mockResolvedValueOnce([{ key_label: 'integrator-a', requests: '1' }]);
+    mockQuery.mockResolvedValueOnce({ rows: [{ has_ever_recorded: true }] }); // #883 everRecordedResult
 
     const req = createMockRequest('GET', '/api/v1/developer/usage?key=integrator-a', {
       headers: { 'x-dashboard-read': '1' },
@@ -104,6 +106,78 @@ describe('GET /api/v1/developer/usage (#670)', () => {
     expect(res.status).toBe(200);
     expect(data.data.storageReady).toBe(false);
     expect(data.data.keys).toEqual([]);
+    // #883: a missing table is a distinct state from "measured but empty" —
+    // both should read as unmeasured, but for different reasons.
+    expect(data.data.measured).toBe(false);
+  });
+});
+
+/**
+ * #883 — skynet.api_usage_events exists (migration 202 applied) but nothing
+ * has ever written to it: the ingest handler at POST
+ * /api/v1/developer/usage exists, but nothing calls it (see #887 item 1).
+ * Before this fix, `storageReady: true` plus `keys: [], quota.severity:
+ * 'ok'` read as "the metering pipeline works and every key is comfortably
+ * under quota" — a fabricated healthy verdict computed from zero measured
+ * events, distinct from (and worse than) the "table doesn't exist yet"
+ * case already covered above.
+ */
+describe('GET /api/v1/developer/usage — measured/unmeasured contract (#883)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('reports measured: false with a reason naming the actual cause when api_usage_events has never been written', async () => {
+    mockQuery.mockResolvedValueOnce([]); // window rows — empty
+    mockQuery.mockResolvedValueOnce([]); // trailing-30-day counts — empty
+    mockQuery.mockResolvedValueOnce({ rows: [{ has_ever_recorded: false }] }); // everRecordedResult
+
+    const req = createMockRequest('GET', '/api/v1/developer/usage', {
+      headers: { 'x-dashboard-read': '1' },
+    });
+    const res = await GET(req);
+    const data = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(data.data.storageReady).toBe(true); // table exists — this is not the missing-table case
+    expect(data.data.measured).toBe(false);
+    expect(data.data.unmeasuredReason).toMatch(/no writer for skynet\.api_usage_events/);
+    expect(data.data.unmeasuredReason).toMatch(/POST \/api\/v1\/developer\/usage/);
+    // The #883 fabricated-number risk: quota.severity: 'ok' over zero
+    // measured events must still be disclosed as unmeasured, not presented
+    // bare as a clean bill of health.
+    expect(data.data.quota.severity).toBe('ok');
+    expect(data.data.keys).toEqual([]);
+  });
+
+  it('reports measured: true (no unmeasuredReason) once api_usage_events has ever recorded a row, even if this window is empty', async () => {
+    mockQuery.mockResolvedValueOnce([]); // window rows — empty this window
+    mockQuery.mockResolvedValueOnce([]); // trailing-30-day counts — empty this period
+    mockQuery.mockResolvedValueOnce({ rows: [{ has_ever_recorded: true }] }); // everRecordedResult
+
+    const req = createMockRequest('GET', '/api/v1/developer/usage', {
+      headers: { 'x-dashboard-read': '1' },
+    });
+    const res = await GET(req);
+    const data = await res.json();
+
+    expect(data.data.measured).toBe(true);
+    expect(data.data.unmeasuredReason).toBeUndefined();
+  });
+
+  it('queries all-time existence with no time window (EXISTS, not a windowed COUNT)', async () => {
+    mockQuery.mockResolvedValueOnce([usageRow]);
+    mockQuery.mockResolvedValueOnce([{ key_label: 'integrator-a', requests: '1' }]);
+    mockQuery.mockResolvedValueOnce({ rows: [{ has_ever_recorded: true }] });
+
+    const req = createMockRequest('GET', '/api/v1/developer/usage', {
+      headers: { 'x-dashboard-read': '1' },
+    });
+    await GET(req);
+
+    const everRecordedCall = mockQuery.mock.calls[2] as [string, unknown[] | undefined];
+    expect(everRecordedCall[0]).toMatch(/EXISTS\s*\(\s*SELECT 1 FROM skynet\.api_usage_events\s*\)/i);
+    expect(everRecordedCall[0]).not.toMatch(/INTERVAL/i);
   });
 });
 

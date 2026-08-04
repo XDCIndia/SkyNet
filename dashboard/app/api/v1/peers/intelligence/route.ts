@@ -25,11 +25,38 @@ export const dynamic = 'force-dynamic';
  * Issue #162 / SEC-006: optional auth. Anonymous callers receive aggregates
  * and the graph without peer identities (enodes are masked); authenticated
  * callers get full peer details.
+ *
+ * #883: skynet.peer_snapshots is populated exclusively by the Go agent's
+ * admin_peers probe (see services/peer-mesh.ts), and only ~3 of 851 fleet
+ * nodes currently run that agent (the peer-detail fix lands fleet-wide only
+ * once binaries are redistributed via #890). With 0 rows fleet-wide, every
+ * derived field here — graph, peers, isolation, and especially `geo.level`
+ * — used to read as a genuine measurement of a well-connected, undispersed
+ * fleet. `measured`/`unmeasuredReason` below disclose the coverage gap; the
+ * worst instance was `geo.level: 'low'` (a "low concentration risk"
+ * verdict) computed from zero peers — fixed at the source in
+ * lib/peer-intelligence.ts's computeGeoConcentration(), which now reports
+ * `measured: false, level: null` instead of defaulting to 'low'.
  */
 export async function GET(request: NextRequest) {
   try {
     const auth = await authenticateRequest(request);
     const isAuthenticated = auth.valid;
+
+    // All-time existence check (no time window) — a windowed query
+    // returning zero rows cannot by itself distinguish "no agent has ever
+    // reported peer telemetry" from "genuinely nothing new in this 30-minute
+    // window". Same convention as services/peer-mesh.ts's getMeshDataState()
+    // and app/api/v1/consensus/gap-blocks/route.ts's everRecordedResult.
+    const everRecordedResult = await query(
+      `SELECT EXISTS (SELECT 1 FROM skynet.peer_snapshots) as has_ever_recorded`
+    );
+    const peerSnapshotsHasWriter = everRecordedResult.rows[0]?.has_ever_recorded === true;
+    const unmeasuredReason = peerSnapshotsHasWriter
+      ? undefined
+      : 'skynet.peer_snapshots has never been populated fleet-wide: only agent-monitored ' +
+        'nodes report peer telemetry (~3 of 851 nodes today; see #890), so graph/peers/geo/' +
+        'isolation below reflect a coverage gap, not a measured fleet-wide topology.';
 
     const nodesResult = await query(
       `SELECT id, name
@@ -134,7 +161,10 @@ export async function GET(request: NextRequest) {
       peers: isAuthenticated
         ? peers
         : peers.map((peer) => ({ ...peer, enode: alias(peer.enode) })),
-      geo,
+      geo: {
+        ...geo,
+        ...(geo.measured ? {} : { unmeasuredReason }),
+      },
       isolation,
       summary: {
         fleetNodes: fleetNodes.length,
@@ -144,6 +174,9 @@ export async function GET(request: NextRequest) {
         unstablePeers: peers.filter((p) => p.unstable).length,
         isolationRisks: isolation.length,
       },
+      // #883: whole-response coverage disclosure — see module doc above.
+      measured: peerSnapshotsHasWriter,
+      ...(peerSnapshotsHasWriter ? {} : { unmeasuredReason }),
       timestamp: new Date().toISOString(),
     });
   } catch (error) {
