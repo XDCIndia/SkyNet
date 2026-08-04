@@ -3,6 +3,7 @@ import {
   encodeDrillCalldata,
   decodeRevertReason,
   resolveRehearsalRpc,
+  rehearsalTargetError,
   runSecurityDrill,
   rowToDrill,
   SECURITY_DRILL_COLUMNS,
@@ -132,6 +133,71 @@ describe('resolveRehearsalRpc (#742)', () => {
     );
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.error).toMatch(/no rehearsal RPC/);
+  });
+
+  // ── #965 follow-up: narrow rehearsal-target host guard ──────────────────
+  // This is the case that proves the fix did NOT just reach for
+  // guardedFetch: the metadata address must be refused while loopback (the
+  // feature's actual, documented rehearsal target) is still permitted.
+
+  it('refuses the cloud metadata address as an explicit rehearsal target', () => {
+    const res = resolveRehearsalRpc(
+      { chainId: 50, rehearsalRpcUrl: 'http://169.254.169.254/latest/meta-data/iam/security-credentials/' },
+      { rpcUrlForChain: urlForChain }
+    );
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.error).toMatch(/private\/link-local\/reserved/);
+  });
+
+  it('still permits loopback (127.0.0.1) as an explicit rehearsal target', () => {
+    const res = resolveRehearsalRpc(
+      { chainId: 50, rehearsalRpcUrl: FORK_RPC },
+      { rpcUrlForChain: urlForChain }
+    );
+    expect(res).toEqual({ ok: true, url: FORK_RPC });
+  });
+
+  it('refuses the wider link-local range and other private ranges beyond loopback', () => {
+    for (const url of [
+      'http://169.254.1.1:8545',   // link-local, not just the metadata IP itself
+      'http://10.0.0.5:8545',      // RFC1918
+      'http://172.16.0.5:8545',    // RFC1918
+      'http://192.168.1.5:8545',   // RFC1918
+      'http://100.64.0.5:8545',    // CGNAT
+    ]) {
+      const res = resolveRehearsalRpc({ chainId: 50, rehearsalRpcUrl: url }, { rpcUrlForChain: urlForChain });
+      expect(res.ok).toBe(false);
+    }
+  });
+
+  it('permits localhost and ::1 in addition to 127.0.0.1', () => {
+    for (const url of ['http://localhost:8545', 'http://[::1]:8545']) {
+      const res = resolveRehearsalRpc({ chainId: 50, rehearsalRpcUrl: url }, { rpcUrlForChain: urlForChain });
+      expect(res.ok).toBe(true);
+    }
+  });
+
+  it('permits an ordinary public host as an explicit fork RPC', () => {
+    const res = resolveRehearsalRpc(
+      { chainId: 50, rehearsalRpcUrl: 'https://fork.example.com:8545' },
+      { rpcUrlForChain: urlForChain }
+    );
+    expect(res).toEqual({ ok: true, url: 'https://fork.example.com:8545' });
+  });
+});
+
+describe('rehearsalTargetError (#965 follow-up)', () => {
+  it('refuses the metadata address and permits loopback directly', () => {
+    expect(rehearsalTargetError('http://169.254.169.254/')).toMatch(/private\/link-local\/reserved/);
+    expect(rehearsalTargetError('http://127.0.0.1:8545')).toBeNull();
+  });
+
+  it('refuses a non-http(s) protocol', () => {
+    expect(rehearsalTargetError('file:///etc/passwd')).toMatch(/unsupported protocol/);
+  });
+
+  it('refuses an unparseable URL', () => {
+    expect(rehearsalTargetError('not a url')).toMatch(/not a valid URL/);
   });
 });
 
@@ -272,6 +338,26 @@ describe('runSecurityDrill (#742)', () => {
     expect(res.status).toBe('failed');
     expect(ctx.updates[0]!.params[1]).toBe('failed');
     expect(String(ctx.updates[0]!.params[5])).toMatch(/eth_call failed/);
+  });
+
+  it('refuses to rehearse (no RPC call at all) when rehearsal_rpc_url targets the cloud metadata address', async () => {
+    const ctx = makeCtx(
+      [drillRow({ rehearsal_rpc_url: 'http://169.254.169.254/latest/meta-data/iam/security-credentials/' })],
+      PASS_RPC
+    );
+    const res = await runSecurityDrill(7, 'ops', { queryFn: ctx.queryFn, fetchImpl: ctx.fetchImpl });
+    expect(res.ok).toBe(false);
+    expect(res.status).toBe('failed');
+    expect(String(ctx.updates[0]!.params[5])).toMatch(/private\/link-local\/reserved/);
+    expect(ctx.rpcCalls).toHaveLength(0);
+  });
+
+  it('still runs a drill whose rehearsal_rpc_url is loopback (the legitimate local-fork case)', async () => {
+    const ctx = makeCtx([drillRow({ rehearsal_rpc_url: FORK_RPC })], PASS_RPC);
+    const res = await runSecurityDrill(7, 'ops', { queryFn: ctx.queryFn, fetchImpl: ctx.fetchImpl });
+    expect(res.ok).toBe(true);
+    expect(res.status).toBe('passed');
+    expect(ctx.rpcCalls.length).toBeGreaterThan(0);
   });
 
   it('refuses to rehearse when the fork URL is the main RPC', async () => {
