@@ -3,7 +3,7 @@ import { withTransaction, query } from '@/lib/db';
 import { hashApiKey } from '@/lib/api-keys';
 import { createErrorResponse, withErrorHandling } from '@/lib/errors';
 import { logger } from '@/lib/logger';
-import { getClientIP } from '@/lib/rate-limiter';
+import { getClientIP, UNTRUSTED_CLIENT_IP } from '@/lib/rate-limiter';
 import { chainIdForNetwork } from '@/lib/chain-id';
 import { extractFingerprintIp } from '@/lib/fingerprint';
 import { hostValidationError } from '@/lib/public-host';
@@ -139,6 +139,7 @@ async function postHandler(request: NextRequest) {
 
   type IdentifyResult =
     | { rejected: true }
+    | { ipCheckUnavailable: true }
     | { hostRejected: true; reason: string }
     | { capped: true; scope: 'global' | 'per_ip'; peerIp: string }
     | { nodeId: string; name: string; apiKey: string; isNew: false }
@@ -172,7 +173,35 @@ async function postHandler(request: NextRequest) {
         // attacker cannot complete TCP from the victim's IP and receive the
         // response; a legitimate restart from the same host/NAT still works.
         const fingerprintIp = extractFingerprintIp(data.fingerprint);
-        if (!fingerprintIp || peerIp === 'unknown' || peerIp !== fingerprintIp) {
+        if (!fingerprintIp) {
+          logger.warn('Node identity recovery rejected: fingerprint has no IP component', {
+            nodeId: existingNode.id,
+            matchedBy: 'fingerprint',
+          });
+          return { rejected: true as const };
+        }
+
+        // #1068: peerIp === UNTRUSTED_CLIENT_IP means RATE_LIMIT_TRUST_PROXY_HOPS
+        // is not configured at all, so this check cannot be evaluated — that is
+        // a deployment/config fact, not evidence this recovery attempt is
+        // fraudulent. Treating it as a mismatch (the prior behavior) silently
+        // and permanently denies every recovery on any environment that forgot
+        // the env var, indistinguishable from an actual IP-mismatch attack —
+        // "nodes mysteriously can't recover" with no signal pointing at the
+        // real cause. Refuse to *evaluate* the check instead: recovery still
+        // does not succeed here (the #534 IP-binding invariant cannot be
+        // verified, so we must not fail open), but the caller and the logs
+        // get a distinct, honest reason rather than a generic denial.
+        if (peerIp === UNTRUSTED_CLIENT_IP) {
+          logger.error(
+            'Node identity recovery cannot be evaluated: peer IP is not determinable ' +
+            '(RATE_LIMIT_TRUST_PROXY_HOPS is not configured)',
+            { nodeId: existingNode.id }
+          );
+          return { ipCheckUnavailable: true as const };
+        }
+
+        if (peerIp === 'unknown' || peerIp !== fingerprintIp) {
           logger.warn('Node identity recovery rejected: peer IP mismatch', {
             nodeId: existingNode.id,
             matchedBy: 'fingerprint',
@@ -252,19 +281,6 @@ async function postHandler(request: NextRequest) {
       // as the recovery path: a naive split('@')[1] keeps the
       // `:client:network` suffix, which then fails host validation below.
       const hostIp = data.ip || extractFingerprintIp(data.fingerprint) || 'unknown';
-
-      // R9: hostIp is stored verbatim on the new node row, and server-side
-      // jobs (lib/collector.ts) POST JSON-RPC to every active node's host —
-      // the same blind-SSRF primitive #548 closed on /register. Apply the
-      // identical guard here. 'unknown' means no fetchable host was supplied.
-      // (The recovery path above never stores a host, so it is not gated —
-      // gating it would also break private-fleet recovery behind NAT.)
-      if (hostIp !== 'unknown') {
-        const hostError = hostValidationError(hostIp);
-        if (hostError) {
-          return { hostRejected: true as const, reason: hostError };
-        }
-      }
 
       // R9: hostIp is stored verbatim on the new node row, and server-side
       // jobs (lib/collector.ts) POST JSON-RPC to every active node's host —
@@ -385,6 +401,23 @@ async function postHandler(request: NextRequest) {
       );
     }
 
+    if ('ipCheckUnavailable' in result) {
+      // #1068: distinct from 'rejected' above — this is not a failed
+      // mismatch check, it is an inability to evaluate the check at all
+      // (RATE_LIMIT_TRUST_PROXY_HOPS unconfigured). 503 signals a transient,
+      // operator-fixable condition rather than a rejected credential; the
+      // real cause is logged server-side only (see the ipCheckUnavailable
+      // branch above) so this response does not disclose internals.
+      return NextResponse.json(
+        {
+          success: false,
+          error: 'Identity recovery is temporarily unavailable',
+          code: 'IP_VERIFICATION_UNAVAILABLE',
+        },
+        { status: 503 }
+      );
+    }
+
     if ('capped' in result) {
       // #1050: surface the burst as an operator-facing alert (fingerprint
       // deduped, so a sustained burst only creates one active row) rather
@@ -427,12 +460,15 @@ async function postHandler(request: NextRequest) {
       message,
     }, { status: result.isNew ? 201 : 200 });
 
-  } catch (error: any) {
-    console.error('Node identity error:', error);
+  } catch (error) {
+    // #1051: do not echo error.message to the caller — it can carry
+    // internal detail (driver/query errors, stack fragments). Log the full
+    // error server-side only and return a generic message.
+    logger.error('Node identity error', error as Error);
     return NextResponse.json(
-      { 
-        success: false, 
-        error: error.message || 'Identity verification failed' 
+      {
+        success: false,
+        error: 'Identity verification failed',
       },
       { status: 500 }
     );

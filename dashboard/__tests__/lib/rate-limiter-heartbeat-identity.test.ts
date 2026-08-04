@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { getHeartbeatIdentifier, getIdentifierForTier } from '@/lib/rate-limiter';
+import { getHeartbeatIdentifier, getIdentifierForTier, UNTRUSTED_CLIENT_IP } from '@/lib/rate-limiter';
 
 function reqWith(headers: Record<string, string>): Request {
   return new Request('http://localhost/api/v1/nodes/heartbeat', { headers });
@@ -23,8 +23,8 @@ describe('getHeartbeatIdentifier — x-node-id is never bucket-key material (#10
       )
     );
     // No API key and no trusted proxy configured -> every rotation collapses
-    // into the same shared IP-based bucket ('ip:unknown'), not one bucket
-    // per asserted node-id.
+    // into the same shared IP-based bucket ('ip:untrusted', #1068), not one
+    // bucket per asserted node-id.
     expect(ids.size).toBe(1);
   });
 
@@ -54,7 +54,9 @@ describe('getHeartbeatIdentifier — x-node-id is never bucket-key material (#10
 
   it('unauthenticated callers fall back to IP-based limiting', () => {
     delete process.env.RATE_LIMIT_TRUST_PROXY_HOPS;
-    expect(getHeartbeatIdentifier(reqWith({ 'x-real-ip': '203.0.113.5' }))).toBe('ip:unknown');
+    expect(getHeartbeatIdentifier(reqWith({ 'x-real-ip': '203.0.113.5' }))).toBe(
+      `ip:${UNTRUSTED_CLIENT_IP}`
+    );
   });
 
   it('unauthenticated callers get their real IP-based bucket when a trusted proxy is configured', () => {

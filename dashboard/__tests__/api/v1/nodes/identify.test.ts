@@ -3,6 +3,22 @@ import { POST } from '@/app/api/v1/nodes/identify/route';
 import { createMockRequest, mockWithTransaction, mockQuery } from '@/lib/test-utils';
 import { extractFingerprintIp } from '@/lib/fingerprint';
 import { hashApiKey } from '@/lib/api-keys';
+import * as publicHost from '@/lib/public-host';
+
+// #1056: hostValidationError used to be called from two identical guard
+// blocks in a row on the new-registration path. A rejecting call short-
+// circuits (returns before the second block), so the duplication was only
+// ever OBSERVABLE as an extra call when the host is actually accepted. Wrap
+// it in a spy (forwarding to the real implementation, so behavior/return
+// values are untouched) to assert call count without touching
+// lib/public-host.ts itself.
+vi.mock('@/lib/public-host', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/public-host')>();
+  return {
+    ...actual,
+    hostValidationError: vi.fn(actual.hostValidationError),
+  };
+});
 
 describe('extractFingerprintIp (#534)', () => {
   it('parses coinbase@IP:client:network', () => {
@@ -434,5 +450,165 @@ describe('POST /api/v1/nodes/identify — #1050 registration caps', () => {
     // Recovery never queries the cap-check SQL — only 3 client.query calls total.
     expect(calls.length).toBe(3);
     expect(calls.some((c) => c.sql.includes('total_auto'))).toBe(false);
+  });
+});
+
+// ── #1068: peer IP cannot be evaluated (RATE_LIMIT_TRUST_PROXY_HOPS unset) ──
+//
+// This is a THIRD sibling describe block, alongside the two above — it
+// deliberately does NOT set RATE_LIMIT_TRUST_PROXY_HOPS, unlike both other
+// blocks. Before #1068, getClientIP() returning 'unknown' in this situation
+// was treated identically to "the peer IP did not match the fingerprint" —
+// every recovery attempt got a 403 'Identity verification failed', with no
+// way for an operator to tell "this is a real mismatch" apart from "this
+// environment forgot to set the env var". That is exactly the bug: a
+// restarted node behind a mis-configured/unconfigured proxy could NEVER
+// recover, indistinguishable from an attack.
+//
+// The fix separates the two: getClientIP() now returns the distinct
+// UNTRUSTED_CLIENT_IP sentinel when hops aren't configured, and the route
+// treats that as "cannot evaluate this check" (503,
+// IP_VERIFICATION_UNAVAILABLE) rather than "evaluated and it didn't match"
+// (403, rejected). Recovery still does not succeed either way — the #534
+// IP-binding invariant cannot be verified without a trustworthy peer IP —
+// but the caller and the logs get an honest, distinct reason.
+describe('POST /api/v1/nodes/identify — #1068 peer IP cannot be evaluated', () => {
+  const ORIGINAL_TRUST_PROXY_HOPS = process.env.RATE_LIMIT_TRUST_PROXY_HOPS;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    delete process.env.RATE_LIMIT_TRUST_PROXY_HOPS;
+  });
+
+  afterEach(() => {
+    if (ORIGINAL_TRUST_PROXY_HOPS === undefined) {
+      delete process.env.RATE_LIMIT_TRUST_PROXY_HOPS;
+    } else {
+      process.env.RATE_LIMIT_TRUST_PROXY_HOPS = ORIGINAL_TRUST_PROXY_HOPS;
+    }
+  });
+
+  it('responds 503 IP_VERIFICATION_UNAVAILABLE for an existing node, NOT 403 "Identity verification failed"', async () => {
+    const calls = await runTransaction([
+      {
+        rows: [{
+          id: '660e8400-e29b-41d4-a716-446655440000',
+          name: 'some-node',
+          agent_key: 'xdc_somekey',
+          fingerprint: FINGERPRINT,
+        }],
+      }, // SELECT by fingerprint → existing node
+    ]);
+
+    const req = createMockRequest('POST', '/api/v1/nodes/identify', {
+      body: validBody(),
+      // Even the correct peer IP is irrelevant here — with no trusted proxy
+      // hop configured, getClientIP() never reads this header at all.
+      headers: { 'x-forwarded-for': PUBLIC_IP },
+    });
+
+    const res = await POST(req, {} as never);
+    const data = await res.json();
+
+    expect(res.status).toBe(503);
+    expect(data.success).toBe(false);
+    expect(data.code).toBe('IP_VERIFICATION_UNAVAILABLE');
+    // Distinct from the genuine-mismatch rejection path (#534) — must not be
+    // conflated with, or reuse, that message.
+    expect(data.error).not.toBe('Identity verification failed');
+    expect(res.status).not.toBe(403);
+    // No credential minted or leaked; the transaction never got past the
+    // fingerprint lookup.
+    expect(JSON.stringify(data)).not.toContain('xdc_somekey');
+    expect(calls.length).toBe(1);
+  });
+
+  it('never returns 200 (does not fail open) for an existing node when the peer IP cannot be evaluated', async () => {
+    await runTransaction([
+      {
+        rows: [{
+          id: '660e8400-e29b-41d4-a716-446655440000',
+          name: 'some-node',
+          agent_key: 'xdc_somekey',
+          fingerprint: FINGERPRINT,
+        }],
+      },
+    ]);
+
+    const req = createMockRequest('POST', '/api/v1/nodes/identify', {
+      body: validBody(),
+      headers: { 'x-forwarded-for': PUBLIC_IP },
+    });
+
+    const res = await POST(req, {} as never);
+    expect(res.status).not.toBe(200);
+  });
+});
+
+// ── #1051: error-path info disclosure ────────────────────────────────────
+//
+// The unhandled-exception path returned `error.message` verbatim in the
+// 500 response — any detail an internal error happens to carry (driver
+// errors, query fragments) was disclosed to the caller. The fix logs the
+// full error server-side only and always returns a fixed, generic message.
+describe('POST /api/v1/nodes/identify — #1051 error-path info disclosure', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('does not leak the internal exception message in the 500 response body', async () => {
+    const sensitiveDetail = 'relation "skynet.super_secret_internal_table" does not exist — connection string postgres://internal-user:hunter2@10.0.0.9/skynet';
+    mockWithTransaction.mockImplementation(() => {
+      throw new Error(sensitiveDetail);
+    });
+
+    const req = createMockRequest('POST', '/api/v1/nodes/identify', {
+      body: validBody(),
+    });
+
+    const res = await POST(req, {} as never);
+    const data = await res.json();
+
+    expect(res.status).toBe(500);
+    expect(data.success).toBe(false);
+    expect(data.error).toBe('Identity verification failed');
+    expect(JSON.stringify(data)).not.toContain(sensitiveDetail);
+    expect(JSON.stringify(data)).not.toContain('hunter2');
+  });
+});
+
+// ── #1056: duplicated SSRF host-validation guard ─────────────────────────
+//
+// hostValidationError(hostIp) used to be called from two back-to-back,
+// identical guard blocks. A rejection short-circuits on the first call (so
+// the rejected-host test above can't distinguish the two versions), but a
+// successful registration runs every guard unconditionally — that's where
+// the duplication was actually observable, and where the two copies could
+// silently drift apart over time.
+describe('POST /api/v1/nodes/identify — #1056 duplicated host-validation guard', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('calls hostValidationError exactly once per new registration, not twice', async () => {
+    const nodeId = 'aa0e8400-e29b-41d4-a716-446655440000';
+    await runTransaction([
+      { rows: [] }, // SELECT by fingerprint → no existing node
+      { rows: [{ total_auto: '0', recent_from_ip: '0' }] }, // #1050 cap check
+      { rows: [{ id: nodeId, name: 'xdc-geth-abc', created_at: new Date() }] }, // INSERT node
+      { rows: [] }, // INSERT api_keys
+      { rows: [] }, // UPDATE agent_key
+    ]);
+
+    const req = createMockRequest('POST', '/api/v1/nodes/identify', {
+      body: validBody(),
+    });
+
+    const res = await POST(req, {} as never);
+    expect(res.status).toBe(201);
+
+    const spy = publicHost.hostValidationError as unknown as ReturnType<typeof vi.fn>;
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy).toHaveBeenCalledWith(PUBLIC_IP);
   });
 });
