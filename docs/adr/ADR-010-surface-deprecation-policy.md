@@ -79,7 +79,13 @@ Deliberately unset, because guessing these would make the policy look decided wh
 1. **Ownership-claim window.** 7 days? 30? Long enough to be fair, short enough to finish.
 2. **"Unused" definition.** Zero requests over what period, excluding health checks and self-traffic? Item 1's instrumentation has never collected a row — `skynet.api_usage_events` has a read route and aggregate/quota logic but **no writer** — so this cannot be measured yet at all.
 3. **The `app/` vs `app/v2/` duplication.** 12 of 13 v2 pages duplicate v1. One tree should win. ADR-002 declares a canonical UI tree; whether that decision still stands, and which tree it favours, is a prerequisite for deleting the other.
-4. **Whether `mobile/`, `ml/` and the two SDKs are in scope.** `mobile/`'s product was closed as not-required in #432, yet the directory is maintained and carries 27 npm advisories requiring an Expo major-version jump (#990).
+4. **Whether `mobile/`, `ml/` and the two SDKs are in scope.** `mobile/` carries 27 npm advisories that would need an Expo major-version jump to clear (#990), and nothing in this repo builds, tests or ships it — no root `package.json`, no CI job, no deploy step references it.
+
+   **Correction, 2026-08-04.** The first revision of this ADR said *"`mobile/`'s product was closed as not-required in #432"*. That was a misreading on my part and is withdrawn. #432 is **"Mobile Incident Commander"** — a *feature expansion* on top of the existing app (push notifications, one-tap restart, offline cache, biometric login). It was closed for **capacity**, citing ADR-009's ~2.5–3× oversubscription, and says explicitly: *"This is a scope decision, not a judgement that the idea is bad… Reopen if it becomes a priority."* So it declined the **next increment**, not the existing directory.
+
+   Evidence the app is not abandoned: commit `f4bcdc6` (#983/#1015, **2026-08-03**) — *"stop baking dashboard API key into mobile bundle"* — landed **six days after** #432 closed. A security fix of that kind presupposes someone runs the app against a real dashboard with a real key, which is the *named user* Rule 2 asks for rather than an implied audience.
+
+   This matters for how Rule 1 applies here: the burden of proof sits on keeping, but for `mobile/` that burden appears to have been met. On the evidence, "keep and record the 27 as an accepted build-time-tooling risk" is better supported than either deleting it or spending a seven-major-version migration on advisories that never reach the shipped bundle. Still the owner's threshold to set.
 
 ## 5. Related
 
