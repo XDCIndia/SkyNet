@@ -16,6 +16,7 @@ import { Server as NetServer } from 'http';
 import { Server as SocketIOServer, Socket } from 'socket.io';
 import WebSocket from 'ws';
 import { query } from '@/lib/db';
+import { hostValidationError } from '@/lib/public-host';
 
 // Socket.io server instance (singleton)
 let io: SocketIOServer | null = null;
@@ -178,7 +179,7 @@ function startDirectWSBridge(): void {
   }, 5 * 60 * 1000);
 }
 
-async function connectAllNodeWS(): Promise<void> {
+export async function connectAllNodeWS(): Promise<void> {
   try {
     const result = await query(`
       SELECT id, name, ws_url
@@ -198,8 +199,41 @@ async function connectAllNodeWS(): Promise<void> {
   }
 }
 
-function connectNodeWS(nodeId: string, nodeName: string, wsUrl: string): void {
+/**
+ * SECURITY (#965 follow-up): ws_url is a DB-sourced, node-supplied value
+ * (skynet.nodes.ws_url) that was connected to with NO host screening at
+ * all — loopback, RFC1918 private ranges, and the cloud metadata address
+ * (169.254.169.254) all worked. This isn't a fetch(), so lib/guarded-fetch.ts
+ * never covered it, and #965 itself only scoped "fetch" call sites — this
+ * was flagged as a related-but-separate follow-up when that wave closed.
+ *
+ * Reuse the existing write-time SSRF screen (lib/public-host.ts,
+ * hostValidationError — the same check node registration and replication
+ * sinks already use) rather than writing a third host-checking
+ * implementation. hostValidationError() only accepts http/https URLs, so
+ * ws:/wss: schemes are translated to their http/https equivalents before
+ * the check: the SSRF risk from an outbound `ws://internal-host` connection
+ * is identical to an outbound `http://internal-host` fetch, and the
+ * underlying host rules (loopback/RFC1918/link-local/CGNAT/reserved) do not
+ * depend on which protocol carries them.
+ *
+ * Unlike lib/security-drills.ts's rehearsal-target guard, loopback is NOT
+ * carved out here — there is no legitimate reason a node's own WebSocket
+ * endpoint would be the dashboard server's own loopback interface.
+ */
+function wsHostError(wsUrl: string): string | null {
+  const httpEquivalent = wsUrl.replace(/^wss:\/\//i, 'https://').replace(/^ws:\/\//i, 'http://');
+  return hostValidationError(httpEquivalent);
+}
+
+export function connectNodeWS(nodeId: string, nodeName: string, wsUrl: string): void {
   if (nodeWSConnections.has(nodeId)) return; // already connected
+
+  const hostError = wsHostError(wsUrl);
+  if (hostError) {
+    console.error(`[WS Bridge] Refusing to connect to node ${nodeName} (${nodeId}): ${hostError}`, { wsUrl });
+    return;
+  }
 
   let ws: WebSocket;
   try {

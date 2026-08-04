@@ -20,12 +20,17 @@
  *
  * Rehearsal target: an explicit fork RPC (rehearsal_rpc_url — e.g. an
  * anvil/hardhat fork of mainnet) or, when unset, the Apothem testnet
- * endpoint. Safety guard: a drill NEVER runs when its resolved rehearsal URL
- * equals the configured main RPC for the drill's chain_id — "rehearsing"
- * against mainnet itself is exactly the accident this feature exists to
- * prevent. Note eth_call never mutates state even there, but the guard keeps
- * the drill semantics honest: a green rehearsal must come from an isolated
- * chain.
+ * endpoint. Safety guards on the resolved URL (resolveRehearsalRpc, below):
+ * (1) a drill NEVER runs when its resolved rehearsal URL equals the
+ * configured main RPC for the drill's chain_id — "rehearsing" against
+ * mainnet itself is exactly the accident this feature exists to prevent;
+ * note eth_call never mutates state even there, but the guard keeps the
+ * drill semantics honest: a green rehearsal must come from an isolated
+ * chain. (2) #965 follow-up: an explicit rehearsal_rpc_url (admin-settable,
+ * DB-sourced) is also refused when it targets the cloud metadata address,
+ * the wider link-local range, or another private-network host beyond
+ * loopback — see rehearsalTargetError, below. Loopback stays allowed: it is
+ * this feature's actual, documented target.
  *
  * Degradation contract: no RPC or DB failure may throw out of
  * runSecurityDrill(); failures are recorded on the row (status 'failed',
@@ -214,11 +219,134 @@ function normalizeUrl(url: string): string {
   return url.trim().toLowerCase().replace(/\/+$/, '');
 }
 
+// ─────────────────────────────────────────────────────────────
+// Rehearsal target host guard (#965 follow-up)
+//
+// drill.rehearsalRpcUrl is an admin-settable DB column
+// (skynet.security_response_drills.rehearsal_rpc_url) validated only as
+// z.string().url() at write time (app/api/v1/security-drills/route.ts) —
+// exactly the "DB-sourced URL, fetched later with no resolve-time recheck"
+// shape #965 exists to close. It is deliberately NOT run through
+// lib/guarded-fetch.ts: that guard refuses loopback/RFC1918/link-local
+// targets outright, but this feature's entire purpose is rehearsing against
+// a LOCAL anvil/hardhat fork — almost always http://127.0.0.1:PORT (see
+// FORK_RPC in __tests__/lib/security-drills.test.ts). Wrapping this call in
+// the shared guard as-is would fail every legitimate drill, not just
+// malicious ones.
+//
+// So this is a narrower, purpose-built check instead:
+//   - REFUSED: the cloud metadata address 169.254.169.254 and the wider
+//     link-local range 169.254.0.0/16 it lives in — the target with real
+//     consequences on a cloud host, and never a legitimate rehearsal target.
+//   - REFUSED: other private/reserved ranges beyond loopback (10.0.0.0/8,
+//     172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10 CGNAT, multicast/reserved).
+//     The documented legitimate target is loopback on the SAME host running
+//     this process; reaching some OTHER host's private address is not a
+//     rehearsal, it's the SSRF pivot this guard exists to stop. A rehearsal
+//     admin (or a hijacked admin session, since /run only requires 'admin'
+//     auth) has no legitimate reason to point a drill at an internal
+//     service on the private network.
+//   - ALLOWED: loopback (127.0.0.0/8, ::1, localhost) — the feature's actual
+//     use case — and ordinary public hostnames (e.g. a real Apothem/testnet
+//     fork endpoint).
+//
+// IPv6 handling is intentionally minimal (loopback + link-local + ULA) to
+// match the same residual-risk posture as the rest of this admin-gated,
+// defense-in-depth guard — full DNS-rebinding protection is out of scope
+// here for the same reason it's out of scope for guardedFetch's residual
+// note (lib/guarded-fetch.ts).
+// ─────────────────────────────────────────────────────────────
+
+/** [network, prefixLength] ranges refused as rehearsal targets — everything
+ *  private/reserved EXCEPT loopback, which this feature legitimately needs. */
+const REFUSED_REHEARSAL_V4_RANGES: Array<[number, number]> = [
+  [0x0a000000, 8],   // 10.0.0.0/8
+  [0x64400000, 10],  // 100.64.0.0/10 CGNAT
+  [0xa9fe0000, 16],  // 169.254.0.0/16 link-local, incl. cloud metadata 169.254.169.254
+  [0xac100000, 12],  // 172.16.0.0/12
+  [0xc0a80000, 16],  // 192.168.0.0/16
+  [0xe0000000, 4],   // 224.0.0.0/4 multicast
+  [0xf0000000, 4],   // 240.0.0.0/4 reserved
+];
+
+function parseIpv4Literal(host: string): number | null {
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (!m) return null;
+  let n = 0;
+  for (let i = 1; i <= 4; i++) {
+    const octet = parseInt(m[i] as string, 10);
+    if (octet > 255) return null;
+    n = n * 256 + octet;
+  }
+  return n >>> 0;
+}
+
+function isRefusedRehearsalIpv4(n: number): boolean {
+  return REFUSED_REHEARSAL_V4_RANGES.some(([network, prefix]) => {
+    const mask = prefix === 0 ? 0 : (0xffffffff << (32 - prefix)) >>> 0;
+    return (n & mask) === (network & mask);
+  });
+}
+
+function isRefusedRehearsalIpv6(host: string): boolean {
+  const h = host.toLowerCase();
+  const head = h.split(':')[0] ?? '';
+  const first = parseInt(head || '0', 16);
+  if (isNaN(first)) return false;
+  if ((first & 0xffc0) === 0xfe80) return true; // fe80::/10 link-local
+  if ((first & 0xfe00) === 0xfc00) return true; // fc00::/7 ULA (private)
+  return false;
+}
+
+/**
+ * Returns a human-readable refusal reason when `raw` is not a safe rehearsal
+ * target, or null when it is acceptable. See the header comment above for
+ * exactly what is blocked and why loopback stays allowed.
+ */
+export function rehearsalTargetError(raw: string): string | null {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return 'rehearsal_rpc_url is not a valid URL';
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    return `unsupported protocol "${url.protocol}" on rehearsal_rpc_url — only http/https allowed`;
+  }
+
+  let host = url.hostname;
+  if (host.startsWith('[') && host.endsWith(']')) host = host.slice(1, -1);
+  while (host.endsWith('.')) host = host.slice(0, -1);
+  const lower = host.toLowerCase();
+
+  // Loopback — the legitimate target for this feature. Allowed.
+  if (lower === 'localhost' || lower.endsWith('.localhost') || lower === '::1') return null;
+
+  const v4 = parseIpv4Literal(host);
+  if (v4 !== null) {
+    if (((v4 & 0xff000000) >>> 0) === 0x7f000000) return null; // 127.0.0.0/8 loopback
+    if (isRefusedRehearsalIpv4(v4)) {
+      return `rehearsal_rpc_url targets a private/link-local/reserved address (${host}) — refused; drills must rehearse against loopback or a public endpoint, not an internal host`;
+    }
+    return null;
+  }
+
+  if (host.includes(':') && isRefusedRehearsalIpv6(host)) {
+    return `rehearsal_rpc_url targets a private/link-local address (${host}) — refused; drills must rehearse against loopback or a public endpoint, not an internal host`;
+  }
+
+  return null;
+}
+
 /**
  * Resolve the RPC URL the drill rehearses against. Never returns the
  * configured main RPC for the drill's chain_id: an explicit fork URL that
  * points at mainnet, or Apothem resolution accidentally returning it, is
- * refused — a rehearsal must run on an isolated chain.
+ * refused — a rehearsal must run on an isolated chain. Also refuses an
+ * explicit fork URL that targets the cloud metadata address or another
+ * private network host beyond loopback (see rehearsalTargetError above);
+ * the resolved Apothem/testnet fallback is operator/env-configured, not
+ * admin-writable, so it is not re-screened here.
  */
 export function resolveRehearsalRpc(
   drill: Pick<SecurityDrill, 'chainId' | 'rehearsalRpcUrl'>,
@@ -228,6 +356,10 @@ export function resolveRehearsalRpc(
   const mainnetUrl = urlForChain(drill.chainId);
 
   if (drill.rehearsalRpcUrl) {
+    const targetError = rehearsalTargetError(drill.rehearsalRpcUrl);
+    if (targetError) {
+      return { ok: false, error: targetError };
+    }
     if (mainnetUrl && normalizeUrl(drill.rehearsalRpcUrl) === normalizeUrl(mainnetUrl)) {
       return {
         ok: false,
@@ -258,15 +390,14 @@ export function resolveRehearsalRpc(
 // ─────────────────────────────────────────────────────────────
 
 /**
- * SECURITY (#965 wave 3 — reviewed, deliberately NOT converted to
- * guardedFetch): jsonRpcCall()'s rpcUrl argument, as called from
- * runSecurityDrill() below, is resolveRehearsalRpc()'s output —
- * ultimately drill.rehearsalRpcUrl, an admin-settable DB column
- * (skynet.security_response_drills.rehearsal_rpc_url) validated only as
- * z.string().url() at write time (app/api/v1/security-drills/route.ts).
- * That is exactly the "DB-sourced URL, fetched again later with no
- * resolve-time recheck" shape #965 exists to close everywhere else — see
- * lib/guarded-fetch.ts.
+ * SECURITY (#965 — reviewed, deliberately NOT converted to guardedFetch):
+ * jsonRpcCall()'s rpcUrl argument, as called from runSecurityDrill() below,
+ * is resolveRehearsalRpc()'s output — ultimately drill.rehearsalRpcUrl, an
+ * admin-settable DB column (skynet.security_response_drills.rehearsal_rpc_url)
+ * validated only as z.string().url() at write time
+ * (app/api/v1/security-drills/route.ts). That is exactly the "DB-sourced
+ * URL, fetched again later with no resolve-time recheck" shape #965 exists
+ * to close everywhere else — see lib/guarded-fetch.ts.
  *
  * It is NOT wrapped in guardedFetch() here because guardedFetch refuses
  * loopback/RFC1918/link-local targets, and THIS feature's entire purpose is
@@ -276,20 +407,13 @@ export function resolveRehearsalRpc(
  * else. Wrapping this call in the shared guard as-is would make every
  * legitimate drill run fail, not just malicious ones.
  *
- * Residual risk, accepted for now rather than silently ignored: running a
- * drill requires 'admin' auth (app/api/v1/security-drills/[id]/run/
- * route.ts), but within that trust boundary an admin — or a session token
- * stolen from one — can still set rehearsal_rpc_url to
- * http://169.254.169.254/... or another internal service and trigger a
- * run. This is not blind: block number, decoded revert reason, and gas
- * estimate are persisted to the drill row and returned via the API. A
- * narrower, PURPOSE-BUILT guard (block the cloud metadata address and
- * other specifically-hostile targets; keep loopback/RFC1918 allowed, since
- * those are the legitimate case here) would close this without breaking
- * the feature — but that is a new, separate function, not a change to
- * lib/guarded-fetch.ts's shared private-range-refusing semantics, and
- * writing it was left as a follow-up rather than done opportunistically in
- * this pass.
+ * Instead, resolveRehearsalRpc() (above) runs rehearsalTargetError() against
+ * any explicit rehearsal_rpc_url BEFORE it ever reaches this function: the
+ * cloud metadata address, the wider link-local range, and other private
+ * network ranges beyond loopback are refused there, while loopback (the
+ * legitimate case) is allowed through. jsonRpcCall() itself never receives
+ * an unscreened URL because runSecurityDrill() returns on resolveRehearsalRpc's
+ * `ok: false` before making any RPC call.
  */
 const RPC_TIMEOUT_MS = 10_000;
 
