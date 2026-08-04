@@ -6,17 +6,23 @@ import { scoreGrade } from '@/lib/score-grades';
 import { truncateAddress } from '@/lib/ui-utils';
 
 interface ShareButtonsProps {
+  address: string;
   xdcAddress: string;
   composite: number;
   status: string;
 }
 
-export default function ShareButtons({ xdcAddress, composite, status }: ShareButtonsProps) {
+export default function ShareButtons({ address, xdcAddress, composite, status }: ShareButtonsProps) {
   const [copied, setCopied] = useState(false);
 
+  // #1073: previously derived from `window.location` only, which is empty
+  // during server render — the initial SSR markup shipped `href=""` for the
+  // "Share card" link (visible to anyone viewing source / crawlers, and to
+  // a user who clicks before hydration completes). `address` is a server
+  // prop available on both server and client, so this renders correctly
+  // from the first paint with no dependency on `window`.
+  const ogImageUrl = `/validator/${address}/scorecard/opengraph-image`;
   const pageUrl = typeof window !== 'undefined' ? window.location.href : '';
-  const ogImageUrl =
-    typeof window !== 'undefined' ? `${window.location.pathname}/opengraph-image` : '';
   const grade = scoreGrade(composite);
 
   const shareText = `XDC Validator Scorecard: ${truncateAddress(xdcAddress, 8, 6)}\nScore: ${Math.round(composite)}/100 (Grade ${grade}) — ${status.toUpperCase()}\n\nView the full public scorecard on XDC SkyNet:\n${pageUrl}\n\n#XDC #XDCNetwork #Validator`;

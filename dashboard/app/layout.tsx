@@ -6,6 +6,7 @@ import "./globals.css";
 import { ServiceWorkerRegistration } from "@/components/ServiceWorkerRegistration";
 import { WebVitalsReporter } from "@/components/WebVitalsReporter";
 import { ErrorReporter } from "@/components/ErrorReporter";
+import { getAppUrl } from "@/lib/app-url";
 
 // Import server initialization (only runs on server)
 import "@/lib/server-init";
@@ -24,6 +25,9 @@ const jetbrainsMono = localFont({
 });
 
 export const metadata: Metadata = {
+  // #1072: see lib/app-url.ts for why this is required for OG/Twitter
+  // images to resolve to the public origin instead of localhost.
+  metadataBase: getAppUrl(),
   title: "XDC SkyNet | Network Ownership Dashboard",
   description: "XDC SkyNet - Own Your Network. The definitive dashboard and API platform for XDC Network owners and operators.",
   manifest: "/manifest.json",

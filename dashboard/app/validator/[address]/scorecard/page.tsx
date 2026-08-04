@@ -150,7 +150,7 @@ export default async function ValidatorScorecardPage({ params }: PageProps) {
                   <span className="font-mono">Owner {truncateAddress(scorecard.ownerXdc, 8, 6)}</span>
                 )}
               </div>
-              <ShareButtons xdcAddress={scorecard.xdcAddress} composite={scorecard.composite} status={scorecard.status} />
+              <ShareButtons address={address} xdcAddress={scorecard.xdcAddress} composite={scorecard.composite} status={scorecard.status} />
             </div>
           </div>
         </div>
