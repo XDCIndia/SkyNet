@@ -30,6 +30,19 @@ interface GapBlockStats {
     hour: string;
     count: number;
   }[];
+  /**
+   * #883: skynet.gap_blocks is a confirmed no-writer gap table
+   * (__tests__/lib/table-writer-guard.test.ts) — a windowed COUNT(*) of 0 is
+   * indistinguishable, by itself, from "genuinely zero gaps in this window".
+   * `measured` follows the same all-time-existence check
+   * (app/api/v1/consensus/health-score/route.ts's GAP_BLOCKS_EVER_RECORDED_QUERY,
+   * services/consensus-war-room.ts's gapBlocksEverRecorded) so
+   * totalGapBlocks/gapRate/topOffenders/hourlyRate read as "not measured"
+   * rather than a fabricated "0 gaps, perfectly healthy" until a real writer
+   * lands.
+   */
+  measured: boolean;
+  unmeasuredReason?: string;
 }
 
 /**
@@ -173,6 +186,20 @@ export async function GET(request: NextRequest) {
     const totalBlocks = parseInt(totalBlocksResult.rows[0]?.total || '1');
     const gapRate = totalBlocks > 0 ? (totalGapBlocks / totalBlocks) * 100 : 0;
 
+    // #883: all-time existence check (no window), same convention as
+    // app/api/v1/consensus/health-score/route.ts's
+    // GAP_BLOCKS_EVER_RECORDED_QUERY and services/consensus-war-room.ts's
+    // gapBlocksEverRecorded — a windowed COUNT(*) of 0 above cannot by
+    // itself distinguish "no writer has ever populated this table" from
+    // "genuinely zero gaps in the requested window". Queried last (after the
+    // five original queries) so this addition does not shift the positional
+    // mock indices __tests__/api/v1/consensus/gap-blocks.test.ts already
+    // pins for countResult/totalBlocksResult.
+    const everRecordedResult = await query(
+      `SELECT EXISTS (SELECT 1 FROM skynet.gap_blocks) as has_ever_recorded`
+    );
+    const gapBlocksHasWriter = everRecordedResult.rows[0]?.has_ever_recorded === true;
+
     // Format gap blocks
     const recentGapBlocks: GapBlock[] = gapsResult.rows.map(row => {
       const toXdc = (addr: string | null) => {
@@ -239,7 +266,7 @@ export async function GET(request: NextRequest) {
       gapRate: parseFloat(gapRate.toFixed(2)),
       topOffenders: offendersResult.rows.map(row => ({
         address: row.expected_producer,
-        xdcAddress: row.expected_producer.startsWith('0x') 
+        xdcAddress: row.expected_producer.startsWith('0x')
           ? row.expected_producer.replace('0x', 'xdc')
           : row.expected_producer,
         missedCount: parseInt(row.missed_count)
@@ -247,7 +274,11 @@ export async function GET(request: NextRequest) {
       hourlyRate: hourlyResult.rows.map(row => ({
         hour: row.hour,
         count: parseInt(row.count)
-      }))
+      })),
+      measured: gapBlocksHasWriter,
+      ...(gapBlocksHasWriter
+        ? {}
+        : { unmeasuredReason: 'no writer for skynet.gap_blocks (table has never been populated)' }),
     };
 
     return NextResponse.json({

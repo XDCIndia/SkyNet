@@ -18,6 +18,18 @@ interface QCStats {
     signatures: number;
     timeToQC: number;
   }[];
+  /**
+   * #883: skynet.qc_metrics is a confirmed no-writer gap table
+   * (__tests__/lib/table-writer-guard.test.ts) and node_metrics.qc_valid is
+   * NULL in every row when it too has no writer. `false` here — never a
+   * fabricated `latestQCValid: false`/`qcRate: 0` read as "QC actively
+   * failing" — means neither data source has ever produced a row, the same
+   * unmeasured reasoning app/api/v1/consensus/health-score/route.ts and
+   * services/consensus-war-room.ts already apply to their qcValidity
+   * component.
+   */
+  measured: boolean;
+  unmeasuredReason?: string;
 }
 
 /**
@@ -75,7 +87,8 @@ export async function GET(request: NextRequest) {
       timeToQC: 0,
       averageTimeToQC: 0,
       qcRate: 0,
-      recentQCs: []
+      recentQCs: [],
+      measured: false,
     };
 
     if (latestResult.rows.length > 0) {
@@ -102,14 +115,15 @@ export async function GET(request: NextRequest) {
           valid: r.qc_valid,
           signatures: r.signature_count,
           timeToQC: r.time_to_qc_ms || 0
-        }))
+        })),
+        measured: true,
       };
     }
 
     // Fallback to node_metrics if no qc_metrics data
     if (stats.latestBlock === 0) {
       const fallbackResult = await query(`
-        SELECT 
+        SELECT
           block_height,
           qc_valid,
           qc_signatures,
@@ -131,9 +145,24 @@ export async function GET(request: NextRequest) {
           thresholdRequired: row.qc_threshold || 0,
           thresholdPercent: row.qc_threshold > 0
             ? Math.round((row.qc_signatures / row.qc_threshold) * 100)
-            : 0
+            : 0,
+          measured: true,
         };
       }
+    }
+
+    if (!stats.measured) {
+      // #883: neither skynet.qc_metrics nor the node_metrics fallback ever
+      // produced a row — same reasoning and wording as the qcValidity
+      // component in app/api/v1/consensus/health-score/route.ts,
+      // services/consensus-war-room.ts and
+      // app/api/v1/consensus/validators/route.ts, so all four consumers of
+      // "is QC measured" agree on what that means.
+      stats = {
+        ...stats,
+        unmeasuredReason:
+          'no QC data source: skynet.qc_metrics is empty and node_metrics.qc_valid is NULL in every row (no writer)',
+      };
     }
 
     return NextResponse.json({

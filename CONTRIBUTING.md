@@ -236,6 +236,41 @@ show up on a ">1000 lines" scan (e.g. `lib/alert-engine.ts`,
 `services/background-jobs.ts`, `components/stats/StatsNodeTable.tsx`) did
 not meet the bar above and were left as-is.
 
+### The Measured/Unmeasured Data Contract — Never Fabricate an Absent Value
+
+Eight production incidents (#835, #837, #850, #852, #814, the `/alerts`
+false all-clear, #882, #896) share one root cause: a table with no writer,
+or a collector that's down, reads as `0` (a fabricated failure) or as a
+default like `100`/`'stable'` (a fabricated success) instead of as "no data
+to measure." Absent data is not the same fact as a real zero, and rendering
+it as either a healthy or an unhealthy value is always wrong — the honest
+answer is neither.
+
+Two shared modules already implement this so you don't reinvent it per
+endpoint:
+
+- **`lib/measured-contract.ts`** — `combineComponents()`/`computeTrend()` for
+  API responses: a component reports `score: null`, `measured: false`, and an
+  `unmeasuredReason` naming the actual cause (not "unknown error") instead of
+  a stand-in `0`. Unmeasured components are excluded from the overall score
+  and the remaining weights renormalize back to 1 — never scored as if the
+  missing component were a `0`. `status` can be `'unknown'`, not just
+  green/yellow/red, when a majority of the design weight is unmeasured.
+- **`lib/data-state.ts`** — the UI-facing counterpart: a `DataState` union of
+  `loading` / `error` / `empty` / `unmeasured` / `ready`, so a page cannot
+  construct the `unmeasured` state without a reason, and only `ready` may
+  render real content.
+
+**Canonical reference implementation**: `app/api/v1/consensus/health-score/route.ts`
+(the API side) and `services/peer-mesh.ts`'s `getMeshTopology()` (the
+DataState side, #1063) — read these before adding a new score/health/
+analytics endpoint or a new data-driven page. If you're adding a reader for
+a table that might be empty or write-less, check first whether it's a
+genuine "zero rows recorded" (state: `empty`) or "no writer has ever run"
+(state: `unmeasured`, with a reason) — a windowed `COUNT(*) = 0` cannot
+tell the two apart on its own; an unwindowed `EXISTS (SELECT 1 FROM ...)`
+check can (see `GAP_BLOCKS_EVER_RECORDED_QUERY` in the reference route).
+
 ## 🧪 Testing
 
 ### Running Tests
