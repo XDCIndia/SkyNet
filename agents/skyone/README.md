@@ -2,6 +2,8 @@
 
 The SkyOne agent (`agent.sh`) runs on each XDC node and reports heartbeat data to the SkyNet dashboard.
 
+> **Relationship to `agent/`:** `agents/skyone/agent.sh` is a **second, separate agent**, not an installer for the Go agent in `agent/`. Both report to the SkyNet dashboard; the bash agent is what the onboarding command and `dashboard/scripts/refresh-fleet-agents.sh` install today (checksum-verified, #974). The Go agent is built from source (`agent/Makefile`, `make release`) and is not downloaded by any installer in this repo yet; when one is added it must verify `agent-linux-amd64.sha256` before `chmod +x`.
+
 ## What it does
 
 - Collects node metrics (block height, peer count, sync status, CPU/memory/disk)

@@ -23,3 +23,7 @@ program.md
 # testnet spammer payloads — pre-signed raw txs, never commit (#756)
 payloads.json
 **/spam-payloads*.json
+
+# Go agent build output; ship via release artifact + .sha256 (#1100)
+/agent/agent
+/agent/agent-linux-amd64*
