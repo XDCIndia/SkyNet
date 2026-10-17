@@ -88,7 +88,8 @@ describe('computeConcentration (#434)', () => {
     expect(report.total).toBe(0);
     expect(report.hhi).toBe(0);
     expect(report.top).toBeNull();
-    expect(report.level).toBe('low');
+    expect(report.level).toBeNull();
+    expect(report.measured).toBe(false);
   });
 });
 

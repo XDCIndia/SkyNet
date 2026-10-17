@@ -78,7 +78,7 @@ export interface HostingContraScore {
   /** 0–100; 100 = perfectly spread, 0 = single network hosts everything. */
   score: number;
   /** Worst concentration level across the dimensions that have data. */
-  level: ConcentrationLevel;
+  level: ConcentrationLevel | null;
   /** Per-dimension diversity (1 - HHI), 0–1, only for dimensions with data. */
   components: {
     fleetProvider?: number;
@@ -103,11 +103,11 @@ export function computeHostingContraScore(dimensions: {
   const components: HostingContraScore['components'] = {};
 
   if (entries.length === 0) {
-    return { score: 0, level: 'low', components };
+    return { score: 0, level: null, components };
   }
 
   let sum = 0;
-  let level: ConcentrationLevel = 'low';
+  let level: ConcentrationLevel | null = 'low';
   for (const [key, report] of entries) {
     const diversity = Math.round((1 - report.hhi) * 1000) / 1000;
     components[key as keyof HostingContraScore['components']] = diversity;

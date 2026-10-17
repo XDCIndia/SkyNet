@@ -11,7 +11,8 @@ type ApiData =
   | (HostingConcentrationReport & { available: true })
   | { available: false };
 
-function levelBadge(level: ConcentrationLevel) {
+function levelBadge(level: ConcentrationLevel | null) {
+  if (!level) return <span className="text-xs text-[var(--text-muted)]">not measured</span>;
   const styles: Record<string, string> = {
     low: 'bg-[var(--success)]/10 text-[var(--success)] border-[var(--success)]/30',
     moderate: 'bg-[var(--warning)]/10 text-[var(--warning)] border-[var(--warning)]/30',
