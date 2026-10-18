@@ -12,7 +12,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { logger } from '@/lib/logger';
-import { authenticateRequest, unauthorizedResponse } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, requirePermission } from '@/lib/auth';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // GET — list watchdog status
@@ -92,6 +92,8 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   if (!auth.valid) {
     return unauthorizedResponse(auth.error);
   }
+  const denied = requirePermission(auth, 'admin');
+  if (denied) return denied;
 
   let body: { name: string; description?: string; expectedIntervalSeconds?: number };
   try {

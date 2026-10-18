@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
-import { authenticateRequest, unauthorizedResponse } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, requirePermission } from '@/lib/auth';
 import { isValidShareTokenFormat } from '@/lib/share-links';
 
 /**
@@ -19,6 +19,8 @@ export async function DELETE(
   if (!auth.valid) {
     return unauthorizedResponse(auth.error);
   }
+  const denied = requirePermission(auth, 'admin');
+  if (denied) return denied;
 
   const { token } = await params;
   if (!isValidShareTokenFormat(token)) {

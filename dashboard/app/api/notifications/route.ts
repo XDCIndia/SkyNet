@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
-import { authenticateRequest, unauthorizedResponse } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, requirePermission } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
@@ -58,6 +58,8 @@ export async function PATCH(request: NextRequest) {
     if (!auth.valid) {
       return unauthorizedResponse(auth.error);
     }
+    const denied = requirePermission(auth, 'admin');
+    if (denied) return denied;
 
     const body = await request.json();
     const { id, markAll } = body;

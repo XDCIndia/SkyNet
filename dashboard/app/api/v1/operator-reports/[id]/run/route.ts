@@ -10,7 +10,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import { authenticateRequest, unauthorizedResponse } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, requirePermission } from '@/lib/auth';
 import { generateAndDeliverNow } from '@/lib/operator-reports';
 import { logger } from '@/lib/logger';
 
@@ -22,6 +22,8 @@ export async function POST(
 ): Promise<NextResponse> {
   const auth = await authenticateRequest(request);
   if (!auth.valid) return unauthorizedResponse(auth.error);
+  const denied = requirePermission(auth, 'admin');
+  if (denied) return denied;
 
   const id = Number((await params).id);
   if (!Number.isInteger(id) || id <= 0) {

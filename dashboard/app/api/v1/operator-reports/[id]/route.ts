@@ -12,7 +12,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import { authenticateRequest, unauthorizedResponse } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, requirePermission } from '@/lib/auth';
 import {
   deleteSubscription,
   getSubscription,
@@ -70,6 +70,8 @@ export async function GET(request: NextRequest, context: RouteContext): Promise<
 export async function PATCH(request: NextRequest, context: RouteContext): Promise<NextResponse> {
   const auth = await authenticateRequest(request);
   if (!auth.valid) return unauthorizedResponse(auth.error);
+  const denied = requirePermission(auth, 'admin');
+  if (denied) return denied;
 
   const id = parseId((await context.params).id);
   if (id == null) {
@@ -134,6 +136,8 @@ export async function PATCH(request: NextRequest, context: RouteContext): Promis
 export async function DELETE(request: NextRequest, context: RouteContext): Promise<NextResponse> {
   const auth = await authenticateRequest(request);
   if (!auth.valid) return unauthorizedResponse(auth.error);
+  const denied = requirePermission(auth, 'admin');
+  if (denied) return denied;
 
   const id = parseId((await context.params).id);
   if (id == null) {
