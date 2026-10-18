@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { queryAll } from '@/lib/db';
+import { runCleanup } from '@/lib/cron-tasks';
 import crypto from 'crypto';
 
 /**
@@ -37,18 +38,10 @@ export async function POST(request: NextRequest) {
     }
 
     // Run cleanup function
-    const result = await queryAll('SELECT * FROM skynet.cleanup_old_metrics()');
-    
-    if (result && result.length > 0) {
-      const { metrics_deleted, peers_deleted, incidents_archived } = result[0];
-      
-      // Log to maintenance_log
-      await queryAll(
-        `INSERT INTO skynet.maintenance_log 
-         (operation, metrics_deleted, peers_deleted, incidents_archived)
-         VALUES ('cleanup_old_data', $1, $2, $3)`,
-        [metrics_deleted, peers_deleted, incidents_archived]
-      );
+    const result = await runCleanup();
+
+    if (result) {
+      const { metrics_deleted, peers_deleted, incidents_archived } = result;
 
       return NextResponse.json({
         success: true,

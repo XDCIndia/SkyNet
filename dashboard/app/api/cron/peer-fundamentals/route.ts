@@ -1,10 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
-import { queryAll } from '@/lib/db';
-import {
-  collectPeerChainFundamentals,
-  getPeerChains,
-} from '@/lib/defillama';
+import { runPeerFundamentals } from '@/lib/cron-tasks';
 
 export const dynamic = 'force-dynamic';
 
@@ -44,29 +40,13 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const peerChains = getPeerChains();
-    const fundamentals = await collectPeerChainFundamentals(peerChains);
+    const { fundamentals, peerChains } = await runPeerFundamentals();
 
     if (fundamentals.length === 0) {
       console.warn('[PeerFundamentals] no peer chains matched the DefiLlama payload');
       return NextResponse.json(
         { error: 'No peer chains matched the DefiLlama payload', peerChains },
         { status: 502 }
-      );
-    }
-
-    for (const row of fundamentals) {
-      await queryAll(
-        `INSERT INTO skynet.peer_chain_fundamentals
-           (snapshot_day, chain, tvl_usd, tvl_rank, share_of_peer_tvl, tvl_vs_median)
-         VALUES (CURRENT_DATE, $1, $2, $3, $4, $5)
-         ON CONFLICT (snapshot_day, chain) DO UPDATE SET
-           snapshot_at = EXCLUDED.snapshot_at,
-           tvl_usd = EXCLUDED.tvl_usd,
-           tvl_rank = EXCLUDED.tvl_rank,
-           share_of_peer_tvl = EXCLUDED.share_of_peer_tvl,
-           tvl_vs_median = EXCLUDED.tvl_vs_median`,
-        [row.chain, row.tvl, row.rank, row.shareOfPeerTvl, row.tvlVsMedian]
       );
     }
 
