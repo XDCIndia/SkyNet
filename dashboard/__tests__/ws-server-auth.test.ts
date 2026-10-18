@@ -154,3 +154,12 @@ describe('ws-acl — #444 anonymous sockets can never reach private ops channels
     }
   });
 });
+
+// #1090: ws defaults maxPayload to 100 MiB, buffered before auth/rate checks.
+describe('ws-server maxPayload (#1090)', () => {
+  it('caps inbound frames via WS_MAX_MSG_BYTES (default 64 KiB)', () => {
+    const src = fs.readFileSync(wsServerPath, 'utf8');
+    const ctor = src.match(/new WebSocketServer\(\{[\s\S]*?\}\);/);
+    expect(ctor?.[0]).toMatch(/maxPayload:\s*parseInt\(process\.env\.WS_MAX_MSG_BYTES \|\| '65536', 10\)/);
+  });
+});
