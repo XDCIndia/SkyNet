@@ -692,6 +692,23 @@ export function getIdentifierForTier(
   return getRateLimitIdentifier(req, apiKey);
 }
 
+/**
+ * Buckets to charge for a request, in order (#1091).
+ * Bearer values are unvalidated at the Edge, so a key bucket can never be the
+ * only one charged: rotating the header would mint a virgin key bucket per
+ * request. The per-IP public bucket is always charged first; the key bucket
+ * only adds a second check on top of it, never replaces it.
+ */
+export function getRateLimitBuckets(
+  req: Request,
+  tier: RateLimitTier,
+  apiKey?: string | null
+): Array<{ identifier: string; tier: RateLimitTier }> {
+  const primary = { identifier: getIdentifierForTier(req, tier, apiKey), tier };
+  if (tier !== 'authenticated') return [primary];
+  return [{ identifier: `ip:${getClientIP(req)}`, tier: 'public' }, primary];
+}
+
 // =============================================================================
 // Stats (for monitoring/debugging)
 // =============================================================================

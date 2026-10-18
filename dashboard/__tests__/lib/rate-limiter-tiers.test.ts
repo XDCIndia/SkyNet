@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { determineRateLimitTier, getIdentifierForTier, RATE_LIMIT_TIERS } from '@/lib/rate-limiter';
+import { determineRateLimitTier, getIdentifierForTier, getRateLimitBuckets, checkRateLimit, RATE_LIMIT_TIERS } from '@/lib/rate-limiter';
 
 function reqWith(headers: Record<string, string>): Request {
   return new Request('http://localhost/api/v1/nodes/identify', { headers });
@@ -47,6 +47,28 @@ describe('getIdentifierForTier — identify keyed by IP, not Bearer (R10)', () =
 
   it('keys public tier on IP when no key is present', () => {
     expect(getIdentifierForTier(reqWith(proxyHeaders), 'public', null)).toBe('ip:203.0.113.99');
+  });
+});
+
+describe('getRateLimitBuckets — rotating Bearer cannot bypass the per-IP ceiling (#1091)', () => {
+  it('429s at RATE_LIMIT_PUBLIC for 1000 requests with 1000 distinct fake Bearer values', () => {
+    process.env.RATE_LIMIT_TRUST_PROXY_HOPS = '1';
+    try {
+      const ip = '198.51.100.77'; // unique so other tests' buckets don't interfere
+      const max = RATE_LIMIT_TIERS.public.maxRequests;
+      let allowed = 0;
+      for (let i = 0; i < 1000; i++) {
+        const key = `fake-${i}`;
+        const req = reqWith({ 'x-real-ip': ip, authorization: `Bearer ${key}` });
+        const limited = getRateLimitBuckets(req, determineRateLimitTier('GET', '/api/v1/nodes', key), key)
+          .some(({ identifier, tier }) => checkRateLimit(identifier, tier).limited);
+        if (!limited) allowed++;
+      }
+      expect(allowed).toBe(max);
+    } finally {
+      if (ORIGINAL_TRUST_PROXY_HOPS === undefined) delete process.env.RATE_LIMIT_TRUST_PROXY_HOPS;
+      else process.env.RATE_LIMIT_TRUST_PROXY_HOPS = ORIGINAL_TRUST_PROXY_HOPS;
+    }
   });
 });
 
