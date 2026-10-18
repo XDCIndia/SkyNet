@@ -76,6 +76,13 @@ interface RouteScanResult {
   methods: WriteMethod[];
   /** True iff the file contains a genuine `authenticateRequest(` CALL outside comments. */
   hasAuthCall: boolean;
+  /**
+   * #1089: write handlers (POST/PUT/PATCH/DELETE, incl. postHandler-style
+   * wrapped ones) that call authenticateRequest() but never gate on a
+   * permission, node binding or admin check — i.e. accept ANY valid key, and
+   * POST /api/v1/nodes/register mints one for anonymous callers.
+   */
+  unguardedHandlers: string[];
 }
 
 /**
@@ -125,7 +132,31 @@ const EXPORTED_CONST_RE = /export\s+const\s+(POST|PUT|PATCH|DELETE)\s*[:=]/g;
  * import or a doc comment) must never satisfy this. */
 const AUTH_CALL_RE = /\bauthenticateRequest\s*\(/;
 
-function scanSource(src: string): { methods: WriteMethod[]; hasAuthCall: boolean } {
+/** A permission/identity gate: requirePermission/hasPermission/admin helpers, a node-id binding, or an inline '*' check. */
+const GUARD_RE =
+  /\b(?:requirePermission|hasPermission|requireAdmin|checkAdminAuth)\s*\(|\bauth\.nodeId\b|\bauth\.permissions\??\.includes\(/;
+const WRITE_HANDLER_NAME_RE = /^(?:POST|PUT|PATCH|DELETE|post|put|patch|delete)/;
+
+/** Split at top-level `function X` / `const X =` and report write-named chunks with an auth call but no guard. */
+function findUnguardedHandlers(stripped: string): string[] {
+  const chunks: Array<{ name: string; body: string }> = [];
+  let cur: { name: string; body: string } | null = null;
+  for (const line of stripped.split('\n')) {
+    const m =
+      line.match(/^(?:export\s+)?(?:async\s+)?function\s+(\w+)/) ||
+      line.match(/^(?:export\s+)?const\s+(\w+)\s*=/);
+    if (m) {
+      cur = { name: m[1], body: '' };
+      chunks.push(cur);
+    }
+    if (cur) cur.body += line + '\n';
+  }
+  return chunks
+    .filter((c) => WRITE_HANDLER_NAME_RE.test(c.name) && AUTH_CALL_RE.test(c.body) && !GUARD_RE.test(c.body))
+    .map((c) => c.name);
+}
+
+function scanSource(src: string): { methods: WriteMethod[]; hasAuthCall: boolean; unguardedHandlers: string[] } {
   const stripped = stripComments(src);
   const methods = new Set<WriteMethod>();
   let m: RegExpExecArray | null;
@@ -133,7 +164,11 @@ function scanSource(src: string): { methods: WriteMethod[]; hasAuthCall: boolean
   const constRe = new RegExp(EXPORTED_CONST_RE.source, 'g');
   while ((m = fnRe.exec(stripped))) methods.add(m[1] as WriteMethod);
   while ((m = constRe.exec(stripped))) methods.add(m[1] as WriteMethod);
-  return { methods: [...methods], hasAuthCall: AUTH_CALL_RE.test(stripped) };
+  return {
+    methods: [...methods],
+    hasAuthCall: AUTH_CALL_RE.test(stripped),
+    unguardedHandlers: findUnguardedHandlers(stripped),
+  };
 }
 
 function walkRouteFiles(dir: string, out: string[]): void {
@@ -161,12 +196,13 @@ function scanWriteRoutes(): RouteScanResult[] {
   const results: RouteScanResult[] = [];
   for (const file of files) {
     const src = fs.readFileSync(file, 'utf8');
-    const { methods, hasAuthCall } = scanSource(src);
+    const { methods, hasAuthCall, unguardedHandlers } = scanSource(src);
     if (methods.length === 0) continue; // not a write route at all
     results.push({
       relPath: path.relative(DASHBOARD_ROOT, file).split(path.sep).join('/'),
       methods,
       hasAuthCall,
+      unguardedHandlers,
     });
   }
   return results;
@@ -427,6 +463,53 @@ describe('write-route auth guard (#1049, #1062)', () => {
   });
 });
 
+describe('write-route permission guard (#1089)', () => {
+  const results = scanWriteRoutes();
+
+  it('every write handler that authenticates also gates on a permission, node binding or admin check', () => {
+    const bad = results.filter((r) => r.unguardedHandlers.length > 0);
+    if (bad.length > 0) {
+      throw new Error(
+        `Write handler(s) accept ANY valid API key (authenticateRequest().valid only). POST /api/v1/nodes/register ` +
+          `mints a key for anonymous callers, so "valid" proves nothing:\n` +
+          bad.map((r) => `  - ${r.relPath}: ${r.unguardedHandlers.join(', ')}`).join('\n') +
+          `\n\nAdd requirePermission(auth, 'admin') (operator action), a named permission, or an auth.nodeId ` +
+          `comparison (node-scoped), from lib/auth.ts.`
+      );
+    }
+  });
+
+  it('flags a synthetic handler that checks auth.valid only, and accepts guarded ones', () => {
+    // The chunker keys on column-0 declarations (as in real route files), so strip the template's common indent.
+    const scan = (src: string) => scanSource(src.replace(/^ {6}/gm, ''));
+    const bare = scan(`
+      export async function POST(req: Request) {
+        const auth = await authenticateRequest(req);
+        if (!auth.valid) return unauthorizedResponse();
+        return ok();
+      }`);
+    expect(bare.unguardedHandlers).toEqual(['POST']);
+    const guarded = scan(`
+      async function postHandler(req: Request) {
+        const auth = await authenticateRequest(req);
+        if (!auth.valid) return unauthorizedResponse();
+        const denied = requirePermission(auth, 'admin');
+        if (denied) return denied;
+      }
+      async function getHandler(req: Request) { await authenticateRequest(req); }
+      export const POST = wrap(postHandler);`);
+    expect(guarded.unguardedHandlers).toEqual([]);
+    // A mention in a comment is not a guard.
+    const commented = scan(`
+      export async function DELETE(req: Request) {
+        // TODO requirePermission(auth, 'admin')
+        const auth = await authenticateRequest(req);
+        return ok();
+      }`);
+    expect(commented.unguardedHandlers).toEqual(['DELETE']);
+  });
+});
+
 describe('write-route auth guard — comment-stripping precision (avoids two known false-negative traps)', () => {
   it('TRAP 1: a doc comment mentioning authenticateRequest must NOT count as a real call', () => {
     const src = `
@@ -502,7 +585,7 @@ describe('write-route auth guard — detection without accountability (synthetic
   // independent of what is really in the repo right now.
 
   function result(relPath: string, hasAuthCall: boolean, methods: WriteMethod[] = ['POST']): RouteScanResult {
-    return { relPath, methods, hasAuthCall };
+    return { relPath, methods, hasAuthCall, unguardedHandlers: [] };
   }
 
   it('flags a brand-new write route with no auth call and no allowlist entry', () => {
