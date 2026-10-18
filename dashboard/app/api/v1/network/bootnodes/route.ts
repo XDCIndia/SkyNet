@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 export const dynamic = 'force-dynamic';
 
 import { query, queryAll } from '@/lib/db';
-import { authenticateRequest, unauthorizedResponse, isDashboardReadRequest } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, isDashboardReadRequest, requirePermission, forbiddenResponse } from '@/lib/auth';
 
 /**
  * GET /api/v1/network/bootnodes?network=mainnet&client=erigon&limit=20
@@ -109,6 +109,8 @@ export async function POST(request: NextRequest) {
     if (!auth.valid) {
       return unauthorizedResponse(auth.error);
     }
+    const denied = requirePermission(auth, 'metrics');
+    if (denied) return denied;
 
     const body = await request.json();
     const { nodeId, network = 'mainnet', bootnodes } = body;
@@ -135,6 +137,10 @@ export async function POST(request: NextRequest) {
       [nodeId]
     ).catch(() => null);
     const sourceNodeId = (nodeRow as any)?.id || null;
+    // #1089: a node-scoped key may only report bootnodes for its own node.
+    if (auth.nodeId && auth.nodeId !== sourceNodeId) {
+      return forbiddenResponse('API key is not scoped to this node');
+    }
 
     let upserted = 0;
     for (const bn of bootnodes.slice(0, 50)) {

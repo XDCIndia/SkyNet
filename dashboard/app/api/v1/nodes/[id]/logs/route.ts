@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { authenticateRequest, unauthorizedResponse, isDashboardReadRequest } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, isDashboardReadRequest, requirePermission } from '@/lib/auth';
 import { z } from 'zod';
 
 // UUID regex validator per RFC 4122
@@ -26,6 +26,8 @@ export async function POST(
       if (!auth.valid) {
         return unauthorizedResponse(auth.error);
       }
+      const denied = requirePermission(auth, 'admin');
+      if (denied) return denied;
     }
 
     const { id } = await params;

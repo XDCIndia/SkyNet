@@ -5,7 +5,7 @@ import { fileURLToPath } from 'url';
 import { PoolClient } from 'pg';
 import { z } from 'zod';
 import { query, withTransaction } from '@/lib/db';
-import { authenticateRequest, unauthorizedResponse } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, requirePermission } from '@/lib/auth';
 import { env } from '@/lib/env';
 
 // Zod schema for POST /api/v1/incidents body (#164)
@@ -184,6 +184,8 @@ export async function POST(request: NextRequest) {
   if (!auth.valid) {
     return unauthorizedResponse(auth.error);
   }
+  const denied = requirePermission(auth, 'admin');
+  if (denied) return denied;
 
   // Parse and validate body with zod (#164) — done *before* opening a
   // transaction. #818: the previous implementation called `pool.connect()`
@@ -384,6 +386,8 @@ export async function PATCH(request: NextRequest) {
     if (!auth.valid) {
       return unauthorizedResponse(auth.error);
     }
+    const denied = requirePermission(auth, 'admin');
+    if (denied) return denied;
 
     const body = await request.json();
     const { id, status, resolution } = body;

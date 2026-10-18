@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { queryAll } from '@/lib/db';
-import { authenticateRequest, unauthorizedResponse, hasPermission } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, hasPermission, requirePermission } from '@/lib/auth';
 import { withErrorHandling, NotFoundError, ValidationError as ApiValidationError } from '@/lib/errors';
 import { validateBody, AlertSchema, AlertNotifySchema } from '@/lib/validation';
 import { logger } from '@/lib/logger';
@@ -103,6 +103,8 @@ async function postHandler(request: NextRequest) {
   if (!auth.valid) {
     return unauthorizedResponse(auth.error);
   }
+  const denied = requirePermission(auth, 'admin');
+  if (denied) return denied;
 
   const body = await validateBody(request, AlertSchema);
   const { nodeId, type, severity, title, description, suggestedFix } = body;

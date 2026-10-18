@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
-import { authenticateRequest, unauthorizedResponse, badRequestResponse, notFoundResponse } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, badRequestResponse, notFoundResponse, requirePermission } from '@/lib/auth';
 import { z } from 'zod';
 
 const VALID_COMMANDS = ['restart', 'update', 'add_peers', 'remove_peers', 'run_diagnostic'] as const;
@@ -77,6 +77,8 @@ export async function POST(
     if (!auth.valid) {
       return unauthorizedResponse(auth.error);
     }
+    const denied = requirePermission(auth, 'admin');
+    if (denied) return denied;
 
     const { id } = await params;
 

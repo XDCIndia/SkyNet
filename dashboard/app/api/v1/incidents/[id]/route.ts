@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
-import { authenticateRequest, unauthorizedResponse } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, requirePermission } from '@/lib/auth';
 import {
   assignIncidentRoles,
   isIncidentLifecycle,
@@ -27,6 +27,8 @@ export async function PATCH(
   if (!auth.valid) {
     return unauthorizedResponse(auth.error);
   }
+  const denied = requirePermission(auth, 'admin');
+  if (denied) return denied;
 
   const incidentId = parseInt((await params).id);
   if (isNaN(incidentId)) {
@@ -165,6 +167,8 @@ export async function DELETE(
   if (!auth.valid) {
     return unauthorizedResponse(auth.error);
   }
+  const denied = requirePermission(auth, 'admin');
+  if (denied) return denied;
 
   // Check if user has admin or wildcard permissions
   const { hasPermission, forbiddenResponse } = await import('@/lib/auth');
