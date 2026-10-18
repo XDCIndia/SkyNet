@@ -18,8 +18,9 @@
 // the web process; there is no direct web→worker RPC. Web-triggered work
 // continues to flow through the database exactly as before.
 //
-// The web process skips its in-process copy of these jobs when
-// RUN_BACKGROUND_JOBS=false (see lib/server-init.ts).
+// The web process runs NO jobs unless RUN_BACKGROUND_JOBS=true (#1095, see
+// lib/server-init.ts). This entry point calls startBackgroundJobs() directly
+// and does not read that flag, so a missing env can never stop worker jobs.
 //
 // Metrics: the same prom-client registry as the web process, exposed on
 // WORKER_METRICS_PORT (default 9108) via lib/metrics-http.ts. Series carry

@@ -593,6 +593,23 @@ sudo certbot renew --dry-run
 
 ---
 
+## Processes
+
+Background jobs are **opt-in** (#1095): the Next.js web process runs none unless
+`RUN_BACKGROUND_JOBS=true`. `worker.ts` always runs them. Every deploy target
+must run exactly one worker, or alerts, escalation and retention never fire.
+
+| Process | Entry point | Runs background jobs? | pm2 app | docker-compose | all-in-one | Helm |
+|---------|-------------|-----------------------|---------|----------------|------------|------|
+| Dashboard (Next.js, 3005) | `next start` | No (`RUN_BACKGROUND_JOBS=false` in pm2) | `skynet-dashboard` | `dashboard` | yes | `dashboard-deployment` |
+| Worker (metrics 9108) | `worker.ts` | **Yes, all 36 jobs; exactly 1 replica** | `skynet-worker` | `worker` | yes | `worker-deployment` |
+| WebSocket (3006) | `ws-server.ts` | No | `skynet-ws` | `websocket` | yes | `websocket-deployment` |
+| Ethstats (3007) | `ethstats-server.ts` | No | `skynet-ethstats` | `ethstats` | yes | `ethstats-deployment` |
+| Geo enrich | `geo-enrich-worker.ts` | No | `skynet-geo-enrich` | not run | not run | not run |
+| P2P crawler | `p2p-crawler-worker.ts` | No | none (no runner) | none | none | none |
+
+---
+
 ## PM2 Setup
 
 ### 1. Current PM2 Processes
