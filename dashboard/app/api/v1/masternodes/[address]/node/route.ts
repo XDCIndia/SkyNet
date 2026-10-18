@@ -26,9 +26,10 @@ export async function GET(
       addr = '0x' + addr.slice(3);
     }
 
-    // Find node with matching coinbase from latest metrics including new fields
+    // #1092 — resolve the coinbase through skynet.nodes (heartbeat keeps it
+    // current) and fetch only the latest bounded metrics row per node.
     const result = await query(`
-      SELECT DISTINCT ON (n.id)
+      SELECT
         n.id,
         n.name,
         n.host,
@@ -54,12 +55,19 @@ export async function GET(
         m.rpc_latency_ms,
         m.is_syncing,
         m.client_version,
-        m.coinbase,
         m.collected_at
       FROM skynet.nodes n
-      JOIN skynet.node_metrics m ON m.node_id = n.id
-      WHERE LOWER(m.coinbase) = $1
-      ORDER BY n.id, m.collected_at DESC
+      LEFT JOIN LATERAL (
+        SELECT *
+        FROM skynet.node_metrics
+        WHERE node_id = n.id
+          AND collected_at > NOW() - INTERVAL '15 minutes'
+        ORDER BY collected_at DESC
+        LIMIT 1
+      ) m ON true
+      WHERE LOWER(n.coinbase) = $1
+      ORDER BY n.id
+      LIMIT 1
     `, [addr]);
 
     if (result.rows.length === 0) {
