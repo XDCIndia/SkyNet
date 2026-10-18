@@ -42,18 +42,8 @@
  * predicate is a stepping stone toward.
  */
 
-/**
- * SQL predicate (safe to inline — no user input, no bind params) matching
- * rows written by a host-telemetry producer: collector.ts or either
- * heartbeat route. True whenever at least one of the three OS-resource
- * columns is populated; ethstats never sets any of them.
- *
- * Use this — not `disk_percent IS NOT NULL` alone — because a host sample
- * missing disk data (a transient collector error) but carrying cpu/memory
- * should still count as "the host-telemetry stream," not get bucketed with
- * chain events.
- */
-export const HOST_TELEMETRY_SQL = `(disk_percent IS NOT NULL OR cpu_percent IS NOT NULL OR memory_percent IS NOT NULL)`;
+// Moved to lib/db/queries/node-metrics.ts (#1097); re-exported so importers keep working.
+export { HOST_TELEMETRY_SQL } from '@/lib/db/queries/node-metrics';
 
 /**
  * SQL predicate matching rows written by the ethstats per-block chain-event

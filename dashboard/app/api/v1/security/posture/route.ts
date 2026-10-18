@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { authenticateRequest, unauthorizedResponse, isDashboardReadRequest } from '@/lib/auth';
+import { latestMetricsPerNodeSql } from '@/lib/db/queries/node-metrics';
 import {
   computeSecurityPosture,
   deriveFleetSignals,
@@ -53,12 +54,7 @@ export async function GET(request: NextRequest) {
     // 1. Fleet client identities (core source — node_metrics + nodes).
     const fleetResult = await query<{ node_id: string; client_type: string | null; client_version: string | null }>(
       `WITH latest AS (
-         SELECT DISTINCT ON (node_id)
-           node_id,
-           client_version
-         FROM skynet.node_metrics
-         WHERE collected_at > NOW() - INTERVAL '15 minutes'
-         ORDER BY node_id, collected_at DESC
+         ${latestMetricsPerNodeSql({ columns: ['client_version'], windowMinutes: 15 })}
        )
        SELECT n.id AS node_id,
               n.client_type,
