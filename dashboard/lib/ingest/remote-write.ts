@@ -40,6 +40,10 @@ export function snappyDecompress(buf: Uint8Array): Uint8Array {
   if (expectedLength > 64 * 1024 * 1024) {
     throw new RemoteWriteDecodeError('Decompressed size exceeds 64 MiB cap');
   }
+  // Snappy's best ratio is ~21.3x (3-byte copy-2 emitting 64 bytes); reject preambles claiming more.
+  if (expectedLength > buf.length * 22) {
+    throw new RemoteWriteDecodeError('Declared length implausible for compressed size');
+  }
   const out = new Uint8Array(expectedLength);
   let outPos = 0;
 
@@ -53,7 +57,7 @@ export function snappyDecompress(buf: Uint8Array): Uint8Array {
         const extra = len - 59; // 1..4 little-endian length bytes
         if (state.pos + extra > buf.length) throw new RemoteWriteDecodeError('Truncated literal length');
         len = 0;
-        for (let i = 0; i < extra; i++) len |= buf[state.pos++]! << (8 * i);
+        for (let i = 0; i < extra; i++) len += buf[state.pos++]! * 2 ** (8 * i); // unsigned: `<<` goes negative at byte 4
       }
       len += 1;
       if (state.pos + len > buf.length) throw new RemoteWriteDecodeError('Truncated literal');
@@ -218,14 +222,19 @@ function decodeTimeSeries(buf: Uint8Array, out: IngestSample[]): void {
  */
 export function decodeRemoteWriteBody(compressed: Uint8Array): IngestSample[] {
   if (compressed.length === 0) throw new RemoteWriteDecodeError('Empty body');
-  const buf = snappyDecompress(compressed);
-  const r = new ProtoReader(buf);
-  const out: IngestSample[] = [];
-  while (!r.done) {
-    const { field, wire } = r.key();
-    // WriteRequest { repeated TimeSeries timeseries = 1; reserved 2; repeated MetricMetadata metadata = 3; }
-    if (field === 1 && wire === 2) decodeTimeSeries(r.bytes(), out);
-    else r.skip(wire);
+  try {
+    const buf = snappyDecompress(compressed);
+    const r = new ProtoReader(buf);
+    const out: IngestSample[] = [];
+    while (!r.done) {
+      const { field, wire } = r.key();
+      // WriteRequest { repeated TimeSeries timeseries = 1; reserved 2; repeated MetricMetadata metadata = 3; }
+      if (field === 1 && wire === 2) decodeTimeSeries(r.bytes(), out);
+      else r.skip(wire);
+    }
+    return out;
+  } catch (err) {
+    if (err instanceof RemoteWriteDecodeError) throw err;
+    throw new RemoteWriteDecodeError(`Malformed body: ${err instanceof Error ? err.message : 'decode failed'}`);
   }
-  return out;
 }
