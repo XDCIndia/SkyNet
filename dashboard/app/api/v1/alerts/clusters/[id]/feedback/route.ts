@@ -13,7 +13,7 @@
  */
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { authenticateRequest, unauthorizedResponse } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, requirePermission } from '@/lib/auth';
 import { CLUSTER_FEEDBACK_OUTCOMES, recordClusterFeedback } from '@/lib/alert-clustering';
 
 const FeedbackSchema = z.object({
@@ -30,6 +30,8 @@ export async function POST(
   if (!auth.valid) {
     return unauthorizedResponse(auth.error);
   }
+  const denied = requirePermission(auth, 'admin');
+  if (denied) return denied;
 
   const clusterId = parseInt((await params).id, 10);
   if (isNaN(clusterId)) {

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withErrorHandling } from '@/lib/errors';
-import { authenticateRequest, unauthorizedResponse } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, requirePermission } from '@/lib/auth';
 import { runAlertEngine } from '@/lib/alert-engine';
 
 export const dynamic = 'force-dynamic';
@@ -18,6 +18,8 @@ async function postHandler(request: NextRequest) {
   if (!auth.valid) {
     return unauthorizedResponse(auth.error);
   }
+  const denied = requirePermission(auth, 'admin');
+  if (denied) return denied;
 
   const summary = await runAlertEngine();
 

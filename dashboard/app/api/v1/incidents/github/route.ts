@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { execFileSync } from 'child_process';
-import { authenticateRequest, unauthorizedResponse } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, requirePermission } from '@/lib/auth';
 
 interface GitHubEscalationPayload {
   incidentId: number;
@@ -106,6 +106,8 @@ export async function POST(request: NextRequest) {
     if (!auth.valid) {
       return unauthorizedResponse(auth.error);
     }
+    const denied = requirePermission(auth, 'admin');
+    if (denied) return denied;
 
     const payload: GitHubEscalationPayload = await request.json();
 

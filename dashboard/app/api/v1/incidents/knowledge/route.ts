@@ -16,7 +16,7 @@
  */
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { authenticateRequest, unauthorizedResponse } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, requirePermission } from '@/lib/auth';
 import {
   createKnowledgeEntry,
   searchKnowledge,
@@ -87,6 +87,8 @@ export async function POST(request: NextRequest) {
   if (!auth.valid) {
     return unauthorizedResponse(auth.error);
   }
+  const denied = requirePermission(auth, 'admin');
+  if (denied) return denied;
 
   let body: z.infer<typeof KnowledgePostSchema>;
   try {
@@ -117,6 +119,8 @@ export async function PATCH(request: NextRequest) {
   if (!auth.valid) {
     return unauthorizedResponse(auth.error);
   }
+  const denied = requirePermission(auth, 'admin');
+  if (denied) return denied;
 
   let body: z.infer<typeof KnowledgePatchSchema>;
   try {
