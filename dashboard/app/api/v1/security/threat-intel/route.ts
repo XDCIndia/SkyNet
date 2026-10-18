@@ -17,7 +17,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import { authenticateRequest, unauthorizedResponse, isDashboardReadRequest } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, isDashboardReadRequest, requirePermission } from '@/lib/auth';
 import {
   CURATED_THREAT_FEEDS,
   CURATED_THREAT_IOCS,
@@ -83,6 +83,8 @@ export async function POST(request: NextRequest) {
     if (!auth.valid) {
       return unauthorizedResponse(auth.error);
     }
+    const denied = requirePermission(auth, 'admin');
+    if (denied) return denied;
 
     const summary = await runThreatIntelScan();
     return NextResponse.json({ success: true, data: summary });
