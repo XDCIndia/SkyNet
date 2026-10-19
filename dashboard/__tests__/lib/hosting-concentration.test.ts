@@ -58,7 +58,7 @@ describe('computeHostingContraScore (#644)', () => {
       peerAsn: empty,
     });
     expect(score.score).toBe(0);
-    expect(score.level).toBe('low');
+    expect(score.level).toBeNull();
     expect(score.components).toEqual({});
   });
 

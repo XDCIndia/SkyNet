@@ -148,7 +148,9 @@ export interface ConcentrationReport {
   hhi: number;
   /** HHI < 0.15 low, 0.15–0.25 moderate, above concentrated — same bands as
    *  computeGeoConcentration() in lib/peer-intelligence.ts. */
-  level: ConcentrationLevel;
+  level: ConcentrationLevel | null;
+  /** #883: false when total === 0 — nothing measured, so level is null (never 'low'). */
+  measured: boolean;
   top: ConcentrationEntry | null;
   /** All entries, most common first. */
   entries: ConcentrationEntry[];
@@ -176,15 +178,20 @@ export function computeConcentration(keys: Array<string | null | undefined>): Co
     .sort((a, b) => b.count - a.count || a.key.localeCompare(b.key));
 
   const hhi = entries.reduce((sum, e) => sum + e.share * e.share, 0);
-  let level: ConcentrationLevel = 'low';
-  if (hhi >= 0.25) level = 'high';
-  else if (hhi >= 0.15) level = 'moderate';
+  const measured = total > 0;
+  let level: ConcentrationLevel | null = null;
+  if (measured) {
+    level = 'low';
+    if (hhi >= 0.25) level = 'high';
+    else if (hhi >= 0.15) level = 'moderate';
+  }
 
   return {
     total,
     uniqueKeys: counts.size,
     hhi: Math.round(hhi * 1000) / 1000,
     level,
+    measured,
     top: entries[0] ?? null,
     entries,
   };
