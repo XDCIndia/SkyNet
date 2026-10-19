@@ -108,7 +108,7 @@ export async function evaluateGate(
 }
 
 /**
- * POST /api/upgrades/[id]/continue — unlock the next batch (#780). As of
+ * POST /api/v1/upgrade-plans/[id]/continue — unlock the next batch (#780). As of
  * #845, the route refuses with 501 instead: no agent implements the
  * `upgrade` command in lib/upgrade-planner.ts, so nothing is written to
  * skynet.command_queue or the plan's progress rows until a safe
@@ -118,7 +118,7 @@ export async function continueUpgradePlan(
   planId: number,
   headers: HeadersInit
 ): Promise<ContinuePlanResponse> {
-  const res = await fetch(`/api/upgrades/${planId}/continue`, {
+  const res = await fetch(`/api/v1/upgrade-plans/${planId}/continue`, {
     method: 'POST',
     headers,
   });
@@ -126,7 +126,7 @@ export async function continueUpgradePlan(
 }
 
 /**
- * POST /api/upgrades/[id]/cancel — halt the rollout: pending/in-progress
+ * POST /api/v1/upgrade-plans/[id]/cancel — halt the rollout: pending/in-progress
  * nodes are marked skipped and queued commands are marked failed. This does
  * NOT revert any node to a previous client version (there is no such
  * primitive yet — ADR-008 item 3 / #845); it only stops forward progress.
@@ -135,7 +135,7 @@ export async function cancelUpgradePlan(
   planId: number,
   headers: HeadersInit
 ): Promise<CancelPlanResponse> {
-  const res = await fetch(`/api/upgrades/${planId}/cancel`, {
+  const res = await fetch(`/api/v1/upgrade-plans/${planId}/cancel`, {
     method: 'POST',
     headers,
   });

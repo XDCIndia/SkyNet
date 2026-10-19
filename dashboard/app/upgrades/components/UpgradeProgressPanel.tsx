@@ -138,7 +138,7 @@ export default function UpgradeProgressPanel({
 
   const fetchProgress = async () => {
     try {
-      const res = await fetch(`/api/upgrades/${planId}/progress`, {
+      const res = await fetch(`/api/v1/upgrade-plans/${planId}/progress`, {
         headers: authHeader,
         cache: 'no-store',
       });
@@ -155,7 +155,7 @@ export default function UpgradeProgressPanel({
 
   const fetchLogs = async () => {
     try {
-      const res = await fetch(`/api/upgrades/${planId}/logs`, {
+      const res = await fetch(`/api/v1/upgrade-plans/${planId}/logs`, {
         headers: authHeader,
         cache: 'no-store',
       });
@@ -169,7 +169,7 @@ export default function UpgradeProgressPanel({
 
   const fetchAudit = async () => {
     try {
-      const res = await fetch(`/api/upgrades/${planId}/audit`, {
+      const res = await fetch(`/api/v1/upgrade-plans/${planId}/audit`, {
         headers: authHeader,
         cache: 'no-store',
       });
@@ -216,7 +216,7 @@ export default function UpgradeProgressPanel({
     setExecuting(true);
     setError(null);
     try {
-      const res = await fetch(`/api/upgrades/${planId}/execute`, {
+      const res = await fetch(`/api/v1/upgrade-plans/${planId}/execute`, {
         method: 'POST',
         headers: authHeader,
       });
@@ -266,7 +266,7 @@ export default function UpgradeProgressPanel({
     setPausing(true);
     setError(null);
     try {
-      const res = await fetch(`/api/upgrades/${planId}/pause`, {
+      const res = await fetch(`/api/v1/upgrade-plans/${planId}/pause`, {
         method: 'POST',
         headers: authHeader,
       });
@@ -287,7 +287,7 @@ export default function UpgradeProgressPanel({
     setResuming(true);
     setError(null);
     try {
-      const res = await fetch(`/api/upgrades/${planId}/resume`, {
+      const res = await fetch(`/api/v1/upgrade-plans/${planId}/resume`, {
         method: 'POST',
         headers: authHeader,
       });

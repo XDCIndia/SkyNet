@@ -19,8 +19,8 @@
  * last_changed_at; when the observed value returns to the baseline the open
  * drift alert is resolved automatically. An operator acknowledges a
  * legitimate change by resetting the baseline via
- * PATCH /api/security/frontend-integrity. The dashboard panel on /security
- * reads the same table via GET /api/security/frontend-integrity.
+ * PATCH /api/v1/security/frontend-integrity. The dashboard panel on /security
+ * reads the same table via GET /api/v1/security/frontend-integrity.
  *
  * Degradation contract (same as lib/expiry-monitor.ts): a failing endpoint,
  * DNS resolver or DB write must never crash the job — the monitor row is
@@ -293,7 +293,7 @@ async function fireDriftAlert(
       `${what} for ${monitor.name} (${monitor.url}) diverged from the recorded baseline ` +
         `(observed ${observed.slice(0, 80)}). This can indicate DNS hijacking, a ` +
         `certificate swap or unauthorized content modification. Verify the change; ` +
-        `if legitimate, reset the baseline via PATCH /api/security/frontend-integrity.`,
+        `if legitimate, reset the baseline via PATCH /api/v1/security/frontend-integrity.`,
       fingerprint,
     ]
   );

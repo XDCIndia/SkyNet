@@ -75,3 +75,56 @@ Per-route result of the caller + v1-twin audit (grep of dashboard/, mobile/, sdk
 | `collector`, `diagnostics`, `export/social-card`, `internal/metrics`, `localnet/status` | left | out of scope per section 3 (no v1 twin; `localnet/status` used by `LocalnetContent.tsx:26`) |
 
 Remaining for #1099: the "move under v1 and leave 308" plan for twin-less routes with callers, and the whole v2 plan.
+
+## 7. v2 fold (#1099)
+
+Decision change vs section 3: v2 paths are NOT redirected (308). Nodes and Prometheus/OTLP exporters POST to v2 (`telemetry/report`, `telemetry/push`, `telemetry/prom/write`, `telemetry/otlp/v1/metrics`, `nodes/[id]/actions`) and must keep working byte-for-byte, so each v2 route is a thin re-export of the v1 handler (`export { ... } from '@/app/api/v1/<same path>/route'`, plus a literal `dynamic` where the original had one). Rate limiting and middleware still apply to the v2 path.
+
+Only 1 of 31 v2 routes had a same-path v1 twin; the other 30 were `git mv`'d to the same relative path under `app/api/v1/` (no collisions; checked with `ls`).
+
+| v2 route | outcome |
+|---|---|
+| `network/health` | LEFT. v1 twin exists but differs: v2 is unauthenticated, CORS, response key `health` (online/offline/syncing/avgPeers), read-only; v1 requires auth, key `data` (healthyNodes/nakamoto), and INSERTs into `network_health`. No in-repo caller either way |
+| `network/height`, `fleet/history`, `fleet/peers`, `audit`, `costs`, `leaderboard`, `watchdog`, `chatops/webhook`, `mesh/{optimize,topology}`, `optimize/{score,history/[nodeId]}`, `peers/inject`, `nodes/benchmark`, `nodes/[id]/{actions,diagnosis,score}`, `validators/[address]/{history,scorecard}`, `admin/broadcasts` (+`audience`, `[id]/deliveries`, `[id]/resend`) | MOVED to v1 same path; v2 re-exports |
+| `telemetry/{route,nodes,usage,push,report,prom/write,otlp/v1/metrics}` | MOVED to v1 same path; v2 re-exports (ingestion paths stay served, not redirected) |
+
+Callers repointed to v1: `components/NodeBenchmarkPage.tsx`, `app/{peers,fleet,incidents/replay,alerts/broadcasts}`, `app/nodes/[id]/page.tsx`, `PeerInjectionWidget.tsx`, `alerts/components/shared.tsx`, `LogViewerPanel.tsx`. mobile/ and sdk/ had no v2 callers.
+
+Left calling v2 (deployed on remote hosts; alias keeps them working): `agents/skyone/agent.test.sh` expectation of `/api/v2/peers/healthy` (that route never existed in v2, v1 has `peers/healthy`; pre-existing 404), and node/agent POSTs to `/api/v2/telemetry/*` (not found by in-repo grep outside docs; external). Docs mentioning v2 paths are unchanged.
+
+## 8. Slice 3 outcome: unversioned routes moved under v1 (#1099)
+
+The 28 routes marked "left" in section 6 now live under `/api/v1`. Each old path is a thin file that re-exports the same handlers (not a redirect), so UI, mobile, agents and external callers keep identical behaviour, including POST/PATCH/DELETE bodies. In-repo callers (dashboard, mobile) use the v1 path. Old paths are `deprecated: true` in `dashboard/openapi.yaml`.
+
+| old path (deprecated) | v1 path |
+|---|---|
+| `/api/collector` | `/api/v1/collector` |
+| `/api/diagnostics` | `/api/v1/diagnostics` |
+| `/api/export/social-card` | `/api/v1/export/social-card` |
+| `/api/fleet/health` | `/api/v1/fleet/health` |
+| `/api/fleet` | `/api/v1/fleet` |
+| `/api/incidents/replay` | `/api/v1/incidents/replay` |
+| `/api/internal/metrics` | `/api/v1/internal/metrics` |
+| `/api/localnet/status` | `/api/v1/localnet/status` |
+| `/api/metrics` | `/api/v1/metrics/nodes` |
+| `/api/nodes` | `/api/v1/fleet/nodes` |
+| `/api/nodes/[id]/metrics` | `/api/v1/fleet/nodes/[id]/metrics` |
+| `/api/notifications` | `/api/v1/notifications/inbox` |
+| `/api/peers` | `/api/v1/peers` |
+| `/api/peers/ban` | `/api/v1/peers/ban` |
+| `/api/security/audit` | `/api/v1/security/audit` |
+| `/api/security/expiry` | `/api/v1/security/expiry` |
+| `/api/security/frontend-integrity` | `/api/v1/security/frontend-integrity` |
+| `/api/security/nodes` | `/api/v1/security/nodes` |
+| `/api/upgrades` | `/api/v1/upgrade-plans` |
+| `/api/upgrades/[id]/audit` | `/api/v1/upgrade-plans/[id]/audit` |
+| `/api/upgrades/[id]/cancel` | `/api/v1/upgrade-plans/[id]/cancel` |
+| `/api/upgrades/[id]/continue` | `/api/v1/upgrade-plans/[id]/continue` |
+| `/api/upgrades/[id]/execute` | `/api/v1/upgrade-plans/[id]/execute` |
+| `/api/upgrades/[id]/logs` | `/api/v1/upgrade-plans/[id]/logs` |
+| `/api/upgrades/[id]/pause` | `/api/v1/upgrade-plans/[id]/pause` |
+| `/api/upgrades/[id]/progress` | `/api/v1/upgrade-plans/[id]/progress` |
+| `/api/upgrades/[id]/resume` | `/api/v1/upgrade-plans/[id]/resume` |
+| `/api/upgrades/review` | `/api/v1/upgrade-plans/review` |
+
+Where the plain v1 path was already a different resource, a distinct sub-path was used: `metrics` (v1 `/metrics` is Prometheus text), `nodes` (v1 `/nodes` is GET-only with another shape), `notifications` (v1 is POST incident intake), `upgrades` (v1 `/upgrades` is protocol descriptors; these are rollout plans). Removing the old paths is a later release; v2 is tracked separately.

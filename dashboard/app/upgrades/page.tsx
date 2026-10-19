@@ -199,7 +199,7 @@ export default function UpgradesPage() {
 
   const fetchNotifications = useCallback(async () => {
     try {
-      const res = await fetch('/api/notifications?status=unread&limit=10', {
+      const res = await fetch('/api/v1/notifications/inbox?status=unread&limit=10', {
         headers: authHeader(),
         cache: 'no-store',
       });
@@ -214,7 +214,7 @@ export default function UpgradesPage() {
 
   const markNotificationRead = async (id: number) => {
     try {
-      const res = await fetchWithAdminAuth('/api/notifications', {
+      const res = await fetchWithAdminAuth('/api/v1/notifications/inbox', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id }),
@@ -232,7 +232,7 @@ export default function UpgradesPage() {
 
   const markAllRead = async () => {
     try {
-      const res = await fetchWithAdminAuth('/api/notifications', {
+      const res = await fetchWithAdminAuth('/api/v1/notifications/inbox', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ markAll: true }),
@@ -251,7 +251,7 @@ export default function UpgradesPage() {
   const fetchDrift = useCallback(async () => {
     try {
       setDriftLoading(true);
-      const res = await fetch('/api/upgrades/review', {
+      const res = await fetch('/api/v1/upgrade-plans/review', {
         headers: authHeader(),
         cache: 'no-store',
       });
@@ -268,7 +268,7 @@ export default function UpgradesPage() {
   const fetchPlans = useCallback(async () => {
     try {
       setError(null);
-      const res = await fetch('/api/upgrades', { cache: 'no-store' });
+      const res = await fetch('/api/v1/upgrade-plans', { cache: 'no-store' });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       setPlans(data.plans || []);
@@ -279,7 +279,7 @@ export default function UpgradesPage() {
 
   const fetchNodes = useCallback(async () => {
     try {
-      const res = await fetch('/api/nodes', {
+      const res = await fetch('/api/v1/fleet/nodes', {
         headers: authHeader(),
         cache: 'no-store',
       });
@@ -311,7 +311,7 @@ export default function UpgradesPage() {
     if (!form.name || !form.targetVersion || form.nodeIds.length === 0) return;
     setSubmitting(true);
     try {
-      const res = await fetchWithAdminAuth('/api/upgrades', {
+      const res = await fetchWithAdminAuth('/api/v1/upgrade-plans', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -344,7 +344,7 @@ export default function UpgradesPage() {
   const deletePlan = async (id: number) => {
     if (!confirm('Delete this upgrade plan?')) return;
     try {
-      const res = await fetchWithAdminAuth(`/api/upgrades?id=${id}`, { method: 'DELETE' });
+      const res = await fetchWithAdminAuth(`/api/v1/upgrade-plans?id=${id}`, { method: 'DELETE' });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       await fetchPlans();
     } catch (e: any) {

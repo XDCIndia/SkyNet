@@ -1,11 +1,2 @@
-import { NextRequest, NextResponse } from 'next/server';
-import { scoreNode } from '@/services/scoring-engine';
-
-export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  try {
-    const score = await scoreNode((await params).id);
-    return NextResponse.json(score);
-  } catch (e: any) {
-    return NextResponse.json({ error: e.message }, { status: 404 });
-  }
-}
+// Thin alias of the canonical v1 route (ADR-012 #1099); kept so deployed nodes/clients keep working.
+export { GET } from '@/app/api/v1/nodes/[id]/score/route';

@@ -13,7 +13,7 @@ import { ICON_CARD } from '@/lib/design-tokens';
 const POLL_INTERVAL_MS = 3000;
 
 /**
- * /localnet page content — polls /api/localnet/status every 3s and renders
+ * /localnet page content — polls /api/v1/localnet/status every 3s and renders
  * the local test network (ItWorksinMyLocal) as a live dashboard.
  */
 export default function LocalnetContent() {
@@ -23,7 +23,7 @@ export default function LocalnetContent() {
 
   const poll = useCallback(async () => {
     try {
-      const res = await fetch('/api/localnet/status', { cache: 'no-store' });
+      const res = await fetch('/api/v1/localnet/status', { cache: 'no-store' });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const payload = (await res.json()) as LocalnetStatusPayload;
       setData(payload);

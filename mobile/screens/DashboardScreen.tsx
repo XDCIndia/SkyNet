@@ -29,7 +29,7 @@ export default function DashboardScreen({ navigation }: Props) {
 
   const fetchNodes = async () => {
     try {
-      const res = await fetch(`${API_BASE}/api/nodes`);
+      const res = await fetch(`${API_BASE}/api/v1/fleet/nodes`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       setNodes(data);

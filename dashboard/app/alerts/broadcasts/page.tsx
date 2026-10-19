@@ -115,7 +115,7 @@ export default function BroadcastsAdminPage() {
 
   const loadAudience = useCallback(async () => {
     try {
-      const res = await fetchWithAdminAuth('/api/v2/admin/broadcasts/audience');
+      const res = await fetchWithAdminAuth('/api/v1/admin/broadcasts/audience');
       const json = await res.json();
       if (res.ok && json?.success) setAudience(json.data);
     } catch (err) {
@@ -126,7 +126,7 @@ export default function BroadcastsAdminPage() {
   const loadBroadcasts = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetchWithAdminAuth('/api/v2/admin/broadcasts');
+      const res = await fetchWithAdminAuth('/api/v1/admin/broadcasts');
       const json = await res.json();
       if (res.ok && json?.success) setBroadcasts(json.data);
     } catch (err) {
@@ -138,7 +138,7 @@ export default function BroadcastsAdminPage() {
 
   const loadDeliveries = useCallback(async (id: number) => {
     try {
-      const res = await fetchWithAdminAuth(`/api/v2/admin/broadcasts/${id}/deliveries`);
+      const res = await fetchWithAdminAuth(`/api/v1/admin/broadcasts/${id}/deliveries`);
       const json = await res.json();
       if (res.ok && json?.success) {
         setDeliveries((prev) => ({ ...prev, [id]: json.data.deliveries }));
@@ -159,7 +159,7 @@ export default function BroadcastsAdminPage() {
   async function dispatch() {
     setSending(true);
     try {
-      const res = await fetchWithAdminAuth('/api/v2/admin/broadcasts', {
+      const res = await fetchWithAdminAuth('/api/v1/admin/broadcasts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -194,7 +194,7 @@ export default function BroadcastsAdminPage() {
   async function resendFailed(id: number) {
     setResendingId(id);
     try {
-      const res = await fetchWithAdminAuth(`/api/v2/admin/broadcasts/${id}/resend`, {
+      const res = await fetchWithAdminAuth(`/api/v1/admin/broadcasts/${id}/resend`, {
         method: 'POST',
       });
       const json = await res.json();

@@ -1,6 +1,6 @@
 /**
  * Shared types for the /localnet showcase page.
- * Mirrors the response of GET /api/localnet/status.
+ * Mirrors the response of GET /api/v1/localnet/status.
  */
 
 export type LocalnetRole = 'sealer' | 'mixed' | 'join';

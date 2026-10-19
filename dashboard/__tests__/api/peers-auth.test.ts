@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { GET as peersGET } from '@/app/api/peers/route';
+import { GET as peersGET } from '@/app/api/v1/peers/route';
 import { GET as healthyPeersGET } from '@/app/api/v1/peers/healthy/route';
 import {
   createMockRequest,

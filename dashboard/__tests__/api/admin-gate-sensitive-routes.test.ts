@@ -1,9 +1,9 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { GET as securityNodesGET } from '@/app/api/security/nodes/route';
-import { POST as diagnosticsPOST } from '@/app/api/diagnostics/route';
-import { POST as collectorPOST } from '@/app/api/collector/route';
-import { GET as internalMetricsGET } from '@/app/api/internal/metrics/route';
-import { POST as peersBanPOST, DELETE as peersBanDELETE } from '@/app/api/peers/ban/route';
+import { GET as securityNodesGET } from '@/app/api/v1/security/nodes/route';
+import { POST as diagnosticsPOST } from '@/app/api/v1/diagnostics/route';
+import { POST as collectorPOST } from '@/app/api/v1/collector/route';
+import { GET as internalMetricsGET } from '@/app/api/v1/internal/metrics/route';
+import { POST as peersBanPOST, DELETE as peersBanDELETE } from '@/app/api/v1/peers/ban/route';
 import { createMockRequest, mockPgPool } from '@/lib/test-utils';
 
 // #547: these routes checked only auth.valid, but anonymous public

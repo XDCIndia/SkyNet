@@ -203,7 +203,7 @@ export default function IncidentReplayPage() {
     try {
       const params = new URLSearchParams({ timestamp: ts.toISOString() });
       if (nodeIds) params.set('nodeIds', nodeIds);
-      const res = await fetch(`/api/incidents/replay?${params.toString()}`, {
+      const res = await fetch(`/api/v1/incidents/replay?${params.toString()}`, {
         cache: 'no-store',
         signal: opts?.signal,
       });
@@ -228,7 +228,7 @@ export default function IncidentReplayPage() {
         end: endTime.toISOString(),
       });
       if (nodeIds) params.set('nodeIds', nodeIds);
-      const res = await fetch(`/api/v2/fleet/history?${params.toString()}`, {
+      const res = await fetch(`/api/v1/fleet/history?${params.toString()}`, {
         cache: 'no-store',
         signal: opts?.signal,
       });

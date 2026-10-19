@@ -81,7 +81,7 @@ export default function NodeComparison({ nodes: propNodes }: Props) {
     if (propNodes) return;
     setLoading(true);
     setError(null);
-    fetch('/api/fleet')
+    fetch('/api/v1/fleet')
       .then((r) => {
         if (!r.ok) throw new Error(`Failed to load fleet nodes (HTTP ${r.status}).`);
         return r.json();

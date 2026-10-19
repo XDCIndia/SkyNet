@@ -397,7 +397,7 @@ export default function NodeBenchmarkPage() {
       const params = new URLSearchParams();
       if (network !== 'all') params.set('network', network);
       if (role !== 'all') params.set('role', role);
-      const res = await fetch(`/api/v2/nodes/benchmark?${params.toString()}`, { cache: 'no-store' });
+      const res = await fetch(`/api/v1/nodes/benchmark?${params.toString()}`, { cache: 'no-store' });
       const data = await res.json();
       if (data.success) {
         setNodes(data.data.nodes);
