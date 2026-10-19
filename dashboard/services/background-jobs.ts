@@ -105,19 +105,26 @@ async function checkBlockHashDivergence(): Promise<void> {
   try {
     // #208 — block_hash lives on skynet.node_metrics, not skynet.nodes.
     // Join to pull the latest metrics row per active node and use those values.
+    // #1092 — LATERAL ... LIMIT 1 with a time bound instead of a 90-day DISTINCT ON scan.
     const nodesResult = await query(`
-      SELECT DISTINCT ON (n.id)
+      SELECT
         n.id         AS node_id,
         n.name       AS node_name,
         n.client_type,
         m.block_height,
         m.block_hash
       FROM skynet.nodes n
-      JOIN skynet.node_metrics m ON m.node_id = n.id
+      CROSS JOIN LATERAL (
+        SELECT block_height, block_hash
+        FROM skynet.node_metrics
+        WHERE node_id = n.id
+          AND collected_at > NOW() - INTERVAL '15 minutes'
+        ORDER BY collected_at DESC
+        LIMIT 1
+      ) m
       WHERE n.is_active = true
         AND n.last_heartbeat > NOW() - INTERVAL '5 minutes'
         AND m.block_hash IS NOT NULL
-      ORDER BY n.id, m.collected_at DESC
     `);
 
     if (nodesResult.rows.length < 2) return; // Nothing to compare
@@ -143,7 +150,8 @@ async function checkBlockHashDivergence(): Promise<void> {
         distinctHashes: hashSet.size,
       });
 
-      // Persist divergence event (idempotent via ON CONFLICT DO NOTHING)
+      // Persist divergence event (#1093: the table has no unique key, so dedupe
+      // with WHERE NOT EXISTS on the open pair+height, like checkClientHeadDivergence)
       for (let i = 0; i < nodes.length; i++) {
         for (let j = i + 1; j < nodes.length; j++) {
           const a = nodes[i];
@@ -154,8 +162,14 @@ async function checkBlockHashDivergence(): Promise<void> {
             await query(
               `INSERT INTO skynet.block_divergence_events
                  (block_height, node_a_id, node_a_hash, node_b_id, node_b_hash, detected_at)
-               VALUES ($1, $2, $3, $4, $5, NOW())
-               ON CONFLICT DO NOTHING`,
+               SELECT $1, $2, $3, $4, $5, NOW()
+               WHERE NOT EXISTS (
+                 SELECT 1 FROM skynet.block_divergence_events
+                 WHERE block_height = $1
+                   AND node_a_id = $2
+                   AND node_b_id = $4
+                   AND resolved_at IS NULL
+               )`,
               [height, a.node_id, a.block_hash, b.node_id, b.block_hash]
             );
           } catch (insertErr: any) {

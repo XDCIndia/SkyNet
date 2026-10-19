@@ -1185,6 +1185,23 @@ export async function runMetricRetentionLifecycle(
     rawPrune = { skipped: true, error: message };
   }
 
+  // #1093 — block_divergence_events had no retention; bounded batch per sweep.
+  try {
+    await q(
+      `DELETE FROM skynet.block_divergence_events
+         WHERE ctid IN (
+           SELECT ctid FROM skynet.block_divergence_events
+             WHERE detected_at < $1
+             LIMIT $2
+         )`,
+      [new Date(Date.now() - cfg.rawHotRetentionDays * DAY_MS).toISOString(), RAW_PRUNE_BATCH_ROWS]
+    );
+  } catch (err) {
+    logger.warn('[MetricRetention] divergence-event prune failed', {
+      message: err instanceof Error ? err.message : String(err),
+    });
+  }
+
   const coldExport = await runColdExportPass(q, cfg);
 
   // Runs after cold export so a day exported earlier in this same sweep is
