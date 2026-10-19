@@ -1104,6 +1104,72 @@ function startBroadcastDeliveryRetry(): void {
   });
 }
 
+// ─────────────────────────────────────────────────────────────
+// Issue #1096: job twins of the /api/cron/* routes that had no in-repo caller.
+// Each runs the same function as its route (lib/cron-tasks.ts or the route's
+// own lib call). ALL DEFAULT OFF: enable with JOB_<NAME>_ENABLED=true — and
+// only after confirming no external cron already calls the route, or the
+// work runs twice. Lazy imports keep module load unchanged while disabled.
+// ─────────────────────────────────────────────────────────────
+
+function cronTwin(
+  name: string,
+  envKey: string,
+  defaultIntervalMs: number,
+  run: () => Promise<unknown>,
+): JobConfig {
+  const intervalMs = parseInt(process.env[`JOB_${envKey}_INTERVAL_MS`] || String(defaultIntervalMs), 10);
+  return {
+    name,
+    enabled: process.env[`JOB_${envKey}_ENABLED`] === 'true',
+    intervalMs,
+    startFunction: () => {
+      scheduleJob(name, async () => { await run(); }, { intervalMs, initialDelayMs: 10 * 60_000 });
+    },
+  };
+}
+
+const HOUR_MS = 60 * 60_000;
+const DAY_MS = 24 * HOUR_MS;
+
+const cronTwinJobs: JobConfig[] = [
+  cronTwin('CronSlaCheck', 'SLA_CHECK', 5 * 60_000, async () => {
+    const { evaluateAllSlas, runScheduledReports } = await import('@/lib/sla');
+    await evaluateAllSlas();
+    await runScheduledReports();
+  }),
+  cronTwin('CronHeartbeatCheck', 'HEARTBEAT_CHECK', 60_000, async () => {
+    await (await import('@/lib/heartbeat-monitors')).checkHeartbeatMonitors();
+  }),
+  cronTwin('CronMempool', 'MEMPOOL', 5 * 60_000, async () => {
+    const { sampleMempool } = await import('@/lib/mempool');
+    await Promise.all([sampleMempool('mainnet'), sampleMempool('apothem')]);
+  }),
+  cronTwin('CronCleanup', 'CLEANUP', DAY_MS, async () => {
+    await (await import('@/lib/cron-tasks')).runCleanup();
+  }),
+  cronTwin('CronDeveloperActivity', 'DEVELOPER_ACTIVITY', DAY_MS, async () => {
+    await (await import('@/lib/cron-tasks')).runDeveloperActivity();
+  }),
+  cronTwin('CronNetworkEconomics', 'NETWORK_ECONOMICS', DAY_MS, async () => {
+    const t = await import('@/lib/cron-tasks');
+    await t.runNetworkEconomics(30, t.NETWORK_ECONOMICS_DEFAULT_CHAIN_ID);
+  }),
+  cronTwin('CronPeerFundamentals', 'PEER_FUNDAMENTALS', DAY_MS, async () => {
+    await (await import('@/lib/cron-tasks')).runPeerFundamentals();
+  }),
+  cronTwin('CronDecentralizationSnapshot', 'DECENTRALIZATION_SNAPSHOT', DAY_MS, async () => {
+    await (await import('@/lib/cron-tasks')).runDecentralizationSnapshot();
+  }),
+  cronTwin('CronClientVersionSnapshot', 'CLIENT_VERSION_SNAPSHOT', DAY_MS, async () => {
+    await (await import('@/lib/cron-tasks')).runClientVersionSnapshot();
+  }),
+  cronTwin('CronIngestAudit', 'INGEST_AUDIT', HOUR_MS, async () => {
+    const { runIngestAudit } = await import('@/lib/ingest-audit');
+    await runIngestAudit(query);
+  }),
+];
+
 // Configure all background jobs
 const jobs: JobConfig[] = [
   {
@@ -1517,6 +1583,8 @@ const jobs: JobConfig[] = [
       startPeerMeshSync(parseInt(process.env.PEER_MESH_SYNC_INTERVAL_MS || '300000', 10)),
     stopFunction: stopPeerMeshSync,
   },
+  // Issue #1096: default-off twins of the /api/cron/* routes (block above).
+  ...cronTwinJobs,
 ];
 
 /**

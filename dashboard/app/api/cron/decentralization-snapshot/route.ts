@@ -1,12 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
-import { queryAll } from '@/lib/db';
-import { buildDecentralizationReport } from '@/lib/decentralization';
-import {
-  collectDecentralizationInputs,
-  SNAPSHOT_COLUMNS,
-  snapshotParams,
-} from '@/lib/decentralization-db';
+import { runDecentralizationSnapshot } from '@/lib/cron-tasks';
 
 export const dynamic = 'force-dynamic';
 
@@ -44,37 +38,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const inputs = await collectDecentralizationInputs();
-    const report = buildDecentralizationReport(inputs);
-
-    // $1..$18 match snapshotParams(); snapshot_day uses CURRENT_DATE.
-    const placeholders = snapshotParams(report)
-      .map((_, i) => `$${i + 1}`)
-      .join(', ');
-    await queryAll(
-      `INSERT INTO skynet.decentralization_snapshots (${SNAPSHOT_COLUMNS})
-       VALUES (CURRENT_DATE, ${placeholders})
-       ON CONFLICT (snapshot_day) DO UPDATE SET
-         snapshot_at = EXCLUDED.snapshot_at,
-         masternode_count = EXCLUDED.masternode_count,
-         total_stake_xdc = EXCLUDED.total_stake_xdc,
-         nakamoto_coefficient = EXCLUDED.nakamoto_coefficient,
-         supermajority_coefficient = EXCLUDED.supermajority_coefficient,
-         stake_gini = EXCLUDED.stake_gini,
-         geo_hhi = EXCLUDED.geo_hhi,
-         geo_top_country = EXCLUDED.geo_top_country,
-         geo_top_country_share = EXCLUDED.geo_top_country_share,
-         asn_hhi = EXCLUDED.asn_hhi,
-         top_asn = EXCLUDED.top_asn,
-         top_asn_share = EXCLUDED.top_asn_share,
-         client_count = EXCLUDED.client_count,
-         dominant_client = EXCLUDED.dominant_client,
-         dominant_client_share = EXCLUDED.dominant_client_share,
-         censorship_score = EXCLUDED.censorship_score,
-         peers_counted = EXCLUDED.peers_counted,
-         nodes_counted = EXCLUDED.nodes_counted`,
-      snapshotParams(report) as any[]
-    );
+    const report = await runDecentralizationSnapshot();
 
     return NextResponse.json({
       success: true,

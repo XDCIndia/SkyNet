@@ -1,15 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
-import { queryAll } from '@/lib/db';
-import {
-  collectDeveloperActivity,
-  getDeveloperActivityConfig,
-} from '@/lib/developer-activity';
+import { runDeveloperActivity } from '@/lib/cron-tasks';
 
 export const dynamic = 'force-dynamic';
-
-/** Trailing window summarized per snapshot run. */
-const WINDOW_HOURS = 24;
 
 function isAuthorized(request: NextRequest): boolean {
   // Fail closed when unset — same posture as /api/cron/cleanup (#536).
@@ -45,23 +38,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const { org, token } = getDeveloperActivityConfig();
-    const since = new Date(Date.now() - WINDOW_HOURS * 60 * 60 * 1000).toISOString();
-    const summary = await collectDeveloperActivity(org, since, { token });
-
-    await queryAll(
-      `INSERT INTO skynet.developer_activity_snapshots
-         (snapshot_day, org, commits, active_developers, repos_tracked, repos_active)
-       VALUES (CURRENT_DATE, $1, $2, $3, $4, $5)
-       ON CONFLICT (snapshot_day) DO UPDATE SET
-         snapshot_at = EXCLUDED.snapshot_at,
-         org = EXCLUDED.org,
-         commits = EXCLUDED.commits,
-         active_developers = EXCLUDED.active_developers,
-         repos_tracked = EXCLUDED.repos_tracked,
-         repos_active = EXCLUDED.repos_active`,
-      [summary.org, summary.commits, summary.activeDevelopers, summary.reposTracked, summary.reposActive]
-    );
+    const { summary, since } = await runDeveloperActivity();
 
     return NextResponse.json({
       success: true,
