@@ -1128,7 +1128,12 @@ function main(): void {
   // #501: expose this process's prom-client registry for Prometheus scrapes.
   startMetricsHttpServer({ port: WS_METRICS_PORT, service: 'skynet-ws', log: jsonLog });
 
-  const wss = new WebSocketServer({ port: WS_PORT });
+  // #1090: ws defaults to 100 MiB and buffers the whole frame before auth/rate
+  // checks. Oversized frames are closed with 1009. Client frames are small JSON.
+  const wss = new WebSocketServer({
+    port: WS_PORT,
+    maxPayload: parseInt(process.env.WS_MAX_MSG_BYTES || '65536', 10),
+  });
 
   // --- Primitive 1: Heartbeat ---
   // Each connection manages its own ping/pong cycle (self-rescheduling timer)
