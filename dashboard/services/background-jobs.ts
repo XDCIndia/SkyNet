@@ -1168,6 +1168,11 @@ const cronTwinJobs: JobConfig[] = [
     const { runIngestAudit } = await import('@/lib/ingest-audit');
     await runIngestAudit(query);
   }),
+  // #1079/#1096: collector had no caller since its /api/cron route was retired.
+  cronTwin('CronValidatorPerformance', 'VALIDATOR_PERFORMANCE', 15 * 60_000, async () => {
+    const { collectLatestEpochPerformance } = await import('@/services/validator-performance-collector');
+    await collectLatestEpochPerformance('mainnet');
+  }),
 ];
 
 // Configure all background jobs

@@ -32,12 +32,8 @@ are recomputed) and idempotent (`ON CONFLICT (node_id, bucket) DO UPDATE`).
 
 The policy runs hourly via the `MetricRetentionLifecycle` background job
 (`METRICS_RETENTION_SWEEP_INTERVAL_MS`, default 1 h;
-`ENABLE_METRIC_RETENTION=false` disables it) and on demand:
+`ENABLE_METRIC_RETENTION=false` disables it).
 
-```bash
-curl -X POST https://<skynet-host>/api/cron/metric-retention \
-  -H "Authorization: Bearer $CRON_SECRET"
-```
 
 ## Cold tier (S3-compatible)
 

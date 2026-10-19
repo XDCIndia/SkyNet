@@ -69,9 +69,7 @@ const VERB = { GET: 'Get', POST: 'Submit', PUT: 'Update', PATCH: 'Update', DELET
  * as v1/v2 coverage grows.
  */
 const LEGACY_SUCCESSORS = {
-  '/api/admin/retention': 'Use `/api/v1/admin/retention` instead.',
   '/api/collector': 'Agent ingest endpoint — use `/api/v2/telemetry/push` instead.',
-  '/api/cron/cleanup': 'Use `/api/v1/maintenance/cleanup` instead.',
   '/api/diagnostics': 'Internal diagnostics — use `/api/v1/health` for liveness.',
   '/api/export/social-card': 'Internal rendering endpoint — no public successor.',
   '/api/fleet': 'Use `/api/v1/fleet/status` instead.',

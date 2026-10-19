@@ -1,7 +1,6 @@
 /**
- * Task bodies shared by the /api/cron/* routes and the (default-off)
- * background-jobs entries (#1096). Moved verbatim from the routes; the routes
- * keep CRON_SECRET auth and response shaping.
+ * Task bodies for the (default-off) Cron* background-jobs entries (#1096).
+ * Moved verbatim from the retired /api/cron/* routes.
  */
 import { queryAll } from '@/lib/db';
 import { buildDecentralizationReport } from '@/lib/decentralization';

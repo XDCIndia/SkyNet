@@ -11,7 +11,7 @@ visually correlated with congestion/stall incidents.
 |-------|------|
 | Storage (migration 200) | `dashboard/migrations/200_network_economics.{up,down}.sql` |
 | Pure computation layer | `dashboard/lib/network-economics.ts` |
-| Daily ingestion cron | `POST /api/cron/network-economics` |
+| Daily ingestion job | `CronNetworkEconomics` |
 | Economics API | `GET /api/v1/economics` |
 | Price series API | `GET /api/v1/economics/price` |
 | Dashboard page | `/economics` |
@@ -19,7 +19,7 @@ visually correlated with congestion/stall incidents.
 
 ## Data flow
 
-1. **Market feed** — `/api/cron/network-economics` pulls the XDC/USD market
+1. **Market feed** — the `CronNetworkEconomics` job pulls the XDC/USD market
    chart from CoinGecko (`/coins/xdc-network/market_chart`) and upserts one
    row per day into `skynet.xdc_price_daily`.
 2. **Chain rollup** — the same cron rolls indexed chain data up into
@@ -54,12 +54,8 @@ share; net issuance = rewards − burned.
 
 ## Operating the cron
 
-Call daily with the `CRON_SECRET` bearer token:
+Enable the daily `CronNetworkEconomics` job with `JOB_NETWORK_ECONOMICS_ENABLED=true` (default off; 30-day lookback, chain 50).
 
-```bash
-curl -X POST https://xdc.openscan.ai/api/cron/network-economics \
-  -H "Authorization: Bearer $CRON_SECRET"
-```
 
 Query params: `?days=N` (lookback, default 30, max 365), `?chain_id=50`
 (50 = mainnet, 51 = apothem). The cron tolerates missing source data (chain

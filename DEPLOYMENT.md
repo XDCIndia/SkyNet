@@ -608,6 +608,15 @@ must run exactly one worker, or alerts, escalation and retention never fire.
 | Geo enrich | `geo-enrich-worker.ts` | No | `skynet-geo-enrich` | not run | not run | not run |
 | P2P crawler | `p2p-crawler-worker.ts` | No | none (no runner) | none | none | none |
 
+### Scheduling and retention (#1096)
+
+- **Retention** is a root crontab entry running `scripts/data-retention.sh apply`
+  (daily; `RETENTION_DAYS_METRICS`/`RETENTION_DAYS_RAW`, rollup-guarded). It is
+  the only retention policy; there is no HTTP retention endpoint.
+- **Scheduled jobs** run in `skynet-worker` (pm2) and are gated by
+  `JOB_*_ENABLED` flags (the former `/api/cron/*` tasks are `JOB_<NAME>_ENABLED`,
+  default off). Nothing calls HTTP cron endpoints; `CRON_SECRET` is unused.
+
 ---
 
 ## PM2 Setup

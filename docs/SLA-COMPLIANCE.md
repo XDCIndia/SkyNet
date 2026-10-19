@@ -11,7 +11,7 @@ reports, and white-label CSV/PDF export with a full audit trail.
 | Core library | `dashboard/lib/sla.ts` |
 | Definitions API | `GET/POST /api/v1/sla`, `GET/PATCH/DELETE /api/v1/sla/:id` |
 | Report API | `GET /api/v1/sla/:id/report`, `GET /api/v1/sla/report` (consolidated) |
-| Cron | `POST /api/cron/sla-check` |
+| Job | `CronSlaCheck` (`JOB_SLA_CHECK_ENABLED`) |
 | Dashboard UI | `/sla` (sidebar → Analyze → SLA & Compliance) |
 | Audit trail | `skynet.compliance_log` via `dashboard/services/compliance-log.ts` |
 
@@ -32,7 +32,7 @@ never treated as compliant.
 
 ## Breach detection & alerting
 
-`evaluateAllSlas()` (run by `POST /api/cron/sla-check` and by the
+`evaluateAllSlas()` (run by the `CronSlaCheck` job and by the
 authenticated `GET /api/v1/sla`) computes attainment for the trailing
 window per enabled definition:
 
@@ -41,12 +41,8 @@ window per enabled definition:
   (fingerprint `sla-breach-<id>`).
 - Passing window → open breaches and the alert are resolved.
 
-Wire the cron every few minutes:
+Run it every few minutes by setting `JOB_SLA_CHECK_ENABLED=true` on the worker (default off).
 
-```bash
-curl -X POST https://<skynet-host>/api/cron/sla-check \
-  -H "Authorization: Bearer $CRON_SECRET"
-```
 
 ## Reports & schedules
 
