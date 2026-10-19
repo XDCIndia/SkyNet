@@ -1,0 +1,163 @@
+/**
+ * Network upgrade (hard fork) schedule per XDC network.
+ *
+ * XDC activates every fork by BLOCK NUMBER. Sources, read 2026-10-19:
+ *   - Chains 50 / 51 / 551 / 5551: XDCIndia/go-ethereum `params/config.go`
+ *     (XDC*ChainConfig) and `consensus/XDPoS/network_constants.go`.
+ *   - Chain 2030 (net2030): its genesis, as tabulated in
+ *     XDCIndia/go-ethereum#1656; Amsterdam per #1653.
+ * Update this file when a fork block changes on go-ethereum main.
+ */
+
+export type UpgradeKind = 'ethereum' | 'xdc';
+
+export interface NetworkUpgrade {
+  /** Execution-layer fork name, e.g. "Amsterdam". */
+  name: string;
+  /** Ethereum's combined (EL+CL) upgrade name, e.g. "Glamsterdam". */
+  alias?: string;
+  kind: UpgradeKind;
+  /** Activation block; null = not scheduled on this network. */
+  block: number | null;
+  note?: string;
+}
+
+export interface NetworkSchedule {
+  chainId: number;
+  label: string;
+  upgrades: NetworkUpgrade[];
+}
+
+const eth = (name: string, block: number | null, alias?: string, note?: string): NetworkUpgrade => ({
+  name, alias, kind: 'ethereum', block, note,
+});
+const xdc = (name: string, block: number | null, note?: string): NetworkUpgrade => ({
+  name, kind: 'xdc', block, note,
+});
+
+export const NETWORK_UPGRADES: NetworkSchedule[] = [
+  {
+    chainId: 50,
+    label: 'XDC Mainnet',
+    upgrades: [
+      eth('Homestead', 1),
+      eth('EIP-150 / EIP-155 / EIP-158', 2, undefined, 'EIP-150 at 2; EIP-155/158 at 3'),
+      eth('Byzantium', 4),
+      xdc('TIPSigning', 3_000_000),
+      xdc('TIPRandomize', 3_464_000),
+      xdc('TIPIncreaseMasternodes', 5_000_000),
+      xdc('TIPXDCX / Lending / CancellationFee / TRC21Fee / NoHalvingMNReward', 38_383_838),
+      eth('Constantinople / Petersburg / Istanbul', 76_321_000),
+      eth('Berlin', 76_321_000),
+      eth('London', 76_321_000, undefined, 'EIP-1559 fee market activates separately'),
+      eth('Paris', 76_321_000, 'The Merge', 'Marker only: XDC has no proof-of-stake beacon chain'),
+      eth('Shanghai', 76_321_000, 'Shapella'),
+      xdc('XDPoS V2 switch', 80_370_000),
+      xdc('Gas50x', 80_370_000),
+      xdc('TIPXDCXMinerDisable', 80_370_000),
+      xdc('TIPXDCXReceiverDisable', 80_370_900),
+      eth('EIP-1559 fee market', 98_800_200),
+      eth('Cancun', 98_802_000, 'Dencun'),
+      eth('Prague', null, 'Pectra'),
+      eth('Osaka', null, 'Fusaka'),
+      eth('Amsterdam', null, 'Glamsterdam', 'Needs an XDC protocol decision and an XDPoSChain release'),
+    ],
+  },
+  {
+    chainId: 51,
+    label: 'XDC Apothem',
+    upgrades: [
+      eth('Homestead', 1),
+      eth('EIP-150 / EIP-155 / EIP-158', 2, undefined, 'EIP-150 at 2; EIP-155/158 at 3'),
+      eth('Byzantium', 4),
+      xdc('TIPSigning', 3_000_000),
+      xdc('TIPRandomize', 3_464_000),
+      xdc('TIPIncreaseMasternodes', 5_000_000),
+      xdc('TIPXDCX / Lending / CancellationFee / TRC21Fee / NoHalvingMNReward', 23_779_191),
+      xdc('XDPoS V2 switch', 56_828_700),
+      xdc('Gas50x', 56_828_700),
+      eth('Constantinople / Petersburg / Istanbul', 61_290_000),
+      eth('Berlin', 61_290_000),
+      eth('London', 61_290_000, undefined, 'EIP-1559 fee market activates separately'),
+      eth('Paris', 61_290_000, 'The Merge', 'Marker only: XDC has no proof-of-stake beacon chain'),
+      eth('Shanghai', 61_290_000, 'Shapella'),
+      xdc('TIPXDCXMinerDisable', 61_290_000),
+      xdc('TIPXDCXReceiverDisable', 66_825_000),
+      eth('EIP-1559 fee market', 71_550_000),
+      eth('Cancun', 71_551_800, 'Dencun'),
+      xdc('TIPUpgradeReward / TIPUpgradePenalty', 83_600_000, 'XDPoSChain v2.8.0-testnet'),
+      xdc('Gas2500x', 83_600_000, 'Base fee 625 gwei (XDPoSChain v2.9.0-testnet)'),
+      xdc('DynamicGasLimit', 83_600_000),
+      eth('Prague', 87_633_000, 'Pectra', 'XDPoSChain v3.0.0-testnet'),
+      eth('Osaka', null, 'Fusaka'),
+      eth('Amsterdam', null, 'Glamsterdam', 'Needs an XDC protocol decision and an XDPoSChain release'),
+    ],
+  },
+  {
+    chainId: 551,
+    label: 'XDC Devnet 551',
+    upgrades: [
+      eth('Frontier → Shanghai', 0, undefined, 'All pre-Cancun forks active from genesis'),
+      xdc('All base TIP forks + XDCX', 0, 'Active from genesis'),
+      xdc('XDPoS V2 switch', 2_700),
+      eth('EIP-1559 fee market', 25_000),
+      eth('Cancun', 25_000, 'Dencun'),
+      eth('Prague', 50_000, 'Pectra'),
+      xdc('TIPUpgradeReward / TIPUpgradePenalty', 50_000),
+      xdc('DynamicGasLimit', 50_000),
+      xdc('Gas2500x', 1_385_100),
+      eth('Osaka', null, 'Fusaka'),
+      eth('Amsterdam', null, 'Glamsterdam'),
+    ],
+  },
+  {
+    chainId: 5551,
+    label: 'XDC Devnet 5551',
+    upgrades: [
+      eth('Frontier → London', 0, undefined, 'All pre-Cancun forks active from genesis'),
+      xdc('XDPoS V2 switch', 2_700),
+      eth('EIP-1559 fee market', 25_000),
+      eth('Cancun', 25_000, 'Dencun'),
+      eth('Prague', 50_000, 'Pectra'),
+      xdc('TIPUpgradeReward / TIPUpgradePenalty', 50_000),
+      eth('Osaka', null, 'Fusaka'),
+      eth('Amsterdam', null, 'Glamsterdam', 'Sealers run the legacy dev-upgrade line; replace them first'),
+    ],
+  },
+  {
+    chainId: 2030,
+    label: 'Network 2030',
+    upgrades: [
+      eth('Frontier → Byzantium', 0),
+      xdc('TIPSigning / TIPRandomize / … / TIPNoHalvingMNReward', 450),
+      xdc('TIPXDCX / Lending / CancellationFee / TRC21Fee', 1_350),
+      xdc('XDPoS V2 switch', 2_700),
+      eth('Berlin / London / Shanghai', 3_150, undefined, 'Paris is a marker only'),
+      xdc('Gas50x', 3_150),
+      xdc('TIPXDCXMinerDisable', 3_300),
+      xdc('TIPXDCXReceiverDisable', 3_400),
+      eth('EIP-1559 fee market', 3_600),
+      xdc('Gas2500x', 3_600),
+      eth('Cancun', 4_050, 'Dencun'),
+      xdc('DynamicGasLimit', 4_500),
+      xdc('TIPUpgradeReward', 4_950),
+      xdc('TIPUpgradePenalty', 5_400),
+      eth('Prague', 6_300, 'Pectra'),
+      eth('Osaka', 6_750, 'Fusaka'),
+      eth('Amsterdam', 50_400, 'Glamsterdam', 'EIP-7928 block-level access lists on (go-ethereum#1653)'),
+    ],
+  },
+];
+
+export type UpgradeStatus = 'active' | 'scheduled' | 'not-scheduled' | 'unknown';
+
+/** Status of an upgrade given the chain tip (null tip = not known). */
+export function upgradeStatus(block: number | null, tip: number | null): UpgradeStatus {
+  if (block === null) return 'not-scheduled';
+  if (tip === null) return 'unknown';
+  return tip >= block ? 'active' : 'scheduled';
+}
+
+export function getNetworkSchedule(chainId: number): NetworkSchedule | undefined {
+  return NETWORK_UPGRADES.find((n) => n.chainId === chainId);
+}
