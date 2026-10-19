@@ -342,20 +342,11 @@ docker compose up -d
 
 ### 1. PostgreSQL Schema Setup for SkyNet
 
-After the gateway PostgreSQL container is running, apply the SkyNet schema:
+After the gateway PostgreSQL container is running, apply the SkyNet schema with the migration runner (the only DDL source, see docs/adr/ADR-011-schema-source.md):
 
 ```bash
-# Copy schema file to container
-docker cp /root/.openclaw/workspace/XDCNetOwn/dashboard/lib/db/schema-skynet.sql xdc-gateway-postgres:/tmp/
-
-# Execute schema
-PGPASSWORD=gateway_secret_2026 psql -h localhost -p 5443 -U gateway -d xdc_gateway -f /tmp/schema-skynet.sql
-```
-
-Or from the host:
-
-```bash
-PGPASSWORD=gateway_secret_2026 psql -h localhost -p 5443 -U gateway -d xdc_gateway -f /root/.openclaw/workspace/XDCNetOwn/dashboard/lib/db/schema-skynet.sql
+cd /root/.openclaw/workspace/XDCNetOwn/dashboard
+DATABASE_URL=postgresql://gateway:<password>@localhost:5443/xdc_gateway npm run db:migrate
 ```
 
 ### 2. Schema Verification
@@ -748,7 +739,7 @@ curl -X POST http://localhost:3005/api/v1/nodes/register \
 
 **Fix:**
 ```bash
-PGPASSWORD=gateway_secret_2026 psql -h localhost -p 5443 -U gateway -d xdc_gateway -f /root/.openclaw/workspace/XDCNetOwn/dashboard/lib/db/schema-skynet.sql
+cd /root/.openclaw/workspace/XDCNetOwn/dashboard && DATABASE_URL=postgresql://gateway:<password>@localhost:5443/xdc_gateway npm run db:migrate
 pm2 restart xdcnetown
 ```
 

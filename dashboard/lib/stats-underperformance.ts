@@ -515,7 +515,7 @@ export interface ChainVerdictContext {
  *     `recent` window (`blocks.recent[chainId]?.[0]?.number`). That window
  *     is `v_stats_charts`, itself windowed to
  *     `first_seen_at >= now() - 1h AND block_ts >= first_seen_at - 10min`
- *     (schema-skynet.sql) — the exact same guard `v_stats_network.blocks_fresh`
+ *     (schema.sql) — the exact same guard `v_stats_network.blocks_fresh`
  *     uses to decide freshness. So `recent[chainId][0].number` for a fresh
  *     chain IS `max(stats_blocks.number)` under that guard — never
  *     `v_stats_network.best_block` (see `resolveTipReference`'s doc comment

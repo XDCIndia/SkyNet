@@ -21,7 +21,7 @@
  * The `blocks` WS channel's per-chain `recent` window and
  * `v_stats_network.blocks_fresh`/`avg_block_time_ms` are ALL computed under
  * the same guard: `first_seen_at >= NOW() - INTERVAL '1 hour'`
- * (schema-skynet.sql, `v_stats_network`'s `recent_blocks` CTE and
+ * (schema.sql, `v_stats_network`'s `recent_blocks` CTE and
  * `v_stats_charts`). The moment a chain has been stalled for more than an
  * hour, that guard excludes its last block entirely — `blocks.recent[chainId]`
  * goes empty and `chainStalledReason`'s tip timestamp is `null`, so the

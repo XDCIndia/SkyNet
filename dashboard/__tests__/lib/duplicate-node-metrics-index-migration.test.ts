@@ -7,8 +7,7 @@
  * identical indexes that nobody noticed because they were created under two
  * different names. This migration drops idx_node_metrics_node_collected and
  * keeps idx_metrics_node_time, since idx_metrics_node_time is the name
- * referenced by migrations 025/030/214, ws-server.ts, lib/db/schema.sql,
- * lib/db/schema-skynet.sql, and asserted to exist by
+ * referenced by migrations 025/030/214, ws-server.ts, lib/db/schema.sql, and asserted to exist by
  * __tests__/lib/core-indexes-migration.test.ts.
  *
  * This test pins that decision so a future migration can't casually

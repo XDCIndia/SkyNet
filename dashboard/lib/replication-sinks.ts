@@ -50,7 +50,7 @@ export interface DatasetDef {
 
 export const REPLICATION_DATASETS: Record<ReplicationDataset, DatasetDef> = {
   // Node-health history — aggregated fleet snapshots written by the
-  // collector every 5 min (skynet.network_health, schema-skynet.sql).
+  // collector every 5 min (skynet.network_health, schema.sql).
   network_health: {
     table: 'skynet.network_health',
     timestampColumn: 'collected_at',

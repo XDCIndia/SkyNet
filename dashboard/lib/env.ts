@@ -68,7 +68,7 @@ const envSchema = z.object({
   RATE_LIMIT_TRUST_PROXY_HOPS: z.coerce.number().optional().default(0),
 
   // Optional database pool — keep the dashboard process conservative so the
-  // deployed stack (Next.js + WebSocket + ethstats + workers + Prisma) stays
+  // deployed stack (Next.js + WebSocket + ethstats + workers) stays
   // well under Postgres max_connections (100). See lib/db/pool.ts.
   //
   // #818: this is a per-process cap, and getPool() is a per-process singleton

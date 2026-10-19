@@ -160,11 +160,14 @@ describe.skipIf(!HAS_REAL_TEST_DB)('skynet stats views (migration 025) — real 
     const { Pool: RealPool } = await vi.importActual<typeof import('pg')>('pg');
     pool = new RealPool({ connectionString: TEST_DATABASE_URL });
     await pool.query('DROP SCHEMA IF EXISTS skynet CASCADE');
+    // schema.sql is the pg_dump of a from-scratch `db:migrate`, so it holds the
+    // final views (025 + every later amendment). It sets a session-level empty
+    // search_path, so reset it afterwards.
     const schemaSql = readFileSync(
-      fileURLToPath(new URL('../../lib/db/schema-skynet.sql', import.meta.url)),
+      fileURLToPath(new URL('../../lib/db/schema.sql', import.meta.url)),
       'utf8'
     );
-    await pool.query(schemaSql);
+    await pool.query(`${schemaSql}\n;RESET search_path;`);
     await seed(pool);
   }, 60_000);
 
