@@ -304,6 +304,36 @@ paths:
       responses:
         '200':
           description: Success
+  /api/incidents/replay:
+    get:
+      summary: Reconstruct fleet state at a past timestamp
+      operationId: getIncidentReplay
+      description: >-
+        Incident replay / time machine (#413). Reconstructs fleet state as of a
+        given timestamp from retained telemetry, so an operator can scrub back to
+        the moment an incident began.
+      tags: [incidents]
+      parameters:
+        - name: timestamp
+          in: query
+          required: true
+          description: Point in time to reconstruct (ISO 8601).
+          schema:
+            type: string
+            format: date-time
+        - name: nodeIds
+          in: query
+          required: false
+          description: Comma-separated node ids to restrict the snapshot to.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Reconstructed fleet snapshot
+        '400':
+          description: Missing or invalid timestamp
+        '401':
+          description: Authentication required
   /api/internal/metrics:
     get:
       summary: Prometheus metrics scrape endpoint
@@ -383,6 +413,41 @@ paths:
       responses:
         '200':
           description: Success
+  /api/notifications:
+    get:
+      summary: List in-app notifications
+      operationId: listNotifications
+      description: >-
+        In-app notification feed (#412). Backed by skynet.notifications, written by
+        the upgrade planner on plan state changes.
+      tags: [notifications]
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [unread, read]
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Notification list
+        '401':
+          description: Authentication required
+    patch:
+      summary: Mark notifications read
+      operationId: markNotificationsRead
+      description: Marks one or all notifications as read.
+      tags: [notifications]
+      responses:
+        '200':
+          description: Updated
+        '401':
+          description: Authentication required
   /api/peers:
     get:
       summary: List peers
@@ -513,54 +578,31 @@ paths:
       responses:
         '200':
           description: Success
-  /api/notifications:
+  /api/upgrades:
     get:
-      summary: List in-app notifications
-      operationId: listNotifications
-      description: >-
-        In-app notification feed (#412). Backed by skynet.notifications, written by
-        the upgrade planner on plan state changes.
-      tags: [notifications]
-      parameters:
-        - name: status
-          in: query
-          required: false
-          schema:
-            type: string
-            enum: [unread, read]
-        - name: limit
-          in: query
-          required: false
-          schema:
-            type: integer
-      responses:
-        '200':
-          description: Notification list
-        '401':
-          description: Authentication required
-    patch:
-      summary: Mark notifications read
-      operationId: markNotificationsRead
-      description: Marks one or all notifications as read.
-      tags: [notifications]
-      responses:
-        '200':
-          description: Updated
-        '401':
-          description: Authentication required
-  /api/upgrades/review:
-    get:
-      summary: Review upgrade readiness
-      operationId: reviewUpgrades
-      description: >-
-        Pre-flight review for upgrade planning (#412): surfaces candidate nodes and
-        version drift before a plan is executed.
-      tags: [upgrades]
+      summary: List upgrade status
+      description: Deprecated unversioned route. Use `/api/v1/upgrades/check` instead.
+      deprecated: true
+      tags: [legacy]
       responses:
         '200':
           description: Success
-        '401':
-          description: Authentication required
+    patch:
+      summary: Update upgrade state
+      description: Deprecated unversioned route. Use `/api/v1/upgrades/check` instead.
+      deprecated: true
+      tags: [legacy]
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Trigger an upgrade
+      description: Deprecated unversioned route. Use `/api/v1/upgrades/check` instead.
+      deprecated: true
+      tags: [legacy]
+      responses:
+        '200':
+          description: Success
   /api/upgrades/{id}/audit:
     get:
       summary: Get upgrade plan audit trail
@@ -721,28 +763,67 @@ paths:
           description: Authentication required
         '404':
           description: Upgrade plan not found
-  /api/upgrades:
+  /api/upgrades/review:
     get:
-      summary: List upgrade status
-      description: Deprecated unversioned route. Use `/api/v1/upgrades/check` instead.
-      deprecated: true
-      tags: [legacy]
+      summary: Review upgrade readiness
+      operationId: reviewUpgrades
+      description: >-
+        Pre-flight review for upgrade planning (#412): surfaces candidate nodes and
+        version drift before a plan is executed.
+      tags: [upgrades]
       responses:
         '200':
           description: Success
-    patch:
-      summary: Update upgrade state
-      description: Deprecated unversioned route. Use `/api/v1/upgrades/check` instead.
-      deprecated: true
-      tags: [legacy]
+        '401':
+          description: Authentication required
+  /api/v1/admin/broadcasts:
+    get:
+      summary: List admin broadcasts
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
       responses:
         '200':
           description: Success
     post:
-      summary: Trigger an upgrade
-      description: Deprecated unversioned route. Use `/api/v1/upgrades/check` instead.
-      deprecated: true
-      tags: [legacy]
+      summary: Submit admin broadcasts
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+  /api/v1/admin/broadcasts/{id}/deliveries:
+    get:
+      summary: List admin broadcasts deliveries
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+  /api/v1/admin/broadcasts/{id}/resend:
+    post:
+      summary: Submit admin broadcasts resend
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+  /api/v1/admin/broadcasts/audience:
+    get:
+      summary: List admin broadcasts audience
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
       responses:
         '200':
           description: Success
@@ -1180,6 +1261,14 @@ paths:
           description: Unauthorized
         '403':
           description: Admin permission required
+  /api/v1/audit:
+    get:
+      summary: List audit
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
   /api/v1/bridges:
     get:
       summary: List bridge invariant watches (#747)
@@ -1435,6 +1524,15 @@ paths:
       responses:
         '200':
           description: Success
+  /api/v1/chatops/webhook:
+    post:
+      summary: Submit chatops webhook
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
+      responses:
+        '200':
+          description: Success
   /api/v1/clients/adoption:
     get:
       summary: List clients adoption
@@ -1477,20 +1575,6 @@ paths:
       responses:
         '200':
           description: Success
-  /api/v1/consensus/war-room:
-    get:
-      summary: Live XDPoS consensus war-room snapshot
-      operationId: getConsensusWarRoom
-      description: >-
-        Aggregated live XDPoS consensus state for the operator war room (#427):
-        epoch progress, QC vote matrix, participation, validator readiness and
-        gap-block detection. Also pushed on the authenticated `consensus`
-        WebSocket channel.
-      tags: [consensus]
-      security: []
-      responses:
-        '200':
-          description: War-room snapshot
   /api/v1/consensus/epoch-status:
     get:
       summary: Get XDPoS epoch status
@@ -1615,6 +1699,29 @@ paths:
   /api/v1/consensus/validators:
     get:
       summary: List validator performance
+      tags: [v1]
+      security: []
+      responses:
+        '200':
+          description: Success
+  /api/v1/consensus/war-room:
+    get:
+      summary: Live XDPoS consensus war-room snapshot
+      operationId: getConsensusWarRoom
+      description: >-
+        Aggregated live XDPoS consensus state for the operator war room (#427):
+        epoch progress, QC vote matrix, participation, validator readiness and
+        gap-block detection. Also pushed on the authenticated `consensus`
+        WebSocket channel.
+      tags: [consensus]
+      security: []
+      responses:
+        '200':
+          description: War-room snapshot
+  /api/v1/costs:
+    get:
+      summary: List costs
+      description: Auto-generated scaffold — hand-fill request/response details.
       tags: [v1]
       security: []
       responses:
@@ -1986,6 +2093,15 @@ paths:
       responses:
         '200':
           description: Success
+  /api/v1/fleet/history:
+    get:
+      summary: List fleet history
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
+      responses:
+        '200':
+          description: Success
   /api/v1/fleet/logs:
     get:
       summary: List fleet logs
@@ -1997,6 +2113,14 @@ paths:
   /api/v1/fleet/overview:
     get:
       summary: Get fleet overview
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+  /api/v1/fleet/peers:
+    get:
+      summary: List fleet peers
+      description: Auto-generated scaffold — hand-fill request/response details.
       tags: [v1]
       responses:
         '200':
@@ -2408,19 +2532,6 @@ paths:
       responses:
         '200':
           description: Issues list
-  /api/v1/issues/{id}/resolve:
-    post:
-      summary: Mark an issue resolved
-      tags: [v1]
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: string
-      responses:
-        '200':
-          description: Success
   /api/v1/issues/{id}/github:
     post:
       summary: Create a GitHub issue for an existing incident
@@ -2443,14 +2554,19 @@ paths:
           description: A GitHub issue already exists for this incident
         '502':
           description: gh CLI failed to create the issue
-  /api/v1/issues/report:
+  /api/v1/issues/{id}/resolve:
     post:
-      summary: Report a new issue
-      operationId: reportIssue
-      tags: [v1, issues]
+      summary: Mark an issue resolved
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
       responses:
-        '201':
-          description: Issue reported
+        '200':
+          description: Success
   /api/v1/issues/bulk:
     post:
       summary: Bulk update issue status
@@ -2459,6 +2575,14 @@ paths:
       responses:
         '200':
           description: Issues updated
+  /api/v1/issues/report:
+    post:
+      summary: Report a new issue
+      operationId: reportIssue
+      tags: [v1, issues]
+      responses:
+        '201':
+          description: Issue reported
   /api/v1/issues/resolution-stats:
     get:
       summary: Get resolution statistics
@@ -2507,6 +2631,15 @@ paths:
           description: Label (or null) for the address
         '400':
           description: Invalid address format
+  /api/v1/leaderboard:
+    get:
+      summary: List leaderboard
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
+      responses:
+        '200':
+          description: Success
   /api/v1/logs/ingest:
     post:
       summary: Submit logs ingest
@@ -3227,6 +3360,23 @@ paths:
       responses:
         '200':
           description: Success
+  /api/v1/mesh/optimize:
+    post:
+      summary: Submit mesh optimize
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+  /api/v1/mesh/topology:
+    get:
+      summary: List mesh topology
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
+      responses:
+        '200':
+          description: Success
   /api/v1/metrics:
     get:
       summary: Get aggregated dashboard metrics
@@ -3557,6 +3707,23 @@ paths:
                     type: boolean
                   data:
                     $ref: '#/components/schemas/NetworkHealth'
+  /api/v1/network/height:
+    get:
+      summary: List network height
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
+      responses:
+        '200':
+          description: Success
+    options:
+      summary: CORS preflight for network height
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
+      responses:
+        '200':
+          description: Success
   /api/v1/network/loadtests:
     get:
       summary: RPC load-test run history
@@ -3754,6 +3921,35 @@ paths:
           description: Node deactivated
         '404':
           description: Node not found
+  /api/v1/nodes/{id}/actions:
+    options:
+      summary: CORS preflight for nodes actions
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Submit nodes actions
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
   /api/v1/nodes/{id}/commands:
     get:
       summary: List pending commands for a node
@@ -3797,6 +3993,21 @@ paths:
     get:
       summary: Get node database statistics
       tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+  /api/v1/nodes/{id}/diagnosis:
+    get:
+      summary: List nodes diagnosis
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
       parameters:
         - name: id
           in: path
@@ -4058,6 +4269,21 @@ paths:
       responses:
         '200':
           description: Success
+  /api/v1/nodes/{id}/score:
+    get:
+      summary: List nodes score
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
   /api/v1/nodes/{id}/stall-risk:
     get:
       summary: List nodes stall risk
@@ -4096,6 +4322,15 @@ paths:
           required: true
           schema:
             type: string
+      responses:
+        '200':
+          description: Success
+  /api/v1/nodes/benchmark:
+    get:
+      summary: List nodes benchmark
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
       responses:
         '200':
           description: Success
@@ -4635,6 +4870,29 @@ paths:
           description: No attribution for the node key
         '503':
           description: Operator registry unavailable (migration 160 not applied)
+  /api/v1/optimize/history/{nodeId}:
+    get:
+      summary: Get optimize history
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
+      parameters:
+        - name: nodeId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+  /api/v1/optimize/score:
+    post:
+      summary: Submit optimize score
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
   /api/v1/oracles:
     get:
       summary: List oracles
@@ -4674,6 +4932,14 @@ paths:
       responses:
         '200':
           description: Healthy peers
+  /api/v1/peers/inject:
+    post:
+      summary: Submit peers inject
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
   /api/v1/peers/intelligence:
     get:
       summary: List peers intelligence
@@ -5768,6 +6034,138 @@ paths:
             error.
         '400':
           description: Missing or invalid chainId
+  /api/v1/stats/chain-tip:
+    get:
+      summary: Unguarded chain tip age for the /stats chain-level stalled banner (#913 closeout)
+      description: >-
+        The one new signal behind the chain-level stalled banner: the true
+        max(number)/block_ts for a chain read from skynet.stats_blocks with
+        NO first_seen_at freshness window at all — unlike
+        v_stats_network.blocks_fresh/avg_block_time_ms and the blocks WS
+        channel's per-chain recent window, which are all guarded to blocks
+        seen in the last hour and therefore go completely empty for any
+        chain stalled longer than that (chain 5151 measured stalled well
+        beyond a day at write time). Also returns historicalPeriodMs, this
+        SAME chain's own median-ish inter-block interval over its last ~30
+        blocks (no freshness guard either), used only to describe how many
+        of the chain's own block periods it has missed — never a
+        cross-chain constant. Does not itself decide live/stalled; the
+        client reuses Gate 0 (lib/stats-underperformance.ts
+        deriveChainLiveness) verbatim for that. Requires a single chainId
+        query param (not a comma list).
+      operationId: getChainTip
+      tags: [v1, stats]
+      security: []
+      responses:
+        '200':
+          description: chainId, lastBlockNumber, lastBlockTs, historicalPeriodMs (any of the latter three may be null)
+        '400':
+          description: Missing or invalid chainId
+  /api/v1/stats/dead-chains:
+    get:
+      summary: Last-seen timestamps for chains with history but no live nodes (#925 step 3)
+      description: >-
+        Backs the /stats chain board's "N chains have history but no live
+        nodes" disclosure. The nodes payload's network summaries already say
+        WHICH chain ids have zero currently-live (stale-filtered) nodes
+        right now (nodeCount === 0), but v_stats_network carries no
+        last-seen column to say WHEN a dead chain last reported anything.
+        This is a single, unguarded, fleet-wide aggregate over
+        skynet.nodes (MAX(last_seen) GROUP BY chain_id) — cheap (561 rows
+        fleet-wide at last measurement) and standalone (does not touch
+        lib/stats-payload.ts/ws-server.ts). No query params: unlike
+        chain-tip/node-baselines (scoped to the live chains on screen), the
+        dead-chain set is fleet-wide by construction.
+      operationId: getDeadChains
+      tags: [v1, stats]
+      security: []
+      responses:
+        '200':
+          description: lastSeenByChain, a map of chainId (string) to ISO last_seen timestamp or null
+        '500':
+          description: Query failure
+  /api/v1/stats/node-advancement:
+    get:
+      summary: Per-node observed block-height advancement over a trailing window, for the #954 R1 frozen/losing-ground/syncing classification
+      description: >-
+        Server-side half of the #954 R1 fix: `evaluateLag` used to assert
+        "reporting to ethstats but not importing" for every lag-failing
+        node, regardless of whether its height was actually advancing —
+        false for bulk-syncing nodes (measured live: several imported 3-24
+        million blocks in the prior 24h). This route supplies each node's
+        own observed block-height advancement (deltaBlocks/windowSeconds,
+        from skynet.node_metrics, excluding the block_height=0 "not
+        reported" sentinel — see #927) plus a bucketCount using the same
+        15-min bucket definition and MIN_BASELINE_BUCKETS minimum
+        node-baselines already established, keyed `${chainId}:${name}`.
+        Chain liveness/tip/period are not served here (see node-baselines).
+        Requires a chainIds query param (comma-separated positive
+        integers).
+      operationId: getNodeAdvancement
+      tags: [v1, stats]
+      security: []
+      responses:
+        '200':
+          description: Per-node deltaBlocks/windowSeconds/bucketCount, keyed by "${chainId}:${name}"
+        '400':
+          description: Missing or invalid chainIds
+  /api/v1/stats/node-baselines:
+    get:
+      summary: Per-node 24h coverage/propagation baselines for #913 phase-3 underperformance (#916 wiring)
+      description: >-
+        Server-side half of the phase-3 underperformance verdict wiring:
+        per-node Signal B inputs (current vs own trailing-24h baseline
+        coverage/propagation, from skynet.block_propagation), keyed
+        `${chainId}:${name}`. Chain liveness, the true tip
+        (max(stats_blocks.number)), and block period are NOT served here —
+        they are already derivable client-side from the existing
+        nodes/blocks WS payloads (lib/stats-underperformance.ts
+        buildChainVerdictContext). Requires a chainIds query param
+        (comma-separated positive integers).
+      operationId: getNodeBaselines
+      tags: [v1, stats]
+      security: []
+      responses:
+        '200':
+          description: Per-node coverage/propagation current+baseline+bucketCount, keyed by "${chainId}:${name}"
+        '400':
+          description: Missing or invalid chainIds
+  /api/v1/stats/observed-producers:
+    get:
+      summary: Batch per-chain observed block-producer sets + sealing windows for the node table's role classification (#942 part 1, #946)
+      description: >-
+        Per-chain Measured<ObservedProducerSet> (`producers`), one per
+        requested chainId, used by the /stats node table to classify each
+        node's role — sealing validator / sealing (ambiguous, N nodes share
+        the address) / validator address (not currently sealing) / sealing
+        unmeasured / follower / no etherbase — by checking whether a node's
+        coinbase belongs to an address that has actually produced a block on
+        its chain (skynet.stats_blocks, bounded 5,000-block window), and (via
+        `sealingWindows`, #946) whether it produced within this chain's own
+        expected turn interval (measured block period × observed
+        validator-set size × a data-justified tolerance — see
+        lib/observed-sealing.ts). `sealing_validator` requires the address to
+        have produced recently AND exactly one live monitored node to carry
+        it; N > 1 renders the ambiguous state instead — never all N marked
+        sealing. Called for EVERY live chain, including 50/51 (which have a
+        configured RPC, and therefore get their period from #944's
+        XDPoS_networkInformation rather than the stats_blocks-measured
+        fallback) — unlike xdpos-panel's observedProducers field, this is
+        not RPC-conditional: the coinbase-vs-producer check applies
+        fleet-wide. Reuses the SAME shared query as xdpos-panel
+        (lib/observed-chain-activity.ts) rather than a second one. Requires
+        a chainIds query param (comma-separated positive integers).
+      operationId: getObservedProducersBatch
+      tags: [v1, stats]
+      security: []
+      responses:
+        '200':
+          description: >-
+            `producers` (Per-chain Measured<ObservedProducerSet>) and
+            `sealingWindows` (Per-chain Measured<SealingBasis>), both keyed
+            by chainId
+        '400':
+          description: Missing or invalid chainIds
   /api/v1/stats/xdpos-panel:
     get:
       summary: XDPoS consensus panel data for the /stats page (#913 phase 2, #921)
@@ -5819,138 +6217,6 @@ paths:
             requested chain
         '400':
           description: Missing or invalid chainId
-  /api/v1/stats/node-baselines:
-    get:
-      summary: Per-node 24h coverage/propagation baselines for #913 phase-3 underperformance (#916 wiring)
-      description: >-
-        Server-side half of the phase-3 underperformance verdict wiring:
-        per-node Signal B inputs (current vs own trailing-24h baseline
-        coverage/propagation, from skynet.block_propagation), keyed
-        `${chainId}:${name}`. Chain liveness, the true tip
-        (max(stats_blocks.number)), and block period are NOT served here —
-        they are already derivable client-side from the existing
-        nodes/blocks WS payloads (lib/stats-underperformance.ts
-        buildChainVerdictContext). Requires a chainIds query param
-        (comma-separated positive integers).
-      operationId: getNodeBaselines
-      tags: [v1, stats]
-      security: []
-      responses:
-        '200':
-          description: Per-node coverage/propagation current+baseline+bucketCount, keyed by "${chainId}:${name}"
-        '400':
-          description: Missing or invalid chainIds
-  /api/v1/stats/node-advancement:
-    get:
-      summary: Per-node observed block-height advancement over a trailing window, for the #954 R1 frozen/losing-ground/syncing classification
-      description: >-
-        Server-side half of the #954 R1 fix: `evaluateLag` used to assert
-        "reporting to ethstats but not importing" for every lag-failing
-        node, regardless of whether its height was actually advancing —
-        false for bulk-syncing nodes (measured live: several imported 3-24
-        million blocks in the prior 24h). This route supplies each node's
-        own observed block-height advancement (deltaBlocks/windowSeconds,
-        from skynet.node_metrics, excluding the block_height=0 "not
-        reported" sentinel — see #927) plus a bucketCount using the same
-        15-min bucket definition and MIN_BASELINE_BUCKETS minimum
-        node-baselines already established, keyed `${chainId}:${name}`.
-        Chain liveness/tip/period are not served here (see node-baselines).
-        Requires a chainIds query param (comma-separated positive
-        integers).
-      operationId: getNodeAdvancement
-      tags: [v1, stats]
-      security: []
-      responses:
-        '200':
-          description: Per-node deltaBlocks/windowSeconds/bucketCount, keyed by "${chainId}:${name}"
-        '400':
-          description: Missing or invalid chainIds
-  /api/v1/stats/observed-producers:
-    get:
-      summary: Batch per-chain observed block-producer sets + sealing windows for the node table's role classification (#942 part 1, #946)
-      description: >-
-        Per-chain Measured<ObservedProducerSet> (`producers`), one per
-        requested chainId, used by the /stats node table to classify each
-        node's role — sealing validator / sealing (ambiguous, N nodes share
-        the address) / validator address (not currently sealing) / sealing
-        unmeasured / follower / no etherbase — by checking whether a node's
-        coinbase belongs to an address that has actually produced a block on
-        its chain (skynet.stats_blocks, bounded 5,000-block window), and (via
-        `sealingWindows`, #946) whether it produced within this chain's own
-        expected turn interval (measured block period × observed
-        validator-set size × a data-justified tolerance — see
-        lib/observed-sealing.ts). `sealing_validator` requires the address to
-        have produced recently AND exactly one live monitored node to carry
-        it; N > 1 renders the ambiguous state instead — never all N marked
-        sealing. Called for EVERY live chain, including 50/51 (which have a
-        configured RPC, and therefore get their period from #944's
-        XDPoS_networkInformation rather than the stats_blocks-measured
-        fallback) — unlike xdpos-panel's observedProducers field, this is
-        not RPC-conditional: the coinbase-vs-producer check applies
-        fleet-wide. Reuses the SAME shared query as xdpos-panel
-        (lib/observed-chain-activity.ts) rather than a second one. Requires
-        a chainIds query param (comma-separated positive integers).
-      operationId: getObservedProducersBatch
-      tags: [v1, stats]
-      security: []
-      responses:
-        '200':
-          description: >-
-            `producers` (Per-chain Measured<ObservedProducerSet>) and
-            `sealingWindows` (Per-chain Measured<SealingBasis>), both keyed
-            by chainId
-        '400':
-          description: Missing or invalid chainIds
-  /api/v1/stats/chain-tip:
-    get:
-      summary: Unguarded chain tip age for the /stats chain-level stalled banner (#913 closeout)
-      description: >-
-        The one new signal behind the chain-level stalled banner: the true
-        max(number)/block_ts for a chain read from skynet.stats_blocks with
-        NO first_seen_at freshness window at all — unlike
-        v_stats_network.blocks_fresh/avg_block_time_ms and the blocks WS
-        channel's per-chain recent window, which are all guarded to blocks
-        seen in the last hour and therefore go completely empty for any
-        chain stalled longer than that (chain 5151 measured stalled well
-        beyond a day at write time). Also returns historicalPeriodMs, this
-        SAME chain's own median-ish inter-block interval over its last ~30
-        blocks (no freshness guard either), used only to describe how many
-        of the chain's own block periods it has missed — never a
-        cross-chain constant. Does not itself decide live/stalled; the
-        client reuses Gate 0 (lib/stats-underperformance.ts
-        deriveChainLiveness) verbatim for that. Requires a single chainId
-        query param (not a comma list).
-      operationId: getChainTip
-      tags: [v1, stats]
-      security: []
-      responses:
-        '200':
-          description: chainId, lastBlockNumber, lastBlockTs, historicalPeriodMs (any of the latter three may be null)
-        '400':
-          description: Missing or invalid chainId
-  /api/v1/stats/dead-chains:
-    get:
-      summary: Last-seen timestamps for chains with history but no live nodes (#925 step 3)
-      description: >-
-        Backs the /stats chain board's "N chains have history but no live
-        nodes" disclosure. The nodes payload's network summaries already say
-        WHICH chain ids have zero currently-live (stale-filtered) nodes
-        right now (nodeCount === 0), but v_stats_network carries no
-        last-seen column to say WHEN a dead chain last reported anything.
-        This is a single, unguarded, fleet-wide aggregate over
-        skynet.nodes (MAX(last_seen) GROUP BY chain_id) — cheap (561 rows
-        fleet-wide at last measurement) and standalone (does not touch
-        lib/stats-payload.ts/ws-server.ts). No query params: unlike
-        chain-tip/node-baselines (scoped to the live chains on screen), the
-        dead-chain set is fleet-wide by construction.
-      operationId: getDeadChains
-      tags: [v1, stats]
-      security: []
-      responses:
-        '200':
-          description: lastSeenByChain, a map of chainId (string) to ISO last_seen timestamp or null
-        '500':
-          description: Query failure
   /api/v1/status:
     get:
       summary: List status
@@ -6000,6 +6266,66 @@ paths:
       description: Auto-generated scaffold — hand-fill request/response details.
       tags: [v1]
       security: []
+      responses:
+        '200':
+          description: Success
+  /api/v1/telemetry:
+    get:
+      summary: List telemetry
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
+      responses:
+        '200':
+          description: Success
+  /api/v1/telemetry/nodes:
+    get:
+      summary: List telemetry nodes
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
+      responses:
+        '200':
+          description: Success
+  /api/v1/telemetry/otlp/v1/metrics:
+    post:
+      summary: Submit telemetry otlp v1 metrics
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
+      responses:
+        '200':
+          description: Success
+  /api/v1/telemetry/prom/write:
+    post:
+      summary: Submit telemetry prom write
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
+      responses:
+        '200':
+          description: Success
+  /api/v1/telemetry/push:
+    post:
+      summary: Submit telemetry push
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+  /api/v1/telemetry/report:
+    post:
+      summary: Submit telemetry report
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+  /api/v1/telemetry/usage:
+    get:
+      summary: List telemetry usage
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
       responses:
         '200':
           description: Success
@@ -6213,6 +6539,36 @@ paths:
           description: Upgrade plan not found
         '503':
           description: Migration 180 not applied
+  /api/v1/validators/{address}/history:
+    get:
+      summary: List validators history
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
+      parameters:
+        - name: address
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+  /api/v1/validators/{address}/scorecard:
+    get:
+      summary: List validators scorecard
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
+      parameters:
+        - name: address
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
   /api/v1/validators/health-scorecard:
     get:
       summary: Public validator health scorecard (#430)
@@ -6293,6 +6649,21 @@ paths:
           description: Invalid masternode/target/days parameter
         '401':
           description: Unauthorized
+  /api/v1/watchdog:
+    get:
+      summary: List watchdog
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Submit watchdog
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
   /api/v1/watches:
     get:
       summary: List contract event watches (#505)
@@ -6398,49 +6769,6 @@ paths:
       responses:
         '200':
           description: Success
-  /api/v2/validators/{address}/scorecard:
-    get:
-      summary: Get a validator's public scorecard
-      operationId: getValidatorScorecard
-      description: >-
-        Public composite scorecard for one validator (#430): performance,
-        economics and security components with an overall grade. Backs the
-        shareable /validator/{address}/scorecard page and its OpenGraph card.
-      tags: [v2, validators]
-      security: []
-      parameters:
-        - name: address
-          in: path
-          required: true
-          description: Validator (masternode) address.
-          schema:
-            type: string
-      responses:
-        '200':
-          description: Validator scorecard
-        '404':
-          description: Validator not found
-  /api/v2/validators/{address}/history:
-    get:
-      summary: Get a validator's historical score trend
-      operationId: getValidatorScoreHistory
-      description: >-
-        Historical score series for a validator (#430), backing the scorecard's
-        trend chart.
-      tags: [v2, validators]
-      security: []
-      parameters:
-        - name: address
-          in: path
-          required: true
-          description: Validator (masternode) address.
-          schema:
-            type: string
-      responses:
-        '200':
-          description: Historical score series
-        '404':
-          description: Validator not found
   /api/v2/admin/broadcasts:
     get:
       summary: List admin broadcasts
@@ -6564,36 +6892,6 @@ paths:
       responses:
         '200':
           description: Cost breakdown
-  /api/incidents/replay:
-    get:
-      summary: Reconstruct fleet state at a past timestamp
-      operationId: getIncidentReplay
-      description: >-
-        Incident replay / time machine (#413). Reconstructs fleet state as of a
-        given timestamp from retained telemetry, so an operator can scrub back to
-        the moment an incident began.
-      tags: [incidents]
-      parameters:
-        - name: timestamp
-          in: query
-          required: true
-          description: Point in time to reconstruct (ISO 8601).
-          schema:
-            type: string
-            format: date-time
-        - name: nodeIds
-          in: query
-          required: false
-          description: Comma-separated node ids to restrict the snapshot to.
-          schema:
-            type: string
-      responses:
-        '200':
-          description: Reconstructed fleet snapshot
-        '400':
-          description: Missing or invalid timestamp
-        '401':
-          description: Authentication required
   /api/v2/fleet/history:
     get:
       summary: Fleet metric history over a time range
@@ -6773,6 +7071,24 @@ paths:
           description: Diagnosis report
         '404':
           description: Node not found
+  /api/v2/nodes/{id}/score:
+    get:
+      summary: Get node health score
+      operationId: getNodeScore
+      description: Composite health/performance score for a single node.
+      tags: [v2, nodes]
+      security: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Node score
+        '404':
+          description: Node not found
   /api/v2/nodes/benchmark:
     get:
       summary: Rank and compare fleet nodes
@@ -6829,24 +7145,6 @@ paths:
                             type: array
                             items:
                               type: string
-  /api/v2/nodes/{id}/score:
-    get:
-      summary: Get node health score
-      operationId: getNodeScore
-      description: Composite health/performance score for a single node.
-      tags: [v2, nodes]
-      security: []
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: string
-      responses:
-        '200':
-          description: Node score
-        '404':
-          description: Node not found
   /api/v2/optimize/history/{nodeId}:
     get:
       summary: Get optimization history for a node
@@ -7057,6 +7355,49 @@ paths:
           description: Usage snapshot and configured limits
         '401':
           description: Unauthorized
+  /api/v2/validators/{address}/history:
+    get:
+      summary: Get a validator's historical score trend
+      operationId: getValidatorScoreHistory
+      description: >-
+        Historical score series for a validator (#430), backing the scorecard's
+        trend chart.
+      tags: [v2, validators]
+      security: []
+      parameters:
+        - name: address
+          in: path
+          required: true
+          description: Validator (masternode) address.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Historical score series
+        '404':
+          description: Validator not found
+  /api/v2/validators/{address}/scorecard:
+    get:
+      summary: Get a validator's public scorecard
+      operationId: getValidatorScorecard
+      description: >-
+        Public composite scorecard for one validator (#430): performance,
+        economics and security components with an overall grade. Backs the
+        shareable /validator/{address}/scorecard page and its OpenGraph card.
+      tags: [v2, validators]
+      security: []
+      parameters:
+        - name: address
+          in: path
+          required: true
+          description: Validator (masternode) address.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Validator scorecard
+        '404':
+          description: Validator not found
   /api/v2/watchdog:
     get:
       summary: List watchdog entries and health status

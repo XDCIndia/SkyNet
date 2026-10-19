@@ -1,14 +1,2 @@
-/**
- * GET /api/v2/mesh/topology — Issue #71
- */
-import { NextResponse } from 'next/server';
-import { getMeshTopology } from '@/services/peer-mesh';
-
-export async function GET(): Promise<NextResponse> {
-  try {
-    const topology = await getMeshTopology();
-    return NextResponse.json(topology);
-  } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500 });
-  }
-}
+// Thin alias of the canonical v1 route (ADR-012 #1099); kept so deployed nodes/clients keep working.
+export { GET } from '@/app/api/v1/mesh/topology/route';

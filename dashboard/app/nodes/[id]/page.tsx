@@ -655,8 +655,8 @@ export default function NodeDetailPage() {
     const load = async () => {
       try {
         const [diagRes, scoreRes] = await Promise.all([
-          fetch(`/api/v2/nodes/${nodeId}/diagnosis`, { cache: 'no-store' }).catch(() => null),
-          fetch(`/api/v2/nodes/${nodeId}/score`, { cache: 'no-store' }).catch(() => null),
+          fetch(`/api/v1/nodes/${nodeId}/diagnosis`, { cache: 'no-store' }).catch(() => null),
+          fetch(`/api/v1/nodes/${nodeId}/score`, { cache: 'no-store' }).catch(() => null),
         ]);
         if (diagRes?.ok) {
           const d = await diagRes.json();
