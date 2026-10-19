@@ -275,6 +275,7 @@ export default function DecentralizationPage() {
                     uniqueKeys: stake.masternodeCount,
                     hhi: 0,
                     level: 'low',
+                    measured: stake.masternodeCount > 0,
                     top: null,
                     entries: stake.topHolders.map(h => ({
                       key: h.address,
