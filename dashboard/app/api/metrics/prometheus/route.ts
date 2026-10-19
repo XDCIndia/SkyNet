@@ -1,17 +1,14 @@
 /**
- * GET /api/metrics/prometheus
- *
- * Prometheus scrape endpoint alias for issue #141.
- * Re-uses the same registry as /api/v1/metrics so scrapers can use either
- * path; this path matches the conventional Prometheus /metrics endpoint.
+ * GET /api/metrics/prometheus — deprecated (ADR-012, #1099).
+ * Was an alias of /api/v1/metrics (identical response), so it is now a 308 to
+ * it, query string preserved. Delete one release after this lands.
  */
 
-import { NextRequest } from 'next/server';
-import { GET as getV1Metrics } from '@/app/api/v1/metrics/route';
+import { NextRequest, NextResponse } from 'next/server';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-export async function GET(request: NextRequest): Promise<Response> {
-  return getV1Metrics(request);
+export async function GET(request: NextRequest): Promise<NextResponse> {
+  return NextResponse.redirect(new URL(`/api/v1/metrics${request.nextUrl.search}`, request.url), 308);
 }
