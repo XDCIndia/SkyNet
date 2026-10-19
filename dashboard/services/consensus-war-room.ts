@@ -600,7 +600,7 @@ export async function getHealthState(): Promise<{ health: WarRoomHealth; availab
           ? undefined
           : !gapBlocksHasWriter
             ? 'no writer for skynet.gap_blocks (table has never been populated)'
-            : 'no blocks observed in skynet.node_metrics in the last hour',
+            : 'no blocks observed in node metrics in the last hour',
         details: {
           gapBlocks: gapCount,
           totalBlocks: totalBlocksInWindow,

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { queryAll } from '@/lib/db';
 import { withErrorHandling } from '@/lib/errors';
-import { HOST_TELEMETRY_SQL } from '@/lib/node-metrics-stream';
+import { V2_BENCHMARK_SQL } from '@/lib/db/queries/node-metrics';
 
 function calculateBenchmarkScore(n: any): number {
   const sync = (n.sync_percent ?? 100);
@@ -24,75 +24,7 @@ async function getHandler(request: NextRequest) {
   const network = searchParams.get('network') || 'all';
   const role = searchParams.get('role') || 'all';
 
-  const rows = await queryAll(`
-    WITH latest_chain AS (
-      -- #886: chain-progress fields are written by BOTH node_metrics streams
-      -- (ethstats per-block events + collector/agent host telemetry) and
-      -- both correctly describe the node's current state.
-      SELECT DISTINCT ON (node_id)
-        node_id,
-        block_height,
-        sync_percent,
-        peer_count,
-        is_syncing,
-        rpc_latency_ms,
-        client_version,
-        collected_at
-      FROM skynet.node_metrics
-      WHERE collected_at > NOW() - INTERVAL '5 minutes'
-      ORDER BY node_id, collected_at DESC
-    ),
-    latest_host AS (
-      -- #886: cpu/memory/disk exist ONLY on the host-telemetry stream —
-      -- ethstats never sets them. See lib/node-metrics-stream.ts.
-      SELECT DISTINCT ON (node_id)
-        node_id,
-        cpu_percent,
-        memory_percent,
-        disk_percent
-      FROM skynet.node_metrics
-      WHERE collected_at > NOW() - INTERVAL '5 minutes'
-        AND ${HOST_TELEMETRY_SQL}
-      ORDER BY node_id, collected_at DESC
-    ),
-    prev_metrics AS (
-      SELECT DISTINCT ON (node_id)
-        node_id,
-        block_height as prev_block_height
-      FROM skynet.node_metrics
-      WHERE collected_at > NOW() - INTERVAL '10 minutes'
-        AND collected_at < NOW() - INTERVAL '5 minutes'
-      ORDER BY node_id, collected_at DESC
-    )
-    SELECT
-      n.id,
-      n.name,
-      n.host,
-      n.role,
-      n.network,
-      n.node_type,
-      n.client_type,
-      n.sync_percent AS node_sync_percent,
-      m.block_height,
-      m.sync_percent AS metric_sync_percent,
-      m.peer_count,
-      m.is_syncing,
-      h.cpu_percent,
-      h.memory_percent,
-      h.disk_percent,
-      m.rpc_latency_ms,
-      m.client_version,
-      m.collected_at,
-      pm.prev_block_height
-    FROM skynet.nodes n
-    LEFT JOIN latest_chain m ON n.id = m.node_id
-    LEFT JOIN latest_host h ON n.id = h.node_id
-    LEFT JOIN prev_metrics pm ON n.id = pm.node_id
-    WHERE n.is_active = true
-      AND ($1::text = 'all' OR n.network = $1)
-      AND ($2::text = 'all' OR n.role = $2)
-    ORDER BY n.name
-  `, [network, role]);
+  const rows = await queryAll(V2_BENCHMARK_SQL, [network, role]);
 
   const nodes = rows.map((n) => {
     const syncPercent = Number(

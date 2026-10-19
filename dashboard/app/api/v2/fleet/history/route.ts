@@ -4,6 +4,7 @@ import {
   FleetHistoryResponse,
   resolveGranularityMinutes,
 } from '@/lib/types/fleet-history';
+import { V2_FLEET_HISTORY_SQL } from '@/lib/db/queries/node-metrics';
 
 export const dynamic = 'force-dynamic';
 
@@ -87,51 +88,7 @@ export async function GET(request: NextRequest) {
     // bucket (LATERAL, not LEFT LATERAL, so a miss drops the row — same
     // semantics as the old inner JOIN), matching the 5-minute liveness
     // convention used by v_stats_nodes and /api/v1/fleet/status.
-    const metricsQuery = `
-      WITH buckets AS (
-        SELECT generate_series(
-          $1::timestamptz,
-          $2::timestamptz,
-          INTERVAL '1 minute' * $${nodeIds?.length ? 4 : 3}
-        ) AS bucket_end
-      ),
-      candidate_nodes AS (
-        SELECT id AS node_id
-        FROM skynet.nodes
-        ${nodeIds?.length ? 'WHERE id = ANY($3::uuid[])' : ''}
-      ),
-      latest_per_node AS (
-        SELECT
-          b.bucket_end,
-          n.node_id,
-          nm.health_score,
-          nm.block_height,
-          nm.peer_count
-        FROM buckets b
-        CROSS JOIN candidate_nodes n
-        JOIN LATERAL (
-          SELECT health_score, block_height, peer_count
-          FROM skynet.node_metrics
-          WHERE node_id = n.node_id
-            AND collected_at <= b.bucket_end
-            AND collected_at > b.bucket_end - INTERVAL '10 minutes'
-          ORDER BY collected_at DESC
-          LIMIT 1
-        ) nm ON true
-      )
-      SELECT
-        bucket_end,
-        COUNT(*) AS total,
-        COUNT(*) FILTER (WHERE health_score >= 80) AS online,
-        COUNT(*) FILTER (WHERE health_score >= 50 AND health_score < 80) AS degraded,
-        COUNT(*) FILTER (WHERE health_score < 50 OR health_score IS NULL) AS offline,
-        COALESCE(AVG(health_score), 0)::real AS avg_health,
-        COALESCE(AVG(block_height), 0)::bigint AS avg_block_height,
-        COALESCE(AVG(peer_count), 0)::real AS avg_peer_count
-      FROM latest_per_node
-      GROUP BY bucket_end
-      ORDER BY bucket_end;
-    `;
+    const metricsQuery = V2_FLEET_HISTORY_SQL(nodeIds);
 
     const alertsQuery = `
       WITH buckets AS (

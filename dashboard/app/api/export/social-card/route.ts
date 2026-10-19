@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { getChainConfig, DEFAULT_CHAIN_ID } from '@/lib/chains';
+import { SOCIAL_CARD_METRICS_SQL } from '@/lib/db/queries/node-metrics';
 
 // GET /api/export/social-card?chainId=50 - Generate social card data
 //
@@ -24,14 +25,7 @@ export async function GET(request: NextRequest) {
 
     // Get latest metrics for TPS calculation — scoped to this chain id.
     const metricsResult = await query(
-      `SELECT
-        AVG(block_height)::bigint as avg_block_height,
-        MAX(block_height)::bigint as max_block_height,
-        SUM(peer_count) as total_peers,
-        COUNT(DISTINCT node_id) as active_nodes
-      FROM skynet.node_metrics
-      WHERE collected_at > NOW() - INTERVAL '5 minutes'
-        AND chain_id = $1`,
+      SOCIAL_CARD_METRICS_SQL,
       [chainId]
     );
 

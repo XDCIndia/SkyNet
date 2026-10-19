@@ -8,6 +8,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
+import { V2_NETWORK_HEIGHT_SQL } from '@/lib/db/queries/node-metrics';
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': process.env.CORS_ORIGINS || '*',
@@ -21,11 +22,7 @@ export async function OPTIONS() {
 
 export async function GET(_request: NextRequest) {
   try {
-    const result = await query(`
-      SELECT MAX(block_height) AS height
-      FROM skynet.node_metrics
-      WHERE collected_at > NOW() - INTERVAL '5 minutes'
-    `);
+    const result = await query(V2_NETWORK_HEIGHT_SQL);
 
     const height = result.rows[0]?.height ?? 0;
 

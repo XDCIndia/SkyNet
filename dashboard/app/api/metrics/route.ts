@@ -17,6 +17,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { queryPrometheus, PROMETHEUS_QUERIES } from '@/lib/prometheus';
 import { authenticateRequest, unauthorizedResponse } from '@/lib/auth';
+import { LEGACY_METRICS_FLEET_MAX_HEIGHT_SQL } from '@/lib/db/queries/node-metrics';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -164,9 +165,7 @@ export async function GET(request: NextRequest) {
     try {
       const { queryAll: dbQueryAll } = await import('@/lib/db');
       const fleetRes = await dbQueryAll(
-        `SELECT COALESCE(MAX(block_height), 0) as max_height
-         FROM skynet.node_metrics
-         WHERE collected_at > NOW() - INTERVAL '5 minutes'`
+        LEGACY_METRICS_FLEET_MAX_HEIGHT_SQL
       );
       const fleetMax = parseInt(fleetRes[0]?.max_height || '0');
       if (fleetMax > highest) {

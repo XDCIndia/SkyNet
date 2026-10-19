@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { query, Node } from '@/lib/db';
 import { authenticateRequest, hasPermission, unauthorizedResponse, forbiddenResponse } from '@/lib/auth';
 import { z } from 'zod';
+import { NODES_LIST_LATEST_SQL } from '@/lib/db/queries/node-metrics';
 
 const CreateNodeSchema = z.object({
   name: z.string().min(1).max(100).transform(v => v.replace(/<[^>]*>/g, '').trim()),
@@ -41,32 +42,7 @@ export async function GET(request: NextRequest) {
     //
     // Measured: bounded plan is an index scan on idx_metrics_collected_at,
     // cost ~1061; unbounded timed out at 30s.
-    const result = await query(`
-      WITH latest_metrics AS (
-        SELECT DISTINCT ON (node_id)
-          node_id, block_height, sync_percent, peer_count, cpu_percent,
-          memory_percent, disk_percent, rpc_latency_ms, is_syncing,
-          client_version, collected_at
-        FROM skynet.node_metrics
-        WHERE collected_at > NOW() - INTERVAL '5 minutes'
-        ORDER BY node_id, collected_at DESC
-      )
-      SELECT 
-        n.*,
-        m.block_height,
-        m.sync_percent,
-        m.peer_count,
-        m.cpu_percent,
-        m.memory_percent,
-        m.disk_percent,
-        m.rpc_latency_ms,
-        m.is_syncing,
-        m.client_version,
-        m.collected_at as last_seen
-      FROM skynet.nodes n
-      LEFT JOIN latest_metrics m ON m.node_id = n.id
-      ORDER BY n.created_at DESC
-    `);
+    const result = await query(NODES_LIST_LATEST_SQL);
 
     return NextResponse.json({
       nodes: result.rows,

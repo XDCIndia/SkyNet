@@ -194,7 +194,7 @@ export function crossCheckEpoch(params: {
 // ---------------------------------------------------------------------------
 
 export const QC_UNMEASURED_REASON =
-  'No writer records observed QC signatures anywhere in this system: skynet.qc_metrics has 0 rows and skynet.node_metrics.qc_signatures/qc_valid/vote_participation_percent are NULL in every row.';
+  'No writer records observed QC signatures anywhere in this system: skynet.qc_metrics has 0 rows and node metrics qc_signatures/qc_valid/vote_participation_percent are NULL in every row.';
 
 export interface QuorumPanelInfo {
   chainId: number;
