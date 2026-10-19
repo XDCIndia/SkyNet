@@ -52,12 +52,8 @@ condition clears.
 
 The audit runs in-process as the `IngestAuditJob` background job every
 `INGEST_AUDIT_INTERVAL_MS` (default 5 min, disable with
-`ENABLE_INGEST_AUDIT=false`) or on demand:
+`ENABLE_INGEST_AUDIT=false`).
 
-```bash
-curl -X POST https://<skynet-host>/api/cron/ingest-audit \
-  -H "Authorization: Bearer $CRON_SECRET"
-```
 
 Knobs:
 

@@ -28,18 +28,20 @@ describe('background-jobs lifecycle (#375)', () => {
     const status = getJobStatus();
     expect(status.length).toBeGreaterThan(0);
     for (const job of status) {
-      expect(job.enabled).toBe(true); // all jobs default to enabled
+      // Core jobs default to enabled; the Cron* twins of the retired
+      // /api/cron routes default OFF until JOB_<NAME>_ENABLED=true (#1096).
+      expect(job.enabled).toBe(!job.name.startsWith('Cron'));
       expect(job.running).toBe(false); // …but none are actually running yet
       expect(job.lastRunAt).toBeNull();
       expect(job.consecutiveFailures).toBe(0);
     }
   });
 
-  it('reports running=true after startBackgroundJobs()', () => {
+  it('reports running=true after startBackgroundJobs() for every enabled job', () => {
     startBackgroundJobs();
     const status = getJobStatus();
     for (const job of status) {
-      expect(job.running).toBe(true);
+      expect(job.running).toBe(job.enabled);
     }
   });
 

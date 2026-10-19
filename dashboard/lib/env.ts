@@ -143,7 +143,6 @@ const envSchema = z.object({
   ADMIN_SECRET: z.string().optional(),
   DASHBOARD_API_KEY: z.string().optional(),
   CLEANUP_SECRET: z.string().optional(),
-  CRON_SECRET: z.string().optional(),
 
   // Optional URLs
   NEXTAUTH_URL: z.string().optional(),

@@ -249,81 +249,6 @@ interface AllowlistEntry {
 // shrink-only shape works: the entry is gone, not left behind as cover.
 const WRITE_ROUTE_ALLOWLIST: AllowlistEntry[] = [
   {
-    relPath: 'app/api/cron/cleanup/route.ts',
-    verdict: 'own-auth-mechanism',
-    note: 'Fail-closed timing-safe compare against CRON_SECRET (refuses to run if unset, #536).',
-  },
-  {
-    relPath: 'app/api/cron/validator-performance/route.ts',
-    verdict: 'own-auth-mechanism',
-    note: 'Same CRON_SECRET timing-safe pattern as app/api/cron/cleanup/route.ts (#536, #1074).',
-  },
-  {
-    relPath: 'app/api/cron/client-version-snapshot/route.ts',
-    verdict: 'own-auth-mechanism',
-    note: 'Same CRON_SECRET timing-safe pattern as app/api/cron/cleanup/route.ts (#536).',
-  },
-  {
-    relPath: 'app/api/cron/decentralization-snapshot/route.ts',
-    verdict: 'own-auth-mechanism',
-    note: 'Same CRON_SECRET timing-safe pattern as app/api/cron/cleanup/route.ts (#536).',
-  },
-  {
-    relPath: 'app/api/cron/developer-activity/route.ts',
-    verdict: 'own-auth-mechanism',
-    note: 'Same CRON_SECRET timing-safe pattern as app/api/cron/cleanup/route.ts (#536).',
-  },
-  {
-    relPath: 'app/api/cron/export-snapshots/route.ts',
-    verdict: 'own-auth-mechanism',
-    note: 'Same CRON_SECRET timing-safe pattern as app/api/cron/cleanup/route.ts (#536).',
-  },
-  {
-    relPath: 'app/api/cron/heartbeat-check/route.ts',
-    verdict: 'own-auth-mechanism',
-    note: 'Same CRON_SECRET timing-safe pattern as app/api/cron/cleanup/route.ts (#536).',
-  },
-  {
-    relPath: 'app/api/cron/ingest-audit/route.ts',
-    verdict: 'own-auth-mechanism',
-    note: 'Same CRON_SECRET timing-safe pattern as app/api/cron/cleanup/route.ts (#536).',
-  },
-  {
-    relPath: 'app/api/cron/mempool/route.ts',
-    verdict: 'own-auth-mechanism',
-    note: 'Same CRON_SECRET timing-safe pattern as app/api/cron/cleanup/route.ts (#492/#536).',
-  },
-  {
-    relPath: 'app/api/cron/metric-retention/route.ts',
-    verdict: 'own-auth-mechanism',
-    note: 'Same CRON_SECRET timing-safe pattern as app/api/cron/cleanup/route.ts (#536).',
-  },
-  {
-    relPath: 'app/api/cron/network-economics/route.ts',
-    verdict: 'own-auth-mechanism',
-    note: 'Same CRON_SECRET timing-safe pattern as app/api/cron/cleanup/route.ts (#536).',
-  },
-  {
-    relPath: 'app/api/cron/peer-fundamentals/route.ts',
-    verdict: 'own-auth-mechanism',
-    note: 'Same CRON_SECRET timing-safe pattern as app/api/cron/cleanup/route.ts (#536).',
-  },
-  {
-    relPath: 'app/api/cron/sanctions-screening/route.ts',
-    verdict: 'own-auth-mechanism',
-    note: 'Same CRON_SECRET timing-safe pattern as app/api/cron/cleanup/route.ts (#536).',
-  },
-  {
-    relPath: 'app/api/cron/sla-check/route.ts',
-    verdict: 'own-auth-mechanism',
-    note: 'Same CRON_SECRET timing-safe pattern as app/api/cron/cleanup/route.ts (#536).',
-  },
-  {
-    relPath: 'app/api/admin/retention/route.ts',
-    verdict: 'own-auth-mechanism',
-    note: 'Fail-closed timing-safe compare against ADMIN_API_KEY via the local keyMatches() helper.',
-  },
-  {
     relPath: 'app/api/v1/maintenance/cleanup/route.ts',
     verdict: 'own-auth-mechanism',
     note: 'Own fail-closed timing-safe secret compare (mirrored by app/api/v2/chatops/webhook/route.ts, #977).',
@@ -424,15 +349,15 @@ describe('write-route auth guard (#1049, #1062)', () => {
     }
   });
 
-  it('does not let the allowlist silently grow beyond the 25 justified entries', () => {
+  it('does not let the allowlist silently grow beyond the 10 justified entries', () => {
     // Shrink-only: #1062 fixed app/api/v2/telemetry/report (removed its
     // entry, count dropped 25 -> 24) instead of leaving it here as
     // permanent cover. A future PR that tries to add a new entry to hide a
     // new violation gets a nudge to open an issue and justify it here, the
     // same way KNOWN_PRE_EXISTING_GAPS works in table-writer-guard.
-    // 24 -> 25: #1074 added app/api/cron/validator-performance, which uses
-    // the same CRON_SECRET timing-safe gate as the other cron routes.
-    expect(WRITE_ROUTE_ALLOWLIST.length).toBe(25);
+    // 25 -> 10: #1096 deleted the 14 dead app/api/cron/* routes and the
+    // unused app/api/admin/retention route (nothing called them).
+    expect(WRITE_ROUTE_ALLOWLIST.length).toBe(10);
   });
 
   it('every allowlist entry corresponds to a real write-route file the scanner actually saw', () => {
@@ -610,11 +535,11 @@ describe('write-route auth guard — detection without accountability (synthetic
 
   it('an existing allowlist entry never silences an unrelated new violation', () => {
     const synthetic = [
-      result('app/api/cron/cleanup/route.ts', false), // already allow-listed
+      result('app/api/v1/maintenance/cleanup/route.ts', false), // already allow-listed
       result('app/api/v1/another-new-thing/route.ts', false), // not allow-listed
     ];
     const unauthorized = findUnauthorizedWriteRoutes(synthetic, ALLOWLIST_BY_PATH);
-    expect(unauthorized.map((r) => r.relPath)).not.toContain('app/api/cron/cleanup/route.ts');
+    expect(unauthorized.map((r) => r.relPath)).not.toContain('app/api/v1/maintenance/cleanup/route.ts');
     expect(unauthorized.map((r) => r.relPath)).toContain('app/api/v1/another-new-thing/route.ts');
   });
 });

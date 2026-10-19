@@ -241,25 +241,6 @@ components:
         averageUptime:
           type: number
 paths:
-  /api/admin/retention:
-    get:
-      summary: List retention policy status
-      description: Deprecated unversioned route. Use `/api/v1/admin/retention` instead.
-      deprecated: true
-      tags: [legacy]
-      security: []
-      responses:
-        '200':
-          description: Success
-    post:
-      summary: Run retention enforcement
-      description: Deprecated unversioned route. Use `/api/v1/admin/retention` instead.
-      deprecated: true
-      tags: [legacy]
-      security: []
-      responses:
-        '200':
-          description: Success
   /api/collector:
     get:
       summary: Collector ingest status
@@ -277,159 +258,6 @@ paths:
       responses:
         '200':
           description: Success
-  /api/cron/cleanup:
-    get:
-      summary: Cleanup job status
-      description: Deprecated unversioned route. Use `/api/v1/maintenance/cleanup` instead.
-      deprecated: true
-      tags: [legacy]
-      responses:
-        '200':
-          description: Success
-    post:
-      summary: Run scheduled cleanup
-      description: Deprecated unversioned route. Use `/api/v1/maintenance/cleanup` instead.
-      deprecated: true
-      tags: [legacy]
-      responses:
-        '200':
-          description: Success
-  /api/cron/client-version-snapshot:
-    post:
-      summary: Submit cron client version snapshot
-      description: Deprecated unversioned route. No public successor.
-      deprecated: true
-      tags: [legacy]
-      responses:
-        '200':
-          description: Success
-  /api/cron/decentralization-snapshot:
-    post:
-      summary: Submit cron decentralization snapshot
-      description: Deprecated unversioned route. No public successor.
-      deprecated: true
-      tags: [legacy]
-      responses:
-        '200':
-          description: Success
-  /api/cron/developer-activity:
-    post:
-      summary: Submit cron developer activity
-      description: Deprecated unversioned route. No public successor.
-      deprecated: true
-      tags: [legacy]
-      responses:
-        '200':
-          description: Success
-  /api/cron/export-snapshots:
-    post:
-      summary: Submit cron export snapshots
-      description: Deprecated unversioned route. No public successor.
-      deprecated: true
-      tags: [legacy]
-      responses:
-        '200':
-          description: Success
-  /api/cron/heartbeat-check:
-    post:
-      summary: Evaluate heartbeat dead-man's-switch monitors
-      description: Raises missed-ping alerts for overdue heartbeat monitors (#694). Call every few minutes with the CRON_SECRET bearer token.
-      tags: [legacy, cron]
-      responses:
-        '200':
-          description: Evaluation completed
-        '401':
-          description: Unauthorized
-        '503':
-          description: Cron not configured
-  /api/cron/ingest-audit:
-    post:
-      summary: Submit cron ingest audit
-      description: Deprecated unversioned route. No public successor.
-      deprecated: true
-      tags: [legacy]
-      responses:
-        '200':
-          description: Success
-  /api/cron/mempool:
-    post:
-      summary: Submit cron mempool
-      description: Deprecated unversioned route. No public successor.
-      deprecated: true
-      tags: [legacy]
-      responses:
-        '200':
-          description: Success
-  /api/cron/metric-retention:
-    post:
-      summary: Run the metric retention lifecycle sweep (#681)
-      description: Runs one lifecycle pass — rolls raw skynet.node_metrics samples older than METRICS_ROLLUP_AFTER_HOURS (default 24h) up into 1-hour rollups (skynet.node_metrics_hourly, migration 198), then exports rollups older than METRICS_ROLLUP_HOT_RETENTION_DAYS (default 90d) to the configured S3-compatible cold tier (skynet.cold_tier_exports manifest) and prunes them from the warm tier. Call hourly with the CRON_SECRET bearer token.
-      tags: [legacy, cron]
-      responses:
-        '200':
-          description: Lifecycle sweep summary
-        '401':
-          description: Unauthorized
-        '503':
-          description: Cron not configured
-  /api/cron/network-economics:
-    post:
-      summary: Ingest network economics + XDC market data (#674)
-      description: >-
-        Pulls the XDC/USD market chart from CoinGecko and upserts daily
-        snapshots into skynet.xdc_price_daily, then rolls indexed chain data
-        (skynet.chain_blocks gas used / tx counts, skynet.node_metrics gas
-        price samples, skynet.reward_ledger epoch payouts) up into
-        skynet.network_economics_daily: fees in XDC and USD, masternode
-        rewards issued vs fees burned, and net issuance (migration 200).
-        Query params: days (lookback, default 30, max 365), chain_id
-        (default 50). Idempotent per day. Call daily with the CRON_SECRET
-        bearer token.
-      tags: [legacy, cron]
-      responses:
-        '200':
-          description: Snapshot upserted
-        '401':
-          description: Unauthorized
-        '502':
-          description: No usable price points in the CoinGecko payload
-        '503':
-          description: Cron not configured
-  /api/cron/peer-fundamentals:
-    post:
-      summary: Ingest peer-chain fundamentals from DefiLlama
-      description: Snapshots chain TVL for the configured peer set from DefiLlama and upserts comparables (rank, share of peer TVL, ratio vs median) into skynet.peer_chain_fundamentals (#678). Call daily with the CRON_SECRET bearer token.
-      tags: [legacy, cron]
-      responses:
-        '200':
-          description: Snapshot upserted
-        '401':
-          description: Unauthorized
-        '502':
-          description: No peer chains matched the DefiLlama payload
-        '503':
-          description: Cron not configured
-  /api/cron/sanctions-screening:
-    post:
-      summary: Submit cron sanctions screening
-      description: Deprecated unversioned route. No public successor.
-      deprecated: true
-      tags: [legacy]
-      responses:
-        '200':
-          description: Success
-  /api/cron/sla-check:
-    post:
-      summary: Evaluate SLA definitions and generate due scheduled reports
-      description: Records SLA breaches and raises/resolves deduped breach alerts, then generates due daily/weekly/monthly compliance reports (#435). Call every few minutes with the CRON_SECRET bearer token.
-      tags: [legacy, cron]
-      responses:
-        '200':
-          description: Evaluation completed
-        '401':
-          description: Unauthorized
-        '503':
-          description: Cron not configured
   /api/diagnostics:
     get:
       summary: Get diagnostics snapshot
@@ -926,14 +754,6 @@ paths:
       responses:
         '200':
           description: Success
-  /api/v1/admin/retention:
-    get:
-      summary: Get data retention status
-      tags: [v1]
-      security: []
-      responses:
-        '200':
-          description: Success
   /api/v1/alerts:
     get:
       summary: List alerts/incidents
@@ -1317,7 +1137,7 @@ paths:
       description: >-
         Returns the TVL timeseries per peer chain plus the latest-day
         comparables (rank, share of combined peer TVL, ratio vs the median
-        peer) ingested from DefiLlama by /api/cron/peer-fundamentals into
+        peer) ingested from DefiLlama by the peer-fundamentals background job into
         skynet.peer_chain_fundamentals. Filterable via range (7d | 30d | 90d,
         default 30d).
       operationId: listPeerFundamentals
@@ -1835,7 +1655,7 @@ paths:
       summary: Network fee/revenue economics (#674)
       description: >-
         Daily network economics from skynet.network_economics_daily
-        (migration 200, populated by /api/cron/network-economics): fees per
+        (migration 200, populated by the network-economics background job): fees per
         day in XDC and USD, masternode rewards issued vs fees burned, net
         issuance, and the day's XDC/USD price, plus dashboard totals.
         Filterable via range (7d | 30d | 90d, default 30d) and chain_id
@@ -1854,7 +1674,7 @@ paths:
       description: >-
         Daily XDC/USD market snapshots from skynet.xdc_price_daily
         (migration 200), ingested from CoinGecko by
-        /api/cron/network-economics. Backs the toggleable USD price overlay
+        the network-economics background job. Backs the toggleable USD price overlay
         on the /analytics health charts. Filterable via range
         (24h | 7d | 30d | 90d, default 30d).
       operationId: getXdcPriceSeries
