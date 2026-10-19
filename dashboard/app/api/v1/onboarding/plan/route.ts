@@ -2,8 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import {
   authenticateRequest,
   unauthorizedResponse,
-  forbiddenResponse,
-} from '@/lib/auth';
+  forbiddenResponse, requirePermission } from '@/lib/auth';
 import {
   buildOnboardingPlan,
   validateNodeName,
@@ -30,6 +29,8 @@ export async function POST(request: NextRequest) {
   if (!auth.valid) {
     return unauthorizedResponse(auth.error);
   }
+  const denied = requirePermission(auth, 'admin');
+  if (denied) return denied;
   if (!auth.permissions?.includes('*')) {
     return forbiddenResponse('Onboarding plan generation requires an operator API key');
   }

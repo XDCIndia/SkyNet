@@ -13,7 +13,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query, queryAll } from '@/lib/db';
 import { withErrorHandling, validateBody } from '@/lib/errors';
-import { authenticateRequest, unauthorizedResponse } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, requirePermission } from '@/lib/auth';
 import {
   DRILL_ACTIONS,
   SECURITY_DRILL_COLUMNS,
@@ -85,6 +85,8 @@ async function postHandler(request: NextRequest) {
   if (!auth.valid) {
     return unauthorizedResponse(auth.error);
   }
+  const denied = requirePermission(auth, 'admin');
+  if (denied) return denied;
 
   const validated = await validateBody(request, DrillCreateSchema);
 

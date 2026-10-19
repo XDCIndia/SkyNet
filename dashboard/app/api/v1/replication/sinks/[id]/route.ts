@@ -12,7 +12,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { withErrorHandling, validateBody, ValidationError } from '@/lib/errors';
-import { authenticateRequest, unauthorizedResponse } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, requirePermission } from '@/lib/auth';
 import {
   getSink,
   updateSink,
@@ -68,6 +68,8 @@ async function patchHandler(request: NextRequest, { params }: RouteContext) {
   if (!auth.valid) {
     return unauthorizedResponse(auth.error);
   }
+  const denied = requirePermission(auth, 'admin');
+  if (denied) return denied;
 
   const { id } = await params;
   const validated = await validateBody(request, UpdateSinkSchema);
@@ -89,6 +91,8 @@ async function deleteHandler(request: NextRequest, { params }: RouteContext) {
   if (!auth.valid) {
     return unauthorizedResponse(auth.error);
   }
+  const denied = requirePermission(auth, 'admin');
+  if (denied) return denied;
 
   const { id } = await params;
 

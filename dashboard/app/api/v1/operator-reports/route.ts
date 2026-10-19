@@ -13,7 +13,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import { authenticateRequest, unauthorizedResponse } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, requirePermission } from '@/lib/auth';
 import {
   createSubscription,
   listSubscriptions,
@@ -56,6 +56,8 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
 export async function POST(request: NextRequest): Promise<NextResponse> {
   const auth = await authenticateRequest(request);
   if (!auth.valid) return unauthorizedResponse(auth.error);
+  const denied = requirePermission(auth, 'admin');
+  if (denied) return denied;
 
   let body: Record<string, unknown>;
   try {

@@ -23,7 +23,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { withErrorHandling, validateBody, ValidationError } from '@/lib/errors';
-import { authenticateRequest, unauthorizedResponse, isDashboardReadRequest } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, isDashboardReadRequest, requirePermission } from '@/lib/auth';
 import {
   CURATED_BUG_BOUNTY_PROGRAMS,
   getAuditRegistry,
@@ -88,6 +88,8 @@ async function postHandler(request: NextRequest) {
   if (!auth.valid) {
     return unauthorizedResponse(auth.error);
   }
+  const denied = requirePermission(auth, 'admin');
+  if (denied) return denied;
 
   const body = await validateBody(request, RegisterAuditSchema);
 

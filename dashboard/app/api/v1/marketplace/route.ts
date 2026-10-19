@@ -17,8 +17,7 @@ import {
   authenticateRequest,
   unauthorizedResponse,
   isDashboardReadRequest,
-  badRequestResponse,
-} from '@/lib/auth';
+  badRequestResponse, requirePermission } from '@/lib/auth';
 import {
   listMarketplaceListings,
   submitMarketplaceListing,
@@ -76,6 +75,8 @@ export async function POST(request: NextRequest) {
     if (!auth.valid) {
       return unauthorizedResponse(auth.error);
     }
+    const denied = requirePermission(auth, 'admin');
+    if (denied) return denied;
 
     let body: unknown;
     try {

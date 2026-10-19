@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { queryAll, withTransaction } from '@/lib/db';
 import { withErrorHandling } from '@/lib/errors';
-import { authenticateRequest, unauthorizedResponse } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, requirePermission } from '@/lib/auth';
 import { z } from 'zod';
 import {
   COMPOSITE_GROUP_BY_KEYS,
@@ -173,6 +173,8 @@ async function postHandler(request: NextRequest) {
   if (!auth.valid) {
     return unauthorizedResponse(auth.error);
   }
+  const denied = requirePermission(auth, 'admin');
+  if (denied) return denied;
 
   const body = await request.json();
   const validated = AlertRuleCreateSchema.parse(body);
@@ -257,6 +259,8 @@ async function putHandler(request: NextRequest) {
   if (!auth.valid) {
     return unauthorizedResponse(auth.error);
   }
+  const denied = requirePermission(auth, 'admin');
+  if (denied) return denied;
 
   const body = await request.json();
   const { id, ...updates } = body;
@@ -380,6 +384,8 @@ async function deleteHandler(request: NextRequest) {
   if (!auth.valid) {
     return unauthorizedResponse(auth.error);
   }
+  const denied = requirePermission(auth, 'admin');
+  if (denied) return denied;
 
   const { searchParams } = new URL(request.url);
   const id = searchParams.get('id');

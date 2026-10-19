@@ -187,6 +187,17 @@ export function hasPermission(auth: AuthResult, permission: string): boolean {
 }
 
 /**
+ * Write-route gate (#1089): `authenticateRequest().valid` only proves the
+ * caller holds *some* key, and POST /api/v1/nodes/register mints one for any
+ * anonymous caller (permissions heartbeat/metrics/notifications/errors).
+ * Returns a 403 response when `auth` lacks `permission` (master keys carry
+ * '*'), else null: `const denied = requirePermission(auth, 'admin'); if (denied) return denied;`
+ */
+export function requirePermission(auth: AuthResult, permission: string): NextResponse | null {
+  return hasPermission(auth, permission) ? null : forbiddenResponse(`Missing permission: ${permission}`);
+}
+
+/**
  * Create a standard 401 error response
  */
 export function unauthorizedResponse(message = 'Unauthorized'): NextResponse {
