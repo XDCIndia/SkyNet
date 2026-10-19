@@ -12,7 +12,7 @@
  * committed yet), unlike node.delete/peer.inject.
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { POST, DELETE } from '@/app/api/peers/ban/route';
+import { POST, DELETE } from '@/app/api/v1/peers/ban/route';
 import { createAuthenticatedRequest, mockQuery, mockWithTransaction } from '@/lib/test-utils';
 
 const ENODE = `enode://${'ab'.repeat(64)}@10.0.0.1:30303`;

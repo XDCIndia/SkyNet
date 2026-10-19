@@ -165,7 +165,7 @@ export default function PeersPage() {
 
   const fetchPeers = useCallback(async () => {
     try {
-      const res = await fetch('/api/peers', { cache: 'no-store' });
+      const res = await fetch('/api/v1/peers', { cache: 'no-store' });
       if (res.ok) {
         const data = await res.json();
         setLivePeers(data.live?.peers || []);
@@ -198,7 +198,7 @@ export default function PeersPage() {
 
   const fetchFleet = useCallback(async () => {
     try {
-      const res = await fetch('/api/fleet', { cache: 'no-store' });
+      const res = await fetch('/api/v1/fleet', { cache: 'no-store' });
       if (res.ok) {
         const data = await res.json();
         setFleetNodes(data.nodes || []);
@@ -366,7 +366,7 @@ export default function PeersPage() {
 
   const handleBanPeer = async (peer: Peer) => {
     try {
-      const res = await fetch('/api/peers/ban', {
+      const res = await fetch('/api/v1/peers/ban', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -387,7 +387,7 @@ export default function PeersPage() {
 
   const handleUnban = async (peer: BannedPeer) => {
     try {
-      const res = await fetch(`/api/peers/ban?id=${peer.id}`, {
+      const res = await fetch(`/api/v1/peers/ban?id=${peer.id}`, {
         method: 'DELETE',
       });
 

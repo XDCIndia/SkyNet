@@ -12,8 +12,8 @@
  */
 
 import { describe, it, expect, beforeEach } from 'vitest';
-import { POST as executeUpgrade } from '@/app/api/upgrades/[id]/execute/route';
-import { POST as continueUpgrade } from '@/app/api/upgrades/[id]/continue/route';
+import { POST as executeUpgrade } from '@/app/api/v1/upgrade-plans/[id]/execute/route';
+import { POST as continueUpgrade } from '@/app/api/v1/upgrade-plans/[id]/continue/route';
 import { createAuthenticatedRequest, mockQuery, mockWithTransaction } from '@/lib/test-utils';
 
 function ctx(id: string) {

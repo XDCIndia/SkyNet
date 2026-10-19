@@ -10,7 +10,7 @@
  * by stubbing global fetch keyed on the request body's `method`.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { GET } from '@/app/api/metrics/route';
+import { GET } from '@/app/api/v1/metrics/nodes/route';
 import { createMockRequest, createAuthenticatedRequest, mockQuery } from '@/lib/test-utils';
 
 vi.mock('@/lib/prometheus', () => ({

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { POST as diagnosticsPOST } from '@/app/api/diagnostics/route';
+import { POST as diagnosticsPOST } from '@/app/api/v1/diagnostics/route';
 import { createAuthenticatedRequest, createMockRequest, mockQuery } from '@/lib/test-utils';
 
 // Issue #162 / PROD-READINESS H1: POST /api/diagnostics must not fetch

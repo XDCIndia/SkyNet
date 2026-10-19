@@ -107,14 +107,14 @@ describe('continueUpgradePlan', () => {
     vi.stubGlobal('fetch', vi.fn());
   });
 
-  it('POSTs to the existing /api/upgrades/[id]/continue endpoint (#780)', async () => {
+  it('POSTs to the existing /api/v1/upgrade-plans/[id]/continue endpoint (#780)', async () => {
     (fetch as any).mockResolvedValueOnce(
       jsonResponse({ ok: true, message: 'Continued', planId: 7, completed: false, nextBatchSize: 1, remaining: 2 })
     );
 
     const result = await continueUpgradePlan(7, AUTH);
 
-    expect(fetch).toHaveBeenCalledWith('/api/upgrades/7/continue', { method: 'POST', headers: AUTH });
+    expect(fetch).toHaveBeenCalledWith('/api/v1/upgrade-plans/7/continue', { method: 'POST', headers: AUTH });
     expect(result.completed).toBe(false);
     expect(result.remaining).toBe(2);
   });
@@ -132,12 +132,12 @@ describe('cancelUpgradePlan', () => {
     vi.stubGlobal('fetch', vi.fn());
   });
 
-  it('POSTs to the existing /api/upgrades/[id]/cancel endpoint (#780)', async () => {
+  it('POSTs to the existing /api/v1/upgrade-plans/[id]/cancel endpoint (#780)', async () => {
     (fetch as any).mockResolvedValueOnce(jsonResponse({ ok: true, planId: 7 }));
 
     const result = await cancelUpgradePlan(7, AUTH);
 
-    expect(fetch).toHaveBeenCalledWith('/api/upgrades/7/cancel', { method: 'POST', headers: AUTH });
+    expect(fetch).toHaveBeenCalledWith('/api/v1/upgrade-plans/7/cancel', { method: 'POST', headers: AUTH });
     expect(result.ok).toBe(true);
   });
 
