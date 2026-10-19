@@ -335,7 +335,7 @@ paths:
   /api/metrics/prometheus:
     get:
       summary: List metrics prometheus
-      description: Deprecated unversioned route. No public successor.
+      description: Deprecated unversioned route. Redirects (308) to `/api/v1/metrics`.
       deprecated: true
       tags: [legacy]
       security: []

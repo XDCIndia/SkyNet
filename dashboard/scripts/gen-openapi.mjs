@@ -76,6 +76,7 @@ const LEGACY_SUCCESSORS = {
   '/api/fleet/health': 'Use `/api/v2/network/health` instead.',
   '/api/internal/metrics': 'Internal Prometheus scrape endpoint — no public successor.',
   '/api/localnet/status': 'Localnet development helper — no public successor.',
+  '/api/metrics/prometheus': 'Redirects (308) to `/api/v1/metrics`.',
   '/api/nodes': 'Use `/api/v1/nodes` instead.',
   '/api/nodes/{id}/metrics': 'Use `/api/v1/nodes/{id}/metrics/history` instead.',
   '/api/peers': 'Use `/api/v2/fleet/peers` instead.',

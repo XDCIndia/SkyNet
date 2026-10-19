@@ -53,3 +53,25 @@ Rate limits apply to the old paths throughout, since all `/api/` is covered.
 
 - Release window before deleting the redirects.
 - Whether `cron/*` callers (scheduler IPs) need an allowlist or a key; see #1096.
+
+## 6. Slice 2 outcome: unversioned tree (#1099)
+
+Per-route result of the caller + v1-twin audit (grep of dashboard/, mobile/, sdk/, agent/, agents/, deploy/, scripts/, docs/, openapi.yaml). "Twin" = same-path route under `app/api/v1`. Only 2 of 30 routes qualified for redirect or delete; the rest have no v1 twin or a v1 route of a different shape, and live callers depend on them, so they are left as-is.
+
+| route | outcome | reason |
+|---|---|---|
+| `admin/retention` | DELETED | v1 twin runs the same job; no caller anywhere (only openapi + an auth-guard test entry, both updated). Unverified: external cron using `ADMIN_API_KEY` |
+| `metrics/prometheus` | 308 to `/api/v1/metrics` | was a literal alias delegating to v1 (identical body); no in-repo caller; external scrapers must follow 308 (Prometheus does by default) |
+| `metrics` | left | v1 `/metrics` is Prometheus text; this is a JSON node-metrics payload. Not compatible. No in-repo caller (docs only) |
+| `nodes` (GET/POST/DELETE) | left | v1 `nodes` is GET-only; shape differs (`pagination` vs `total`/`timestamp`, `latest_block` vs `block_height`, public-field filtering). Callers: `app/upgrades/page.tsx:282`, `mobile/screens/DashboardScreen.tsx:32`, `tests/regressions-week.spec.ts:214` |
+| `nodes/[id]/metrics` | left | no v1 twin (v1 has `nodes/[id]/metrics/history`, a different route); no in-repo caller |
+| `notifications` (GET/PATCH) | left | v1 `notifications` is POST-only incident intake; used by `app/upgrades/page.tsx:202,217,235` |
+| `upgrades` (GET/POST/PATCH) | left | v1 `upgrades` is a different resource (`protocol_upgrades` descriptors vs rollout `upgrade_plans`); used by `app/upgrades/page.tsx:271,314,347` |
+| `upgrades/[id]/{audit,cancel,continue,execute,logs,pause,progress,resume}`, `upgrades/review` | left | no v1 twin; used by `UpgradeProgressPanel.tsx`, `lib/rollout-gate-client.ts`, `app/upgrades/page.tsx:254` |
+| `fleet`, `fleet/health` | left | no same-path v1 twin; `app/peers/page.tsx:201`, `app/fleet/components/NodeComparison.tsx:84` read `/api/fleet` |
+| `peers`, `peers/ban` | left | no v1 twin; `app/peers/page.tsx:168,369,390` |
+| `incidents/replay` | left | no v1 twin; `app/incidents/replay/page.tsx:206` |
+| `security/{audit,expiry,frontend-integrity,nodes}` | left | no v1 twin; `app/security/page.tsx`, `app/node-scanner/page.tsx:112` |
+| `collector`, `diagnostics`, `export/social-card`, `internal/metrics`, `localnet/status` | left | out of scope per section 3 (no v1 twin; `localnet/status` used by `LocalnetContent.tsx:26`) |
+
+Remaining for #1099: the "move under v1 and leave 308" plan for twin-less routes with callers, and the whole v2 plan.
