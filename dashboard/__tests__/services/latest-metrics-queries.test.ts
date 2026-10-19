@@ -8,7 +8,14 @@ const read = (p: string) => readFileSync(join(__dirname, '../..', p), 'utf8');
 describe('latest-metrics queries are bounded (#1092)', () => {
   for (const f of ['services/background-jobs.ts', 'app/api/v1/masternodes/[address]/node/route.ts']) {
     it(`${f} uses LATERAL ... LIMIT 1 with a collected_at bound`, () => {
-      const src = read(f);
+      // #1097: both queries now live in the query modules. For the masternode
+      // route, check only its own exported SQL constant, not the whole module.
+      const src =
+        f === 'services/background-jobs.ts'
+          ? read('lib/db/queries/node-metrics-internal.ts')
+          : read('lib/db/queries/node-metrics.ts')
+              .split('export const V1_MASTERNODE_NODE_LATEST_METRICS_SQL')[1]!
+              .split('\nexport ')[0]!;
       expect(src).toMatch(/JOIN LATERAL/);
       expect(src).toMatch(/collected_at > NOW\(\) - INTERVAL/);
       expect(src).toMatch(/LIMIT 1/);

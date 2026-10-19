@@ -59,6 +59,7 @@ import crypto from 'crypto';
 import { logger } from '@/lib/logger';
 import { putS3Object, signSigV4, buildS3ObjectTarget, type S3SinkConfig } from '@/lib/replication-sinks';
 import { measuredValue, unmeasured, type Measured } from '@/lib/measured-contract';
+import { deleteRawBatchBefore, hasRowsBefore, countRowsBeforeCapped } from '@/lib/db/queries/node-metrics-internal';
 
 export const HOUR_MS = 3_600_000;
 export const DAY_MS = 86_400_000;
@@ -597,15 +598,7 @@ export async function runRawPrunePass(
   let deleted = 0;
   let batches = 0;
   for (; batches < RAW_PRUNE_MAX_BATCHES; batches += 1) {
-    const res = await q(
-      `DELETE FROM skynet.node_metrics
-         WHERE ctid IN (
-           SELECT ctid FROM skynet.node_metrics
-             WHERE collected_at < $1
-             LIMIT $2
-         )`,
-      [effective, RAW_PRUNE_BATCH_ROWS]
-    );
+    const res = await deleteRawBatchBefore(q, effective, RAW_PRUNE_BATCH_ROWS);
     const n = res.rowCount ?? 0;
     deleted += n;
     if (n < RAW_PRUNE_BATCH_ROWS) {
@@ -1028,10 +1021,7 @@ export async function assessCurrentRetentionStall(
   const rollupBoundaryMs = nowMs - cfg.rollupAfterHours * HOUR_MS;
   let hasRollupableRawBacklog = false;
   try {
-    const res = await q(
-      `SELECT EXISTS (SELECT 1 FROM skynet.node_metrics WHERE collected_at < $1) AS has_backlog`,
-      [new Date(rollupBoundaryMs)]
-    );
+    const res = await hasRowsBefore(q, new Date(rollupBoundaryMs));
     hasRollupableRawBacklog = Boolean(res.rows[0]?.has_backlog);
   } catch (err) {
     logger.warn('[MetricRetention] stall check: raw backlog probe failed', {
@@ -1042,12 +1032,7 @@ export async function assessCurrentRetentionStall(
   const rawGraceBoundaryMs = nowMs - (cfg.rawHotRetentionDays + stallCfg.rawPruneStallGraceDays) * DAY_MS;
   let rawRowsPastGraceBoundary = 0;
   try {
-    const res = await q(
-      `SELECT COUNT(*)::BIGINT AS n FROM (
-         SELECT 1 FROM skynet.node_metrics WHERE collected_at < $1 LIMIT $2
-       ) capped`,
-      [new Date(rawGraceBoundaryMs), RAW_STALL_COUNT_CAP]
-    );
+    const res = await countRowsBeforeCapped(q, new Date(rawGraceBoundaryMs), RAW_STALL_COUNT_CAP);
     rawRowsPastGraceBoundary = Number(res.rows[0]?.n ?? 0);
   } catch (err) {
     logger.warn('[MetricRetention] stall check: raw grace-boundary count failed', {

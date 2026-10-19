@@ -4,6 +4,7 @@
  */
 import { query } from '@/lib/db';
 import { HOST_TELEMETRY_SQL } from '@/lib/node-metrics-stream';
+import { latestHostMetricsJoinSql } from '@/lib/db/queries/node-metrics-internal';
 
 const WEIGHTS = { sync: 0.35, peers: 0.25, uptime: 0.25, resources: 0.15 };
 
@@ -27,16 +28,7 @@ const WEIGHTS = { sync: 0.35, peers: 0.25, uptime: 0.25, resources: 0.15 };
 // telemetry fixes this structurally rather than relying on today's fleet
 // topology (no node currently writes both streams — verified, but nothing
 // enforces it; see lib/node-metrics-stream.ts).
-const LATEST_METRICS_JOIN = `
-  LEFT JOIN LATERAL (
-    SELECT cpu_percent, memory_percent, disk_percent
-    FROM skynet.node_metrics
-    WHERE node_id = n.id
-      AND ${HOST_TELEMETRY_SQL}
-    ORDER BY collected_at DESC
-    LIMIT 1
-  ) lm ON true
-`;
+const LATEST_METRICS_JOIN = latestHostMetricsJoinSql(HOST_TELEMETRY_SQL);
 const LATEST_METRICS_SELECT = `
   lm.cpu_percent AS lm_cpu_percent,
   lm.memory_percent AS lm_memory_percent,

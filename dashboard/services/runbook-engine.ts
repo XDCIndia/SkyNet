@@ -27,6 +27,7 @@
  */
 import { query, queryOne, queryAll, withTransaction } from '@/lib/db';
 import { getDefaultTelegramBot } from '@/lib/telegram';
+import { latestBlockHeightForNode, latestPeerCountForNode } from '@/lib/db/queries/node-metrics-internal';
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
@@ -406,11 +407,7 @@ export async function handleAlertFired(alert: {
     );
     if (runbooks.length === 0) return;
 
-    const latestMetric = await queryOne<{ block_height: string | null }>(
-      `SELECT block_height FROM skynet.node_metrics
-       WHERE node_id = $1 ORDER BY collected_at DESC LIMIT 1`,
-      [alert.nodeId]
-    );
+    const latestMetric = await latestBlockHeightForNode((s, p) => queryOne<{ block_height: string | null }>(s, p), alert.nodeId);
 
     for (const rb of runbooks) {
       try {
@@ -483,11 +480,7 @@ export async function startManualRun(
   );
   if (!node) return { ok: false, error: 'Node not found' };
 
-  const latestMetric = await queryOne<{ block_height: string | null }>(
-    `SELECT block_height FROM skynet.node_metrics
-     WHERE node_id = $1 ORDER BY collected_at DESC LIMIT 1`,
-    [nodeId]
-  );
+  const latestMetric = await latestBlockHeightForNode((s, p) => queryOne<{ block_height: string | null }>(s, p), nodeId);
 
   const runId = await startRun(rb, {
     nodeId: node.id,
@@ -680,20 +673,12 @@ async function executeRunInner(runId: string): Promise<void> {
 async function evaluateCheck(run: RunRow, check: RecheckKind): Promise<boolean> {
   switch (check) {
     case 'block_advanced': {
-      const latest = await queryOne<{ block_height: string | null }>(
-        `SELECT block_height FROM skynet.node_metrics
-         WHERE node_id = $1 ORDER BY collected_at DESC LIMIT 1`,
-        [run.node_id]
-      );
+      const latest = await latestBlockHeightForNode((s, p) => queryOne<{ block_height: string | null }>(s, p), run.node_id);
       if (!latest?.block_height || !run.trigger_block_height) return false;
       return Number(latest.block_height) > Number(run.trigger_block_height);
     }
     case 'peers_ok': {
-      const latest = await queryOne<{ peer_count: number | null }>(
-        `SELECT peer_count FROM skynet.node_metrics
-         WHERE node_id = $1 ORDER BY collected_at DESC LIMIT 1`,
-        [run.node_id]
-      );
+      const latest = await latestPeerCountForNode((s, p) => queryOne<{ peer_count: number | null }>(s, p), run.node_id);
       return (latest?.peer_count ?? 0) >= PEER_DROP_THRESHOLD;
     }
     case 'node_online': {

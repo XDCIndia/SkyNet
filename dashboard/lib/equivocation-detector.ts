@@ -22,6 +22,7 @@
 import { queryAll } from '@/lib/db';
 import { logger } from '@/lib/logger';
 import { normalizeAddress, toXdcAddress } from '@/lib/sealing-accountability';
+import { blockObservations } from '@/lib/db/queries/node-metrics-internal';
 
 // ──────────────────────────────────────────────────────────────
 // Types
@@ -137,20 +138,7 @@ function isUndefinedTableError(error: unknown): boolean {
  * equivocations surface as the same height+producer with diverging hashes.
  */
 export async function fetchBlockObservations(windowHours = 24): Promise<BlockObservation[]> {
-  const rows = await queryAll(
-    `SELECT block_height,
-            LOWER(block_producer) AS producer,
-            LOWER(block_hash)     AS block_hash,
-            MIN(round_number)     AS round_number,
-            MAX(collected_at)     AS observed_at
-     FROM skynet.node_metrics
-     WHERE block_height IS NOT NULL
-       AND block_producer IS NOT NULL
-       AND block_hash IS NOT NULL
-       AND collected_at >= NOW() - make_interval(hours => $1)
-     GROUP BY block_height, LOWER(block_producer), LOWER(block_hash)`,
-    [windowHours],
-  );
+  const rows = await blockObservations(queryAll, windowHours);
 
   return rows
     .map((r: any) => ({

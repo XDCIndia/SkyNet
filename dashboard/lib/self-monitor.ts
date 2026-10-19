@@ -23,6 +23,7 @@
 
 import { query } from './db';
 import { logger } from './logger';
+import { newestCollectedAt, maxBlockHeightLast15m } from '@/lib/db/queries/node-metrics-internal';
 
 // ---------------------------------------------------------------------------
 // Metric names (single source of truth for producers and consumers)
@@ -238,12 +239,7 @@ export async function computeIngestorLag(): Promise<IngestorLag> {
     //    absent-vs-unhealthy conflation fixed in #850. ORDER BY + LIMIT 1 walks
     //    idx_metrics_collected_at and returns in 0.042ms, giving a value
     //    identical to the old MAX.
-    const ingestResult = await query<{ last_ingest: string | null }>(
-      `SELECT collected_at AS last_ingest
-         FROM skynet.node_metrics
-         ORDER BY collected_at DESC
-         LIMIT 1`
-    );
+    const ingestResult = await newestCollectedAt((s) => query<{ last_ingest: string | null }>(s));
     // 2. lastBlockIngested DOES need a bounded MAX, and cannot use the latest
     //    row's own block_height: some nodes report block_height = 0 as a
     //    sentinel, and the newest row is currently one of them, so the latest
@@ -251,11 +247,7 @@ export async function computeIngestorLag(): Promise<IngestorLag> {
     //    MAX is index-driven (24ms) and is what "last block ingested" means —
     //    a global MAX across all retained history is no more correct, just
     //    slower and potentially staler.
-    const blockResult = await query<{ last_block: string | null }>(
-      `SELECT MAX(block_height) AS last_block
-         FROM skynet.node_metrics
-         WHERE collected_at > NOW() - INTERVAL '15 minutes'`
-    );
+    const blockResult = await maxBlockHeightLast15m((s) => query<{ last_block: string | null }>(s));
     const row = {
       last_block: blockResult.rows[0]?.last_block ?? null,
       last_ingest: ingestResult.rows[0]?.last_ingest ?? null,

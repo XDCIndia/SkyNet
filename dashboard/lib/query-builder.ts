@@ -21,6 +21,7 @@
 
 import { query } from '@/lib/db';
 import { generateShareToken, isValidShareTokenFormat } from './share-links';
+import { NODE_METRICS_TABLE } from '@/lib/db/queries/node-metrics-internal';
 
 // ─────────────────────────────────────────────────────────────
 // Dataset registry (allowlist)
@@ -38,7 +39,7 @@ export interface DatasetDef {
 
 export const DATASETS: Record<string, DatasetDef> = {
   node_metrics: {
-    table: 'skynet.node_metrics',
+    table: NODE_METRICS_TABLE,
     timeColumn: 'collected_at',
     columns: {
       block_height: 'number',

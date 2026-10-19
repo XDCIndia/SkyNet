@@ -17,6 +17,7 @@ import { queryAll } from '@/lib/db';
 import { memGet, memSet } from '@/lib/cache';
 import { logger } from '@/lib/logger';
 import { normalizeAddress, toXdcAddress } from '@/lib/sealing-accountability';
+import { signingBlocks } from '@/lib/db/queries/node-metrics-internal';
 
 // ──────────────────────────────────────────────────────────────
 // Types
@@ -165,20 +166,7 @@ export function buildSigningGrid(blocks: SigningBlock[]): SigningGrid {
  * grouped by block height; a gap flag on any report wins.
  */
 export async function fetchSigningBlocks(count: number): Promise<SigningBlock[]> {
-  const rows = await queryAll(
-    `SELECT block_height,
-            MAX(block_producer)          AS block_producer,
-            MAX(expected_block_producer) AS expected_block_producer,
-            BOOL_OR(COALESCE(gap_block_detected, FALSE)) AS gap_detected,
-            MAX(collected_at)            AS observed_at
-     FROM skynet.node_metrics
-     WHERE block_height IS NOT NULL
-       AND (block_producer IS NOT NULL OR expected_block_producer IS NOT NULL)
-     GROUP BY block_height
-     ORDER BY block_height DESC
-     LIMIT $1`,
-    [count],
-  );
+  const rows = await signingBlocks(queryAll, count);
 
   return rows
     .map((r: any) => ({

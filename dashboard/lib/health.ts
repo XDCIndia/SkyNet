@@ -22,6 +22,7 @@ import {
   type ComponentStatus,
 } from './self-monitor';
 import * as net from 'net';
+import { maxCollectedAt } from '@/lib/db/queries/node-metrics-internal';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -224,9 +225,7 @@ export async function checkWebSocket(): Promise<CheckResult> {
 export async function checkBackgroundJobs(): Promise<CheckResult> {
   const start = Date.now();
   try {
-    const result = await query<{ last_heartbeat: string | null }>(
-      `SELECT MAX(collected_at) AS last_heartbeat FROM skynet.node_metrics`
-    );
+    const result = await maxCollectedAt((s) => query<{ last_heartbeat: string | null }>(s));
     const ts = result.rows[0]?.last_heartbeat;
     if (!ts) {
       return { status: 'degraded', detail: 'no metrics collected yet' };

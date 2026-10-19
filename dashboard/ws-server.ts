@@ -56,6 +56,7 @@ import { resolveWsAuthRequired } from './lib/ws-auth-policy';
 // #975: single hashing implementation for skynet.api_keys.key_hash — shared
 // with lib/auth.ts (REST) and lib/ethstats-auth.ts (ethstats hello).
 import { hashApiKey } from './lib/api-keys';
+import { latestRowPerNodeWide, consensusSnapshotRow } from './lib/db/queries/node-metrics-internal';
 
 // =============================================================================
 // Configuration
@@ -196,23 +197,7 @@ async function getLatestMetrics(): Promise<unknown[]> {
     // Per-node LATERAL lookup instead of a DISTINCT ON over the full
     // (~1M-row) node_metrics table: rides idx_metrics_node_time
     // (node_id, collected_at DESC) at ~1ms/node instead of a ~1s sort.
-    const result = await dbQuery(`
-      SELECT m.node_id, m.block_height, m.sync_percent, m.peer_count, m.cpu_percent,
-        m.memory_percent, m.disk_percent, m.tx_pool_pending, m.tx_pool_queued,
-        m.gas_price, m.tps, m.rpc_latency_ms, m.is_syncing, m.client_version, m.coinbase,
-        m.collected_at
-      FROM skynet.nodes n
-      CROSS JOIN LATERAL (
-        SELECT node_id, block_height, sync_percent, peer_count, cpu_percent,
-          memory_percent, disk_percent, tx_pool_pending, tx_pool_queued,
-          gas_price, tps, rpc_latency_ms, is_syncing, client_version, coinbase,
-          collected_at
-        FROM skynet.node_metrics m
-        WHERE m.node_id = n.id
-        ORDER BY m.collected_at DESC
-        LIMIT 1
-      ) m
-    `);
+    const result = await latestRowPerNodeWide(dbQuery);
     return result.rows;
   } catch {
     return [];
@@ -546,17 +531,7 @@ async function getConsensusSnapshot(): Promise<ConsensusSnapshot> {
     gapBlockDetected: false,
   };
   try {
-    const result = await dbQuery(`
-      SELECT block_height, consensus_epoch, qc_valid, qc_signatures,
-             vote_participation_percent, gap_block_detected
-      FROM skynet.node_metrics
-      WHERE block_height = (
-        SELECT MAX(block_height) FROM skynet.node_metrics
-        WHERE block_height IS NOT NULL AND collected_at > NOW() - INTERVAL '2 minutes'
-      )
-      ORDER BY collected_at DESC
-      LIMIT 1
-    `);
+    const result = await consensusSnapshotRow(dbQuery);
     const row = result.rows[0] as Record<string, unknown> | undefined;
     if (!row || row.block_height === null || row.block_height === undefined) return empty;
     const block = Number(row.block_height);

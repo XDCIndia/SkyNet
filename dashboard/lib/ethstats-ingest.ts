@@ -10,6 +10,7 @@
 
 import { Pool } from 'pg';
 import { getChainConfig } from './chains';
+import { insertEthstatsRow } from '@/lib/db/queries/node-metrics-internal';
 
 // =============================================================================
 // Types — wire protocol
@@ -752,32 +753,23 @@ export async function upsertEthstatsNode(
     rec.blockTime !== undefined;
 
   if (hasMetric && !opts.skipMetrics) {
-    await pool.query(
-      `INSERT INTO skynet.node_metrics
-         (node_id, block_height, block_hash, peer_count, is_syncing,
-          client_type, client_version, rpc_latency_ms, tx_pool_pending,
-          gas_price, gas_used, gas_limit, difficulty, tx_count, block_time,
-          collected_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
-               NOW())`,
-      [
-        nodeId,
-        rec.blockHeight ?? null,
-        rec.blockHash ?? null,
-        rec.peerCount ?? null,
-        rec.isSyncing ?? null,
-        rec.clientType ?? null,
-        rec.clientVersion ?? null,
-        rec.latencyMs ?? null,
-        rec.pendingTx ?? null,
-        rec.gasPrice ?? null,
-        rec.gasUsed ?? null,
-        rec.gasLimit ?? null,
-        rec.difficulty ?? null,
-        rec.txCount ?? null,
-        rec.blockTime ?? null,
-      ]
-    );
+    await insertEthstatsRow((s, p) => pool.query(s, p), [
+      nodeId,
+      rec.blockHeight ?? null,
+      rec.blockHash ?? null,
+      rec.peerCount ?? null,
+      rec.isSyncing ?? null,
+      rec.clientType ?? null,
+      rec.clientVersion ?? null,
+      rec.latencyMs ?? null,
+      rec.pendingTx ?? null,
+      rec.gasPrice ?? null,
+      rec.gasUsed ?? null,
+      rec.gasLimit ?? null,
+      rec.difficulty ?? null,
+      rec.txCount ?? null,
+      rec.blockTime ?? null,
+    ]);
   }
 
   // ─── 4. Record the block in stats_blocks ────────────────────────────────────

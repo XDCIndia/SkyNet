@@ -64,6 +64,7 @@ import {
   describeCompositeExpression,
   expressionRequiresMetrics,
 } from './alert-expressions';
+import { latestSamplesWithNodes, syncStalledNodes, divergentBlockHashes } from '@/lib/db/queries/node-metrics-internal';
 
 // ─────────────────────────────────────────────────────────────
 // Types
@@ -580,32 +581,10 @@ interface NodeSample extends MetricSample {
  * `last_seen`, which every heartbeat writer updates in tandem.
  */
 async function getLatestSamples(nodeId?: string | null): Promise<NodeSample[]> {
-  const nodeFilter = nodeId ? 'AND n.id = $1' : '';
-  const params = nodeId ? [nodeId] : [];
-
-  const sql = (heartbeatCol: string) => `
-    WITH latest AS (
-      SELECT DISTINCT ON (node_id)
-             node_id, block_height, peer_count, cpu_percent, memory_percent,
-             disk_percent, collected_at
-      FROM skynet.node_metrics
-      ORDER BY node_id, collected_at DESC
-    )
-    SELECT n.id AS node_id, n.name AS node_name, ${heartbeatCol} AS last_heartbeat,
-           l.block_height, l.peer_count, l.cpu_percent, l.memory_percent,
-           l.disk_percent, l.collected_at AS last_metric_at,
-           (SELECT MAX(block_height) FROM latest) AS fleet_max_height,
-           n.tags, n.role, n.location_country, n.network, n.client_type
-    FROM skynet.nodes n
-    LEFT JOIN latest l ON l.node_id = n.id
-    WHERE n.is_active = true
-      ${nodeFilter}
-  `;
-
-  const res = await query(sql('n.last_heartbeat'), params).catch((err: any) => {
+  const res = await latestSamplesWithNodes(query, 'n.last_heartbeat', nodeId).catch((err: any) => {
     if (err?.message?.includes('last_heartbeat')) {
       logger.warn('[AlertEngine] n.last_heartbeat missing — falling back to n.last_seen (#353)');
-      return query(sql('n.last_seen'), params);
+      return latestSamplesWithNodes(query, 'n.last_seen', nodeId);
     }
     throw err;
   });
@@ -681,23 +660,7 @@ async function findBreachingNodes(
   switch (rule.conditionType) {
     case 'sync_stall': {
       // Block height unchanged across the threshold window, node still online
-      const res = await query(`
-        WITH metric_window AS (
-          SELECT node_id,
-                 MIN(block_height) AS min_bh,
-                 MAX(block_height) AS max_bh,
-                 MAX(collected_at) AS last_seen
-          FROM skynet.node_metrics
-          WHERE collected_at > NOW() - ($1 || ' minutes')::interval
-          GROUP BY node_id
-        )
-        SELECT w.node_id, n.name AS node_name, w.max_bh AS block_height
-        FROM metric_window w
-        JOIN skynet.nodes n ON n.id = w.node_id AND n.is_active = true
-        WHERE w.min_bh = w.max_bh
-          AND w.last_seen > NOW() - INTERVAL '5 minutes'
-          ${nodeFilter}
-      `, params);
+      const res = await syncStalledNodes(query, nodeFilter, params);
       return res.rows.map((r: any) => ({
         nodeId: r.node_id,
         nodeName: r.node_name || r.node_id,
@@ -709,20 +672,7 @@ async function findBreachingNodes(
 
     case 'block_divergence': {
       try {
-        const res = await query(`
-          SELECT block_height,
-                 array_agg(DISTINCT block_hash) AS hashes,
-                 array_agg(DISTINCT node_id)    AS node_ids
-          FROM (
-            SELECT DISTINCT ON (node_id) node_id, block_height, block_hash
-            FROM skynet.node_metrics
-            WHERE collected_at > NOW() - INTERVAL '5 minutes'
-              AND block_hash IS NOT NULL
-            ORDER BY node_id, collected_at DESC
-          ) latest
-          GROUP BY block_height
-          HAVING COUNT(DISTINCT block_hash) > 1
-        `);
+        const res = await divergentBlockHashes(query);
         return res.rows.map((r: any) => ({
           nodeId: r.node_ids[0], // attribute to first disagreeing node (FK-safe)
           nodeName: `Fleet (height ${r.block_height})`,

@@ -28,6 +28,7 @@
 import { query, queryAll } from '@/lib/db';
 import { logger } from '@/lib/logger';
 import { scheduleJob } from '@/lib/job-monitor';
+import { maxBlockHeightLast10m } from '@/lib/db/queries/node-metrics-internal';
 
 export const DEFAULT_XDCSCAN_URL = 'https://api.xdcscan.com/api';
 export const DEFAULT_BLOCKSSCAN_URL = 'https://api.xdcscan.io/api';
@@ -207,11 +208,7 @@ export async function probeExplorer(
  */
 export async function getChainTip(): Promise<number | null> {
   try {
-    const res = await query(
-      `SELECT MAX(block_height) AS tip
-         FROM skynet.node_metrics
-        WHERE collected_at > NOW() - INTERVAL '10 minutes'`
-    );
+    const res = await maxBlockHeightLast10m(query);
     const tip = res.rows[0]?.tip;
     return tip === null || tip === undefined ? null : Number(tip);
   } catch (err: any) {
