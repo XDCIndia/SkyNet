@@ -15,12 +15,13 @@ let initialized = false;
 
 /**
  * Predicate to decide whether the current process should run background jobs
- * in-process. When RUN_BACKGROUND_JOBS=false the web process skips starting
- * jobs so the standalone worker can run them without double-firing (#167).
+ * in-process. Jobs are OPT-IN (#1095): only RUN_BACKGROUND_JOBS=true starts
+ * them from this import. Any server start (laptop, test run, Helm install) with
+ * a real DATABASE_URL used to write alerts/deletes/webhooks by default.
+ * The standalone worker (worker.ts) does not use this predicate: it calls
+ * startBackgroundJobs() directly, so a missing env can never stop its jobs.
  */
 export function shouldRunBackgroundJobsInProcess(env: Record<string, string | undefined> = process.env): boolean {
-  if (env.RUN_BACKGROUND_JOBS === 'false') return false;
-
   // Never run jobs during `next build` (#1030). Next imports the root layout in
   // every build worker to collect page data, and app/layout.tsx imports this
   // module unconditionally — so a build that forgets RUN_BACKGROUND_JOBS=false
@@ -36,7 +37,7 @@ export function shouldRunBackgroundJobsInProcess(env: Record<string, string | un
   // Next itself during a production build.
   if (env.NEXT_PHASE === 'phase-production-build') return false;
 
-  return true;
+  return env.RUN_BACKGROUND_JOBS === 'true';
 }
 
 /**
@@ -56,7 +57,7 @@ export function initializeServer(): void {
   logger.info('=== XDC SkyNet Server Initialization ===');
 
   try {
-    // Start all background jobs unless explicitly disabled for this process
+    // Start background jobs only when explicitly enabled for this process (#1095)
     if (shouldRunBackgroundJobsInProcess()) {
       startBackgroundJobs();
     }

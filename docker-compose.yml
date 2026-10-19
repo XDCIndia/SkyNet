@@ -57,6 +57,38 @@ services:
           cpus: '2.0'
           memory: 1G
 
+  # Scheduled background jobs (alert engine, escalation, detectors, ...).
+  # The dashboard container runs NONE of them (opt-in, #1095) — without this
+  # service nothing fires alerts. Run exactly one replica.
+  worker:
+    build:
+      context: ./dashboard
+      dockerfile: Dockerfile
+      target: worker
+    container_name: skynet-worker
+    command: ["npx", "tsx", "worker.ts"]
+    environment:
+      - NODE_ENV=production
+      - DATABASE_URL=postgresql://skynet:${DB_PASSWORD:?DB_PASSWORD must be set in .env}@postgres:5432/skynet
+      - REDIS_URL=redis://:${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env}@redis:6379
+      - API_KEYS=${API_KEYS:?API_KEYS must be set in .env}
+      - RUN_BACKGROUND_JOBS=true
+      - WORKER_METRICS_PORT=9108
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - skynet-network
+    restart: unless-stopped
+    deploy:
+      <<: *default-deploy
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 768M
+
   websocket:
     build:
       context: ./dashboard

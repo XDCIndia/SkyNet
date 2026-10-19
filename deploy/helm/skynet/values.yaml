@@ -54,6 +54,25 @@ dashboard:
       memory: 256Mi
 
 # ---------------------------------------------------------------------------
+# Background-jobs worker (worker.ts, #1095) — dashboard/Dockerfile `worker`
+# stage. The dashboard pod runs NO jobs; keep this at exactly one replica or
+# alerts double-fire.
+# ---------------------------------------------------------------------------
+worker:
+  image:
+    repository: ghcr.io/xdcindia/skynet-worker
+    tag: ""
+    pullPolicy: IfNotPresent
+  metricsPort: 9108
+  resources:
+    limits:
+      cpu: "1"
+      memory: 768Mi
+    requests:
+      cpu: 100m
+      memory: 256Mi
+
+# ---------------------------------------------------------------------------
 # WebSocket server (port 3006) — dashboard/Dockerfile `sidecars` stage
 # running ws-server.ts
 # ---------------------------------------------------------------------------

@@ -32,12 +32,20 @@ afterEach(() => {
 });
 
 describe('server-init — background jobs gating (#167)', () => {
-  it('runs jobs in-process by default (backwards compatible)', async () => {
+  it('does NOT run jobs in-process by default (opt-in, #1095)', async () => {
     delete process.env.RUN_BACKGROUND_JOBS;
     const jobs = await import('@/services/background-jobs');
     const { shouldRunBackgroundJobsInProcess } = await import('@/lib/server-init');
 
-    expect(shouldRunBackgroundJobsInProcess()).toBe(true);
+    expect(shouldRunBackgroundJobsInProcess()).toBe(false);
+    expect(vi.mocked(jobs.startBackgroundJobs)).not.toHaveBeenCalled();
+  });
+
+  it('runs jobs in-process when RUN_BACKGROUND_JOBS=true', async () => {
+    process.env.RUN_BACKGROUND_JOBS = 'true';
+    const jobs = await import('@/services/background-jobs');
+    await import('@/lib/server-init');
+
     expect(vi.mocked(jobs.startBackgroundJobs)).toHaveBeenCalledTimes(1);
   });
 
@@ -52,7 +60,7 @@ describe('server-init — background jobs gating (#167)', () => {
 
   it('honours an explicit env snapshot passed to the predicate', async () => {
     const { shouldRunBackgroundJobsInProcess } = await import('@/lib/server-init');
-    expect(shouldRunBackgroundJobsInProcess({} as Record<string, string | undefined>)).toBe(true);
+    expect(shouldRunBackgroundJobsInProcess({} as Record<string, string | undefined>)).toBe(false);
     expect(shouldRunBackgroundJobsInProcess({ RUN_BACKGROUND_JOBS: 'true' } as Record<string, string | undefined>)).toBe(true);
     expect(shouldRunBackgroundJobsInProcess({ RUN_BACKGROUND_JOBS: 'false' } as Record<string, string | undefined>)).toBe(false);
   });
@@ -91,12 +99,12 @@ describe('server-init — never runs jobs during next build (#1030)', () => {
   });
 
   it('does NOT suppress jobs in the other Next phases', async () => {
-    // Only the production build is excluded. `phase-production-server` is the
-    // running app — suppressing that would stop the worker doing its job, which
-    // would be a far worse bug than the one being fixed.
+    // Only the production build is excluded. With the opt-in flag set, the
+    // running app (`phase-production-server`) must still start its jobs.
     const { shouldRunBackgroundJobsInProcess } = await import('@/lib/server-init');
-    expect(shouldRunBackgroundJobsInProcess(env({ NEXT_PHASE: 'phase-production-server' }))).toBe(true);
-    expect(shouldRunBackgroundJobsInProcess(env({ NEXT_PHASE: 'phase-development-server' }))).toBe(true);
+    const on = { RUN_BACKGROUND_JOBS: 'true' };
+    expect(shouldRunBackgroundJobsInProcess(env({ ...on, NEXT_PHASE: 'phase-production-server' }))).toBe(true);
+    expect(shouldRunBackgroundJobsInProcess(env({ ...on, NEXT_PHASE: 'phase-development-server' }))).toBe(true);
   });
 
   it('actually prevents startBackgroundJobs() at import time during a build', async () => {

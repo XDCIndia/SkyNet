@@ -4,8 +4,8 @@
 # Boots, in order:
 #   1. embedded PostgreSQL (unless an external DSN is supplied)
 #   2. database migrations (ledger-based runner, idempotent)
-#   3. dashboard (Next.js, port 3005), WebSocket server (3006),
-#      ethstats ingestor (3007), and optionally the node agent
+#   3. dashboard (Next.js, port 3005), background-jobs worker, WebSocket
+#      server (3006), ethstats ingestor (3007), and optionally the node agent
 #
 # Configuration is DSN-style: set SKYNET_DSN (or DATABASE_URL) to
 #   postgres://user:password@host:5432/dbname
@@ -138,6 +138,11 @@ PIDS+=($!)
 
 log "starting ethstats ingestor on port $ETHSTATS_PORT"
 (cd /app && ETHSTATS_PORT="$ETHSTATS_PORT" exec ./node_modules/.bin/tsx ethstats-server.ts) &
+PIDS+=($!)
+
+# Background jobs are opt-in for the web process (#1095); this is their runner.
+log "starting background-jobs worker"
+(cd /app && RUN_BACKGROUND_JOBS=true exec ./node_modules/.bin/tsx worker.ts) &
 PIDS+=($!)
 
 log "starting dashboard on port $PORT"

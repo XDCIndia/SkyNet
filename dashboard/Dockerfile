@@ -62,6 +62,17 @@ EXPOSE 3006 3007
 # Default sidecar; docker-compose overrides `command` per service
 CMD ["npx", "tsx", "ws-server.ts"]
 
+# Stage 2b': Background-jobs worker (worker.ts, #1095). Needs the full source
+# tree (services/, lib/) plus tsx, so it builds on the deps stage with all
+# devDependencies. Used by the `worker` service in docker-compose.yml.
+FROM deps AS worker
+WORKDIR /app
+COPY . .
+ENV NODE_ENV=production
+ENV NEXT_TELEMETRY_DISABLED=1
+EXPOSE 9108
+CMD ["npx", "tsx", "worker.ts"]
+
 # Stage 2c: Production-only dependencies for the runner (no devDependencies,
 # so no typescript/tailwindcss/postcss/tsx in the final image).
 FROM node:20-alpine AS prod-deps
