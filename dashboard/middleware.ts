@@ -89,8 +89,9 @@ async function applyRateLimit(
   req: NextRequest,
   path: string
 ): Promise<{ limited: boolean; result?: ReturnType<typeof checkRateLimit>; source?: string }> {
-  // Apply to /api/v1/* and /api/v2/* routes
-  if (!path.startsWith('/api/v1/') && !path.startsWith('/api/v2/')) {
+  // Apply to every /api/ path (#1099: the unversioned tree used to bypass this).
+  // Allowlist: container/LB liveness probe only.
+  if (!path.startsWith('/api/') || path === '/api/health') {
     return { limited: false };
   }
 
