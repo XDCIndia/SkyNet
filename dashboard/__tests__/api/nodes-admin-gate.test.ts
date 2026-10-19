@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { DELETE as deleteNode } from '@/app/api/nodes/route';
-import { POST as createNode } from '@/app/api/nodes/route';
+import { DELETE as deleteNode } from '@/app/api/v1/fleet/nodes/route';
+import { POST as createNode } from '@/app/api/v1/fleet/nodes/route';
 import { DELETE as deactivateNode } from '@/app/api/v1/nodes/[id]/route';
 import { createMockRequest, mockPgPool, mockQuery } from '@/lib/test-utils';
 

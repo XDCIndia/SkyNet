@@ -109,7 +109,7 @@ export default function NodeScannerPage() {
       const params = new URLSearchParams({ network });
       if (force) params.set('refresh', '1');
       // Endpoint is operator-only (#511): requires the admin token.
-      const res = await fetchWithAdminAuth(`/api/security/nodes?${params}`);
+      const res = await fetchWithAdminAuth(`/api/v1/security/nodes?${params}`);
       setData(await res.json());
     } catch (e) {
       setData({

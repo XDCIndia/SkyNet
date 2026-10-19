@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { NextRequest } from 'next/server';
-import { GET } from '@/app/api/internal/metrics/route';
+import { GET } from '@/app/api/v1/internal/metrics/route';
 import {
   _resetObservationsForTesting,
   checkRateLimit,

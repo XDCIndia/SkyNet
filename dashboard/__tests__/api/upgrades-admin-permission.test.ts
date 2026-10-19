@@ -29,16 +29,16 @@
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { GET as listUpgrades, POST as createUpgrade, PATCH as patchUpgrade } from '@/app/api/upgrades/route';
-import { GET as auditUpgrade } from '@/app/api/upgrades/[id]/audit/route';
-import { GET as logsUpgrade } from '@/app/api/upgrades/[id]/logs/route';
-import { GET as progressUpgrade } from '@/app/api/upgrades/[id]/progress/route';
-import { GET as reviewUpgrades } from '@/app/api/upgrades/review/route';
-import { POST as executeUpgrade } from '@/app/api/upgrades/[id]/execute/route';
-import { POST as cancelUpgrade } from '@/app/api/upgrades/[id]/cancel/route';
-import { POST as pauseUpgrade } from '@/app/api/upgrades/[id]/pause/route';
-import { POST as resumeUpgrade } from '@/app/api/upgrades/[id]/resume/route';
-import { POST as continueUpgrade } from '@/app/api/upgrades/[id]/continue/route';
+import { GET as listUpgrades, POST as createUpgrade, PATCH as patchUpgrade } from '@/app/api/v1/upgrade-plans/route';
+import { GET as auditUpgrade } from '@/app/api/v1/upgrade-plans/[id]/audit/route';
+import { GET as logsUpgrade } from '@/app/api/v1/upgrade-plans/[id]/logs/route';
+import { GET as progressUpgrade } from '@/app/api/v1/upgrade-plans/[id]/progress/route';
+import { GET as reviewUpgrades } from '@/app/api/v1/upgrade-plans/review/route';
+import { POST as executeUpgrade } from '@/app/api/v1/upgrade-plans/[id]/execute/route';
+import { POST as cancelUpgrade } from '@/app/api/v1/upgrade-plans/[id]/cancel/route';
+import { POST as pauseUpgrade } from '@/app/api/v1/upgrade-plans/[id]/pause/route';
+import { POST as resumeUpgrade } from '@/app/api/v1/upgrade-plans/[id]/resume/route';
+import { POST as continueUpgrade } from '@/app/api/v1/upgrade-plans/[id]/continue/route';
 import { createMockRequest, createAuthenticatedRequest, mockPgPool, mockQuery } from '@/lib/test-utils';
 
 vi.mock('@/lib/upgrade-planner', () => ({

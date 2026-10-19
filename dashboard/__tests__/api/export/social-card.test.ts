@@ -10,7 +10,7 @@
  */
 
 import { describe, it, expect, beforeEach } from 'vitest';
-import { GET } from '@/app/api/export/social-card/route';
+import { GET } from '@/app/api/v1/export/social-card/route';
 import { createMockRequest, mockQuery } from '@/lib/test-utils';
 
 function mockSocialCardQueries({

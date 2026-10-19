@@ -473,7 +473,7 @@ function NetworkPanel({ networkKey, label }: { networkKey: string; label: string
   const run = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch(`/api/security/audit?network=${networkKey}`);
+      const res = await fetch(`/api/v1/security/audit?network=${networkKey}`);
       const json = await res.json();
       setData(json);
       setLastRun(new Date().toLocaleTimeString());
@@ -654,7 +654,7 @@ function NodeScannerTab() {
   const fetchScan = useCallback(async (forceRefresh = false) => {
     setLoading(true);
     try {
-      const url = `/api/security/nodes${forceRefresh ? '?refresh=1' : ''}`;
+      const url = `/api/v1/security/nodes${forceRefresh ? '?refresh=1' : ''}`;
       const res = await fetch(url);
       const data = await res.json() as NodeScanResponse;
       setScanData(data);
@@ -995,7 +995,7 @@ function ExpiryMonitorsSection() {
   const load = useCallback(async () => {
     setRefreshing(true);
     try {
-      const res = await fetch('/api/security/expiry');
+      const res = await fetch('/api/v1/security/expiry');
       const json = await res.json();
       if (!res.ok || !json.success) throw new Error(json.error || `HTTP ${res.status}`);
       setMonitors(json.data);
@@ -1154,7 +1154,7 @@ function FrontendIntegritySection() {
   const load = useCallback(async () => {
     setRefreshing(true);
     try {
-      const res = await fetch('/api/security/frontend-integrity');
+      const res = await fetch('/api/v1/security/frontend-integrity');
       const json = await res.json();
       if (!res.ok || !json.success) throw new Error(json.error || `HTTP ${res.status}`);
       setMonitors(json.data);
@@ -1263,7 +1263,7 @@ export default function SecurityPage() {
 
   const loadKyc = useCallback((network: 'mainnet' | 'apothem') => {
     setKycFetchError(prev => ({ ...prev, [network]: undefined }));
-    fetch(`/api/security/audit?network=${network}`)
+    fetch(`/api/v1/security/audit?network=${network}`)
       .then(r => r.json())
       .then(network === 'mainnet' ? setMainnetData : setApothemData)
       .catch((e) => {

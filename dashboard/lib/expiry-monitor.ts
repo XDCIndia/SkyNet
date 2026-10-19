@@ -13,7 +13,7 @@
  * skynet.alerts (fingerprint-deduped, one alert per threshold bucket per
  * expiry date); when the endpoint is renewed past 30 days the open alerts are
  * resolved automatically. The dashboard panel on /security reads the same
- * table via GET /api/security/expiry.
+ * table via GET /api/v1/security/expiry.
  *
  * Degradation contract (same as lib/contract-watches.ts): a failing endpoint,
  * RDAP server or DB write must never crash the job — the monitor row is

@@ -244,7 +244,7 @@ paths:
   /api/collector:
     get:
       summary: Collector ingest status
-      description: Deprecated unversioned route. Agent ingest endpoint — use `/api/v2/telemetry/push` instead.
+      description: Deprecated unversioned route. Moved to `/api/v1/collector`; this path re-exports the same handlers (deprecated, #1099).
       deprecated: true
       tags: [legacy]
       responses:
@@ -252,7 +252,7 @@ paths:
           description: Success
     post:
       summary: Ingest an agent payload
-      description: Deprecated unversioned route. Agent ingest endpoint — use `/api/v2/telemetry/push` instead.
+      description: Deprecated unversioned route. Moved to `/api/v1/collector`; this path re-exports the same handlers (deprecated, #1099).
       deprecated: true
       tags: [legacy]
       responses:
@@ -261,7 +261,7 @@ paths:
   /api/diagnostics:
     get:
       summary: Get diagnostics snapshot
-      description: Deprecated unversioned route. Internal diagnostics — use `/api/v1/health` for liveness.
+      description: Deprecated unversioned route. Moved to `/api/v1/diagnostics`; this path re-exports the same handlers (deprecated, #1099).
       deprecated: true
       tags: [legacy]
       responses:
@@ -269,7 +269,7 @@ paths:
           description: Success
     post:
       summary: Run diagnostics
-      description: Deprecated unversioned route. Internal diagnostics — use `/api/v1/health` for liveness.
+      description: Deprecated unversioned route. Moved to `/api/v1/diagnostics`; this path re-exports the same handlers (deprecated, #1099).
       deprecated: true
       tags: [legacy]
       responses:
@@ -278,7 +278,7 @@ paths:
   /api/export/social-card:
     get:
       summary: Render a social card image
-      description: Deprecated unversioned route. Internal rendering endpoint — no public successor.
+      description: Deprecated unversioned route. Moved to `/api/v1/export/social-card`; this path re-exports the same handlers (deprecated, #1099).
       deprecated: true
       tags: [legacy]
       security: []
@@ -288,7 +288,7 @@ paths:
   /api/fleet:
     get:
       summary: Get fleet status
-      description: Deprecated unversioned route. Use `/api/v1/fleet/status` instead.
+      description: Deprecated unversioned route. Moved to `/api/v1/fleet`; this path re-exports the same handlers (deprecated, #1099).
       deprecated: true
       tags: [legacy]
       responses:
@@ -297,7 +297,7 @@ paths:
   /api/fleet/health:
     get:
       summary: Get fleet health
-      description: Deprecated unversioned route. Use `/api/v2/network/health` instead.
+      description: Deprecated unversioned route. Moved to `/api/v1/fleet/health`; this path re-exports the same handlers (deprecated, #1099).
       deprecated: true
       tags: [legacy]
       security: []
@@ -337,7 +337,7 @@ paths:
   /api/internal/metrics:
     get:
       summary: Prometheus metrics scrape endpoint
-      description: Deprecated unversioned route. Internal Prometheus scrape endpoint — no public successor.
+      description: Deprecated unversioned route. Moved to `/api/v1/internal/metrics`; this path re-exports the same handlers (deprecated, #1099).
       deprecated: true
       tags: [legacy]
       responses:
@@ -346,7 +346,7 @@ paths:
   /api/localnet/status:
     get:
       summary: Get localnet status
-      description: Deprecated unversioned route. Localnet development helper — no public successor.
+      description: Deprecated unversioned route. Moved to `/api/v1/localnet/status`; this path re-exports the same handlers (deprecated, #1099).
       deprecated: true
       tags: [legacy]
       security: []
@@ -356,7 +356,7 @@ paths:
   /api/metrics:
     get:
       summary: List metrics
-      description: Deprecated unversioned route. No public successor.
+      description: Deprecated unversioned route. Moved to `/api/v1/metrics/nodes`; this path re-exports the same handlers (deprecated, #1099).
       deprecated: true
       tags: [legacy]
       responses:
@@ -375,7 +375,7 @@ paths:
   /api/nodes:
     delete:
       summary: Deactivate a node
-      description: Deprecated unversioned route. Use `/api/v1/nodes` instead.
+      description: Deprecated unversioned route. Moved to `/api/v1/fleet/nodes`; this path re-exports the same handlers (deprecated, #1099).
       deprecated: true
       tags: [legacy]
       responses:
@@ -383,7 +383,7 @@ paths:
           description: Success
     get:
       summary: List nodes
-      description: Deprecated unversioned route. Use `/api/v1/nodes` instead.
+      description: Deprecated unversioned route. Moved to `/api/v1/fleet/nodes`; this path re-exports the same handlers (deprecated, #1099).
       deprecated: true
       tags: [legacy]
       responses:
@@ -391,7 +391,7 @@ paths:
           description: Success
     post:
       summary: Register a node
-      description: Deprecated unversioned route. Use `/api/v1/nodes` instead.
+      description: Deprecated unversioned route. Moved to `/api/v1/fleet/nodes`; this path re-exports the same handlers (deprecated, #1099).
       deprecated: true
       tags: [legacy]
       responses:
@@ -400,7 +400,7 @@ paths:
   /api/nodes/{id}/metrics:
     get:
       summary: Get metrics for a node
-      description: Deprecated unversioned route. Use `/api/v1/nodes/{id}/metrics/history` instead.
+      description: Deprecated unversioned route. Moved to `/api/v1/fleet/nodes/{id}/metrics`; this path re-exports the same handlers (deprecated, #1099).
       deprecated: true
       tags: [legacy]
       security: []
@@ -451,7 +451,7 @@ paths:
   /api/peers:
     get:
       summary: List peers
-      description: Deprecated unversioned route. Use `/api/v2/fleet/peers` instead.
+      description: Deprecated unversioned route. Moved to `/api/v1/peers`; this path re-exports the same handlers (deprecated, #1099).
       deprecated: true
       tags: [legacy]
       security: []
@@ -461,7 +461,7 @@ paths:
   /api/peers/ban:
     delete:
       summary: Unban a peer
-      description: Deprecated unversioned route. Operator/admin function — no public successor.
+      description: Deprecated unversioned route. Moved to `/api/v1/peers/ban`; this path re-exports the same handlers (deprecated, #1099).
       deprecated: true
       tags: [legacy]
       responses:
@@ -469,7 +469,7 @@ paths:
           description: Success
     post:
       summary: Ban a peer
-      description: Deprecated unversioned route. Operator/admin function — no public successor.
+      description: Deprecated unversioned route. Moved to `/api/v1/peers/ban`; this path re-exports the same handlers (deprecated, #1099).
       deprecated: true
       tags: [legacy]
       responses:
@@ -478,7 +478,7 @@ paths:
   /api/security/audit:
     get:
       summary: Get security audit report
-      description: Deprecated unversioned route. Use `/api/v2/audit` instead.
+      description: Deprecated unversioned route. Moved to `/api/v1/security/audit`; this path re-exports the same handlers (deprecated, #1099).
       deprecated: true
       tags: [legacy]
       security: []
@@ -539,7 +539,7 @@ paths:
   /api/security/frontend-integrity:
     delete:
       summary: Delete security frontend integrity
-      description: Deprecated unversioned route. No public successor.
+      description: Deprecated unversioned route. Moved to `/api/v1/security/frontend-integrity`; this path re-exports the same handlers (deprecated, #1099).
       deprecated: true
       tags: [legacy]
       responses:
@@ -547,7 +547,7 @@ paths:
           description: Success
     get:
       summary: List security frontend integrity
-      description: Deprecated unversioned route. No public successor.
+      description: Deprecated unversioned route. Moved to `/api/v1/security/frontend-integrity`; this path re-exports the same handlers (deprecated, #1099).
       deprecated: true
       tags: [legacy]
       responses:
@@ -555,7 +555,7 @@ paths:
           description: Success
     patch:
       summary: Update security frontend integrity
-      description: Deprecated unversioned route. No public successor.
+      description: Deprecated unversioned route. Moved to `/api/v1/security/frontend-integrity`; this path re-exports the same handlers (deprecated, #1099).
       deprecated: true
       tags: [legacy]
       responses:
@@ -563,7 +563,7 @@ paths:
           description: Success
     post:
       summary: Submit security frontend integrity
-      description: Deprecated unversioned route. No public successor.
+      description: Deprecated unversioned route. Moved to `/api/v1/security/frontend-integrity`; this path re-exports the same handlers (deprecated, #1099).
       deprecated: true
       tags: [legacy]
       responses:
@@ -572,7 +572,7 @@ paths:
   /api/security/nodes:
     get:
       summary: Get per-node security posture
-      description: Deprecated unversioned route. Internal security view — no public successor.
+      description: Deprecated unversioned route. Moved to `/api/v1/security/nodes`; this path re-exports the same handlers (deprecated, #1099).
       deprecated: true
       tags: [legacy]
       responses:
@@ -581,7 +581,7 @@ paths:
   /api/upgrades:
     get:
       summary: List upgrade status
-      description: Deprecated unversioned route. Use `/api/v1/upgrades/check` instead.
+      description: Deprecated unversioned route. Moved to `/api/v1/upgrade-plans`; this path re-exports the same handlers (deprecated, #1099).
       deprecated: true
       tags: [legacy]
       responses:
@@ -589,7 +589,7 @@ paths:
           description: Success
     patch:
       summary: Update upgrade state
-      description: Deprecated unversioned route. Use `/api/v1/upgrades/check` instead.
+      description: Deprecated unversioned route. Moved to `/api/v1/upgrade-plans`; this path re-exports the same handlers (deprecated, #1099).
       deprecated: true
       tags: [legacy]
       responses:
@@ -597,7 +597,7 @@ paths:
           description: Success
     post:
       summary: Trigger an upgrade
-      description: Deprecated unversioned route. Use `/api/v1/upgrades/check` instead.
+      description: Deprecated unversioned route. Moved to `/api/v1/upgrade-plans`; this path re-exports the same handlers (deprecated, #1099).
       deprecated: true
       tags: [legacy]
       responses:
@@ -1575,6 +1575,21 @@ paths:
       responses:
         '200':
           description: Success
+  /api/v1/collector:
+    get:
+      summary: List collector
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Submit collector
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
   /api/v1/consensus/epoch-status:
     get:
       summary: Get XDPoS epoch status
@@ -1757,6 +1772,21 @@ paths:
       responses:
         '200':
           description: Ingest result (accepted / rejected / storageReady)
+  /api/v1/diagnostics:
+    get:
+      summary: List diagnostics
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Submit diagnostics
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
   /api/v1/economics:
     get:
       summary: Network fee/revenue economics (#674)
@@ -2055,6 +2085,15 @@ paths:
       responses:
         '200':
           description: Success
+  /api/v1/export/social-card:
+    get:
+      summary: List export social card
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
+      responses:
+        '200':
+          description: Success
   /api/v1/exports/snapshots:
     get:
       summary: List exports snapshots
@@ -2085,11 +2124,28 @@ paths:
       responses:
         '200':
           description: Success
+  /api/v1/fleet:
+    get:
+      summary: List fleet
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
   /api/v1/fleet/config-drift:
     get:
       summary: List fleet config drift
       description: Auto-generated scaffold — hand-fill request/response details.
       tags: [v1]
+      responses:
+        '200':
+          description: Success
+  /api/v1/fleet/health:
+    get:
+      summary: List fleet health
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
       responses:
         '200':
           description: Success
@@ -2107,6 +2163,43 @@ paths:
       summary: List fleet logs
       description: Auto-generated scaffold — hand-fill request/response details.
       tags: [v1]
+      responses:
+        '200':
+          description: Success
+  /api/v1/fleet/nodes:
+    delete:
+      summary: Delete fleet nodes
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+    get:
+      summary: List fleet nodes
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Submit fleet nodes
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+  /api/v1/fleet/nodes/{id}/metrics:
+    get:
+      summary: List fleet nodes metrics
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
       responses:
         '200':
           description: Success
@@ -2508,6 +2601,14 @@ paths:
       responses:
         '200':
           description: Success
+  /api/v1/incidents/replay:
+    get:
+      summary: List incidents replay
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
   /api/v1/ingest/audit:
     get:
       summary: List ingest audit
@@ -2519,6 +2620,14 @@ paths:
   /api/v1/ingest/traces:
     get:
       summary: List ingest traces
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+  /api/v1/internal/metrics:
+    get:
+      summary: List internal metrics
       description: Auto-generated scaffold — hand-fill request/response details.
       tags: [v1]
       responses:
@@ -2634,6 +2743,15 @@ paths:
   /api/v1/leaderboard:
     get:
       summary: List leaderboard
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
+      responses:
+        '200':
+          description: Success
+  /api/v1/localnet/status:
+    get:
+      summary: List localnet status
       description: Auto-generated scaffold — hand-fill request/response details.
       tags: [v1]
       security: []
@@ -3380,6 +3498,14 @@ paths:
   /api/v1/metrics:
     get:
       summary: Get aggregated dashboard metrics
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+  /api/v1/metrics/nodes:
+    get:
+      summary: List metrics nodes
+      description: Auto-generated scaffold — hand-fill request/response details.
       tags: [v1]
       responses:
         '200':
@@ -4482,6 +4608,21 @@ paths:
       responses:
         '201':
           description: Notification created
+  /api/v1/notifications/inbox:
+    get:
+      summary: List notifications inbox
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+    patch:
+      summary: Update notifications inbox
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
   /api/v1/onboarding/plan:
     post:
       summary: Generate masternode onboarding plan
@@ -4896,6 +5037,29 @@ paths:
   /api/v1/oracles:
     get:
       summary: List oracles
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+  /api/v1/peers:
+    get:
+      summary: List peers
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+  /api/v1/peers/ban:
+    delete:
+      summary: Delete peers ban
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Submit peers ban
       description: Auto-generated scaffold — hand-fill request/response details.
       tags: [v1]
       responses:
@@ -5626,6 +5790,15 @@ paths:
           description: Unauthorized
         '404':
           description: Drill not found
+  /api/v1/security/audit:
+    get:
+      summary: List security audit
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
+      responses:
+        '200':
+          description: Success
   /api/v1/security/audits:
     get:
       summary: List security audits
@@ -5656,9 +5829,60 @@ paths:
       responses:
         '200':
           description: Success
+  /api/v1/security/expiry:
+    delete:
+      summary: Delete security expiry
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+    get:
+      summary: List security expiry
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Submit security expiry
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
   /api/v1/security/exploit-bots:
     get:
       summary: List security exploit bots
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+  /api/v1/security/frontend-integrity:
+    delete:
+      summary: Delete security frontend integrity
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+    get:
+      summary: List security frontend integrity
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+    patch:
+      summary: Update security frontend integrity
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Submit security frontend integrity
       description: Auto-generated scaffold — hand-fill request/response details.
       tags: [v1]
       responses:
@@ -5674,6 +5898,14 @@ paths:
           description: Success
     post:
       summary: Submit security monitor templates
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+  /api/v1/security/nodes:
+    get:
+      summary: List security nodes
       description: Auto-generated scaffold — hand-fill request/response details.
       tags: [v1]
       responses:
@@ -6398,6 +6630,148 @@ paths:
           description: Success
     post:
       summary: Submit treasury wallets
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+  /api/v1/upgrade-plans:
+    get:
+      summary: List upgrade plans
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+    patch:
+      summary: Update upgrade plans
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Submit upgrade plans
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+  /api/v1/upgrade-plans/{id}/audit:
+    get:
+      summary: List upgrade plans audit
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+  /api/v1/upgrade-plans/{id}/cancel:
+    post:
+      summary: Submit upgrade plans cancel
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+  /api/v1/upgrade-plans/{id}/continue:
+    post:
+      summary: Submit upgrade plans continue
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+  /api/v1/upgrade-plans/{id}/execute:
+    post:
+      summary: Submit upgrade plans execute
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+  /api/v1/upgrade-plans/{id}/logs:
+    get:
+      summary: List upgrade plans logs
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+  /api/v1/upgrade-plans/{id}/pause:
+    post:
+      summary: Submit upgrade plans pause
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+  /api/v1/upgrade-plans/{id}/progress:
+    get:
+      summary: List upgrade plans progress
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+  /api/v1/upgrade-plans/{id}/resume:
+    post:
+      summary: Submit upgrade plans resume
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+  /api/v1/upgrade-plans/review:
+    get:
+      summary: List upgrade plans review
       description: Auto-generated scaffold — hand-fill request/response details.
       tags: [v1]
       responses:
