@@ -52,6 +52,11 @@ export function enforceIngestLimits(
   seriesId: string,
   sampleCount: number
 ): NextResponse | null {
+  return enforceBatchCap(ctx, sampleCount) ?? enforceKeyQuota(ctx, seriesId);
+}
+
+/** Per-batch cardinality cap only (cheap; no quota token consumed). */
+export function enforceBatchCap(ctx: IngestAuth, sampleCount: number): NextResponse | null {
   const maxBatch = getMaxSamplesPerBatch();
   if (sampleCount > maxBatch) {
     logger.warn('[MetricsIngest] Batch cardinality cap exceeded', {
@@ -68,7 +73,11 @@ export function enforceIngestLimits(
       { status: 413 }
     );
   }
+  return null;
+}
 
+/** Per-key rate/series quota only; does not need the sample count. */
+export function enforceKeyQuota(ctx: IngestAuth, seriesId: string): NextResponse | null {
   const quota = checkIngestionQuota(ctx.keyFingerprint, seriesId);
   if (!quota.ok) {
     recordIngestQuotaRejection(quota.reason!);

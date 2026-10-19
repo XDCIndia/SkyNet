@@ -12,14 +12,26 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { decodeRemoteWriteBody, RemoteWriteDecodeError } from '@/lib/ingest/remote-write';
-import { authenticateIngest, enforceIngestLimits } from '@/lib/ingest/request-guard';
+import { authenticateIngest, enforceBatchCap, enforceKeyQuota } from '@/lib/ingest/request-guard';
 import { resolveMetricsNode, ingestMetricSamples, NodeUnresolvedError } from '@/lib/ingest/persist';
 import { logger } from '@/lib/logger';
+
+const MAX_BODY_BYTES = 10 * 1024 * 1024;
+const tooLarge = () =>
+  NextResponse.json({ error: 'Body too large', code: 'PAYLOAD_TOO_LARGE', limit: MAX_BODY_BYTES }, { status: 413 });
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
   const gate = await authenticateIngest(req);
   if (!gate.ok) return gate.res;
   const { ctx } = gate;
+
+  if (Number(req.headers.get('content-length')) > MAX_BODY_BYTES) return tooLarge();
+
+  const nodeParam = req.headers.get('x-node-id') ?? req.nextUrl.searchParams.get('nodeId') ?? undefined;
+
+  // Quota first: it needs no sample count, so a bad/oversized body can't skip it.
+  const limited = enforceKeyQuota(ctx, `prom:${ctx.auth.nodeId ?? nodeParam ?? 'master'}`);
+  if (limited) return limited;
 
   let compressed: Uint8Array;
   try {
@@ -27,6 +39,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   } catch {
     return NextResponse.json({ error: 'Unreadable body', code: 'BAD_REQUEST' }, { status: 400 });
   }
+  if (compressed.length > MAX_BODY_BYTES) return tooLarge(); // chunked / missing content-length
 
   let samples;
   try {
@@ -41,10 +54,8 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     throw err;
   }
 
-  const nodeParam = req.headers.get('x-node-id') ?? req.nextUrl.searchParams.get('nodeId') ?? undefined;
-
-  const limited = enforceIngestLimits(ctx, `prom:${ctx.auth.nodeId ?? nodeParam ?? 'master'}`, samples.length);
-  if (limited) return limited;
+  const capped = enforceBatchCap(ctx, samples.length);
+  if (capped) return capped;
 
   try {
     const nodeUuid = await resolveMetricsNode(ctx.auth.nodeId, nodeParam);

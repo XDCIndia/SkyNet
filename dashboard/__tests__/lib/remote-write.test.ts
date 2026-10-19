@@ -130,3 +130,15 @@ describe('ingest/remote-write protobuf (#634)', () => {
     );
   });
 });
+
+describe('malformed snappy lengths (#1094)', () => {
+  it('rejects a 4-byte literal length that overflows signed int32', () => {
+    const bad = Uint8Array.of(0x01, 0xfc, 0xfa, 0xff, 0xff, 0xff);
+    expect(() => snappyDecompress(bad)).toThrow(RemoteWriteDecodeError);
+    expect(() => decodeRemoteWriteBody(bad)).toThrow(RemoteWriteDecodeError);
+  });
+
+  it('rejects a preamble that claims far more than the body could expand to', () => {
+    expect(() => decodeRemoteWriteBody(Uint8Array.of(...varint(60 * 1024 * 1024), 0))).toThrow(RemoteWriteDecodeError);
+  });
+});
