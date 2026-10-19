@@ -10,6 +10,7 @@ import { recordCollectorCycle, recordCollectorErrors } from './metrics';
 // must never throttle collection for the rest of the fleet.
 import { getNodeRpcBreaker } from './outbound-breakers';
 import { CircuitBreakerError } from './circuit-breaker';
+import { insertDynamicRow, latestHealthInputsLast5m } from '@/lib/db/queries/node-metrics-internal';
 
 const RPC_URL = process.env.RPC_URL || 'http://127.0.0.1:8989';
 const COLLECTOR_INTERVAL = parseInt(process.env.COLLECTOR_INTERVAL || '30000'); // 30 seconds
@@ -358,12 +359,7 @@ async function updatePreviousMetrics(nodeId: string, metric: Partial<NodeMetric>
 async function insertMetrics(metric: Partial<NodeMetric>): Promise<void> {
   const columns = Object.keys(metric).filter(k => metric[k as keyof typeof metric] !== undefined);
   const values = columns.map(k => metric[k as keyof typeof metric]);
-  const placeholders = values.map((_, i) => `$${i + 1}`).join(', ');
-
-  await query(
-    `INSERT INTO skynet.node_metrics (${columns.join(', ')}) VALUES (${placeholders})`,
-    values
-  );
+  await insertDynamicRow(query, columns, values);
 }
 
 async function collectAndStoreMetrics(): Promise<void> {
@@ -486,31 +482,7 @@ export function aggregateNetworkHealth(rows: NetworkHealthNodeRow[]): NetworkHea
 async function calculateNetworkHealth(): Promise<void> {
   console.log('[Collector] Calculating network health...');
 
-  const result = await query<NetworkHealthNodeRow>(`
-    WITH latest_metrics AS (
-      SELECT DISTINCT ON (node_id)
-        node_id,
-        block_height,
-        sync_percent,
-        peer_count,
-        rpc_latency_ms
-      FROM skynet.node_metrics
-      WHERE collected_at > NOW() - INTERVAL '5 minutes'
-      ORDER BY node_id, collected_at DESC
-    )
-    SELECT
-      node_id,
-      block_height,
-      sync_percent,
-      peer_count,
-      rpc_latency_ms,
-      CASE
-        WHEN sync_percent >= 99 AND peer_count >= 3 AND rpc_latency_ms < 1000 THEN 'healthy'
-        WHEN peer_count = 0 OR rpc_latency_ms > 5000 THEN 'offline'
-        ELSE 'degraded'
-      END as health_status
-    FROM latest_metrics
-  `);
+  const result = await latestHealthInputsLast5m((s) => query<NetworkHealthNodeRow>(s));
 
   if (!result.rowCount || result.rowCount === 0) {
     return;

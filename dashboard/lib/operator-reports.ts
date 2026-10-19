@@ -54,6 +54,7 @@ import {
   weiToXdcString,
 } from './reward-ledger';
 import { AVAILABILITY_BUCKET_SECONDS, periodBounds } from './sla';
+import { occupiedBucketCount } from './db/queries/node-metrics-internal';
 
 // ---------------------------------------------------------------------------
 // Types & constants
@@ -488,13 +489,12 @@ async function listOperatorNodes(operatorId: number): Promise<OperatorNodeRow[]>
 
 /** Occupied 5-minute buckets for a node over the period (SLA availability model). */
 async function occupiedBuckets(nodeId: string, period: ReportPeriod): Promise<number> {
-  const result = await query(
-    `SELECT COUNT(DISTINCT
-             to_timestamp(floor(extract(epoch from collected_at) / ${AVAILABILITY_BUCKET_SECONDS})
-                          * ${AVAILABILITY_BUCKET_SECONDS})) AS occupied
-       FROM skynet.node_metrics
-      WHERE node_id = $1 AND collected_at >= $2 AND collected_at < $3`,
-    [nodeId, period.start.toISOString(), period.end.toISOString()],
+  const result = await occupiedBucketCount(
+    query,
+    AVAILABILITY_BUCKET_SECONDS,
+    nodeId,
+    period.start.toISOString(),
+    period.end.toISOString(),
   );
   return Number(result.rows[0]?.occupied ?? 0);
 }

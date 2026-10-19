@@ -18,6 +18,7 @@ import {
   type DailyChainRow,
   type MarketChartPoint,
 } from '@/lib/network-economics';
+import { avgGasPriceByDay } from '@/lib/db/queries/node-metrics-internal';
 
 /** Operator-configured share of fees treated as burned (0..1, default 0). */
 function burnFractionFromEnv(): number {
@@ -80,17 +81,7 @@ export async function runNetworkEconomics(days: number, chainId: number) {
     [chainId, `${days} days`]
   );
 
-  const gasPriceByDay = await queryAll(
-    `SELECT
-       TO_CHAR(collected_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') as day,
-       AVG((metrics->>'gasPrice')::numeric)::float8 as "avgGasPriceGwei"
-     FROM skynet.node_metrics
-     WHERE collected_at > NOW() - $1::interval
-       AND (metrics->>'gasPrice')::numeric > 0
-     GROUP BY 1
-     ORDER BY 1`,
-    [`${days} days`]
-  );
+  const gasPriceByDay = await avgGasPriceByDay(queryAll, `${days} days`);
 
   // Epoch rewards attributed to the day of the epoch checkpoint block
   // (checkpoint_block = epoch * 900, migration 117). Rewards whose

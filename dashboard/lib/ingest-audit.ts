@@ -28,6 +28,8 @@
  *   INGEST_AUDIT_MAX_CLIENT_VERSIONS — client-version cardinality cap (default 500)
  */
 
+import { activeNodeSamplesAsc, cardinalityCounts } from '@/lib/db/queries/node-metrics-internal';
+
 export const INGEST_AUDIT_RULE_TYPE = 'ingest_audit';
 
 export type AuditFindingKind = 'silent_node' | 'metric_gap' | 'out_of_order' | 'cardinality';
@@ -349,18 +351,7 @@ export async function runIngestAudit(
   );
 
   // ── 2. Metric gaps + out-of-order arrival ───────────────────────────────────
-  const samplesResult = await queryFn(
-    `SELECT m.node_id, n.name AS node_name,
-            EXTRACT(EPOCH FROM m.collected_at) * 1000 AS collected_at_ms,
-            m.block_height,
-            m.block_time
-       FROM skynet.node_metrics m
-       JOIN skynet.nodes n ON n.id = m.node_id
-      WHERE n.is_active = true
-        AND m.collected_at > NOW() - ($1 || ' minutes')::interval
-      ORDER BY m.node_id, m.collected_at ASC`,
-    [String(lookbackMinutes)]
-  );
+  const samplesResult = await activeNodeSamplesAsc(queryFn, String(lookbackMinutes));
   const byNode = new Map<string, { nodeName: string; samples: MetricSampleRow[] }>();
   for (const row of samplesResult.rows) {
     const nodeId = String(row.node_id);
@@ -382,13 +373,7 @@ export async function runIngestAudit(
   }
 
   // ── 3. Cardinality guards ───────────────────────────────────────────────────
-  const cardinalityResult = await queryFn(
-    `SELECT
-       (SELECT COUNT(DISTINCT name) FROM skynet.nodes) AS node_names,
-       (SELECT COUNT(DISTINCT client_version) FROM skynet.node_metrics
-         WHERE client_version IS NOT NULL
-           AND collected_at > NOW() - INTERVAL '24 hours') AS client_versions`
-  );
+  const cardinalityResult = await cardinalityCounts(queryFn);
   const cardRow = cardinalityResult.rows[0] ?? {};
   findings.push(
     ...detectCardinality([

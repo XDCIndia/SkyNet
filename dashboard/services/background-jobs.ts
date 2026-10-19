@@ -84,6 +84,7 @@ import {
   scheduleJob,
   stopAllManagedJobs,
 } from '@/lib/job-monitor';
+import { latestBlockHashPerActiveNode, activeNodesReportingAtHeight, stallRiskFleetHistory, stallOutcomeCheck, diskPercentFleetHistory } from '@/lib/db/queries/node-metrics-internal';
 
 interface JobConfig {
   name: string;
@@ -106,26 +107,7 @@ async function checkBlockHashDivergence(): Promise<void> {
     // #208 — block_hash lives on skynet.node_metrics, not skynet.nodes.
     // Join to pull the latest metrics row per active node and use those values.
     // #1092 — LATERAL ... LIMIT 1 with a time bound instead of a 90-day DISTINCT ON scan.
-    const nodesResult = await query(`
-      SELECT
-        n.id         AS node_id,
-        n.name       AS node_name,
-        n.client_type,
-        m.block_height,
-        m.block_hash
-      FROM skynet.nodes n
-      CROSS JOIN LATERAL (
-        SELECT block_height, block_hash
-        FROM skynet.node_metrics
-        WHERE node_id = n.id
-          AND collected_at > NOW() - INTERVAL '15 minutes'
-        ORDER BY collected_at DESC
-        LIMIT 1
-      ) m
-      WHERE n.is_active = true
-        AND n.last_heartbeat > NOW() - INTERVAL '5 minutes'
-        AND m.block_hash IS NOT NULL
-    `);
+    const nodesResult = await latestBlockHashPerActiveNode(query);
 
     if (nodesResult.rows.length < 2) return; // Nothing to compare
 
@@ -241,21 +223,7 @@ async function resolveDivergence(): Promise<void> {
       // Bug #227-1: block_hash lives on skynet.node_metrics, not skynet.nodes.
       // Mirror the pattern from checkBlockHashDivergence: JOIN node_metrics and
       // pick the latest row per node by collected_at DESC.
-      const nodesAtHeight = await query(
-        `SELECT DISTINCT ON (n.id)
-           n.id         AS node_id,
-           n.name       AS node_name,
-           n.client_type,
-           m.block_height,
-           m.block_hash
-         FROM skynet.nodes n
-         JOIN skynet.node_metrics m ON m.node_id = n.id
-        WHERE m.block_height = $1
-          AND m.block_hash IS NOT NULL
-          AND n.is_active = true
-        ORDER BY n.id, m.collected_at DESC`,
-        [height]
-      );
+      const nodesAtHeight = await activeNodesReportingAtHeight(query, height);
 
       if (nodesAtHeight.rows.length < 2) continue;
 
@@ -621,14 +589,7 @@ async function checkStallRisk(): Promise<void> {
     const now = Date.now();
 
     // One query for the whole fleet's recent history.
-    const metricsResult = await query(`
-      SELECT m.node_id, n.name AS node_name, m.block_height, m.peer_count, m.collected_at
-        FROM skynet.node_metrics m
-        JOIN skynet.nodes n ON n.id = m.node_id AND n.is_active = true
-       WHERE m.collected_at > NOW() - INTERVAL '${STALL_LOOKBACK_MINUTES} minutes'
-         AND n.last_heartbeat > NOW() - INTERVAL '5 minutes'
-       ORDER BY m.node_id, m.collected_at ASC
-    `);
+    const metricsResult = await stallRiskFleetHistory(query, STALL_LOOKBACK_MINUTES);
 
     if (metricsResult.rows.length === 0) return;
 
@@ -757,15 +718,7 @@ async function resolveStallPredictionOutcomes(): Promise<void> {
 
     for (const ep of episodes.rows) {
       // Actual stall = block height flat over the last 10 min while online.
-      const stallCheck = await query(
-        `SELECT
-           COUNT(*) >= 2 AND MIN(block_height) = MAX(block_height) AS flat,
-           MAX(collected_at) > NOW() - INTERVAL '5 minutes'        AS online
-           FROM skynet.node_metrics
-          WHERE node_id = $1
-            AND collected_at > NOW() - INTERVAL '10 minutes'`,
-        [ep.node_id]
-      );
+      const stallCheck = await stallOutcomeCheck(query, ep.node_id);
       const row = stallCheck.rows[0] || {};
       // Offline node → inconclusive outcome (NULL), but still close the episode.
       const stallOccurred: boolean | null = row.online ? Boolean(row.flat) : null;
@@ -820,15 +773,7 @@ async function checkDiskFullEta(): Promise<void> {
     // same shape as checkStallRisk's fleet query — filtered to online nodes
     // and a fixed lookback window, ordered by (node_id, collected_at) which
     // idx_metrics_node_time (node_id, collected_at DESC) covers.
-    const metricsResult = await query(`
-      SELECT m.node_id, n.name AS node_name, m.disk_percent, m.collected_at
-        FROM skynet.node_metrics m
-        JOIN skynet.nodes n ON n.id = m.node_id AND n.is_active = true
-       WHERE m.collected_at > NOW() - INTERVAL '${DISK_FULL_LOOKBACK_HOURS} hours'
-         AND n.last_heartbeat > NOW() - INTERVAL '5 minutes'
-         AND m.disk_percent IS NOT NULL
-       ORDER BY m.node_id, m.collected_at ASC
-    `);
+    const metricsResult = await diskPercentFleetHistory(query, DISK_FULL_LOOKBACK_HOURS);
 
     if (metricsResult.rows.length === 0) return;
 

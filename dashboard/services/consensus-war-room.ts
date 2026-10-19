@@ -66,6 +66,7 @@ import {
   type MeasuredTrend,
   type HealthStatus,
 } from '@/lib/measured-contract';
+import { networkHeadRecentBlocks, latestQcRow, distinctBlocksLast24h, avgVoteParticipationLast1h, qcValidityLast1h, distinctBlocksLast1h, consensusSnapshotRow } from '@/lib/db/queries/node-metrics-internal';
 
 const EPOCH_LENGTH = 900;
 const GAP_START = 450;
@@ -202,32 +203,13 @@ const clamp = (v: number, min = 0, max = 100) => Math.min(max, Math.max(min, v))
 async function getEpochState(): Promise<WarRoomEpoch | null> {
   // Network head = highest block reported by any node in the last 2 minutes.
   // (A single "latest row" can be a syncing/straggler node far behind the head.)
-  const rows = await queryAll<{
-    block_height: string;
-    collected_at: string;
-    prev_height: string | null;
-    prev_time: string | null;
-  }>(
-    `WITH head AS (
-       SELECT MAX(block_height) AS block_height
-       FROM skynet.node_metrics
-       WHERE block_height IS NOT NULL
-         AND collected_at > NOW() - INTERVAL '2 minutes'
-     )
-     SELECT h.block_height, m.collected_at,
-       LAG(m.block_height) OVER (ORDER BY m.collected_at) AS prev_height,
-       LAG(m.collected_at) OVER (ORDER BY m.collected_at) AS prev_time
-     FROM head h
-     JOIN LATERAL (
-       SELECT block_height, collected_at
-       FROM skynet.node_metrics
-       WHERE block_height = h.block_height
-       ORDER BY collected_at DESC
-       LIMIT 10
-     ) m ON true
-      ORDER BY m.collected_at DESC`,
-    [],
-    { timeout: WAR_ROOM_QUERY_TIMEOUT_MS }
+  const rows = await networkHeadRecentBlocks((s, p) =>
+    queryAll<{
+      block_height: string;
+      collected_at: string;
+      prev_height: string | null;
+      prev_time: string | null;
+    }>(s, p, { timeout: WAR_ROOM_QUERY_TIMEOUT_MS })
   );
   if (rows.length === 0) return null;
 
@@ -329,19 +311,13 @@ async function getQcState(): Promise<{ qc: WarRoomQc; available: boolean }> {
   }
 
   // Fallback: consensus columns on node_metrics
-  const fallback = await queryOne<{
-    block_height: string;
-    qc_valid: boolean | null;
-    qc_signatures: number | null;
-    qc_threshold: number | null;
-  }>(
-    `SELECT block_height, qc_valid, qc_signatures, qc_threshold
-     FROM skynet.node_metrics
-     WHERE block_height IS NOT NULL AND qc_valid IS NOT NULL
-     ORDER BY collected_at DESC
-     LIMIT 1`,
-    [],
-    { timeout: WAR_ROOM_QUERY_TIMEOUT_MS }
+  const fallback = await latestQcRow((s, p) =>
+    queryOne<{
+      block_height: string;
+      qc_valid: boolean | null;
+      qc_signatures: number | null;
+      qc_threshold: number | null;
+    }>(s, p, { timeout: WAR_ROOM_QUERY_TIMEOUT_MS })
   );
 
   const threshold = fallback?.qc_threshold || QUORUM_THRESHOLD;
@@ -454,13 +430,7 @@ async function getGapState(): Promise<{ gaps: WarRoomGaps; available: boolean }>
     [],
     { timeout: WAR_ROOM_QUERY_TIMEOUT_MS }
   );
-  const blocksRow = await queryOne<{ total: string }>(
-    `SELECT COUNT(DISTINCT block_height) AS total
-     FROM skynet.node_metrics
-     WHERE block_height IS NOT NULL AND collected_at > NOW() - INTERVAL '24 hours'`,
-    [],
-    { timeout: WAR_ROOM_QUERY_TIMEOUT_MS }
-  );
+  const blocksRow = await distinctBlocksLast24h((s, p) => queryOne<{ total: string }>(s, p, { timeout: WAR_ROOM_QUERY_TIMEOUT_MS }));
 
   const recent = await queryAll<{
     block_number: string;
@@ -541,13 +511,8 @@ export async function getHealthState(): Promise<{ health: WarRoomHealth; availab
   // (an aggregate over zero qualifying rows) rather than no row at all.
   // `participationMeasured` checks that directly — not a hardcoded false —
   // so it starts reporting real data automatically the day a writer ships.
-  const participation = await queryOne<{ avg_p: string | null }>(
-    `SELECT AVG(vote_participation_percent) AS avg_p
-     FROM skynet.node_metrics
-     WHERE collected_at > NOW() - INTERVAL '1 hour'
-       AND block_producer IS NOT NULL`,
-    [],
-    { timeout: WAR_ROOM_QUERY_TIMEOUT_MS }
+  const participation = await avgVoteParticipationLast1h((s, p) =>
+    queryOne<{ avg_p: string | null }>(s, p, { timeout: WAR_ROOM_QUERY_TIMEOUT_MS })
   );
   const participationMeasured = participation != null && participation.avg_p !== null;
   const participationPercent = participationMeasured ? clamp(num(participation!.avg_p)) : 0;
@@ -570,15 +535,8 @@ export async function getHealthState(): Promise<{ health: WarRoomHealth; availab
     [],
     { timeout: WAR_ROOM_QUERY_TIMEOUT_MS }
   );
-  const qcFallback = await queryOne<{ valid: string; total: string }>(
-    `SELECT
-       COUNT(*) FILTER (WHERE qc_valid = true) AS valid,
-       COUNT(*) FILTER (WHERE qc_valid IS NOT NULL) AS total
-     FROM skynet.node_metrics
-     WHERE collected_at > NOW() - INTERVAL '1 hour'
-       AND qc_valid IS NOT NULL`,
-    [],
-    { timeout: WAR_ROOM_QUERY_TIMEOUT_MS }
+  const qcFallback = await qcValidityLast1h((s, p) =>
+    queryOne<{ valid: string; total: string }>(s, p, { timeout: WAR_ROOM_QUERY_TIMEOUT_MS })
   );
   const qcHasPrimary = num(qc?.total) > 0;
   const qcValid = qcHasPrimary ? num(qc?.valid) : num(qcFallback?.valid);
@@ -602,13 +560,7 @@ export async function getHealthState(): Promise<{ health: WarRoomHealth; availab
     [],
     { timeout: WAR_ROOM_QUERY_TIMEOUT_MS }
   );
-  const blocks = await queryOne<{ total: string }>(
-    `SELECT COUNT(DISTINCT block_height) AS total
-     FROM skynet.node_metrics
-     WHERE block_height IS NOT NULL AND collected_at > NOW() - INTERVAL '1 hour'`,
-    [],
-    { timeout: WAR_ROOM_QUERY_TIMEOUT_MS }
-  );
+  const blocks = await distinctBlocksLast1h((s, p) => queryOne<{ total: string }>(s, p, { timeout: WAR_ROOM_QUERY_TIMEOUT_MS }));
   const gapCount = num(gaps?.count);
   const totalBlocksInWindow = num(blocks?.total);
   const gapMeasured = gapBlocksHasWriter && totalBlocksInWindow > 0;
@@ -753,23 +705,15 @@ export async function getConsensusSnapshot(): Promise<{
   voteParticipationPercent: number | null;
   gapBlockDetected: boolean;
 }> {
-  const row = await queryOne<{
-    block_height: string | null;
-    consensus_epoch: number | null;
-    qc_valid: boolean | null;
-    qc_signatures: number | null;
-    vote_participation_percent: number | null;
-    gap_block_detected: boolean | null;
-  }>(
-    `SELECT block_height, consensus_epoch, qc_valid, qc_signatures,
-            vote_participation_percent, gap_block_detected
-     FROM skynet.node_metrics
-     WHERE block_height = (
-       SELECT MAX(block_height) FROM skynet.node_metrics
-       WHERE block_height IS NOT NULL AND collected_at > NOW() - INTERVAL '2 minutes'
-     )
-     ORDER BY collected_at DESC
-     LIMIT 1`
+  const row = await consensusSnapshotRow((s) =>
+    queryOne<{
+      block_height: string | null;
+      consensus_epoch: number | null;
+      qc_valid: boolean | null;
+      qc_signatures: number | null;
+      vote_participation_percent: number | null;
+      gap_block_detected: boolean | null;
+    }>(s)
   );
 
   if (!row || !row.block_height) {

@@ -30,6 +30,7 @@
 
 import { query } from './db';
 import { logger } from './logger';
+import { metricHistoryAroundAlert } from '@/lib/db/queries/node-metrics-internal';
 
 // ---------------------------------------------------------------------------
 // Vocabulary
@@ -515,17 +516,7 @@ async function getMetricHistory(
 ): Promise<MetricHistoryPoint[]> {
   // The 2 hours leading into the firing, oldest first — enough to see the
   // trend that preceded the breach without scanning the whole table.
-  const result = await query(
-    `SELECT collected_at, block_height, peer_count, cpu_percent,
-            memory_percent, disk_percent
-       FROM skynet.node_metrics
-      WHERE node_id = $1
-        AND collected_at BETWEEN $2::timestamptz - INTERVAL '2 hours'
-                             AND $2::timestamptz + INTERVAL '5 minutes'
-      ORDER BY collected_at ASC
-      LIMIT 120`,
-    [nodeId, triggeredAt],
-  ).catch(() => ({ rows: [] as any[] }));
+  const result = await metricHistoryAroundAlert(query, nodeId, triggeredAt).catch(() => ({ rows: [] as any[] }));
   return result.rows.map((r: any) => ({
     collectedAt: new Date(r.collected_at).toISOString(),
     blockHeight: r.block_height != null ? Number(r.block_height) : null,

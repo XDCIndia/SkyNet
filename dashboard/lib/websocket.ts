@@ -17,6 +17,7 @@ import { Server as SocketIOServer, Socket } from 'socket.io';
 import WebSocket from 'ws';
 import { query } from '@/lib/db';
 import { hostValidationError } from '@/lib/public-host';
+import { latestPerActiveNodeLast10m } from '@/lib/db/queries/node-metrics-internal';
 
 // Socket.io server instance (singleton)
 let io: SocketIOServer | null = null;
@@ -330,20 +331,7 @@ async function pollBlocksAndStatus(): Promise<void> {
   if (!io) return;
 
   // Fetch latest metrics per node (active in last 10 min)
-  const result = await query(`
-    SELECT DISTINCT ON (m.node_id)
-      m.node_id,
-      n.name   AS node_name,
-      m.block_height,
-      m.peer_count,
-      m.is_syncing,
-      m.collected_at,
-      n.last_heartbeat
-    FROM skynet.node_metrics m
-    JOIN skynet.nodes n ON n.id = m.node_id AND n.is_active = true
-    WHERE m.collected_at > NOW() - INTERVAL '10 minutes'
-    ORDER BY m.node_id, m.collected_at DESC
-  `);
+  const result = await latestPerActiveNodeLast10m(query);
 
   const now = Date.now();
 

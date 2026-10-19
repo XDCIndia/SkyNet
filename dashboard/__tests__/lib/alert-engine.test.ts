@@ -360,7 +360,8 @@ describe('alert-engine: legacy column/schema regression (#360)', () => {
   });
 
   it('uses schema-qualified table references', () => {
-    expect(source).toContain('FROM skynet.node_metrics');
+    // #1097: node_metrics SQL moved to lib/db/queries/node-metrics-internal.ts
+    expect(fs.readFileSync(path.resolve(__dirname, '../../lib/db/queries/node-metrics-internal.ts'), 'utf-8')).toContain('FROM skynet.node_metrics');
     expect(source).toContain('FROM skynet.alert_rules');
     expect(source).toContain('FROM skynet.alerts');
   });

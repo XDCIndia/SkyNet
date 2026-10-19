@@ -27,6 +27,7 @@
 import { query } from '@/lib/db';
 import { logger } from '@/lib/logger';
 import { HOST_TELEMETRY_SQL } from '@/lib/node-metrics-stream';
+import { slaOccupiedBuckets, slaColumnAttainment } from '@/lib/db/queries/node-metrics-internal';
 
 // ─────────────────────────────────────────────────────────────
 // Types & constants
@@ -438,15 +439,7 @@ export async function sampleCounts(
     // HashAggregate instead: the number of distinct buckets is bounded by
     // (window / bucket size), not by row count, so the hash table stays
     // small and in-memory regardless of how large node_metrics grows.
-    const result = await query(
-      `SELECT COUNT(*) AS occupied_buckets FROM (
-         SELECT floor(extract(epoch from collected_at) / ${AVAILABILITY_BUCKET_SECONDS}) AS bucket
-           FROM skynet.node_metrics
-          WHERE collected_at >= $1 AND collected_at < $2 ${nodeFilter} ${streamFilter}
-          GROUP BY bucket
-       ) occupied`,
-      params
-    );
+    const result = await slaOccupiedBuckets(query, AVAILABILITY_BUCKET_SECONDS, nodeFilter, streamFilter, params);
     const windowSeconds = Math.max(0, (end.getTime() - start.getTime()) / 1000);
     const totalBuckets = Math.floor(windowSeconds / AVAILABILITY_BUCKET_SECONDS);
     return { sampleCount: totalBuckets, passingCount: Number(result.rows[0]?.occupied_buckets ?? 0) };
@@ -456,13 +449,7 @@ export async function sampleCounts(
   // comparator comes from validated own code ('gte' | 'lte'), never raw input.
   const op = def.comparator === 'gte' ? '>=' : '<=';
   const thresholdParam = params.length + 1;
-  const result = await query(
-    `SELECT COUNT(${column}) AS sample_count,
-            COUNT(*) FILTER (WHERE ${column} ${op} $${thresholdParam}) AS passing_count
-       FROM skynet.node_metrics
-      WHERE collected_at >= $1 AND collected_at < $2 ${nodeFilter} ${streamFilter}`,
-    [...params, def.threshold]
-  );
+  const result = await slaColumnAttainment(query, column, op, thresholdParam, nodeFilter, streamFilter, [...params, def.threshold]);
   return {
     sampleCount: Number(result.rows[0]?.sample_count ?? 0),
     passingCount: Number(result.rows[0]?.passing_count ?? 0),

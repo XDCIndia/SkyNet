@@ -12,6 +12,7 @@
 import { query } from '@/lib/db';
 import { logger } from '@/lib/logger';
 import { mapSamples, type IngestSample, type MappedNodeMetrics } from './metric-map';
+import { insertIngestedRow } from '@/lib/db/queries/node-metrics-internal';
 
 export class NodeUnresolvedError extends Error {}
 
@@ -86,19 +87,14 @@ export async function ingestMetricSamples(
 }
 
 async function insertNodeMetrics(nodeUuid: string, m: MappedNodeMetrics): Promise<void> {
-  await query(
-    `INSERT INTO skynet.node_metrics
-       (node_id, block_height, sync_percent, peer_count, tx_pool_pending, tx_pool_queued, is_syncing, collected_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-    [
-      nodeUuid,
-      m.blockHeight,
-      m.syncPercent,
-      m.peerCount,
-      m.txPoolPending,
-      m.txPoolQueued,
-      m.isSyncing,
-      m.collectedAt,
-    ]
-  );
+  await insertIngestedRow(query, [
+    nodeUuid,
+    m.blockHeight,
+    m.syncPercent,
+    m.peerCount,
+    m.txPoolPending,
+    m.txPoolQueued,
+    m.isSyncing,
+    m.collectedAt,
+  ]);
 }
