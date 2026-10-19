@@ -228,7 +228,7 @@ export default function IncidentReplayPage() {
         end: endTime.toISOString(),
       });
       if (nodeIds) params.set('nodeIds', nodeIds);
-      const res = await fetch(`/api/v2/fleet/history?${params.toString()}`, {
+      const res = await fetch(`/api/v1/fleet/history?${params.toString()}`, {
         cache: 'no-store',
         signal: opts?.signal,
       });

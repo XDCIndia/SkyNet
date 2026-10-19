@@ -113,7 +113,7 @@ export function AlertTimeline({
  * [#101] AI-diagnosis slide-over. Deliberately NOT a new LLM integration —
  * it fetches the existing deterministic node-doctor narrative
  * (services/node-doctor.ts, issue #68, already wired at
- * GET /api/v2/nodes/[id]/diagnosis and already shown as a banner on the node
+ * GET /api/v1/nodes/[id]/diagnosis and already shown as a banner on the node
  * detail page). This panel gives alerts the same "click alert → see why"
  * flow the issue asked for, reusing that service instead of inventing a
  * fake AI surface. See PR description for the reasoning.
@@ -143,7 +143,7 @@ export function DiagnosisPanel({
     let cancelled = false;
     setLoading(true);
     setError(null);
-    fetch(`/api/v2/nodes/${target.nodeId}/diagnosis`, { cache: 'no-store' })
+    fetch(`/api/v1/nodes/${target.nodeId}/diagnosis`, { cache: 'no-store' })
       .then(res => res.json().then(body => ({ ok: res.ok, body })))
       .then(({ ok, body }) => {
         if (cancelled) return;

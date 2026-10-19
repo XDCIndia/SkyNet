@@ -776,6 +776,57 @@ paths:
           description: Success
         '401':
           description: Authentication required
+  /api/v1/admin/broadcasts:
+    get:
+      summary: List admin broadcasts
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Submit admin broadcasts
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+  /api/v1/admin/broadcasts/{id}/deliveries:
+    get:
+      summary: List admin broadcasts deliveries
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+  /api/v1/admin/broadcasts/{id}/resend:
+    post:
+      summary: Submit admin broadcasts resend
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+  /api/v1/admin/broadcasts/audience:
+    get:
+      summary: List admin broadcasts audience
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
   /api/v1/admin/jobs/status:
     get:
       summary: List admin jobs status
@@ -1210,6 +1261,14 @@ paths:
           description: Unauthorized
         '403':
           description: Admin permission required
+  /api/v1/audit:
+    get:
+      summary: List audit
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
   /api/v1/bridges:
     get:
       summary: List bridge invariant watches (#747)
@@ -1465,6 +1524,15 @@ paths:
       responses:
         '200':
           description: Success
+  /api/v1/chatops/webhook:
+    post:
+      summary: Submit chatops webhook
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
+      responses:
+        '200':
+          description: Success
   /api/v1/clients/adoption:
     get:
       summary: List clients adoption
@@ -1665,6 +1733,15 @@ paths:
       responses:
         '200':
           description: War-room snapshot
+  /api/v1/costs:
+    get:
+      summary: List costs
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
+      responses:
+        '200':
+          description: Success
   /api/v1/developer/usage:
     get:
       summary: Per-key API usage metering aggregates (#670)
@@ -2072,6 +2149,15 @@ paths:
       responses:
         '200':
           description: Success
+  /api/v1/fleet/history:
+    get:
+      summary: List fleet history
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
+      responses:
+        '200':
+          description: Success
   /api/v1/fleet/logs:
     get:
       summary: List fleet logs
@@ -2120,6 +2206,14 @@ paths:
   /api/v1/fleet/overview:
     get:
       summary: Get fleet overview
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+  /api/v1/fleet/peers:
+    get:
+      summary: List fleet peers
+      description: Auto-generated scaffold — hand-fill request/response details.
       tags: [v1]
       responses:
         '200':
@@ -2646,6 +2740,15 @@ paths:
           description: Label (or null) for the address
         '400':
           description: Invalid address format
+  /api/v1/leaderboard:
+    get:
+      summary: List leaderboard
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
+      responses:
+        '200':
+          description: Success
   /api/v1/localnet/status:
     get:
       summary: List localnet status
@@ -3375,6 +3478,23 @@ paths:
       responses:
         '200':
           description: Success
+  /api/v1/mesh/optimize:
+    post:
+      summary: Submit mesh optimize
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+  /api/v1/mesh/topology:
+    get:
+      summary: List mesh topology
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
+      responses:
+        '200':
+          description: Success
   /api/v1/metrics:
     get:
       summary: Get aggregated dashboard metrics
@@ -3713,6 +3833,23 @@ paths:
                     type: boolean
                   data:
                     $ref: '#/components/schemas/NetworkHealth'
+  /api/v1/network/height:
+    get:
+      summary: List network height
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
+      responses:
+        '200':
+          description: Success
+    options:
+      summary: CORS preflight for network height
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
+      responses:
+        '200':
+          description: Success
   /api/v1/network/loadtests:
     get:
       summary: RPC load-test run history
@@ -3910,6 +4047,35 @@ paths:
           description: Node deactivated
         '404':
           description: Node not found
+  /api/v1/nodes/{id}/actions:
+    options:
+      summary: CORS preflight for nodes actions
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Submit nodes actions
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
   /api/v1/nodes/{id}/commands:
     get:
       summary: List pending commands for a node
@@ -3953,6 +4119,21 @@ paths:
     get:
       summary: Get node database statistics
       tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+  /api/v1/nodes/{id}/diagnosis:
+    get:
+      summary: List nodes diagnosis
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
       parameters:
         - name: id
           in: path
@@ -4214,6 +4395,21 @@ paths:
       responses:
         '200':
           description: Success
+  /api/v1/nodes/{id}/score:
+    get:
+      summary: List nodes score
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
   /api/v1/nodes/{id}/stall-risk:
     get:
       summary: List nodes stall risk
@@ -4252,6 +4448,15 @@ paths:
           required: true
           schema:
             type: string
+      responses:
+        '200':
+          description: Success
+  /api/v1/nodes/benchmark:
+    get:
+      summary: List nodes benchmark
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
       responses:
         '200':
           description: Success
@@ -4806,6 +5011,29 @@ paths:
           description: No attribution for the node key
         '503':
           description: Operator registry unavailable (migration 160 not applied)
+  /api/v1/optimize/history/{nodeId}:
+    get:
+      summary: Get optimize history
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
+      parameters:
+        - name: nodeId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+  /api/v1/optimize/score:
+    post:
+      summary: Submit optimize score
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
   /api/v1/oracles:
     get:
       summary: List oracles
@@ -4868,6 +5096,14 @@ paths:
       responses:
         '200':
           description: Healthy peers
+  /api/v1/peers/inject:
+    post:
+      summary: Submit peers inject
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
   /api/v1/peers/intelligence:
     get:
       summary: List peers intelligence
@@ -6265,6 +6501,66 @@ paths:
       responses:
         '200':
           description: Success
+  /api/v1/telemetry:
+    get:
+      summary: List telemetry
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
+      responses:
+        '200':
+          description: Success
+  /api/v1/telemetry/nodes:
+    get:
+      summary: List telemetry nodes
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
+      responses:
+        '200':
+          description: Success
+  /api/v1/telemetry/otlp/v1/metrics:
+    post:
+      summary: Submit telemetry otlp v1 metrics
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
+      responses:
+        '200':
+          description: Success
+  /api/v1/telemetry/prom/write:
+    post:
+      summary: Submit telemetry prom write
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
+      responses:
+        '200':
+          description: Success
+  /api/v1/telemetry/push:
+    post:
+      summary: Submit telemetry push
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+  /api/v1/telemetry/report:
+    post:
+      summary: Submit telemetry report
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+  /api/v1/telemetry/usage:
+    get:
+      summary: List telemetry usage
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
   /api/v1/token-unlocks:
     get:
       summary: List token unlocks
@@ -6617,6 +6913,36 @@ paths:
           description: Upgrade plan not found
         '503':
           description: Migration 180 not applied
+  /api/v1/validators/{address}/history:
+    get:
+      summary: List validators history
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
+      parameters:
+        - name: address
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+  /api/v1/validators/{address}/scorecard:
+    get:
+      summary: List validators scorecard
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
+      parameters:
+        - name: address
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
   /api/v1/validators/health-scorecard:
     get:
       summary: Public validator health scorecard (#430)
@@ -6697,6 +7023,21 @@ paths:
           description: Invalid masternode/target/days parameter
         '401':
           description: Unauthorized
+  /api/v1/watchdog:
+    get:
+      summary: List watchdog
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Submit watchdog
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
   /api/v1/watches:
     get:
       summary: List contract event watches (#505)

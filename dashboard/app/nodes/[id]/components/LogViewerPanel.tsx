@@ -71,7 +71,7 @@ export default function LogViewerPanel({ nodeId, skyonePort = 7070 }: LogViewerP
 
     try {
       // Fetch logs from our dashboard API which proxies to SkyOne agent
-      const url = `/api/v2/nodes/${encodeURIComponent(nodeId)}/logs?port=${skyonePort}&tail=200`;
+      const url = `/api/v1/nodes/${encodeURIComponent(nodeId)}/logs?port=${skyonePort}&tail=200`;
       const res = await fetch(url, { signal: ctrl.signal });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       if (!res.body) throw new Error('No response body');

@@ -409,7 +409,7 @@ export default function PeersPage() {
     const targetName = fleetNodes.find((n) => n.id === injectTarget)?.name || 'node';
     setInjecting(enode || '__recommended__');
     try {
-      const res = await fetch('/api/v2/peers/inject', {
+      const res = await fetch('/api/v1/peers/inject', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

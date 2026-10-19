@@ -11,7 +11,7 @@
  *
  * That comment is an invariant across every state-changing route in the
  * repo, and until this guard, NOTHING enforced it — it was just a comment.
- * #1062 found the gap it was hiding: `app/api/v2/telemetry/report/route.ts`
+ * #1062 found the gap it was hiding: `app/api/v1/telemetry/report/route.ts`
  * accepted POST, performed two writes, and called `authenticateRequest`
  * nowhere. Any request with `Authorization: Bearer <anything>` — the value
  * was never checked — passed CSRF (because of the Bearer bypass) and then
@@ -244,32 +244,32 @@ interface AllowlistEntry {
 // A genuinely new public-by-design route needs its own reviewed entry with a
 // real verdict and note, not a rubber stamp.
 //
-// #1062's own fix (app/api/v2/telemetry/report/route.ts gaining a real
+// #1062's own fix (app/api/v1/telemetry/report/route.ts gaining a real
 // authenticateRequest() call) removed one entry — down to 24 — proving the
 // shrink-only shape works: the entry is gone, not left behind as cover.
 const WRITE_ROUTE_ALLOWLIST: AllowlistEntry[] = [
   {
     relPath: 'app/api/v1/maintenance/cleanup/route.ts',
     verdict: 'own-auth-mechanism',
-    note: 'Own fail-closed timing-safe secret compare (mirrored by app/api/v2/chatops/webhook/route.ts, #977).',
+    note: 'Own fail-closed timing-safe secret compare (mirrored by app/api/v1/chatops/webhook/route.ts, #977).',
   },
   {
-    relPath: 'app/api/v2/chatops/webhook/route.ts',
+    relPath: 'app/api/v1/chatops/webhook/route.ts',
     verdict: 'own-auth-mechanism',
     note: 'Fail-closed timing-safe compare against TELEGRAM_WEBHOOK_SECRET (#977). Also fixed the info-disclosure this same PR verified for #1051 — no longer echoes error.message.',
   },
   {
-    relPath: 'app/api/v2/nodes/[id]/actions/route.ts',
+    relPath: 'app/api/v1/nodes/[id]/actions/route.ts',
     verdict: 'own-auth-mechanism',
     note: 'Own timing-safe compare against a node-scoped API key, not the shared authenticateRequest() path.',
   },
   {
-    relPath: 'app/api/v2/telemetry/otlp/v1/metrics/route.ts',
+    relPath: 'app/api/v1/telemetry/otlp/v1/metrics/route.ts',
     verdict: 'delegates-to-authenticate-request',
     note: 'Calls authenticateIngest() (lib/ingest/request-guard.ts), which calls authenticateRequest() internally — verified by reading the wrapper, not assumed.',
   },
   {
-    relPath: 'app/api/v2/telemetry/prom/write/route.ts',
+    relPath: 'app/api/v1/telemetry/prom/write/route.ts',
     verdict: 'delegates-to-authenticate-request',
     note: 'Same authenticateIngest() wrapper as the OTLP endpoint above; identical auth/node-binding/quota path per its own doc comment.',
   },
@@ -322,8 +322,8 @@ describe('write-route auth guard (#1049, #1062)', () => {
     expect(results.length).toBeGreaterThan(100);
   });
 
-  it('confirms #1062 is fixed: app/api/v2/telemetry/report/route.ts now has a genuine authenticateRequest() call (sanity check on the scanner itself)', () => {
-    const telemetry = results.find((r) => r.relPath === 'app/api/v2/telemetry/report/route.ts');
+  it('confirms #1062 is fixed: app/api/v1/telemetry/report/route.ts now has a genuine authenticateRequest() call (sanity check on the scanner itself)', () => {
+    const telemetry = results.find((r) => r.relPath === 'app/api/v1/telemetry/report/route.ts');
     expect(telemetry).toBeDefined();
     expect(telemetry!.hasAuthCall).toBe(true);
   });
@@ -350,7 +350,7 @@ describe('write-route auth guard (#1049, #1062)', () => {
   });
 
   it('does not let the allowlist silently grow beyond the 10 justified entries', () => {
-    // Shrink-only: #1062 fixed app/api/v2/telemetry/report (removed its
+    // Shrink-only: #1062 fixed app/api/v1/telemetry/report (removed its
     // entry, count dropped 25 -> 24) instead of leaving it here as
     // permanent cover. A future PR that tries to add a new entry to hide a
     // new violation gets a nudge to open an issue and justify it here, the
@@ -375,7 +375,7 @@ describe('write-route auth guard (#1049, #1062)', () => {
   });
 
   it('no known-vulnerability-tracked entries remain — #1062 was fixed, not allow-listed', () => {
-    // Before this fix, app/api/v2/telemetry/report/route.ts was the one
+    // Before this fix, app/api/v1/telemetry/report/route.ts was the one
     // 'known-vulnerability-tracked' entry, seeded so this guard shipped
     // green while the gap was still open. It is fixed now, so the verdict
     // must have zero users — an entry surviving here after the fix would be
