@@ -1,3 +1,4 @@
+import { V1_NODE_ADVANCEMENT_SQL } from '@/lib/db/queries/node-metrics';
 import { NextRequest, NextResponse } from 'next/server';
 import { queryAll } from '@/lib/db';
 import { buildMaskedKeyedMap } from '@/lib/mask-ip';
@@ -122,43 +123,7 @@ export async function GET(request: NextRequest) {
     }
 
     const rows = await queryAll<AdvancementRow>(
-      `
-      WITH filtered AS (
-        SELECT nm.node_id, n.chain_id, nm.block_height, nm.collected_at
-        FROM skynet.node_metrics nm
-        JOIN skynet.nodes n ON n.id = nm.node_id
-        WHERE n.chain_id = ANY($1::int[])
-          AND nm.collected_at >= now() - interval '${WINDOW}'
-          AND nm.block_height IS NOT NULL
-          AND nm.block_height > 0
-      ),
-      first_sample AS (
-        SELECT DISTINCT ON (node_id) node_id, chain_id, block_height AS first_height, collected_at AS first_ts
-        FROM filtered
-        ORDER BY node_id, collected_at ASC
-      ),
-      last_sample AS (
-        SELECT DISTINCT ON (node_id) node_id, block_height AS last_height, collected_at AS last_ts
-        FROM filtered
-        ORDER BY node_id, collected_at DESC
-      ),
-      bucket_counts AS (
-        SELECT node_id,
-          COUNT(DISTINCT to_timestamp(floor(extract(epoch FROM collected_at) / $2) * $2)) AS bucket_count
-        FROM filtered
-        GROUP BY node_id
-      )
-      SELECT
-        n.name,
-        f.chain_id,
-        (l.last_height - f.first_height) AS delta_blocks,
-        EXTRACT(EPOCH FROM (l.last_ts - f.first_ts)) AS window_seconds,
-        bc.bucket_count
-      FROM first_sample f
-      JOIN last_sample l ON l.node_id = f.node_id
-      JOIN bucket_counts bc ON bc.node_id = f.node_id
-      JOIN skynet.nodes n ON n.id = f.node_id
-      `,
+      V1_NODE_ADVANCEMENT_SQL(WINDOW),
       [chainIds, BUCKET_SECONDS]
     );
 

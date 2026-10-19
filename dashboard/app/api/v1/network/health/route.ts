@@ -1,3 +1,4 @@
+import { V1_NETWORK_HEALTH_LATEST_SQL } from '@/lib/db/queries/node-metrics';
 import { NextRequest, NextResponse } from 'next/server';
 import { queryAll } from '@/lib/db';
 import { authenticateRequest, unauthorizedResponse, isDashboardReadRequest } from '@/lib/auth';
@@ -24,22 +25,7 @@ export async function GET(request: NextRequest) {
     }
 
     // Query latest metrics for all active nodes
-    const metrics = await queryAll(`
-      WITH latest AS (
-        SELECT DISTINCT ON (node_id)
-          node_id,
-          block_height,
-          peer_count,
-          sync_percent,
-          rpc_latency_ms,
-          cpu_percent,
-          is_syncing
-        FROM skynet.node_metrics
-        WHERE collected_at > NOW() - INTERVAL '5 minutes'
-        ORDER BY node_id, collected_at DESC
-      )
-      SELECT * FROM latest
-    `);
+    const metrics = await queryAll(V1_NETWORK_HEALTH_LATEST_SQL);
 
     if (metrics.length === 0) {
       return NextResponse.json({

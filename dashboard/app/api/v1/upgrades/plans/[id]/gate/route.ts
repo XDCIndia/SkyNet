@@ -1,3 +1,4 @@
+import { V1_UPGRADE_GATE_LATEST_SQL } from '@/lib/db/queries/node-metrics';
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import {
@@ -159,12 +160,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
     // Latest metric sample per cohort node. Staleness is judged by
     // evaluateGate() against thresholds.windowMinutes, so no SQL time filter.
     const metricsResult = await query(
-      `SELECT DISTINCT ON (m.node_id)
-              m.node_id, m.block_height, m.peer_count, m.rpc_latency_ms,
-              m.is_syncing, m.client_version, m.collected_at
-       FROM skynet.node_metrics m
-       WHERE m.node_id = ANY($1)
-       ORDER BY m.node_id, m.collected_at DESC`,
+      V1_UPGRADE_GATE_LATEST_SQL,
       [cohortNodeIds]
     );
 

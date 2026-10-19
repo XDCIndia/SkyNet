@@ -1,3 +1,4 @@
+import { V1_STALL_RISK_RECENT_SQL, V1_STALL_RISK_SAMPLES_SQL } from '@/lib/db/queries/node-metrics';
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { authenticateRequest, unauthorizedResponse, isDashboardReadRequest, notFoundResponse } from '@/lib/auth';
@@ -68,11 +69,7 @@ export async function GET(
 
     // Metric history for this node (block height + peer count per sample)
     const metricsResult = await query(
-      `SELECT block_height, peer_count, collected_at
-         FROM skynet.node_metrics
-        WHERE node_id = $1
-          AND collected_at > NOW() - ($2 || ' minutes')::interval
-        ORDER BY collected_at ASC`,
+      V1_STALL_RISK_SAMPLES_SQL,
       [id, lookbackMinutes]
     );
 
@@ -85,15 +82,7 @@ export async function GET(
     // Fleet context: recent advance rate of every other online node, so the
     // forecaster can tell "this node is decaying" from "the network is quiet".
     const fleetResult = await query(
-      `SELECT node_id,
-              (MAX(block_height) - MIN(block_height))
-                / GREATEST(EXTRACT(EPOCH FROM (MAX(collected_at) - MIN(collected_at))) / 60, 1) AS rate
-         FROM skynet.node_metrics
-        WHERE collected_at > NOW() - INTERVAL '15 minutes'
-          AND node_id <> $1
-          AND block_height IS NOT NULL
-        GROUP BY node_id
-       HAVING COUNT(*) >= 2`,
+      V1_STALL_RISK_RECENT_SQL,
       [id]
     );
     const fleetMedianRate = median(

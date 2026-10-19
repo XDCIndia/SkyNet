@@ -1,3 +1,4 @@
+import { V1_CLEANUP_DELETE_STALE_SQL, V1_CLEANUP_STALE_COUNT_SQL, V1_CLEANUP_STORAGE_STATS_SQL, V1_CLEANUP_VACUUM_ANALYZE_SQL } from '@/lib/db/queries/node-metrics';
 import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { query } from '@/lib/db';
@@ -28,10 +29,7 @@ export async function POST(request: NextRequest) {
 
     if (dryRun) {
       // Count what would be deleted
-      const metrics = await query(`
-        SELECT COUNT(*) as count FROM skynet.node_metrics
-        WHERE collected_at < NOW() - INTERVAL '7 days'
-      `);
+      const metrics = await query(V1_CLEANUP_STALE_COUNT_SQL);
       results.node_metrics = parseInt(metrics.rows[0].count);
 
       const incidents = await query(`
@@ -66,10 +64,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Actually delete old data
-    const metricsResult = await query(`
-      DELETE FROM skynet.node_metrics
-      WHERE collected_at < NOW() - INTERVAL '7 days'
-    `);
+    const metricsResult = await query(V1_CLEANUP_DELETE_STALE_SQL);
     results.node_metrics = metricsResult.rowCount ?? 0;
 
     const incidentsResult = await query(`
@@ -97,7 +92,7 @@ export async function POST(request: NextRequest) {
     results.network_health = healthResult.rowCount ?? 0;
 
     // VACUUM ANALYZE after bulk deletes
-    await query('VACUUM ANALYZE skynet.node_metrics');
+    await query(V1_CLEANUP_VACUUM_ANALYZE_SQL);
 
     return NextResponse.json({
       mode: 'executed',
@@ -125,16 +120,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const result = await query(`
-      SELECT
-        (SELECT COUNT(*) FROM skynet.node_metrics) as total_metrics,
-        (SELECT COUNT(*) FROM skynet.node_metrics WHERE collected_at < NOW() - INTERVAL '7 days') as stale_metrics,
-        (SELECT pg_size_pretty(pg_total_relation_size('skynet.node_metrics'))) as metrics_size,
-        (SELECT COUNT(*) FROM skynet.incidents) as total_incidents,
-        (SELECT COUNT(*) FROM skynet.incidents WHERE status != 'active' AND detected_at < NOW() - INTERVAL '30 days') as stale_incidents,
-        (SELECT MIN(collected_at) FROM skynet.node_metrics) as oldest_metric,
-        (SELECT pg_database_size(current_database())) as db_size_bytes
-    `);
+    const result = await query(V1_CLEANUP_STORAGE_STATS_SQL);
 
     const row = result.rows[0];
     return NextResponse.json({

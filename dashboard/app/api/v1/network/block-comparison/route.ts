@@ -1,3 +1,4 @@
+import { V1_BLOCK_COMPARISON_SQL } from '@/lib/db/queries/node-metrics';
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 
@@ -27,27 +28,7 @@ export async function GET(request: NextRequest) {
     }
 
     // Query all nodes for their block data at the given height
-    const result = await query(`
-      SELECT DISTINCT ON (n.id)
-        n.id AS node_id,
-        n.name,
-        n.client_type,
-        m.block_height,
-        m.block_hash,
-        m.peer_count,
-        m.sync_percent,
-        m.cpu_percent,
-        m.memory_percent,
-        m.is_syncing,
-        m.collected_at
-      FROM skynet.nodes n
-      JOIN skynet.node_metrics m ON m.node_id = n.id
-      WHERE n.is_active = true
-        AND m.block_height = $1
-        AND m.block_hash IS NOT NULL
-        AND m.collected_at > NOW() - INTERVAL '30 minutes'
-      ORDER BY n.id, m.collected_at DESC
-    `, [blockHeight]);
+    const result = await query(V1_BLOCK_COMPARISON_SQL, [blockHeight]);
 
     if (result.rows.length === 0) {
       return NextResponse.json({

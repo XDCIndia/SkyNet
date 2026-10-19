@@ -1,3 +1,4 @@
+import { V1_INSERT_NODE_METRICS_SQL } from '@/lib/db/queries/node-metrics';
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { authenticateRequest, unauthorizedResponse, badRequestResponse, hasPermission } from '@/lib/auth';
@@ -114,12 +115,7 @@ export async function POST(request: NextRequest) {
 
     // Insert metrics into database
     await query(
-      `INSERT INTO skynet.node_metrics 
-       (node_id, block_height, sync_percent, peer_count, 
-        cpu_percent, memory_percent, disk_percent, disk_used_gb, disk_total_gb,
-        tx_pool_pending, tx_pool_queued, gas_price, rpc_latency_ms,
-        collected_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, NOW())`,
+      V1_INSERT_NODE_METRICS_SQL,
       [
         nodeId,
         metricMap.block_height ?? null,

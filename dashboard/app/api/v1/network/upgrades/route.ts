@@ -1,3 +1,4 @@
+import { V1_UPGRADES_BLOCK_SAMPLES_SQL, V1_UPGRADES_LATEST_VERSIONS_SQL } from '@/lib/db/queries/node-metrics';
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { memGet, memSet } from '@/lib/cache';
@@ -27,11 +28,7 @@ interface BlockSample {
 /** Latest block height + avg block time from recent node_metrics samples. */
 async function getChainHead(): Promise<{ currentBlock: number; avgBlockTime: number } | null> {
   const result = await query(
-    `SELECT block_height, collected_at
-     FROM skynet.node_metrics
-     WHERE block_height IS NOT NULL
-     ORDER BY collected_at DESC
-     LIMIT 10`
+    V1_UPGRADES_BLOCK_SAMPLES_SQL
   );
   const rows: BlockSample[] = result.rows;
   if (rows.length === 0) return null;
@@ -127,11 +124,7 @@ async function getLatestNodeVersions(): Promise<NodeVersionRow[]> {
   // heartbeat cycle. A node silent longer than that is simply absent here,
   // which is honest — better than reporting a version it may no longer run.
   const result = await query(
-    `SELECT DISTINCT ON (node_id) node_id, client_version, protocol_version
-     FROM skynet.node_metrics
-     WHERE collected_at > NOW() - INTERVAL '15 minutes'
-       AND (client_version IS NOT NULL OR protocol_version IS NOT NULL)
-     ORDER BY node_id, collected_at DESC`
+    V1_UPGRADES_LATEST_VERSIONS_SQL
   );
   return result.rows;
 }

@@ -1,3 +1,4 @@
+import { V1_GAS_PRICE_CURRENT_SQL, V1_GAS_PRICE_HISTORY_SQL } from '@/lib/db/queries/node-metrics';
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 
@@ -12,18 +13,7 @@ import { query } from '@/lib/db';
 export async function GET(request: NextRequest) {
   try {
     // Get recent gas prices from transactions
-    const gasData = await query(`
-      SELECT 
-        AVG((metrics->>'gasPrice')::numeric) as avg_gas_price,
-        PERCENTILE_CONT(0.25) WITHIN GROUP (ORDER BY (metrics->>'gasPrice')::numeric) as safe_gas,
-        PERCENTILE_CONT(0.50) WITHIN GROUP (ORDER BY (metrics->>'gasPrice')::numeric) as avg_gas,
-        PERCENTILE_CONT(0.75) WITHIN GROUP (ORDER BY (metrics->>'gasPrice')::numeric) as fast_gas,
-        PERCENTILE_CONT(0.90) WITHIN GROUP (ORDER BY (metrics->>'gasPrice')::numeric) as fastest_gas,
-        COUNT(*) as sample_size
-      FROM skynet.node_metrics
-      WHERE collected_at > NOW() - INTERVAL '10 minutes'
-        AND (metrics->>'gasPrice')::numeric > 0
-    `);
+    const gasData = await query(V1_GAS_PRICE_CURRENT_SQL);
 
     const row = gasData.rows[0];
     
@@ -118,14 +108,7 @@ async function predictGasPrice(current: number, congestion: { level: string; per
  */
 async function getGasPriceTrend(): Promise<string> {
   try {
-    const result = await query(`
-      SELECT 
-        AVG(CASE WHEN collected_at > NOW() - INTERVAL '5 minutes' THEN (metrics->>'gasPrice')::numeric END) as recent_avg,
-        AVG(CASE WHEN collected_at BETWEEN NOW() - INTERVAL '10 minutes' AND NOW() - INTERVAL '5 minutes' THEN (metrics->>'gasPrice')::numeric END) as previous_avg
-      FROM skynet.node_metrics
-      WHERE collected_at > NOW() - INTERVAL '10 minutes'
-        AND (metrics->>'gasPrice')::numeric > 0
-    `);
+    const result = await query(V1_GAS_PRICE_HISTORY_SQL);
 
     const recent = parseFloat(result.rows[0]?.recent_avg) || 0;
     const previous = parseFloat(result.rows[0]?.previous_avg) || 0;

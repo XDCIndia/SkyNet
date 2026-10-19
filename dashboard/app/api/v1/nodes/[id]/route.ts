@@ -1,3 +1,4 @@
+import { V1_NODE_RECENT_METRIC_SQL } from '@/lib/db/queries/node-metrics';
 import { NextRequest, NextResponse } from 'next/server';
 import { query, withTransaction } from '@/lib/db';
 import { authenticateRequest, hasPermission, unauthorizedResponse, forbiddenResponse } from '@/lib/auth';
@@ -40,10 +41,7 @@ export async function DELETE(
 
     // Check if node has recent metrics (active in last 5 minutes)
     const metricsResult = await query(
-      `SELECT collected_at FROM skynet.node_metrics 
-       WHERE node_id = $1 AND collected_at > NOW() - INTERVAL '5 minutes'
-       ORDER BY collected_at DESC
-       LIMIT 1`,
+      V1_NODE_RECENT_METRIC_SQL,
       [id]
     );
 

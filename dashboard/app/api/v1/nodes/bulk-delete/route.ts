@@ -1,3 +1,4 @@
+import { V1_DELETE_FOR_NODES_SQL } from '@/lib/db/queries/node-metrics';
 import { NextRequest, NextResponse } from 'next/server';
 import { withTransaction } from '@/lib/db';
 import { authenticateRequest, unauthorizedResponse, hasPermission } from '@/lib/auth';
@@ -52,7 +53,7 @@ async function postHandler(request: NextRequest) {
   // that FK) — but O(1) queries regardless of how many nodeIds were
   // requested instead of O(nodeIds.length).
   const results = await withTransaction(async (client) => {
-    await client.query('DELETE FROM skynet.node_metrics WHERE node_id = ANY($1::uuid[])', [nodeIds]);
+    await client.query(V1_DELETE_FOR_NODES_SQL, [nodeIds]);
     await client.query('DELETE FROM skynet.peer_snapshots WHERE node_id = ANY($1::uuid[])', [nodeIds]);
     await client.query('DELETE FROM skynet.incidents WHERE node_id = ANY($1::uuid[])', [nodeIds]);
     await client.query('DELETE FROM skynet.issues WHERE node_id = ANY($1::uuid[])', [nodeIds]);

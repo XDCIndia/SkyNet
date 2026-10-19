@@ -1,3 +1,4 @@
+import { V1_PEERS_HEALTHY_LATEST_SQL } from '@/lib/db/queries/node-metrics';
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { authenticateRequest } from '@/lib/auth';
@@ -169,16 +170,7 @@ export async function GET(request: NextRequest) {
 
       // 1b. Get registered node enodes (nodes that report their own enode via heartbeat)
       const nodeEnodesResult = await query(
-        `SELECT n.enode, n.ipv4, n.name, n.client_type,
-                nm.peer_count, nm.block_height
-         FROM skynet.nodes n
-         LEFT JOIN LATERAL (
-           SELECT peer_count, block_height FROM skynet.node_metrics
-           WHERE node_id = n.id ORDER BY collected_at DESC LIMIT 1
-         ) nm ON true
-         WHERE n.is_active = true 
-           AND n.enode IS NOT NULL AND n.enode != ''
-           AND n.updated_at > NOW() - INTERVAL '10 minutes'`
+        V1_PEERS_HEALTHY_LATEST_SQL
       );
 
       // Deduplicate peers by enode

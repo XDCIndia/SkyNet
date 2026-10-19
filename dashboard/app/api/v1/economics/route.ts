@@ -1,3 +1,4 @@
+import { V1_ECONOMICS_AVG_GAS_PRICE_SQL } from '@/lib/db/queries/node-metrics';
 import { NextRequest, NextResponse } from 'next/server';
 import { queryAll } from '@/lib/db';
 import { withErrorHandling } from '@/lib/errors';
@@ -92,10 +93,7 @@ async function getHandler(request: NextRequest) {
     );
 
     const gasPrice = await queryAll(
-      `SELECT AVG((metrics->>'gasPrice')::numeric)::float8 as "avgGasPriceGwei"
-       FROM skynet.node_metrics
-       WHERE collected_at > NOW() - $1::interval
-         AND (metrics->>'gasPrice')::numeric > 0`,
+      V1_ECONOMICS_AVG_GAS_PRICE_SQL,
       [interval]
     );
 

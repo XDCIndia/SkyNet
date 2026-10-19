@@ -1,3 +1,4 @@
+import { V1_GAP_BLOCKS_BY_NODE_SQL, V1_GAP_BLOCKS_SUMMARY_SQL } from '@/lib/db/queries/node-metrics';
 import { NextRequest, NextResponse } from 'next/server';
 import { DEFAULT_CHAIN_ID } from '@/lib/chains';
 import { query } from '@/lib/db';
@@ -172,15 +173,7 @@ export async function GET(request: NextRequest) {
     // EXPLAIN (ANALYZE, BUFFERS) against production) while making the
     // aggregate answer the right question: mainnet block range in the
     // window.
-    const totalBlocksResult = await query(`
-      SELECT COALESCE(MAX(block_height) - MIN(block_height) + 1, 0) as total
-      FROM skynet.node_metrics
-      WHERE block_height > 0
-        AND collected_at > NOW() - ($1 || ' hours')::interval
-        AND node_id IN (
-          SELECT id FROM skynet.nodes WHERE chain_id = $2
-        )
-    `, [hours, MAINNET_CHAIN_ID]);
+    const totalBlocksResult = await query(V1_GAP_BLOCKS_SUMMARY_SQL, [hours, MAINNET_CHAIN_ID]);
 
     const totalGapBlocks = parseInt(countResult.rows[0]?.total || '0');
     const totalBlocks = parseInt(totalBlocksResult.rows[0]?.total || '1');
@@ -223,21 +216,7 @@ export async function GET(request: NextRequest) {
 
     // Fallback to node_metrics gap detection if no gap_blocks table data
     if (recentGapBlocks.length === 0) {
-      const fallbackResult = await query(`
-        SELECT
-          block_height,
-          consensus_epoch,
-          consensus_round,
-          block_producer,
-          expected_block_producer,
-          gap_block_detected,
-          collected_at
-        FROM skynet.node_metrics
-        WHERE gap_block_detected = true
-          AND collected_at > NOW() - ($2 || ' hours')::interval
-        ORDER BY collected_at DESC
-        LIMIT $1
-      `, [limit, hours]);
+      const fallbackResult = await query(V1_GAP_BLOCKS_BY_NODE_SQL, [limit, hours]);
 
       fallbackResult.rows.forEach(row => {
         const toXdc = (addr: string | null) => {

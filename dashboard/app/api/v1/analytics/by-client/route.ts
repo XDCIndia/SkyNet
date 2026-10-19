@@ -1,3 +1,4 @@
+import { V1_ANALYTICS_BY_CLIENT_SQL } from '@/lib/db/queries/node-metrics';
 import { NextRequest, NextResponse } from 'next/server';
 import { queryAll } from '@/lib/db';
 import { withErrorHandling } from '@/lib/errors';
@@ -96,64 +97,7 @@ async function getHandler(request: NextRequest) {
   // and the raw tail's `collected_at`.
   const bucketExpr = (col: string) => `to_timestamp((extract(epoch from ${col})::bigint / $2::bigint) * $2::bigint)`;
 
-  const query = `
-    WITH node_bucket AS (
-      -- Rolled-up (warm-tier) portion — bounded to skynet.node_metrics_hourly
-      -- (910 rows in production, one row per node per hour) rather than raw
-      -- node_metrics (5.4M+ rows). #804 trap: the rollup lags "now" by
-      -- METRICS_ROLLUP_AFTER_HOURS, so it only covers up to the newest
-      -- completed bucket — the raw branch below picks up everything newer.
-      SELECT
-        ${bucketExpr('h.bucket')} as time,
-        h.node_id,
-        h.avg_block_height as min_block,   -- approx: hourly rollup has no min_block_height (see route comment)
-        h.max_block_height as max_block,   -- exact
-        h.avg_peer_count,
-        h.min_peer_count,                  -- exact
-        h.avg_rpc_latency_ms,
-        h.avg_disk_percent,
-        h.sample_count
-      FROM skynet.node_metrics_hourly h
-      WHERE h.bucket > NOW() - $1::interval
-        AND h.bucket <= COALESCE((SELECT MAX(bucket) FROM skynet.node_metrics_hourly), NOW() - $1::interval)
-
-      UNION ALL
-
-      -- Still-unrolled raw tail: only what's newer than the newest completed
-      -- rollup bucket, pre-aggregated to one row per (bucket, node) so
-      -- nothing downstream sorts raw per-sample rows.
-      SELECT
-        ${bucketExpr('nm.collected_at')} as time,
-        nm.node_id,
-        MIN(nm.block_height) as min_block,
-        MAX(nm.block_height) as max_block,
-        AVG(nm.peer_count) as avg_peer_count,
-        MIN(nm.peer_count) as min_peer_count,
-        AVG(nm.rpc_latency_ms) as avg_rpc_latency_ms,
-        AVG(nm.disk_percent) as avg_disk_percent,
-        COUNT(*) as sample_count
-      FROM skynet.node_metrics nm
-      WHERE nm.collected_at > NOW() - $1::interval
-        AND nm.collected_at > COALESCE((SELECT MAX(bucket) FROM skynet.node_metrics_hourly), NOW() - $1::interval)
-      GROUP BY 1, nm.node_id
-    )
-    SELECT
-      nb.time as time,
-      COALESCE(NULLIF(n.client_type, ''), 'unknown') as client_type,
-      MIN(nb.min_block)::bigint as min_block,
-      MAX(nb.max_block) as max_block,
-      ROUND((SUM(nb.avg_peer_count * nb.sample_count) / NULLIF(SUM(nb.sample_count), 0))::numeric, 2) as avg_peers,
-      MIN(nb.min_peer_count) as min_peers,
-      ROUND((SUM(nb.avg_rpc_latency_ms * nb.sample_count) / NULLIF(SUM(nb.sample_count), 0))::numeric, 2) as avg_latency_ms,
-      ROUND(percentile_cont(0.5) WITHIN GROUP (ORDER BY nb.avg_rpc_latency_ms)::numeric, 2) as p50_node_latency_ms,
-      ROUND(percentile_cont(0.95) WITHIN GROUP (ORDER BY nb.avg_rpc_latency_ms)::numeric, 2) as p95_node_latency_ms,
-      ROUND((SUM(nb.avg_disk_percent * nb.sample_count) / NULLIF(SUM(nb.sample_count), 0))::numeric, 2) as avg_disk_percent,
-      COUNT(DISTINCT nb.node_id) as node_count
-    FROM node_bucket nb
-    JOIN skynet.nodes n ON n.id = nb.node_id
-    GROUP BY nb.time, COALESCE(NULLIF(n.client_type, ''), 'unknown')
-    ORDER BY nb.time
-  `;
+  const query = V1_ANALYTICS_BY_CLIENT_SQL(bucketExpr);
 
   const rows = await queryAll(query, [interval, bucketSeconds]);
 

@@ -1,3 +1,4 @@
+import { V1_MASTERNODE_NODE_LATEST_METRICS_SQL } from '@/lib/db/queries/node-metrics';
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { authenticateRequest } from '@/lib/auth';
@@ -28,47 +29,7 @@ export async function GET(
 
     // #1092 — resolve the coinbase through skynet.nodes (heartbeat keeps it
     // current) and fetch only the latest bounded metrics row per node.
-    const result = await query(`
-      SELECT
-        n.id,
-        n.name,
-        n.host,
-        n.role,
-        n.is_active,
-        n.ipv4,
-        n.ipv6,
-        n.os_info,
-        n.client_type,
-        n.node_type,
-        n.updated_at as last_seen,
-        m.block_height,
-        m.sync_percent,
-        m.peer_count,
-        m.cpu_percent,
-        m.memory_percent,
-        m.disk_percent,
-        m.disk_used_gb,
-        m.disk_total_gb,
-        m.tx_pool_pending,
-        m.tx_pool_queued,
-        m.gas_price,
-        m.rpc_latency_ms,
-        m.is_syncing,
-        m.client_version,
-        m.collected_at
-      FROM skynet.nodes n
-      LEFT JOIN LATERAL (
-        SELECT *
-        FROM skynet.node_metrics
-        WHERE node_id = n.id
-          AND collected_at > NOW() - INTERVAL '15 minutes'
-        ORDER BY collected_at DESC
-        LIMIT 1
-      ) m ON true
-      WHERE LOWER(n.coinbase) = $1
-      ORDER BY n.id
-      LIMIT 1
-    `, [addr]);
+    const result = await query(V1_MASTERNODE_NODE_LATEST_METRICS_SQL, [addr]);
 
     if (result.rows.length === 0) {
       return NextResponse.json({ matched: false });

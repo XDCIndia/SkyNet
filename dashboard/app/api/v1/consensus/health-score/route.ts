@@ -1,3 +1,4 @@
+import { V1_CONSENSUS_HEALTH_LATEST_SQL, V1_CONSENSUS_HEALTH_RECENT_SQL } from '@/lib/db/queries/node-metrics';
 import { NextRequest, NextResponse } from 'next/server';
 import { queryOne, queryAll } from '@/lib/db';
 import { getCurrentEpoch } from '@/lib/consensus-epoch';
@@ -126,14 +127,7 @@ export async function GET(request: NextRequest) {
     `);
 
     // Fallback to node_metrics
-    const qcFallbackRow = await queryOne<{ valid_qcs: string; total_qcs: string }>(`
-      SELECT
-        COUNT(*) FILTER (WHERE qc_valid = true) as valid_qcs,
-        COUNT(*) FILTER (WHERE qc_valid IS NOT NULL) as total_qcs
-      FROM skynet.node_metrics
-      WHERE collected_at > NOW() - INTERVAL '1 hour'
-        AND qc_valid IS NOT NULL
-    `);
+    const qcFallbackRow = await queryOne<{ valid_qcs: string; total_qcs: string }>(V1_CONSENSUS_HEALTH_RECENT_SQL);
 
     const validQCs = parseInt(qcRow?.valid_qcs || qcFallbackRow?.valid_qcs || '0', 10);
     const totalQCs = parseInt(qcRow?.total_qcs || qcFallbackRow?.total_qcs || '0', 10);
@@ -164,12 +158,7 @@ export async function GET(request: NextRequest) {
       WHERE detected_at > NOW() - INTERVAL '1 hour'
     `);
 
-    const totalBlocksRow = await queryOne<{ total: string }>(`
-      SELECT COUNT(DISTINCT block_height) as total
-      FROM skynet.node_metrics
-      WHERE block_height IS NOT NULL
-        AND collected_at > NOW() - INTERVAL '1 hour'
-    `);
+    const totalBlocksRow = await queryOne<{ total: string }>(V1_CONSENSUS_HEALTH_LATEST_SQL);
 
     const gapBlocks = parseInt(gapRow?.gap_count || '0', 10);
     const totalBlocks = parseInt(totalBlocksRow?.total || '0', 10);

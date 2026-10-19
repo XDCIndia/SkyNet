@@ -1,3 +1,4 @@
+import { V1_FORK_STATUS_NODES_SQL, V1_FORK_STATUS_SPLIT_SQL } from '@/lib/db/queries/node-metrics';
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 
@@ -10,79 +11,11 @@ export async function GET(request: NextRequest) {
   try {
     // Find the most recent block height with multiple clients reporting
     // and check for hash divergence
-    const result = await query(`
-      WITH recent_metrics AS (
-        -- #201 — client_type lives on skynet.nodes, not skynet.node_metrics
-        SELECT DISTINCT ON (n.id, m.block_height)
-          n.id AS node_id,
-          n.name,
-          m.block_height,
-          m.block_hash,
-          n.client_type,
-          m.collected_at
-        FROM skynet.nodes n
-        JOIN skynet.node_metrics m ON m.node_id = n.id
-        WHERE n.is_active = true
-          AND m.block_hash IS NOT NULL
-          AND m.collected_at > NOW() - INTERVAL '10 minutes'
-        ORDER BY n.id, m.block_height, m.collected_at DESC
-      ),
-      heights_with_multiple_clients AS (
-        SELECT block_height
-        FROM recent_metrics
-        GROUP BY block_height
-        HAVING COUNT(DISTINCT node_id) >= 2
-      ),
-      hash_groups AS (
-        SELECT 
-          rm.block_height,
-          rm.block_hash,
-          json_agg(
-            json_build_object(
-              'id', rm.node_id,
-              'name', rm.name,
-              'clientType', rm.client_type
-            )
-          ) AS clients
-        FROM recent_metrics rm
-        JOIN heights_with_multiple_clients h ON h.block_height = rm.block_height
-        GROUP BY rm.block_height, rm.block_hash
-      ),
-      divergence_check AS (
-        SELECT 
-          block_height,
-          COUNT(*) AS hash_count,
-          json_agg(
-            json_build_object(
-              'blockHash', block_hash,
-              'clients', clients
-            )
-          ) AS hash_groups
-        FROM hash_groups
-        GROUP BY block_height
-        HAVING COUNT(*) > 1
-        ORDER BY block_height DESC
-        LIMIT 1
-      )
-      SELECT * FROM divergence_check
-    `);
+    const result = await query(V1_FORK_STATUS_NODES_SQL);
 
     if (result.rows.length === 0) {
       // No fork detected - get latest block info from all clients for response
-      const latestResult = await query(`
-        SELECT DISTINCT ON (n.id)
-          n.name,
-          m.block_height AS "blockHeight",
-          m.block_hash AS "blockHash",
-          n.client_type AS "clientType"
-        FROM skynet.nodes n
-        JOIN skynet.node_metrics m ON m.node_id = n.id
-        WHERE n.is_active = true
-          AND m.block_hash IS NOT NULL
-          AND m.collected_at > NOW() - INTERVAL '10 minutes'
-        ORDER BY n.id, m.collected_at DESC
-        LIMIT 10
-      `);
+      const latestResult = await query(V1_FORK_STATUS_SPLIT_SQL);
 
       return NextResponse.json({
         forked: false,

@@ -1,3 +1,4 @@
+import { V1_BULK_HEARTBEAT_LATEST_SQL, V1_INSERT_BULK_HEARTBEAT_SQL } from '@/lib/db/queries/node-metrics';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getPool } from '@/lib/db/pool';
@@ -316,27 +317,7 @@ export async function POST(request: NextRequest) {
 
       // Insert full metrics row (including DB size columns)
       await client.query(
-        `INSERT INTO skynet.node_metrics (
-           node_id, block_height, peer_count, is_syncing, sync_percent,
-           cpu_percent, memory_percent, disk_percent, disk_used_gb, disk_total_gb,
-           tx_pool_pending, tx_pool_queued, gas_price, rpc_latency_ms,
-           client_type, client_version, node_type, coinbase,
-           ipv4, os_type, os_release, os_arch, kernel_version,
-           db_engine, db_total_size, db_chaindata_size, db_ancient_size, db_state_size,
-           consensus_epoch, consensus_round, consensus_v2, epoch_progress, chain_id,
-           health_score,
-           disk_read_bps, disk_write_bps, disk_iops, net_rx_bps, net_tx_bps,
-           collected_at
-         ) VALUES (
-           $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,
-           $11,$12,$13,$14,$15,$16,$17,$18,
-           $19,$20,$21,$22,$23,
-           $24,$25,$26,$27,$28,
-           $29,$30,$31,$32,$33,
-           $34,
-           $35,$36,$37,$38,$39,
-           NOW()
-         )`,
+        V1_INSERT_BULK_HEARTBEAT_SQL,
         [
           nodeId, blockHeight, peerCount, isSyncing, syncPct,
           cpuPct, memPct, diskPct, diskUsed, diskTotal,
@@ -511,13 +492,7 @@ async function evaluateAlertsAsync(nodeId: string): Promise<void> {
   try {
     // Get latest metrics for this node (client fields feed the
     // stale_client_version rule, issue #490)
-    const metricsResult = await client.query(`
-      SELECT disk_percent, cpu_percent, peer_count, client_type, client_version
-      FROM skynet.node_metrics
-      WHERE node_id = $1
-      ORDER BY collected_at DESC
-      LIMIT 1
-    `, [nodeId]);
+    const metricsResult = await client.query(V1_BULK_HEARTBEAT_LATEST_SQL, [nodeId]);
 
     const metrics = metricsResult.rows[0];
     if (!metrics) return;

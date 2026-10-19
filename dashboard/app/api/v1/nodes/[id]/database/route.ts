@@ -1,3 +1,4 @@
+import { V1_NODE_DB_CURRENT_SQL } from '@/lib/db/queries/node-metrics';
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { isDashboardReadRequest, authenticateRequest, unauthorizedResponse } from '@/lib/auth';
@@ -31,20 +32,7 @@ export async function GET(
 
     // Current DB metrics from latest heartbeat
     const currentResult = await query(
-      `SELECT
-         db_engine,
-         db_total_size,
-         db_chaindata_size,
-         db_ancient_size,
-         db_state_size,
-         disk_total_gb,
-         disk_used_gb,
-         collected_at
-       FROM skynet.node_metrics
-       WHERE node_id = $1
-         AND db_total_size IS NOT NULL
-       ORDER BY collected_at DESC
-       LIMIT 1`,
+      V1_NODE_DB_CURRENT_SQL,
       [id]
     );
 

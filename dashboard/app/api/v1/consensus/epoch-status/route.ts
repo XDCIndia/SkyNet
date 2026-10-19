@@ -1,3 +1,4 @@
+import { V1_EPOCH_STATUS_BLOCKS_SQL } from '@/lib/db/queries/node-metrics';
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 
@@ -28,15 +29,7 @@ interface EpochStatus {
 export async function GET(request: NextRequest) {
   try {
     // Get the latest block from node_metrics (from #693)
-    const blockResult = await query(`
-      SELECT block_height, collected_at, 
-        LAG(block_height) OVER (ORDER BY collected_at) as prev_height,
-        LAG(collected_at) OVER (ORDER BY collected_at) as prev_time
-      FROM skynet.node_metrics
-      WHERE block_height IS NOT NULL
-      ORDER BY collected_at DESC
-      LIMIT 10
-    `);
+    const blockResult = await query(V1_EPOCH_STATUS_BLOCKS_SQL);
 
     if (blockResult.rows.length === 0) {
       return NextResponse.json({
