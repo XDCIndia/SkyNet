@@ -1,3 +1,4 @@
+import { V1_NETWORK_DIVERGENCE_SQL } from '@/lib/db/queries/node-metrics';
 import { NextRequest, NextResponse } from 'next/server';
 import { queryAll } from '@/lib/db';
 import { authenticateRequest, unauthorizedResponse, isDashboardReadRequest } from '@/lib/auth';
@@ -271,20 +272,7 @@ export async function GET(request: NextRequest) {
     // Latest reported head per active node (drives "chains compared").
     // This reads node_metrics only, so it works even when the divergence
     // events table has not been created yet.
-    const chainRows = await queryAll(`
-      SELECT DISTINCT ON (n.id)
-        n.id           AS node_id,
-        n.name         AS node_name,
-        n.client_type  AS client_type,
-        m.block_height AS block_height,
-        m.block_hash   AS block_hash
-      FROM skynet.nodes n
-      JOIN skynet.node_metrics m ON m.node_id = n.id
-      WHERE n.is_active = true
-        AND m.block_hash IS NOT NULL
-        AND m.collected_at > NOW() - INTERVAL '10 minutes'
-      ORDER BY n.id, m.collected_at DESC
-    `);
+    const chainRows = await queryAll(V1_NETWORK_DIVERGENCE_SQL);
 
     let available = true;
     let activeRows: any[] = [];

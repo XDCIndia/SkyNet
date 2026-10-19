@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { V1_ANALYTICS_UPTIME_SQL, V1_ANALYTICS_PEERS_SQL, V1_ANALYTICS_BLOCKS_SQL, V1_ANALYTICS_LATENCY_SQL, V1_ANALYTICS_CPU_SQL, V1_ANALYTICS_MEMORY_SQL, V1_ANALYTICS_DISK_SQL, V1_ANALYTICS_SUMMARY_SQL } from '@/lib/db/queries/node-metrics';
 import { queryAll } from '@/lib/db';
 import { withErrorHandling } from '@/lib/errors';
 import { z } from 'zod';
@@ -48,127 +49,46 @@ async function getHandler(request: NextRequest) {
   let query: string;
   let queryParams: unknown[] = [interval];
 
+  const nodeFilter = params.nodeId ? 'AND node_id = $3' : '';
   switch (params.metric) {
     case 'uptime':
-      query = `
-        SELECT 
-          ${BUCKET_EXPR} as time,
-          node_id as "nodeId",
-          COUNT(*) FILTER (WHERE is_syncing = false AND collected_at > NOW() - INTERVAL '2 minutes')::float / NULLIF(COUNT(*), 0) * 100 as uptime_pct
-        FROM skynet.node_metrics
-        WHERE collected_at > NOW() - $1::interval
-        ${params.nodeId ? 'AND node_id = $3' : ''}
-        GROUP BY ${BUCKET_EXPR}, node_id
-        ORDER BY time
-      `;
+      query = V1_ANALYTICS_UPTIME_SQL(BUCKET_EXPR, nodeFilter);
       queryParams.push(bucketSeconds);
       if (params.nodeId) queryParams.push(params.nodeId);
       break;
 
     case 'peers':
-      query = `
-        SELECT 
-          ${BUCKET_EXPR} as time,
-          node_id as "nodeId",
-          ROUND(AVG(peer_count)::numeric, 2) as avg_peers,
-          MIN(peer_count) as min_peers,
-          MAX(peer_count) as max_peers
-        FROM skynet.node_metrics
-        WHERE collected_at > NOW() - $1::interval
-        ${params.nodeId ? 'AND node_id = $3' : ''}
-        GROUP BY ${BUCKET_EXPR}, node_id
-        ORDER BY time
-      `;
+      query = V1_ANALYTICS_PEERS_SQL(BUCKET_EXPR, nodeFilter);
       queryParams.push(bucketSeconds);
       if (params.nodeId) queryParams.push(params.nodeId);
       break;
 
     case 'blocks':
-      query = `
-        SELECT 
-          ${BUCKET_EXPR} as time,
-          node_id as "nodeId",
-          MIN(block_height) as min_block,
-          MAX(block_height) as max_block,
-          MAX(block_height) - MIN(block_height) as blocks_synced
-        FROM skynet.node_metrics
-        WHERE collected_at > NOW() - $1::interval
-        ${params.nodeId ? 'AND node_id = $3' : ''}
-        GROUP BY ${BUCKET_EXPR}, node_id
-        ORDER BY time
-      `;
+      query = V1_ANALYTICS_BLOCKS_SQL(BUCKET_EXPR, nodeFilter);
       queryParams.push(bucketSeconds);
       if (params.nodeId) queryParams.push(params.nodeId);
       break;
 
     case 'latency':
-      query = `
-        SELECT 
-          ${BUCKET_EXPR} as time,
-          node_id as "nodeId",
-          ROUND(AVG(rpc_latency_ms)::numeric, 2) as avg_latency,
-          MIN(rpc_latency_ms) as min_latency,
-          MAX(rpc_latency_ms) as max_latency
-        FROM skynet.node_metrics
-        WHERE collected_at > NOW() - $1::interval
-        ${params.nodeId ? 'AND node_id = $3' : ''}
-        GROUP BY ${BUCKET_EXPR}, node_id
-        ORDER BY time
-      `;
+      query = V1_ANALYTICS_LATENCY_SQL(BUCKET_EXPR, nodeFilter);
       queryParams.push(bucketSeconds);
       if (params.nodeId) queryParams.push(params.nodeId);
       break;
 
     case 'cpu':
-      query = `
-        SELECT 
-          ${BUCKET_EXPR} as time,
-          node_id as "nodeId",
-          ROUND(AVG(cpu_percent)::numeric, 2) as avg_cpu,
-          MIN(cpu_percent) as min_cpu,
-          MAX(cpu_percent) as max_cpu
-        FROM skynet.node_metrics
-        WHERE collected_at > NOW() - $1::interval AND cpu_percent IS NOT NULL
-        ${params.nodeId ? 'AND node_id = $3' : ''}
-        GROUP BY ${BUCKET_EXPR}, node_id
-        ORDER BY time
-      `;
+      query = V1_ANALYTICS_CPU_SQL(BUCKET_EXPR, nodeFilter);
       queryParams.push(bucketSeconds);
       if (params.nodeId) queryParams.push(params.nodeId);
       break;
 
     case 'memory':
-      query = `
-        SELECT 
-          ${BUCKET_EXPR} as time,
-          node_id as "nodeId",
-          ROUND(AVG(memory_percent)::numeric, 2) as avg_memory,
-          MIN(memory_percent) as min_memory,
-          MAX(memory_percent) as max_memory
-        FROM skynet.node_metrics
-        WHERE collected_at > NOW() - $1::interval AND memory_percent IS NOT NULL
-        ${params.nodeId ? 'AND node_id = $3' : ''}
-        GROUP BY ${BUCKET_EXPR}, node_id
-        ORDER BY time
-      `;
+      query = V1_ANALYTICS_MEMORY_SQL(BUCKET_EXPR, nodeFilter);
       queryParams.push(bucketSeconds);
       if (params.nodeId) queryParams.push(params.nodeId);
       break;
 
     case 'disk':
-      query = `
-        SELECT 
-          ${BUCKET_EXPR} as time,
-          node_id as "nodeId",
-          ROUND(AVG(disk_percent)::numeric, 2) as avg_disk,
-          MIN(disk_percent) as min_disk,
-          MAX(disk_percent) as max_disk
-        FROM skynet.node_metrics
-        WHERE collected_at > NOW() - $1::interval AND disk_percent IS NOT NULL
-        ${params.nodeId ? 'AND node_id = $3' : ''}
-        GROUP BY ${BUCKET_EXPR}, node_id
-        ORDER BY time
-      `;
+      query = V1_ANALYTICS_DISK_SQL(BUCKET_EXPR, nodeFilter);
       queryParams.push(bucketSeconds);
       if (params.nodeId) queryParams.push(params.nodeId);
       break;
@@ -183,16 +103,7 @@ async function getHandler(request: NextRequest) {
   const data = await queryAll(query, queryParams);
 
   // Also get summary statistics
-  const summaryQuery = `
-    SELECT 
-      COUNT(DISTINCT node_id) as node_count,
-      MIN(collected_at) as earliest,
-      MAX(collected_at) as latest,
-      COUNT(*) as total_metrics
-    FROM skynet.node_metrics
-    WHERE collected_at > NOW() - $1::interval
-    ${params.nodeId ? 'AND node_id = $2' : ''}
-  `;
+  const summaryQuery = V1_ANALYTICS_SUMMARY_SQL(params.nodeId ? 'AND node_id = $2' : '');
   const summaryParams: unknown[] = [interval];
   if (params.nodeId) summaryParams.push(params.nodeId);
   

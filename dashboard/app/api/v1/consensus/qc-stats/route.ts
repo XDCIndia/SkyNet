@@ -1,3 +1,4 @@
+import { V1_QC_STATS_FALLBACK_SQL } from '@/lib/db/queries/node-metrics';
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 
@@ -122,18 +123,7 @@ export async function GET(request: NextRequest) {
 
     // Fallback to node_metrics if no qc_metrics data
     if (stats.latestBlock === 0) {
-      const fallbackResult = await query(`
-        SELECT
-          block_height,
-          qc_valid,
-          qc_signatures,
-          qc_threshold,
-          collected_at
-        FROM skynet.node_metrics
-        WHERE block_height IS NOT NULL AND qc_valid IS NOT NULL
-        ORDER BY collected_at DESC
-        LIMIT 1
-      `);
+      const fallbackResult = await query(V1_QC_STATS_FALLBACK_SQL);
 
       if (fallbackResult.rows.length > 0) {
         const row = fallbackResult.rows[0];

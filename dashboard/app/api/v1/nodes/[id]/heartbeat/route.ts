@@ -1,3 +1,4 @@
+import { V1_INSERT_HEARTBEAT_ID_SQL, V1_NODE_HEARTBEAT_BLOCK_HASH_JOIN_SQL, V1_NODE_HEARTBEAT_BLOCK_HASH_SQL, V1_NODE_HEARTBEAT_LATEST_SQL } from '@/lib/db/queries/node-metrics';
 import { NextRequest, NextResponse } from 'next/server';
 import { query, withTransaction } from '@/lib/db';
 import { queryWithResilience } from '@/lib/db/resilient-client';
@@ -240,14 +241,7 @@ export async function POST(
 
       // Insert metrics with system resources
       await client.query(
-        `INSERT INTO skynet.node_metrics
-         (node_id, block_height, block_hash, peer_count, is_syncing, client_type, client_version,
-          cpu_percent, memory_percent, disk_percent, disk_used_gb, disk_total_gb,
-          storage_type, os_type, os_release, os_arch, kernel_version, ipv4,
-          security_score, security_issues,
-          disk_read_bps, disk_write_bps, disk_iops, net_rx_bps, net_tx_bps,
-          collected_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, NOW())`,
+        V1_INSERT_HEARTBEAT_ID_SQL,
         [
           resolvedId,
           blockHeight || 0,
@@ -620,11 +614,7 @@ export async function GET(
     const nodeId = (await params).id;
 
     const result = await queryWithResilience(
-      `SELECT block_height, peer_count, is_syncing, client_type, version, collected_at
-       FROM skynet.node_metrics
-       WHERE node_id = $1
-       ORDER BY collected_at DESC
-       LIMIT 1`,
+      V1_NODE_HEARTBEAT_LATEST_SQL,
       [nodeId],
       { maxRetries: 2, baseDelay: 50 }
     );
@@ -660,15 +650,7 @@ async function checkRethFCUStatus(nodeId: string): Promise<void> {
     // Get the node's rpc_url. #361: block_hash lives on skynet.node_metrics,
     // not skynet.nodes — take the latest reported head hash from metrics.
     const nodeResult = await query(
-      `SELECT n.rpc_url, n.block_height,
-              (SELECT m.block_hash
-                 FROM skynet.node_metrics m
-                WHERE m.node_id = n.id
-                  AND m.block_hash IS NOT NULL
-                ORDER BY m.collected_at DESC
-                LIMIT 1) AS block_hash
-         FROM skynet.nodes n
-        WHERE n.id = $1`,
+      V1_NODE_HEARTBEAT_BLOCK_HASH_JOIN_SQL,
       [nodeId]
     );
     const node = nodeResult.rows[0];
@@ -747,21 +729,7 @@ async function checkForForkAndCreateIncident(
     // #361: block_hash is only persisted in skynet.node_metrics — read the
     // latest metric at this height per node instead of skynet.nodes.
     const result = await query(
-      `SELECT n2.id, n2.name, m.block_hash, n2.client_type
-       FROM skynet.nodes n2
-       JOIN LATERAL (
-         SELECT block_hash
-           FROM skynet.node_metrics
-          WHERE node_id = n2.id
-            AND block_height = $1
-            AND block_hash IS NOT NULL
-          ORDER BY collected_at DESC
-          LIMIT 1
-       ) m ON true
-       WHERE n2.id != $2
-         AND m.block_hash != $3
-         AND n2.is_active = true
-       LIMIT 1`,
+      V1_NODE_HEARTBEAT_BLOCK_HASH_SQL,
       [blockHeight, nodeId, blockHash]
     );
 

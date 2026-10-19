@@ -1,3 +1,4 @@
+import { V1_NODE_TIMELINE_SQL } from '@/lib/db/queries/node-metrics';
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { authenticateRequest, unauthorizedResponse, isDashboardReadRequest, notFoundResponse } from '@/lib/auth';
@@ -108,11 +109,7 @@ export async function GET(
     const [metricsResult, incidentsResult, alertsResult, restartsResult] = await Promise.all([
       wantMetrics
         ? query(
-            `SELECT collected_at, block_height, peer_count, cpu_percent, memory_percent, disk_percent
-             FROM skynet.node_metrics
-             WHERE node_id = $1 AND collected_at >= $2 AND collected_at <= $3
-             ORDER BY collected_at DESC
-             LIMIT $4`,
+            V1_NODE_TIMELINE_SQL,
             [id, fromIso, toIso, METRICS_ROW_CAP]
           )
         : Promise.resolve({ rows: [] }),

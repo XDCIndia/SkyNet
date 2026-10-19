@@ -1,3 +1,4 @@
+import { V1_FLEET_STATUS_COUNTS_SQL } from '@/lib/db/queries/node-metrics';
 import { NextRequest, NextResponse } from 'next/server';
 import { queryAll } from '@/lib/db';
 import { withErrorHandling } from '@/lib/errors';
@@ -6,7 +7,6 @@ import { authenticateRequest } from '@/lib/auth';
 import { getChainConfig } from '@/lib/chains';
 import { chainSpecificRpcUrl } from '@/lib/rpc';
 import { countNodesBySource } from '@/lib/node-source';
-import { HOST_TELEMETRY_SQL } from '@/lib/node-metrics-stream';
 import { z } from 'zod';
 
 // Parse OS info from client_version string
@@ -68,163 +68,7 @@ async function getHandler(request: NextRequest) {
     const health = healthRows[0];
 
     // Get node counts by status
-    const nodeStatusRows = await queryAll(`
-      WITH latest_chain AS (
-        -- #886: node_metrics holds two streams — ethstats per-block chain
-        -- events and collector/agent host telemetry. Chain-progress fields
-        -- (block height, sync%, peers, is_syncing) are written by BOTH
-        -- streams and both correctly describe "the node's current state",
-        -- so this takes the true latest row regardless of which stream
-        -- wrote it.
-        SELECT DISTINCT ON (node_id)
-          node_id,
-          block_height,
-          sync_percent,
-          peer_count,
-          is_syncing,
-          client_version,
-          collected_at
-        FROM skynet.node_metrics
-        WHERE collected_at > NOW() - INTERVAL '5 minutes'
-        ORDER BY node_id, collected_at DESC
-      ),
-      latest_host AS (
-        -- #886: cpu/memory/disk/OS/storage/health fields exist ONLY on the
-        -- host-telemetry stream (collector.ts / both heartbeat routes) —
-        -- ethstats' per-block INSERT never sets them. Filtering to
-        -- ${HOST_TELEMETRY_SQL} means "the latest row that actually reported
-        -- these fields", not "the latest row, whichever stream wrote it".
-        -- The difference is dormant today (verified 2026-07-30: the two
-        -- streams' node_id sets are currently disjoint) but would otherwise
-        -- silently null out a real, recent disk/cpu reading in the
-        -- 'degraded' classification below the moment any node writes both
-        -- streams — see lib/node-metrics-stream.ts.
-        SELECT DISTINCT ON (node_id)
-          node_id,
-          cpu_percent,
-          memory_percent,
-          disk_percent,
-          chain_data_size,
-          database_size,
-          storage_type,
-          -- iops_estimate is legacy and never written; live IOPS arrives as
-          -- disk_iops via the agent heartbeat. Coalesce to surface real data.
-          COALESCE(iops_estimate, ROUND(disk_iops)::integer) AS iops_estimate,
-          os_type,
-          os_release,
-          os_arch,
-          kernel_version,
-          stall_hours,
-          stalled_at_block,
-          health_score
-        FROM skynet.node_metrics
-        WHERE collected_at > NOW() - INTERVAL '5 minutes'
-          AND ${HOST_TELEMETRY_SQL}
-        ORDER BY node_id, collected_at DESC
-      ),
-      prev_metrics AS (
-        SELECT DISTINCT ON (node_id)
-          node_id,
-          block_height as prev_block_height,
-          collected_at as prev_collected_at
-        FROM skynet.node_metrics
-        WHERE collected_at > NOW() - INTERVAL '10 minutes'
-          AND collected_at < NOW() - INTERVAL '5 minutes'
-        ORDER BY node_id, collected_at DESC
-      ),
-      peak_metrics AS (
-        -- #804: the 30-day peak used to be a full scan of raw node_metrics
-        -- (395ms parallel seq scan over 2.8M+ rows). skynet.node_metrics_hourly
-        -- (migration 198) rolls up raw samples older than
-        -- METRICS_ROLLUP_AFTER_HOURS (default 24h, see lib/metric-retention.ts)
-        -- into per-node-per-hour max_block_height, so it answers the same
-        -- question in under 1ms — but it lags behind "now" by that rollup
-        -- window, so a naive swap to the rollup alone would silently drop the
-        -- most recent hour(s) of peaks. Union the rollup for the older portion
-        -- of the window with a raw lookup bounded to just the still-unrolled
-        -- tail (from the newest completed rollup bucket to now), so the raw
-        -- side stays a narrow, index-friendly slice regardless of how far
-        -- back the 30-day window reaches.
-        SELECT
-          node_id,
-          MAX(peak_block_height) as peak_block_height
-        FROM (
-          SELECT node_id, MAX(max_block_height) as peak_block_height
-          FROM skynet.node_metrics_hourly
-          WHERE bucket > NOW() - INTERVAL '30 days'
-          GROUP BY node_id
-          UNION ALL
-          SELECT node_id, MAX(block_height) as peak_block_height
-          FROM skynet.node_metrics
-          WHERE collected_at > COALESCE(
-            (SELECT MAX(bucket) FROM skynet.node_metrics_hourly),
-            NOW() - INTERVAL '30 days'
-          )
-          GROUP BY node_id
-        ) peak_union
-        GROUP BY node_id
-      )
-      SELECT
-        n.id,
-        n.name,
-        n.host,
-        n.role,
-        n.is_active,
-        n.created_at,
-        n.email,
-        n.telegram,
-        n.client_type,
-        n.node_type,
-        n.network,
-        n.chain_id,
-        n.sync_mode,
-        n.ipv4,
-        n.ipv6,
-        n.docker_image,
-        -- Refs #852/#837/#814: agent-managed iff this node has an
-        -- skynet.api_keys row (see lib/node-source.ts). api_keys is a
-        -- handful of rows fleet-wide, so this is a cheap nested-loop against
-        -- n.id (primary key), never a scan of node_metrics.
-        EXISTS (SELECT 1 FROM skynet.api_keys ak WHERE ak.node_id = n.id) AS has_api_key,
-        m.block_height,
-        m.sync_percent,
-        m.peer_count,
-        m.is_syncing,
-        h.cpu_percent,
-        h.memory_percent,
-        h.disk_percent,
-        h.chain_data_size,
-        h.database_size,
-        h.storage_type,
-        h.iops_estimate,
-        m.client_version,
-        h.os_type,
-        h.os_release,
-        h.os_arch,
-        h.kernel_version,
-        h.stall_hours,
-        h.stalled_at_block,
-        h.health_score,
-        m.collected_at,
-        pm.prev_block_height,
-        pk.peak_block_height,
-        CASE WHEN pm.prev_block_height IS NOT NULL AND m.block_height IS NOT NULL
-          THEN m.block_height - pm.prev_block_height
-          ELSE 0
-        END as block_diff,
-        CASE
-          WHEN m.collected_at IS NULL OR m.collected_at < NOW() - INTERVAL '2 minutes' THEN 'offline'
-          WHEN m.is_syncing = true OR m.sync_percent < 100 THEN 'syncing'
-          WHEN m.peer_count < 3 OR h.cpu_percent > 90 OR h.disk_percent > 90 THEN 'degraded'
-          ELSE 'healthy'
-        END as status
-      FROM skynet.nodes n
-      LEFT JOIN latest_chain m ON n.id = m.node_id
-      LEFT JOIN latest_host h ON n.id = h.node_id
-      LEFT JOIN prev_metrics pm ON n.id = pm.node_id
-      LEFT JOIN peak_metrics pk ON n.id = pk.node_id
-      WHERE n.is_active = true
-    `);
+    const nodeStatusRows = await queryAll(V1_FLEET_STATUS_COUNTS_SQL());
 
     // Count by status
     const statusCounts = {

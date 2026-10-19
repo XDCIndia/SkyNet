@@ -1,3 +1,4 @@
+import { V1_NODE_METRICS_HISTORY_SQL } from '@/lib/db/queries/node-metrics';
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { authenticateRequest, unauthorizedResponse, isDashboardReadRequest } from '@/lib/auth';
@@ -56,31 +57,7 @@ export async function GET(
     
     // Get metrics history (raw tier; bounded to the raw segment when older
     // tiers cover the rest of the range)
-    const result = await query(`
-      SELECT 
-        date_trunc('hour', collected_at) + 
-          interval '${intervalMinutes} min' * 
-          (extract(minute from collected_at)::int / ${intervalMinutes}) as timestamp,
-        avg(block_height)::bigint as block_height,
-        avg(peer_count)::int as peer_count,
-        avg(cpu_percent)::numeric(5,2) as cpu_percent,
-        avg(memory_percent)::numeric(5,2) as memory_percent,
-        avg(disk_percent)::numeric(5,2) as disk_percent,
-        avg(sync_percent)::numeric(5,2) as sync_percent,
-        avg(rpc_latency_ms)::numeric(5,2) as rpc_latency_ms,
-        avg(chain_data_size)::bigint as chain_data_size,
-        avg(database_size)::bigint as database_size,
-        avg(disk_read_bps)::numeric(14,2) as disk_read_bps,
-        avg(disk_write_bps)::numeric(14,2) as disk_write_bps,
-        avg(disk_iops)::numeric(10,2) as disk_iops,
-        avg(net_rx_bps)::numeric(14,2) as net_rx_bps,
-        avg(net_tx_bps)::numeric(14,2) as net_tx_bps
-      FROM skynet.node_metrics
-      WHERE node_id = $1
-        AND collected_at >= $2
-      GROUP BY 1
-      ORDER BY 1 ASC
-    `, [id, new Date(rawSegment ? rawSegment.fromMs : fromMs)]);
+    const result = await query(V1_NODE_METRICS_HISTORY_SQL(intervalMinutes), [id, new Date(rawSegment ? rawSegment.fromMs : fromMs)]);
 
     const rawPoints: MetricHistoryPoint[] = result.rows.map(row => ({
       timestamp: row.timestamp instanceof Date ? row.timestamp.toISOString() : new Date(row.timestamp).toISOString(),

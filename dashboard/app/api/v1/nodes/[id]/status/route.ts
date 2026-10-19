@@ -1,3 +1,4 @@
+import { V1_NODE_STATUS_CLIENT_HEIGHT_FALLBACK_SQL, V1_NODE_STATUS_CLIENT_HEIGHT_SQL, V1_NODE_STATUS_HISTORY_SQL, V1_NODE_STATUS_LATEST_SQL } from '@/lib/db/queries/node-metrics';
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { authenticateRequest, unauthorizedResponse, isDashboardReadRequest, notFoundResponse } from '@/lib/auth';
@@ -96,25 +97,7 @@ export async function GET(
 
     // Get latest metrics with new fields (including sentries for Issue #14)
     const metricsResult = await query(
-      `SELECT 
-        block_height, is_syncing, sync_percent, peer_count,
-        tx_pool_pending, tx_pool_queued, gas_price, client_version,
-        coinbase, cpu_percent, memory_percent, disk_percent,
-        disk_used_gb, disk_total_gb, rpc_latency_ms, collected_at,
-        ipv4, ipv6, os_type, os_release, os_arch, kernel_version,
-        client_type, node_type, security_score, security_issues,
-        chain_data_size, database_size, storage_type, storage_model,
-        -- iops_estimate is legacy and never written by any ingestion path; the
-        -- agent reports live IOPS into disk_iops (agent/main.go DiskIOPS ->
-        -- heartbeat INSERT). Coalesce so the storage panel shows real data.
-        COALESCE(iops_estimate, ROUND(disk_iops)::integer) AS iops_estimate,
-        mount_point, mount_percent, sentries,
-        consensus_epoch, consensus_round, consensus_v2, epoch_progress, chain_id,
-        health_score
-       FROM skynet.node_metrics 
-       WHERE node_id = $1 
-       ORDER BY collected_at DESC 
-       LIMIT 1`,
+      V1_NODE_STATUS_LATEST_SQL,
       [id]
     );
 
@@ -156,12 +139,7 @@ export async function GET(
     // small cap would truncate the window to a few seconds of span for those
     // nodes and starve the rate calculation.
     const rateSamplesResult = await query(
-      `SELECT block_height, collected_at
-       FROM skynet.node_metrics
-       WHERE node_id = $1
-       AND collected_at > NOW() - INTERVAL '15 minutes'
-       ORDER BY collected_at DESC
-       LIMIT 1000`,
+      V1_NODE_STATUS_HISTORY_SQL,
       [id]
     );
 
@@ -215,16 +193,11 @@ export async function GET(
     if (networkHeight === 0) {
       const networkHeightResult = chainId != null
         ? await query(
-            `SELECT COALESCE(MAX(block_height), 0) as network_height
-             FROM skynet.node_metrics
-             WHERE collected_at > NOW() - INTERVAL '5 minutes'
-               AND chain_id = $1`,
+            V1_NODE_STATUS_CLIENT_HEIGHT_SQL,
             [chainId]
           )
         : await query(
-            `SELECT COALESCE(MAX(block_height), 0) as network_height
-             FROM skynet.node_metrics
-             WHERE collected_at > NOW() - INTERVAL '5 minutes'`
+            V1_NODE_STATUS_CLIENT_HEIGHT_FALLBACK_SQL
           );
       networkHeight = parseInt(networkHeightResult.rows[0]?.network_height || '0');
     }

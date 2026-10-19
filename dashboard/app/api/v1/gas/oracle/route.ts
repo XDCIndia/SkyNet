@@ -1,3 +1,4 @@
+import { V1_GAS_ORACLE_SQL } from '@/lib/db/queries/node-metrics';
 import { NextRequest, NextResponse } from 'next/server';
 export const dynamic = 'force-dynamic';
 
@@ -55,12 +56,7 @@ async function computeOracle(network: XdcNetwork) {
 
   try {
     const metricsResult = await query(
-      `SELECT (metrics->>'gasPrice')::numeric AS gwei
-       FROM skynet.node_metrics
-       WHERE collected_at > NOW() - INTERVAL '10 minutes'
-         AND (metrics->>'gasPrice')::numeric > 0
-       ORDER BY collected_at DESC
-       LIMIT 500`
+      V1_GAS_ORACLE_SQL
     );
     samples = metricsResult.rows
       .map((r: { gwei: string | number }) => Number(r.gwei))

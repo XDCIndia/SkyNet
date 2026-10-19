@@ -1,3 +1,4 @@
+import { V1_NODE_DISK_SAMPLES_SQL } from '@/lib/db/queries/node-metrics';
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { authenticateRequest, unauthorizedResponse, isDashboardReadRequest, notFoundResponse } from '@/lib/auth';
@@ -98,11 +99,7 @@ export async function GET(
     // filtered to this single node_id, which idx_metrics_node_time
     // (node_id, collected_at DESC) covers directly.
     const metricsResult = await query(
-      `SELECT disk_percent, collected_at
-         FROM skynet.node_metrics
-        WHERE node_id = $1
-          AND collected_at >= $2
-        ORDER BY collected_at ASC`,
+      V1_NODE_DISK_SAMPLES_SQL,
       [id, new Date(rawSegment ? rawSegment.fromMs : fromMs)]
     );
 
