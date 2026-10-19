@@ -9,6 +9,7 @@ import fontWeightScale from './eslint-rules/font-weight-scale.js';
 import iconSizeTokens from './eslint-rules/icon-size-tokens.js';
 import borderRadiusTokens from './eslint-rules/border-radius-tokens.js';
 import noUndefinedCssVar from './eslint-rules/no-undefined-css-var.js';
+import noRawNodeMetrics from './eslint-rules/no-raw-node-metrics.js';
 import jsxA11y from 'eslint-plugin-jsx-a11y';
 
 export default [
@@ -76,6 +77,7 @@ export default [
           'no-undefined-css-var': noUndefinedCssVar,
         },
       },
+      'skynet-db': { rules: { 'no-raw-node-metrics': noRawNodeMetrics } },
       'jsx-a11y': jsxA11y,
     },
     rules: {
@@ -168,6 +170,10 @@ export default [
       // a class of silent visual failure the colour-literal rules cannot see:
       // there is no wrong colour to spot, just an absent one.
       'design-system/no-undefined-css-var': 'error',
+
+      // #1097: raw node_metrics SQL belongs in lib/db/queries/. warn until the
+      // remaining readers are migrated, then promote to error.
+      'skynet-db/no-raw-node-metrics': 'warn',
 
       // ── jsx-a11y (#149) ─────────────────────────────────────────────────────
       // Plugin added Sprint 14; codebase already clean so using 'error' severity
