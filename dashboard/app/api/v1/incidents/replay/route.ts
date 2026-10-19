@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { authenticateRequest, isDashboardReadRequest, unauthorizedResponse } from '@/lib/auth';
+import { INCIDENT_REPLAY_NODES_SQL } from '@/lib/db/queries/node-metrics';
 
 export const dynamic = 'force-dynamic';
 
@@ -45,32 +46,7 @@ export async function GET(request: NextRequest) {
     const nodeFilter = nodeIds?.length
       ? `WHERE n.id = ANY($2::uuid[])`
       : '';
-    const nodeQuery = `
-      SELECT DISTINCT ON (n.id)
-        n.id AS node_id,
-        n.name,
-        n.role,
-        n.location_lat,
-        n.location_lng,
-        n.location_country,
-        n.location_city,
-        nm.block_height,
-        nm.peer_count,
-        nm.is_syncing,
-        nm.sync_percent,
-        nm.health_score,
-        nm.cpu_percent,
-        nm.memory_percent,
-        nm.disk_percent,
-        nm.client_version,
-        nm.client_type,
-        nm.collected_at
-      FROM skynet.nodes n
-      LEFT JOIN skynet.node_metrics nm
-        ON nm.node_id = n.id AND nm.collected_at <= $1
-      ${nodeFilter}
-      ORDER BY n.id, nm.collected_at DESC NULLS LAST
-    `;
+    const nodeQuery = INCIDENT_REPLAY_NODES_SQL(nodeFilter);
     const nodeParams = nodeIds?.length ? [timestamp, nodeIds] : [timestamp];
     const nodesResult = await query(nodeQuery, nodeParams);
 

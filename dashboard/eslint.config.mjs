@@ -171,9 +171,9 @@ export default [
       // there is no wrong colour to spot, just an absent one.
       'design-system/no-undefined-css-var': 'error',
 
-      // #1097: raw node_metrics SQL belongs in lib/db/queries/. warn until the
-      // remaining readers are migrated, then promote to error.
-      'skynet-db/no-raw-node-metrics': 'warn',
+      // #1097: raw node_metrics SQL belongs in lib/db/queries/. Promoted to
+      // error once the readers were migrated (0 hits).
+      'skynet-db/no-raw-node-metrics': 'error',
 
       // ── jsx-a11y (#149) ─────────────────────────────────────────────────────
       // Plugin added Sprint 14; codebase already clean so using 'error' severity

@@ -8,6 +8,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
+import { V2_NETWORK_HEALTH_SQL } from '@/lib/db/queries/node-metrics';
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': process.env.CORS_ORIGINS || '*',
@@ -21,38 +22,7 @@ export async function OPTIONS() {
 
 export async function GET(_request: NextRequest) {
   try {
-    const result = await query(`
-      WITH latest AS (
-        SELECT DISTINCT ON (m.node_id)
-          m.node_id,
-          m.block_height,
-          m.peer_count,
-          m.sync_percent,
-          m.is_syncing,
-          m.collected_at,
-          n.last_heartbeat
-        FROM skynet.node_metrics m
-        JOIN skynet.nodes n ON n.id = m.node_id AND n.is_active = true
-        ORDER BY m.node_id, m.collected_at DESC
-      )
-      SELECT
-        COUNT(*)::int                                         AS total_nodes,
-        COUNT(*) FILTER (
-          WHERE last_heartbeat >= NOW() - INTERVAL '5 minutes'
-          AND NOT is_syncing
-        )::int                                                AS online_nodes,
-        COUNT(*) FILTER (
-          WHERE last_heartbeat < NOW() - INTERVAL '5 minutes'
-          OR last_heartbeat IS NULL
-        )::int                                                AS offline_nodes,
-        COUNT(*) FILTER (WHERE is_syncing)::int              AS syncing_nodes,
-        MAX(block_height)                                     AS max_block_height,
-        ROUND(AVG(block_height))::bigint                     AS avg_block_height,
-        ROUND(AVG(sync_percent)::numeric, 2)                 AS avg_sync_percent,
-        SUM(peer_count)::int                                  AS total_peers,
-        ROUND(AVG(peer_count)::numeric, 1)                   AS avg_peers
-      FROM latest
-    `);
+    const result = await query(V2_NETWORK_HEALTH_SQL);
 
     const row = result.rows[0] ?? {};
 

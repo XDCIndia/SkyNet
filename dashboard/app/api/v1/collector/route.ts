@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getCollectorStatus, startCollector, stopCollector } from '@/lib/collector';
 import { query } from '@/lib/db';
+import { COLLECTOR_LAST_RUN_SQL } from '@/lib/db/queries/node-metrics';
 import { authenticateRequest, hasPermission, unauthorizedResponse, forbiddenResponse } from '@/lib/auth';
 
 // Zod schema for collector action validation
@@ -23,7 +24,7 @@ export async function GET() {
     
     // Get last metric collection time
     const lastRunResult = await query(
-      'SELECT MAX(collected_at) as last_run FROM skynet.node_metrics'
+      COLLECTOR_LAST_RUN_SQL
     );
 
     return NextResponse.json({

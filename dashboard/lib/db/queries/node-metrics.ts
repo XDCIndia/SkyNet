@@ -1072,3 +1072,374 @@ export const V1_FLEET_STATUS_COUNTS_SQL = () => `
       LEFT JOIN peak_metrics pk ON n.id = pk.node_id
       WHERE n.is_active = true
     `;
+
+// ---- remaining app/api readers (#1097 slice 4). SQL text moved verbatim. ----
+
+export const FLEET_NODES_SQL = `
+      SELECT 
+        n.id,
+        n.name,
+        n.host,
+        n.role,
+        n.location_city,
+        n.location_country,
+        n.is_active,
+        m.block_height,
+        m.sync_percent,
+        m.peer_count,
+        h.cpu_percent,
+        h.memory_percent,
+        h.disk_percent,
+        m.rpc_latency_ms,
+        m.is_syncing,
+        m.collected_at as last_seen,
+        CASE
+          WHEN m.peer_count = 0 OR m.rpc_latency_ms > 5000 THEN 'offline'
+          WHEN m.sync_percent >= 99 AND m.peer_count >= 3 THEN 'online'
+          ELSE 'degraded'
+        END as status
+      FROM skynet.nodes n
+      -- #886: node_metrics is two streams (ethstats per-block chain events +
+      -- collector/agent host telemetry) sharing one schema; cpu/memory/disk
+      -- exist only on the host-telemetry stream. Split into one lateral join
+      -- per stream so a fresher chain-event row can never mask a real,
+      -- recent resource reading with null — see lib/node-metrics-stream.ts.
+      LEFT JOIN LATERAL (
+        SELECT block_height, sync_percent, peer_count, rpc_latency_ms,
+               is_syncing, collected_at
+        FROM skynet.node_metrics
+        WHERE node_id = n.id
+        ORDER BY collected_at DESC
+        LIMIT 1
+      ) m ON true
+      LEFT JOIN LATERAL (
+        SELECT cpu_percent, memory_percent, disk_percent
+        FROM skynet.node_metrics
+        WHERE node_id = n.id
+          AND ${HOST_TELEMETRY_SQL}
+        ORDER BY collected_at DESC
+        LIMIT 1
+      ) h ON true
+      WHERE n.is_active = true
+      ORDER BY n.role, n.name
+    `;
+
+export const FLEET_STATS_SQL = `
+      WITH latest_metrics AS (
+        SELECT DISTINCT ON (node_id) 
+          node_id, block_height, sync_percent, peer_count, rpc_latency_ms
+        FROM skynet.node_metrics
+        WHERE collected_at > NOW() - INTERVAL '5 minutes'
+        ORDER BY node_id, collected_at DESC
+      )
+      SELECT 
+        COUNT(*) as total_nodes,
+        COUNT(*) FILTER (WHERE sync_percent >= 99 AND peer_count >= 3) as healthy_nodes,
+        COUNT(*) FILTER (WHERE peer_count > 0 AND peer_count < 3 OR sync_percent < 99) as degraded_nodes,
+        COUNT(*) FILTER (WHERE peer_count = 0 OR rpc_latency_ms > 5000) as offline_nodes,
+        COALESCE(MAX(block_height), 0)::bigint as max_block_height,
+        COALESCE(AVG(peer_count), 0)::int as avg_peers,
+        COALESCE(AVG(sync_percent), 0)::numeric(5,2) as avg_sync
+      FROM latest_metrics
+    `;
+
+export const DIAG_DISK_USAGE_SQL = `
+          SELECT disk_percent, disk_used_gb, disk_total_gb
+          FROM skynet.node_metrics
+          WHERE node_id = $1
+            AND ${HOST_TELEMETRY_SQL}
+          ORDER BY collected_at DESC
+          LIMIT 1
+        `;
+
+export const DIAG_MEMORY_PERCENT_SQL = `
+          SELECT memory_percent
+          FROM skynet.node_metrics
+          WHERE node_id = $1
+            AND ${HOST_TELEMETRY_SQL}
+          ORDER BY collected_at DESC
+          LIMIT 1
+        `;
+
+export const SOCIAL_CARD_METRICS_SQL = `SELECT
+        AVG(block_height)::bigint as avg_block_height,
+        MAX(block_height)::bigint as max_block_height,
+        SUM(peer_count) as total_peers,
+        COUNT(DISTINCT node_id) as active_nodes
+      FROM skynet.node_metrics
+      WHERE collected_at > NOW() - INTERVAL '5 minutes'
+        AND chain_id = $1`;
+
+export const INCIDENT_REPLAY_NODES_SQL = (nodeFilter: string) => `
+      SELECT DISTINCT ON (n.id)
+        n.id AS node_id,
+        n.name,
+        n.role,
+        n.location_lat,
+        n.location_lng,
+        n.location_country,
+        n.location_city,
+        nm.block_height,
+        nm.peer_count,
+        nm.is_syncing,
+        nm.sync_percent,
+        nm.health_score,
+        nm.cpu_percent,
+        nm.memory_percent,
+        nm.disk_percent,
+        nm.client_version,
+        nm.client_type,
+        nm.collected_at
+      FROM skynet.nodes n
+      LEFT JOIN skynet.node_metrics nm
+        ON nm.node_id = n.id AND nm.collected_at <= $1
+      ${nodeFilter}
+      ORDER BY n.id, nm.collected_at DESC NULLS LAST
+    `;
+
+export const LEGACY_METRICS_FLEET_MAX_HEIGHT_SQL = `SELECT COALESCE(MAX(block_height), 0) as max_height
+         FROM skynet.node_metrics
+         WHERE collected_at > NOW() - INTERVAL '5 minutes'`;
+
+export const NODE_METRICS_BUCKETED_SQL = (bucketExpr: string, timeFilter: string) => `
+      WITH bucketed AS (
+        SELECT 
+          ${bucketExpr} as time_bucket,
+          AVG(block_height)::bigint as block_height,
+          AVG(sync_percent)::numeric(5,2) as sync_percent,
+          AVG(peer_count)::int as peer_count,
+          AVG(cpu_percent)::numeric(5,2) as cpu_percent,
+          AVG(memory_percent)::numeric(5,2) as memory_percent,
+          AVG(disk_percent)::numeric(5,2) as disk_percent,
+          AVG(rpc_latency_ms)::int as rpc_latency_ms,
+          BOOL_OR(is_syncing) as is_syncing,
+          COUNT(*) as sample_count
+        FROM skynet.node_metrics
+        WHERE node_id = $1 ${timeFilter}
+        GROUP BY time_bucket
+        ORDER BY time_bucket ASC
+      )
+      SELECT * FROM bucketed
+    `;
+
+export const NODES_LIST_LATEST_SQL = `
+      WITH latest_metrics AS (
+        SELECT DISTINCT ON (node_id)
+          node_id, block_height, sync_percent, peer_count, cpu_percent,
+          memory_percent, disk_percent, rpc_latency_ms, is_syncing,
+          client_version, collected_at
+        FROM skynet.node_metrics
+        WHERE collected_at > NOW() - INTERVAL '5 minutes'
+        ORDER BY node_id, collected_at DESC
+      )
+      SELECT 
+        n.*,
+        m.block_height,
+        m.sync_percent,
+        m.peer_count,
+        m.cpu_percent,
+        m.memory_percent,
+        m.disk_percent,
+        m.rpc_latency_ms,
+        m.is_syncing,
+        m.client_version,
+        m.collected_at as last_seen
+      FROM skynet.nodes n
+      LEFT JOIN latest_metrics m ON m.node_id = n.id
+      ORDER BY n.created_at DESC
+    `;
+
+export const V2_COSTS_NODES_SQL = `
+      SELECT
+        n.id,
+        n.name,
+        n.client_type,
+        n.network,
+        h.disk_used_gb,
+        h.disk_total_gb,
+        nm.peer_count,
+        nm.block_height,
+        nm.collected_at
+      FROM skynet.nodes n
+      LEFT JOIN LATERAL (
+        SELECT peer_count, block_height, collected_at
+        FROM skynet.node_metrics
+        WHERE node_id = n.id
+        ORDER BY collected_at DESC
+        LIMIT 1
+      ) nm ON true
+      -- #886: disk_used_gb/disk_total_gb (the whole point of this endpoint —
+      -- storage cost is estimated from them) exist ONLY on the host-
+      -- telemetry stream, never on ethstats' per-block chain-event rows.
+      -- Sourcing them from "the latest row regardless of stream" would
+      -- silently zero out a real, recent disk reading — and this endpoint
+      -- turns that directly into a dollar figure. See
+      -- lib/node-metrics-stream.ts.
+      LEFT JOIN LATERAL (
+        SELECT disk_used_gb, disk_total_gb
+        FROM skynet.node_metrics
+        WHERE node_id = n.id
+          AND ${HOST_TELEMETRY_SQL}
+        ORDER BY collected_at DESC
+        LIMIT 1
+      ) h ON true
+      WHERE n.is_active = true
+      ORDER BY n.name
+    `;
+
+export const V2_FLEET_HISTORY_SQL = (nodeIds?: unknown[] | null) => `
+      WITH buckets AS (
+        SELECT generate_series(
+          $1::timestamptz,
+          $2::timestamptz,
+          INTERVAL '1 minute' * $${nodeIds?.length ? 4 : 3}
+        ) AS bucket_end
+      ),
+      candidate_nodes AS (
+        SELECT id AS node_id
+        FROM skynet.nodes
+        ${nodeIds?.length ? 'WHERE id = ANY($3::uuid[])' : ''}
+      ),
+      latest_per_node AS (
+        SELECT
+          b.bucket_end,
+          n.node_id,
+          nm.health_score,
+          nm.block_height,
+          nm.peer_count
+        FROM buckets b
+        CROSS JOIN candidate_nodes n
+        JOIN LATERAL (
+          SELECT health_score, block_height, peer_count
+          FROM skynet.node_metrics
+          WHERE node_id = n.node_id
+            AND collected_at <= b.bucket_end
+            AND collected_at > b.bucket_end - INTERVAL '10 minutes'
+          ORDER BY collected_at DESC
+          LIMIT 1
+        ) nm ON true
+      )
+      SELECT
+        bucket_end,
+        COUNT(*) AS total,
+        COUNT(*) FILTER (WHERE health_score >= 80) AS online,
+        COUNT(*) FILTER (WHERE health_score >= 50 AND health_score < 80) AS degraded,
+        COUNT(*) FILTER (WHERE health_score < 50 OR health_score IS NULL) AS offline,
+        COALESCE(AVG(health_score), 0)::real AS avg_health,
+        COALESCE(AVG(block_height), 0)::bigint AS avg_block_height,
+        COALESCE(AVG(peer_count), 0)::real AS avg_peer_count
+      FROM latest_per_node
+      GROUP BY bucket_end
+      ORDER BY bucket_end;
+    `;
+
+export const V2_NETWORK_HEALTH_SQL = `
+      WITH latest AS (
+        SELECT DISTINCT ON (m.node_id)
+          m.node_id,
+          m.block_height,
+          m.peer_count,
+          m.sync_percent,
+          m.is_syncing,
+          m.collected_at,
+          n.last_heartbeat
+        FROM skynet.node_metrics m
+        JOIN skynet.nodes n ON n.id = m.node_id AND n.is_active = true
+        ORDER BY m.node_id, m.collected_at DESC
+      )
+      SELECT
+        COUNT(*)::int                                         AS total_nodes,
+        COUNT(*) FILTER (
+          WHERE last_heartbeat >= NOW() - INTERVAL '5 minutes'
+          AND NOT is_syncing
+        )::int                                                AS online_nodes,
+        COUNT(*) FILTER (
+          WHERE last_heartbeat < NOW() - INTERVAL '5 minutes'
+          OR last_heartbeat IS NULL
+        )::int                                                AS offline_nodes,
+        COUNT(*) FILTER (WHERE is_syncing)::int              AS syncing_nodes,
+        MAX(block_height)                                     AS max_block_height,
+        ROUND(AVG(block_height))::bigint                     AS avg_block_height,
+        ROUND(AVG(sync_percent)::numeric, 2)                 AS avg_sync_percent,
+        SUM(peer_count)::int                                  AS total_peers,
+        ROUND(AVG(peer_count)::numeric, 1)                   AS avg_peers
+      FROM latest
+    `;
+
+export const V2_NETWORK_HEIGHT_SQL = `
+      SELECT MAX(block_height) AS height
+      FROM skynet.node_metrics
+      WHERE collected_at > NOW() - INTERVAL '5 minutes'
+    `;
+
+export const V2_BENCHMARK_SQL = `
+    WITH latest_chain AS (
+      -- #886: chain-progress fields are written by BOTH node_metrics streams
+      -- (ethstats per-block events + collector/agent host telemetry) and
+      -- both correctly describe the node's current state.
+      SELECT DISTINCT ON (node_id)
+        node_id,
+        block_height,
+        sync_percent,
+        peer_count,
+        is_syncing,
+        rpc_latency_ms,
+        client_version,
+        collected_at
+      FROM skynet.node_metrics
+      WHERE collected_at > NOW() - INTERVAL '5 minutes'
+      ORDER BY node_id, collected_at DESC
+    ),
+    latest_host AS (
+      -- #886: cpu/memory/disk exist ONLY on the host-telemetry stream —
+      -- ethstats never sets them. See lib/node-metrics-stream.ts.
+      SELECT DISTINCT ON (node_id)
+        node_id,
+        cpu_percent,
+        memory_percent,
+        disk_percent
+      FROM skynet.node_metrics
+      WHERE collected_at > NOW() - INTERVAL '5 minutes'
+        AND ${HOST_TELEMETRY_SQL}
+      ORDER BY node_id, collected_at DESC
+    ),
+    prev_metrics AS (
+      SELECT DISTINCT ON (node_id)
+        node_id,
+        block_height as prev_block_height
+      FROM skynet.node_metrics
+      WHERE collected_at > NOW() - INTERVAL '10 minutes'
+        AND collected_at < NOW() - INTERVAL '5 minutes'
+      ORDER BY node_id, collected_at DESC
+    )
+    SELECT
+      n.id,
+      n.name,
+      n.host,
+      n.role,
+      n.network,
+      n.node_type,
+      n.client_type,
+      n.sync_percent AS node_sync_percent,
+      m.block_height,
+      m.sync_percent AS metric_sync_percent,
+      m.peer_count,
+      m.is_syncing,
+      h.cpu_percent,
+      h.memory_percent,
+      h.disk_percent,
+      m.rpc_latency_ms,
+      m.client_version,
+      m.collected_at,
+      pm.prev_block_height
+    FROM skynet.nodes n
+    LEFT JOIN latest_chain m ON n.id = m.node_id
+    LEFT JOIN latest_host h ON n.id = h.node_id
+    LEFT JOIN prev_metrics pm ON n.id = pm.node_id
+    WHERE n.is_active = true
+      AND ($1::text = 'all' OR n.network = $1)
+      AND ($2::text = 'all' OR n.role = $2)
+    ORDER BY n.name
+  `;
+
+export const COLLECTOR_LAST_RUN_SQL = 'SELECT MAX(collected_at) as last_run FROM skynet.node_metrics';
