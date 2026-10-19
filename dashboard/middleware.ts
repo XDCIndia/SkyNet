@@ -10,7 +10,7 @@ import {
   checkRateLimit,
   checkRateLimitRedis,
   createRateLimitHeaders,
-  getIdentifierForTier,
+  getRateLimitBuckets,
   determineRateLimitTier,
   getClientIP,
   isRateLimitingEnabled,
@@ -101,18 +101,20 @@ async function applyRateLimit(
   // Determine rate limit tier
   const tier = determineRateLimitTier(req.method, path, apiKey);
 
-  // Get appropriate identifier
-  const identifier = getIdentifierForTier(req, tier, apiKey);
-
-  // Try Redis-backed check first (#287)
-  const redisResult = await checkRateLimitRedis(identifier, tier);
-  if (redisResult !== null) {
-    return { limited: redisResult.limited, result: redisResult, source: 'redis' };
+  // #1091: always charge the per-IP bucket; a key bucket only adds on top.
+  let last: { limited: boolean; result?: ReturnType<typeof checkRateLimit>; source?: string } = { limited: false };
+  for (const { identifier, tier: bucketTier } of getRateLimitBuckets(req, tier, apiKey)) {
+    // Try Redis-backed check first (#287)
+    const redisResult = await checkRateLimitRedis(identifier, bucketTier);
+    if (redisResult !== null) {
+      last = { limited: redisResult.limited, result: redisResult, source: 'redis' };
+    } else {
+      const result = checkRateLimit(identifier, bucketTier);
+      last = { limited: result.limited, result, source: 'local' };
+    }
+    if (last.limited) return last;
   }
-
-  // Fall back to in-memory sliding window
-  const result = checkRateLimit(identifier, tier);
-  return { limited: result.limited, result, source: 'local' };
+  return last;
 }
 
 // =============================================================================
