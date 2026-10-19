@@ -146,8 +146,9 @@ function findUnguardedHandlers(stripped: string): string[] {
       line.match(/^(?:export\s+)?(?:async\s+)?function\s+(\w+)/) ||
       line.match(/^(?:export\s+)?const\s+(\w+)\s*=/);
     if (m) {
-      cur = { name: m[1], body: '' };
-      chunks.push(cur);
+      const next = { name: m[1] ?? '', body: '' };
+      chunks.push(next);
+      cur = next;
     }
     if (cur) cur.body += line + '\n';
   }
@@ -251,6 +252,11 @@ const WRITE_ROUTE_ALLOWLIST: AllowlistEntry[] = [
     relPath: 'app/api/cron/cleanup/route.ts',
     verdict: 'own-auth-mechanism',
     note: 'Fail-closed timing-safe compare against CRON_SECRET (refuses to run if unset, #536).',
+  },
+  {
+    relPath: 'app/api/cron/validator-performance/route.ts',
+    verdict: 'own-auth-mechanism',
+    note: 'Same CRON_SECRET timing-safe pattern as app/api/cron/cleanup/route.ts (#536, #1074).',
   },
   {
     relPath: 'app/api/cron/client-version-snapshot/route.ts',
@@ -418,13 +424,15 @@ describe('write-route auth guard (#1049, #1062)', () => {
     }
   });
 
-  it('does not let the allowlist silently grow beyond the 24 entries remaining after #1062', () => {
+  it('does not let the allowlist silently grow beyond the 25 justified entries', () => {
     // Shrink-only: #1062 fixed app/api/v2/telemetry/report (removed its
     // entry, count dropped 25 -> 24) instead of leaving it here as
     // permanent cover. A future PR that tries to add a new entry to hide a
     // new violation gets a nudge to open an issue and justify it here, the
     // same way KNOWN_PRE_EXISTING_GAPS works in table-writer-guard.
-    expect(WRITE_ROUTE_ALLOWLIST.length).toBe(24);
+    // 24 -> 25: #1074 added app/api/cron/validator-performance, which uses
+    // the same CRON_SECRET timing-safe gate as the other cron routes.
+    expect(WRITE_ROUTE_ALLOWLIST.length).toBe(25);
   });
 
   it('every allowlist entry corresponds to a real write-route file the scanner actually saw', () => {
