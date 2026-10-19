@@ -389,7 +389,7 @@ export default function FleetPage() {
   const fetchTopology = useCallback(async () => {
     try {
       setTopologyLoading(true);
-      const res = await fetch('/api/v2/fleet/peers', { cache: 'no-store' });
+      const res = await fetch('/api/v1/fleet/peers', { cache: 'no-store' });
       if (!res.ok) {
         setTopologyNodes([]);
         return;

@@ -65,7 +65,7 @@ export default function PeerInjectionWidget({ nodeId }: PeerInjectionWidgetProps
     setResult(null);
     setError(null);
     try {
-      const res = await fetchWithAdminAuth('/api/v2/peers/inject', {
+      const res = await fetchWithAdminAuth('/api/v1/peers/inject', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ nodeId, source: 'manual' }),
