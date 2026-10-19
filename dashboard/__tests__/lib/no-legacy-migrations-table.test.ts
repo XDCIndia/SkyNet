@@ -3,7 +3,7 @@
  * skynet.migrations table.
  *
  * skynet.migrations is created only by the deprecated `db:init:legacy` path
- * (lib/db/schema.sql / lib/db/schema-skynet.sql), never by any migration.
+ * (lib/db/schema.sql), never by any migration.
  * Migrations 111, 118 and 210 each ended with a self-registration statement
  * targeting that table:
  *

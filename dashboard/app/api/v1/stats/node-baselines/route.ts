@@ -41,7 +41,7 @@ const MAX_CHAIN_IDS = 50;
  * Response is keyed `${chainId}:${name}` rather than by `nodeRowKey` (which
  * needs `ip`, and the WS payload's `ip` is masked/frequently null for the
  * anon variant — see lib/stats-freshness.ts nodeRowKey's own doc comment).
- * `skynet.nodes` has a UNIQUE(name, chain_id) constraint (schema-skynet.sql
+ * `skynet.nodes` has a UNIQUE(name, chain_id) constraint (schema.sql
  * `nodes_name_chain_key`), so this key is guaranteed unique at the source;
  * the client re-keys onto `nodeRowKey(node)` when wiring the response into
  * StatsNodeTable's `nodeBaselines` prop.

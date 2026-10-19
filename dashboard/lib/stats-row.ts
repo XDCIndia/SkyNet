@@ -181,7 +181,7 @@ function median(values: number[]): number {
  * (never counted as 0); `unmeasured` only when NONE of the nodes reported
  * one at all.
  *
- * Units are left exactly as the client reported (see schema-skynet.sql —
+ * Units are left exactly as the client reported (see schema.sql —
  * BIGINT, no documented unit). Production values observed across clients on
  * the same chain range from 0 to 1,000,000 with no consistent wei/Gwei
  * scale, so converting would be a guess dressed up as a conversion; the

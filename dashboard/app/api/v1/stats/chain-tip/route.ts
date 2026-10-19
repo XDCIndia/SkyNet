@@ -11,7 +11,7 @@ interface ChainTipRow {
 }
 
 /** 31 rows -> 30 usable intervals, same-shaped anti-outlier filter as
- *  v_stats_network's own block_times CTE (schema-skynet.sql) but with NO
+ *  v_stats_network's own block_times CTE (schema.sql) but with NO
  *  freshness window — see this route's own doc comment below for why that
  *  matters. */
 const RECENT_BLOCK_LIMIT = 31;
@@ -26,7 +26,7 @@ const RECENT_BLOCK_LIMIT = 31;
  * such number because `v_stats_network.blocks_fresh`/`avg_block_time_ms` and
  * the `blocks` WS channel's per-chain `recent` window are ALL computed under
  * the identical `first_seen_at >= NOW() - INTERVAL '1 hour'` guard
- * (schema-skynet.sql `v_stats_network`'s `recent_blocks` CTE and
+ * (schema.sql `v_stats_network`'s `recent_blocks` CTE and
  * `v_stats_charts`) — the instant a chain has been stalled over an hour,
  * that guard excludes its last block from every existing client-visible
  * source. This route is deliberately UNGUARDED: `ORDER BY number DESC LIMIT
