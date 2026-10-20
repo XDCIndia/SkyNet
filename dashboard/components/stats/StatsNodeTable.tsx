@@ -1,5 +1,6 @@
 'use client';
 
+import { compactNodeName } from '@/lib/node-display-name';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronLeft,
@@ -1113,7 +1114,7 @@ function NodeTableRow({
           className="stats-row-name text-base font-medium text-[var(--text-primary)] max-w-[220px] truncate"
           title={node.name}
         >
-          {node.name}
+          {compactNodeName(node.name)}
           {isLatestProducerMatch && (
             <span
               title="This node's configured coinbase matches the chain's latest observed block producer. Coinbase can be shared by several nodes, so this shows consistency, not unique identification."
