@@ -103,7 +103,14 @@ export interface EthstatsNodeRecord {
   network?: string;
   clientVersion?: string;
   clientType: string;
+  /**
+   * The node's OWN configured coinbase — only ever from its own report
+   * (hello.info.coinbase). Never the block miner (#1207: mapping block.miner
+   * here stamped every node with whoever sealed its latest block).
+   */
   coinbase?: string;
+  /** Sealer of the reported block → skynet.stats_blocks.miner only. */
+  miner?: string;
   blockHeight?: number;
   blockHash?: string;
   peerCount?: number;
@@ -274,7 +281,8 @@ export function mapBlock(payload: BlockPayload): Partial<EthstatsNodeRecord> {
     name: payload.id,
     blockHeight: toInt(b.number),
     blockHash: b.hash || undefined,
-    coinbase: b.miner || undefined,
+    // #1207: the block's sealer, NOT this node's coinbase.
+    miner: b.miner || undefined,
     gasUsed: toInt(b.gasUsed),
     gasLimit: toInt(b.gasLimit),
     // keep difficulty as a string — values can exceed 2^53, DB column is NUMERIC
@@ -793,7 +801,7 @@ export async function upsertEthstatsNode(
         rec.chainId,
         rec.blockHeight ?? null,
         rec.blockHash,
-        rec.coinbase ?? null,
+        rec.miner ?? null,
         rec.txCount ?? null,
         rec.gasUsed ?? null,
         rec.gasLimit ?? null,

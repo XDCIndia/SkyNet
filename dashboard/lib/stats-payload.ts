@@ -117,6 +117,8 @@ export function buildNodesMessageData(
     blockHash: (row.block_hash as string | null) ?? null,
     peers: toNumOrNull(row.peer_count),
     pending: toNumOrNull(row.pending_tx),
+    queued: toNumOrNull(row.tx_pool_queued),
+    lastSeen: toIsoOrNull(row.last_seen),
     gasPrice: toNumOrNull(row.gas_price),
     latencyMs: toNumOrNull(row.rpc_latency_ms),
     active: Boolean(row.is_active),

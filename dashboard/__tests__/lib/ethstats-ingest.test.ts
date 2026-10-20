@@ -196,7 +196,9 @@ describe('mapBlock', () => {
     const r = mapBlock(payload);
     expect(r.blockHeight).toBe(12345678);
     expect(r.blockHash).toBe('0xabc');
-    expect(r.coinbase).toBe('0xminer');
+    // #1207: the sealer is the block's miner, never the reporting node's coinbase.
+    expect(r.miner).toBe('0xminer');
+    expect(r.coinbase).toBeUndefined();
   });
 
   it('coerces string block number', () => {
@@ -506,7 +508,7 @@ describe('upsertEthstatsNode', () => {
       clientType: 'geth',
       blockHeight: 55000000,
       blockHash: '0x' + 'ef'.repeat(32), // canonical — R9 format guard
-      coinbase: '0xminer',
+      miner: '0xminer',
       gasUsed: 84000,
       gasLimit: 30000000,
       difficulty: '99999999999999999999',
