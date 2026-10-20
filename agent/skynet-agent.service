@@ -1,0 +1,31 @@
+[Unit]
+Description=SkyNet node agent
+Documentation=https://github.com/XDCIndia/SkyNet/blob/main/agent/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/skynet-agent
+# Settings (XDCNET_API_KEY, XDCNET_NODE_ID, XDC_RPC_URL, ...). Leading "-" = optional.
+EnvironmentFile=-/etc/skynet/agent.env
+# StateDirectory creates /var/lib/skynet-agent owned by the service user.
+Environment=XDCNET_STATE_FILE=/var/lib/skynet-agent/state.json
+Environment=XDCNET_SPOOL_DIR=/var/lib/skynet-agent/spool
+StateDirectory=skynet-agent
+DynamicUser=yes
+Restart=on-failure
+RestartSec=5
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+# /proc and /sys stay readable (host metrics, XDC client discovery).
+# Add log/baseline paths read by --log-file / --config-baseline via ReadOnlyPaths= in a drop-in.
+
+[Install]
+WantedBy=multi-user.target

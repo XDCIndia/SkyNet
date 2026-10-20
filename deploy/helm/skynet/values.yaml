@@ -203,8 +203,9 @@ externalRedis:
 # ---------------------------------------------------------------------------
 # SkyNet agent (optional). Runs the Go heartbeat agent as a single-replica
 # StatefulSet, optionally with an XDC node sidecar container (#734).
-# NOTE: the agent has no published image yet — build and push one from
-# agent/ (see agent/README.md) and set agent.image.repository accordingly.
+# Image: built from agent/Dockerfile. Build with `make -C agent image`; push
+# with `make -C agent image PUSH=--push IMAGE=<repository>` (needs registry
+# login) and set agent.image.repository/tag to match.
 # ---------------------------------------------------------------------------
 agent:
   enabled: false
