@@ -1612,6 +1612,71 @@ paths:
       responses:
         '200':
           description: Active broadcasts (may be an empty list)
+  /api/v1/chain/block:
+    get:
+      summary: Block header and paginated tx list (issue #1217)
+      description: >-
+        Returns block header facts (number, hash, timestamp, gap, gasUsed,
+        miner, derivedTps) plus a paged slice of transaction hashes.
+        Fetches live from the chain's configured RPC endpoint.
+        limit is capped at 500.
+      parameters:
+        - name: chainId
+          in: query
+          required: true
+          schema:
+            type: integer
+        - name: number
+          in: query
+          required: true
+          schema:
+            type: integer
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Block data with tx hash page
+        '400':
+          description: Unknown chainId or missing/invalid parameters
+        '404':
+          description: Block not found
+        '502':
+          description: RPC error
+  /api/v1/chain/tx:
+    get:
+      summary: Transaction and receipt (issue #1217)
+      description: >-
+        Returns the transaction (from, to, value, nonce, gas, gasPrice) and
+        its receipt (status, gasUsed, blockNumber, transactionIndex).
+        Fetches live from the chain's configured RPC endpoint.
+      parameters:
+        - name: chainId
+          in: query
+          required: true
+          schema:
+            type: integer
+        - name: hash
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Transaction and receipt
+        '400':
+          description: Unknown chainId or invalid hash
+        '404':
+          description: Transaction not found
+        '502':
+          description: RPC error
   /api/v1/chain/events:
     get:
       summary: List decoded chain events

@@ -1,8 +1,10 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Server, Blocks, Clock, Zap, CheckCircle2, Globe } from 'lucide-react';
 import type { StatsNodesPayload } from '@/lib/hooks/useWebSocket';
+import { getChainConfig } from '@/lib/chains';
+import { blockLink } from '@/lib/block-link';
 
 export interface StatsSummaryTilesProps {
   nodes: StatsNodesPayload;
@@ -16,11 +18,24 @@ function average(values: Array<number | null>): number | null {
   return present.reduce((a, b) => a + b, 0) / present.length;
 }
 
+function fmtTps(n: number): string {
+  return n.toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+}
+
+interface BenchmarkData {
+  realtimeTps: number | null;
+  maxTps: { value: number; block: number } | null;
+  sustainedTps150: { value: number; fromBlock: number; toBlock: number } | null;
+}
+
 /**
  * Summary stat tiles for /stats (issue #479, T8).
- * Nodes (active/total) · Best Block · Avg Block Time · Avg Propagation ·
- * Last Committed · Networks — derived from the live `nodes` payload and
- * scoped to the selected network ('all' aggregates across networks).
+ * Nodes (active/total) · Best Block · Avg Block Time · TPS (single-chain) ·
+ * Avg Propagation · Last Committed · Networks — derived from the live
+ * `nodes` payload and scoped to the selected network.
+ *
+ * #1217: TPS tile added next to Avg Block Time for single-chain views.
+ * Values are clickable: explorer URL when available, else /stats/block page.
  */
 export default function StatsSummaryTiles({ nodes, selected, networkCount }: StatsSummaryTilesProps) {
   const stats = useMemo(() => {
@@ -71,6 +86,28 @@ export default function StatsSummaryTiles({ nodes, selected, networkCount }: Sta
     return { active, total, bestBlock, avgBlockTime, avgPropagation, lastCommitted, stale };
   }, [nodes, selected]);
 
+  // #1217: fetch benchmarks only for single-chain views.
+  const [bm, setBm] = useState<BenchmarkData | null>(null);
+  useEffect(() => {
+    if (selected === 'all') { setBm(null); return; }
+    let cancelled = false;
+    fetch(`/api/v1/network/benchmarks?chainId=${selected}`)
+      .then(r => r.json())
+      .then(res => {
+        if (cancelled || !res.success) return;
+        const d = res.data;
+        setBm({
+          realtimeTps: d.realtimeTps ?? null,
+          maxTps: d.maxTps ?? null,
+          sustainedTps150: d.sustainedTps150 ?? null,
+        });
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [selected]);
+
+  const explorerBaseUrl = selected !== 'all' ? (getChainConfig(selected).explorerBaseUrl ?? null) : null;
+
   const tiles = [
     {
       label: 'Nodes',
@@ -114,8 +151,16 @@ export default function StatsSummaryTiles({ nodes, selected, networkCount }: Sta
       : []),
   ];
 
+  // Column counts: TPS tile is inserted only for single-chain views.
+  const hasTpsTile = selected !== 'all';
+  const colClass = selected === 'all'
+    ? 'lg:grid-cols-6'
+    : hasTpsTile
+    ? 'lg:grid-cols-6'
+    : 'lg:grid-cols-5';
+
   return (
-    <div className={`grid grid-cols-2 sm:grid-cols-3 gap-3 ${selected === 'all' ? 'lg:grid-cols-6' : 'lg:grid-cols-5'}`}>
+    <div className={`grid grid-cols-2 sm:grid-cols-3 gap-3 ${colClass}`}>
       {tiles.map(({ label, value, icon, badge, title }) => (
         <div
           key={label}
@@ -136,6 +181,54 @@ export default function StatsSummaryTiles({ nodes, selected, networkCount }: Sta
           </div>
         </div>
       ))}
+
+      {/* #1217: TPS tile — single-chain only, placed after Avg Block Time group */}
+      {hasTpsTile && (
+        <div className="card-xdc col-span-2 sm:col-span-1">
+          <div className="flex items-center gap-2 mb-2 text-[var(--text-secondary)]">
+            <Zap className="w-5 h-5" aria-hidden="true" />
+            <span className="text-xs">TPS</span>
+          </div>
+          {!bm ? (
+            <div className="text-2xl font-medium font-mono-nums text-[var(--text-primary)]">—</div>
+          ) : (
+            <div className="space-y-1 min-w-0">
+              {bm.realtimeTps != null && (
+                <div className="text-2xl font-medium font-mono-nums text-[var(--text-primary)] leading-none">
+                  {fmtTps(bm.realtimeTps)}
+                  <span className="text-xs font-normal text-[var(--text-secondary)] ml-1">now</span>
+                </div>
+              )}
+              {bm.maxTps && (
+                <div className="text-sm text-[var(--text-secondary)] truncate">
+                  <a
+                    href={blockLink(selected as number, bm.maxTps.block, explorerBaseUrl)}
+                    target={explorerBaseUrl ? '_blank' : '_self'}
+                    rel={explorerBaseUrl ? 'noopener noreferrer' : undefined}
+                    className="text-[var(--accent-blue)] hover:underline"
+                    aria-label={`Max TPS ${fmtTps(bm.maxTps.value)} at block ${bm.maxTps.block.toLocaleString()}, view block details`}
+                  >
+                    {fmtTps(bm.maxTps.value)} @ #{bm.maxTps.block.toLocaleString()}
+                  </a>
+                </div>
+              )}
+              {bm.sustainedTps150 && (
+                <div className="text-xs text-[var(--text-secondary)] truncate">
+                  <a
+                    href={blockLink(selected as number, bm.sustainedTps150.fromBlock, explorerBaseUrl)}
+                    target={explorerBaseUrl ? '_blank' : '_self'}
+                    rel={explorerBaseUrl ? 'noopener noreferrer' : undefined}
+                    className="text-[var(--accent-blue)] hover:underline"
+                    aria-label={`Sustained 150-block TPS ${fmtTps(bm.sustainedTps150.value)} at blocks ${bm.sustainedTps150.fromBlock.toLocaleString()} to ${bm.sustainedTps150.toBlock.toLocaleString()}, view first block`}
+                  >
+                    {fmtTps(bm.sustainedTps150.value)} · #{bm.sustainedTps150.fromBlock.toLocaleString()}–{bm.sustainedTps150.toBlock.toLocaleString()}
+                  </a>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }
