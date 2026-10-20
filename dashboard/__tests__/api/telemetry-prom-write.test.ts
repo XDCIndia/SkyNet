@@ -2,6 +2,12 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import { POST } from '@/app/api/v2/telemetry/prom/write/route';
 import { mockPgPool, mockQuery } from '@/lib/test-utils';
+// #1141/#1152: denylist + signing lookups hit the pool; stub so these tests keep their ordered query queues.
+vi.mock('@/lib/ingest/denylist', () => ({ checkDenylist: async () => null }));
+vi.mock('@/lib/ingest/signing-state', () => ({
+  getSigningState: async () => ({ at: 0, secret: null, required: false }),
+  resetSigningCache: () => {},
+}));
 import { resetIngestionGuards } from '@/lib/ingestion-guard';
 
 // #634: Prometheus remote-write ingestion — including an end-to-end test that

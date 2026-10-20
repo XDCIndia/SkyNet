@@ -5,6 +5,7 @@ import { getPool } from '@/lib/db/pool';
 import { withTransaction } from '@/lib/db';
 import { broadcastNewBlock, broadcastNodeStatus } from '@/lib/websocket';
 import { authenticateRequest, unauthorizedResponse, forbiddenResponse } from '@/lib/auth';
+import { denylistRejection, signatureRejection } from '@/lib/ingest/request-guard';
 import { safeForLog } from '@/lib/logger';
 import { parseClient } from '@/lib/clients';
 import { isVersionMinorsBehind, latestVersionsByKey } from '@/lib/client-adoption';
@@ -116,12 +117,21 @@ type HeartbeatBody = z.infer<typeof HeartbeatSchema>;
 const pool = getPool();
 
 export async function POST(request: NextRequest) {
+  // #1141: denylist before auth/parse.
+  const denied = await denylistRejection(request);
+  if (denied) return denied;
+
   // #270 / #275: Require authentication on all heartbeat writes.
   const auth = await authenticateRequest(request);
   if (!auth.valid) {
     console.warn('[heartbeat] Auth fail:', auth.error, '| ip:', request.headers.get('x-forwarded-for') ?? 'unknown');
     return unauthorizedResponse(auth.error);
   }
+  // #1141 node-id rule + #1152 opt-in HMAC signature, both before the body is parsed.
+  const deniedNode = auth.nodeId ? await denylistRejection(request, auth.nodeId) : null;
+  if (deniedNode) return deniedNode;
+  const badSig = await signatureRejection(request);
+  if (badSig) return badSig;
 
   try {
     // Issue #38 / #164: parse JSON and validate via zod schema
@@ -412,6 +422,20 @@ export async function POST(request: NextRequest) {
             console.error('[heartbeat] Failed to persist config drift:', driftErr?.message);
           }
         }
+      }
+
+      // #1173: first valid authenticated heartbeat activates a pending public
+      // registration. SAVEPOINT-scoped: must not abort the cycle if migration 252
+      // has not been applied yet.
+      await client.query('SAVEPOINT sp_reg_activate');
+      try {
+        await client.query(
+          `UPDATE skynet.nodes SET is_active = true, registration_status = 'approved', updated_at = NOW()
+           WHERE id = $1 AND registration_status = 'pending'`,
+          [nodeId]
+        );
+      } catch {
+        await client.query('ROLLBACK TO SAVEPOINT sp_reg_activate');
       }
 
       // Sync timing: start tracking when node begins syncing
