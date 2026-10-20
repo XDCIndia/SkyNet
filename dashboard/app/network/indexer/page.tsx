@@ -53,6 +53,33 @@ interface ChainEventRow {
   indexedAt: string;
 }
 
+interface BackfillJob {
+  id: number;
+  chain_id: number;
+  from_block: string | number;
+  to_block: string | number;
+  cursor: string | number;
+  status: string;
+  error: string | null;
+}
+
+interface ReorgRow {
+  id: number;
+  chainId: number;
+  detectedAt: string;
+  depth: number;
+  forkBlock: number;
+  newHeadHash: string | null;
+  nodeIds: string[];
+  source: string;
+}
+
+function backfillPercent(j: BackfillJob): number {
+  const from = Number(j.from_block);
+  const total = Number(j.to_block) - from + 1;
+  return total > 0 ? Math.min(100, Math.max(0, Math.round(((Number(j.cursor) - from + 1) / total) * 100))) : 0;
+}
+
 interface StatusResponse {
   success: boolean;
   data?: {
@@ -95,15 +122,28 @@ export default function ChainIndexerPage() {
   const [storageReady, setStorageReady] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [jobs, setJobs] = useState<BackfillJob[]>([]);
+  const [reorgs, setReorgs] = useState<ReorgRow[]>([]);
+  const [minDepth, setMinDepth] = useState(1);
+  const [bfChain, setBfChain] = useState('50');
+  const [bfFrom, setBfFrom] = useState('');
+  const [bfTo, setBfTo] = useState('');
+  const [bfError, setBfError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [statusRes, eventsRes] = await Promise.all([
+      const [statusRes, eventsRes, jobsRes, reorgsRes] = await Promise.all([
         fetch('/api/v1/chain/indexer/status', { cache: 'no-store' }),
         fetch('/api/v1/chain/events?limit=25', { cache: 'no-store' }),
+        fetch('/api/v1/chain/indexer/backfill', { cache: 'no-store' }),
+        fetch(`/api/v1/network/reorgs?limit=25&minDepth=${minDepth}`, { cache: 'no-store' }),
       ]);
+      const jobsBody = await jobsRes.json().catch(() => null);
+      if (jobsRes.ok && jobsBody?.success) setJobs(jobsBody.data.jobs);
+      const reorgsBody = await reorgsRes.json().catch(() => null);
+      if (reorgsRes.ok && reorgsBody?.success) setReorgs(reorgsBody.data.events);
       const statusBody: StatusResponse = await statusRes.json();
       if (!statusRes.ok || !statusBody.success || !statusBody.data) {
         throw new Error(statusBody.error ?? `Status request failed (${statusRes.status})`);
@@ -121,7 +161,25 @@ export default function ChainIndexerPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [minDepth]);
+
+  const submitBackfill = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBfError(null);
+    const res = await fetch('/api/v1/chain/indexer/backfill', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chainId: Number(bfChain), fromBlock: Number(bfFrom), toBlock: Number(bfTo) }),
+    });
+    const body = await res.json().catch(() => null);
+    if (!res.ok || !body?.success) setBfError(body?.error ?? `Request failed (${res.status})`);
+    else load();
+  };
+
+  const cancelBackfill = async (id: number) => {
+    await fetch(`/api/v1/chain/indexer/backfill/${id}`, { method: 'DELETE' });
+    load();
+  };
 
   useEffect(() => {
     load();
@@ -221,6 +279,168 @@ export default function ChainIndexerPage() {
                   )}
                 </div>
               ))}
+            </div>
+          )}
+        </section>
+
+        <section aria-label="Historical backfill">
+          <h2 className="mb-2 text-sm font-medium text-[var(--text-primary)]">Backfill</h2>
+          <form onSubmit={submitBackfill} className="mb-3 flex flex-wrap items-end gap-2 text-xs">
+            <label className="flex flex-col gap-1 text-[var(--text-tertiary)]">
+              Chain
+              <input
+                type="number"
+                required
+                value={bfChain}
+                onChange={(e) => setBfChain(e.target.value)}
+                className="w-24 rounded-card border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 py-1 text-[var(--text-primary)]"
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-[var(--text-tertiary)]">
+              From block
+              <input
+                type="number"
+                required
+                min={0}
+                value={bfFrom}
+                onChange={(e) => setBfFrom(e.target.value)}
+                className="w-32 rounded-card border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 py-1 text-[var(--text-primary)]"
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-[var(--text-tertiary)]">
+              To block
+              <input
+                type="number"
+                required
+                min={0}
+                value={bfTo}
+                onChange={(e) => setBfTo(e.target.value)}
+                className="w-32 rounded-card border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 py-1 text-[var(--text-primary)]"
+              />
+            </label>
+            <button
+              type="submit"
+              className="rounded-card border border-[var(--border-subtle)] px-3 py-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
+            >
+              Start backfill
+            </button>
+          </form>
+          {bfError && (
+            <p role="alert" className="mb-2 text-xs text-red-500">
+              {bfError}
+            </p>
+          )}
+          {jobs.length === 0 ? (
+            <p className="text-xs text-[var(--text-tertiary)]">No backfill jobs.</p>
+          ) : (
+            <div className="overflow-x-auto rounded-nav border border-[var(--border-subtle)]">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-[var(--bg-card)] text-[var(--text-tertiary)]">
+                  <tr>
+                    <th className="px-3 py-2 font-medium">ID</th>
+                    <th className="px-3 py-2 font-medium">Chain</th>
+                    <th className="px-3 py-2 font-medium">Range</th>
+                    <th className="px-3 py-2 font-medium">Progress</th>
+                    <th className="px-3 py-2 font-medium">Status</th>
+                    <th className="px-3 py-2 font-medium">
+                      <span className="sr-only">Actions</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {jobs.map((j) => (
+                    <tr key={j.id} className="border-t border-[var(--border-subtle)]">
+                      <td className="px-3 py-2 font-mono text-[var(--text-secondary)]">{j.id}</td>
+                      <td className="px-3 py-2 text-[var(--text-secondary)]">{j.chain_id}</td>
+                      <td className="px-3 py-2 font-mono text-[var(--text-secondary)]">
+                        {Number(j.from_block).toLocaleString()}–{Number(j.to_block).toLocaleString()}
+                      </td>
+                      <td className="px-3 py-2 text-[var(--text-secondary)]">
+                        <progress
+                          value={backfillPercent(j)}
+                          max={100}
+                          aria-label={`Backfill ${j.id} progress`}
+                          className="mr-2 h-2 w-24 align-middle"
+                        />
+                        {backfillPercent(j)}%
+                      </td>
+                      <td className="px-3 py-2 text-[var(--text-secondary)]" title={j.error ?? undefined}>
+                        {j.status}
+                      </td>
+                      <td className="px-3 py-2">
+                        {(j.status === 'queued' || j.status === 'running') && (
+                          <button
+                            type="button"
+                            onClick={() => cancelBackfill(j.id)}
+                            aria-label={`Cancel backfill ${j.id}`}
+                            className="text-red-500 hover:underline"
+                          >
+                            Cancel
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+
+        <section aria-label="Chain reorgs">
+          <div className="mb-2 flex items-center gap-3">
+            <h2 className="text-sm font-medium text-[var(--text-primary)]">Reorgs</h2>
+            <label className="flex items-center gap-1 text-xs text-[var(--text-tertiary)]">
+              Min depth
+              <select
+                value={minDepth}
+                onChange={(e) => setMinDepth(Number(e.target.value))}
+                className="rounded-card border border-[var(--border-subtle)] bg-[var(--bg-card)] px-1 py-0.5 text-[var(--text-primary)]"
+              >
+                {[1, 2, 3, 5, 10].map((d) => (
+                  <option key={d} value={d}>
+                    {d}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          {reorgs.length === 0 ? (
+            <p className="text-xs text-[var(--text-tertiary)]">No reorgs recorded.</p>
+          ) : (
+            <div className="overflow-x-auto rounded-nav border border-[var(--border-subtle)]">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-[var(--bg-card)] text-[var(--text-tertiary)]">
+                  <tr>
+                    <th className="px-3 py-2 font-medium">Time</th>
+                    <th className="px-3 py-2 font-medium">Chain</th>
+                    <th className="px-3 py-2 font-medium">Depth</th>
+                    <th className="px-3 py-2 font-medium">Fork block</th>
+                    <th className="px-3 py-2 font-medium">New head</th>
+                    <th className="px-3 py-2 font-medium">Nodes</th>
+                    <th className="px-3 py-2 font-medium">Source</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {reorgs.map((r) => (
+                    <tr key={r.id} className="border-t border-[var(--border-subtle)]">
+                      <td className="px-3 py-2 text-[var(--text-secondary)]">
+                        {new Date(r.detectedAt).toLocaleString()}
+                      </td>
+                      <td className="px-3 py-2 text-[var(--text-secondary)]">{r.chainId || 'fleet'}</td>
+                      <td className="px-3 py-2 font-mono text-[var(--text-primary)]">{r.depth}</td>
+                      <td className="px-3 py-2 font-mono text-[var(--text-secondary)]">
+                        {fmtBlock(r.forkBlock)}
+                      </td>
+                      <td className="px-3 py-2 font-mono text-[var(--text-secondary)]">
+                        {shortHash(r.newHeadHash)}
+                      </td>
+                      <td className="px-3 py-2 text-[var(--text-secondary)]">{r.nodeIds.length}</td>
+                      <td className="px-3 py-2 text-[var(--text-secondary)]">{r.source}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           )}
         </section>

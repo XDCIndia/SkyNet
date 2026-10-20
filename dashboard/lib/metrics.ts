@@ -398,6 +398,22 @@ export function recordBridgeInvariantBreach(bridge: string): void {
   bridgeInvariantBreaches.labels(bridge).inc();
 }
 
+// ── Chain reorg depth (#1144) ────────────────────────────────────────────────
+export const chainReorgDepthMax = gauge({
+  name: 'chain_reorg_depth_max',
+  help: 'Deepest chain reorg recorded by this process, per chain',
+  labelNames: ['chain_id'] as const,
+  registers: [metricsRegistry],
+});
+
+const reorgDepthSeen = new Map<number, number>();
+export function setReorgDepthMax(chainId: number, depth: number): void {
+  if (depth > (reorgDepthSeen.get(chainId) ?? 0)) {
+    reorgDepthSeen.set(chainId, depth);
+    chainReorgDepthMax.labels(String(chainId)).set(depth);
+  }
+}
+
 export function recordCollectorCycle(): void {
   collectorCycles.inc();
 }
