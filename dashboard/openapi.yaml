@@ -906,6 +906,11 @@ paths:
       operationId: listAlerts
       tags: [v1, alerts]
       parameters:
+        - name: cursor
+          in: query
+          description: Opaque keyset cursor from a previous response's `next_cursor` (#1151). Invalid values return 400 INVALID_CURSOR. Takes precedence over `offset` where both exist.
+          schema:
+            type: string
         - name: status
           in: query
           schema:
@@ -2002,6 +2007,12 @@ paths:
         reads; groups never carry stack traces (see the fingerprint detail
         route).
       tags: [v1]
+      parameters:
+        - name: cursor
+          in: query
+          description: Opaque keyset cursor from a previous response's `next_cursor` (#1151). Invalid values return 400 INVALID_CURSOR. Takes precedence over `offset` where both exist.
+          schema:
+            type: string
       responses:
         '200':
           description: Success
@@ -2605,6 +2616,12 @@ paths:
     get:
       summary: List incidents
       tags: [v1]
+      parameters:
+        - name: cursor
+          in: query
+          description: Opaque keyset cursor from a previous response's `next_cursor` (#1151). Invalid values return 400 INVALID_CURSOR. Takes precedence over `offset` where both exist.
+          schema:
+            type: string
       responses:
         '200':
           description: Success
@@ -4214,6 +4231,12 @@ paths:
     get:
       summary: List registered nodes
       tags: [v1]
+      parameters:
+        - name: cursor
+          in: query
+          description: Opaque keyset cursor from a previous response's `next_cursor` (#1151). Invalid values return 400 INVALID_CURSOR. Takes precedence over `offset` where both exist.
+          schema:
+            type: string
       responses:
         '200':
           description: Success
@@ -7340,6 +7363,36 @@ paths:
           description: Unauthorized
         '404':
           description: Watch not found
+  /api/v1/widget/status:
+    get:
+      summary: Compact public status widget (#1167)
+      description: >-
+        Fixed-shape public status (`status`, `networks[]`, `updated_at`), cached 30 s.
+        `format=svg` returns an embeddable badge image, `format=html` an iframe badge.
+        CORS is open for GET/HEAD/OPTIONS without credentials; no sensitive data is returned.
+      tags: [v1, status]
+      security: []
+      parameters:
+        - name: format
+          in: query
+          schema:
+            type: string
+            enum: [json, svg, html]
+            default: json
+      responses:
+        '200':
+          description: Widget status (JSON, SVG or HTML)
+        '400':
+          description: Unknown format
+        '503':
+          description: Status unavailable
+    options:
+      summary: CORS preflight for widget status
+      tags: [v1, status]
+      security: []
+      responses:
+        '204':
+          description: Preflight accepted
   /api/v1/ws:
     get:
       summary: WebSocket upgrade endpoint for realtime updates

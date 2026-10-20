@@ -98,7 +98,7 @@ export class SkyNetClient {
     return this.request<T>('GET', path);
   }
 
-  private async request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  private async request<T>(method: string, path: string, body?: unknown, raw = false): Promise<T> {
     const url = `${this.baseUrl}${path.startsWith('/') ? path : `/${path}`}`;
     const headers: Record<string, string> = { Accept: 'application/json' };
     if (this.apiKey) headers.Authorization = `Bearer ${this.apiKey}`;
@@ -124,6 +124,7 @@ export class SkyNetClient {
           envelope?.code
         );
       }
+      if (raw) return envelope as T;
       return (envelope?.data ?? envelope) as T;
     } finally {
       clearTimeout(timer);
@@ -136,6 +137,43 @@ export class SkyNetClient {
         ts: new Date().toISOString(),
       });
     }
+  }
+
+  // ── Cursor pagination (#1151) ────────────────────────────────────────
+
+  /**
+   * Fetch one page of a cursor-paginated list route. Returns the rows and the
+   * opaque `nextCursor` (null on the last page).
+   */
+  async getPage<T = unknown>(
+    path: string,
+    query: Record<string, string | number | undefined> = {}
+  ): Promise<{ items: T[]; nextCursor: string | null }> {
+    const params = new URLSearchParams();
+    for (const [k, v] of Object.entries(query)) if (v !== undefined) params.set(k, String(v));
+    const qs = params.toString();
+    const env = (await this.request<Record<string, any>>(
+      'GET',
+      `${path}${qs ? `${path.includes('?') ? '&' : '?'}${qs}` : ''}`,
+      undefined,
+      true
+    )) ?? {};
+    const rows = [env.data?.logs, env.data, env.incidents, env.nodes, env.groups].find(Array.isArray);
+    const cursor = env.next_cursor ?? env.pagination?.next_cursor ?? env.data?.next_cursor ?? null;
+    return { items: (rows ?? []) as T[], nextCursor: typeof cursor === 'string' ? cursor : null };
+  }
+
+  /** Follow `next_cursor` until exhausted, yielding every row. */
+  async *paginate<T = unknown>(
+    path: string,
+    query: Record<string, string | number | undefined> = {}
+  ): AsyncGenerator<T, void, undefined> {
+    let cursor: string | undefined;
+    do {
+      const page = await this.getPage<T>(path, { ...query, cursor });
+      yield* page.items;
+      cursor = page.nextCursor ?? undefined;
+    } while (cursor);
   }
 
   // ── Usage self-metering (POST /api/v1/developer/usage) ───────────────
@@ -183,6 +221,11 @@ export class SkyNetClient {
   /** GET /api/v1/status */
   getStatus<T = unknown>(): Promise<T> {
     return this.get<T>('/api/v1/status');
+  }
+
+  /** GET /api/v1/widget/status — compact public { status, networks, updated_at }. */
+  getWidgetStatus<T = unknown>(): Promise<T> {
+    return this.get<T>('/api/v1/widget/status');
   }
 
   /** GET /api/v1/nodes */
