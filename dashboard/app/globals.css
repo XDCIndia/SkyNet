@@ -1143,3 +1143,63 @@ input::placeholder, textarea::placeholder {
   transform: translateY(-1px);
   box-shadow: var(--shadow-md-new);
 }
+
+/* #1213: /stats node table collapses to labelled cards below md (768px).
+   The thead stays in the accessibility tree (clipped, not display:none);
+   jsx-a11y forbids explicit row/cell roles, so header semantics rely on that once display
+   changes. Each cell prints its data-label before the value. */
+@media (max-width: 767px) {
+  .stats-node-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .stats-node-table,
+  .stats-node-table tbody,
+  .stats-node-table tr {
+    display: block;
+    width: 100%;
+  }
+  .stats-node-table tr {
+    padding: 8px 12px;
+  }
+  .stats-node-table td {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 2px 0;
+    max-width: none;
+    white-space: normal;
+  }
+  .stats-node-table td[data-label]::before {
+    content: attr(data-label);
+    flex: 0 0 auto;
+    font-size: 12px;
+    color: var(--text-tertiary);
+  }
+  .stats-node-table td.stats-row-ctl {
+    display: inline-flex;
+    padding-right: 8px;
+  }
+  .stats-node-table td.stats-row-name {
+    display: inline-flex;
+    justify-content: flex-start;
+    width: auto;
+  }
+  .stats-node-table td.stats-row-name::before {
+    content: none;
+  }
+  .stats-node-table td:empty {
+    display: none;
+  }
+  .stats-node-table td[colspan] {
+    display: block;
+  }
+  .stats-node-table td[colspan]::before {
+    content: none;
+  }
+}

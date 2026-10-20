@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import { useNodeTablePrefs } from './useNodeTablePrefs';
 import { HIDEABLE_COLUMNS, sortWithPins, type NodeSortKey } from '@/lib/node-table-prefs';
-import type { StatsNode } from '@/lib/hooks/useWebSocket';
+import type { StatsNode, StatsRecentBlock } from '@/lib/hooks/useWebSocket';
 import { parseClient, parseClientBuild } from '@/lib/clients';
 import { diffChangedNodeKeys, nodeRowKey } from '@/lib/stats-freshness';
 import { getChainConfig, listChains } from '@/lib/chains';
@@ -39,7 +39,17 @@ import {
 } from '@/lib/stats-row';
 import { resolveNodeEndpoints } from '@/lib/node-endpoints';
 import type { ObservedProducerSet, ValidatorSetCounts } from '@/lib/xdpos-panel';
-import { validatorRole, VALIDATOR_ROLE_LABEL, normAddr, type ValidatorRole } from '@/lib/stats-operator';
+import {
+  normAddr,
+  nodeTableRole,
+  unmonitoredMasternodes,
+  txpoolSummary,
+  NODE_ROLE_RANK,
+  NODE_ROLE_LABEL,
+  NODE_ROLE_TITLE,
+  type NodeTableRole,
+  type TxpoolSummary,
+} from '@/lib/stats-operator';
 import { formatDurationHuman } from '@/lib/chain-tip-age';
 import { deriveAddressSealingState, type SealingBasis } from '@/lib/observed-sealing';
 import type { Measured } from '@/lib/measured-contract';
@@ -179,6 +189,13 @@ export interface StatsNodeTableProps {
    * validator role as unmeasured ("—"), never a guess.
    */
   validatorSetsByChain?: Record<number, ValidatorSetCounts>;
+  /**
+   * #1213 — the `blocks` WS channel's per-chain recent-blocks ticker (newest
+   * first), reused for the Block column's age: a node's reported height is
+   * looked up in its chain's window and the recorded block timestamp gives
+   * the age. A height outside the window renders "—", never an estimate.
+   */
+  recentByChain?: Record<string, StatsRecentBlock[]> | null;
 }
 
 /** Pure helper: slice a sorted list into a page window. */
@@ -186,6 +203,34 @@ export function paginateNodes<T>(items: T[], page: number, pageSize: number): T[
   if (pageSize <= 0) return items;
   const start = (page - 1) * pageSize;
   return items.slice(start, start + pageSize);
+}
+
+/**
+ * #1213 — merge rank-ordered `nodes` with `extras` (unmonitored masternodes)
+ * so each extra lands right after the last node of its own rank: an extra of
+ * rank r is emitted before the first node whose rank exceeds r. A node with
+ * rank -1 (pinned) never has extras placed ahead of it. Extras left over
+ * (no node of a higher rank on this page) are appended only when `isLastPage`,
+ * so a multi-page chain lists each extra exactly once. Pure and exported for
+ * direct unit testing (same precedent as `paginateNodes`).
+ */
+export type InterleavedRow<T, E> = { kind: 'node'; item: T } | { kind: 'extra'; item: E };
+
+export function interleaveByRank<T, E>(
+  nodes: readonly T[],
+  rankOf: (n: T) => number,
+  extras: readonly { rank: number; item: E }[],
+  isLastPage: boolean
+): InterleavedRow<T, E>[] {
+  const pending = [...extras].sort((a, b) => a.rank - b.rank);
+  const out: InterleavedRow<T, E>[] = [];
+  for (const n of nodes) {
+    const r = rankOf(n);
+    while (pending.length > 0 && pending[0]!.rank < r) out.push({ kind: 'extra', item: pending.shift()!.item });
+    out.push({ kind: 'node', item: n });
+  }
+  if (isLastPage) for (const e of pending) out.push({ kind: 'extra', item: e.item });
+  return out;
 }
 
 /** The inputs that determine "is this still the same logical list?" (#872). */
@@ -712,33 +757,50 @@ function FlagsCell({ node, verdict, role }: { node: StatsNode; verdict: NodeVerd
  * one (lib/chains.ts explorerBaseUrl — never fabricate a link for a chain
  * with none). The full value moves to the expansion row.
  */
-const VALIDATOR_ROLE_TITLE: Record<ValidatorRole, string> = {
-  seated: "This node's own reported coinbase is in the chain's current seated masternode set (XDPoS_getMasternodesByNumber).",
-  standby: "This node's own reported coinbase is a Validator-contract candidate that is not seated this epoch.",
-  not_masternode: "This node's own reported coinbase is neither seated nor a Validator-contract candidate.",
-  not_seated:
-    "This node's own reported coinbase is not in the seated set. This chain's RPC exposes no standby/candidate list, so standby cannot be told apart from not-a-masternode.",
-  unmeasured: 'Unmeasured: no validator set for this chain, or this node reported no coinbase.',
-};
-
-const VALIDATOR_ROLE_CLASS: Record<ValidatorRole, string> = {
+const ROLE_CLASS: Record<NodeTableRole, string> = {
   seated: 'bg-[var(--success)]/15 text-[var(--success)]',
   standby: 'bg-[var(--accent-blue)]/15 text-[var(--accent-blue)]',
+  producer: 'border border-dashed border-[var(--accent-blue)] text-[var(--accent-blue)]',
   not_masternode: 'bg-[var(--bg-hover)] text-[var(--text-tertiary)]',
   not_seated: 'bg-[var(--bg-hover)] text-[var(--text-tertiary)]',
-  unmeasured: '',
+  unmeasured: 'text-[var(--text-tertiary)]',
 };
 
-/** #1207: seated / standby / not-a-masternode chip; renders nothing when unmeasured. */
-function ValidatorRoleChip({ role }: { role: ValidatorRole }) {
-  if (role === 'unmeasured') return null;
+/** #1213: the Role column — seated / standby / producer / full node, or "—" with its reason. */
+function RoleChip({ role }: { role: NodeTableRole }) {
   return (
     <span
-      title={VALIDATOR_ROLE_TITLE[role]}
-      className={`inline-flex items-center rounded-full px-1.5 py-0.5 text-xs font-medium ${VALIDATOR_ROLE_CLASS[role]}`}
+      title={NODE_ROLE_TITLE[role]}
+      aria-label={`Role: ${role === 'unmeasured' ? 'unmeasured' : NODE_ROLE_LABEL[role]}`}
+      className={`inline-flex items-center rounded-full px-1.5 py-0.5 text-xs font-medium ${ROLE_CLASS[role]}`}
     >
-      {VALIDATOR_ROLE_LABEL[role]}
+      {NODE_ROLE_LABEL[role]}
     </span>
+  );
+}
+
+/**
+ * Shared cell shell (#1213): `data-label` is what the narrow-screen card
+ * layout (app/globals.css `.stats-node-table`) prints before each value;
+ * the thead stays clipped (not display:none) so headers remain for assistive tech.
+ */
+function Td({
+  label,
+  className = '',
+  title,
+  colSpan,
+  children,
+}: {
+  label?: string;
+  className?: string;
+  title?: string;
+  colSpan?: number;
+  children?: React.ReactNode;
+}) {
+  return (
+    <td data-label={label} title={title} colSpan={colSpan} className={`px-3 py-1.5 ${className}`}>
+      {children}
+    </td>
   );
 }
 
@@ -746,12 +808,10 @@ function CoinbaseCell({
   node,
   shareCount,
   explorerBaseUrl,
-  role,
 }: {
-  node: StatsNode;
+  node: Pick<StatsNode, 'coinbase'>;
   shareCount: number;
   explorerBaseUrl: string | null;
-  role: ValidatorRole;
 }) {
   const [copied, setCopied] = useState(false);
   const copiedTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -812,7 +872,6 @@ function CoinbaseCell({
       >
         <Copy className="w-3 h-3" aria-hidden="true" />
       </button>
-      <ValidatorRoleChip role={role} />
       {explorerBaseUrl && (
         <a
           href={`${explorerBaseUrl}/address/${coinbase}`}
@@ -836,6 +895,8 @@ interface NodeTableRowProps {
    *  figure directly, so this can never contradict the verdict badge
    *  rendered alongside it. */
   behind: number | null;
+  /** #1213: age of the node's reported block from the chain's recent-blocks window; null = outside the window. */
+  blockAgeMs: number | null;
   rowNumber: number;
   flashing: boolean;
   flashGen: number;
@@ -862,11 +923,42 @@ interface NodeTableRowProps {
   hidden: ReadonlySet<string>;
   pinned: boolean;
   onTogglePin: () => void;
-  /** #1207: this row's chain validator set, or null when unmeasured. */
-  validatorSet: ValidatorSetCounts | null;
+  /** #1213: Role column value (validator set, else observed producer, else unmeasured). */
+  tableRole: NodeTableRole;
   /** #1207: last block sealed by this node's own coinbase (observed producers), or null. */
   lastSealed: { lastBlockNumber: number; lastBlockTs: string } | null;
   nowMs: number | null | undefined;
+}
+
+/** "N ago" from an ISO timestamp against the page's ticking clock; null when either is missing. */
+function agoText(iso: string | null | undefined, nowMs: number | null | undefined): string | null {
+  const t = iso ? Date.parse(iso) : NaN;
+  return nowMs != null && Number.isFinite(t) ? `${formatDurationHuman(Math.max(0, nowMs - t))} ago` : null;
+}
+
+function Dash({ title }: { title: string }) {
+  return (
+    <span className="text-[var(--text-tertiary)]" title={title}>
+      —
+    </span>
+  );
+}
+
+function LastSealedText({
+  lastSealed,
+  nowMs,
+}: {
+  lastSealed: { lastBlockNumber: number; lastBlockTs: string } | null;
+  nowMs: number | null | undefined;
+}) {
+  if (!lastSealed) return <Dash title="No block sealed by this coinbase in the observed window (or no coinbase reported)" />;
+  const ago = agoText(lastSealed.lastBlockTs, nowMs);
+  return (
+    <>
+      <span className="block">{`#${lastSealed.lastBlockNumber.toLocaleString()}`}</span>
+      {ago && <span className="block text-xs text-[var(--text-tertiary)]">{ago}</span>}
+    </>
+  );
 }
 
 /**
@@ -915,6 +1007,7 @@ interface NodeTableRowProps {
 function NodeTableRow({
   node,
   behind,
+  blockAgeMs,
   rowNumber,
   flashing,
   flashGen,
@@ -930,7 +1023,7 @@ function NodeTableRow({
   hidden,
   pinned,
   onTogglePin,
-  validatorSet,
+  tableRole,
   lastSealed,
   nowMs,
 }: NodeTableRowProps) {
@@ -960,14 +1053,10 @@ function NodeTableRow({
   // coinbase membership alone never asserts sealing, and why self-reported
   // mining alone never does either.
   const role = deriveNodeRole(node, client.name, producerAddresses, sealingState);
-  const vRole = validatorRole(node.coinbase, validatorSet);
-  const ago = (iso: string | null | undefined): string | null => {
-    const t = iso ? Date.parse(iso) : NaN;
-    return nowMs != null && Number.isFinite(t) ? `${formatDurationHuman(Math.max(0, nowMs - t))} ago` : null;
-  };
   const geoParts: string[] = [];
   if (node.country) geoParts.push(node.country);
   if (node.lat != null && node.lng != null) geoParts.push(`${node.lat.toFixed(2)}, ${node.lng.toFixed(2)}`);
+  const lastReport = agoText(node.lastSeen, nowMs);
 
   return (
     <>
@@ -977,7 +1066,7 @@ function NodeTableRow({
           isLatestProducerMatch ? ' bg-[var(--accent-blue)]/5' : ''
         }`}
       >
-        <td className="px-3 py-1.5 text-[var(--text-tertiary)] font-mono-nums">
+        <Td className="stats-row-ctl text-[var(--text-tertiary)] font-mono-nums">
           <span className="inline-flex items-center gap-1.5">
             {flashing && (
               <span
@@ -988,8 +1077,8 @@ function NodeTableRow({
             )}
             {rowNumber}
           </span>
-        </td>
-        <td className="px-3 py-1.5">
+        </Td>
+        <Td className="stats-row-ctl">
           <button
             type="button"
             onClick={onTogglePin}
@@ -1002,14 +1091,14 @@ function NodeTableRow({
           >
             <Pin className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
-        </td>
-        <td className="px-3 py-1.5">
+        </Td>
+        <Td className="stats-row-ctl">
           <button
             type="button"
             onClick={onToggleExpand}
             aria-expanded={expanded}
             aria-controls={expansionId}
-            aria-label={expanded ? 'Collapse row details' : 'Expand row details'}
+            aria-label={expanded ? `Collapse details for ${node.name}` : `Expand details for ${node.name}`}
             title={expanded ? 'Collapse details' : 'Expand details'}
             className="inline-flex items-center justify-center text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
           >
@@ -1018,9 +1107,10 @@ function NodeTableRow({
               aria-hidden="true"
             />
           </button>
-        </td>
-        <td
-          className="px-3 py-1.5 text-base font-medium text-[var(--text-primary)] max-w-[220px] truncate"
+        </Td>
+        <Td
+          label="Node"
+          className="stats-row-name text-base font-medium text-[var(--text-primary)] max-w-[220px] truncate"
           title={node.name}
         >
           {node.name}
@@ -1032,114 +1122,142 @@ function NodeTableRow({
               ★ latest producer
             </span>
           )}
-        </td>
+        </Td>
+        {!hidden.has('role') && (
+          <Td label="Role" className="whitespace-nowrap">
+            <RoleChip role={tableRole} />
+          </Td>
+        )}
         {!hidden.has('source') && (
-        <td className="px-3 py-1.5 whitespace-nowrap">
-          <NodeSourceBadge node={node} />
-        </td>
+          <Td label="Source" className="whitespace-nowrap">
+            <NodeSourceBadge node={node} />
+          </Td>
         )}
 
         {!hidden.has('coinbase') && (
-        <td className="px-3 py-1.5 whitespace-nowrap">
-          <CoinbaseCell
-            node={node}
-            shareCount={coinbaseShareCount}
-            explorerBaseUrl={chainCfg?.explorerBaseUrl ?? null}
-            role={vRole}
-          />
-        </td>
+          <Td label="Coinbase" className="whitespace-nowrap">
+            <CoinbaseCell node={node} shareCount={coinbaseShareCount} explorerBaseUrl={chainCfg?.explorerBaseUrl ?? null} />
+          </Td>
         )}
 
         {!hidden.has('client') && (
-        <td className="px-3 py-1.5 whitespace-nowrap">
-          <span className="text-sm font-medium text-[var(--text-primary)]">{client.name}</span>
-          {client.version && (
-            <span
-              className="block text-xs font-mono text-[var(--text-tertiary)] max-w-[200px] truncate"
-              title={build?.commit ? `${build.tag} · commit ${build.commit}` : build?.tag}
-            >
-              {build?.label ?? client.version}
-            </span>
-          )}
-        </td>
+          <Td label="Client" className="whitespace-nowrap">
+            <span className="text-sm font-medium text-[var(--text-primary)]">{client.name}</span>
+            {client.version && (
+              <span
+                className="block text-xs font-mono text-[var(--text-tertiary)] max-w-[200px] truncate"
+                title={build?.commit ? `${build.tag} · commit ${build.commit}` : build?.tag}
+              >
+                {build?.label ?? client.version}
+              </span>
+            )}
+          </Td>
         )}
 
         {!hidden.has('block') && (
-        <td className="px-3 py-1.5 font-mono-nums whitespace-nowrap">
-          <span>{node.blockNumber != null ? node.blockNumber.toLocaleString() : '—'}</span>
-          {behind != null && behind > 0 && (
-            <span className={`block text-xs ${behind > 100 ? 'text-[var(--critical)]' : 'text-[var(--warning)]'}`}>
-              {behind.toLocaleString()} behind
+          <Td label="Block" className="font-mono-nums whitespace-nowrap">
+            <span className="block">{node.blockNumber != null ? node.blockNumber.toLocaleString() : '—'}</span>
+            {behind != null && behind > 0 && (
+              <span className={`block text-xs ${behind > 100 ? 'text-[var(--critical)]' : 'text-[var(--warning)]'}`}>
+                {behind.toLocaleString()} behind
+              </span>
+            )}
+            <span
+              className="block text-xs text-[var(--text-tertiary)]"
+              title={
+                blockAgeMs != null
+                  ? 'Age of the reported block, from its recorded timestamp'
+                  : 'Block age unmeasured: the reported height is outside the recent-blocks window'
+              }
+            >
+              {blockAgeMs != null ? `${formatDurationHuman(blockAgeMs)} old` : '— age'}
             </span>
-          )}
-        </td>
+          </Td>
         )}
 
         {!hidden.has('committed') && (
-        <td className="px-3 py-1.5 font-mono-nums whitespace-nowrap">
-          {(() => {
-            const lag = committedLag(node);
-            if (lag == null) {
-              return (
-                <span className="text-[var(--text-tertiary)]" title="lastCommitted not reported by this node">
-                  —
-                </span>
-              );
-            }
-            const title = `Last committed #${node.lastCommitted?.number?.toLocaleString() ?? '—'}${
-              node.lastCommitted?.round != null ? ` · round ${node.lastCommitted.round}` : ''
-            }`;
-            return <span title={title}>{lag}</span>;
-          })()}
-        </td>
+          <Td label="Committed" className="font-mono-nums whitespace-nowrap">
+            {(() => {
+              const lag = committedLag(node);
+              if (lag == null) return <Dash title="lastCommitted not reported by this node" />;
+              const title = `Last committed #${node.lastCommitted?.number?.toLocaleString() ?? '—'}${
+                node.lastCommitted?.round != null ? ` · round ${node.lastCommitted.round}` : ''
+              }`;
+              return <span title={title}>{lag}</span>;
+            })()}
+          </Td>
         )}
 
         {!hidden.has('peers') && (
-        <td className="px-3 py-1.5 font-mono-nums">{node.peers ?? '—'}</td>
+          <Td label="Peers" className="font-mono-nums">
+            {node.peers ?? <Dash title="Peer count not reported by this node" />}
+          </Td>
         )}
 
         {!hidden.has('txpool') && (
-        <td className="px-3 py-1.5 font-mono-nums whitespace-nowrap">
-          {/* #1207: pending from ethstats/agent; queued only when the node's agent reports txpool_status. */}
-          <span className="block" title={node.pending != null ? 'Pending transactions in this node\'s txpool' : 'Pending not reported by this node'}>
-            {node.pending != null ? node.pending.toLocaleString() : '—'}
-          </span>
-          <span
-            className="block text-xs text-[var(--text-tertiary)]"
-            title={
-              node.queued != null
-                ? 'Queued (future-nonce) transactions in this node\'s txpool'
-                : 'Queued unmeasured: the ethstats protocol reports pending only; queued comes from an agent heartbeat (txpool_status)'
-            }
-          >
-            {node.queued != null ? `${node.queued.toLocaleString()} queued` : '— queued'}
-          </span>
-        </td>
+          <Td label="Txpool" className="font-mono-nums whitespace-nowrap">
+            {/* #1207: pending from ethstats/agent; queued only when the node's agent reports txpool_status. */}
+            <span
+              className="block"
+              title={node.pending != null ? "Pending transactions in this node's txpool" : 'Pending not reported by this node'}
+            >
+              {node.pending != null ? node.pending.toLocaleString() : '—'}
+            </span>
+            <span
+              className="block text-xs text-[var(--text-tertiary)]"
+              title={
+                node.queued != null
+                  ? "Queued (future-nonce) transactions in this node's txpool"
+                  : 'Queued unmeasured: the ethstats protocol reports pending only; queued comes from an agent heartbeat (txpool_status)'
+              }
+            >
+              {node.queued != null ? `${node.queued.toLocaleString()} queued` : '— queued'}
+            </span>
+          </Td>
         )}
 
         {!hidden.has('latency') && (
-        <td className="px-3 py-1.5 font-mono-nums text-[var(--text-tertiary)] whitespace-nowrap">
-          <span className="block">{node.latencyMs != null ? `${node.latencyMs}ms RPC` : '—'}</span>
-          <span className="block text-xs">
-            {node.propagationMs != null
-              ? node.propagationMs > 60000
-                ? '>60s propagation' // beyond the view's plausibility bound — don't render raw hours
-                : `${(Math.max(0, node.propagationMs) / 1000).toFixed(1)}s propagation`
-              : '—'}
-          </span>
-        </td>
+          <Td label="Propagation" className="font-mono-nums text-[var(--text-tertiary)] whitespace-nowrap">
+            <span className="block">
+              {node.propagationMs != null
+                ? node.propagationMs > 60000
+                  ? '>60s' // beyond the view's plausibility bound — don't render raw hours
+                  : `${(Math.max(0, node.propagationMs) / 1000).toFixed(1)}s`
+                : '—'}
+            </span>
+            <span className="block text-xs" title={node.latencyMs != null ? 'RPC latency' : 'RPC latency not reported'}>
+              {node.latencyMs != null ? `${node.latencyMs}ms RPC` : '— RPC'}
+            </span>
+          </Td>
+        )}
+
+        {!hidden.has('uptime') && (
+          <Td label="Uptime" className="font-mono-nums whitespace-nowrap">
+            {node.uptimePercent != null ? (
+              <span title="Self-reported uptime">{node.uptimePercent}%</span>
+            ) : (
+              <Dash title="Uptime not reported by this node" />
+            )}
+            {lastReport && <span className="block text-xs text-[var(--text-tertiary)]">seen {lastReport}</span>}
+          </Td>
+        )}
+
+        {!hidden.has('sealed') && (
+          <Td label="Last sealed" className="font-mono-nums whitespace-nowrap">
+            <LastSealedText lastSealed={lastSealed} nowMs={nowMs} />
+          </Td>
         )}
 
         {!hidden.has('flags') && (
-        <td className="px-3 py-1.5 whitespace-nowrap">
-          <FlagsCell node={node} verdict={verdict} role={role} />
-        </td>
+          <Td label="Flags" className="whitespace-nowrap stats-row-flags">
+            <FlagsCell node={node} verdict={verdict} role={role} />
+          </Td>
         )}
 
       </tr>
       {expanded && (
         <tr id={expansionId} className="bg-[var(--bg-hover)]/40">
-          <td colSpan={columnCount} className="px-3 py-2 text-xs text-[var(--text-secondary)]">
+          <Td colSpan={columnCount} className="py-2 text-xs text-[var(--text-secondary)]">
             <dl className="grid grid-cols-2 sm:grid-cols-3 gap-x-6 gap-y-1.5">
               <div>
                 <dt className="text-[var(--text-tertiary)]">Block hash</dt>
@@ -1159,26 +1277,11 @@ function NodeTableRow({
               </div>
               <div>
                 <dt className="text-[var(--text-tertiary)]">Last report</dt>
-                <dd>{ago(node.lastSeen) ?? '—'}</dd>
+                <dd>{lastReport ?? '—'}</dd>
               </div>
               <div>
-                <dt className="text-[var(--text-tertiary)]">Uptime (self-reported)</dt>
-                <dd>{node.uptimePercent != null ? `${node.uptimePercent}%` : '—'}</dd>
-              </div>
-              <div>
-                <dt className="text-[var(--text-tertiary)]">Masternode set</dt>
-                <dd title={VALIDATOR_ROLE_TITLE[vRole]}>
-                  {vRole === 'unmeasured' ? 'Unmeasured' : VALIDATOR_ROLE_LABEL[vRole]}
-                  {validatorSet?.epoch != null && vRole !== 'unmeasured' ? ` · epoch ${validatorSet.epoch}` : ''}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-[var(--text-tertiary)]">Last block sealed by this coinbase</dt>
-                <dd>
-                  {lastSealed
-                    ? `#${lastSealed.lastBlockNumber.toLocaleString()}${ago(lastSealed.lastBlockTs) ? ` · ${ago(lastSealed.lastBlockTs)}` : ''}`
-                    : '—'}
-                </dd>
+                <dt className="text-[var(--text-tertiary)]">Role</dt>
+                <dd title={NODE_ROLE_TITLE[tableRole]}>{tableRole === 'unmeasured' ? 'Unmeasured' : NODE_ROLE_LABEL[tableRole]}</dd>
               </div>
               <div>
                 <dt className="text-[var(--text-tertiary)]">IP (masked)</dt>
@@ -1221,81 +1324,98 @@ function NodeTableRow({
               {/* #942 part 3: operator registry lookup — never inferred as
                   ip:8545 (see lib/node-endpoints.ts). Pure client-side lookup,
                   no extra fetch: the registry is a committed TS module. */}
-              <div>
-                <dt className="text-[var(--text-tertiary)]">RPC endpoint</dt>
-                <dd className="font-mono break-all">
-                  {(() => {
-                    if (node.chainId == null) {
+              {(['rpcHostPort', 'wsHostPort'] as const).map((field) => (
+                <div key={field}>
+                  <dt className="text-[var(--text-tertiary)]">{field === 'rpcHostPort' ? 'RPC endpoint' : 'WS endpoint'}</dt>
+                  <dd className="font-mono break-all">
+                    {(() => {
+                      const resolved = node.chainId != null ? resolveNodeEndpoints(node.chainId, node.name) : null;
+                      if (resolved?.state === 'recorded' && resolved.endpoints[field]) return resolved.endpoints[field];
+                      const reason =
+                        resolved == null
+                          ? 'This node reported no chain id — the operator registry is keyed by chain id, so there is nothing to look up.'
+                          : resolved.state === 'unmeasured'
+                            ? resolved.reason
+                            : `No ${field === 'rpcHostPort' ? 'RPC' : 'WS'} endpoint recorded in the operator registry for this node.`;
                       return (
                         <span className="text-[var(--text-tertiary)] italic">
                           Unmeasured
                           <details className="mt-0.5 not-italic">
                             <summary className="cursor-pointer select-none underline decoration-dotted">why?</summary>
-                            <p className="mt-1">This node reported no chain id — the operator registry is keyed by chain id, so there is nothing to look up.</p>
+                            <p className="mt-1">{reason}</p>
                           </details>
                         </span>
                       );
-                    }
-                    const resolved = resolveNodeEndpoints(node.chainId, node.name);
-                    if (resolved.state === 'recorded' && resolved.endpoints.rpcHostPort) {
-                      return resolved.endpoints.rpcHostPort;
-                    }
-                    const reason =
-                      resolved.state === 'unmeasured'
-                        ? resolved.reason
-                        : 'No RPC endpoint recorded in the operator registry for this node.';
-                    return (
-                      <span className="text-[var(--text-tertiary)] italic">
-                        Unmeasured
-                        <details className="mt-0.5 not-italic">
-                          <summary className="cursor-pointer select-none underline decoration-dotted">why?</summary>
-                          <p className="mt-1">{reason}</p>
-                        </details>
-                      </span>
-                    );
-                  })()}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-[var(--text-tertiary)]">WS endpoint</dt>
-                <dd className="font-mono break-all">
-                  {(() => {
-                    if (node.chainId == null) {
-                      return (
-                        <span className="text-[var(--text-tertiary)] italic">
-                          Unmeasured
-                          <details className="mt-0.5 not-italic">
-                            <summary className="cursor-pointer select-none underline decoration-dotted">why?</summary>
-                            <p className="mt-1">This node reported no chain id — the operator registry is keyed by chain id, so there is nothing to look up.</p>
-                          </details>
-                        </span>
-                      );
-                    }
-                    const resolved = resolveNodeEndpoints(node.chainId, node.name);
-                    if (resolved.state === 'recorded' && resolved.endpoints.wsHostPort) {
-                      return resolved.endpoints.wsHostPort;
-                    }
-                    const reason =
-                      resolved.state === 'unmeasured'
-                        ? resolved.reason
-                        : 'No WS endpoint recorded in the operator registry for this node.';
-                    return (
-                      <span className="text-[var(--text-tertiary)] italic">
-                        Unmeasured
-                        <details className="mt-0.5 not-italic">
-                          <summary className="cursor-pointer select-none underline decoration-dotted">why?</summary>
-                          <p className="mt-1">{reason}</p>
-                        </details>
-                      </span>
-                    );
-                  })()}
-                </dd>
-              </div>
+                    })()}
+                  </dd>
+                </div>
+              ))}
             </dl>
-          </td>
+          </Td>
         </tr>
       )}
     </>
+  );
+}
+
+/**
+ * #1213 — a seated/standby masternode from the chain's validator set that NO
+ * monitored node reports as its coinbase. Rendered in the same table as the
+ * nodes so the chain's masternode set is read in one place; every telemetry
+ * cell is "—" because nothing measured it, and the row says so.
+ */
+function UnmonitoredMasternodeRow({
+  address,
+  role,
+  explorerBaseUrl,
+  lastSealed,
+  nowMs,
+  hidden,
+}: {
+  address: string;
+  role: 'seated' | 'standby';
+  explorerBaseUrl: string | null;
+  lastSealed: { lastBlockNumber: number; lastBlockTs: string } | null;
+  nowMs: number | null | undefined;
+  hidden: ReadonlySet<string>;
+}) {
+  const why = `${NODE_ROLE_LABEL[role]} masternode ${address}: no monitored node reports this coinbase, so block, peers, txpool, propagation, client and uptime are unmeasured.`;
+  const dash = <Dash title="Unmeasured: no monitored node reports this coinbase" />;
+  return (
+    <tr data-testid="unmonitored-masternode-row" className="bg-[var(--warning)]/5" title={why}>
+      <Td className="stats-row-ctl text-[var(--text-tertiary)]">
+        <span aria-hidden="true">·</span>
+      </Td>
+      <Td className="stats-row-ctl" />
+      <Td className="stats-row-ctl" />
+      <Td label="Node" className="stats-row-name max-w-[220px]">
+        <span className="text-sm italic text-[var(--warning)]">No monitored node</span>
+      </Td>
+      {!hidden.has('role') && (
+        <Td label="Role" className="whitespace-nowrap">
+          <RoleChip role={role} />
+        </Td>
+      )}
+      {!hidden.has('source') && <Td label="Source">{dash}</Td>}
+      {!hidden.has('coinbase') && (
+        <Td label="Coinbase" className="whitespace-nowrap">
+          <CoinbaseCell node={{ coinbase: address }} shareCount={0} explorerBaseUrl={explorerBaseUrl} />
+        </Td>
+      )}
+      {!hidden.has('client') && <Td label="Client">{dash}</Td>}
+      {!hidden.has('block') && <Td label="Block">{dash}</Td>}
+      {!hidden.has('committed') && <Td label="Committed">{dash}</Td>}
+      {!hidden.has('peers') && <Td label="Peers">{dash}</Td>}
+      {!hidden.has('txpool') && <Td label="Txpool">{dash}</Td>}
+      {!hidden.has('latency') && <Td label="Propagation">{dash}</Td>}
+      {!hidden.has('uptime') && <Td label="Uptime">{dash}</Td>}
+      {!hidden.has('sealed') && (
+        <Td label="Last sealed" className="font-mono-nums whitespace-nowrap">
+          <LastSealedText lastSealed={lastSealed} nowMs={nowMs} />
+        </Td>
+      )}
+      {!hidden.has('flags') && <Td label="Flags" className="stats-row-flags" />}
+    </tr>
   );
 }
 
@@ -1310,15 +1430,27 @@ function ChainHeaderRow({
   nodesOnChain,
   latestProducer,
   columnCount,
+  validatorSet,
+  unmonitored,
 }: {
   chainId: number;
   nodesOnChain: StatsNode[];
   latestProducer: string | null | undefined;
   columnCount: number;
+  /** #1213: this chain's validator set (null = unmeasured) and its masternodes with no monitored node. */
+  validatorSet: ValidatorSetCounts | null;
+  unmonitored: readonly { role: 'seated' | 'standby' }[];
 }) {
   const cfg = getChainConfig(chainId);
   const gasPrice = medianGasPrice(nodesOnChain);
   const country = uniformCountry(nodesOnChain);
+  // #1213 (ex-ChainOperatorPanel): per-node txpools are views of one shared
+  // mempool, so this is max/median over live reporters, never a sum.
+  const tx: TxpoolSummary = txpoolSummary(nodesOnChain);
+  const seatedTotal = validatorSet?.addresses?.length ?? 0;
+  const standbyTotal = validatorSet?.standbyAddresses?.length ?? 0;
+  const seatedMissing = unmonitored.filter((u) => u.role === 'seated').length;
+  const standbyMissing = unmonitored.length - seatedMissing;
 
   return (
     <tr className="bg-[var(--bg-header)]/70">
@@ -1329,6 +1461,28 @@ function ChainHeaderRow({
             <span className="text-[var(--text-tertiary)] font-normal">{`· chain ${chainId}`}</span>
           </span>
           <span className="text-[var(--text-tertiary)]">{nodesOnChain.length} nodes</span>
+          {validatorSet && seatedTotal > 0 ? (
+            <span
+              className={seatedMissing > 0 ? 'text-[var(--warning)]' : 'text-[var(--text-secondary)]'}
+              title={`Epoch ${validatorSet.epoch}: ${seatedTotal - seatedMissing} of ${seatedTotal} seated masternodes have a monitored node reporting that coinbase${
+                standbyTotal > 0 ? `; ${standbyTotal - standbyMissing} of ${standbyTotal} standby` : ''
+              }. Unmonitored masternodes are listed as rows below.`}
+            >
+              {`${seatedTotal - seatedMissing}/${seatedTotal} seated monitored${
+                standbyTotal > 0 ? ` · ${standbyTotal - standbyMissing}/${standbyTotal} standby` : ''
+              } · epoch ${validatorSet.epoch}`}
+            </span>
+          ) : (
+            <span className="text-[var(--text-tertiary)]" title="Validator set unmeasured for this chain — no seated/standby roles can be shown">
+              masternode set —
+            </span>
+          )}
+          <span
+            className="text-[var(--text-secondary)] font-mono-nums"
+            title={`Txpool over ${tx.pendingReporting} of ${tx.nodes} live nodes reporting pending (${tx.queuedReporting} reporting queued). Max/median, never summed: each node's pool is a view of one shared mempool.`}
+          >
+            {`txpool pending max ${tx.pendingMax?.toLocaleString() ?? '—'} · median ${tx.pendingMedian?.toLocaleString() ?? '—'} · queued max ${tx.queuedMax?.toLocaleString() ?? '—'}`}
+          </span>
           {/* #925 step 6: gas price moves to expansion-only — unitless and
               meaningless on private nets (same relocation ChainBoard's
               ChainFactsDisclosure already made for the chain board; this is
@@ -1478,6 +1632,7 @@ const COLUMNS: ColumnDef[] = [
   { key: 'pin', label: '', srOnlyLabel: 'Pin' },
   { key: 'expand', label: '', srOnlyLabel: 'Row details' },
   { key: 'node', label: 'Node' },
+  { key: 'role', label: 'Role' },
   { key: 'source', label: 'Source' },
   { key: 'coinbase', label: 'Coinbase' },
   { key: 'client', label: 'Client' },
@@ -1485,7 +1640,9 @@ const COLUMNS: ColumnDef[] = [
   { key: 'committed', label: 'Committed' },
   { key: 'peers', label: 'Peers' },
   { key: 'txpool', label: 'Txpool' },
-  { key: 'latency', label: 'Latency' },
+  { key: 'latency', label: 'Propagation' },
+  { key: 'uptime', label: 'Uptime' },
+  { key: 'sealed', label: 'Last sealed' },
   { key: 'flags', label: 'Flags' },
 ];
 
@@ -1508,6 +1665,7 @@ export default function StatsNodeTable({
   sealingWindowsByChain,
   nowMs,
   validatorSetsByChain,
+  recentByChain,
 }: StatsNodeTableProps) {
   // #942 part 1: per-chain lowercased producer-address Set, derived once
   // from the (optional) Measured<ObservedProducerSet> map — a plain Set is
@@ -1598,10 +1756,52 @@ export default function StatsNodeTable({
   const pinnedSet = useMemo(() => new Set(prefs.pinned), [prefs.pinned]);
   const hiddenSet = useMemo(() => new Set(prefs.hiddenColumns), [prefs.hiddenColumns]);
   const visibleColumns = useMemo(() => COLUMNS.filter(c => !hiddenSet.has(c.key)), [hiddenSet]);
-  const sorted = useMemo(
-    () => sortWithPins(effectiveNodes, pinnedSet, nodeRowKey, prefs.sortKey, prefs.sortDir),
-    [effectiveNodes, pinnedSet, prefs.sortKey, prefs.sortDir]
-  );
+
+  // #1213: one Role per row (validator set first, observed producers as the
+  // fallback, else unmeasured), memoised by row key so the sort's rankOf and
+  // the Role cell read the same value — never two classifications.
+  const roleByKey = useMemo(() => {
+    const map = new Map<string, NodeTableRole>();
+    for (const n of nodes) {
+      const set = n.chainId != null ? validatorSetsByChain?.[n.chainId] ?? null : null;
+      const producers = n.chainId != null ? producerAddressesByChain.get(n.chainId) : undefined;
+      map.set(nodeRowKey(n), nodeTableRole(n.coinbase, set, producers));
+    }
+    return map;
+  }, [nodes, validatorSetsByChain, producerAddressesByChain]);
+
+  // #1213 (ex-ChainOperatorPanel): seated/standby masternodes no node in the
+  // FULL list reports — rendered as rows of their chain's group, grouped by
+  // their role rank alongside the monitored masternodes.
+  const unmonitoredByChain = useMemo(() => {
+    const map = new Map<number, ReturnType<typeof unmonitoredMasternodes>>();
+    for (const [chainIdKey, set] of Object.entries(validatorSetsByChain ?? {})) {
+      const chainId = Number(chainIdKey);
+      const rows = unmonitoredMasternodes(set, nodes.filter((n) => n.chainId === chainId));
+      if (rows.length > 0) map.set(chainId, rows);
+    }
+    return map;
+  }, [validatorSetsByChain, nodes]);
+
+  // #1213: per-chain block number -> block timestamp from the recent-blocks
+  // ticker (15 newest per chain), for the Block column's age.
+  const blockTsByChain = useMemo(() => {
+    const map = new Map<number, Map<number, number>>();
+    for (const [chainIdKey, list] of Object.entries(recentByChain ?? {})) {
+      const inner = new Map<number, number>();
+      for (const b of list) {
+        const t = b.blockTs ? Date.parse(b.blockTs) : NaN;
+        if (Number.isFinite(t)) inner.set(b.number, t);
+      }
+      map.set(Number(chainIdKey), inner);
+    }
+    return map;
+  }, [recentByChain]);
+
+  const sorted = useMemo(() => {
+    const rankOf = (n: StatsNode) => NODE_ROLE_RANK[roleByKey.get(nodeRowKey(n)) ?? 'unmeasured'];
+    return sortWithPins(effectiveNodes, pinnedSet, nodeRowKey, prefs.sortKey, prefs.sortDir, rankOf);
+  }, [effectiveNodes, pinnedSet, prefs.sortKey, prefs.sortDir, roleByKey]);
 
   // #955 R6: the exceptions-only view (exceptionsFirst && !showAllNodes)
   // never paginates — measured live, 25/page while showing ~33 of 96 nodes
@@ -1803,8 +2003,8 @@ export default function StatsNodeTable({
           ))}
         </div>
       </details>
-      <table className="w-full text-sm tracking-[-0.15px]">
-        <caption className="sr-only">Network nodes — block, peer, txpool, latency and consensus status per node</caption>
+      <table className="stats-node-table w-full text-sm tracking-[-0.15px]">
+        <caption className="sr-only">Network nodes — role, coinbase, block, peers, txpool, propagation, uptime, last sealed block and status per node; masternodes without a monitored node are listed as rows</caption>
         <thead className="sticky top-0 bg-[var(--bg-header)] z-10">
           <tr className="border-b border-[var(--border-subtle)]">
             {visibleColumns.map(col => {
@@ -1857,17 +2057,44 @@ export default function StatsNodeTable({
               </td>
             </tr>
           )}
-          {pageGroups.map(group => (
-            <Fragment key={`chain-${group.chainId ?? 'none'}`}>
-              {group.chainId != null && (
+          {pageGroups.map(group => {
+            const chainId = group.chainId;
+            const extras = chainId != null ? unmonitoredByChain.get(chainId) ?? [] : [];
+            const explorerBaseUrl = chainId != null ? getChainConfig(chainId).explorerBaseUrl : null;
+            const rows = interleaveByRank(
+              group.nodes,
+              (n) => (pinnedSet.has(nodeRowKey(n)) ? -1 : NODE_ROLE_RANK[roleByKey.get(nodeRowKey(n)) ?? 'unmeasured']),
+              extras.map((e) => ({ rank: NODE_ROLE_RANK[e.role], item: e })),
+              page === totalPages
+            );
+            return (
+            <Fragment key={`chain-${chainId ?? 'none'}`}>
+              {chainId != null && (
                 <ChainHeaderRow
-                  chainId={group.chainId}
-                  nodesOnChain={nodesByChain.get(group.chainId) ?? group.nodes}
-                  latestProducer={latestProducers?.[group.chainId]}
+                  chainId={chainId}
+                  nodesOnChain={nodesByChain.get(chainId) ?? group.nodes}
+                  latestProducer={latestProducers?.[chainId]}
                   columnCount={visibleColumns.length}
+                  validatorSet={validatorSetsByChain?.[chainId] ?? null}
+                  unmonitored={extras}
                 />
               )}
-              {group.nodes.map(node => {
+              {rows.map((row) => {
+                if (row.kind === 'extra') {
+                  const { address, role } = row.item;
+                  return (
+                    <UnmonitoredMasternodeRow
+                      key={`unmonitored-${chainId}-${address}`}
+                      address={address}
+                      role={role}
+                      explorerBaseUrl={explorerBaseUrl}
+                      lastSealed={chainId != null ? lastProducedByChain.get(chainId)?.get(address) ?? null : null}
+                      nowMs={nowMs}
+                      hidden={hiddenSet}
+                    />
+                  );
+                }
+                const node = row.item;
                 const chainBest = node.chainId != null ? bestBlocks[node.chainId] : undefined;
                 const bestBlocksBehind =
                   chainBest != null && node.blockNumber != null
@@ -1890,6 +2117,11 @@ export default function StatsNodeTable({
                   coinbaseCountsLowerByChain,
                   nowMs
                 );
+                const blockTs =
+                  node.chainId != null && node.blockNumber != null
+                    ? blockTsByChain.get(node.chainId)?.get(node.blockNumber)
+                    : undefined;
+                const coinbaseLower = normAddr(node.coinbase);
                 return (
                   // #879: the row's identity is `rowKey` (nodeRowKey — stable,
                   // chainId-disambiguated) alone. It must never incorporate
@@ -1903,6 +2135,7 @@ export default function StatsNodeTable({
                     // verdict badge instead of two independently-computed
                     // numbers ever disagreeing — see its own doc comment.
                     behind={resolveDisplayBehind(bestBlocksBehind, verdict)}
+                    blockAgeMs={blockTs != null && nowMs != null ? Math.max(0, nowMs - blockTs) : null}
                     rowNumber={rowNumber}
                     flashing={flashing}
                     flashGen={flashGen}
@@ -1918,17 +2151,19 @@ export default function StatsNodeTable({
                     hidden={hiddenSet}
                     pinned={pinnedSet.has(rowKey)}
                     onTogglePin={() => togglePin(rowKey)}
-                    validatorSet={node.chainId != null ? validatorSetsByChain?.[node.chainId] ?? null : null}
-                    lastSealed={(() => {
-                      const a = normAddr(node.coinbase);
-                      return node.chainId != null && a ? lastProducedByChain.get(node.chainId)?.get(a) ?? null : null;
-                    })()}
+                    tableRole={roleByKey.get(rowKey) ?? 'unmeasured'}
+                    lastSealed={
+                      node.chainId != null && coinbaseLower
+                        ? lastProducedByChain.get(node.chainId)?.get(coinbaseLower) ?? null
+                        : null
+                    }
                     nowMs={nowMs}
                   />
                 );
               })}
             </Fragment>
-          ))}
+            );
+          })}
         </tbody>
       </table>
 

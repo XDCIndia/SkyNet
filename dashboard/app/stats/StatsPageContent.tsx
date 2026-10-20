@@ -14,7 +14,7 @@ import XdposConsensusPanel from '@/components/stats/XdposConsensusPanel';
 import BlockPropagationPanel from '@/components/stats/BlockPropagationPanel';
 import ForkBalPanel from '@/components/stats/ForkBalPanel';
 import TpsPanel from '@/components/stats/TpsPanel';
-import ChainOperatorPanel from '@/components/stats/ChainOperatorPanel';
+import StatsSummaryTiles from '@/components/stats/StatsSummaryTiles';
 import ChainLivenessBanner from '@/components/stats/ChainLivenessBanner';
 import StatsCharts from '@/components/stats/StatsCharts';
 import { LoadingState } from '@/components/ui/LoadingState';
@@ -583,15 +583,28 @@ export default function StatsPageContent({
   // is the one place the fact is now stated.
   const chartChainStalled = chartChainId != null && chainVerdictContext[chartChainId]?.liveness === 'stalled';
 
+  // #1213 page hierarchy: ① network header → ② health/KPIs → ③ consensus,
+  // forks, BAL → ④ nodes → ⑤ blocks, propagation, TPS. Every section below is
+  // gated the same way it was before the reorder (chain-only panels on
+  // chartChainId, stalled-chain suppression per #955 R5); only the order and
+  // the section headings changed. The section headings are plain <h2>s so
+  // the page outline is navigable by heading.
+  const chainName = chartChainId != null ? networkLabel(chartChainId) : null;
+
   return (
     <DashboardLayout>
-      <div className="p-4 sm:p-6 space-y-5 max-w-[1600px] mx-auto tracking-[-0.15px]">
+      <div className="p-4 sm:p-6 space-y-6 max-w-[1600px] mx-auto tracking-[-0.15px]">
 
-        {/* ① Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
+        {/* ① Network header */}
+        <header className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2.5 min-w-0">
             <Activity className={`${ICON_CARD} text-[var(--accent-blue)]`} aria-hidden="true" />
-            <h1 className="text-2xl font-medium text-[var(--text-primary)]">{tr('stats.title')}</h1>
+            <h1 className="text-2xl font-medium text-[var(--text-primary)] truncate">
+              {chainName ?? tr('stats.title')}
+            </h1>
+            {chartChainId != null && (
+              <span className="text-sm text-[var(--text-tertiary)] font-mono-nums">chain {chartChainId}</span>
+            )}
             <span
               role="status"
               aria-label={connected ? 'Live connection active' : 'Disconnected — reconnecting'}
@@ -601,29 +614,40 @@ export default function StatsPageContent({
               }`}
             />
           </div>
-          {/* aria-live="off": the latency text bumps with every nodes push —
-              a polite live region would re-announce the time forever. The
-              connection dot above (role="status") carries the meaningful
-              connectivity changes. */}
-          <span aria-live="off" className="inline-flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
-            {connected && lastNodesAt != null && now != null ? (
-              <>
-                {/* key={lastNodesAt} remounts the dot on each arrival so the
-                    pop animation re-runs — a visual heartbeat for the feed. */}
-                <span
-                  key={lastNodesAt}
-                  aria-hidden="true"
-                  className="inline-block w-1.5 h-1.5 rounded-full bg-[var(--success)] animate-live-pop"
-                />
-                LIVE · {formatAgo(now - lastNodesAt)}
-              </>
-            ) : connected ? (
-              'Waiting for first update…'
-            ) : (
-              'Connecting…'
+          <div className="flex items-center gap-4">
+            {selected !== 'all' && (
+              <button
+                type="button"
+                onClick={() => handleNetworkChange('all')}
+                className="inline-flex items-center gap-1 text-sm text-[var(--accent-blue)] hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-blue)]"
+              >
+                ← All chains
+              </button>
             )}
-          </span>
-        </div>
+            {/* aria-live="off": the latency text bumps with every nodes push —
+                a polite live region would re-announce the time forever. The
+                connection dot above (role="status") carries the meaningful
+                connectivity changes. */}
+            <span aria-live="off" className="inline-flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
+              {connected && lastNodesAt != null && now != null ? (
+                <>
+                  {/* key={lastNodesAt} remounts the dot on each arrival so the
+                      pop animation re-runs — a visual heartbeat for the feed. */}
+                  <span
+                    key={lastNodesAt}
+                    aria-hidden="true"
+                    className="inline-block w-1.5 h-1.5 rounded-full bg-[var(--success)] animate-live-pop"
+                  />
+                  LIVE · {formatAgo(now - lastNodesAt)}
+                </>
+              ) : connected ? (
+                'Waiting for first update…'
+              ) : (
+                'Connecting…'
+              )}
+            </span>
+          </div>
+        </header>
 
         {!nodes ? (
           /* Empty / loading state — no data yet (disconnected or first broadcast pending) */
@@ -662,221 +686,155 @@ export default function StatsPageContent({
           </div>
         ) : (
           <>
-            {/* ①a Fleet verdict line + attention list (#925 step 2) — above
-                everything else, fleet-wide, independent of `selected`. It
-                answers "is anything wrong right now" before the board answers
-                "where". Purely additive: nothing below changes behaviour. */}
-            <FleetVerdictPanel chains={fleetChainInputs} nodes={fleetNodeVerdicts} />
+            {/* ② Health / KPIs */}
+            <section aria-labelledby="stats-health" className="space-y-4">
+              <h2 id="stats-health" className="section-label">health</h2>
+              {/* Fleet verdict line + attention list (#925 step 2) — fleet-wide,
+                  independent of `selected`. It answers "is anything wrong right
+                  now" before the board answers "where". */}
+              <FleetVerdictPanel chains={fleetChainInputs} nodes={fleetNodeVerdicts} />
 
-            {/* ② Chain board (#925 step 3) — replaces the summary tiles and
-                the network selector as the page's primary navigation: one
-                row per chain with live nodes, attention-sorted (stalled ->
-                failing -> degraded -> quiet). Clicking a row calls
-                handleNetworkChange exactly like the old selector did, so
-                `?net=` deep links and the RT-SERVER-2 chain-scoped WS
-                subscription (the effect above) are unchanged.
-                Shown only for the fleet-wide view: once a specific chain is
-                selected, that same subscription narrows the `nodes`/`blocks`
-                payloads to ONE chain (see the effect above), so a board
-                needing every chain's data would silently go stale for every
-                chain but the selected one. The "All chains" link below is
-                the removed selector's replacement for getting back. */}
-            {selected === 'all' ? (
-              <ChainBoard
-                network={nodes.network ?? []}
-                nodes={nodes.nodes ?? []}
-                chainVerdictContext={chainVerdictContext}
-                nodeBaselines={nodeBaselines}
-                blocksCharts={blocks?.charts ?? null}
-                recentByChain={blocks?.recent ?? null}
-                coinbasesByChain={coinbasesByChain}
-                onSelectChain={handleNetworkChange}
-                now={now}
-              />
-            ) : (
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => handleNetworkChange('all')}
-                  className="inline-flex items-center gap-1 text-sm text-[var(--accent-blue)] hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-blue)]"
-                >
-                  ← All chains
-                </button>
-                <h2 className="text-base font-medium text-[var(--text-primary)]">{networkLabel(selected)}</h2>
+              {/* Chain-level stalled banner (#913 closing item) — reuses
+                  chainVerdictContext's Gate 0 liveness verbatim; 'unknown'
+                  when the chain has no verdict context yet, never silently
+                  treated as live. */}
+              {chartChainId != null && (
+                <ChainLivenessBanner
+                  chainId={chartChainId}
+                  chainLabel={networkLabel(chartChainId)}
+                  liveness={chainVerdictContext[chartChainId]?.liveness ?? 'unknown'}
+                />
+              )}
+
+              {/* KPI tiles for the selected chain (nodes, best block, block
+                  time, propagation, last committed) — reuses the summary
+                  tiles already derived from this same `nodes` payload. */}
+              {chartChainId != null && (
+                <StatsSummaryTiles nodes={nodes} selected={chartChainId} networkCount={chainIds.length} />
+              )}
+
+              {/* Chain board (#925 step 3) — the fleet view's primary
+                  navigation: one row per chain with live nodes, attention-
+                  sorted. Clicking a row calls handleNetworkChange exactly like
+                  the old selector did (`?net=` deep links and the RT-SERVER-2
+                  chain-scoped WS subscription are unchanged). Fleet view only:
+                  once a chain is selected the WS payload is narrowed to that
+                  chain, so a board needing every chain would silently go
+                  stale. The "← All chains" link in the header is the way back. */}
+              {selected === 'all' && (
+                <ChainBoard
+                  network={nodes.network ?? []}
+                  nodes={nodes.nodes ?? []}
+                  chainVerdictContext={chainVerdictContext}
+                  nodeBaselines={nodeBaselines}
+                  blocksCharts={blocks?.charts ?? null}
+                  recentByChain={blocks?.recent ?? null}
+                  coinbasesByChain={coinbasesByChain}
+                  onSelectChain={handleNetworkChange}
+                  now={now}
+                />
+              )}
+            </section>
+
+            {/* ③ Consensus / forks / BAL — chain-scoped. #955 R5: the XDPoS
+                panel is suppressed on a STALLED chain (its micro-state is moot
+                once Gate 0 already knows the chain is dead and the banner
+                above states it); the fork/BAL strip is block-schedule data and
+                still renders. */}
+            {chartChainId != null && (
+              <section aria-labelledby="stats-consensus" className="space-y-4">
+                <h2 id="stats-consensus" className="section-label">consensus</h2>
+                {!chartChainStalled && (
+                  <XdposConsensusPanel
+                    chainId={chartChainId}
+                    chainLabel={networkLabel(chartChainId)}
+                    blockNumber={bestBlocks[chartChainId] ?? null}
+                    latestProducer={latestProducers[chartChainId]}
+                    coinbaseCounts={coinbasesByChain[chartChainId]}
+                  />
+                )}
+                {/* #1192 G2/G3: active + next fork and the EIP-7928 BAL strip;
+                    renders nothing for chains without a block-gated fork schedule. */}
+                <ForkBalPanel chainId={chartChainId} chainLabel={networkLabel(chartChainId)} />
+              </section>
+            )}
+
+            {/* ④ Nodes — client coverage, then the merged node view (#1213:
+                roles, own coinbase, txpool, uptime, last sealed, and the
+                chain's unmonitored masternodes as rows; the chain header band
+                carries the txpool summary + masternode coverage that used to
+                be the separate operator panel). */}
+            <section aria-labelledby="stats-nodes" className="space-y-4">
+              <h2 id="stats-nodes" className="section-label">{tr('stats.nodes')}</h2>
+              {/* Client x chain matrix (#925 step 5) for the fleet view —
+                  gated to 'all' because the narrowed WS payload would collapse
+                  it to one column; the single-chain drill-in gets the compact
+                  strip (#972) instead, built on the same coverage rule. */}
+              {selected === 'all' ? (
+                <ClientChainMatrix entries={clientMatrixEntries} chainIds={freshChainIds} />
+              ) : (
+                <ChainClientStrip
+                  chainId={selected}
+                  chainLabel={networkLabel(selected)}
+                  entries={chainClientEntries}
+                  fleetEntries={chainClientFleetEntries}
+                />
+              )}
+              <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl overflow-hidden">
+                {/* #872: listId={selected} is the chain-filter identity signal
+                    StatsNodeTable uses to decide when to reset its pagination
+                    to page 1 — see the comment on StatsNodeTableProps.listId.
+                    filteredNodes is a new array reference on every ~10s WS
+                    broadcast regardless of whether the filter changed, so it
+                    is not itself a safe reset trigger. */}
+                <StatsNodeTable
+                  nodes={filteredNodes}
+                  bestBlocks={bestBlocks}
+                  latestProducers={latestProducers}
+                  listId={selected}
+                  chainVerdictContext={chainVerdictContext}
+                  nodeBaselines={nodeBaselines}
+                  nodeAdvancements={nodeAdvancements}
+                  // #925 step 4: 'all' mode only — a specific chain's drill-in
+                  // keeps today's full-census behaviour unchanged.
+                  exceptionsFirst={selected === 'all'}
+                  observedProducersByChain={observedProducersByChain}
+                  sealingWindowsByChain={sealingWindowsByChain}
+                  nowMs={now}
+                  validatorSetsByChain={validatorSetsByChain}
+                  recentByChain={blocks?.recent ?? null}
+                />
               </div>
-            )}
+            </section>
 
-            {/* ②a Recent blocks (RT-UI-1, revamped #916, collapsed #936):
-                chain-mode only now — fleet mode ('all') folded into the
-                chain board above (its chevron + Seen column). Rendering this
-                only for a concrete chain selection means the board's own
-                "All chains" view never carries a second, duplicate block
-                panel underneath it (#936 step 2's whole point).
-                #955 R5: also suppressed on a STALLED chain — an empty
-                Recent Blocks card restates "may be halted" one card above
-                the banner that already knows definitively; folded into the
-                banner instead of repeated. */}
-            {selected !== 'all' && !chartChainStalled && (
-              <RecentBlocks
-                recentByChain={blocks?.recent ?? null}
-                networks={nodes.network ?? []}
-                chainId={selected}
-                coinbasesByChain={coinbasesByChain}
-              />
-            )}
-
-            {/* ②a.1 Chain-level stalled banner (#913 closing item) — scoped to
-                the same effective single chain as the XDPoS/propagation
-                panels below (chartChainId). Reuses chainVerdictContext's
-                already-computed Gate 0 liveness verbatim; the component
-                fetches only the ONE new signal that's missing (unguarded
-                tip age) rather than re-deriving stalled/live. 'unknown' when
-                the chain has no verdict context yet (WS not loaded) — never
-                silently treated as live. */}
+            {/* ⑤ Blocks / propagation / TPS — chain-scoped. #955 R5: Recent
+                Blocks and propagation are suppressed on a STALLED chain
+                (nothing propagates on a dead chain; the banner already says
+                so); TPS is historical and still renders. StatsCharts collapses
+                to one line itself via `stale`. */}
             {chartChainId != null && (
-              <ChainLivenessBanner
-                chainId={chartChainId}
-                chainLabel={networkLabel(chartChainId)}
-                liveness={chainVerdictContext[chartChainId]?.liveness ?? 'unknown'}
-              />
-            )}
-
-            {/* ②a.5 XDPoS consensus panel (#913 phase 2) — chain-scoped, so it
-                follows the same effective single-chain context the charts/
-                recent-blocks ticker use (chartChainId: the selection).
-                #955 R5: suppressed on a STALLED chain — its own micro-state
-                is moot once Gate 0 already knows the whole chain is dead
-                (measured live: three "Unmeasured" tiles, an "Observed QC:
-                unmeasured" chip, a withdrawn rotation sequence and a
-                "Not measurable" footer, none of it new information beyond
-                the banner). Unaffected on a live chain, including a
-                live non-RPC one (34093) — this gate is on `liveness`, not
-                on whether an RPC is configured. */}
-            {chartChainId != null && !chartChainStalled && (
-              <XdposConsensusPanel
-                chainId={chartChainId}
-                chainLabel={networkLabel(chartChainId)}
-                blockNumber={bestBlocks[chartChainId] ?? null}
-                latestProducer={latestProducers[chartChainId]}
-                coinbaseCounts={coinbasesByChain[chartChainId]}
-              />
-            )}
-
-            {/* #1192 G2/G3: active + next fork and the EIP-7928 BAL strip; renders
-                nothing for chains without a block-gated fork schedule. */}
-            {chartChainId != null && (
-              <ForkBalPanel chainId={chartChainId} chainLabel={networkLabel(chartChainId)} />
-            )}
-
-            {/* #1207: txpool summary + seated-masternode coverage for the selected chain. */}
-            {chartChainId != null && (
-              <ChainOperatorPanel
-                chainLabel={networkLabel(chartChainId)}
-                nodes={filteredNodes}
-                validatorSet={chainValidatorSet}
-                validatorSetReason={
-                  validatorSet && validatorSet.chainId === chartChainId && !validatorSet.set.measured
-                    ? validatorSet.set.reason
-                    : null
-                }
-                producers={observedProducersByChain[chartChainId]}
-                nowMs={now}
-              />
-            )}
-
-            {/* #1206 T5: TPS card — max TPS @ block, sustained windows, theoretical ceiling. */}
-            {chartChainId != null && (
-              <TpsPanel
-                chainId={chartChainId}
-                explorerBaseUrl={getChainConfig(chartChainId).explorerBaseUrl}
-              />
-            )}
-
-            {/* ②a.6 Block propagation panel (#913 phase 4) — chain-scoped like
-                the XDPoS panel above, surfacing skynet.block_propagation
-                (5M+ rows, previously read by no view on /stats).
-                #955 R5: same stalled-chain suppression as the consensus
-                panel above — nothing propagates on a dead chain. */}
-            {chartChainId != null && !chartChainStalled && (
-              <BlockPropagationPanel chainId={chartChainId} chainLabel={networkLabel(chartChainId)} />
-            )}
-
-            {/* ②b Client x chain matrix (#925 step 5) — replaces the
-                per-chain ClientDiversity panel. Fleet-wide by construction:
-                clients as rows, EVERY fresh chain as a column, comparing
-                across chains at once — the design doc's hierarchy puts this
-                at the fleet level (position 4), same tier as the chain
-                board.
-                Gated to `selected === 'all'` for the same reason ChainBoard
-                is: RT-SERVER-2 narrows the WS `nodes` payload to ONE chain
-                once a chain is selected, so `freshChainIds`/`nodes.nodes`
-                (which this and the board both read) would silently collapse
-                to a one-column "matrix" — not wrong data, just the wrong
-                shape for what a matrix is for. UNCHANGED by #972 — do not
-                un-gate this; the per-chain answer below is additive, not a
-                replacement.
-                #972: the single-chain drill-in gets its own compact strip
-                instead — step 5 removed the old per-chain ClientDiversity
-                panel outright and left drill-in views with no client
-                information at all, losing the owner's original per-chain
-                "which clients are yet to sync on THIS network" ask. Reuses
-                computeClientCoverage() via buildChainClientStrip — same
-                single coverage rule as the matrix, so the two views can
-                never disagree about a chain's coverage. */}
-            {selected === 'all' ? (
-              <ClientChainMatrix entries={clientMatrixEntries} chainIds={freshChainIds} />
-            ) : (
-              <ChainClientStrip
-                chainId={selected}
-                chainLabel={networkLabel(selected)}
-                entries={chainClientEntries}
-                fleetEntries={chainClientFleetEntries}
-              />
-            )}
-
-            {/* ③ Node table heading — the network selector is removed
-                (#925 step 3); the chain board above and the "All chains"
-                link are now the only ways to change `selected`. */}
-            <h2 className="text-base font-medium text-[var(--text-secondary)]">{tr('stats.nodes')}</h2>
-
-            {/* ④ Node table */}
-            <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl overflow-hidden">
-              {/* #872: listId={selected} is the chain-filter identity signal
-                  StatsNodeTable uses to decide when to reset its pagination
-                  to page 1 — see the comment on StatsNodeTableProps.listId.
-                  filteredNodes is a new array reference on every ~10s WS
-                  broadcast regardless of whether the filter changed, so it
-                  is not itself a safe reset trigger. */}
-              <StatsNodeTable
-                nodes={filteredNodes}
-                bestBlocks={bestBlocks}
-                latestProducers={latestProducers}
-                listId={selected}
-                chainVerdictContext={chainVerdictContext}
-                nodeBaselines={nodeBaselines}
-                nodeAdvancements={nodeAdvancements}
-                // #925 step 4: 'all' mode only — a specific chain's drill-in
-                // keeps today's full-census behaviour unchanged.
-                exceptionsFirst={selected === 'all'}
-                observedProducersByChain={observedProducersByChain}
-                sealingWindowsByChain={sealingWindowsByChain}
-                nowMs={now}
-                validatorSetsByChain={validatorSetsByChain}
-              />
-            </div>
-
-            {/* ⑤ Charts (T11) — #954 R3: single-chain by construction, so
-                gated on chartChainId != null exactly like the panels above;
-                the fleet view ('all', chartChainId === null) renders none of
-                them rather than falling back to a "highest-block chain"
-                guess. */}
-            {chartChainId != null && (
-              <StatsCharts
-                series={chartSeries}
-                histogram={histogram}
-                chainLabel={networkLabel(chartChainId)}
-                stale={chartChainStale}
-              />
+              <section aria-labelledby="stats-blocks" className="space-y-4">
+                <h2 id="stats-blocks" className="section-label">blocks</h2>
+                {!chartChainStalled && (
+                  <RecentBlocks
+                    recentByChain={blocks?.recent ?? null}
+                    networks={nodes.network ?? []}
+                    chainId={chartChainId}
+                    coinbasesByChain={coinbasesByChain}
+                  />
+                )}
+                {!chartChainStalled && (
+                  <BlockPropagationPanel chainId={chartChainId} chainLabel={networkLabel(chartChainId)} />
+                )}
+                {/* #1206 T5: TPS card — max TPS @ block, sustained windows, theoretical ceiling. */}
+                <TpsPanel chainId={chartChainId} explorerBaseUrl={getChainConfig(chartChainId).explorerBaseUrl} />
+                <StatsCharts
+                  series={chartSeries}
+                  histogram={histogram}
+                  chainLabel={networkLabel(chartChainId)}
+                  stale={chartChainStale}
+                />
+              </section>
             )}
 
             {/* World map — cut (#925 step 6). Masked IPs + co-located

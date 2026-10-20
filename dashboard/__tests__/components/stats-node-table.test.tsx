@@ -434,11 +434,11 @@ describe('de-duplication: dropped columns never render (#913)', () => {
     expect(html).not.toContain('>Pending<');
   });
 
-  it('drops uptimePercent entirely — no "Uptime" column header', () => {
+  it('#1213 reinstates Uptime as a measured-or-dash column (owner request; was dropped by #913)', () => {
     const nodes = [makeNode({ name: 'n', uptimePercent: 99.9 })];
     const html = renderToString(<StatsNodeTable nodes={nodes} bestBlocks={{}} pageSize={25} />);
-    expect(html).not.toContain('>Uptime<');
-    expect(html).not.toContain('99.9%');
+    expect(html).toContain('>Uptime<');
+    expect(html).toContain('99.9');
   });
 
   it('drops the always-true "Active" dot — no "Active" text for a nominal row', () => {
@@ -459,10 +459,10 @@ describe('de-duplication: dropped columns never render (#913)', () => {
     expect(html).toContain('Syncing');
   });
 
-  it('has exactly 11 column headers (the 7 kept measurement columns + #, expand, Source, Flags)', () => {
+  it('renders the merged column set (#913 kept columns + #1213 Role/Txpool/Uptime/Last sealed)', () => {
     const nodes = [makeNode({ name: 'n' })];
     const html = renderToString(<StatsNodeTable nodes={nodes} bestBlocks={{}} pageSize={25} />);
-    for (const label of ['Node', 'Source', 'Coinbase', 'Client', 'Block', 'Committed', 'Peers', 'Latency', 'Flags']) {
+    for (const label of ['Node', 'Role', 'Source', 'Coinbase', 'Client', 'Block', 'Committed', 'Peers', 'Txpool', 'Propagation', 'Uptime', 'Last sealed', 'Flags']) {
       expect(html).toContain(`>${label}<`);
     }
   });
@@ -778,7 +778,7 @@ describe('expansion row (#913 deliverable 2)', () => {
     const nodes = [makeNode({ name: 'n' })];
     const html = renderToString(<StatsNodeTable nodes={nodes} bestBlocks={{}} pageSize={25} />);
     expect(html).toContain('aria-expanded="false"');
-    expect(html).toContain('Expand row details');
+    expect(html).toContain('Expand details for n');
   });
 });
 

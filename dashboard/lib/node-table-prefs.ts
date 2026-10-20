@@ -12,6 +12,7 @@ export type NodeSortDir = 'asc' | 'desc';
 
 /** Columns a viewer may hide. rownum/pin/expand/node always stay. */
 export const HIDEABLE_COLUMNS = [
+  'role',
   'source',
   'coinbase',
   'client',
@@ -20,6 +21,8 @@ export const HIDEABLE_COLUMNS = [
   'peers',
   'txpool',
   'latency',
+  'uptime',
+  'sealed',
   'flags',
 ] as const;
 
@@ -84,22 +87,29 @@ function sortValue(n: Sortable, key: NodeSortKey): number | string | null {
 }
 
 /**
- * Pinned rows first, then by the chosen key; nulls always last regardless of
- * direction. Pinned ids absent from `nodes` are simply ignored (never
- * removed from storage). Stable for equal keys.
+ * Pinned rows first, then by `rankOf` (#1213: masternodes before full nodes —
+ * lower rank first, omitted = no grouping), then by the chosen key; nulls
+ * always last regardless of direction. Pinned ids absent from `nodes` are
+ * simply ignored (never removed from storage). Stable for equal keys.
  */
 export function sortWithPins<T extends Sortable>(
   nodes: readonly T[],
   pinned: ReadonlySet<string>,
   keyOf: (n: T) => string,
   sortKey: NodeSortKey,
-  sortDir: NodeSortDir
+  sortDir: NodeSortDir,
+  rankOf?: (n: T) => number
 ): T[] {
   const dir = sortDir === 'asc' ? 1 : -1;
   return [...nodes].sort((a, b) => {
     const pa = pinned.has(keyOf(a));
     const pb = pinned.has(keyOf(b));
     if (pa !== pb) return pa ? -1 : 1;
+    if (rankOf) {
+      const ra = rankOf(a);
+      const rb = rankOf(b);
+      if (ra !== rb) return ra - rb;
+    }
     const va = sortValue(a, sortKey);
     const vb = sortValue(b, sortKey);
     if (va == null && vb == null) return 0;

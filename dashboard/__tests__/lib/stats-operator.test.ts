@@ -13,7 +13,15 @@ const { rpcCallForChain, chainSpecificRpcUrl } = vi.hoisted(() => ({
 vi.mock('@/lib/rpc', () => ({ rpcCallForChain, chainSpecificRpcUrl }));
 vi.mock('@/lib/logger', () => ({ logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() } }));
 
-import { validatorRole, txpoolSummary, seatedCoverage, lastSealedBy } from '@/lib/stats-operator';
+import {
+  validatorRole,
+  txpoolSummary,
+  seatedCoverage,
+  lastSealedBy,
+  nodeTableRole,
+  unmonitoredMasternodes,
+  NODE_ROLE_RANK,
+} from '@/lib/stats-operator';
 import { parseMasternodesSnapshot, collectChainMasternodeSnapshot } from '@/lib/chain-masternode-snapshot';
 import { decodeAddressArray } from '@/lib/treasury-watch';
 import { buildNodesMessageData } from '@/lib/stats-payload';
@@ -59,6 +67,37 @@ describe('validatorRole', () => {
     expect(validatorRole(null, SET)).toBe('unmeasured');
     expect(validatorRole(SEATED[0], null)).toBe('unmeasured');
     expect(validatorRole(SEATED[0], { ...SET, addresses: [] })).toBe('unmeasured');
+  });
+});
+
+describe('nodeTableRole / unmonitoredMasternodes (#1213)', () => {
+  it('uses the validator set when measured, observed producers as the fallback, else unmeasured', () => {
+    const producers = new Set([SEATED[0]!, '0x' + 'ab'.repeat(20)]);
+    expect(nodeTableRole(SEATED[0], SET, producers)).toBe('seated');
+    expect(nodeTableRole('0x' + 'ab'.repeat(20), SET, producers)).toBe('not_masternode');
+    expect(nodeTableRole('0x' + 'ab'.repeat(20), null, producers)).toBe('producer');
+    expect(nodeTableRole('0x' + 'cd'.repeat(20), null, producers)).toBe('unmeasured');
+    expect(nodeTableRole('0x' + '0'.repeat(40), null, new Set(['0x' + '0'.repeat(40)]))).toBe('unmeasured');
+    expect(nodeTableRole(null, null, null)).toBe('unmeasured');
+  });
+
+  it('ranks masternodes first: seated < standby < producer < full node < unmeasured', () => {
+    expect(NODE_ROLE_RANK.seated).toBeLessThan(NODE_ROLE_RANK.standby);
+    expect(NODE_ROLE_RANK.standby).toBeLessThan(NODE_ROLE_RANK.producer);
+    expect(NODE_ROLE_RANK.producer).toBeLessThan(NODE_ROLE_RANK.not_masternode);
+    expect(NODE_ROLE_RANK.not_seated).toBe(NODE_ROLE_RANK.not_masternode);
+    expect(NODE_ROLE_RANK.not_masternode).toBeLessThan(NODE_ROLE_RANK.unmeasured);
+  });
+
+  it('lists seated then standby addresses no node reports; an offline node still counts as monitored', () => {
+    const nodes = [
+      { coinbase: SEATED[0]!.toUpperCase().replace('0X', 'xdc'), active: false },
+      { coinbase: STANDBY[0], active: true },
+    ] as StatsNode[];
+    const out = unmonitoredMasternodes(SET, nodes);
+    expect(out.map((u) => u.role)).toEqual([...SEATED.slice(1).map(() => 'seated'), ...STANDBY.slice(1).map(() => 'standby')]);
+    expect(out.map((u) => u.address)).toEqual([...SEATED.slice(1), ...STANDBY.slice(1)]);
+    expect(unmonitoredMasternodes(null, nodes)).toEqual([]);
   });
 });
 
