@@ -228,6 +228,16 @@ export class SkyNetClient {
     return this.get<T>('/api/v1/widget/status');
   }
 
+  /** GET /api/v1/widget/masternode/:address (API key with read permission). */
+  getMasternodeWidget<T = unknown>(address: string): Promise<T> {
+    return this.get<T>(`/api/v1/widget/masternode/${encodeURIComponent(address)}`);
+  }
+
+  /** GET /api/v1/widget/fleet (API key with read permission). */
+  getFleetWidget<T = unknown>(): Promise<T> {
+    return this.get<T>('/api/v1/widget/fleet');
+  }
+
   /** GET /api/v1/nodes */
   getNodes<T = unknown>(): Promise<T> {
     return this.get<T>('/api/v1/nodes');

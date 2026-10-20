@@ -40,8 +40,10 @@ async function getHandler(request: NextRequest) {
     cursor: searchParams.get('cursor') ?? undefined,
   });
 
-  const decoded = params.cursor ? decodeCursor(params.cursor) : null;
-  if (params.cursor && !decoded) return invalidCursorResponse();
+  // Legacy cursor = plain numeric id (pre-#1151): keep the old `id < n` semantics.
+  const legacyId = params.cursor && /^\d{1,18}$/.test(params.cursor) ? params.cursor : null;
+  const decoded = params.cursor && !legacyId ? decodeCursor(params.cursor) : null;
+  if (params.cursor && !legacyId && !decoded) return invalidCursorResponse();
 
   const cacheKey = generateCacheKey('alerts', 'list', params);
   
@@ -63,6 +65,11 @@ async function getHandler(request: NextRequest) {
     if (params.nodeId) {
       conditions.push(`i.node_id = $${paramIndex++}`);
       values.push(params.nodeId);
+    }
+
+    if (legacyId) {
+      conditions.push(`i.id < $${paramIndex++}::bigint`);
+      values.push(legacyId);
     }
 
     if (decoded) {

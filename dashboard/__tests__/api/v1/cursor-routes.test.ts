@@ -43,6 +43,15 @@ describe('cursor list routes (#1151)', () => {
     expect(vals.slice(0, 2)).toEqual(['2026-02-01T00:00:00+00', 9]);
   });
 
+  it('alerts: legacy plain-id cursor still works (id < n)', async () => {
+    queryAll.mockResolvedValue([]);
+    const res = await alertsGet(req('/api/v1/alerts?cursor=123'));
+    expect(res.status).toBe(200);
+    const [sql, vals] = queryAll.mock.calls.at(-1)!;
+    expect(sql).toMatch(/i\.id < \$1::bigint/);
+    expect(vals[0]).toBe('123');
+  });
+
   it('nodes: bad cursor -> 400 before touching the db', async () => {
     const res = await nodesGet(req('/api/v1/nodes?cursor=zzz%20'));
     expect(res.status).toBe(400);

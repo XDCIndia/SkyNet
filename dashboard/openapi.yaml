@@ -7363,6 +7363,89 @@ paths:
           description: Unauthorized
         '404':
           description: Watch not found
+  /api/v1/widget/fleet:
+    get:
+      summary: Compact fleet widget (#1167)
+      description: >-
+        Fixed-shape widget payload (status, signing_rate [null until measured], last_reward, unresolved_alerts, updated_at), cached 30 s. Auth: Bearer API key with read/admin permission, or ?token=<share token>. format=svg|html returns an embeddable badge. 401/404 carry no detail.
+      tags: [v1, widget]
+      security:
+        - BearerAuth: []
+        - {}
+      parameters:
+        - name: format
+          in: query
+          schema:
+            type: string
+            enum: [json, svg, html]
+            default: json
+        - name: token
+          in: query
+          description: Active share-link token (alternative to an API key).
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Widget payload (JSON, SVG or HTML)
+        '400':
+          description: Unknown format
+        '401':
+          description: Missing or invalid credentials
+        '404':
+          description: Unknown subject
+        '429':
+          description: Rate limited
+    options:
+      summary: CORS preflight
+      tags: [v1, widget]
+      security: []
+      responses:
+        '204':
+          description: Preflight accepted
+  /api/v1/widget/masternode/{address}:
+    get:
+      summary: Compact masternode widget (#1167)
+      description: >-
+        Fixed-shape widget payload (status, signing_rate [null until measured], last_reward, unresolved_alerts, updated_at), cached 30 s. Auth: Bearer API key with read/admin permission, or ?token=<share token>. format=svg|html returns an embeddable badge. 401/404 carry no detail.
+      tags: [v1, widget]
+      security:
+        - BearerAuth: []
+        - {}
+      parameters:
+        - name: address
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: format
+          in: query
+          schema:
+            type: string
+            enum: [json, svg, html]
+            default: json
+        - name: token
+          in: query
+          description: Active share-link token (alternative to an API key).
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Widget payload (JSON, SVG or HTML)
+        '400':
+          description: Unknown format
+        '401':
+          description: Missing or invalid credentials
+        '404':
+          description: Unknown subject
+        '429':
+          description: Rate limited
+    options:
+      summary: CORS preflight
+      tags: [v1, widget]
+      security: []
+      responses:
+        '204':
+          description: Preflight accepted
   /api/v1/widget/status:
     get:
       summary: Compact public status widget (#1167)
