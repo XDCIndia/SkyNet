@@ -1003,9 +1003,15 @@ export const V1_FLEET_STATUS_COUNTS_SQL = () => `
           UNION ALL
           SELECT node_id, MAX(block_height) as peak_block_height
           FROM skynet.node_metrics
-          WHERE collected_at > COALESCE(
-            (SELECT MAX(bucket) FROM skynet.node_metrics_hourly),
-            NOW() - INTERVAL '30 days'
+          -- Floor at 24h: if the rollup stalls, MAX(bucket) goes stale and the
+          -- raw tail would span the whole 46M-row table (statement timeouts,
+          -- fleet/status). The floor keeps it one day wide.
+          WHERE collected_at > GREATEST(
+            COALESCE(
+              (SELECT MAX(bucket) FROM skynet.node_metrics_hourly),
+              NOW() - INTERVAL '30 days'
+            ),
+            NOW() - INTERVAL '24 hours'
           )
           GROUP BY node_id
         ) peak_union
