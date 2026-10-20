@@ -7,10 +7,10 @@ const NODE_ID = '550e8400-e29b-41d4-a716-446655440000';
 const OFFSET_PARAM_INDEX = 39; // 40th bound parameter of V1_INSERT_BULK_HEARTBEAT_SQL
 let txClient: any;
 
-async function send(extra: Record<string, unknown>) {
+async function send(extra: Record<string, unknown>, nodeId = NODE_ID) {
   const res = await POST(
     createAuthenticatedRequest('POST', '/api/v1/nodes/heartbeat', {
-      body: { nodeId: NODE_ID, blockHeight: 10, peerCount: 3, ...extra },
+      body: { nodeId, blockHeight: 10, peerCount: 3, ...extra },
     })
   );
   const insert = txClient.query.mock.calls.find(([sql]: [string]) => sql.includes('INSERT INTO skynet.node_metrics'));
@@ -51,4 +51,29 @@ describe('heartbeat clock_offset_ms (#1149)', () => {
       expect(offset).toBeNull();
     }
   );
+
+  it('a replay burst of old spooled heartbeats stores no offset samples', async () => {
+    const id = '660e8400-e29b-41d4-a716-446655440001';
+    const offsets: unknown[] = [];
+    for (let i = 10; i > 0; i--) {
+      txClient.query.mockClear();
+      // legacy agent: old timestamps, no replay flag
+      offsets.push((await send({ timestamp: new Date(Date.now() - i * 30_000 - 120_000).toISOString() }, id)).offset);
+      txClient.query.mockClear();
+      // new agent: flagged replay
+      offsets.push((await send({ replay: true, sent_at: new Date(Date.now() - i * 30_000).toISOString() }, id)).offset);
+    }
+    expect(offsets.every((o) => o === null)).toBe(true);
+  });
+
+  it('uses sent_at on a live heartbeat and ignores an older timestamp afterwards', async () => {
+    const id = '660e8400-e29b-41d4-a716-446655440002';
+    const live = await send({ sent_at: new Date(Date.now() + 3000).toISOString() }, id);
+    expect(Math.abs((live.offset as number) - 3000)).toBeLessThan(1500);
+    const now = Date.now();
+    await send({ timestamp: new Date(now).toISOString() }, id);
+    txClient.query.mockClear();
+    const stale = await send({ timestamp: new Date(now - 20_000).toISOString() }, id);
+    expect(stale.offset).toBeNull();
+  });
 });

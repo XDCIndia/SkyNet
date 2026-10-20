@@ -30,6 +30,24 @@ describe('computeClockOffsetMs (#1149)', () => {
   });
 });
 
+describe('replay / stale heartbeats yield no sample (#1149)', () => {
+  const now = Date.parse('2026-10-20T12:00:00Z');
+  it('ignores heartbeats flagged replay, even with an offset or sent_at', () => {
+    expect(computeClockOffsetMs({ replay: true, clockOffsetMs: 5, sentAt: '2026-10-20T11:00:00Z' }, now)).toBeNull();
+  });
+  it('uses sent_at exactly when present', () => {
+    expect(computeClockOffsetMs({ sentAt: '2026-10-20T12:00:03.250Z', reportedAt: '2026-10-20T12:00:03Z' }, now)).toBe(3250);
+  });
+  it('legacy timestamp beyond the sanity bound is not a sample (old spooled body)', () => {
+    expect(computeClockOffsetMs({ reportedAt: '2026-10-20T11:50:00Z' }, now)).toBeNull();
+  });
+  it('legacy timestamp older than the newest seen is not a sample', () => {
+    const last = Date.parse('2026-10-20T12:00:00Z');
+    expect(computeClockOffsetMs({ reportedAt: '2026-10-20T11:59:40Z', lastReportedMs: last }, now)).toBeNull();
+    expect(computeClockOffsetMs({ reportedAt: '2026-10-20T12:00:00Z', lastReportedMs: last }, now)).toBe(0);
+  });
+});
+
 describe('evaluateClockSkew (#1149)', () => {
   const row = (nodeId: string, medianMs: number, samples = 5) => ({ nodeId, nodeName: nodeId, medianMs, samples });
 

@@ -22,20 +22,43 @@ function inRange(n: number): boolean {
   return Number.isFinite(n) && Math.abs(n) <= MAX_CLOCK_OFFSET_MS;
 }
 
-/** Offset in ms to store with a heartbeat, or null when it cannot be measured. */
+/**
+ * Without `sent_at` the heartbeat `timestamp` (1 s resolution) is the only
+ * clock reading, and a spooled replay looks identical to a slow clock. Such
+ * offsets are only trusted inside this bound, and only when newer than the last
+ * timestamp seen for the node.
+ */
+export const LEGACY_TIMESTAMP_BOUND_MS = 60_000;
+
+const parseMs = (v: unknown): number | null => {
+  if (typeof v !== 'string' || v.trim() === '') return null;
+  const ms = Date.parse(v);
+  return Number.isFinite(ms) ? ms : null;
+};
+
+/**
+ * Offset in ms to store with a heartbeat, or null when it cannot be measured.
+ * Order: replay flag (never a sample) > agent-measured offset > `sent_at` >
+ * bounded, newest-only `timestamp`.
+ */
 export function computeClockOffsetMs(
-  input: { clockOffsetMs?: unknown; reportedAt?: unknown },
+  input: { clockOffsetMs?: unknown; sentAt?: unknown; reportedAt?: unknown; replay?: unknown; lastReportedMs?: number | null },
   receivedAtMs: number
 ): number | null {
+  if (input.replay === true) return null;
+
   const explicit = input.clockOffsetMs;
   if (typeof explicit === 'number' && inRange(explicit)) return Math.round(explicit);
 
-  const ts = input.reportedAt;
-  if (typeof ts === 'string' && ts.trim() !== '') {
-    const ms = Date.parse(ts);
-    if (Number.isFinite(ms) && inRange(ms - receivedAtMs)) return Math.round(ms - receivedAtMs);
-  }
-  return null;
+  const sent = parseMs(input.sentAt);
+  if (sent != null && inRange(sent - receivedAtMs)) return Math.round(sent - receivedAtMs);
+
+  const ts = parseMs(input.reportedAt);
+  if (ts == null) return null;
+  const off = ts - receivedAtMs;
+  if (Math.abs(off) > LEGACY_TIMESTAMP_BOUND_MS) return null;
+  if (input.lastReportedMs != null && ts < input.lastReportedMs) return null;
+  return Math.round(off);
 }
 
 export interface ClockSkewRow {

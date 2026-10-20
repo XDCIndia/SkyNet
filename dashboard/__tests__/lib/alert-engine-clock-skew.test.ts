@@ -91,6 +91,41 @@ describe('engine: clock_skew (#1149)', () => {
   });
 });
 
+describe('engine: clock_skew hysteresis (#1149)', () => {
+  const state = {
+    fingerprint: computeFingerprint(RULE_ID, 'clock_skew', NODE_ID), rule_id: RULE_ID, condition_type: 'clock_skew',
+    node_key: NODE_ID, state: 'firing', first_breached_at: new Date().toISOString(), state_changed_at: new Date().toISOString(),
+    last_value: 3000, flap_count: 0, flap_window_started_at: null, suppressed_until: null,
+  };
+  function install(medianMs: number) {
+    mockQuery.mockImplementation(async (sql: string) => {
+      if (sql.includes('FROM skynet.alert_rules') && sql.includes('is_active')) return { rows: [ruleRow({ restore_threshold_value: 1000 })] };
+      if (sql.includes('FROM skynet.alert_condition_states')) return { rows: [state] };
+      if (sql.includes('percentile_cont')) {
+        // the main pass sees nothing breaching (median under 2000); the recovery pass reads the same median
+        return { rows: [{ node_id: NODE_ID, node_name: 'n1', median_ms: medianMs, samples: 6 }] };
+      }
+      return { rows: [] };
+    });
+  }
+  // fingerprints kept active by the engine (2nd param of the resolve UPDATE)
+  const kept = () => {
+    const c = mockQuery.mock.calls.find(([sql]: [string]) => typeof sql === 'string' && sql.includes("SET status = 'resolved'"));
+    return (c?.[1]?.[1] ?? []) as string[];
+  };
+
+  it('holds a firing alert while the offset is inside the dead band', async () => {
+    install(1500);
+    await runAlertEngine();
+    expect(kept()).toContain(state.fingerprint);
+  });
+  it('resolves once the offset is below the restore threshold', async () => {
+    install(400);
+    await runAlertEngine();
+    expect(kept()).not.toContain(state.fingerprint);
+  });
+});
+
 describe('fireOneShotAlert (#1158 / #1159)', () => {
   const input = {
     conditionType: 'upgrade_countdown' as const,

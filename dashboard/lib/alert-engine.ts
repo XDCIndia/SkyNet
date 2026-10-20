@@ -86,7 +86,7 @@ import {
   expressionRequiresMetrics,
 } from './alert-expressions';
 import { latestSamplesWithNodes, syncStalledNodes, divergentBlockHashes, clockOffsetMedians } from '@/lib/db/queries/node-metrics-internal';
-import { evaluateClockSkew } from './clock-skew';
+import { evaluateClockSkew, MIN_CLOCK_SKEW_SAMPLES } from './clock-skew';
 
 // ─────────────────────────────────────────────────────────────
 // Types
@@ -2483,6 +2483,21 @@ export async function runAlertEngine(options: RunAlertEngineOptions = {}): Promi
           const current = st.nodeKey ? consensusEval.currentValues[st.nodeKey] : undefined;
           if (current != null &&
               holdsInDeadBand(rule.conditionType, rule.restoreThresholdValue, current)) {
+            fingerprints.add(fingerprint);
+            continue;
+          }
+        }
+
+        // #1149 — clock_skew hysteresis: hold while |median offset| is still
+        // above restore_threshold_value (needs enough samples to judge).
+        if (st.state === 'firing' &&
+            rule.restoreThresholdValue != null &&
+            rule.conditionType === 'clock_skew' &&
+            st.nodeKey) {
+          const res = await clockOffsetMedians(query, Math.max(5, safeInt(rule.durationMinutes, 5)), st.nodeKey);
+          const r = res.rows[0];
+          if (r && Number(r.samples) >= MIN_CLOCK_SKEW_SAMPLES &&
+              Math.abs(Number(r.median_ms)) > rule.restoreThresholdValue) {
             fingerprints.add(fingerprint);
             continue;
           }
