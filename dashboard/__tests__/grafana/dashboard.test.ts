@@ -15,7 +15,12 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { buildDashboard } from '../../../grafana/scripts/gen-grafana-dashboard.mjs';
+import {
+  buildDashboard,
+  buildConsensusDashboard,
+  buildOperatorDashboard,
+  buildRewardsDashboard,
+} from '../../../grafana/scripts/gen-grafana-dashboard.mjs';
 import { metricsRegistry } from '@/lib/metrics';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -119,5 +124,34 @@ describe('grafana dashboard-as-code (#501)', () => {
       }
     }
     expect(unknown).toEqual([]);
+  });
+});
+
+describe('per-masternode dashboards (#1164)', () => {
+  const cases = [
+    ['skynet-consensus.json', buildConsensusDashboard],
+    ['skynet-operator.json', buildOperatorDashboard],
+    ['skynet-rewards.json', buildRewardsDashboard],
+  ] as const;
+  const registered = new Set(metricsRegistry.getMetricsAsArray().map((m) => m.name));
+
+  for (const [file, build] of cases) {
+    it(`${file}: committed JSON matches generator and only uses registered series`, () => {
+      const committed = readFileSync(resolve(HERE, '../../../grafana/dashboards', file), 'utf8');
+      expect(committed).toBe(JSON.stringify(build(), null, 2) + '\n');
+      const dash = build() as { panels: Panel[] };
+      const unknown: string[] = [];
+      for (const { title, expr } of allTargets(dash.panels)) {
+        for (const token of expr.match(/(?:skynet|xdc)_[a-z0-9_]+/g) ?? []) {
+          if (!registered.has(baseMetricName(token))) unknown.push(`panel "${title}": ${token}`);
+        }
+      }
+      expect(unknown).toEqual([]);
+    });
+  }
+
+  it('provisioning points at the mounted dashboards directory', () => {
+    const yml = readFileSync(resolve(HERE, '../../../grafana/provisioning/dashboards/skynet.yml'), 'utf8');
+    expect(yml).toContain('/var/lib/grafana/dashboards');
   });
 });

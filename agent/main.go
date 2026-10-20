@@ -16,6 +16,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -287,6 +288,7 @@ func defaultSpoolDir() string {
 func main() {
 	nodeID := flag.String("node-id", "", "Unique node identifier (required unless auto-registration is used)")
 	apiKey := flag.String("api-key", "", "Dashboard API key (or set XDCNET_API_KEY)")
+	otelEndpoint := flag.String("otel-endpoint", "", "OTLP/HTTP collector base URL for trace export, e.g. http://collector:4318 (default: disabled, #1134)")
 	endpoint := flag.String("endpoint", "http://localhost:3000/api/v1/nodes/heartbeat", "Dashboard heartbeat API endpoint")
 	identifyEndpoint := flag.String("identify-endpoint", "", "Auto-registration endpoint (default: derived from --endpoint)")
 	stateFile := flag.String("state-file", "", "Persisted credential file (default: platform state path)")
@@ -317,6 +319,10 @@ func main() {
 		os.Args = append([]string{os.Args[0], "--check"}, os.Args[2:]...)
 	}
 	flag.Parse()
+	if *otelEndpoint == "" {
+		*otelEndpoint = os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT")
+	}
+	otelTracer = newOTLPTracer(*otelEndpoint, "skynet-agent")
 	if *metricsAddr == "" {
 		*metricsAddr = os.Getenv("SKYNET_AGENT_METRICS_ADDR")
 	}
@@ -679,11 +685,19 @@ func postHeartbeat(endpoint, apiKey string, body []byte) error {
 	if apiKey != "" {
 		req.Header.Set("Authorization", "Bearer "+apiKey)
 	}
+	// #1134: opt-in trace; span is nil (no-op) unless --otel-endpoint is set.
+	span := otelTracer.startSpan("heartbeat.post")
+	defer span.end()
+	if tp := span.traceparent(); tp != "" {
+		req.Header.Set("traceparent", tp)
+	}
 	resp, err := httpClient.Do(req)
 	if err != nil {
+		span.setError(err.Error())
 		return err
 	}
 	defer resp.Body.Close()
+	span.setAttr("http.status_code", strconv.Itoa(resp.StatusCode))
 
 	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
 		return &authError{status: resp.StatusCode}

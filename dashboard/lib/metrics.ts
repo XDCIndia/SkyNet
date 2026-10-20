@@ -488,3 +488,70 @@ export function setMissedSealGauges(
     masternodeSoloMissEpochs.labels(r.address).set(r.soloMissEpochs);
   }
 }
+
+// ── Per-masternode consensus series (#1164) ──────────────────────────────────
+// Names match the selectors in lib/prometheus.ts. Label cardinality: `address`
+// only, and only for the latest-epoch masternode set (active + standby +
+// penalized), capped by METRICS_MASTERNODE_MAX in lib/masternode-metrics.ts.
+// Populated only when METRICS_MASTERNODE_ENABLED=true; absent data is omitted,
+// never exported as 0. xdc_masternode_balance_xdc is registered for the
+// consumer's name but has no data source yet, so it exports no samples.
+const mnGauge = (name: string, help: string) =>
+  gauge({ name, help, labelNames: ['address'] as const, registers: [metricsRegistry] });
+
+export const masternodeGauges = {
+  signingRate: mnGauge('xdc_masternode_signing_rate', 'Seal rate in percent (0-100) over the latest epoch with sealing stats'),
+  stakeXdc: mnGauge('xdc_masternode_stake_xdc', 'Masternode stake in XDC (latest snapshot)'),
+  balanceXdc: mnGauge('xdc_masternode_balance_xdc', 'Masternode wallet balance in XDC (no producer yet; no samples)'),
+  rewardsTotal: mnGauge('xdc_masternode_rewards_total', 'Lifetime recorded rewards in XDC (reward ledger)'),
+  penalties: mnGauge('xdc_masternode_penalties', 'Lifetime penalized events recorded for the masternode'),
+  status: mnGauge('xdc_masternode_status', 'Masternode status: 1 active, 0 standby, -1 penalized'),
+  roundTimeouts: mnGauge('xdc_masternode_round_timeouts', 'Missed (timed-out) sealing slots in the latest epoch with sealing stats'),
+  epoch: mnGauge('xdc_masternode_epoch', 'Epoch of the snapshot the masternode series were read from'),
+};
+
+export const chainEpochNumber = gauge({
+  name: 'xdc_chain_epoch_number',
+  help: 'Current XDPoS epoch number (latest masternode snapshot)',
+  registers: [metricsRegistry],
+});
+export const chainRound = gauge({
+  name: 'xdc_chain_round',
+  help: 'Current XDPoS v2 round (latest masternode snapshot)',
+  registers: [metricsRegistry],
+});
+
+export interface MasternodeSeriesRow {
+  address: string;
+  status?: number;
+  stakeXdc?: number;
+  rewardsTotal?: number;
+  penalties?: number;
+  signingRate?: number;
+  roundTimeouts?: number;
+  epoch?: number;
+}
+
+/** Replace all per-masternode series (drops stale label sets). Undefined fields emit nothing. */
+export function setMasternodeSeries(
+  rows: MasternodeSeriesRow[],
+  chain: { epoch?: number | null; round?: number | null } = {}
+): void {
+  for (const g of Object.values(masternodeGauges)) g.reset();
+  chainEpochNumber.reset();
+  chainRound.reset();
+  const put = (g: Gauge<'address'>, a: string, v: number | undefined) => {
+    if (v !== undefined && Number.isFinite(v)) g.labels(a).set(v);
+  };
+  for (const r of rows) {
+    put(masternodeGauges.status, r.address, r.status);
+    put(masternodeGauges.stakeXdc, r.address, r.stakeXdc);
+    put(masternodeGauges.rewardsTotal, r.address, r.rewardsTotal);
+    put(masternodeGauges.penalties, r.address, r.penalties);
+    put(masternodeGauges.signingRate, r.address, r.signingRate);
+    put(masternodeGauges.roundTimeouts, r.address, r.roundTimeouts);
+    put(masternodeGauges.epoch, r.address, r.epoch);
+  }
+  if (chain.epoch != null) chainEpochNumber.set(chain.epoch);
+  if (chain.round != null) chainRound.set(chain.round);
+}

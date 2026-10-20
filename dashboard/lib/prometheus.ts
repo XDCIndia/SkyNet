@@ -47,6 +47,53 @@ export async function queryPrometheusMultiple(queries: Record<string, string>): 
   return results;
 }
 
+// #1164: xdc_masternode_* / xdc_chain_epoch_number are produced by this app's
+// own GET /api/v1/metrics (lib/masternode-metrics.ts), so they live under the
+// Prometheus job that scrapes it (monitoring/prometheus.yml: skynet-dashboard).
+export const MASTERNODE_JOB = process.env.PROMETHEUS_JOB_MASTERNODE || 'skynet-dashboard';
+
+/**
+ * Normalise a masternode address for use as a PromQL label value: lowercase,
+ * `xdc` prefix -> `0x`, and only [0-9a-fx] survives. Returns null unless the
+ * result is a 20-byte hex address, so nothing else is ever interpolated.
+ */
+export function promMasternodeAddress(address: string | null | undefined): string | null {
+  const a = (address ?? '').trim().toLowerCase().replace(/^xdc/, '0x').replace(/[^0-9a-fx]/g, '');
+  return /^0x[0-9a-f]{40}$/.test(a) ? a : null;
+}
+
+/**
+ * Per-masternode consensus queries (#1164). The producer exports one series
+ * per masternode (label `address`), so a bare selector would return an
+ * arbitrary masternode via queryPrometheus()'s result[0]. Every query here
+ * pins the series to `address`; `max by (address)` collapses the producer's
+ * `process` label. Returns null for an unknown/invalid address (callers treat
+ * as "not measured"), never a fleet-wide pick.
+ */
+export function masternodeQueries(address: string | null | undefined) {
+  const a = promMasternodeAddress(address);
+  if (!a) return null;
+  const q = (metric: string) =>
+    `max by (address) (${metric}{job="${MASTERNODE_JOB}",address="${a}"})`;
+  return {
+    signingRate: q('xdc_masternode_signing_rate'),
+    stakeAmount: q('xdc_masternode_stake_xdc'),
+    walletBalance: q('xdc_masternode_balance_xdc'),
+    totalRewards: q('xdc_masternode_rewards_total'),
+    penalties: q('xdc_masternode_penalties'),
+    masternodeStatus: q('xdc_masternode_status'),
+  };
+}
+
+/** Fleet-level aggregates: always explicit sum/avg/count, never result[0]. */
+export const FLEET_MASTERNODE_QUERIES = {
+  avgSigningRate: `avg(xdc_masternode_signing_rate{job="${MASTERNODE_JOB}"})`,
+  totalStake: `sum(xdc_masternode_stake_xdc{job="${MASTERNODE_JOB}"})`,
+  totalRewards: `sum(xdc_masternode_rewards_total{job="${MASTERNODE_JOB}"})`,
+  totalPenalties: `sum(xdc_masternode_penalties{job="${MASTERNODE_JOB}"})`,
+  activeCount: `count(xdc_masternode_status{job="${MASTERNODE_JOB}"} == 1)`,
+} as const;
+
 // Actual metric names from the XDC node Prometheus endpoints
 export const PROMETHEUS_QUERIES = {
   // Blockchain — from xdc-node job (:6060)
@@ -60,14 +107,9 @@ export const PROMETHEUS_QUERIES = {
   uptime: 'xdc_node_uptime_seconds{job="node-exporter"}',
   
   // Consensus — from textfile collector
-  epoch: 'xdc_chain_epoch_number{job="node-exporter"}',
+  // chain-wide scalar: aggregate explicitly rather than rely on series order.
+  epoch: `max(xdc_chain_epoch_number{job="${MASTERNODE_JOB}"})`,
   epochProgress: 'xdc_chain_epoch_progress{job="node-exporter"}',
-  signingRate: 'xdc_masternode_signing_rate{job="node-exporter"}',
-  stakeAmount: 'xdc_masternode_stake_xdc{job="node-exporter"}',
-  walletBalance: 'xdc_masternode_balance_xdc{job="node-exporter"}',
-  totalRewards: 'xdc_masternode_rewards_total{job="node-exporter"}',
-  penalties: 'xdc_masternode_penalties{job="node-exporter"}',
-  masternodeStatus: 'xdc_masternode_status{job="node-exporter"}',
   
   // Sync — from xdc-node
   syncRate: 'rate(chain_head_block{job="xdc-node"}[5m]) * 60',

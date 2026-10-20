@@ -168,6 +168,7 @@ export XDCNET_API_KEY=xdc_...
 | `--client-type` | `XDCNET_CLIENT_TYPE` | `XDC` | Client type reported during auto-registration |
 | `--interval` | — | `30s` | Heartbeat interval |
 | `--spool-dir` | `XDCNET_SPOOL_DIR` | user cache dir | Store-and-forward spool directory; `off` disables |
+| `--otel-endpoint` | `OTEL_EXPORTER_OTLP_ENDPOINT` | disabled | OTLP/HTTP collector base URL; when set, each heartbeat POST is a span and carries a W3C `traceparent` header (#1134) |
 | `--spool-max-entries` | — | `10000` | Max buffered heartbeats (oldest dropped beyond this) |
 | `--spool-max-age` | — | `24h` | Discard buffered heartbeats older than this |
 | `--snapshot-state-file` | `XDCNET_SNAPSHOT_STATE_FILE` | (disabled) | Snapshot restore state file for integrity/restore telemetry (#733) |

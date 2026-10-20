@@ -1,0 +1,11 @@
+# Grafana file provider for the generated SkyNet dashboards (#501, #1164).
+# docker-compose.yml mounts ./grafana/dashboards at /var/lib/grafana/dashboards.
+apiVersion: 1
+providers:
+  - name: skynet
+    folder: SkyNet
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    options:
+      path: /var/lib/grafana/dashboards
