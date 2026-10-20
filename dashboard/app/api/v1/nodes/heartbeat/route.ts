@@ -1,3 +1,4 @@
+import { ownCoinbase } from '@/lib/ethstats-ingest';
 import { V1_BULK_HEARTBEAT_LATEST_SQL, V1_INSERT_BULK_HEARTBEAT_SQL } from '@/lib/db/queries/node-metrics';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
@@ -249,7 +250,7 @@ async function handleHeartbeat(request: NextRequest) {
     const gasPrice   = body.gasPrice ? parseInt(body.gasPrice, 16) || 0 : 0;
     const rpcLatency = body.rpcLatencyMs ?? 0;
     const syncPct    = body.syncProgress ?? null;
-    const coinbase   = body.coinbase  ?? null;
+    const coinbase   = ownCoinbase(body.coinbase) ?? null; // zero address = no coinbase
     const clientVer  = body.clientVersion ?? null;
     const nodeType   = body.nodeType  ?? 'fullnode';
     const ipv4       = body.ipv4      ?? null;

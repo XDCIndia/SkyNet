@@ -188,4 +188,10 @@ export default [
       'jsx-a11y/no-static-element-interactions': 'warn',
     },
   },
+  // #1097's rule keeps production SQL in lib/db/queries/. Tests assert on SQL
+  // text and mock rows, so they are not readers the rule is meant to catch.
+  {
+    files: ['__tests__/**'],
+    rules: { 'skynet-db/no-raw-node-metrics': 'off' },
+  },
 ];

@@ -174,6 +174,12 @@ describe('mapHello', () => {
     expect(mapHello(baseHello).clientType).toBe('geth');
   });
 
+  it('treats the zero address as no coinbase (0x and xdc forms)', () => {
+    for (const zero of ['0x' + '0'.repeat(40), 'xdc' + '0'.repeat(40)]) {
+      expect(mapHello({ ...baseHello, info: { ...baseHello.info, coinbase: zero } }).coinbase).toBeUndefined();
+    }
+  });
+
   it('maps coinbase from info', () => {
     expect(mapHello(baseHello).coinbase).toBe('xdcabc123');
   });
