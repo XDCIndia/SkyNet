@@ -22,7 +22,7 @@ export function fetchMasternodeWidgetRow(address: string): Promise<MasternodeWid
               WHERE lower(n.coinbase) = $1 AND i.status IN ('active','acknowledged'))::text AS unresolved_alerts,
             ss.assigned_slots, ss.missed_slots
        FROM (SELECT status FROM skynet.masternode_snapshots
-              WHERE lower(address) = $1 ORDER BY collected_at DESC LIMIT 1) s
+              WHERE chain_id = 50 AND lower(address) = $1 ORDER BY collected_at DESC LIMIT 1) s
        LEFT JOIN LATERAL (SELECT reward_wei, epoch FROM skynet.reward_ledger
               WHERE address = $1 ORDER BY epoch DESC LIMIT 1) r ON true
        LEFT JOIN skynet.sealing_stats ss

@@ -423,7 +423,7 @@ async function getValidatorObservations(): Promise<SanctionsObservation[]> {
   const rows = await queryAll<{ address: string; owner: string | null }>(
     `SELECT DISTINCT ON (address) address, owner
        FROM skynet.masternode_snapshots
-      WHERE collected_at >= NOW() - INTERVAL '${STAKE_WINDOW}'
+      WHERE chain_id = 50 AND collected_at >= NOW() - INTERVAL '${STAKE_WINDOW}'
       ORDER BY address, collected_at DESC`,
   );
   const observations: SanctionsObservation[] = [];

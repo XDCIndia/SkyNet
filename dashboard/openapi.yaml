@@ -6646,6 +6646,15 @@ paths:
           description: Unknown network or invalid format
         '401':
           description: Unauthorized
+  /api/v1/stats/bal-presence:
+    get:
+      summary: List stats bal presence
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
+      responses:
+        '200':
+          description: Success
   /api/v1/stats/block-propagation:
     get:
       summary: Block propagation panel data for the /stats page (#913 phase 4)
@@ -6723,6 +6732,15 @@ paths:
           description: lastSeenByChain, a map of chainId (string) to ISO last_seen timestamp or null
         '500':
           description: Query failure
+  /api/v1/stats/forks:
+    get:
+      summary: List stats forks
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
+      responses:
+        '200':
+          description: Success
   /api/v1/stats/node-advancement:
     get:
       summary: Per-node observed block-height advancement over a trailing window, for the #954 R1 frozen/losing-ground/syncing classification

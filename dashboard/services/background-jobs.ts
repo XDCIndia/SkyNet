@@ -1189,6 +1189,28 @@ function startP2pCrawler(): void {
   }, { intervalMs, initialDelayMs: 2 * 60_000 });
 }
 
+// Issue #1192 G1: per-chain XDPoS masternode snapshots (net2030). DEFAULT OFF:
+// JOB_CHAIN_MASTERNODE_SNAPSHOT_ENABLED=true. Chains come from lib/chains.ts.
+function startChainMasternodeSnapshot(): void {
+  const intervalMs = parseInt(process.env.JOB_CHAIN_MASTERNODE_SNAPSHOT_INTERVAL_MS || '300000', 10);
+  logger.info(`[ChainMasternodeSnapshot] Starting per-chain snapshots (${intervalMs} ms interval)`);
+  scheduleJob('ChainMasternodeSnapshot', async () => {
+    const { collectAllChainMasternodeSnapshots } = await import('@/lib/chain-masternode-snapshot');
+    await collectAllChainMasternodeSnapshots();
+  }, { intervalMs, initialDelayMs: 45_000 });
+}
+
+// Issue #1192 G3: EIP-7928 BAL presence per block for chains with an Amsterdam
+// block. DEFAULT OFF: JOB_BAL_PRESENCE_ENABLED=true.
+function startBalPresence(): void {
+  const intervalMs = parseInt(process.env.JOB_BAL_PRESENCE_INTERVAL_MS || '60000', 10);
+  logger.info(`[BalPresence] Starting BAL presence collector (${intervalMs} ms interval)`);
+  scheduleJob('BalPresence', async () => {
+    const { collectAllBalPresence } = await import('@/lib/bal-presence');
+    await collectAllBalPresence();
+  }, { intervalMs, initialDelayMs: 60_000 });
+}
+
 const HOUR_MS = 60 * 60_000;
 const DAY_MS = 24 * HOUR_MS;
 
@@ -1691,6 +1713,19 @@ const jobs: JobConfig[] = [
     enabled: process.env.JOB_WATCHLIST_ALERTS_ENABLED === 'true',
     intervalMs: parseInt(process.env.JOB_WATCHLIST_ALERTS_INTERVAL_MS || '300000', 10),
     startFunction: startWatchlistAlerts,
+  },
+  // Issue #1192: chain_id-keyed XDPoS masternode snapshots + BAL presence. DEFAULT OFF.
+  {
+    name: 'ChainMasternodeSnapshot',
+    enabled: process.env.JOB_CHAIN_MASTERNODE_SNAPSHOT_ENABLED === 'true',
+    intervalMs: parseInt(process.env.JOB_CHAIN_MASTERNODE_SNAPSHOT_INTERVAL_MS || '300000', 10),
+    startFunction: startChainMasternodeSnapshot,
+  },
+  {
+    name: 'BalPresence',
+    enabled: process.env.JOB_BAL_PRESENCE_ENABLED === 'true',
+    intervalMs: parseInt(process.env.JOB_BAL_PRESENCE_INTERVAL_MS || '60000', 10),
+    startFunction: startBalPresence,
   },
   // Issue #1161: Expo push receipt checks. DEFAULT OFF.
   {

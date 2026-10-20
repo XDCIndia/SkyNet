@@ -40,7 +40,7 @@ export async function collectDecentralizationInputs(): Promise<DecentralizationI
     queryAll(
       `SELECT DISTINCT ON (address) address, stake_xdc
        FROM skynet.masternode_snapshots
-       WHERE stake_xdc IS NOT NULL
+       WHERE chain_id = 50 AND stake_xdc IS NOT NULL
          AND collected_at >= NOW() - INTERVAL '${STAKE_WINDOW}'
        ORDER BY address, collected_at DESC`
     ),

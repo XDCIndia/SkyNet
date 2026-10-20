@@ -49,7 +49,11 @@ describe('chain registry (#495)', () => {
 
   it('quorum is the 2/3-of-masternodes supermajority for known chains', () => {
     for (const cfg of listChains()) {
-      expect(cfg.quorum).toBe(Math.floor((2 * cfg.masternodeCount) / 3) + 1);
+      // #1192: net2030 publishes ceil(2/3 x seated) = 4 of 6 (see CEIL_QUORUM_CHAIN_IDS).
+      const expected = cfg.chainId === 2030
+        ? Math.ceil((2 * cfg.masternodeCount) / 3)
+        : Math.floor((2 * cfg.masternodeCount) / 3) + 1;
+      expect(cfg.quorum).toBe(expected);
     }
   });
 

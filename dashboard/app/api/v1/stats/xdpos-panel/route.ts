@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { queryOne } from '@/lib/db';
 import { parseChainIdParam } from '@/lib/validation';
 import { getCurrentEpoch } from '@/lib/consensus-epoch';
+import { getChainConfig } from '@/lib/chains';
+import { getChainValidatorSetCounts } from '@/lib/chain-masternode-snapshot';
 import { withCacheMem, memGet, memSet } from '@/lib/cache';
 import { getObservedChainActivity } from '@/lib/observed-chain-activity';
 import { measuredValue, unmeasured, type Measured } from '@/lib/measured-contract';
@@ -289,7 +291,7 @@ export async function GET(request: NextRequest) {
         as_of: string;
       }>(`
         WITH latest AS (
-          SELECT MAX(epoch) AS epoch FROM skynet.masternode_snapshots
+          SELECT MAX(epoch) AS epoch FROM skynet.masternode_snapshots WHERE chain_id = 50
         )
         SELECT
           COUNT(*) FILTER (WHERE status = 'active') AS active,
@@ -298,7 +300,7 @@ export async function GET(request: NextRequest) {
           (SELECT epoch FROM latest) AS epoch,
           MAX(collected_at) AS as_of
         FROM skynet.masternode_snapshots
-        WHERE epoch = (SELECT epoch FROM latest)
+        WHERE chain_id = 50 AND epoch = (SELECT epoch FROM latest)
       `);
       if (row && row.epoch != null) {
         counts = {
@@ -312,6 +314,10 @@ export async function GET(request: NextRequest) {
 
       const current = await getCurrentEpoch();
       measuredEpoch = current?.epoch ?? null;
+    } else if (getChainConfig(chainId).masternodeSnapshotRpc) {
+      // #1192: chain_id-keyed snapshots for chains polled over XDPoS RPC (net2030).
+      counts = await getChainValidatorSetCounts(chainId);
+      measuredEpoch = counts?.epoch ?? null;
     }
 
     const validatorSet = validatorSetForChain(chainId, counts);

@@ -110,6 +110,28 @@ export function parseClient(
   return { key: 'unknown', name: 'Unknown', version: null };
 }
 
+export interface ClientBuild {
+  /** Release tag incl. any suffix, e.g. "v1.17.8-xdc.14". */
+  tag: string;
+  /** Short git commit when the version string carries one, else null. */
+  commit: string | null;
+  /** tag + commit, e.g. "v1.17.8-xdc.14-eb5464a0" — the node version label (#1192 G4). */
+  label: string;
+}
+
+/**
+ * Build tag + commit from a raw client_version such as
+ * `XDC/v1.17.8-xdc.14-eb5464a0/linux-amd64/go1.25`. This — never the ethstats
+ * node name, which is display-only and goes stale — is the version label.
+ * null when the string carries no parseable version.
+ */
+export function parseClientBuild(clientVersion: string | null | undefined): ClientBuild | null {
+  const token = parseClient(clientVersion, null).version;
+  if (!token) return null;
+  const m = /^(v\d+\.\d+\.\d+(?:-[^/]+?)?)-([0-9a-f]{7,40})$/.exec(token);
+  return m ? { tag: m[1]!, commit: m[2]!, label: token } : { tag: token, commit: null, label: token };
+}
+
 /**
  * Per-client accent colors + lettermark glyphs (issue #870).
  *

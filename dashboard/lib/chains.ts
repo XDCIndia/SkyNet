@@ -65,6 +65,13 @@ export interface ChainConfig {
   constantsVerified?: boolean;
   features: ChainFeatures;
   /**
+   * #1192: poll XDPoS_getMasternodesByNumber("latest") over this chain's own
+   * RPC into skynet.masternode_snapshots (chain_id-keyed). Chain 50 is not
+   * flagged: the Validator-contract collector already covers it. Off unless
+   * set, and a no-op without a configured RPC endpoint.
+   */
+  masternodeSnapshotRpc?: boolean;
+  /**
    * Presentation-only pin (#826): featured/pinned ordering and default
    * selection in UI pickers. NEVER a gate — a chain with favourite=false is
    * still admitted, filtered, indexed and rendered identically; it only
@@ -155,6 +162,24 @@ const REGISTRY: Record<number, ChainConfig> = {
     // that happens to be written down), never 'registry_verified'.
     features: { xdpos: true, masternodes: true, explorer: false },
     favourite: true,
+  },
+  // #1192: net2030, the modern-geth XDC test chain (6 seated masternodes).
+  // masternodeCount/quorum are the live-seated set (XDPoS_getMasternodesByNumber
+  // on the public RPC, 2026-10-20); epochLength is NOT confirmed, so
+  // constantsVerified stays absent.
+  2030: {
+    chainId: 2030,
+    network: 'chain-2030',
+    name: 'XDC Net2030',
+    symbol: 'XDC',
+    rpcEnvKey: 'XDC_NET2030_RPC_URL',
+    epochLength: 900,
+    quorum: 4,
+    masternodeCount: 6,
+    explorerBaseUrl: null,
+    features: { xdpos: true, masternodes: true, explorer: false },
+    masternodeSnapshotRpc: true,
+    favourite: false,
   },
 };
 

@@ -32,7 +32,7 @@ export const PARTICIPATION_QUERY = `
   FROM (
     SELECT DISTINCT ON (address) address, status
     FROM skynet.masternode_snapshots
-    WHERE epoch = $1
+    WHERE chain_id = 50 AND epoch = $1
     ORDER BY address, collected_at DESC
   ) current_set
   WHERE status = 'active'

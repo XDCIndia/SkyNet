@@ -228,15 +228,19 @@ export function quorumPanelInfo(chainId: number): QuorumPanelInfo {
 // ---------------------------------------------------------------------------
 
 export interface ValidatorSetCounts {
+  /** Set by the per-chain snapshot reader (#1192): the chain these counts were read for. */
+  chainId?: number;
   active: number;
   standby: number;
   penalized: number;
   epoch: number;
   asOf: string;
+  /** Seated (active) addresses, lowercased — chain_id-keyed readers only (#1192). */
+  addresses?: string[];
 }
 
 export const VALIDATOR_SET_UNMEASURED_REASON =
-  `skynet.masternode_snapshots is populated by a single-chain collector (polls one Validator contract over one RPC, defaulting to chain ${MASTERNODE_SNAPSHOT_CHAIN_ID}) and has no chain_id column — validator-set data for any other chain cannot be read from it.`;
+  `skynet.masternode_snapshots has no chain_id rows for this chain: the Validator-contract collector is a single-chain collector (chain ${MASTERNODE_SNAPSHOT_CHAIN_ID}) and the per-chain XDPoS RPC collector (#1192) only covers chains flagged masternodeSnapshotRpc in lib/chains.ts that have a configured RPC.`;
 
 /**
  * Resolve the honest validator-set value for `chainId` given the latest
@@ -250,7 +254,10 @@ export function validatorSetForChain(
   chainId: number,
   counts: ValidatorSetCounts | null
 ): Measured<ValidatorSetCounts> {
-  if (chainId !== MASTERNODE_SNAPSHOT_CHAIN_ID) {
+  // #1192: other chains are measured only when the caller proves the counts were
+  // read FOR that chain (chain_id-keyed snapshot rows); a bare counts object for
+  // a non-mainnet chain is still refused so mainnet rows can never leak across.
+  if (chainId !== MASTERNODE_SNAPSHOT_CHAIN_ID && counts?.chainId !== chainId) {
     return unmeasured<ValidatorSetCounts>(VALIDATOR_SET_UNMEASURED_REASON);
   }
   if (counts === null) {
@@ -297,6 +304,35 @@ export function validatorSetForChain(
  */
 export function deriveQuorumThreshold(activeMasternodeCount: number): number {
   return Math.floor((2 * activeMasternodeCount) / 3) + 1;
+}
+
+/**
+ * #1192: net2030's published quorum rule is ceil(2/3 x seated) (4 of 6), not
+ * the mainnet floor(2n/3)+1 (5 of 6). Chains listed here use the ceil rule.
+ */
+export const CEIL_QUORUM_CHAIN_IDS: ReadonlySet<number> = new Set([2030]);
+
+export function quorumThresholdForChain(chainId: number, seated: number): number {
+  return CEIL_QUORUM_CHAIN_IDS.has(chainId) ? Math.ceil((2 * seated) / 3) : deriveQuorumThreshold(seated);
+}
+
+/**
+ * Accept both response casings of XDPoS_getMasternodesByNumber: mainnet/Apothem
+ * return {Number, Epoch, Masternodes, Standbynodes, Penalty}; net2030 returns
+ * {number, masternodes} only. Untrusted input — unknown shapes pass through.
+ */
+export function normalizeMasternodesResult(raw: unknown): RawXdposMasternodesResult | null {
+  if (raw == null || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const pick = (a: string, b: string) => (r[a] !== undefined ? r[a] : r[b]);
+  return {
+    Number: pick('Number', 'number') as RawXdposMasternodesResult['Number'],
+    Epoch: pick('Epoch', 'epoch') as RawXdposMasternodesResult['Epoch'],
+    Masternodes: pick('Masternodes', 'masternodes'),
+    Standbynodes: pick('Standbynodes', 'standbynodes'),
+    Penalty: pick('Penalty', 'penalty'),
+    Error: (pick('Error', 'error') as string | null | undefined) ?? null,
+  };
 }
 
 /** Shown next to any live-measured quorum value so it never reads as chain-reported. */
@@ -352,8 +388,9 @@ export interface RawXdposMasternodesResult {
  */
 export function liveQuorumFromRpcResult(
   chainId: number,
-  raw: RawXdposMasternodesResult | null | undefined
+  rawInput: RawXdposMasternodesResult | null | undefined
 ): Measured<LiveQuorumInfo> {
+  const raw = normalizeMasternodesResult(rawInput);
   if (raw == null || typeof raw !== 'object') {
     return unmeasured<LiveQuorumInfo>(
       `Chain ${chainId}'s RPC returned no result for XDPoS_getMasternodesByNumber.`
@@ -398,7 +435,7 @@ export function liveQuorumFromRpcResult(
     standby,
     penalized,
     penalizedAddresses,
-    quorum: deriveQuorumThreshold(active),
+    quorum: quorumThresholdForChain(chainId, active),
     blockNumber,
     epoch,
     measuredAt: new Date().toISOString(),

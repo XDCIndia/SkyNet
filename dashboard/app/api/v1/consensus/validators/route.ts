@@ -98,7 +98,7 @@ export async function GET(request: NextRequest) {
         stake_xdc,
         collected_at
       FROM skynet.masternode_snapshots
-      WHERE epoch = $1 ${statusFilter}
+      WHERE chain_id = 50 AND epoch = $1 ${statusFilter}
       ORDER BY address, collected_at DESC
       LIMIT $${params.length}
     `, params);
