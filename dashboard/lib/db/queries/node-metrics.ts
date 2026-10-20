@@ -1334,8 +1334,11 @@ export const V2_FLEET_HISTORY_SQL = (nodeIds?: unknown[] | null) => `
     `;
 
 export const V2_NETWORK_HEALTH_SQL = `
+      -- Latest row per active node via LATERAL + idx_metrics_node_time
+      -- (node_id, collected_at DESC). DISTINCT ON over the whole 47M-row table
+      -- did not finish in 30 s.
       WITH latest AS (
-        SELECT DISTINCT ON (m.node_id)
+        SELECT
           m.node_id,
           m.block_height,
           m.peer_count,
@@ -1343,9 +1346,15 @@ export const V2_NETWORK_HEALTH_SQL = `
           m.is_syncing,
           m.collected_at,
           n.last_heartbeat
-        FROM skynet.node_metrics m
-        JOIN skynet.nodes n ON n.id = m.node_id AND n.is_active = true
-        ORDER BY m.node_id, m.collected_at DESC
+        FROM skynet.nodes n
+        CROSS JOIN LATERAL (
+          SELECT node_id, block_height, peer_count, sync_percent, is_syncing, collected_at
+          FROM skynet.node_metrics
+          WHERE node_id = n.id
+          ORDER BY collected_at DESC
+          LIMIT 1
+        ) m
+        WHERE n.is_active = true
       )
       SELECT
         COUNT(*)::int                                         AS total_nodes,
