@@ -49,6 +49,9 @@ type Heartbeat struct {
 	NetRxBps     float64 `json:"net_rx_bps"`
 	NetTxBps     float64 `json:"net_tx_bps"`
 	Version      string  `json:"version"`
+	// Virtual is true on a hypervisor guest, false on bare metal, omitted when
+	// undetectable (#1155).
+	Virtual *bool `json:"virtual,omitempty"`
 	// Blockchain health from the local XDC JSON-RPC (#416).
 	BlockHeight  int64   `json:"block_height,omitempty"`
 	PeerCount    int     `json:"peer_count,omitempty"`
@@ -258,6 +261,7 @@ func newHeartbeat(nodeID string, m HostMetrics) Heartbeat {
 		OS:           runtime.GOOS,
 		Arch:         runtime.GOARCH,
 		Version:      Version,
+		Virtual:      detectVirtual(),
 		CPUPct:       m.CPUPct,
 		MemPct:       m.MemPct,
 		MemUsedGB:    m.MemUsedGB,
