@@ -813,7 +813,8 @@ export const V1_NODES_LIST_SQL = (where: string, paramCount: number) => `
         n.sync_completed_at,
         n.sync_duration_seconds,
         n.sync_start_block,
-        n.sync_target_block
+        n.sync_target_block,
+        n.last_heartbeat::text AS cursor_key
       FROM skynet.nodes n
       -- #886: node_metrics holds two streams sharing one schema — ethstats
       -- per-block chain events (block_height/peer_count/is_syncing/
@@ -844,7 +845,7 @@ export const V1_NODES_LIST_SQL = (where: string, paramCount: number) => `
         LIMIT 1
       ) h ON true
       ${where}
-      ORDER BY n.last_heartbeat DESC NULLS LAST
+      ORDER BY n.last_heartbeat DESC NULLS LAST, n.id DESC
       LIMIT $${paramCount - 1}
       OFFSET $${paramCount}
     `;
@@ -1462,3 +1463,14 @@ export const V2_BENCHMARK_SQL = `
   `;
 
 export const COLLECTOR_LAST_RUN_SQL = 'SELECT MAX(collected_at) as last_run FROM skynet.node_metrics';
+
+/**
+ * Keyset predicate for V1_NODES_LIST_SQL (#1151), matching
+ * ORDER BY last_heartbeat DESC NULLS LAST, id DESC. `sortKeyParam`/`idParam`
+ * are 1-based placeholder numbers; a null sort key means the cursor sits in
+ * the trailing NULL-heartbeat block.
+ */
+export const V1_NODES_KEYSET_SQL = (sortKey: unknown, sortKeyParam: number, idParam: number) =>
+  sortKey === null
+    ? `(n.last_heartbeat IS NULL AND n.id < $${idParam}::uuid)`
+    : `(n.last_heartbeat IS NULL OR n.last_heartbeat < $${sortKeyParam}::timestamptz OR (n.last_heartbeat = $${sortKeyParam}::timestamptz AND n.id < $${idParam}::uuid))`;

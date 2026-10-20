@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { withErrorHandling, validateBody } from '@/lib/errors';
 import { authenticateRequest, unauthorizedResponse, isDashboardReadRequest } from '@/lib/auth';
+import { decodeCursor, invalidCursorResponse } from '@/lib/pagination';
 import { checkRateLimit, getClientIP } from '@/lib/rate-limiter';
 import {
   ingestErrorEvent,
@@ -51,6 +52,7 @@ const QuerySchema = z.object({
   level: z.enum(['fatal', 'error', 'warning', 'info']).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
   offset: z.coerce.number().int().min(0).default(0),
+  cursor: z.string().optional(),
 });
 
 async function getHandler(request: NextRequest) {
@@ -67,6 +69,7 @@ async function getHandler(request: NextRequest) {
     level: searchParams.get('level') ?? undefined,
     limit: searchParams.get('limit') ?? undefined,
     offset: searchParams.get('offset') ?? undefined,
+    cursor: searchParams.get('cursor') ?? undefined,
   });
   if (!parsed.success) {
     return NextResponse.json(
@@ -75,12 +78,20 @@ async function getHandler(request: NextRequest) {
     );
   }
 
-  const { groups, total, tableMissing } = await listErrorGroups(parsed.data);
+  const { cursor, ...listOpts } = parsed.data;
+  const decoded = cursor ? decodeCursor(cursor) : null;
+  if (cursor && (!decoded || typeof decoded.sortKey !== 'string')) return invalidCursorResponse();
+
+  const { groups, total, tableMissing, nextCursor } = await listErrorGroups({
+    ...listOpts,
+    after: decoded ? { sortKey: decoded.sortKey as string, id: decoded.id } : undefined,
+  });
 
   return NextResponse.json({
     success: true,
     data: groups,
     total,
+    next_cursor: nextCursor,
     // Surfaced so the dashboard can show a "migration pending" state instead
     // of a misleading empty inbox.
     table_missing: tableMissing,
