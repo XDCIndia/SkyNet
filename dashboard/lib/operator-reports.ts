@@ -43,6 +43,7 @@
  */
 
 import nodemailer from 'nodemailer';
+import { buildUnsubscribeUrl } from '@/lib/report-unsubscribe';
 import { query, queryAll } from './db';
 import { logger } from './logger';
 import { buildTextPdf, paginateLines } from './pdf';
@@ -312,7 +313,7 @@ export function buildReportEmailSubject(data: OperatorReportData): string {
 }
 
 /** Plain-text body for the delivery email; the PDF carries the full detail. */
-export function buildReportEmailText(data: OperatorReportData): string {
+export function buildReportEmailText(data: OperatorReportData, unsubscribeUrl?: string | null): string {
   const t = data.totals;
   return [
     `Monthly operator report for ${data.operatorName} (${periodLabel(data.periodStart)}).`,
@@ -323,6 +324,7 @@ export function buildReportEmailText(data: OperatorReportData): string {
     `Alerts: ${t.alertsTriggered} triggered (${t.criticalAlerts} critical)`,
     '',
     'The full statement is attached as a PDF.',
+    ...(unsubscribeUrl ? ['', `Stop receiving these reports: ${unsubscribeUrl}`] : []),
   ].join('\n');
 }
 
@@ -765,11 +767,15 @@ export async function deliverOperatorReport(
       secure: port === 465,
       auth: { user, pass },
     });
+    // #1168: signed one-click unsubscribe link in the body and the
+    // List-Unsubscribe header; absent when no secret/base URL is configured.
+    const unsubscribeUrl = buildUnsubscribeUrl(sub.id);
     await transporter.sendMail({
       from,
       to: sub.email,
       subject: buildReportEmailSubject(report.summary),
-      text: buildReportEmailText(report.summary),
+      text: buildReportEmailText(report.summary, unsubscribeUrl),
+      ...(unsubscribeUrl ? { headers: { 'List-Unsubscribe': `<${unsubscribeUrl}>` } } : {}),
       attachments: [
         {
           filename: reportFileName(report.summary),
