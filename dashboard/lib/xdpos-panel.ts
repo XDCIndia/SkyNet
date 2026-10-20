@@ -237,6 +237,8 @@ export interface ValidatorSetCounts {
   asOf: string;
   /** Seated (active) addresses, lowercased — chain_id-keyed readers only (#1192). */
   addresses?: string[];
+  /** Standby addresses, lowercased — chain_id-keyed readers only (#1207). Empty = none recorded. */
+  standbyAddresses?: string[];
 }
 
 export const VALIDATOR_SET_UNMEASURED_REASON =

@@ -6,7 +6,7 @@
 
 export const NODE_TABLE_PREFS_KEY = 'skynet.stats.nodeTablePrefs.v1';
 
-export const SORT_KEYS = ['block', 'name', 'peers', 'latency'] as const;
+export const SORT_KEYS = ['block', 'name', 'peers', 'txpool', 'latency'] as const;
 export type NodeSortKey = (typeof SORT_KEYS)[number];
 export type NodeSortDir = 'asc' | 'desc';
 
@@ -18,6 +18,7 @@ export const HIDEABLE_COLUMNS = [
   'block',
   'committed',
   'peers',
+  'txpool',
   'latency',
   'flags',
 ] as const;
@@ -63,6 +64,7 @@ interface Sortable {
   name: string;
   blockNumber: number | null;
   peers: number | null;
+  pending?: number | null;
   latencyMs: number | null;
 }
 
@@ -74,6 +76,8 @@ function sortValue(n: Sortable, key: NodeSortKey): number | string | null {
       return n.name.toLowerCase();
     case 'peers':
       return n.peers;
+    case 'txpool':
+      return n.pending ?? null;
     case 'latency':
       return n.latencyMs;
   }

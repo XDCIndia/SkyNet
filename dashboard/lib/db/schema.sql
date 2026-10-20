@@ -6870,7 +6870,8 @@ CREATE VIEW skynet.v_stats_nodes AS
     location_lat,
     location_lng,
     location_country,
-    last_seen
+    last_seen,
+    tx_pool_queued
    FROM ( SELECT n.name,
             n.chain_id,
             n.network,
@@ -6900,7 +6901,8 @@ CREATE VIEW skynet.v_stats_nodes AS
             n.location_lat,
             n.location_lng,
             n.location_country,
-            n.last_seen
+            n.last_seen,
+            lm.tx_pool_queued
            FROM ((skynet.nodes n
              LEFT JOIN LATERAL ( SELECT m.block_height,
                     m.block_hash,
@@ -6911,7 +6913,8 @@ CREATE VIEW skynet.v_stats_nodes AS
                     m.gas_limit,
                     m.rpc_latency_ms,
                     m.is_syncing,
-                    m.block_received_at
+                    m.block_received_at,
+                    m.tx_pool_queued
                    FROM skynet.node_metrics m
                   WHERE (m.node_id = n.id)
                   ORDER BY m.collected_at DESC
