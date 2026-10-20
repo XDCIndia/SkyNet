@@ -686,6 +686,7 @@ collect_metrics() {
         --arg genesisNetwork "$genesis_network" \
         --argjson genesisMismatch "$genesis_mismatch" \
         --arg timestamp "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+        --arg sentAt "$(date -u +%Y-%m-%dT%H:%M:%S.%3NZ)" \
         '{
             nodeId: $nodeId,
             chainId: $chainId,
@@ -719,7 +720,8 @@ collect_metrics() {
             dockerImage: $dockerImage,
             startupParams: $startupParams,
             genesis: {hash: $genesisHash, network: $genesisNetwork, mismatch: $genesisMismatch},
-            timestamp: $timestamp
+            timestamp: $timestamp,
+            sent_at: $sentAt
         } | if .syncProgress == null then del(.syncProgress) else . end'
 }
 

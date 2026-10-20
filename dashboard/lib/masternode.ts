@@ -228,7 +228,7 @@ async function fetchCandidateCap(rpcUrl: string, address: string): Promise<bigin
 }
 
 // Fetch candidate owner
-async function fetchCandidateOwner(rpcUrl: string, address: string): Promise<string> {
+export async function fetchCandidateOwner(rpcUrl: string, address: string): Promise<string> {
   const data = SELECTORS.getCandidateOwner + encodeAddress(address);
   const result = await ethCall(rpcUrl, data);
   // Last 40 hex chars = address

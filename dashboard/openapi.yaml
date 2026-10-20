@@ -2443,6 +2443,29 @@ paths:
             type: string
             enum: [json, csv, pdf]
             default: json
+        - name: from
+          in: query
+          description: Inclusive start calendar date (YYYY-MM-DD) in `tz` (#1163)
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          description: Inclusive end calendar date (YYYY-MM-DD) in `tz` (#1163)
+          schema:
+            type: string
+            format: date
+        - name: tz
+          in: query
+          description: IANA timezone name (default UTC); 400 when invalid (#1163)
+          schema:
+            type: string
+        - name: aggregate
+          in: query
+          description: daily groups rows per address and local day (#1163)
+          schema:
+            type: string
+            enum: [daily]
       responses:
         '200':
           description: Consolidated per-node totals + grand total (JSON), or CSV/PDF export
@@ -3061,6 +3084,46 @@ paths:
           description: Masternode details
         '404':
           description: Not found
+  /api/v1/masternodes/{address}/claim:
+    get:
+      summary: Masternode ownership claim status
+      description: Whether a verified signed-message ownership claim exists (#1157).
+      tags: [v1, masternodes]
+      parameters:
+        - name: address
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Issue an ownership-claim challenge
+      description: Admin only. Returns a random nonce and the message to sign with personal_sign (EIP-191); expires in 10 minutes (#1157).
+      tags: [v1, masternodes]
+      parameters:
+        - name: address
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+    put:
+      summary: Verify an ownership-claim signature
+      description: Admin only. Body {nonce, signature}. The recovered signer must equal the owner (0x88 validator contract) or the coinbase address; the nonce is burned (#1157).
+      tags: [v1, masternodes]
+      parameters:
+        - name: address
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
   /api/v1/masternodes/{address}/delegations:
     get:
       summary: Masternode voter/delegation breakdown + stake-change history
@@ -3295,6 +3358,29 @@ paths:
           in: query
           schema:
             type: integer
+        - name: from
+          in: query
+          description: Inclusive start calendar date (YYYY-MM-DD) in `tz`; mapped to epochs (#1163)
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          description: Inclusive end calendar date (YYYY-MM-DD) in `tz` (#1163)
+          schema:
+            type: string
+            format: date
+        - name: tz
+          in: query
+          description: IANA timezone name (default UTC); 400 when invalid (#1163)
+          schema:
+            type: string
+        - name: aggregate
+          in: query
+          description: daily groups rows per local day (JSON `daily`, CSV daily totals) (#1163)
+          schema:
+            type: string
+            enum: [daily]
         - name: live
           in: query
           description: Set to 0 to skip the chain sync and serve the ledger only
@@ -7377,6 +7463,28 @@ paths:
           description: Unauthorized
         '404':
           description: Watch not found
+  /api/v1/watchlist:
+    delete:
+      summary: Delete watchlist
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+    get:
+      summary: List watchlist
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Submit watchlist
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
   /api/v1/ws:
     get:
       summary: WebSocket upgrade endpoint for realtime updates

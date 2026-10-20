@@ -16,7 +16,7 @@ receive → parse → validate → db_persist → ws_broadcast
 
 - `dashboard/lib/ingest-tracing.ts` — dependency-free, OTel-shaped trace
   model (trace id, per-stage spans with offsets/durations). The repo carries
-  no OpenTelemetry dependency (`lib/tracing.ts.example` is opt-in), so the
+  no OpenTelemetry dependency (OTLP export in `lib/otel.ts` is opt-in), so the
   hot path stays free of new deps.
 - Completed traces live in a bounded in-process ring buffer (500 entries).
 - **Persisted traces** land in `skynet.ingest_traces` (migration 187):

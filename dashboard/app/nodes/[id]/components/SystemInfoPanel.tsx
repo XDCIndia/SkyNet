@@ -6,6 +6,7 @@
  */
 
 import { NodeDetail, NodeStatus } from './types';
+import { DEFAULT_CLOCK_SKEW_THRESHOLD_MS } from '@/lib/clock-skew';
 
 interface SystemInfoPanelProps {
   node: NodeDetail;
@@ -46,6 +47,14 @@ export default function SystemInfoPanel({ node, status }: SystemInfoPanelProps) 
   const os = status?.os ?? node.os_info;
 
   const diskUsed = sys ? `${sys.diskUsedGb.toFixed(1)} GB / ${sys.diskTotalGb.toFixed(1)} GB` : null;
+  const offset = status?.clockOffsetMs ?? null;
+  const skewed = offset != null && Math.abs(offset) > DEFAULT_CLOCK_SKEW_THRESHOLD_MS;
+  const clockValue =
+    offset == null ? null : (
+      <span className={skewed ? 'text-[var(--warning)]' : undefined}>
+        {offset > 0 ? '+' : ''}{offset} ms{skewed ? ' (skewed)' : ''}
+      </span>
+    );
   const osString = os
     ? [os.type, os.release, os.arch].filter(Boolean).join(' ')
     : null;
@@ -75,6 +84,7 @@ export default function SystemInfoPanel({ node, status }: SystemInfoPanelProps) 
         <Row label="Storage IOPS" value={storage?.iopsEstimate ? `~${storage.iopsEstimate}` : null} />
         <Row label="Mount Point" value={storage?.mountPoint} />
         <Row label="Mount Usage" value={storage?.mountPercent != null ? `${storage.mountPercent.toFixed(1)}%` : null} />
+        <Row label="Clock Offset" value={clockValue} />
         <Row label="DB Engine" value={status?.dbEngine} />
         <Row label="Chain Data" value={storage?.chainDataSize != null ? `${(storage.chainDataSize / 1e9).toFixed(2)} GB` : null} />
         <Row label="State Scheme" value={node.state_scheme} />

@@ -1,7 +1,8 @@
-import { V1_NODES_LIST_SQL } from '@/lib/db/queries/node-metrics';
+import { V1_NODES_LIST_SQL, V1_NODES_KEYSET_SQL } from '@/lib/db/queries/node-metrics';
 import { NextRequest, NextResponse } from 'next/server';
 import { query, queryOne } from '@/lib/db';
 import { authenticateRequest } from '@/lib/auth';
+import { decodeCursor, buildPage, invalidCursorResponse } from '@/lib/pagination';
 
 // Hits Postgres at request time — must never be pre-rendered at build.
 export const dynamic = 'force-dynamic';
@@ -55,6 +56,9 @@ export async function GET(request: NextRequest) {
     const limit   = Math.min(Math.max(1, parseInt(searchParams.get('limit')  || '50',  10)), 200);
     const offset  = Math.max(0,                parseInt(searchParams.get('offset') || '0',   10));
     const network = searchParams.get('network');
+    const rawCursor = searchParams.get('cursor');
+    const decoded = rawCursor ? decodeCursor(rawCursor) : null;
+    if (rawCursor && !decoded) return invalidCursorResponse();
 
     const params: any[] = [];
     let where = 'WHERE n.is_active = true';
@@ -63,20 +67,30 @@ export async function GET(request: NextRequest) {
       where += ` AND n.network = $${params.length}`;
     }
 
-    // Count query for pagination metadata
+    // Count query for pagination metadata (counts the whole list, not the cursor tail)
     const countSql = `SELECT COUNT(*) AS total FROM skynet.nodes n ${where}`;
     const countResult = await queryOne<{ total: string }>(countSql, params);
     const total = parseInt(countResult?.total || '0', 10);
 
-    params.push(limit);
-    params.push(offset);
+    // Cursor wins over offset; offset kept for existing callers (#1151)
+    let pageOffset = offset;
+    if (decoded) {
+      const sk = decoded.sortKey === null ? 0 : params.push(decoded.sortKey);
+      const idp = params.push(decoded.id);
+      where += ` AND ${V1_NODES_KEYSET_SQL(decoded.sortKey, sk, idp)}`;
+      pageOffset = 0;
+    }
+
+    params.push(limit + 1);
+    params.push(pageOffset);
 
     const sql = V1_NODES_LIST_SQL(where, params.length);
 
     const result = await query(sql, params);
+    const page = buildPage(result.rows, limit, (r: any) => ({ sortKey: r.cursor_key, id: r.id }));
 
     // Map rows and apply field filtering based on auth status
-    const nodes = result.rows.map((row: any) => {
+    const nodes = page.items.map(({ cursor_key: _k, ...row }: any) => {
       // Transform snake_case to camelCase for sync timestamps
       const transformed = {
         ...row,
@@ -98,7 +112,14 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       success: true,
       nodes,
-      pagination: { total, limit, offset, hasMore: offset + nodes.length < total },
+      next_cursor: page.nextCursor,
+      pagination: {
+        total,
+        limit,
+        offset: pageOffset,
+        hasMore: decoded ? page.hasMore : offset + nodes.length < total,
+        next_cursor: page.nextCursor,
+      },
     });
   } catch (error: any) {
     console.error('Nodes error:', error.message);

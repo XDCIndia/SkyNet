@@ -178,6 +178,9 @@ describe('#772 drift guard — agent/main.go Heartbeat struct', () => {
   const DELIBERATELY_UNMAPPED = new Set([
     // Ingestion stamps its own collected_at; the agent's clock is not trusted.
     'timestamp',
+    // #1149: read directly by the heartbeat schema (clock-skew derivation), no renaming needed.
+    'sent_at',
+    'replay',
     // Lifted into os.arch alongside the `os` string.
     'arch',
     // The *agent's* build version, not the node's client version. Mapping it to

@@ -127,3 +127,23 @@ Defined in `dashboard/lib/metrics.ts`:
 Note: label values that originate from node-reported wire data are allowlisted
 before reaching a metric label (e.g. unknown ethstats event names fold into
 `event="other"`), so hostile input cannot mint unbounded label cardinality.
+
+## Per-masternode consensus series (#1164)
+
+Set `METRICS_MASTERNODE_ENABLED=true` (default off) and `/api/v1/metrics`
+also exports, labelled by `address` only:
+`xdc_masternode_{signing_rate,stake_xdc,rewards_total,penalties,status,round_timeouts,epoch}`
+plus `xdc_chain_epoch_number` / `xdc_chain_round` and the existing
+`skynet_masternode_missed_seal_streak`. `xdc_masternode_balance_xdc` is
+registered but has no data source yet (no samples).
+
+Cardinality: only the latest-epoch masternode set (active + standby +
+penalized) is exported, capped at `METRICS_MASTERNODE_MAX` (default 150) per
+metric. Data absent from its source table is omitted, never exported as 0.
+Results are cached 15 s. `lib/prometheus.ts` reads these series from the job
+named by `PROMETHEUS_JOB_MASTERNODE` (default `skynet-dashboard`, the job in
+`monitoring/prometheus.yml`).
+
+Dashboards `skynet-consensus`, `skynet-operator`, `skynet-rewards` are generated
+by `node grafana/scripts/gen-grafana-dashboard.mjs` (`--check` for drift) and
+provisioned from `grafana/provisioning/` by the compose `monitoring` profile.

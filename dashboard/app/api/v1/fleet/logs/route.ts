@@ -104,6 +104,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
         available,
         count: result.logs.length,
         nextBefore: result.nextBefore,
+        next_cursor: result.nextBefore,
         logs: result.logs,
       },
     });

@@ -410,3 +410,20 @@ func TestSendHeartbeatPeerDetailsCadence(t *testing.T) {
 		t.Errorf("heartbeat 5: Diversity.Geth = %d, want 1", fifth.PeerDetails.Diversity.Geth)
 	}
 }
+
+func TestMarkReplayAddsFlagAndKeepsBody(t *testing.T) {
+	var got []byte
+	err := markReplay(func(b []byte) error { got = b; return nil })([]byte(`{"node_id":"n","timestamp":"2026-01-01T00:00:00Z"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	if json.Unmarshal(got, &m) != nil || m["replay"] != true || m["node_id"] != "n" {
+		t.Fatalf("unexpected body %s", got)
+	}
+	var raw []byte
+	_ = markReplay(func(b []byte) error { raw = b; return nil })([]byte("not json"))
+	if string(raw) != "not json" {
+		t.Fatalf("non-JSON must pass through, got %s", raw)
+	}
+}

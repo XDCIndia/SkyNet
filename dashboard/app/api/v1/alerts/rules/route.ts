@@ -32,6 +32,8 @@ const AlertRuleSchema = z.object({
     // #1140 / #1162 / #1169 consensus-event rules (evaluated by the ConsensusAlerts job)
     'penalty_applied', 'round_timeout_rate', 'quorum_margin', 'gap_block_streak',
     'chain_tip_stale', 'missed_seal_rate', 'missed_seal_streak',
+    // #1149 node clock skew (median heartbeat offset, ms)
+    'clock_skew',
   ]),
   thresholdValue: z.number().positive(),
   durationMinutes: z.number().int().min(1).max(1440).default(5),

@@ -161,3 +161,29 @@ export function upgradeStatus(block: number | null, tip: number | null): Upgrade
 export function getNetworkSchedule(chainId: number): NetworkSchedule | undefined {
   return NETWORK_UPGRADES.find((n) => n.chainId === chainId);
 }
+
+/** Default XDPoS block period (seconds). */
+export const DEFAULT_AVG_BLOCK_TIME_SECONDS = 2;
+
+export interface UpgradeEta {
+  blocksRemaining: number;
+  etaSeconds: number;
+}
+
+/**
+ * Time until `activationBlock` from the chain head and average block time.
+ * null when the upgrade is unscheduled, already activated, or an input is not a
+ * usable number (never a made-up ETA).
+ */
+export function computeUpgradeEta(
+  headHeight: number,
+  avgBlockTimeSeconds: number,
+  activationBlock: number | null
+): UpgradeEta | null {
+  if (activationBlock === null) return null;
+  if (![headHeight, avgBlockTimeSeconds, activationBlock].every(Number.isFinite)) return null;
+  if (avgBlockTimeSeconds <= 0 || headHeight < 0) return null;
+  const blocksRemaining = activationBlock - headHeight;
+  if (blocksRemaining <= 0) return null;
+  return { blocksRemaining, etaSeconds: Math.round(blocksRemaining * avgBlockTimeSeconds) };
+}

@@ -101,6 +101,8 @@ export interface NodeStatus {
   ipv4?: string;
   ipv6?: string;
   rpcLatencyMs: number;
+  /** #1149: node clock minus server time in ms; null = unmeasured */
+  clockOffsetMs?: number | null;
   lastSeen: string;
   database?: {
     engine?: string;
