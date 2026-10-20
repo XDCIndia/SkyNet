@@ -68,6 +68,7 @@ const HeartbeatSchema = z.object({
     release: z.string().optional(),
     arch: z.string().optional(),
     kernel: z.string().optional(),
+    virtual: z.boolean().optional(),
   }).optional(),
   security: z.object({
     score: z.number().optional(),
@@ -436,6 +437,22 @@ export async function POST(request: NextRequest) {
         );
       } catch {
         await client.query('ROLLBACK TO SAVEPOINT sp_reg_activate');
+      }
+
+      // #1154: a heartbeat from an auto-archived node restores it; #1155: record
+      // the agent-reported VM flag. SAVEPOINT-scoped for pre-275/277 databases.
+      await client.query('SAVEPOINT sp_archive_virtual');
+      try {
+        await client.query(
+          `UPDATE skynet.nodes SET archived_at = NULL, is_active = true, updated_at = NOW()
+           WHERE id = $1 AND archived_at IS NOT NULL`,
+          [nodeId]
+        );
+        if (typeof body.os?.virtual === 'boolean') {
+          await client.query('UPDATE skynet.nodes SET is_virtual = $2 WHERE id = $1', [nodeId, body.os.virtual]);
+        }
+      } catch {
+        await client.query('ROLLBACK TO SAVEPOINT sp_archive_virtual');
       }
 
       // Sync timing: start tracking when node begins syncing
