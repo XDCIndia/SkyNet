@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect } from "react";
 import { NavigationContainer } from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { StatusBar } from "expo-status-bar";
@@ -9,6 +9,7 @@ import IncidentsScreen from "./screens/IncidentsScreen";
 import IncidentDetailScreen from "./screens/IncidentDetailScreen";
 import SettingsScreen from "./screens/SettingsScreen";
 import type { Incident } from "./lib/api";
+import { syncPushRegistration } from "./lib/push";
 
 export type RootStackParamList = {
   Dashboard: undefined;
@@ -21,6 +22,11 @@ export type RootStackParamList = {
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
 export default function App() {
+  // Register for push once the operator has a stored key (#1161).
+  useEffect(() => {
+    syncPushRegistration().catch(() => undefined);
+  }, []);
+
   return (
     <NavigationContainer>
       <StatusBar style="auto" />

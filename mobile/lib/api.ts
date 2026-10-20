@@ -131,3 +131,22 @@ export async function addTimelineNote(
   );
   return data.events;
 }
+
+/** Register this device's Expo push token with the dashboard (#1161). */
+export async function registerPushDevice(
+  token: string,
+  platform: string
+): Promise<void> {
+  await request(`/api/v1/push/devices`, {
+    method: "POST",
+    body: JSON.stringify({ token, platform }),
+  });
+}
+
+/** Remove this device's push token from the dashboard. */
+export async function unregisterPushDevice(token: string): Promise<void> {
+  await request(`/api/v1/push/devices`, {
+    method: "DELETE",
+    body: JSON.stringify({ token }),
+  });
+}

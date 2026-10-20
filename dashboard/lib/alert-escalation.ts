@@ -182,6 +182,7 @@ async function deliverToChannel(
     case 'discord':
     case 'pagerduty':
     case 'opsgenie':
+    case 'push':
       return deliverToOnCallChannel(channel.channel_type, config, {
         ...payload,
         title: `[ESCALATION] ${payload.title}`,

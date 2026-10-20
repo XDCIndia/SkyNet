@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useI18n } from '@/components/I18nProvider';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { 
   Server, 
@@ -64,6 +65,7 @@ export function getClientBadge(clientType: string, clientVersion?: string) {
  * Auto-refreshes every 30 seconds
  */
 export default function NodesPageContent() {
+  const { t: tr } = useI18n();
   const router = useRouter();
   const [nodes, setNodes] = useState<SkyNetNode[]>([]);
   const searchParams = useSearchParams();
@@ -376,9 +378,9 @@ export default function NodesPageContent() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-medium text-[var(--text-primary)]">SkyNet Nodes</h1>
+          <h1 className="text-2xl font-medium text-[var(--text-primary)]">{tr('nodes.title')}</h1>
           <p className="text-sm text-[var(--text-secondary)] mt-1">
-            Monitor and manage XDC fleet nodes
+            {tr('nodes.subtitle')}
             {lastUpdated && (
               <span className="ml-2">
                 • Last updated {formatTimeAgo(lastUpdated.toISOString())}
@@ -393,7 +395,7 @@ export default function NodesPageContent() {
             className="flex items-center gap-2 px-3 py-2 rounded-xl bg-[var(--accent-blue)] text-[var(--text-primary)] hover:bg-[var(--accent-blue)]/90 transition-colors"
           >
             <RefreshCw className="w-4 h-4" />
-            Refresh
+            {tr('common.refresh')}
           </button>
         </div>
       </div>
@@ -403,7 +405,7 @@ export default function NodesPageContent() {
         <div className="p-4 rounded-xl border bg-[var(--bg-card)] border-[var(--border-subtle)]">
           <div className="flex items-center gap-3 mb-2">
             <Server className="w-5 h-5 text-[var(--accent-blue)]" />
-            <span className="text-sm text-[var(--text-secondary)]">Total Nodes</span>
+            <span className="text-sm text-[var(--text-secondary)]">{tr('common.totalNodes')}</span>
           </div>
           <div className="text-2xl font-medium text-[var(--text-primary)]">{stats.total}</div>
         </div>
@@ -411,7 +413,7 @@ export default function NodesPageContent() {
         <div className="p-4 rounded-xl border bg-[var(--bg-card)] border-[var(--border-subtle)]">
           <div className="flex items-center gap-3 mb-2">
             <CheckCircle2 className="w-5 h-5 text-[var(--success)]" />
-            <span className="text-sm text-[var(--text-secondary)]">Healthy</span>
+            <span className="text-sm text-[var(--text-secondary)]">{tr('common.healthy')}</span>
           </div>
           <div className="text-2xl font-medium text-[var(--success)]">{stats.healthy}</div>
           <div className="text-xs text-[var(--text-secondary)] mt-1">
@@ -422,7 +424,7 @@ export default function NodesPageContent() {
         <div className="p-4 rounded-xl border bg-[var(--bg-card)] border-[var(--border-subtle)]">
           <div className="flex items-center gap-3 mb-2">
             <Activity className="w-5 h-5 text-[var(--warning)]" />
-            <span className="text-sm text-[var(--text-secondary)]">Syncing</span>
+            <span className="text-sm text-[var(--text-secondary)]">{tr('common.syncing')}</span>
           </div>
           <div className="text-2xl font-medium text-[var(--warning)]">{stats.syncing}</div>
           <div className="text-xs text-[var(--text-secondary)] mt-1">
@@ -433,7 +435,7 @@ export default function NodesPageContent() {
         <div className="p-4 rounded-xl border bg-[var(--bg-card)] border-[var(--border-subtle)]">
           <div className="flex items-center gap-3 mb-2">
             <AlertTriangle className="w-5 h-5 text-[var(--critical)]" />
-            <span className="text-sm text-[var(--text-secondary)]">Offline</span>
+            <span className="text-sm text-[var(--text-secondary)]">{tr('common.offline')}</span>
           </div>
           <div className="text-2xl font-medium text-[var(--critical)]">{stats.offline}</div>
           <div className="text-xs text-[var(--text-secondary)] mt-1">
@@ -446,7 +448,7 @@ export default function NodesPageContent() {
       {fleetStatus && fleetStatus.clientDistribution.length > 0 && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           <div className="p-4 rounded-xl border bg-[var(--bg-card)] border-[var(--border-subtle)]">
-            <h3 className="text-base font-medium text-[var(--text-primary)] mb-4">Client Distribution</h3>
+            <h3 className="text-base font-medium text-[var(--text-primary)] mb-4">{tr('nodes.clientDistribution')}</h3>
             <ClientDistributionChart
               data={fleetStatus.clientDistribution}
               total={stats.total}
@@ -455,7 +457,7 @@ export default function NodesPageContent() {
 
           {/* Fleet Max Block */}
           <div className="p-4 rounded-xl border bg-[var(--bg-card)] border-[var(--border-subtle)]">
-            <h3 className="text-base font-medium text-[var(--text-primary)] mb-4">Fleet Status</h3>
+            <h3 className="text-base font-medium text-[var(--text-primary)] mb-4">{tr('nodes.fleetStatus')}</h3>
             <div className="space-y-4">
               <div className="flex items-center justify-between p-3 rounded-xl bg-[var(--bg-active)]">
                 <div className="flex items-center gap-2">
@@ -521,7 +523,7 @@ export default function NodesPageContent() {
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--text-muted)]" />
             <input
               type="text"
-              placeholder="Search by name, IP, or client type…"
+              placeholder={tr('nodes.searchPlaceholder')}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="w-full pl-9 pr-4 py-2 bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-xl text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-blue)]"
@@ -572,10 +574,10 @@ export default function NodesPageContent() {
         {/* Filter pills */}
         <div className="flex flex-wrap items-center gap-2">
           {[
-            { id: 'all', label: 'All' },
-            { id: 'online', label: 'Online' },
-            { id: 'syncing', label: 'Syncing' },
-            { id: 'offline', label: 'Offline' },
+            { id: 'all', label: tr('common.all') },
+            { id: 'online', label: tr('nodes.filter.online') },
+            { id: 'syncing', label: tr('nodes.filter.syncing') },
+            { id: 'offline', label: tr('nodes.filter.offline') },
           ].map((pill) => (
             <button
               key={pill.id}

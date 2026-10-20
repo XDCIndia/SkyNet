@@ -7,8 +7,10 @@ import {
   StyleSheet,
   Alert,
   ActivityIndicator,
+  Switch,
 } from "react-native";
 import { API_BASE, getApiKey, setApiKey } from "../lib/api";
+import { isPushEnabled, setPushEnabled, syncPushRegistration } from "../lib/push";
 
 /**
  * Operator credential entry (#983).
@@ -33,8 +35,10 @@ export default function SettingsScreen() {
   const [hasStoredKey, setHasStoredKey] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [push, setPush] = useState(true);
 
   useEffect(() => {
+    isPushEnabled().then(setPush);
     getApiKey()
       .then((stored) => setHasStoredKey(!!stored))
       .finally(() => setLoading(false));
@@ -48,6 +52,7 @@ export default function SettingsScreen() {
       await setApiKey(trimmed);
       setHasStoredKey(true);
       setKey("");
+      syncPushRegistration().catch(() => undefined);
       Alert.alert("Saved", "API key stored on this device.");
     } finally {
       setSaving(false);
@@ -63,6 +68,18 @@ export default function SettingsScreen() {
       Alert.alert("Cleared", "API key removed from this device.");
     } finally {
       setSaving(false);
+    }
+  };
+
+  const togglePush = async (value: boolean) => {
+    setPush(value);
+    await setPushEnabled(value);
+    const ok = await syncPushRegistration().catch(() => false);
+    if (value && !ok) {
+      Alert.alert(
+        "Push not active",
+        "Allow notifications for this app and store an API key, then try again."
+      );
     }
   };
 
@@ -117,6 +134,16 @@ export default function SettingsScreen() {
           <Text style={styles.buttonText}>Clear</Text>
         </TouchableOpacity>
       </View>
+
+      <Text style={[styles.label, styles.spaced]}>Notifications</Text>
+      <View style={styles.row}>
+        <Text style={styles.value}>Push alerts and incidents</Text>
+        <Switch
+          value={push}
+          onValueChange={togglePush}
+          accessibilityLabel="Push alerts and incidents"
+        />
+      </View>
     </View>
   );
 }
@@ -136,6 +163,7 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     fontSize: 14,
   },
+  row: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginTop: 4 },
   actions: { flexDirection: "row", gap: 8, marginTop: 12 },
   button: {
     paddingHorizontal: 14,

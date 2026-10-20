@@ -25,6 +25,7 @@ import { logger } from '@/lib/logger';
 import { sendEmailAlert, isSmtpConfigured } from '@/lib/notifications';
 import { EmailConfigSchema } from '@/lib/alert-email-config';
 import { isHttpUrl } from '@/lib/alert-runbooks';
+import { listPushTokens, deletePushTokens, savePushTickets, type PushTicket } from '@/lib/db/queries/push-devices';
 
 export type AlertSeverity = 'critical' | 'warning' | 'info';
 
@@ -283,6 +284,78 @@ export async function sendOpsGenieAlert(
   }
 }
 
+const EXPO_PUSH_URL = 'https://exp.host/--/api/v2/push/send';
+const EXPO_BATCH = 100; // Expo's per-request message limit
+
+/**
+ * Mobile push via the Expo push API (#1161). Disabled (returns false) unless
+ * EXPO_ACCESS_TOKEN is set. Config: { owner? } limits delivery to one user's
+ * devices; default is every registered device. Tokens Expo rejects with
+ * DeviceNotRegistered are deleted. True when at least one ticket is ok.
+ * Ok tickets are stored; lib/push-receipts.ts checks their receipts later.
+ */
+export async function sendPushAlert(
+  config: Record<string, any>,
+  payload: AlertDriverPayload
+): Promise<boolean> {
+  const accessToken = process.env.EXPO_ACCESS_TOKEN;
+  if (!accessToken) {
+    logger.warn('[AlertDrivers] push channel skipped: EXPO_ACCESS_TOKEN not set');
+    return false;
+  }
+  try {
+    const tokens = await listPushTokens(typeof config.owner === 'string' ? config.owner : undefined);
+    if (tokens.length === 0) return false;
+
+    const resolved = payload.status === 'resolved';
+    const title = `${resolved ? 'RESOLVED' : payload.severity.toUpperCase()}: ${payload.title}`.slice(0, 200);
+    const body = (payload.nodeName ? `${payload.nodeName}: ` : '') + (payload.message || '');
+    const data = { url: payload.url, nodeId: payload.nodeId, fingerprint: payload.fingerprint };
+
+    let ok = 0;
+    const dead: string[] = [];
+    const tickets: PushTicket[] = [];
+    for (let i = 0; i < tokens.length; i += EXPO_BATCH) {
+      const batch = tokens.slice(i, i + EXPO_BATCH);
+      const res = await fetch(EXPO_PUSH_URL, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          Authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify(
+          batch.map((to) => ({
+            to,
+            title,
+            body: body.slice(0, 500),
+            data,
+            sound: 'default',
+            priority: payload.severity === 'critical' ? 'high' : 'default',
+          }))
+        ),
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      });
+      if (!res.ok) continue;
+      const json = (await res.json().catch(() => null)) as {
+        data?: Array<{ id?: string; status?: string; details?: { error?: string } }>;
+      } | null;
+      (json?.data ?? []).forEach((ticket, idx) => {
+        if (ticket.status === 'ok') {
+          ok++;
+          if (ticket.id && batch[idx]) tickets.push({ ticketId: ticket.id, token: batch[idx]! });
+        }
+        else if (ticket.details?.error === 'DeviceNotRegistered' && batch[idx]) dead.push(batch[idx]!);
+      });
+    }
+    await deletePushTokens(dead).catch(() => undefined);
+    await savePushTickets(tickets).catch(() => undefined);
+    return ok > 0;
+  } catch {
+    return false;
+  }
+}
+
 function escapeHtml(text: string): string {
   return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
@@ -378,6 +451,8 @@ export async function deliverToOnCallChannel(
     }
     case 'email':
       return sendEmailChannelAlert(config, payload);
+    case 'push':
+      return sendPushAlert(config, payload);
     default:
       // Fail loudly (#1160): an unrouted channel type must never be a silent drop.
       logger.error(`[AlertDrivers] no driver for channel type "${channelType}" - alert not delivered`);

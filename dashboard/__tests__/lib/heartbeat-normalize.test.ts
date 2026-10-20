@@ -181,6 +181,8 @@ describe('#772 drift guard — agent/main.go Heartbeat struct', () => {
     // #1149: read directly by the heartbeat schema (clock-skew derivation), no renaming needed.
     'sent_at',
     'replay',
+    // #1174: read directly by the heartbeat schema (parseBlockPerf → node_exec_metrics), no renaming needed.
+    'block_perf',
     // Lifted into os.arch alongside the `os` string.
     'arch',
     // The *agent's* build version, not the node's client version. Mapping it to

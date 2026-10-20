@@ -1,4 +1,5 @@
 import Sidebar from './Sidebar';
+import SkipLink from './SkipLink';
 import BroadcastBanner from './BroadcastBanner';
 import GlobalSearch from './GlobalSearch';
 import ConnectionIndicator from './ui/ConnectionIndicator';
@@ -14,13 +15,7 @@ export default function DashboardLayout({
 }: DashboardLayoutProps) {
   return (
     <div className="min-h-screen bg-[var(--bg-body)]">
-      {/* Skip link — WCAG 2.4.1 Bypass Blocks (#118) */}
-      <a
-        href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:px-4 focus:py-2 focus:bg-[var(--accent-blue)] focus:text-[var(--text-primary)] focus:rounded-xl focus:outline-none focus:shadow-lg"
-      >
-        Skip to main content
-      </a>
+      <SkipLink />
 
       <Sidebar />
 

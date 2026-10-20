@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
+import { useI18n } from '@/components/I18nProvider';
 import { useRouter } from 'next/navigation';
 import DashboardLayout from '@/components/DashboardLayout';
 import { SkeletonTableRows } from '@/components/Skeleton';
@@ -297,6 +298,7 @@ function BulkDeleteConfirmDialog({
 }
 
 export default function FleetPage() {
+  const { t: tr } = useI18n();
   const router = useRouter();
   const bulkDeleteButtonRef = useRef<HTMLButtonElement>(null);
   const [nodes, setNodes] = useState<FleetNode[]>([]);
@@ -630,8 +632,8 @@ export default function FleetPage() {
       <div className="space-y-8">
         <div className="flex items-center justify-between">
           <div>
-            <h1 className="text-2xl font-medium text-[var(--text-primary)]">Fleet Management</h1>
-            <p className="text-[var(--text-muted)] mt-1">Monitor and manage all nodes in your fleet</p>
+            <h1 className="text-2xl font-medium text-[var(--text-primary)]">{tr('fleet.title')}</h1>
+            <p className="text-[var(--text-muted)] mt-1">{tr('fleet.subtitle')}</p>
           </div>
           <div className="flex items-center gap-3">
             <button
@@ -667,19 +669,19 @@ export default function FleetPage() {
 
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="card-xdc">
-            <div className="section-header mb-1">Total Nodes</div>
+            <div className="section-header mb-1">{tr('common.totalNodes')}</div>
             <div className="text-2xl font-medium font-mono-nums">{stats.totalNodes}</div>
           </div>
           <div className="card-xdc">
-            <div className="section-header mb-1 text-[var(--success)]">Healthy</div>
+            <div className="section-header mb-1 text-[var(--success)]">{tr('common.healthy')}</div>
             <div className="text-2xl font-medium font-mono-nums text-[var(--success)]">{stats.healthyNodes}</div>
           </div>
           <div className="card-xdc">
-            <div className="section-header mb-1 text-[var(--warning)]">Degraded</div>
+            <div className="section-header mb-1 text-[var(--warning)]">{tr('fleet.degraded')}</div>
             <div className="text-2xl font-medium font-mono-nums text-[var(--warning)]">{stats.degradedNodes}</div>
           </div>
           <div className="card-xdc">
-            <div className="section-header mb-1 text-[var(--critical)]">Offline</div>
+            <div className="section-header mb-1 text-[var(--critical)]">{tr('common.offline')}</div>
             <div className="text-2xl font-medium font-mono-nums text-[var(--critical)]">{stats.offlineNodes}</div>
           </div>
         </div>
@@ -692,8 +694,8 @@ export default function FleetPage() {
                 <CircleDot className={ICON_CARD} />
               </div>
               <div>
-                <h2 className="text-base font-medium text-[var(--text-primary)]">Client Distribution</h2>
-                <p className="text-xs text-[var(--text-muted)]">Breakdown by client implementation</p>
+                <h2 className="text-base font-medium text-[var(--text-primary)]">{tr('fleet.clientDistribution')}</h2>
+                <p className="text-xs text-[var(--text-muted)]">{tr('fleet.clientDistributionHint')}</p>
               </div>
             </div>
             <ClientDistributionChart data={clientDistribution} total={stats.totalNodes} />
@@ -705,7 +707,7 @@ export default function FleetPage() {
           <div className="space-y-4">
             <div className="flex items-center justify-between">
               <div>
-                <h2 className="text-base font-medium text-[var(--text-primary)]">Node Tiers</h2>
+                <h2 className="text-base font-medium text-[var(--text-primary)]">{tr('fleet.nodeTiers')}</h2>
                 <p className="text-xs text-[var(--text-muted)]">Pricing-card comparison by sync status</p>
               </div>
               <span className="text-xs text-[var(--text-muted)]">
@@ -743,8 +745,8 @@ export default function FleetPage() {
           <div className="space-y-4">
             <div className="flex items-center justify-between">
               <div>
-                <h2 className="text-base font-medium text-[var(--text-primary)]">Topology</h2>
-                <p className="text-xs text-[var(--text-muted)]">Fleet peer connections</p>
+                <h2 className="text-base font-medium text-[var(--text-primary)]">{tr('fleet.topology')}</h2>
+                <p className="text-xs text-[var(--text-muted)]">{tr('fleet.topologyHint')}</p>
               </div>
               {topologyLoading && <RefreshCw className="w-4 h-4 text-[var(--text-muted)] animate-spin" />}
             </div>
@@ -790,7 +792,7 @@ export default function FleetPage() {
                   <Server className={ICON_CARD} />
                 </div>
                 <div>
-                  <h2 className="text-base font-medium text-[var(--text-primary)]">Fleet Status Matrix</h2>
+                  <h2 className="text-base font-medium text-[var(--text-primary)]">{tr('fleet.statusMatrix')}</h2>
                   <p className="text-xs text-[var(--text-muted)]">{filteredAndSortedNodes.length} nodes visible</p>
                 </div>
               </div>
@@ -826,7 +828,7 @@ export default function FleetPage() {
                   aria-label="Filter by role"
                   className="bg-[var(--bg-hover)] border border-[var(--border-input)] rounded-xl px-3 py-1.5 text-sm focus:outline-none focus:border-[var(--accent-blue)]"
                 >
-                  <option value="all">All Roles</option>
+                  <option value="all">{tr('fleet.allRoles')}</option>
                   <option value="masternode">Masternode</option>
                   <option value="fullnode">Fullnode</option>
                   <option value="archive">Archive</option>

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, useCallback } from 'react';
+import { useI18n } from '@/components/I18nProvider';
 import { Bell, RefreshCw } from 'lucide-react';
 import DashboardLayout from '@/components/DashboardLayout';
 import { Toast, useToast } from '@/components/ui/Toast';
@@ -35,6 +36,7 @@ import { RuleModal } from './components/RuleModal';
 import { ChannelModal } from './components/ChannelModal';
 
 export default function AlertsPage() {
+  const { t: tr } = useI18n();
   const [activeTab, setActiveTab] = useState<'active' | 'rules' | 'channels' | 'history' | 'watches' | 'deliveries'>('active');
   const [rules, setRules] = useState<AlertRule[]>([]);
   const [channels, setChannels] = useState<AlertChannel[]>([]);
@@ -389,15 +391,15 @@ export default function AlertsPage() {
               <Bell className={`${ICON_CARD} text-[var(--warning)]`} />
             </div>
             <div>
-              <h1 className="text-base font-medium text-[var(--text-primary)]">Alert Management</h1>
-              <p className="text-sm text-[var(--text-tertiary)]">Configure monitoring rules and notifications</p>
+              <h1 className="text-base font-medium text-[var(--text-primary)]">{tr('alerts.title')}</h1>
+              <p className="text-sm text-[var(--text-tertiary)]">{tr('alerts.subtitle')}</p>
             </div>
           </div>
 
           <button
             onClick={() => fetchData()}
             className="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-[var(--bg-hover)] rounded-xl transition-colors"
-            aria-label="Refresh alerts"
+            aria-label={tr('alerts.refreshLabel')}
           >
             <RefreshCw className={`w-5 h-5 text-[var(--text-tertiary)] ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
           </button>
@@ -469,14 +471,14 @@ export default function AlertsPage() {
         )}
 
         {/* Tabs */}
-        <div className="flex items-center gap-1 bg-[var(--bg-hover)] p-1 rounded-xl w-fit" role="tablist" aria-label="Alert management views">
+        <div className="flex items-center gap-1 bg-[var(--bg-hover)] p-1 rounded-xl w-fit" role="tablist" aria-label={tr('alerts.tabsLabel')}>
           {[
-            { id: 'active', label: 'Active Alerts', count: activeAlertCount },
-            { id: 'rules', label: 'Alert Rules', count: rules.length },
-            { id: 'channels', label: 'Channels', count: channels.length },
-            { id: 'history', label: 'History', count: historyTotal },
-            { id: 'deliveries', label: 'Webhook Deliveries', count: deliveries.length },
-            { id: 'watches', label: 'Contract Watches', count: watches.length },
+            { id: 'active', label: tr('alerts.tab.active'), count: activeAlertCount },
+            { id: 'rules', label: tr('alerts.tab.rules'), count: rules.length },
+            { id: 'channels', label: tr('alerts.tab.channels'), count: channels.length },
+            { id: 'history', label: tr('alerts.tab.history'), count: historyTotal },
+            { id: 'deliveries', label: tr('alerts.tab.deliveries'), count: deliveries.length },
+            { id: 'watches', label: tr('alerts.tab.watches'), count: watches.length },
           ].map(tab => (
             <button
               key={tab.id}

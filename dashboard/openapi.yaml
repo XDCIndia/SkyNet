@@ -5594,6 +5594,28 @@ paths:
           description: Unauthorized
         '404':
           description: Watch not found
+  /api/v1/push/devices:
+    delete:
+      summary: Delete push devices
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+    get:
+      summary: List push devices
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Submit push devices
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
   /api/v1/queries:
     get:
       summary: List saved query-builder views
