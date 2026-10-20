@@ -27,7 +27,9 @@ describe('crawlerStatus', () => {
 });
 
 describe('getP2pCrawlerHealth', () => {
-  beforeEach(() => mockQuery.mockReset());
+  beforeEach(() => {
+    mockQuery.mockReset();
+  });
   afterEach(() => {
     delete process.env.JOB_P2P_CRAWLER_ENABLED;
   });
@@ -52,7 +54,7 @@ describe('getP2pCrawlerHealth', () => {
 
   it('is unknown (not degraded) when the table query fails', async () => {
     process.env.JOB_P2P_CRAWLER_ENABLED = 'true';
-    mockQuery.mockResolvedValue({}); // malformed result -> throws inside the try
+    mockQuery.mockRejectedValue(new Error('relation does not exist'));
     expect(await getP2pCrawlerHealth()).toMatchObject({ measured: false, status: 'unknown' });
   });
 });
