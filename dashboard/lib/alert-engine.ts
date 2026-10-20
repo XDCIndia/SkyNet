@@ -58,7 +58,8 @@
 import { query } from '@/lib/db';
 import { logger } from '@/lib/logger';
 import { broadcastAlert } from './websocket';
-import { deliverAlert, deliverResolution } from './alert-delivery';
+import { deliverAlert } from './alert-delivery';
+import { notifyResolvedAlerts } from './alert-resolution-notify';
 import { findMatchingActiveSilence, isInhibitedByNodeDown } from './alert-silences';
 import { tryAutoInvestigateAlert } from './alert-investigator';
 import { assignAlertToCluster, sweepResolvedClusters } from './alert-clustering';
@@ -1028,32 +1029,9 @@ async function resolveRecovered(
       AND NOT (fingerprint = ANY($2))
     RETURNING id, node_id, title, severity, message, triggered_at
   `, [`${rule.id}:${rule.conditionType}:%`, Array.from(stillBreaching)]).catch(() => ({ rows: [] as any[] }));
-
-  // #1162 — consensus-event rules send a resolved notice (the other rule
-  // types resolve silently, unchanged). Best-effort: never breaks the run.
-  if (isConsensusAlertType(rule.conditionType)) {
-    for (const row of res.rows) {
-      try {
-        await deliverResolution(
-          {
-            id: Number(row.id),
-            node_id: row.node_id ?? '',
-            type: rule.conditionType,
-            severity: row.severity ?? rule.severity,
-            title: row.title ?? rule.name,
-            description: row.message ?? undefined,
-            detected_at: row.triggered_at ? new Date(row.triggered_at).toISOString() : new Date().toISOString(),
-            status: 'resolved',
-          },
-          undefined,
-          'Condition cleared: the monitored value is back inside its threshold.'
-        );
-      } catch (err: any) {
-        logger.error('[AlertEngine] resolution delivery failed',
-          err instanceof Error ? err : new Error(String(err)), { alertId: row.id });
-      }
-    }
-  }
+  // #1160/#1162: every resolved alert (consensus types included) gets one
+  // resolved notice via the generic hook — a single owner, no double notice.
+  void notifyResolvedAlerts(res.rows.map((r: any) => Number(r.id))); // #1160 one-line hook
   return res.rows.length;
 }
 

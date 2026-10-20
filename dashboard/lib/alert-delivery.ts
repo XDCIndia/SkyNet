@@ -20,6 +20,16 @@ import { logger } from '@/lib/logger';
 import { getTelegramBreaker, PermanentDestinationError, RateLimitedError } from '@/lib/outbound-breakers';
 import { CircuitBreakerError } from '@/lib/circuit-breaker';
 import { guardedFetch } from '@/lib/guarded-fetch';
+import { deliverToOnCallChannel, meetsMinSeverity, type AlertDriverPayload } from '@/lib/alert-drivers';
+import { recordDelivery } from '@/lib/channel-health';
+import { buildAlertDeepLink } from '@/lib/app-url';
+import { resolveRunbookUrl } from '@/lib/alert-runbooks';
+import { escapeKindForChannel, renderTemplate, type TemplateVars } from '@/lib/alert-template';
+import {
+  findTemplate,
+  getAlertRuleContext,
+  listDeliverableChannels,
+} from '@/lib/db/queries/alert-channel-ops';
 
 /**
  * Fan the alert lifecycle out to user-defined event subscriptions (#755).
@@ -57,7 +67,9 @@ function publishAlertEvent(
 export interface AlertTarget {
   /** alert_channels.id — absent for env-var fallback channels. */
   id?: string;
-  type: 'telegram' | 'webhook';
+  type: 'telegram' | 'webhook' | OnCallTargetType;
+  /** alert_channels.min_severity -- alerts below it are not delivered to this channel. */
+  minSeverity?: string | null;
   config: {
     // Telegram
     botToken?: string;
@@ -65,8 +77,15 @@ export interface AlertTarget {
     // Webhook
     url?: string;
     secret?: string;
+    // email / slack / discord / pagerduty / opsgenie: raw channel config,
+    // interpreted by lib/alert-drivers.ts.
+    [key: string]: any;
   };
 }
+
+/** Channel types delivered through lib/alert-drivers.ts (email added in #1160). */
+type OnCallTargetType = 'email' | 'slack' | 'discord' | 'pagerduty' | 'opsgenie';
+const ON_CALL_TARGET_TYPES: readonly string[] = ['email', 'slack', 'discord', 'pagerduty', 'opsgenie'];
 
 export interface Incident {
   id: number;
@@ -218,6 +237,11 @@ function escapeHtml(s: string): string {
     .replace(/>/g, '&gt;');
 }
 
+interface AlertLinks {
+  dashboardUrl?: string;
+  runbookUrl?: string;
+}
+
 /**
  * Format incident as HTML message for Telegram
  */
@@ -230,7 +254,8 @@ function formatTelegramMessage(
     cpuPercent?: number;
     diskPercent?: number;
     fleetMaxHeight?: number;
-  }
+  },
+  links?: AlertLinks
 ): string {
   const severityEmoji = {
     critical: '🔴',
@@ -278,34 +303,37 @@ function formatTelegramMessage(
     message += `\n${escapeHtml(incident.description)}\n`;
   }
 
-  // Add dashboard link if node id is available
-  if (node.id) {
-    const dashboardUrl = process.env.DASHBOARD_URL || 'https://xdc.openscan.ai';
-    message += `\n<a href="${dashboardUrl}/nodes/${encodeURIComponent(node.id)}">View Dashboard</a>`;
+  // #1172: dashboard link only when a public base URL is configured (no
+  // hard-coded fallback host); runbook link whenever one resolves.
+  if (links?.dashboardUrl) {
+    message += `\n<a href="${escapeHtml(links.dashboardUrl)}">View Dashboard</a>`;
+  }
+  if (links?.runbookUrl) {
+    message += `\n<a href="${escapeHtml(links.runbookUrl)}">Runbook</a>`;
   }
 
   return message;
 }
 
 /**
- * Load alert channels from database or fallback to environment variables
+ * Load alert channels from database or fallback to environment variables.
+ * Paused channels (#1165) are excluded by the query.
  */
 async function loadAlertChannels(): Promise<AlertTarget[]> {
   const channels: AlertTarget[] = [];
 
   try {
     // Try to load from database first
-    const result = await query(
-      `SELECT id, channel_type, config FROM skynet.alert_channels WHERE is_active = true`
-    );
+    const rows = await listDeliverableChannels();
 
-    for (const row of result.rows) {
+    for (const row of rows) {
       const config = row.config || {};
 
       if (row.channel_type === 'telegram') {
         channels.push({
           id: row.id,
           type: 'telegram',
+          minSeverity: row.min_severity,
           config: {
             botToken: config.botToken || config.bot_token,
             chatId: config.chatId || config.chat_id,
@@ -315,11 +343,25 @@ async function loadAlertChannels(): Promise<AlertTarget[]> {
         channels.push({
           id: row.id,
           type: 'webhook',
+          minSeverity: row.min_severity,
           config: {
             url: config.url,
             secret: config.secret,
           },
         });
+      } else if (ON_CALL_TARGET_TYPES.includes(row.channel_type)) {
+        // #1160: email (and the #497 on-call types) were stored but never
+        // delivered on the firing path.
+        channels.push({
+          id: row.id,
+          type: row.channel_type as OnCallTargetType,
+          minSeverity: row.min_severity,
+          config,
+        });
+      } else {
+        logger.error(
+          `[AlertDelivery] channel ${row.id} has type "${row.channel_type}" with no delivery path - skipped`
+        );
       }
     }
   } catch {
@@ -330,7 +372,7 @@ async function loadAlertChannels(): Promise<AlertTarget[]> {
   if (channels.length === 0) {
     const telegramToken = process.env.TELEGRAM_BOT_TOKEN;
     const telegramChatId = process.env.TELEGRAM_CHAT_ID;
-    
+
     if (telegramToken && telegramChatId) {
       channels.push({
         type: 'telegram',
@@ -399,6 +441,197 @@ async function logAlertHistory(
   }
 }
 
+interface RenderContext {
+  ruleId: number | null;
+  links: AlertLinks;
+  vars: TemplateVars;
+}
+
+/**
+ * Per-alert context shared by every channel: dashboard/runbook links (#1172)
+ * and the template variables (#1166). The rule lookup is guarded on alert
+ * type and node so callers whose incident.id is not an alerts.id (detectors)
+ * never pick up another alert's rule.
+ */
+async function buildRenderContext(incident: Incident, nodeInfo: NodeInfo): Promise<RenderContext> {
+  let rule = null;
+  try {
+    rule = await getAlertRuleContext(incident.id, incident.type, incident.node_id);
+  } catch (err) {
+    logger.warn('[AlertDelivery] rule context lookup failed', {
+      message: err instanceof Error ? err.message : String(err),
+    });
+  }
+  const dashboardUrl = buildAlertDeepLink(nodeInfo.id) ?? undefined;
+  const runbookUrl = resolveRunbookUrl(rule?.runbook_url, rule?.condition_type ?? incident.type);
+  return {
+    ruleId: rule?.rule_id ?? null,
+    links: { dashboardUrl, runbookUrl },
+    vars: {
+      node: nodeInfo.name || nodeInfo.id,
+      severity: incident.severity,
+      // The engine hands over its human message as the description; that is the
+      // closest thing to "the observed value" available on this path.
+      value: incident.description ?? '',
+      threshold: rule?.threshold_value ?? '',
+      runbook_url: runbookUrl,
+      dashboard_url: dashboardUrl,
+    },
+  };
+}
+
+/**
+ * Operator template text for this channel (#1166): rule override, then
+ * channel template. Returns undefined for "use the built-in text", including
+ * when rendering fails (logged, never fatal).
+ */
+async function templateText(
+  channel: AlertTarget,
+  ctx: RenderContext,
+  resolved: boolean
+): Promise<string | undefined> {
+  if (!channel.id) return undefined;
+  try {
+    const t = await findTemplate(channel.id, ctx.ruleId);
+    if (!t) return undefined;
+    return renderTemplate(
+      resolved ? t.resolved_body : t.firing_body,
+      ctx.vars,
+      escapeKindForChannel(channel.type)
+    );
+  } catch (err) {
+    logger.error(
+      '[AlertDelivery] template render failed - using built-in text',
+      err instanceof Error ? err : new Error(String(err))
+    );
+    return undefined;
+  }
+}
+
+const TELEGRAM_TYPE_LABELS: Record<string, string> = {
+  sync_stall: 'Sync Stall',
+  peer_drop: 'Peer Drop',
+  disk_pressure: 'Disk Pressure',
+  block_drift: 'Block Drift',
+  node_down: 'Node Down',
+  heartbeat_gap: 'Heartbeat Gap',
+};
+
+function formatTelegramResolution(
+  incident: Incident,
+  nodeInfo: NodeInfo,
+  resolutionDetails: string | undefined,
+  links: AlertLinks
+): string {
+  let message = `✅ <b>RESOLVED: ${escapeHtml(TELEGRAM_TYPE_LABELS[incident.type] || incident.type)}</b>\n\n`;
+  message += `<b>Node:</b> ${escapeHtml(nodeInfo.name || nodeInfo.id)}\n`;
+  message += `<b>Severity:</b> ${incident.severity}\n`;
+  if (resolutionDetails) {
+    message += `\n${escapeHtml(resolutionDetails)}\n`;
+  }
+  message += `\n<em>Incident auto-resolved at ${new Date().toLocaleString()}</em>`;
+  if (links.dashboardUrl) message += `\n<a href="${escapeHtml(links.dashboardUrl)}">View Dashboard</a>`;
+  return message;
+}
+
+/**
+ * Deliver one alert (firing or resolved) to one channel. Returns whether it
+ * was delivered. Persisted channel health (#1165) is updated here for every
+ * type except webhook, whose durable queue records the FINAL outcome itself.
+ */
+async function deliverToChannel(
+  channel: AlertTarget,
+  incident: Incident,
+  nodeInfo: NodeInfo,
+  ctx: RenderContext,
+  mode: { resolved: boolean; metrics?: Parameters<typeof formatTelegramMessage>[2]; resolutionDetails?: string }
+): Promise<boolean> {
+  const { resolved } = mode;
+  const custom = await templateText(channel, ctx, resolved);
+  let delivered = false;
+  let configured = true;
+
+  if (channel.type === 'telegram') {
+    const token = channel.config.botToken || process.env.TELEGRAM_BOT_TOKEN;
+    const chatId = channel.config.chatId || process.env.TELEGRAM_CHAT_ID;
+    if (token && chatId) {
+      const message =
+        custom ??
+        (resolved
+          ? formatTelegramResolution(incident, nodeInfo, mode.resolutionDetails, ctx.links)
+          : formatTelegramMessage(incident, nodeInfo, mode.metrics, ctx.links));
+      delivered = await sendTelegramAlert(token, chatId, message);
+    } else {
+      configured = false;
+    }
+  } else if (channel.type === 'webhook') {
+    const url = channel.config.url || process.env.WEBHOOK_URL;
+    if (!url) return false;
+    const links = {
+      url: ctx.links.dashboardUrl,
+      runbook_url: ctx.links.runbookUrl,
+    };
+    const payload = resolved
+      ? {
+          event: 'incident_resolved',
+          incident: {
+            id: incident.id,
+            type: incident.type,
+            severity: incident.severity,
+            title: incident.title,
+            status: 'resolved',
+            resolved_at: new Date().toISOString(),
+          },
+          node: nodeInfo,
+          resolution_details: mode.resolutionDetails,
+          ...(custom !== undefined ? { message: custom } : {}),
+          ...links,
+          timestamp: new Date().toISOString(),
+        }
+      : {
+          incident: {
+            id: incident.id,
+            type: incident.type,
+            severity: incident.severity,
+            title: incident.title,
+            description: incident.description,
+            status: incident.status,
+            detected_at: incident.detected_at,
+          },
+          node: nodeInfo,
+          metrics: mode.metrics,
+          ...(custom !== undefined ? { message: custom } : {}),
+          ...links,
+          timestamp: new Date().toISOString(),
+        };
+    // Durable queue records the final outcome in channel health.
+    return sendWebhookAlertDurable(url, payload, channel.config.secret, channel.id);
+  } else {
+    // email / slack / discord / pagerduty / opsgenie via lib/alert-drivers.ts
+    const payload: AlertDriverPayload = {
+      severity: incident.severity,
+      title: incident.title,
+      message: (resolved ? mode.resolutionDetails : incident.description) || '',
+      nodeName: nodeInfo.name || nodeInfo.id,
+      nodeId: nodeInfo.id,
+      fingerprint: `skynet-incident-${incident.id}`,
+      status: resolved ? 'resolved' : 'active',
+      url: ctx.links.dashboardUrl,
+      runbookUrl: ctx.links.runbookUrl,
+      renderedText: custom,
+    };
+    delivered = await deliverToOnCallChannel(channel.type, channel.config, payload);
+  }
+
+  await recordDelivery(
+    'alert_channels',
+    channel.id,
+    delivered,
+    configured ? 'delivery failed' : 'channel config incomplete'
+  );
+  return delivered;
+}
+
 /**
  * Deliver alert to all configured channels
  * Main entry point for alert delivery
@@ -415,7 +648,7 @@ export async function deliverAlert(
   }
 ): Promise<{ success: boolean; channelsAttempted: number; channelsSucceeded: number }> {
   let nodeInfo: NodeInfo;
-  
+
   if (typeof node === 'string') {
     const info = await getNodeInfo(node);
     nodeInfo = info || { id: node };
@@ -434,40 +667,16 @@ export async function deliverAlert(
     return { success: false, channelsAttempted: 0, channelsSucceeded: 0 };
   }
 
+  const ctx = await buildRenderContext(incident, nodeInfo);
+  let attempted = 0;
+
   for (const channel of channels) {
+    if (!meetsMinSeverity(incident.severity, channel.minSeverity)) continue;
+    attempted++;
     let delivered = false;
 
     try {
-      if (channel.type === 'telegram') {
-        const token = channel.config.botToken || process.env.TELEGRAM_BOT_TOKEN;
-        const chatId = channel.config.chatId || process.env.TELEGRAM_CHAT_ID;
-        
-        if (token && chatId) {
-          const message = formatTelegramMessage(incident, nodeInfo, metrics);
-          delivered = await sendTelegramAlert(token, chatId, message);
-        }
-      } else if (channel.type === 'webhook') {
-        const url = channel.config.url || process.env.WEBHOOK_URL;
-        
-        if (url) {
-          const payload = {
-            incident: {
-              id: incident.id,
-              type: incident.type,
-              severity: incident.severity,
-              title: incident.title,
-              description: incident.description,
-              status: incident.status,
-              detected_at: incident.detected_at,
-            },
-            node: nodeInfo,
-            metrics,
-            timestamp: new Date().toISOString(),
-          };
-          delivered = await sendWebhookAlertDurable(url, payload, channel.config.secret, channel.id);
-        }
-      }
-
+      delivered = await deliverToChannel(channel, incident, nodeInfo, ctx, { resolved: false, metrics });
       if (delivered) {
         succeeded++;
       }
@@ -487,7 +696,7 @@ export async function deliverAlert(
 
   return {
     success: succeeded > 0,
-    channelsAttempted: channels.length,
+    channelsAttempted: attempted,
     channelsSucceeded: succeeded,
   };
 }
@@ -501,7 +710,7 @@ export async function deliverResolution(
   resolutionDetails?: string
 ): Promise<{ success: boolean; channelsAttempted: number; channelsSucceeded: number }> {
   let nodeInfo: NodeInfo;
-  
+
   if (typeof node === 'string') {
     const info = await getNodeInfo(node);
     nodeInfo = info || { id: node };
@@ -516,58 +725,14 @@ export async function deliverResolution(
 
   const channels = await loadAlertChannels();
   let succeeded = 0;
+  let attempted = 0;
+  const ctx = channels.length > 0 ? await buildRenderContext(incident, nodeInfo) : null;
 
   for (const channel of channels) {
-    let delivered = false;
-
+    if (!ctx || !meetsMinSeverity(incident.severity, channel.minSeverity)) continue;
+    attempted++;
     try {
-      if (channel.type === 'telegram') {
-        const token = channel.config.botToken || process.env.TELEGRAM_BOT_TOKEN;
-        const chatId = channel.config.chatId || process.env.TELEGRAM_CHAT_ID;
-        
-        if (token && chatId) {
-          const typeLabels: Record<string, string> = {
-            sync_stall: 'Sync Stall',
-            peer_drop: 'Peer Drop',
-            disk_pressure: 'Disk Pressure',
-            block_drift: 'Block Drift',
-            node_down: 'Node Down',
-            heartbeat_gap: 'Heartbeat Gap',
-          };
-
-          let message = `✅ <b>RESOLVED: ${escapeHtml(typeLabels[incident.type] || incident.type)}</b>\n\n`;
-          message += `<b>Node:</b> ${escapeHtml(nodeInfo.name || nodeInfo.id)}\n`;
-          message += `<b>Severity:</b> ${incident.severity}\n`;
-          if (resolutionDetails) {
-            message += `\n${escapeHtml(resolutionDetails)}\n`;
-          }
-          message += `\n<em>Incident auto-resolved at ${new Date().toLocaleString()}</em>`;
-
-          delivered = await sendTelegramAlert(token, chatId, message);
-        }
-      } else if (channel.type === 'webhook') {
-        const url = channel.config.url || process.env.WEBHOOK_URL;
-        
-        if (url) {
-          const payload = {
-            event: 'incident_resolved',
-            incident: {
-              id: incident.id,
-              type: incident.type,
-              severity: incident.severity,
-              title: incident.title,
-              status: 'resolved',
-              resolved_at: new Date().toISOString(),
-            },
-            node: nodeInfo,
-            resolution_details: resolutionDetails,
-            timestamp: new Date().toISOString(),
-          };
-          delivered = await sendWebhookAlertDurable(url, payload, channel.config.secret, channel.id);
-        }
-      }
-
-      if (delivered) {
+      if (await deliverToChannel(channel, incident, nodeInfo, ctx, { resolved: true, resolutionDetails })) {
         succeeded++;
       }
     } catch (err) {
@@ -577,7 +742,7 @@ export async function deliverResolution(
 
   return {
     success: succeeded > 0,
-    channelsAttempted: channels.length,
+    channelsAttempted: attempted,
     channelsSucceeded: succeeded,
   };
 }

@@ -7,6 +7,7 @@ import {
   COMPOSITE_GROUP_BY_KEYS,
   validateCompositeExpression,
 } from '@/lib/alert-expressions';
+import { isHttpUrl } from '@/lib/alert-runbooks';
 
 // Query params schema
 const AlertRulesQuerySchema = z.object({
@@ -49,6 +50,18 @@ const AlertRuleSchema = z.object({
   groupBy: z.array(z.enum(COMPOSITE_GROUP_BY_KEYS)).max(3).optional(),
   // #640 breach must hold this long before firing (composite rules).
   forDurationMinutes: z.number().int().min(0).max(1440).optional(),
+  // #1172 runbook link sent with every notification. Blank/null = use the
+  // default for the condition type. http(s) only.
+  runbookUrl: z
+    .preprocess(
+      (v) => (typeof v === 'string' && v.trim() === '' ? null : v),
+      z
+        .string()
+        .max(2048)
+        .refine(isHttpUrl, { message: 'runbookUrl must be an http or https URL' })
+        .nullable()
+    )
+    .optional(),
 });
 
 // #640 cross-field checks: expressions/groups only make sense on composite
@@ -222,6 +235,11 @@ async function postHandler(request: NextRequest) {
       columns.push('for_duration_minutes');
       values.push(validated.forDurationMinutes);
     }
+    // #1172 — migration 247; included only when supplied.
+    if (validated.runbookUrl !== undefined) {
+      columns.push('runbook_url');
+      values.push(validated.runbookUrl);
+    }
     const placeholders = columns.map((_, i) => `$${i + 1}`).join(', ');
     const ruleResult = await client.query(
       `INSERT INTO skynet.alert_rules
@@ -323,6 +341,10 @@ async function putHandler(request: NextRequest) {
     if (validated.minBreachMinutes !== undefined) {
       fields.push(`min_breach_minutes = $${paramIndex++}`);
       values.push(validated.minBreachMinutes);
+    }
+    if (validated.runbookUrl !== undefined) {
+      fields.push(`runbook_url = $${paramIndex++}`);
+      values.push(validated.runbookUrl);
     }
     if (validated.expression !== undefined) {
       fields.push(`expression = $${paramIndex++}`);

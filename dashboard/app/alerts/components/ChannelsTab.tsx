@@ -1,6 +1,6 @@
 'use client';
 
-import { Plus, MessageSquare, Mail, Globe, Edit2, Trash2, Send, CheckCircle, AlertCircle } from 'lucide-react';
+import { Plus, MessageSquare, Mail, Globe, Edit2, Trash2, Send, CheckCircle, AlertCircle, FileText, Play } from 'lucide-react';
 import { Button, EmptyState } from '@/components/ui';
 import { ICON_EMPTY } from '@/lib/design-tokens';
 import type { AlertChannel } from '../constants';
@@ -15,6 +15,8 @@ export function ChannelsTab({
   onEditChannel,
   onDeleteChannel,
   onTestChannel,
+  onResumeChannel,
+  onEditTemplate,
 }: {
   channels: AlertChannel[];
   hasAdminToken: boolean;
@@ -23,6 +25,8 @@ export function ChannelsTab({
   onEditChannel: (channel: AlertChannel) => void;
   onDeleteChannel: (id: string) => void;
   onTestChannel: (channelId: string) => void;
+  onResumeChannel: (channelId: string) => void;
+  onEditTemplate: (channel: AlertChannel) => void;
 }) {
   return (
     <div role="tabpanel" id="panel-channels" aria-labelledby="tab-channels">
@@ -58,6 +62,16 @@ export function ChannelsTab({
                 <div>
                   <h3 className="font-medium text-[var(--text-primary)]">{channel.name}</h3>
                   <p className="text-xs text-[var(--text-tertiary)] capitalize">{channel.channelType}</p>
+                  {/* #1165 -- delivery health: paused / degraded / ok */}
+                  {channel.pausedAt ? (
+                    <p className="text-xs text-[var(--critical)] mt-1" role="status">
+                      Paused after {channel.consecutiveFailures ?? 0} failures{channel.lastError ? `. Last error: ${channel.lastError}` : ''}
+                    </p>
+                  ) : (channel.consecutiveFailures ?? 0) > 0 ? (
+                    <p className="text-xs text-[var(--warning)] mt-1" role="status">
+                      {channel.consecutiveFailures} failed deliveries{channel.lastError ? `. Last error: ${channel.lastError}` : ''}
+                    </p>
+                  ) : null}
 
                   {channel.channelType === 'telegram' && (
                     <p className="text-xs text-[var(--text-secondary)] mt-1">Chat ID: {channel.config.chatId}</p>
@@ -104,6 +118,28 @@ export function ChannelsTab({
                 <Send className="w-3 h-3" aria-hidden="true" />
                 Send test
               </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={!hasAdminToken}
+                aria-label={`Edit message template for ${channel.name}`}
+                onClick={() => onEditTemplate(channel)}
+              >
+                <FileText className="w-3 h-3" aria-hidden="true" />
+                Template
+              </Button>
+              {channel.pausedAt && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={!hasAdminToken}
+                  aria-label={`Resume paused channel ${channel.name}`}
+                  onClick={() => onResumeChannel(channel.id)}
+                >
+                  <Play className="w-3 h-3" aria-hidden="true" />
+                  Resume
+                </Button>
+              )}
 
               {/* Result pill */}
               {testResults[channel.id] && testResults[channel.id] !== 'pending' && (() => {

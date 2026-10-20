@@ -103,16 +103,38 @@ export async function sendWebhookAlert(
 /**
  * Send a notification via Email using nodemailer
  */
+export interface SmtpOverride {
+  host: string;
+  port: number;
+  user: string;
+  pass: string;
+  from?: string;
+}
+
+export interface SendEmailOptions {
+  /** Per-channel SMTP account (#1160); falls back to the SMTP_* env vars. */
+  smtp?: SmtpOverride;
+  /** Extra headers, e.g. List-Unsubscribe (#1168). */
+  headers?: Record<string, string>;
+}
+
+/** True when an SMTP account is available (override or SMTP_* env). */
+export function isSmtpConfigured(smtp?: SmtpOverride): boolean {
+  if (smtp) return Boolean(smtp.host && smtp.user && smtp.pass);
+  return Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS);
+}
+
 export async function sendEmailAlert(
   email: string,
   subject: string,
-  message: string
+  message: string,
+  opts: SendEmailOptions = {}
 ): Promise<void> {
-  const host = process.env.SMTP_HOST;
-  const port = parseInt(process.env.SMTP_PORT || '587');
-  const user = process.env.SMTP_USER;
-  const pass = process.env.SMTP_PASS;
-  const from = process.env.SMTP_FROM || 'XDC NetOwn <alerts@xdc.network>';
+  const host = opts.smtp?.host ?? process.env.SMTP_HOST;
+  const port = opts.smtp?.port ?? parseInt(process.env.SMTP_PORT || '587');
+  const user = opts.smtp?.user ?? process.env.SMTP_USER;
+  const pass = opts.smtp?.pass ?? process.env.SMTP_PASS;
+  const from = opts.smtp?.from || process.env.SMTP_FROM || 'XDC NetOwn <alerts@xdc.network>';
 
   if (!host || !user || !pass) {
     console.warn(`Email alert skipped (SMTP not configured): ${subject} → ${email}`);
@@ -147,6 +169,7 @@ export async function sendEmailAlert(
           subject,
           text: message.replace(/<[^>]+>/g, ''), // strip HTML for plain text
           html: message.replace(/\n/g, '<br>'),
+          ...(opts.headers ? { headers: opts.headers } : {}),
         });
       } catch (err: any) {
         // SMTP reply codes are the inverse of HTTP's: 5xx is a PERMANENT

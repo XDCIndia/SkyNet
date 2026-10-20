@@ -16,3 +16,29 @@
 export function getAppUrl(): URL {
   return new URL(process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3005');
 }
+
+/**
+ * Public base URL for links embedded in outbound notifications (#1172), or
+ * null when none is configured. Unlike getAppUrl() there is deliberately no
+ * fallback host: a notification must omit its dashboard link rather than
+ * point at a wrong one. DASHBOARD_URL wins (existing notification convention),
+ * then NEXT_PUBLIC_APP_URL. http(s) only.
+ */
+export function getPublicBaseUrl(): string | null {
+  const raw = (process.env.DASHBOARD_URL || process.env.NEXT_PUBLIC_APP_URL || '').trim();
+  if (!raw) return null;
+  try {
+    const u = new URL(raw);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+    return u.origin + u.pathname.replace(/\/+$/, '');
+  } catch {
+    return null;
+  }
+}
+
+/** Deep link to the node page (when nodeId is known) or the alerts page; null without a base URL. */
+export function buildAlertDeepLink(nodeId?: string | null): string | null {
+  const base = getPublicBaseUrl();
+  if (!base) return null;
+  return nodeId ? `${base}/nodes/${encodeURIComponent(nodeId)}` : `${base}/alerts`;
+}

@@ -21,6 +21,10 @@
  */
 
 import { guardedFetch } from '@/lib/guarded-fetch';
+import { logger } from '@/lib/logger';
+import { sendEmailAlert, isSmtpConfigured } from '@/lib/notifications';
+import { EmailConfigSchema } from '@/lib/alert-email-config';
+import { isHttpUrl } from '@/lib/alert-runbooks';
 
 export type AlertSeverity = 'critical' | 'warning' | 'info';
 
@@ -34,6 +38,15 @@ export interface AlertDriverPayload {
   fingerprint?: string;
   /** 'active' | 'acknowledged' | 'resolved' — resolved sends a PD resolve event. */
   status?: string;
+  /** Dashboard deep link (#1172); omitted when no public base URL is configured. */
+  url?: string;
+  /** Runbook link (#1172): rule override or per-condition default. */
+  runbookUrl?: string;
+  /**
+   * Operator template output (#1166), already escaped for this channel type.
+   * When set it replaces the built-in body text; absent = built-in text.
+   */
+  renderedText?: string;
 }
 
 const FETCH_TIMEOUT_MS = 10_000;
@@ -94,14 +107,30 @@ export async function sendSlackAlert(
     const lines = [`*${payload.severity.toUpperCase()}*: ${escapeSlack(payload.title)}`];
     if (payload.nodeName) lines.push(`*Node:* ${escapeSlack(payload.nodeName)}`);
     if (payload.message) lines.push(escapeSlack(payload.message));
-    const text = `${SEVERITY_EMOJI[payload.severity]} ${lines.join('\n')}`;
+    const text =
+      payload.renderedText ?? `${SEVERITY_EMOJI[payload.severity]} ${lines.join('\n')}`;
+    const buttons = [
+      isHttpUrl(payload.url) && {
+        type: 'button',
+        text: { type: 'plain_text', text: 'View in SkyNet' },
+        url: payload.url,
+      },
+      isHttpUrl(payload.runbookUrl) && {
+        type: 'button',
+        text: { type: 'plain_text', text: 'Runbook' },
+        url: payload.runbookUrl,
+      },
+    ].filter(Boolean);
 
     const res = await guardedFetch(webhookUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         text,
-        blocks: [{ type: 'section', text: { type: 'mrkdwn', text } }],
+        blocks: [
+          { type: 'section', text: { type: 'mrkdwn', text } },
+          ...(buttons.length > 0 ? [{ type: 'actions', elements: buttons }] : []),
+        ],
       }),
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       context: 'slack alert channel',
@@ -125,6 +154,9 @@ export async function sendDiscordAlert(
     const fields = payload.nodeName
       ? [{ name: 'Node', value: sanitizeDiscord(payload.nodeName).slice(0, 1024), inline: true }]
       : [];
+    if (isHttpUrl(payload.runbookUrl)) {
+      fields.push({ name: 'Runbook', value: payload.runbookUrl.slice(0, 1024), inline: false });
+    }
 
     const res = await guardedFetch(webhookUrl, {
       method: 'POST',
@@ -134,7 +166,8 @@ export async function sendDiscordAlert(
         embeds: [
           {
             title: sanitizeDiscord(payload.title).slice(0, 256),
-            description: sanitizeDiscord(payload.message || '').slice(0, 4096),
+            description: (payload.renderedText ?? sanitizeDiscord(payload.message || '')).slice(0, 4096),
+            ...(isHttpUrl(payload.url) ? { url: payload.url } : {}),
             color: SEVERITY_COLOR[payload.severity],
             fields,
             footer: { text: `XDC SkyNet · ${payload.severity.toUpperCase()}` },
@@ -185,8 +218,14 @@ export async function sendPagerDutyAlert(
           message: payload.message,
           node_id: payload.nodeId,
           node_name: payload.nodeName,
+          ...(payload.renderedText ? { rendered: payload.renderedText } : {}),
         },
       };
+      const links = [
+        isHttpUrl(payload.url) && { href: payload.url, text: 'View in SkyNet' },
+        isHttpUrl(payload.runbookUrl) && { href: payload.runbookUrl, text: 'Runbook' },
+      ].filter(Boolean);
+      if (links.length > 0) body.links = links;
     }
 
     const res = await fetch('https://events.pagerduty.com/v2/enqueue', {
@@ -224,8 +263,15 @@ export async function sendOpsGenieAlert(
       body: JSON.stringify({
         message: payload.title.slice(0, 130), // OpsGenie message limit
         alias: payload.fingerprint || undefined,
-        description: payload.message || undefined,
+        description: payload.renderedText ?? (payload.message || undefined),
         entity: payload.nodeName || undefined,
+        details:
+          isHttpUrl(payload.url) || isHttpUrl(payload.runbookUrl)
+            ? {
+                ...(isHttpUrl(payload.url) ? { url: payload.url } : {}),
+                ...(isHttpUrl(payload.runbookUrl) ? { runbook_url: payload.runbookUrl } : {}),
+              }
+            : undefined,
         priority,
         source: 'skynet',
       }),
@@ -237,8 +283,69 @@ export async function sendOpsGenieAlert(
   }
 }
 
+function escapeHtml(text: string): string {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
 /**
- * Dispatch a payload to one of the four on-call channel types.
+ * Email via the existing SMTP sender (lib/notifications.ts, behind the
+ * per-destination SMTP breaker). Config is the channel's EmailConfigSchema
+ * shape (#1160). Sends to every toAddresses entry; true when at least one
+ * recipient accepted the message. Never throws; every failure is logged.
+ * Subject and body show the firing or resolved status.
+ */
+export async function sendEmailChannelAlert(
+  rawConfig: Record<string, any>,
+  payload: AlertDriverPayload
+): Promise<boolean> {
+  const parsed = EmailConfigSchema.safeParse(rawConfig);
+  if (!parsed.success) {
+    logger.error('[AlertDrivers] email channel config invalid', undefined, {
+      issues: parsed.error.issues.map((i) => i.path.join('.')),
+    });
+    return false;
+  }
+  const cfg = parsed.data;
+  const smtp = {
+    host: cfg.smtpHost,
+    port: cfg.smtpPort,
+    user: cfg.username,
+    pass: cfg.password,
+    from: cfg.fromAddress,
+  };
+  if (!isSmtpConfigured(smtp)) {
+    logger.error('[AlertDrivers] email channel has no usable SMTP account');
+    return false;
+  }
+
+  const resolved = payload.status === 'resolved';
+  const label = resolved ? 'RESOLVED' : 'FIRING';
+  const subject = `[SkyNet] ${label} ${payload.severity.toUpperCase()}: ${payload.title}`.slice(0, 200);
+  const lines = payload.renderedText
+    ? [payload.renderedText]
+    : [
+        `<b>${label} ${payload.severity.toUpperCase()}: ${escapeHtml(payload.title)}</b>`,
+        ...(payload.nodeName ? [`Node: ${escapeHtml(payload.nodeName)}`] : []),
+        ...(payload.message ? [escapeHtml(payload.message)] : []),
+      ];
+  if (isHttpUrl(payload.url)) lines.push(`Dashboard: <a href="${escapeHtml(payload.url)}">${escapeHtml(payload.url)}</a>`);
+  if (isHttpUrl(payload.runbookUrl)) lines.push(`Runbook: <a href="${escapeHtml(payload.runbookUrl)}">${escapeHtml(payload.runbookUrl)}</a>`);
+  const body = lines.join('\n');
+
+  let delivered = 0;
+  for (const to of cfg.toAddresses) {
+    try {
+      await sendEmailAlert(to, subject, body, { smtp });
+      delivered++;
+    } catch {
+      // sendEmailAlert already logged the SMTP failure with recipient+subject.
+    }
+  }
+  return delivered > 0;
+}
+
+/**
+ * Dispatch a payload to one of the on-call channel types.
  * Accepts the config shapes stored in skynet.alert_channels.config, tolerating
  * both camelCase and snake_case keys. Returns false for unknown types or
  * missing config — callers decide whether that counts as a delivery failure.
@@ -269,7 +376,11 @@ export async function deliverToOnCallChannel(
       if (!key) return false;
       return sendOpsGenieAlert(key, payload, config.region);
     }
+    case 'email':
+      return sendEmailChannelAlert(config, payload);
     default:
+      // Fail loudly (#1160): an unrouted channel type must never be a silent drop.
+      logger.error(`[AlertDrivers] no driver for channel type "${channelType}" - alert not delivered`);
       return false;
   }
 }

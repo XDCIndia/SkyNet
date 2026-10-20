@@ -11,6 +11,10 @@ import {
   WEBHOOK_DELIVERY_HEADER,
 } from '@/lib/webhook-queue';
 import { mockQuery } from '@/lib/test-utils';
+import { recordDelivery } from '@/lib/channel-health';
+
+// #1165: health bookkeeping has its own tests; here it is only observed.
+vi.mock('@/lib/channel-health', () => ({ recordDelivery: vi.fn().mockResolvedValue(undefined) }));
 
 // Mock global fetch (HTTP attempts)
 const mockFetch = vi.fn();
@@ -177,6 +181,31 @@ describe('Webhook delivery queue (#727)', () => {
       expect(outcome).toBe('failed');
       expect(mockQuery.mock.calls[1][1][1]).toBe('failed');
       expect(mockQuery.mock.calls[1][1][2]).toBe(500);
+    });
+
+    it('feeds channel health on FINAL outcomes only (#1165)', async () => {
+      // exhausted failure -> counted
+      mockQuery
+        .mockResolvedValueOnce({ rows: [{ ...dueRow, attempts: 3, max_attempts: 3 }] })
+        .mockResolvedValueOnce({ rows: [] });
+      mockFetch.mockResolvedValueOnce({ status: 502, text: async () => 'bad gateway' });
+      await processDeliveryById('d-1');
+      expect(recordDelivery).toHaveBeenLastCalledWith('alert_channels', 'ch-1', false, 'HTTP 502');
+
+      // retryable failure -> not counted yet
+      vi.mocked(recordDelivery).mockClear();
+      mockQuery.mockResolvedValueOnce({ rows: [dueRow] }).mockResolvedValueOnce({ rows: [] });
+      mockFetch.mockResolvedValueOnce({ status: 500, text: async () => 'x' });
+      expect(await processDeliveryById('d-1')).toBe('retried');
+      expect(recordDelivery).not.toHaveBeenCalled();
+
+      // success on an event-subscription delivery -> reset
+      mockQuery
+        .mockResolvedValueOnce({ rows: [{ ...dueRow, channel_id: null, subscription_id: 'sub-1' }] })
+        .mockResolvedValueOnce({ rows: [] });
+      mockFetch.mockResolvedValueOnce({ status: 200, text: async () => 'ok' });
+      await processDeliveryById('d-1');
+      expect(recordDelivery).toHaveBeenCalledWith('event_subscriptions', 'sub-1', true, expect.any(String));
     });
 
     it('treats 3xx as failure (redirect-to-internal bypass stays closed)', async () => {

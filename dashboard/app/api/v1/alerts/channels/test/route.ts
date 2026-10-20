@@ -101,7 +101,7 @@ async function postHandler(request: NextRequest) {
         delivered = await sendWebhookAlert(url, payload, config.secret);
         if (!delivered) errorMsg = 'Webhook endpoint returned a non-OK response. Check the URL and ensure it accepts POST requests.';
       }
-    } else if (channelType === 'slack' || channelType === 'discord' || channelType === 'pagerduty' || channelType === 'opsgenie') {
+    } else if (channelType === 'slack' || channelType === 'discord' || channelType === 'pagerduty' || channelType === 'opsgenie' || channelType === 'email') {
       // #497 on-call drivers — config keys are validated at save time; the
       // driver reports false when required keys are absent.
       delivered = await deliverToOnCallChannel(channelType, config, {
@@ -112,12 +112,8 @@ async function postHandler(request: NextRequest) {
         status: 'active',
       });
       if (!delivered) {
-        errorMsg = `${channelType} delivery failed. Check the channel config (webhookUrl / routingKey / apiKey) and that the endpoint accepts posts.`;
+        errorMsg = `${channelType} delivery failed. Check the channel config (webhookUrl / routingKey / apiKey / SMTP settings and recipients) and that the endpoint accepts posts.`;
       }
-    } else if (channelType === 'email') {
-      // Email transport is complex (requires nodemailer which is not imported here).
-      // For now, signal that email test is not yet implemented at the network level.
-      errorMsg = 'Test delivery for email channels is not yet supported. Save the channel and wait for a real alert to verify.';
     } else {
       errorMsg = `Unknown channel type: ${channelType}`;
     }

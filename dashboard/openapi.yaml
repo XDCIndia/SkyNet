@@ -1046,6 +1046,74 @@ paths:
           description: Channel deleted
         '404':
           description: Channel not found
+  /api/v1/alerts/channels/{id}/resume:
+    post:
+      summary: Submit alerts channels resume
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+  /api/v1/alerts/channels/{id}/template:
+    delete:
+      summary: Delete alerts channels template
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+    get:
+      summary: List alerts channels template
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+    put:
+      summary: Update alerts channels template
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+  /api/v1/alerts/channels/{id}/template/preview:
+    post:
+      summary: Submit alerts channels template preview
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
   /api/v1/alerts/channels/test:
     post:
       summary: Send a test notification to a channel
@@ -5722,6 +5790,15 @@ paths:
           required: true
           schema:
             type: string
+      responses:
+        '200':
+          description: Success
+  /api/v1/reports/unsubscribe:
+    get:
+      summary: List reports unsubscribe
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
       responses:
         '200':
           description: Success

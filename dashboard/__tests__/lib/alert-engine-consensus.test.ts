@@ -14,15 +14,16 @@ import { mockQuery } from '@/lib/test-utils';
 
 const { mockDeliverAlert, mockDeliverResolution, stub } = vi.hoisted(() => ({
   mockDeliverAlert: vi.fn().mockResolvedValue({ success: true, channelsAttempted: 1, channelsSucceeded: 1 }),
-  mockDeliverResolution: vi.fn().mockResolvedValue({ success: true, channelsAttempted: 1, channelsSucceeded: 1 }),
+  mockDeliverResolution: vi.fn().mockResolvedValue(undefined),
   stub: { inputs: null as any },
 }));
 
 vi.mock('@/lib/websocket', () => ({ broadcastAlert: vi.fn() }));
 vi.mock('@/lib/alert-delivery', () => ({
   deliverAlert: mockDeliverAlert,
-  deliverResolution: mockDeliverResolution,
 }));
+// Resolved notices go through the generic hook (#1160); it owns the lookup + delivery.
+vi.mock('@/lib/alert-resolution-notify', () => ({ notifyResolvedAlerts: mockDeliverResolution }));
 vi.mock('@/lib/consensus-alert-inputs', async (orig) => {
   const actual = await orig<typeof import('@/lib/consensus-alert-inputs')>();
   return {
@@ -487,7 +488,7 @@ describe('engine: consensus rules', () => {
 
     expect(summary.resolved).toBe(1);
     expect(mockDeliverResolution).toHaveBeenCalledTimes(1);
-    expect(mockDeliverResolution.mock.calls[0]![0]).toMatchObject({ id: 42, type: 'chain_tip_stale', status: 'resolved' });
+    expect(mockDeliverResolution.mock.calls[0]![0]).toEqual([42]);
   });
 
   it('hysteresis: a firing alert inside the dead band is not resolved', async () => {
