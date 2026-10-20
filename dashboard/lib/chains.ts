@@ -292,6 +292,11 @@ export const FAVOURITE_CHAIN_IDS: readonly number[] = Object.values(REGISTRY)
   .filter((cfg) => cfg.favourite)
   .map((cfg) => cfg.chainId);
 
+/** All chain ids with an explicit registry entry — for jobs that iterate over known chains. */
+export function listRegisteredChainIds(): number[] {
+  return Object.keys(REGISTRY).map(Number);
+}
+
 /** Whether a chain id is a pinned favourite. Presentation only — see FAVOURITE_CHAIN_IDS. */
 export function isFavouriteChain(chainId: number): boolean {
   return FAVOURITE_CHAIN_IDS.includes(chainId);

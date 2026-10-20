@@ -1211,6 +1211,16 @@ function startBalPresence(): void {
   }, { intervalMs, initialDelayMs: 60_000 });
 }
 
+// Issue #1206: per-chain TPS record scanner. DEFAULT OFF: JOB_TPS_RECORDS_ENABLED=true.
+function startTpsRecords(): void {
+  const intervalMs = parseInt(process.env.JOB_TPS_RECORDS_INTERVAL_MS || '60000', 10);
+  logger.info(`[TpsRecords] Starting TPS record collector (${intervalMs} ms interval)`);
+  scheduleJob('TpsRecords', async () => {
+    const { collectAllTpsRecords } = await import('@/lib/tps-record-collector');
+    await collectAllTpsRecords();
+  }, { intervalMs, initialDelayMs: 30_000 });
+}
+
 const HOUR_MS = 60 * 60_000;
 const DAY_MS = 24 * HOUR_MS;
 
@@ -1726,6 +1736,13 @@ const jobs: JobConfig[] = [
     enabled: process.env.JOB_BAL_PRESENCE_ENABLED === 'true',
     intervalMs: parseInt(process.env.JOB_BAL_PRESENCE_INTERVAL_MS || '60000', 10),
     startFunction: startBalPresence,
+  },
+  // Issue #1206: per-chain TPS record scanner. DEFAULT OFF.
+  {
+    name: 'TpsRecords',
+    enabled: process.env.JOB_TPS_RECORDS_ENABLED === 'true',
+    intervalMs: parseInt(process.env.JOB_TPS_RECORDS_INTERVAL_MS || '60000', 10),
+    startFunction: startTpsRecords,
   },
   // Issue #1161: Expo push receipt checks. DEFAULT OFF.
   {
