@@ -579,6 +579,12 @@ async function indexChain(
   );
 }
 
+/** #1175: `size` field of eth_getBlockByNumber (hex quantity) as an INTEGER, or null. */
+export function blockSizeBytes(raw: unknown): number | null {
+  const n = parseHexBlockNumber(raw);
+  return n !== null && n >= 0 && n <= 2_147_483_647 ? n : null;
+}
+
 export interface RangeContext {
   chainId: number;
   rpcUrl: string;
@@ -639,12 +645,13 @@ export async function indexRange(
     const tsSec = parseHexBlockNumber(block.timestamp);
     await queryFn(
       `INSERT INTO skynet.chain_blocks
-         (chain_id, number, hash, parent_hash, timestamp, miner, tx_count, gas_used, indexed_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,NOW())
+         (chain_id, number, hash, parent_hash, timestamp, miner, tx_count, gas_used, size_bytes, indexed_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,NOW())
        ON CONFLICT (chain_id, number) DO UPDATE SET
          hash = EXCLUDED.hash, parent_hash = EXCLUDED.parent_hash,
          timestamp = EXCLUDED.timestamp, miner = EXCLUDED.miner,
          tx_count = EXCLUDED.tx_count, gas_used = EXCLUDED.gas_used,
+         size_bytes = EXCLUDED.size_bytes,
          indexed_at = NOW()`,
       [
         chainId, n, hash, parentHash,
@@ -652,6 +659,7 @@ export async function indexRange(
         sanitizeAddress(block.miner),
         txs.length,
         hexQuantityToDecimalString(block.gasUsed),
+        blockSizeBytes(block.size),
       ]
     );
     for (const tx of txs) {

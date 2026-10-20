@@ -176,6 +176,11 @@ export XDCNET_API_KEY=xdc_...
 | `--node-config-file` | `XDCNET_NODE_CONFIG_FILE` | — | Node's effective config JSON dump (required with `--config-baseline`) |
 | `--client-discovery` | `XDCNET_CLIENT_DISCOVERY` | `true` | Auto-discover the XDC client process/ports/datadir/version (#701) |
 | `--log-file` | `XDCNET_LOG_FILE` | (disabled) | Node log file to tail and ship to the dashboard (#700) |
+| `--log-source` | `XDCNET_LOG_SOURCE` | `file` | `file`, `docker` or `journald` (#1171). Opt-in; same batching, spool and redaction for all sources |
+| `--log-container` | `XDCNET_LOG_CONTAINER` | (none) | Container name/id for `--log-source docker` |
+| `--log-unit` | `XDCNET_LOG_UNIT` | (none) | systemd unit for `--log-source journald` |
+| `--docker-socket` | `XDCNET_DOCKER_SOCKET` | `/var/run/docker.sock` | Docker Engine API unix socket |
+| `--blockperf-every` | `XDCNET_BLOCKPERF_EVERY` | `100` | Send one block-import timing sample (`block_perf` heartbeat field) per N blocks parsed from shipped logs (geth/XDPoSChain, reth, erigon); `0` disables (#1174) |
 | `--log-endpoint` | `XDCNET_LOG_ENDPOINT` | `http://localhost:3000/api/v1/logs/ingest` | Dashboard log ingest endpoint (#700) |
 | `--log-batch-size` | — | `100` | Max log lines per shipped batch (#700) |
 | `--log-flush-interval` | — | `10s` | How often new log lines are collected and shipped (#700) |

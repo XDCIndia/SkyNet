@@ -4105,6 +4105,14 @@ paths:
       responses:
         '200':
           description: Epoch data
+  /api/v1/network/exec-metrics:
+    get:
+      summary: Fleet block-processing performance per client
+      description: "#1174 - Mgas/s and execution-ms p50/p95 grouped by client from agent log samples. Query param hours (1..168, default 24)."
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
   /api/v1/network/fork-status:
     get:
       summary: Get fork detection status
@@ -4211,9 +4219,15 @@ paths:
           description: Operator diversity report with per-node attributions
   /api/v1/network/propagation:
     get:
-      summary: List network propagation
-      description: Auto-generated scaffold — hand-fill request/response details.
+      summary: Per-node block propagation matrix, optionally bucketed
+      description: "#750 matrix. With by=size|gas|txs (#1175) also returns p50/p95 propagation per block-size, gas or tx-count bucket; other values return 400."
       tags: [v1]
+      parameters:
+        - name: by
+          in: query
+          schema:
+            type: string
+            enum: [size, gas, txs]
       responses:
         '200':
           description: Success
@@ -4581,6 +4595,26 @@ paths:
           required: true
           schema:
             type: string
+      responses:
+        '200':
+          description: Success
+  /api/v1/nodes/{id}/exec-metrics:
+    get:
+      summary: Block-processing performance (Mgas/s, execution ms) for a node
+      description: "#1174 - node and fleet p50/p95 per client plus a sample series, parsed from client logs by the agent."
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: hours
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 168
       responses:
         '200':
           description: Success

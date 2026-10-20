@@ -42,6 +42,8 @@ type LogEntry struct {
 	Timestamp string `json:"ts"`
 	Level     string `json:"level"` // TRACE | DEBUG | INFO | WARN | ERROR
 	Line      string `json:"line"`
+
+	at time.Time // source timestamp, used for the resume cursor (not shipped)
 }
 
 // LogBatch is the payload POSTed to the dashboard log ingest endpoint. The
@@ -76,6 +78,9 @@ func parseLogLevel(line string) string {
 	}
 }
 
+// blockPerfSampler is set in main when log shipping is on; nil otherwise.
+var blockPerfSampler *BlockPerfSampler
+
 // LogShipper tails one log file and ships appended lines in batches.
 // All mutable state is guarded by mu; Run is single-goroutine but tests poke
 // the internals directly.
@@ -86,9 +91,69 @@ type LogShipper struct {
 	batchSize int
 	spool     *Spool // dedicated logs spool; nil disables buffering
 
-	mu      sync.Mutex
-	offset  int64      // byte offset of the next unread byte
-	pending []LogEntry // collected but not yet delivered
+	// Streaming sources (docker/journald, #1171). stream is nil for the file tailer.
+	stream     streamFunc
+	cursorPath string            // resume cursor file; "" disables persistence
+	cursorKey  [2]string         // source, target the cursor belongs to
+	sampler    *BlockPerfSampler // optional block-import parser (#1174)
+	maxRate    int               // streamed lines accepted per second
+
+	mu        sync.Mutex
+	offset    int64      // byte offset of the next unread byte
+	pending   []LogEntry // collected but not yet delivered
+	lastAt    time.Time  // newest streamed line timestamp (reconnect point)
+	rateSec   int64
+	rateCount int
+	dropped   int
+}
+
+const (
+	maxPendingLines   = 5000 // pending buffer cap; oldest dropped beyond this
+	defaultLogMaxRate = 500  // streamed lines per second
+)
+
+// NewStreamLogShipper returns a shipper fed by a streaming source (#1171).
+func NewStreamLogShipper(nodeID, source string, stream streamFunc, spool *Spool, batchSize int) (*LogShipper, error) {
+	if nodeID == "" {
+		return nil, fmt.Errorf("node id is required")
+	}
+	if batchSize <= 0 || batchSize > 500 {
+		batchSize = defaultLogBatchSize
+	}
+	return &LogShipper{nodeID: nodeID, source: source, batchSize: batchSize, spool: spool,
+		stream: stream, maxRate: defaultLogMaxRate}, nil
+}
+
+// addLine redacts, samples block perf, bounds and buffers one line. Callers
+// hold s.mu. Streamed lines are rate-limited; excess lines are dropped.
+func (s *LogShipper) addLine(line string, at time.Time, now time.Time) {
+	if s.stream != nil && s.maxRate > 0 {
+		if sec := now.Unix(); sec != s.rateSec {
+			s.rateSec, s.rateCount = sec, 0
+		}
+		if s.rateCount++; s.rateCount > s.maxRate {
+			s.dropped++
+			return
+		}
+	}
+	s.sampler.Observe(line, now)
+	line = redactLogLine(line)
+	if len(line) > maxLogLineLength {
+		line = line[:maxLogLineLength]
+	}
+	if len(s.pending) >= maxPendingLines {
+		s.pending = s.pending[1:]
+		s.dropped++
+	}
+	s.pending = append(s.pending, LogEntry{
+		Timestamp: now.UTC().Format(time.RFC3339),
+		Level:     parseLogLevel(line),
+		Line:      line,
+		at:        at,
+	})
+	if at.After(s.lastAt) {
+		s.lastAt = at
+	}
 }
 
 // NewLogShipper returns a shipper for filePath. The tail starts at the end
@@ -147,7 +212,6 @@ func (s *LogShipper) collectOnce(now time.Time) error {
 		return err
 	}
 
-	ts := now.UTC().Format(time.RFC3339)
 	r := bufio.NewReaderSize(f, 64*1024)
 	consumed := s.offset
 	for {
@@ -165,14 +229,7 @@ func (s *LogShipper) collectOnce(now time.Time) error {
 		if strings.TrimSpace(line) == "" {
 			continue
 		}
-		if len(line) > maxLogLineLength {
-			line = line[:maxLogLineLength]
-		}
-		s.pending = append(s.pending, LogEntry{
-			Timestamp: ts,
-			Level:     parseLogLevel(line),
-			Line:      line,
-		})
+		s.addLine(line, now, now)
 	}
 	s.offset = consumed
 	return nil
@@ -233,11 +290,68 @@ func (s *LogShipper) shipOnce(post func(payload []byte) error) {
 			s.mu.Lock()
 			s.pending = s.pending[n:]
 			s.mu.Unlock()
+			s.saveCursor(entries)
 			return
 		}
 
 		s.mu.Lock()
 		s.pending = s.pending[n:]
+		s.mu.Unlock()
+		s.saveCursor(entries)
+	}
+}
+
+// saveCursor records the newest timestamp of a delivered (or spooled) batch so
+// a restart resumes after it. No-op for the file tailer.
+func (s *LogShipper) saveCursor(entries []LogEntry) {
+	if s.stream == nil || s.cursorPath == "" {
+		return
+	}
+	var max time.Time
+	for _, e := range entries {
+		if e.at.After(max) {
+			max = e.at
+		}
+	}
+	if max.IsZero() {
+		return
+	}
+	if err := saveLogCursor(s.cursorPath, s.cursorKey[0], s.cursorKey[1], max); err != nil {
+		log.Printf("WARN log cursor save failed: %v", err)
+	}
+}
+
+// followStream runs the streaming source until stop closes, reconnecting with
+// backoff. A missing socket/binary is a warning, never fatal (#1171).
+func (s *LogShipper) followStream(stop <-chan struct{}, since time.Time) {
+	backoff := 2 * time.Second
+	for {
+		started := time.Now()
+		err := s.stream(stop, since, func(line string, at time.Time) {
+			s.mu.Lock()
+			s.addLine(line, at, time.Now())
+			s.mu.Unlock()
+		})
+		select {
+		case <-stop:
+			return
+		default:
+		}
+		log.Printf("WARN log source %s: %v — retrying in %s", s.source, err, backoff)
+		if time.Since(started) > time.Minute {
+			backoff = 2 * time.Second
+		} else if backoff < time.Minute {
+			backoff *= 2
+		}
+		select {
+		case <-stop:
+			return
+		case <-time.After(backoff):
+		}
+		s.mu.Lock()
+		if !s.lastAt.IsZero() {
+			since = s.lastAt
+		}
 		s.mu.Unlock()
 	}
 }
@@ -248,11 +362,22 @@ func (s *LogShipper) shipOnce(post func(payload []byte) error) {
 func (s *LogShipper) Run(stop <-chan struct{}, interval time.Duration, post func(payload []byte) error) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
+	if s.stream != nil {
+		var since time.Time
+		if s.cursorPath != "" {
+			since = loadLogCursor(s.cursorPath, s.cursorKey[0], s.cursorKey[1])
+		}
+		go s.followStream(stop, since)
+	}
 	for {
 		select {
 		case <-stop:
 			return
 		case <-ticker.C:
+			if s.stream != nil {
+				s.shipOnce(post)
+				continue
+			}
 			if err := s.collectOnce(time.Now()); err != nil {
 				log.Printf("WARN log collect failed: %v", err)
 			}

@@ -91,6 +91,9 @@ type Heartbeat struct {
 	// boot-time and hardware telemetry; nil when disabled. Every sub-field is
 	// optional: an unmeasurable signal is omitted, never zero-filled.
 	HostHealth *HostHealth `json:"host_health,omitempty"`
+	// BlockPerf carries sampled block-import timings parsed from client logs
+	// (#1174); omitted when log shipping or --blockperf-every is off.
+	BlockPerf []BlockPerfSample `json:"block_perf,omitempty"`
 }
 
 // HostMetrics is a single host-metric sample. Throughput/rate fields
@@ -320,6 +323,11 @@ func main() {
 	nodeConfigFile := flag.String("node-config-file", "", "Path to the node's effective config JSON dump (required with --config-baseline)")
 	clientDiscovery := flag.Bool("client-discovery", true, "Auto-discover the XDC client process/ports/datadir/version (#701)")
 	logFile := flag.String("log-file", "", "Path to the node log file to ship to the dashboard (default: log shipping disabled, #700)")
+	logSource := flag.String("log-source", LogSourceFile, "Log source to ship: file, docker or journald (#1171)")
+	logContainer := flag.String("log-container", "", "Docker container name/id for --log-source docker (#1171)")
+	logUnit := flag.String("log-unit", "", "systemd unit for --log-source journald (#1171)")
+	dockerSocket := flag.String("docker-socket", "/var/run/docker.sock", "Docker Engine API unix socket (#1171)")
+	blockPerfEvery := flag.Int("blockperf-every", defaultBlockPerfEvery, "Send one block-import timing sample per N blocks parsed from shipped logs; 0 disables (#1174)")
 	logEndpoint := flag.String("log-endpoint", "http://localhost:3000/api/v1/logs/ingest", "Dashboard log ingest endpoint (#700)")
 	logBatchSize := flag.Int("log-batch-size", defaultLogBatchSize, "Max log lines per shipped batch (#700)")
 	logFlushInterval := flag.Duration("log-flush-interval", 10*time.Second, "How often new log lines are collected and shipped (#700)")
@@ -476,6 +484,20 @@ func main() {
 	if *logFile == "" {
 		*logFile = os.Getenv("XDCNET_LOG_FILE")
 	}
+	envDefault := func(p *string, name string) {
+		if *p == "" || (p == logSource && *p == LogSourceFile) {
+			if v := os.Getenv(name); v != "" {
+				*p = v
+			}
+		}
+	}
+	envDefault(logSource, "XDCNET_LOG_SOURCE")
+	envDefault(logContainer, "XDCNET_LOG_CONTAINER")
+	envDefault(logUnit, "XDCNET_LOG_UNIT")
+	envDefault(dockerSocket, "XDCNET_DOCKER_SOCKET")
+	if v, err := strconv.Atoi(os.Getenv("XDCNET_BLOCKPERF_EVERY")); err == nil {
+		*blockPerfEvery = v
+	}
 	if v := os.Getenv("XDCNET_LOG_ENDPOINT"); v != "" {
 		*logEndpoint = v
 	}
@@ -630,7 +652,26 @@ func main() {
 	// lines in batches. Failed batches go to a dedicated spool under
 	// <spool-dir>/logs so they never mix with buffered heartbeats.
 	logStop := make(chan struct{})
-	if *logFile != "" {
+	var stream streamFunc
+	var streamTarget string
+	switch *logSource {
+	case LogSourceDocker:
+		if *logContainer == "" {
+			log.Printf("WARN --log-source docker needs --log-container; log shipping disabled")
+		} else {
+			stream, streamTarget = dockerStream(*dockerSocket, *logContainer), *logContainer
+		}
+	case LogSourceJournal:
+		if *logUnit == "" {
+			log.Printf("WARN --log-source journald needs --log-unit; log shipping disabled")
+		} else {
+			stream, streamTarget = journaldStream(*logUnit), *logUnit
+		}
+	case LogSourceFile, "":
+	default:
+		log.Printf("WARN unknown --log-source %q; log shipping disabled", *logSource)
+	}
+	if *logFile != "" && stream == nil && (*logSource == LogSourceFile || *logSource == "") || stream != nil {
 		var logSpool *Spool
 		if *spoolDir != "off" {
 			if ls, err := NewSpool(filepath.Join(*spoolDir, "logs"), *nodeID, *spoolMaxEntries, *spoolMaxAge); err != nil {
@@ -639,13 +680,27 @@ func main() {
 				logSpool = ls
 			}
 		}
-		shipper, err := NewLogShipper(*nodeID, *logFile, logSpool, *logBatchSize)
+		var shipper *LogShipper
+		var err error
+		if stream != nil {
+			shipper, err = NewStreamLogShipper(*nodeID, *logSource+":"+streamTarget, stream, logSpool, *logBatchSize)
+			if err == nil {
+				shipper.cursorPath = filepath.Join(filepath.Dir(*stateFile), "log-cursor.json")
+				shipper.cursorKey = [2]string{*logSource, streamTarget}
+			}
+		} else {
+			shipper, err = NewLogShipper(*nodeID, *logFile, logSpool, *logBatchSize)
+		}
+		if err == nil {
+			shipper.sampler = NewBlockPerfSampler(*blockPerfEvery)
+			blockPerfSampler = shipper.sampler
+		}
 		if err != nil {
 			log.Printf("WARN log shipping disabled: %v", err)
 		} else {
 			postLogs := func(payload []byte) error { return postJSON(*logEndpoint, payload) }
 			go shipper.Run(logStop, *logFlushInterval, postLogs)
-			log.Printf("Log shipping enabled (file: %s, endpoint: %s)", *logFile, *logEndpoint)
+			log.Printf("Log shipping enabled (source: %s, endpoint: %s)", *logSource, *logEndpoint)
 		}
 	}
 
@@ -820,6 +875,7 @@ func sendHeartbeat(collector *Collector, xdc *xdcClient, rpcFailures *int, rpcNo
 	if hostHealthMon != nil {
 		hb.HostHealth = hostHealthMon.Collect(time.Now(), hb.Client)
 	}
+	hb.BlockPerf = blockPerfSampler.Drain()
 
 	// Blockchain health from the local XDC JSON-RPC (#416).
 	if xdc != nil {

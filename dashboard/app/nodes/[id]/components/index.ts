@@ -29,6 +29,7 @@ export { default as P2PProtocolPanel } from './P2PProtocolPanel';
 export { default as SecurityPanel } from './SecurityPanel';
 export { default as PeerInjectionWidget } from './PeerInjectionWidget';
 export { default as HostHealthPanel } from './HostHealthPanel';
+export { default as ExecMetricsPanel } from './ExecMetricsPanel';
 
 // Export types
 export * from './types';
