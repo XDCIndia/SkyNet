@@ -65,7 +65,7 @@ export default function TpsPanel({
   return (
     <section className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] p-4 space-y-3">
       <div className="flex items-center gap-2 text-[var(--text-primary)]">
-        <Zap className="h-4 w-4 text-[var(--accent)]" aria-hidden />
+        <Zap className="h-4 w-4 text-[var(--accent-blue)]" aria-hidden />
         <h3 className="text-sm font-semibold">TPS</h3>
       </div>
 
@@ -87,7 +87,7 @@ export default function TpsPanel({
                   href={blockLink(data.maxTps.block)!}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-[var(--accent)] hover:underline"
+                  className="text-[var(--accent-blue)] hover:underline"
                 >
                   @&nbsp;#{data.maxTps.block.toLocaleString()}
                 </a>
