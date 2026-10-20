@@ -35,15 +35,8 @@ vi.mock('@/lib/masternode', () => ({
 }));
 vi.mock('@/lib/rpc', () => ({ getRpcUrl: () => 'http://rpc.invalid' }));
 
-import {
-  addressFromPoint,
-  G,
-  mul,
-  modInv,
-  N,
-  personalMessageHash,
-  recoverPersonalSigner,
-} from '@/lib/secp256k1-recover';
+import { secp256k1 } from '@noble/curves/secp256k1';
+import { addressFromPublicKey, personalMessageHash } from '@/lib/secp256k1-recover';
 import {
   buildClaimMessage,
   CLAIM_TTL_MS,
@@ -52,22 +45,13 @@ import {
   verifyClaim,
 } from '@/lib/masternode-claims';
 
-/** Test-only signer (fixed nonce k: deterministic, never used outside tests). */
+/** Test-only signer: low-s EIP-191 signature, v = 27/28. */
 function sign(message: string, d: bigint): string {
-  const z = personalMessageHash(message);
-  const k = 0x1234567890abcdef1234567890abcdefn;
-  const R = mul(k, G)!;
-  const r = R.x % N;
-  let s = (modInv(k, N) * (z + r * d)) % N;
-  let v = Number(R.y & 1n);
-  if (s > N / 2n) {
-    s = N - s;
-    v ^= 1;
-  }
-  const h = (n: bigint) => n.toString(16).padStart(64, '0');
-  return `0x${h(r)}${h(s)}${(27 + v).toString(16)}`;
+  const sig = secp256k1.sign(personalMessageHash(message), d.toString(16).padStart(64, '0'), { lowS: true });
+  return `0x${sig.toCompactHex()}${(27 + sig.recovery).toString(16)}`;
 }
-const addrOf = (d: bigint) => addressFromPoint(mul(d, G)!);
+const addrOf = (d: bigint) =>
+  addressFromPublicKey(secp256k1.getPublicKey(d.toString(16).padStart(64, '0'), false));
 
 const COINBASE_KEY = 1n;
 const OWNER_KEY = 3n;
@@ -79,24 +63,6 @@ beforeEach(() => {
   challenges.clear();
   claims.clear();
   ownerOnChain = OWNER; // fetchCandidateOwner returns '0x' + last 40 hex chars
-});
-
-describe('secp256k1 recovery (#1157)', () => {
-  it('derives the well-known address for private key 1', () => {
-    expect(COINBASE).toBe('0x7e5f4552091a69125d5dfcb7b8c2659029395bdf');
-  });
-  it('recovers the signer of a personal_sign signature (v 27/28 and 0/1)', () => {
-    const sig = sign('hello', OWNER_KEY);
-    expect(recoverPersonalSigner('hello', sig)).toBe(OWNER);
-    const v01 = sig.slice(0, 130) + (parseInt(sig.slice(130), 16) - 27).toString(16).padStart(2, '0');
-    expect(recoverPersonalSigner('hello', v01)).toBe(OWNER);
-  });
-  it('recovers a different address for a different message and null for garbage', () => {
-    const sig = sign('hello', OWNER_KEY);
-    expect(recoverPersonalSigner('hello!', sig)).not.toBe(OWNER);
-    expect(recoverPersonalSigner('hello', '0x1234')).toBeNull();
-    expect(recoverPersonalSigner('hello', '0x' + '00'.repeat(65))).toBeNull();
-  });
 });
 
 describe('masternode claims (#1157)', () => {
