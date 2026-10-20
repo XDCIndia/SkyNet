@@ -5322,7 +5322,7 @@ CREATE TABLE IF NOT EXISTS skynet.replication_sinks (
     consecutive_failures integer DEFAULT 0 NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT replication_sinks_type_check CHECK (((type)::text = ANY ((ARRAY['s3'::character varying, 'postgres'::character varying])::text[])))
+    CONSTRAINT replication_sinks_type_check CHECK (((type)::text = ANY ((ARRAY['s3'::character varying, 'postgres'::character varying, 'http'::character varying, 'kafka'::character varying])::text[])))
 );
 
 

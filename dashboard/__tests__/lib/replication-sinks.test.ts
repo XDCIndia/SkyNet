@@ -64,7 +64,7 @@ describe('replication sinks (#697)', () => {
     });
 
     it('rejects unknown types and datasets', () => {
-      expect(isValidSinkType('kafka')).toBe(false);
+      expect(isValidSinkType('ftp')).toBe(false);
       expect(isValidSinkType('')).toBe(false);
       expect(isValidDataset('node_metrics')).toBe(false);
       expect(isValidDataset('')).toBe(false);
