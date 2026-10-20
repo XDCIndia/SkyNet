@@ -64,9 +64,18 @@ export async function GET(request: NextRequest) {
       [limit]
     );
 
+    // #1132: an empty table means the crawler has never written, not "0 peers".
+    if ((summaryResult.rows[0]?.total ?? 0) === 0) {
+      return NextResponse.json(
+        { success: true, measured: false, status: 'unmeasured', summary: null, bySource: [], peers: [], count: 0 },
+        { headers: { 'Cache-Control': 'public, max-age=60' } }
+      );
+    }
+
     return NextResponse.json(
       {
         success: true,
+        measured: true,
         summary: summaryResult.rows[0] ?? null,
         bySource: bySourceResult.rows,
         peers: peersResult.rows,
