@@ -47,6 +47,75 @@ export const VALIDATOR_ROLE_LABEL: Record<ValidatorRole, string> = {
   unmeasured: '—',
 };
 
+/**
+ * #1213 — the node table's Role column. `validatorRole` when the chain's
+ * validator set is measured; otherwise an observed producer (coinbase sealed
+ * a block in the sample window) is the only honest signal left; otherwise
+ * unmeasured.
+ */
+export type NodeTableRole = ValidatorRole | 'producer';
+
+export function nodeTableRole(
+  coinbase: string | null | undefined,
+  set: ValidatorSetCounts | null,
+  producerAddresses: ReadonlySet<string> | null | undefined,
+): NodeTableRole {
+  const v = validatorRole(coinbase, set);
+  if (v !== 'unmeasured') return v;
+  const a = normAddr(coinbase);
+  return a && a !== ZERO && producerAddresses?.has(a) ? 'producer' : 'unmeasured';
+}
+
+/** Sort rank: masternodes first (seated, standby), then observed producers, then full nodes, then unmeasured. */
+export const NODE_ROLE_RANK: Record<NodeTableRole, number> = {
+  seated: 0,
+  standby: 1,
+  producer: 2,
+  not_masternode: 3,
+  not_seated: 3,
+  unmeasured: 4,
+};
+
+export const NODE_ROLE_LABEL: Record<NodeTableRole, string> = {
+  seated: 'Seated',
+  standby: 'Standby',
+  producer: 'Producer',
+  not_masternode: 'Full node',
+  not_seated: 'Full node',
+  unmeasured: '—',
+};
+
+export const NODE_ROLE_TITLE: Record<NodeTableRole, string> = {
+  seated: "Seated masternode: this node's own reported coinbase is in the chain's current seated set (XDPoS_getMasternodesByNumber).",
+  standby: "Standby masternode: this node's own reported coinbase is a Validator-contract candidate that is not seated this epoch.",
+  producer:
+    "Observed producer: this chain's validator set is unmeasured, but this node's own reported coinbase sealed a block in the observed window.",
+  not_masternode: "Full node: this node's own reported coinbase is neither seated nor a Validator-contract candidate.",
+  not_seated:
+    "Full node (not seated). This chain's RPC exposes no standby/candidate list, so standby cannot be told apart from not-a-masternode.",
+  unmeasured: 'Unmeasured: no validator set or observed producers for this chain, or this node reported no coinbase.',
+};
+
+export interface UnmonitoredMasternode {
+  /** Lowercased 0x address. */
+  address: string;
+  role: 'seated' | 'standby';
+}
+
+/**
+ * #1213 — seated/standby addresses that NO node in `nodes` reports as its own
+ * coinbase (offline nodes still count as monitored: they have a row of their
+ * own). Empty when the validator set is unmeasured.
+ */
+export function unmonitoredMasternodes(set: ValidatorSetCounts | null, nodes: readonly StatsNode[]): UnmonitoredMasternode[] {
+  if (!set?.addresses || set.addresses.length === 0) return [];
+  const monitored = new Set(nodes.map((n) => normAddr(n.coinbase)));
+  const out: UnmonitoredMasternode[] = [];
+  for (const address of set.addresses) if (!monitored.has(address)) out.push({ address, role: 'seated' });
+  for (const address of set.standbyAddresses ?? []) if (!monitored.has(address)) out.push({ address, role: 'standby' });
+  return out;
+}
+
 export interface TxpoolSummary {
   /** Live nodes on the chain. */
   nodes: number;

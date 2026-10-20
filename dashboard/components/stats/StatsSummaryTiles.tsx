@@ -101,15 +101,21 @@ export default function StatsSummaryTiles({ nodes, selected, networkCount }: Sta
       value: stats.lastCommitted != null ? `#${stats.lastCommitted.toLocaleString()}` : '—',
       icon: <CheckCircle2 className="w-5 h-5" aria-hidden="true" />,
     },
-    {
-      label: 'Networks',
-      value: String(networkCount),
-      icon: <Globe className="w-5 h-5" aria-hidden="true" />,
-    },
+    // #1213: a single-chain view has exactly one network — the tile carries
+    // no information there, so it renders only for the fleet-wide view.
+    ...(selected === 'all'
+      ? [
+          {
+            label: 'Networks',
+            value: String(networkCount),
+            icon: <Globe className="w-5 h-5" aria-hidden="true" />,
+          },
+        ]
+      : []),
   ];
 
   return (
-    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+    <div className={`grid grid-cols-2 sm:grid-cols-3 gap-3 ${selected === 'all' ? 'lg:grid-cols-6' : 'lg:grid-cols-5'}`}>
       {tiles.map(({ label, value, icon, badge, title }) => (
         <div
           key={label}

@@ -28,4 +28,10 @@ describe('sortWithPins', () => {
     const r = sortWithPins(nodes, new Set(['a', 'ghost']), (x) => x.name, 'block', 'desc');
     expect(r.map((x) => x.name)).toEqual(['a', 'b', 'd', 'c']);
   });
+  it('#1213: rankOf groups ahead of the sort key, after pins', () => {
+    // 'd' (rank 0) outranks 'b' (rank 1) despite b's higher block; pinned 'c' still leads.
+    const rank = (x: { name: string }) => (x.name === 'd' ? 0 : 1);
+    const r = sortWithPins(nodes, new Set(['c']), (x) => x.name, 'block', 'desc', rank);
+    expect(r.map((x) => x.name)).toEqual(['c', 'd', 'b', 'a']);
+  });
 });
