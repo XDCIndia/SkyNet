@@ -7340,6 +7340,28 @@ paths:
           description: Unauthorized
         '404':
           description: Watch not found
+  /api/v1/watchlist:
+    delete:
+      summary: Delete watchlist
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+    get:
+      summary: List watchlist
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Submit watchlist
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
   /api/v1/ws:
     get:
       summary: WebSocket upgrade endpoint for realtime updates
