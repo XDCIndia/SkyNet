@@ -477,6 +477,15 @@ export const masternodeSoloMissEpochs = gauge({
   registers: [metricsRegistry],
 });
 
+// ── Per-masternode empty-block proposals (#1176) ─────────────────────────────
+// Address labels come from observed block producers (bounded, ~108).
+export const emptyBlockGauge = gauge({
+  name: 'skynet_masternode_empty_blocks',
+  help: 'Blocks with zero transactions proposed by the masternode in the window (24h, 7d)',
+  labelNames: ['address', 'window'] as const,
+  registers: [metricsRegistry],
+});
+
 /** Replace both gauges with the current per-masternode values (drops stale label sets). */
 export function setMissedSealGauges(
   rows: Array<{ address: string; streak: number; soloMissEpochs: number }>

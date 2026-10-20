@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { fetchCandidateDetail } from '@/lib/masternode';
+import { getMasternodeEmptyBlocks } from '@/lib/proposer-empty-blocks';
 
 /**
  * GET /api/v1/masternodes/[address]
@@ -34,9 +35,12 @@ export async function GET(
       );
     }
     
+    // Empty-block proposals (#1176); null when stats_blocks is unavailable.
+    const emptyBlocks = await getMasternodeEmptyBlocks(address).catch(() => null);
+
     return NextResponse.json({
       success: true,
-      data: detail,
+      data: { ...detail, emptyBlocks },
       timestamp: new Date().toISOString(),
     });
   } catch (error: any) {
