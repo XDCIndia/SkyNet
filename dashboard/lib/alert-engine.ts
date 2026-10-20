@@ -126,6 +126,8 @@ export type AlertConditionType =
   | 'missed_seal_streak'
   // #1149 — median node clock offset above threshold (lib/clock-skew.ts)
   | 'clock_skew'
+  // #1150 — node client N releases behind the latest stored release (lib/client-releases.ts)
+  | 'client_outdated'
   // One-shot event alerts (no alert_rules row): #1158 fork countdown, #1159 watchlist
   | 'upgrade_countdown'
   | 'watchlist_event';
@@ -800,6 +802,23 @@ async function findBreachingNodes(
         fingerprintKey: b.nodeId,
         message: b.message,
         value: b.value,
+      }));
+    }
+
+    case 'client_outdated': {
+      // #1150 — threshold_value = releases behind (default 1). Node or release
+      // unmeasured => never fires. Fingerprint is per node (existing dedupe).
+      const { getFleetClientVersions } = await import('./client-cve-monitor');
+      const { getLatestReleaseTags, evaluateClientOutdated } = await import('./client-releases');
+      const tags = await getLatestReleaseTags();
+      if (tags.size === 0) return [];
+      const nodes = (await getFleetClientVersions()).filter((n) => !rule.nodeId || n.node_id === rule.nodeId);
+      return evaluateClientOutdated(nodes, tags, threshold).map((h) => ({
+        nodeId: h.node.node_id,
+        nodeName: h.node.node_name || h.node.node_id,
+        fingerprintKey: h.node.node_id,
+        message: `Client ${h.node.client_version ?? ''} is ${h.behind} release(s) behind ${h.tag} (threshold: ${Math.max(1, threshold || 1)})`,
+        value: h.behind,
       }));
     }
 

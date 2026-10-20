@@ -34,6 +34,8 @@ const AlertRuleSchema = z.object({
     'chain_tip_stale', 'missed_seal_rate', 'missed_seal_streak',
     // #1149 node clock skew (median heartbeat offset, ms)
     'clock_skew',
+    // #1150 node client N releases behind the latest release
+    'client_outdated',
   ]),
   thresholdValue: z.number().positive(),
   durationMinutes: z.number().int().min(1).max(1440).default(5),

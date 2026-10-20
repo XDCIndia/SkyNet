@@ -125,6 +125,8 @@ export const CONDITION_TYPES = [
   { value: 'missed_seal_streak', label: 'Missed Seal Streak', icon: <TrendingDown className="w-4 h-4" />, unit: 'epochs', unitLabel: 'epochs', description: 'Alert fires when a masternode missed seals in this many consecutive epochs (minutes field = N epochs window). Network-wide epochs are skipped.' },
   // #1149 — node clock skew, evaluated by the regular alert engine.
   { value: 'clock_skew', label: 'Clock Skew', icon: <Clock className="w-4 h-4" />, unit: 'ms', unitLabel: 'milliseconds', description: 'Alert fires when the median node clock offset against the monitor exceeds this many milliseconds (suggested 2000). Needs 3 or more offset samples; nodes that report none never fire.' },
+  // #1150 — node client behind the latest upstream release.
+  { value: 'client_outdated', label: 'Client Outdated', icon: <Clock className="w-4 h-4" />, unit: 'releases', unitLabel: 'releases', description: 'Alert fires when a node client is this many releases behind the latest release (suggested 1). Nodes or clients with no measured release or version never fire.' },
 ];
 
 export const SEVERITY_COLORS = {
