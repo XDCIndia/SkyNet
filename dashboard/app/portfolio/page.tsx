@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { fetchWithAdminAuth, MissingAdminTokenError } from '@/lib/admin-token';
 import { ICON_CARD } from '@/lib/design-tokens';
+import WatchlistSection from './WatchlistSection';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -455,6 +456,8 @@ export default function PortfolioPage() {
           </div>
         </>
       )}
+
+      {selected !== '' && <WatchlistSection operator={selected} />}
     </DashboardLayout>
   );
 }

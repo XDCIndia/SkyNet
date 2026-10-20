@@ -24,6 +24,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { metricsRegistry } from '@/lib/metrics';
+import { refreshMasternodeMetrics } from '@/lib/masternode-metrics';
 import { refreshEmptyBlockGauge } from '@/lib/proposer-empty-blocks';
 import { authenticateRequest, unauthorizedResponse } from '@/lib/auth';
 
@@ -36,6 +37,8 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   }
 
   try {
+    // #1164: xdc_masternode_* series; no-op unless METRICS_MASTERNODE_ENABLED, never throws.
+    await refreshMasternodeMetrics();
     await refreshEmptyBlockGauge();
     const [text, contentType] = await Promise.all([
       metricsRegistry.metrics(),

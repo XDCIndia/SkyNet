@@ -1115,6 +1115,31 @@ function startConsensusAlerts(): void {
   }, { intervalMs, initialDelayMs: 60_000 });
 }
 
+// Issue #1158: UpgradeCountdown job. Alerts at T-24h / T-1h (UPGRADE_ALERT_OFFSETS_H)
+// before each scheduled hard-fork activation; each offset fires once per
+// chain and fork (skynet.upgrade_alert_sent).
+function startUpgradeCountdown(): void {
+  const intervalMs = parseInt(process.env.JOB_UPGRADE_COUNTDOWN_INTERVAL_MS || '300000', 10);
+  logger.info(`[UpgradeCountdown] Starting hard-fork countdown alerts (${intervalMs} ms interval)`);
+  scheduleJob('UpgradeCountdown', async () => {
+    const { runUpgradeCountdownDefault } = await import('@/lib/upgrade-countdown');
+    const res = await runUpgradeCountdownDefault();
+    if (res.sent.length > 0) logger.info('[UpgradeCountdown] alerts sent', { sent: res.sent });
+  }, { intervalMs, initialDelayMs: 60_000 });
+}
+
+// Issue #1159: WatchlistAlerts job. Sends penalty / resignation / reward
+// shortfall / missed-seal alerts for addresses on skynet.watchlist.
+function startWatchlistAlerts(): void {
+  const intervalMs = parseInt(process.env.JOB_WATCHLIST_ALERTS_INTERVAL_MS || '300000', 10);
+  logger.info(`[WatchlistAlerts] Starting masternode watchlist alerts (${intervalMs} ms interval)`);
+  scheduleJob('WatchlistAlerts', async () => {
+    const { runWatchlistAlertsDefault } = await import('@/lib/watchlist-alerts');
+    const res = await runWatchlistAlertsDefault();
+    if (res.skipped.length > 0) logger.warn('[WatchlistAlerts] sources skipped', { skipped: res.skipped });
+  }, { intervalMs, initialDelayMs: 90_000 });
+}
+
 const HOUR_MS = 60 * 60_000;
 const DAY_MS = 24 * HOUR_MS;
 
@@ -1603,6 +1628,20 @@ const jobs: JobConfig[] = [
     enabled: process.env.JOB_CONSENSUS_ALERTS_ENABLED === 'true',
     intervalMs: parseInt(process.env.JOB_CONSENSUS_ALERTS_INTERVAL_MS || '60000', 10),
     startFunction: startConsensusAlerts,
+  },
+  // Issue #1158: hard-fork activation countdown alerts. DEFAULT OFF.
+  {
+    name: 'UpgradeCountdown',
+    enabled: process.env.JOB_UPGRADE_COUNTDOWN_ENABLED === 'true',
+    intervalMs: parseInt(process.env.JOB_UPGRADE_COUNTDOWN_INTERVAL_MS || '300000', 10),
+    startFunction: startUpgradeCountdown,
+  },
+  // Issue #1159: per-masternode-address watchlist alerts. DEFAULT OFF.
+  {
+    name: 'WatchlistAlerts',
+    enabled: process.env.JOB_WATCHLIST_ALERTS_ENABLED === 'true',
+    intervalMs: parseInt(process.env.JOB_WATCHLIST_ALERTS_INTERVAL_MS || '300000', 10),
+    startFunction: startWatchlistAlerts,
   },
   // Issue #1096: default-off twins of the /api/cron/* routes (block above).
   ...cronTwinJobs,

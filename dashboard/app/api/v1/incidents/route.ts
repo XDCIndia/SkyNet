@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { query, withTransaction } from '@/lib/db';
 import { authenticateRequest, unauthorizedResponse, requirePermission } from '@/lib/auth';
 import { env } from '@/lib/env';
+import { decodeCursor, buildPage, invalidCursorResponse } from '@/lib/pagination';
 
 // Zod schema for POST /api/v1/incidents body (#164)
 const IncidentPayloadSchema = z.object({
@@ -115,6 +116,10 @@ export async function GET(request: NextRequest) {
       limit: searchParams.get('limit') ?? undefined,
     });
 
+    const rawCursor = searchParams.get('cursor');
+    const decoded = rawCursor ? decodeCursor(rawCursor) : null;
+    if (rawCursor && !decoded) return invalidCursorResponse();
+
     if (!queryParsed.success) {
       return NextResponse.json(
         { success: false, error: 'Invalid query parameters', details: queryParsed.error.errors },
@@ -127,6 +132,7 @@ export async function GET(request: NextRequest) {
     let sqlQuery = `
       SELECT
         i.*,
+        i.last_seen::text AS cursor_key,
         n.name as node_name,
         n.client_type,
         n.network
@@ -155,17 +161,27 @@ export async function GET(request: NextRequest) {
       paramCount++;
     }
 
-    sqlQuery += ` ORDER BY i.last_seen DESC LIMIT $${paramCount}`;
-    params.push(limit);
+    if (decoded) {
+      // Keyset on (last_seen, id) — matches ORDER BY below (#1151)
+      sqlQuery += ` AND (i.last_seen, i.id) < ($${paramCount}::timestamptz, $${paramCount + 1}::bigint)`;
+      params.push(decoded.sortKey, decoded.id);
+      paramCount += 2;
+    }
+
+    sqlQuery += ` ORDER BY i.last_seen DESC, i.id DESC LIMIT $${paramCount}`;
+    params.push(limit + 1);
 
     const result = await query(sqlQuery, params);
 
-    const rows = isAuthenticated ? result.rows : result.rows.map(filterPublicIncidentFields);
+    const page = buildPage(result.rows, limit, (r: any) => ({ sortKey: r.cursor_key, id: r.id }));
+    const clean = page.items.map(({ cursor_key: _k, ...row }: any) => row);
+    const rows = isAuthenticated ? clean : clean.map(filterPublicIncidentFields);
 
     return NextResponse.json({
       success: true,
       incidents: rows,
       count: rows.length,
+      next_cursor: page.nextCursor,
     });
   } catch (error: unknown) {
     const msg = error instanceof Error ? error.message : 'Unknown error';

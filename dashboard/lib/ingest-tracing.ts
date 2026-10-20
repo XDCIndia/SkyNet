@@ -7,7 +7,7 @@
  *
  * The ethstats WS server (ethstats-server.ts) is a separate process from the
  * Next.js dashboard and the repo carries no OpenTelemetry dependency
- * (lib/tracing.ts.example is opt-in), so this module implements a
+ * (OTLP export in lib/otel.ts is opt-in), so this module implements a
  * dependency-free, OTel-shaped trace model: every ingested message becomes a
  * trace with child spans per pipeline stage. Completed traces are kept in a
  * bounded in-process ring buffer (stats + debugging) and sampled/slow/error

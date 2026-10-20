@@ -157,6 +157,24 @@ export const MasternodeAddressSchema = z.object({
     .regex(/^xdc[a-fA-F0-9]{40}$|^0x[a-fA-F0-9]{40}$/, 'Invalid XDC address format'),
 });
 
+/** #1159: masternode address watchlist. Address accepts 0x or xdc prefix; the route lower-cases it to 0x. */
+export const WatchlistKeySchema = z.object({
+  operator: z.string().min(1).max(100),
+  address: MasternodeAddressSchema.shape.address,
+});
+
+export const WatchlistAddSchema = WatchlistKeySchema.extend({
+  onPenalty: z.boolean().default(true),
+  onResign: z.boolean().default(true),
+  onRewardShortfall: z.boolean().default(true),
+  onMissedSeal: z.boolean().default(true),
+});
+
+/** 'xdcABC...' or '0xABC...' -> '0xabc...'. Input must already pass MasternodeAddressSchema. */
+export function normalizeWatchAddress(address: string): string {
+  return ('0x' + address.replace(/^(0x|xdc)/i, '')).toLowerCase();
+}
+
 // =============================================================================
 // Command Schemas
 // =============================================================================

@@ -16,6 +16,7 @@ import { createMockRequest, createAuthenticatedRequest, mockQuery } from '@/lib/
 vi.mock('@/lib/prometheus', () => ({
   queryPrometheus: vi.fn(async () => null),
   PROMETHEUS_QUERIES: new Proxy({}, { get: () => 'mocked_query' }),
+  masternodeQueries: () => null,
 }));
 
 type RpcBehavior =
