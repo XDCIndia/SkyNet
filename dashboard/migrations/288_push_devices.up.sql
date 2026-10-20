@@ -9,3 +9,12 @@ CREATE TABLE IF NOT EXISTS skynet.push_devices (
   last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_push_devices_owner ON skynet.push_devices (owner);
+
+-- Expo send tickets awaiting a receipt check (#1161). Rows are removed once the
+-- receipt is read, or after 24h (Expo keeps receipts that long).
+CREATE TABLE IF NOT EXISTS skynet.push_tickets (
+  ticket_id  TEXT PRIMARY KEY,
+  token      TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_push_tickets_created ON skynet.push_tickets (created_at);

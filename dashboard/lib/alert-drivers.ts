@@ -25,7 +25,7 @@ import { logger } from '@/lib/logger';
 import { sendEmailAlert, isSmtpConfigured } from '@/lib/notifications';
 import { EmailConfigSchema } from '@/lib/alert-email-config';
 import { isHttpUrl } from '@/lib/alert-runbooks';
-import { listPushTokens, deletePushTokens } from '@/lib/db/queries/push-devices';
+import { listPushTokens, deletePushTokens, savePushTickets, type PushTicket } from '@/lib/db/queries/push-devices';
 
 export type AlertSeverity = 'critical' | 'warning' | 'info';
 
@@ -292,7 +292,7 @@ const EXPO_BATCH = 100; // Expo's per-request message limit
  * EXPO_ACCESS_TOKEN is set. Config: { owner? } limits delivery to one user's
  * devices; default is every registered device. Tokens Expo rejects with
  * DeviceNotRegistered are deleted. True when at least one ticket is ok.
- * ponytail: send tickets only; push receipts (late errors) are not polled.
+ * Ok tickets are stored; lib/push-receipts.ts checks their receipts later.
  */
 export async function sendPushAlert(
   config: Record<string, any>,
@@ -314,6 +314,7 @@ export async function sendPushAlert(
 
     let ok = 0;
     const dead: string[] = [];
+    const tickets: PushTicket[] = [];
     for (let i = 0; i < tokens.length; i += EXPO_BATCH) {
       const batch = tokens.slice(i, i + EXPO_BATCH);
       const res = await fetch(EXPO_PUSH_URL, {
@@ -337,14 +338,18 @@ export async function sendPushAlert(
       });
       if (!res.ok) continue;
       const json = (await res.json().catch(() => null)) as {
-        data?: Array<{ status?: string; details?: { error?: string } }>;
+        data?: Array<{ id?: string; status?: string; details?: { error?: string } }>;
       } | null;
       (json?.data ?? []).forEach((ticket, idx) => {
-        if (ticket.status === 'ok') ok++;
+        if (ticket.status === 'ok') {
+          ok++;
+          if (ticket.id && batch[idx]) tickets.push({ ticketId: ticket.id, token: batch[idx]! });
+        }
         else if (ticket.details?.error === 'DeviceNotRegistered' && batch[idx]) dead.push(batch[idx]!);
       });
     }
     await deletePushTokens(dead).catch(() => undefined);
+    await savePushTickets(tickets).catch(() => undefined);
     return ok > 0;
   } catch {
     return false;

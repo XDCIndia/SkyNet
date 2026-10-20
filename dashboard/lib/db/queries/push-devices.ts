@@ -41,3 +41,36 @@ export async function deletePushTokens(tokens: string[]): Promise<void> {
   if (tokens.length === 0) return;
   await query(`DELETE FROM skynet.push_devices WHERE token = ANY($1::text[])`, [tokens]);
 }
+
+export interface PushTicket {
+  ticketId: string;
+  token: string;
+}
+
+/** Remember Expo send tickets so receipts can be checked later. */
+export async function savePushTickets(tickets: PushTicket[]): Promise<void> {
+  if (tickets.length === 0) return;
+  await query(
+    `INSERT INTO skynet.push_tickets (ticket_id, token)
+     SELECT * FROM unnest($1::text[], $2::text[])
+     ON CONFLICT (ticket_id) DO NOTHING`,
+    [tickets.map((t) => t.ticketId), tickets.map((t) => t.token)]
+  );
+}
+
+/** Tickets at least `minAgeMinutes` old (Expo needs ~15 min), oldest first. Drops tickets older than 24h. */
+export async function listDueTickets(minAgeMinutes: number, limit: number): Promise<PushTicket[]> {
+  await query(`DELETE FROM skynet.push_tickets WHERE created_at < NOW() - INTERVAL '24 hours'`);
+  const res = await query(
+    `SELECT ticket_id, token FROM skynet.push_tickets
+      WHERE created_at <= NOW() - ($1::int * INTERVAL '1 minute')
+      ORDER BY created_at LIMIT $2`,
+    [minAgeMinutes, limit]
+  );
+  return res.rows.map((r: { ticket_id: string; token: string }) => ({ ticketId: r.ticket_id, token: r.token }));
+}
+
+export async function deletePushTickets(ticketIds: string[]): Promise<void> {
+  if (ticketIds.length === 0) return;
+  await query(`DELETE FROM skynet.push_tickets WHERE ticket_id = ANY($1::text[])`, [ticketIds]);
+}

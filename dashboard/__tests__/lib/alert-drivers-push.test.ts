@@ -2,9 +2,11 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
 const listPushTokens = vi.fn();
 const deletePushTokens = vi.fn();
+const savePushTickets = vi.fn();
 vi.mock('@/lib/db/queries/push-devices', () => ({
   listPushTokens: (...a: unknown[]) => listPushTokens(...a),
   deletePushTokens: (...a: unknown[]) => deletePushTokens(...a),
+  savePushTickets: (...a: unknown[]) => savePushTickets(...a),
 }));
 
 import { sendPushAlert, deliverToOnCallChannel } from '@/lib/alert-drivers';
@@ -24,6 +26,7 @@ describe('push driver (#1161)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     deletePushTokens.mockResolvedValue(undefined);
+    savePushTickets.mockResolvedValue(undefined);
     process.env.EXPO_ACCESS_TOKEN = 'test-token';
   });
   afterEach(() => {
@@ -61,11 +64,12 @@ describe('push driver (#1161)', () => {
     mockFetch.mockResolvedValue({
       ok: true,
       json: async () => ({
-        data: [{ status: 'ok' }, { status: 'error', details: { error: 'DeviceNotRegistered' } }],
+        data: [{ status: 'ok', id: 'T1' }, { status: 'error', details: { error: 'DeviceNotRegistered' } }],
       }),
     });
     expect(await sendPushAlert({}, payload)).toBe(true);
     expect(deletePushTokens).toHaveBeenCalledWith(['ExponentPushToken[dead]']);
+    expect(savePushTickets).toHaveBeenCalledWith([{ ticketId: 'T1', token: 'ExponentPushToken[a]' }]);
   });
 
   it('returns false on HTTP failure and prunes nothing', async () => {

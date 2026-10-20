@@ -1140,6 +1140,18 @@ function startWatchlistAlerts(): void {
   }, { intervalMs, initialDelayMs: 90_000 });
 }
 
+// Issue #1161: PushReceipts job. Reads Expo push receipts and prunes devices
+// reported DeviceNotRegistered. DEFAULT OFF: JOB_PUSH_RECEIPTS_ENABLED=true.
+function startPushReceipts(): void {
+  const intervalMs = parseInt(process.env.JOB_PUSH_RECEIPTS_INTERVAL_MS || String(15 * 60_000), 10);
+  logger.info(`[PushReceipts] Starting Expo receipt checks (${intervalMs} ms interval)`);
+  scheduleJob('PushReceipts', async () => {
+    const { checkPushReceipts } = await import('@/lib/push-receipts');
+    const res = await checkPushReceipts();
+    if (res.checked > 0) logger.info('[PushReceipts] receipts processed', res);
+  }, { intervalMs, initialDelayMs: 120_000 });
+}
+
 // ─────────────────────────────────────────────────────────────
 // Issues #1170/#1179/#1180/#1181/#1182/#1184: HostAlerts job. Evaluates the
 // agent host-health block (crash loop, unexpected reboot, read-only fs, inode /
@@ -1658,6 +1670,13 @@ const jobs: JobConfig[] = [
     enabled: process.env.JOB_WATCHLIST_ALERTS_ENABLED === 'true',
     intervalMs: parseInt(process.env.JOB_WATCHLIST_ALERTS_INTERVAL_MS || '300000', 10),
     startFunction: startWatchlistAlerts,
+  },
+  // Issue #1161: Expo push receipt checks. DEFAULT OFF.
+  {
+    name: 'PushReceipts',
+    enabled: process.env.JOB_PUSH_RECEIPTS_ENABLED === 'true',
+    intervalMs: parseInt(process.env.JOB_PUSH_RECEIPTS_INTERVAL_MS || String(15 * 60_000), 10),
+    startFunction: startPushReceipts,
   },
   // Issues #1170/#1179-#1184: host-health alerts. DEFAULT OFF.
   {
