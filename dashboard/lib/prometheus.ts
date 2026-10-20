@@ -47,6 +47,11 @@ export async function queryPrometheusMultiple(queries: Record<string, string>): 
   return results;
 }
 
+// #1164: xdc_masternode_* / xdc_chain_epoch_number are produced by this app's
+// own GET /api/v1/metrics (lib/masternode-metrics.ts), so they live under the
+// Prometheus job that scrapes it (monitoring/prometheus.yml: skynet-dashboard).
+export const MASTERNODE_JOB = process.env.PROMETHEUS_JOB_MASTERNODE || 'skynet-dashboard';
+
 // Actual metric names from the XDC node Prometheus endpoints
 export const PROMETHEUS_QUERIES = {
   // Blockchain — from xdc-node job (:6060)
@@ -60,14 +65,14 @@ export const PROMETHEUS_QUERIES = {
   uptime: 'xdc_node_uptime_seconds{job="node-exporter"}',
   
   // Consensus — from textfile collector
-  epoch: 'xdc_chain_epoch_number{job="node-exporter"}',
+  epoch: `xdc_chain_epoch_number{job="${MASTERNODE_JOB}"}`,
   epochProgress: 'xdc_chain_epoch_progress{job="node-exporter"}',
-  signingRate: 'xdc_masternode_signing_rate{job="node-exporter"}',
-  stakeAmount: 'xdc_masternode_stake_xdc{job="node-exporter"}',
-  walletBalance: 'xdc_masternode_balance_xdc{job="node-exporter"}',
-  totalRewards: 'xdc_masternode_rewards_total{job="node-exporter"}',
-  penalties: 'xdc_masternode_penalties{job="node-exporter"}',
-  masternodeStatus: 'xdc_masternode_status{job="node-exporter"}',
+  signingRate: `xdc_masternode_signing_rate{job="${MASTERNODE_JOB}"}`,
+  stakeAmount: `xdc_masternode_stake_xdc{job="${MASTERNODE_JOB}"}`,
+  walletBalance: `xdc_masternode_balance_xdc{job="${MASTERNODE_JOB}"}`,
+  totalRewards: `xdc_masternode_rewards_total{job="${MASTERNODE_JOB}"}`,
+  penalties: `xdc_masternode_penalties{job="${MASTERNODE_JOB}"}`,
+  masternodeStatus: `xdc_masternode_status{job="${MASTERNODE_JOB}"}`,
   
   // Sync — from xdc-node
   syncRate: 'rate(chain_head_block{job="xdc-node"}[5m]) * 60',
