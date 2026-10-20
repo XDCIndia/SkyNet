@@ -24,6 +24,7 @@ import { query } from '@/lib/db';
 import { logger } from '@/lib/logger';
 import { reportJobRun } from '@/lib/job-monitor';
 import { guardedFetch, GuardedFetchRefusedError } from '@/lib/guarded-fetch';
+import { recordDelivery } from '@/lib/channel-health';
 
 export const WEBHOOK_SIGNATURE_HEADER = 'X-SkyNet-Signature';
 export const WEBHOOK_DELIVERY_HEADER = 'X-SkyNet-Delivery';
@@ -67,6 +68,8 @@ export function computeBackoffMs(failedAttempt: number, config: WebhookRetryConf
 export interface WebhookDeliveryRow {
   id: string;
   channel_id: string | null;
+  /** event_subscriptions.id for subscription deliveries (migration 245). */
+  subscription_id?: string | null;
   url: string;
   payload: string;
   signature: string | null;
@@ -86,6 +89,8 @@ export interface WebhookDeliveryRow {
 export interface EnqueueWebhookInput {
   /** alert_channels.id when the delivery belongs to a saved channel. */
   channelId?: string | null;
+  /** event_subscriptions.id -- lets a final failure feed the subscription's health counter (#1165). */
+  subscriptionId?: string | null;
   url: string;
   payload: unknown;
   /** Shared HMAC secret from the channel config (never persisted). */
@@ -108,13 +113,23 @@ export async function enqueueWebhookDelivery(input: EnqueueWebhookInput): Promis
   const maxAttempts = input.maxAttempts ?? getWebhookRetryConfig().maxAttempts;
 
   try {
-    const result = await query(
-      `INSERT INTO skynet.webhook_deliveries
-         (channel_id, url, payload, signature, max_attempts)
-       VALUES ($1, $2, $3, $4, $5)
-       RETURNING id`,
-      [input.channelId ?? null, input.url, body, signature, maxAttempts]
-    );
+    // subscription_id (migration 245) is only referenced when supplied so
+    // channel deliveries keep working before the migration is applied.
+    const result = input.subscriptionId
+      ? await query(
+          `INSERT INTO skynet.webhook_deliveries
+             (channel_id, url, payload, signature, max_attempts, subscription_id)
+           VALUES ($1, $2, $3, $4, $5, $6)
+           RETURNING id`,
+          [input.channelId ?? null, input.url, body, signature, maxAttempts, input.subscriptionId]
+        )
+      : await query(
+          `INSERT INTO skynet.webhook_deliveries
+             (channel_id, url, payload, signature, max_attempts)
+           VALUES ($1, $2, $3, $4, $5)
+           RETURNING id`,
+          [input.channelId ?? null, input.url, body, signature, maxAttempts]
+        );
     return result.rows[0]?.id ?? null;
   } catch (err) {
     logger.warn('[WebhookQueue] failed to enqueue delivery (migration 141 applied?)', {
@@ -240,6 +255,14 @@ export async function processDeliveryById(
     }
   } catch (err) {
     logger.error('[WebhookQueue] failed to record delivery outcome', toError(err), { deliveryId: id });
+  }
+
+  // #1165: feed the persisted health counter on FINAL outcomes only (a
+  // retryable failure is not a failure yet).
+  if (delivered || status === 'failed') {
+    const error = outcome.error || (outcome.responseStatus ? `HTTP ${outcome.responseStatus}` : 'delivery failed');
+    if (claimed.channel_id) await recordDelivery('alert_channels', claimed.channel_id, delivered, error);
+    if (claimed.subscription_id) await recordDelivery('event_subscriptions', claimed.subscription_id, delivered, error);
   }
 
   if (!delivered) {

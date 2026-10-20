@@ -58,6 +58,10 @@ export interface EventSubscription {
   createdAt: string;
   updatedAt: string;
   lastMatchedAt: string | null;
+  /** Delivery health (#1165); absent until migration 245 is applied. */
+  consecutiveFailures?: number;
+  lastError?: string | null;
+  pausedAt?: string | null;
 }
 
 /** API read shape: subscription with the URL reduced to its host. */
@@ -183,6 +187,9 @@ function mapRow(row: any): SubscriptionRow {
     createdAt: new Date(row.created_at).toISOString(),
     updatedAt: new Date(row.updated_at).toISOString(),
     lastMatchedAt: row.last_matched_at ? new Date(row.last_matched_at).toISOString() : null,
+    consecutiveFailures: row.consecutive_failures != null ? Number(row.consecutive_failures) : undefined,
+    lastError: row.last_error ?? null,
+    pausedAt: row.paused_at ? new Date(row.paused_at).toISOString() : null,
   };
 }
 
@@ -265,6 +272,15 @@ export async function updateSubscription(
   if (input.eventTypes !== undefined) push('event_types', input.eventTypes);
   if (input.filters !== undefined) push('filters', JSON.stringify(input.filters));
   if (input.isActive !== undefined) push('is_active', input.isActive);
+  // Re-enabling a subscription is the operator's resume: clear any auto-pause (#1165).
+  if (input.isActive === true) {
+    fields.push(
+      'consecutive_failures = 0',
+      'last_error = NULL',
+      'last_failure_at = NULL',
+      'paused_at = NULL'
+    );
+  }
 
   let rotatedSecret: string | undefined;
   if (input.rotateSecret) {
@@ -324,7 +340,8 @@ export async function publishEvent(event: SkyNetEvent): Promise<PublishResult> {
     const res = await query(
       `SELECT * FROM skynet.event_subscriptions WHERE is_active = TRUE`
     );
-    rows = res.rows;
+    // #1165: auto-paused subscriptions are skipped until an operator resumes them.
+    rows = res.rows.filter((r: any) => !r.paused_at);
   } catch (err) {
     logger.warn('[EventSubscriptions] failed to load subscriptions (migration 174 applied?)', {
       message: err instanceof Error ? err.message : String(err),
@@ -352,6 +369,7 @@ export async function publishEvent(event: SkyNetEvent): Promise<PublishResult> {
 
     try {
       const deliveryId = await enqueueWebhookDelivery({
+        subscriptionId: sub.id,
         url: sub.url,
         payload,
         secret: sub.secret ?? undefined,

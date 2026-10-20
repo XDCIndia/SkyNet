@@ -51,6 +51,7 @@ import { query } from '@/lib/db';
 import { logger } from '@/lib/logger';
 import { broadcastAlert } from './websocket';
 import { deliverAlert } from './alert-delivery';
+import { notifyResolvedAlerts } from './alert-resolution-notify';
 import { findMatchingActiveSilence, isInhibitedByNodeDown } from './alert-silences';
 import { tryAutoInvestigateAlert } from './alert-investigator';
 import { assignAlertToCluster, sweepResolvedClusters } from './alert-clustering';
@@ -948,6 +949,7 @@ async function resolveRecovered(
       AND NOT (fingerprint = ANY($2))
     RETURNING id
   `, [`${rule.id}:${rule.conditionType}:%`, Array.from(stillBreaching)]).catch(() => ({ rows: [] as any[] }));
+  void notifyResolvedAlerts(res.rows.map((r: any) => Number(r.id))); // #1160 one-line hook
   return res.rows.length;
 }
 

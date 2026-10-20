@@ -4,6 +4,7 @@ import { withErrorHandling, ValidationError } from '@/lib/errors';
 import { authenticateRequest, unauthorizedResponse, requirePermission } from '@/lib/auth';
 import { webhookUrlValidationError } from '@/lib/public-host';
 import { z } from 'zod';
+import { EmailConfigSchema } from '@/lib/alert-email-config';
 
 // All supported channel types (#497 added slack/discord/pagerduty/opsgenie,
 // #637 added oncall_schedule)
@@ -19,17 +20,6 @@ const AlertChannelsQuerySchema = z.object({
 const TelegramConfigSchema = z.object({
   botToken: z.string().min(1),
   chatId: z.string().min(1),
-});
-
-// Email config schema
-const EmailConfigSchema = z.object({
-  smtpHost: z.string().min(1),
-  smtpPort: z.number().int().min(1).max(65535),
-  username: z.string().min(1),
-  password: z.string().min(1),
-  fromAddress: z.string().email(),
-  toAddresses: z.array(z.string().email()).min(1),
-  useTls: z.boolean().default(true),
 });
 
 // Webhook config schema
@@ -147,9 +137,32 @@ async function getHandler(request: NextRequest) {
 
   // min_severity comes from migration 102 — fall back to the pre-migration
   // column list when it hasn't been applied yet.
+  // consecutive_failures / last_error / paused_at come from migration 245
+  // (#1165); the same fallback chain covers a database that lacks them.
   let channels;
   try {
     channels = await queryAll(`
+      SELECT
+        id,
+        name,
+        channel_type as "channelType",
+        config,
+        min_severity as "minSeverity",
+        is_active as "isActive",
+        consecutive_failures as "consecutiveFailures",
+        last_error as "lastError",
+        last_failure_at as "lastFailureAt",
+        paused_at as "pausedAt",
+        created_at as "createdAt",
+        updated_at as "updatedAt"
+      FROM skynet.alert_channels
+      ${whereClause}
+      ORDER BY created_at DESC
+    `, values);
+  } catch (healthErr: any) {
+    if (!/consecutive_failures|last_error|last_failure_at|paused_at|min_severity/.test(healthErr?.message ?? '')) throw healthErr;
+    try {
+      channels = await queryAll(`
       SELECT
         id,
         name,
@@ -163,7 +176,7 @@ async function getHandler(request: NextRequest) {
       ${whereClause}
       ORDER BY created_at DESC
     `, values);
-  } catch (err: any) {
+    } catch (err: any) {
     if (!err?.message?.includes('min_severity')) throw err;
     channels = await queryAll(`
       SELECT
@@ -178,6 +191,7 @@ async function getHandler(request: NextRequest) {
       ${whereClause}
       ORDER BY created_at DESC
     `, values);
+    }
   }
 
   // Mask sensitive config values
