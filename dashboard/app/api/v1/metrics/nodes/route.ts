@@ -15,7 +15,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import { queryPrometheus, PROMETHEUS_QUERIES } from '@/lib/prometheus';
+import { queryPrometheus, PROMETHEUS_QUERIES, masternodeQueries } from '@/lib/prometheus';
 import { authenticateRequest, unauthorizedResponse } from '@/lib/auth';
 import { LEGACY_METRICS_FLEET_MAX_HEIGHT_SQL } from '@/lib/db/queries/node-metrics';
 
@@ -85,6 +85,11 @@ export async function GET(request: NextRequest) {
     const clientName = (nodeInfo.name as string) || '';
     const ethstatsName = nodeName || '';
 
+    // #1164: consensus series are per-masternode; pin them to this node's
+    // coinbase. No coinbase -> unmeasured (null), never another node's series.
+    const mn = masternodeQueries(coinbase);
+    const mnQuery = (q: string | undefined) => (q ? queryPrometheus(q) : Promise.resolve(null));
+
     // Query all metrics in parallel
     const results = await Promise.all([
       // Blockchain
@@ -98,11 +103,11 @@ export async function GET(request: NextRequest) {
       // Consensus
       queryPrometheus(PROMETHEUS_QUERIES.epoch),
       queryPrometheus(PROMETHEUS_QUERIES.epochProgress),
-      queryPrometheus(PROMETHEUS_QUERIES.signingRate),
-      queryPrometheus(PROMETHEUS_QUERIES.stakeAmount),
-      queryPrometheus(PROMETHEUS_QUERIES.walletBalance),
-      queryPrometheus(PROMETHEUS_QUERIES.totalRewards),
-      queryPrometheus(PROMETHEUS_QUERIES.penalties),
+      mnQuery(mn?.signingRate),
+      mnQuery(mn?.stakeAmount),
+      mnQuery(mn?.walletBalance),
+      mnQuery(mn?.totalRewards),
+      mnQuery(mn?.penalties),
 
       // Sync
       queryPrometheus(PROMETHEUS_QUERIES.syncRate),

@@ -14,7 +14,13 @@ import {
   DEFAULT_MASTERNODE_SERIES_CAP,
 } from '@/lib/masternode-metrics';
 import { metricsRegistry } from '@/lib/metrics';
-import { PROMETHEUS_QUERIES, MASTERNODE_JOB } from '@/lib/prometheus';
+import {
+  PROMETHEUS_QUERIES,
+  MASTERNODE_JOB,
+  FLEET_MASTERNODE_QUERIES,
+  masternodeQueries,
+  promMasternodeAddress,
+} from '@/lib/prometheus';
 
 const addr = (i: number) => `0x${i.toString(16).padStart(40, '0')}`;
 const ON: Record<string, string | undefined> = { METRICS_MASTERNODE_ENABLED: 'true' };
@@ -87,22 +93,38 @@ describe('masternode metrics producer (#1164)', () => {
     expect(text).toContain(`xdc_masternode_status{address="${addr(2)}",process="web"} 1`);
   });
 
-  it('every consumer selector in lib/prometheus.ts names a produced series on the producer job', () => {
-    const consumer = [
-      PROMETHEUS_QUERIES.signingRate,
-      PROMETHEUS_QUERIES.stakeAmount,
-      PROMETHEUS_QUERIES.walletBalance,
-      PROMETHEUS_QUERIES.totalRewards,
-      PROMETHEUS_QUERIES.penalties,
-      PROMETHEUS_QUERIES.masternodeStatus,
-      PROMETHEUS_QUERIES.epoch,
-    ];
-    for (const q of consumer) {
-      const name = q.slice(0, q.indexOf('{'));
-      expect(metricsRegistry.getSingleMetric(name), name).toBeDefined();
-      expect(q).toContain(`job="${MASTERNODE_JOB}"`);
+  it('consumer queries are address-pinned, target produced series on the producer job, and never bare', () => {
+    const a = addr(1);
+    const mq = masternodeQueries(`XDC${a.slice(2).toUpperCase()}`)!;
+    const names = {
+      signingRate: 'xdc_masternode_signing_rate',
+      stakeAmount: 'xdc_masternode_stake_xdc',
+      walletBalance: 'xdc_masternode_balance_xdc',
+      totalRewards: 'xdc_masternode_rewards_total',
+      penalties: 'xdc_masternode_penalties',
+      masternodeStatus: 'xdc_masternode_status',
+    } as const;
+    for (const [k, metric] of Object.entries(names)) {
+      expect(mq[k as keyof typeof names]).toBe(
+        `max by (address) (${metric}{job="${MASTERNODE_JOB}",address="${a}"})`
+      );
+      expect(metricsRegistry.getSingleMetric(metric), metric).toBeDefined();
     }
     expect(MASTERNODE_JOB).toBe('skynet-dashboard'); // matches monitoring/prometheus.yml
+    // result[0]-picking is gone: no bare masternode selectors remain as constants
+    expect(JSON.stringify(PROMETHEUS_QUERIES)).not.toMatch(/xdc_masternode_/);
+    expect(PROMETHEUS_QUERIES.epoch).toMatch(/^max\(xdc_chain_epoch_number/);
+    for (const q of Object.values(FLEET_MASTERNODE_QUERIES)) expect(q).toMatch(/^(sum|avg|count)\(/);
+  });
+
+  it('sanitizes the address and refuses invalid ones', () => {
+    expect(promMasternodeAddress(`0x${'AB'.repeat(20)}`)).toBe(`0x${'ab'.repeat(20)}`);
+    expect(promMasternodeAddress('0xabc"} or vector(1) #')).toBeNull();
+    expect(promMasternodeAddress('')).toBeNull();
+    expect(promMasternodeAddress(null)).toBeNull();
+    expect(masternodeQueries('nope')).toBeNull();
+    // injection chars are stripped, and the result must still be a full address
+    expect(promMasternodeAddress(`${addr(1)}"}`)).toBe(addr(1));
   });
 
   it('caps the series count at METRICS_MASTERNODE_MAX', async () => {
