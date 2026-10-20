@@ -35,6 +35,12 @@ var Version = "dev"
 type Heartbeat struct {
 	NodeID       string  `json:"node_id"`
 	Timestamp    string  `json:"timestamp"`
+	// SentAt is the agent wall clock (ms precision) when the heartbeat was
+	// built; the dashboard derives clock skew from it (#1149). Replay is set
+	// only on spooled heartbeats re-sent after an outage: their clock fields
+	// are stale and must not be read as skew.
+	SentAt string `json:"sent_at,omitempty"`
+	Replay bool   `json:"replay,omitempty"`
 	OS           string  `json:"os"`
 	Arch         string  `json:"arch"`
 	CPUPct       float64 `json:"cpu_pct"`
@@ -256,6 +262,7 @@ func newHeartbeat(nodeID string, m HostMetrics) Heartbeat {
 	return Heartbeat{
 		NodeID:       nodeID,
 		Timestamp:    time.Now().UTC().Format(time.RFC3339),
+		SentAt:       time.Now().UTC().Format("2006-01-02T15:04:05.000Z"),
 		OS:           runtime.GOOS,
 		Arch:         runtime.GOARCH,
 		Version:      Version,
@@ -825,7 +832,7 @@ func sendHeartbeat(collector *Collector, xdc *xdcClient, rpcFailures *int, rpcNo
 	}
 
 	if spool != nil {
-		if err := spool.Flush(post); err != nil {
+		if err := spool.Flush(markReplay(post)); err != nil {
 			log.Printf("WARN spool replay incomplete: %v", err)
 		}
 	}
@@ -842,4 +849,20 @@ func sendHeartbeat(collector *Collector, xdc *xdcClient, rpcFailures *int, rpcNo
 
 	fmt.Printf("♥ heartbeat sent (%s) cpu=%.1f%% mem=%.1f%% disk=%.1f%% iops=%.0f rx=%.0fB/s tx=%.0fB/s\n",
 		hb.Timestamp, hb.CPUPct, hb.MemPct, hb.DiskPct, hb.DiskIOPS, hb.NetRxBps, hb.NetTxBps)
+}
+
+// markReplay wraps post so spooled heartbeats carry "replay":true (#1149).
+// A body that is not a JSON object is sent unchanged.
+func markReplay(post func(payload []byte) error) func(payload []byte) error {
+	return func(payload []byte) error {
+		var m map[string]json.RawMessage
+		if json.Unmarshal(payload, &m) != nil {
+			return post(payload)
+		}
+		m["replay"] = json.RawMessage("true")
+		if out, err := json.Marshal(m); err == nil {
+			return post(out)
+		}
+		return post(payload)
+	}
 }

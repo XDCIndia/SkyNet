@@ -600,3 +600,29 @@ export function latestRowPerNodeWide<R>(exec: Exec<R>): Promise<R> {
       ) m
     `);
 }
+
+/**
+ * #1149: per-node median clock offset (ms) over the last `windowMinutes`,
+ * with the sample count. Rows with a NULL offset (unmeasured) are ignored.
+ * `nodeId` null = every active node.
+ */
+export function clockOffsetMedians<R>(
+  exec: Exec<R>,
+  windowMinutes: number,
+  nodeId?: string | null
+): Promise<R> {
+  const nodeFilter = nodeId ? 'AND n.id = $2' : '';
+  const params: unknown[] = nodeId ? [windowMinutes, nodeId] : [windowMinutes];
+  return exec(`
+    SELECT n.id AS node_id, n.name AS node_name,
+           percentile_cont(0.5) WITHIN GROUP (ORDER BY m.clock_offset_ms) AS median_ms,
+           COUNT(*)::int AS samples
+    FROM skynet.node_metrics m
+    JOIN skynet.nodes n ON n.id = m.node_id
+    WHERE n.is_active = true
+      AND m.clock_offset_ms IS NOT NULL
+      AND m.collected_at > NOW() - ($1 || ' minutes')::interval
+      ${nodeFilter}
+    GROUP BY n.id, n.name
+  `, params);
+}

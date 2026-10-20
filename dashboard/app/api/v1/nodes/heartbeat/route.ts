@@ -14,6 +14,7 @@ import { getChainConfig } from '@/lib/chains';
 import { configDriftSchema, recordConfigDrift } from '@/lib/config-drift';
 import { normalizeHeartbeatBody } from '@/lib/heartbeat-normalize';
 import { startSpan } from '@/lib/otel';
+import { computeClockOffsetMs } from '@/lib/clock-skew';
 
 // Zod schema for heartbeat request body — validates at the API boundary (#164)
 const HeartbeatSchema = z.object({
@@ -37,6 +38,14 @@ const HeartbeatSchema = z.object({
   syncProgress: z.number().optional(),
   gasPrice: z.string().optional(),
   dockerImage: z.string().optional(),
+  // #1149: node-reported wall clock (agents send `timestamp`) and an optional
+  // agent-measured offset. Both are validated in lib/clock-skew.ts; an invalid
+  // value only drops the offset, never the heartbeat.
+  timestamp: z.string().max(64).optional(),
+  sent_at: z.string().max(64).optional(),
+  replay: z.boolean().optional(),
+  clockOffsetMs: z.unknown().optional(),
+  clock_offset_ms: z.unknown().optional(),
   system: z.object({
     cpuPercent: z.number().optional(),
     memoryPercent: z.number().optional(),
@@ -115,6 +124,9 @@ type HeartbeatBody = z.infer<typeof HeartbeatSchema>;
 // directly below by evaluateAlertsAsync()/loadLatestClientVersions(), each of
 // which acquires (and releases) its own connection strictly after POST's
 // transaction has already committed and released its connection.
+// #1149: newest node-reported timestamp per node (replay / out-of-order guard)
+const lastReportedAt = new Map<string, number>();
+
 const pool = getPool();
 
 /**
@@ -234,6 +246,25 @@ async function handleHeartbeat(request: NextRequest) {
     const secScore   = body.security?.score ?? null;
     const dockerImg  = body.dockerImage ?? null;
     const healthScore = body.healthScore ?? null;
+    // #1149: null when neither source yields a finite offset within +-1 day.
+    // Spooled replays (replay flag) and stale/out-of-order timestamps give null.
+    const lastReportedMs = lastReportedAt.get(nodeId) ?? null;
+    const clockOffsetMs = computeClockOffsetMs(
+      {
+        clockOffsetMs: body.clockOffsetMs ?? body.clock_offset_ms,
+        sentAt: body.sent_at,
+        reportedAt: body.timestamp,
+        replay: body.replay,
+        lastReportedMs,
+      },
+      Date.now()
+    );
+    const tsMs = body.timestamp ? Date.parse(body.timestamp) : NaN;
+    if (Number.isFinite(tsMs) && (lastReportedMs == null || tsMs > lastReportedMs)) {
+      // ponytail: per-process map; a multi-instance deployment sees each node's own ordering only
+      if (lastReportedAt.size > 5000) lastReportedAt.clear();
+      lastReportedAt.set(nodeId, tsMs);
+    }
 
     // Consensus fields. #835: consensus_epoch (and this whole `consensus`
     // sub-object) is vestigial in practice — no agent in the fleet computes
@@ -364,6 +395,7 @@ async function handleHeartbeat(request: NextRequest) {
           consensusEpoch, consensusRound, consensusV2, epochProgress, chainId,
           healthScore,
           diskReadBps, diskWriteBps, diskIops, netRxBps, netTxBps,
+          clockOffsetMs,
         ]
       );
 

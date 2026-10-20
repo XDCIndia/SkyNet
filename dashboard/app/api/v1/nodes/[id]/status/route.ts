@@ -298,6 +298,8 @@ export async function GET(
           issues: latestMetrics?.security_issues,
         },
         rpcLatencyMs: latestMetrics?.rpc_latency_ms,
+        // #1149: node clock minus server receive time (ms); null = unmeasured
+        clockOffsetMs: latestMetrics?.clock_offset_ms ?? null,
         lastSeen: latestMetrics?.collected_at,
         // Erigon dual sentry monitoring (Issue #14)
         sentries: isAnon ? null : latestMetrics?.sentries,

@@ -906,11 +906,6 @@ paths:
       operationId: listAlerts
       tags: [v1, alerts]
       parameters:
-        - name: cursor
-          in: query
-          description: Opaque keyset cursor from a previous response's `next_cursor` (#1151). Invalid values return 400 INVALID_CURSOR. Takes precedence over `offset` where both exist.
-          schema:
-            type: string
         - name: status
           in: query
           schema:
@@ -2007,12 +2002,6 @@ paths:
         reads; groups never carry stack traces (see the fingerprint detail
         route).
       tags: [v1]
-      parameters:
-        - name: cursor
-          in: query
-          description: Opaque keyset cursor from a previous response's `next_cursor` (#1151). Invalid values return 400 INVALID_CURSOR. Takes precedence over `offset` where both exist.
-          schema:
-            type: string
       responses:
         '200':
           description: Success
@@ -2616,12 +2605,6 @@ paths:
     get:
       summary: List incidents
       tags: [v1]
-      parameters:
-        - name: cursor
-          in: query
-          description: Opaque keyset cursor from a previous response's `next_cursor` (#1151). Invalid values return 400 INVALID_CURSOR. Takes precedence over `offset` where both exist.
-          schema:
-            type: string
       responses:
         '200':
           description: Success
@@ -3491,15 +3474,6 @@ paths:
           description: Invalid address/body, no ledger row, or no usable voter stakes
         '401':
           description: Missing or invalid API credentials
-  /api/v1/masternodes/calculator:
-    get:
-      summary: List masternodes calculator
-      description: Auto-generated scaffold — hand-fill request/response details.
-      tags: [v1]
-      security: []
-      responses:
-        '200':
-          description: Success
   /api/v1/masternodes/censorship:
     get:
       summary: Tx-ordering fairness + proposer censorship radar (#739)
@@ -4240,12 +4214,6 @@ paths:
     get:
       summary: List registered nodes
       tags: [v1]
-      parameters:
-        - name: cursor
-          in: query
-          description: Opaque keyset cursor from a previous response's `next_cursor` (#1151). Invalid values return 400 INVALID_CURSOR. Takes precedence over `offset` where both exist.
-          schema:
-            type: string
       responses:
         '200':
           description: Success
@@ -6835,15 +6803,6 @@ paths:
       responses:
         '200':
           description: Success
-  /api/v1/tools/block-by-time:
-    get:
-      summary: List tools block by time
-      description: Auto-generated scaffold — hand-fill request/response details.
-      tags: [v1]
-      security: []
-      responses:
-        '200':
-          description: Success
   /api/v1/treasury:
     get:
       summary: List treasury
@@ -7381,119 +7340,28 @@ paths:
           description: Unauthorized
         '404':
           description: Watch not found
-  /api/v1/widget/fleet:
-    get:
-      summary: Compact fleet widget (#1167)
-      description: >-
-        Fixed-shape widget payload (status, signing_rate [null until measured], last_reward, unresolved_alerts, updated_at), cached 30 s. Auth: Bearer API key with read/admin permission, or ?token=<share token>. format=svg|html returns an embeddable badge. 401/404 carry no detail.
-      tags: [v1, widget]
-      security:
-        - BearerAuth: []
-        - {}
-      parameters:
-        - name: format
-          in: query
-          schema:
-            type: string
-            enum: [json, svg, html]
-            default: json
-        - name: token
-          in: query
-          description: Active share-link token (alternative to an API key).
-          schema:
-            type: string
+  /api/v1/watchlist:
+    delete:
+      summary: Delete watchlist
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
       responses:
         '200':
-          description: Widget payload (JSON, SVG or HTML)
-        '400':
-          description: Unknown format
-        '401':
-          description: Missing or invalid credentials
-        '404':
-          description: Unknown subject
-        '429':
-          description: Rate limited
-    options:
-      summary: CORS preflight
-      tags: [v1, widget]
-      security: []
-      responses:
-        '204':
-          description: Preflight accepted
-  /api/v1/widget/masternode/{address}:
+          description: Success
     get:
-      summary: Compact masternode widget (#1167)
-      description: >-
-        Fixed-shape widget payload (status, signing_rate [null until measured], last_reward, unresolved_alerts, updated_at), cached 30 s. Auth: Bearer API key with read/admin permission, or ?token=<share token>. format=svg|html returns an embeddable badge. 401/404 carry no detail.
-      tags: [v1, widget]
-      security:
-        - BearerAuth: []
-        - {}
-      parameters:
-        - name: address
-          in: path
-          required: true
-          schema:
-            type: string
-        - name: format
-          in: query
-          schema:
-            type: string
-            enum: [json, svg, html]
-            default: json
-        - name: token
-          in: query
-          description: Active share-link token (alternative to an API key).
-          schema:
-            type: string
+      summary: List watchlist
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
       responses:
         '200':
-          description: Widget payload (JSON, SVG or HTML)
-        '400':
-          description: Unknown format
-        '401':
-          description: Missing or invalid credentials
-        '404':
-          description: Unknown subject
-        '429':
-          description: Rate limited
-    options:
-      summary: CORS preflight
-      tags: [v1, widget]
-      security: []
-      responses:
-        '204':
-          description: Preflight accepted
-  /api/v1/widget/status:
-    get:
-      summary: Compact public status widget (#1167)
-      description: >-
-        Fixed-shape public status (`status`, `networks[]`, `updated_at`), cached 30 s.
-        `format=svg` returns an embeddable badge image, `format=html` an iframe badge.
-        CORS is open for GET/HEAD/OPTIONS without credentials; no sensitive data is returned.
-      tags: [v1, status]
-      security: []
-      parameters:
-        - name: format
-          in: query
-          schema:
-            type: string
-            enum: [json, svg, html]
-            default: json
+          description: Success
+    post:
+      summary: Submit watchlist
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
       responses:
         '200':
-          description: Widget status (JSON, SVG or HTML)
-        '400':
-          description: Unknown format
-        '503':
-          description: Status unavailable
-    options:
-      summary: CORS preflight for widget status
-      tags: [v1, status]
-      security: []
-      responses:
-        '204':
-          description: Preflight accepted
+          description: Success
   /api/v1/ws:
     get:
       summary: WebSocket upgrade endpoint for realtime updates
