@@ -25,9 +25,8 @@
  * EXPLAIN (ANALYZE, BUFFERS) against production, read-only, for the #854 PR).
  */
 
-import fs from 'node:fs';
-import path from 'node:path';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { V1_ANALYTICS_BY_CLIENT_SQL } from '@/lib/db/queries/node-metrics';
 import { GET } from '@/app/api/v1/analytics/by-client/route';
 import { createMockRequest, mockQuery } from '@/lib/test-utils';
 
@@ -135,10 +134,10 @@ describe('GET /api/v1/analytics/by-client', () => {
   // (never a bare GROUP BY over the whole requested range).
   // ─────────────────────────────────────────────────────────────
   describe('#854 — no external-merge-sort query shape', () => {
-    const routeSource = fs.readFileSync(
-      path.resolve(__dirname, '../../../../app/api/v1/analytics/by-client/route.ts'),
-      'utf-8'
-    );
+    // #1118 moved the route's SQL into lib/db/queries/node-metrics.ts; assert on
+    // the rendered query (with a stand-in bucket expression) instead of the
+    // route file, which now only references the constant.
+    const routeSource = V1_ANALYTICS_BY_CLIENT_SQL((col) => `date_trunc('hour', ${col})`);
 
     it('UNIONs the node_metrics_hourly rollup with a bounded raw tail (#804 shape)', () => {
       expect(routeSource).toContain('FROM skynet.node_metrics_hourly h');

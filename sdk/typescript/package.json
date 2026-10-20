@@ -12,15 +12,20 @@
       "import": "./dist/index.js"
     }
   },
-  "files": ["dist"],
+  "bin": {
+    "skynet": "./dist/cli.js"
+  },
+  "files": ["dist", "!dist/*.test.*"],
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "type-check": "tsc --noEmit"
+    "type-check": "tsc --noEmit",
+    "test": "tsc -p tsconfig.json && node --test dist/cli.test.js"
   },
   "engines": {
     "node": ">=18"
   },
   "devDependencies": {
+    "@types/node": "^20.0.0",
     "typescript": "^5.4.0"
   }
 }

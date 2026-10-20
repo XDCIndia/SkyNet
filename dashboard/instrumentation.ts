@@ -13,6 +13,9 @@ export async function register() {
     // init and 500'd every route.
     const { startUpgradeScheduler } = await import('./lib/scheduler');
     startUpgradeScheduler();
+    // #1136: optional custom chains file; logs and skips when invalid.
+    const { loadCustomChainsAtStartup } = await import('./lib/chains-custom');
+    loadCustomChainsAtStartup();
   }
 
   if (process.env.NEXT_RUNTIME === 'edge') {

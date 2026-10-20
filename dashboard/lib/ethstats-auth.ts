@@ -14,6 +14,7 @@
 
 import { validateSecret } from './ethstats-ingest';
 import { hashApiKey } from './api-keys';
+import { checkDenylist } from './ingest/denylist';
 
 /** Minimal pool shape so unit tests can stub query(). */
 export interface Queryable {
@@ -41,7 +42,7 @@ export interface HelloAuthDecision {
    * availability) — see the decision table below.
    */
   keyStateError?: boolean;
-  reason?: 'invalid-secret' | 'name-registered' | 'shared-secret-disabled';
+  reason?: 'invalid-secret' | 'name-registered' | 'shared-secret-disabled' | 'denylisted';
 }
 
 export interface HelloAuthOptions {
@@ -67,6 +68,8 @@ export interface HelloAuthInput {
   chainId?: number;
   /** Raw ETHSTATS_WS_SECRET value ('|'-separated list); '' disables shared auth. */
   sharedSecretsRaw: string;
+  /** Peer IP for the ingest denylist (#1141); omitted = IP rules skipped. */
+  remoteIp?: string;
 }
 
 // One round trip per hello: does this (name, chain) hold an active key, and
@@ -117,6 +120,14 @@ export async function resolveHelloAuth(
   input: HelloAuthInput,
   options: HelloAuthOptions = {},
 ): Promise<HelloAuthDecision> {
+  // #1141: denylist first, before any secret/key work. Fails open on DB error.
+  const denied = await checkDenylist(db, {
+    ip: input.remoteIp,
+    nodeId: input.name,
+    chain: input.chainId,
+  });
+  if (denied) return { ok: false, reason: 'denylisted' };
+
   let hasKey = false;
   let keyMatch = false;
   let keyStateError = false;

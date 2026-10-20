@@ -31,6 +31,8 @@ describe('POST /api/v1/nodes/register', () => {
         query: vi.fn()
           // SELECT existing → none
           .mockResolvedValueOnce({ rows: [] })
+          // #1173: registration_attempts INSERT (IP unresolvable in tests → no count queries)
+          .mockResolvedValueOnce({ rows: [] })
           // INSERT node → returns id
           .mockResolvedValueOnce({ rows: [{ id: nodeId, name: 'test-node-1', host: 'https://node1.example.com', role: 'masternode', created_at: new Date() }] })
           // INSERT api_key
@@ -50,6 +52,44 @@ describe('POST /api/v1/nodes/register', () => {
     expect(data.success).toBe(true);
     expect(data.data.nodeId).toBe(nodeId);
     expect(data.data.apiKey).toBeDefined();
+  });
+
+  it('returns 429 REGISTRATION_QUOTA when the per-email quota is exhausted (#1173)', async () => {
+    mockWithTransaction.mockImplementation(async (fn: any) =>
+      fn({
+        query: vi.fn()
+          .mockResolvedValueOnce({ rows: [] }) // no existing node
+          .mockResolvedValueOnce({ rows: [{ n: '10' }] }), // email count at default cap
+      }),
+    );
+    const res = await POST(
+      createMockRequest('POST', '/api/v1/nodes/register', { body: validBody({ email: 'a@b.co' }) }),
+      {} as never,
+    );
+    expect(res.status).toBe(429);
+    expect((await res.json()).code).toBe('REGISTRATION_QUOTA');
+  });
+
+  it('inserts pending / inactive when REGISTRATION_REQUIRE_APPROVAL=true (#1173)', async () => {
+    vi.stubEnv('REGISTRATION_REQUIRE_APPROVAL', 'true');
+    const insertCalls: unknown[][] = [];
+    mockWithTransaction.mockImplementation(async (fn: any) =>
+      fn({
+        query: vi.fn(async (sql: string, params: unknown[]) => {
+          if (sql.includes('count(*)')) return { rows: [{ n: '0' }] };
+          if (sql.includes('INSERT INTO skynet.nodes')) {
+            insertCalls.push(params);
+            return { rows: [{ id: 'n1', name: 'test-node-1', host: 'h', role: 'masternode', created_at: new Date() }] };
+          }
+          return { rows: [] };
+        }),
+      }),
+    );
+    const res = await POST(createMockRequest('POST', '/api/v1/nodes/register', { body: validBody() }), {} as never);
+    vi.unstubAllEnvs();
+    expect(res.status).toBe(201);
+    expect((await res.json()).data.status).toBe('pending');
+    expect(insertCalls[0]!.slice(-2)).toEqual(['pending', false]);
   });
 
   it('should return 400 when pre-flight fields are missing', async () => {

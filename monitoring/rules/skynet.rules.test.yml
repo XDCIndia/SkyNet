@@ -1,0 +1,75 @@
+# promtool unit tests: promtool test rules monitoring/rules/skynet.rules.test.yml
+rule_files: [skynet.rules.yml]
+evaluation_interval: 1m
+tests:
+  - name: heartbeat stale
+    interval: 1m
+    input_series:
+      - series: 'skynet_collector_cycles_total'
+        values: '5x30'
+    alert_rule_test:
+      - alertname: SkyNetHeartbeatStale
+        eval_time: 25m
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations: {summary: "SkyNet collector has completed no cycle for 15m", description: "No node heartbeat is being collected. Check the collector job and the dashboard process."}
+      - {alertname: SkyNetHeartbeatStale, eval_time: 3m, exp_alerts: []}
+  - name: sync stall predicted
+    interval: 1m
+    input_series:
+      - series: 'skynet_stall_predictions_total{level="predicted"}'
+        values: '0 0 0 1 2 3'
+    alert_rule_test:
+      - alertname: SkyNetSyncStallPredicted
+        eval_time: 5m
+        exp_alerts:
+          - exp_labels: {severity: warning, level: predicted}
+            exp_annotations: {summary: "SkyNet predicts a node sync stall", description: "The stall predictor recorded predicted-level stalls in the last 15m."}
+  - name: disk full predicted
+    interval: 1m
+    input_series:
+      - series: 'skynet_disk_full_predictions_total{level="predicted"}'
+        values: '0 0 0 1 2 3'
+    alert_rule_test:
+      - alertname: SkyNetDiskFullPredicted
+        eval_time: 5m
+        exp_alerts:
+          - exp_labels: {severity: warning, level: predicted}
+            exp_annotations: {summary: "SkyNet predicts a node disk will fill", description: "The disk-full ETA model recorded predicted-level events in the last 15m."}
+  - name: node collection failing
+    interval: 1m
+    input_series:
+      - series: 'skynet_collector_cycles_total'
+        values: '0+1x30'
+      - series: 'skynet_collector_errors_total'
+        values: '0+1x30'
+    alert_rule_test:
+      - alertname: SkyNetNodeCollectionFailing
+        eval_time: 20m
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations: {summary: "More than 25% of collector work fails", description: "Nodes are unreachable (peer or RPC drop). Check node connectivity."}
+  - name: rpc probe failing
+    interval: 1m
+    input_series:
+      - series: 'skynet_rpc_probes_total{result="error"}'
+        values: '0+1x30'
+      - series: 'skynet_rpc_probes_total{result="ok"}'
+        values: '0x30'
+    alert_rule_test:
+      - alertname: SkyNetRpcProbeFailing
+        eval_time: 20m
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations: {summary: "Over half of synthetic RPC probes fail", description: "Chain RPC is failing or blocks are stale."}
+  - name: ingest stalled
+    interval: 1m
+    input_series:
+      - series: 'skynet_ethstats_events_total{event="block"}'
+        values: '7x30'
+    alert_rule_test:
+      - alertname: SkyNetIngestStalled
+        eval_time: 20m
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations: {summary: "No ethstats events ingested for 10m", description: "The ethstats ingest server receives nothing. Check the ethstats service and node connections."}

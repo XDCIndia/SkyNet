@@ -90,8 +90,9 @@ async function applyRateLimit(
   path: string
 ): Promise<{ limited: boolean; result?: ReturnType<typeof checkRateLimit>; source?: string }> {
   // Apply to every /api/ path (#1099: the unversioned tree used to bypass this).
-  // Allowlist: container/LB liveness probe only.
-  if (!path.startsWith('/api/') || path === '/api/health') {
+  // Allowlist: container/LB liveness probes only (#1177: kubelet probes must
+  // never be rate limited into a restart).
+  if (!path.startsWith('/api/') || path === '/api/health' || path === '/api/v1/live' || path === '/api/v1/ready') {
     return { limited: false };
   }
 

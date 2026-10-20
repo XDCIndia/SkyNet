@@ -54,6 +54,6 @@ VOLUME /var/lib/skynet
 EXPOSE 3005 3006 3007
 
 HEALTHCHECK --interval=30s --timeout=10s --start-period=90s --retries=3 \
-  CMD wget --no-verbose --tries=1 --spider http://localhost:3005/api/v1/health || exit 1
+  CMD wget --no-verbose --tries=1 --spider http://localhost:3005/api/v1/live || exit 1
 
 ENTRYPOINT ["/entrypoint.sh"]
