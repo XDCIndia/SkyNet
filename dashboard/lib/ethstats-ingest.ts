@@ -269,8 +269,14 @@ export function mapHello(payload: HelloPayload): EthstatsNodeRecord {
     ...net,
     clientVersion: nodeStr || clientStr || undefined,
     clientType: parseClientType(nodeStr || clientStr),
-    coinbase: payload.info?.coinbase || undefined,
+    coinbase: ownCoinbase(payload.info?.coinbase),
   };
+}
+
+/** A node with no etherbase reports the zero address (0x or xdc form): that is "no coinbase", not an address. */
+export function ownCoinbase(raw: string | undefined): string | undefined {
+  if (!raw) return undefined;
+  return /^(0x|xdc)0{40}$/i.test(raw) ? undefined : raw;
 }
 
 export function mapBlock(payload: BlockPayload): Partial<EthstatsNodeRecord> {
