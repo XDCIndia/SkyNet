@@ -101,7 +101,7 @@ async function postHandler(request: NextRequest) {
         delivered = await sendWebhookAlert(url, payload, config.secret);
         if (!delivered) errorMsg = 'Webhook endpoint returned a non-OK response. Check the URL and ensure it accepts POST requests.';
       }
-    } else if (channelType === 'slack' || channelType === 'discord' || channelType === 'pagerduty' || channelType === 'opsgenie' || channelType === 'email') {
+    } else if (channelType === 'slack' || channelType === 'discord' || channelType === 'pagerduty' || channelType === 'opsgenie' || channelType === 'email' || channelType === 'push') {
       // #497 on-call drivers — config keys are validated at save time; the
       // driver reports false when required keys are absent.
       delivered = await deliverToOnCallChannel(channelType, config, {

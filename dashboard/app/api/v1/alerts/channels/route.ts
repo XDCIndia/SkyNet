@@ -8,7 +8,7 @@ import { EmailConfigSchema } from '@/lib/alert-email-config';
 
 // All supported channel types (#497 added slack/discord/pagerduty/opsgenie,
 // #637 added oncall_schedule)
-const CHANNEL_TYPES = ['telegram', 'email', 'webhook', 'slack', 'discord', 'pagerduty', 'opsgenie', 'oncall_schedule'] as const;
+const CHANNEL_TYPES = ['telegram', 'email', 'webhook', 'slack', 'discord', 'pagerduty', 'opsgenie', 'oncall_schedule', 'push'] as const;
 
 // Query params schema
 const AlertChannelsQuerySchema = z.object({
@@ -60,6 +60,9 @@ const OnCallScheduleConfigSchema = z.object({
   scheduleId: z.number().int().min(1),
 });
 
+// Mobile push (#1161): optional owner filter, default = all registered devices.
+const PushConfigSchema = z.object({ owner: z.string().max(200).optional() }).strict();
+
 // Alert channel schema
 const AlertChannelSchema = z.object({
   name: z.string().min(1).max(100),
@@ -73,6 +76,7 @@ const AlertChannelSchema = z.object({
     PagerDutyConfigSchema,
     OpsGenieConfigSchema,
     OnCallScheduleConfigSchema,
+    PushConfigSchema,
   ]),
   // Per-channel severity gate (#497): only alerts at or above this severity
   // are delivered to the channel. Default 'info' = everything.

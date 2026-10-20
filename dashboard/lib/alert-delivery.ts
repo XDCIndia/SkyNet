@@ -84,8 +84,8 @@ export interface AlertTarget {
 }
 
 /** Channel types delivered through lib/alert-drivers.ts (email added in #1160). */
-type OnCallTargetType = 'email' | 'slack' | 'discord' | 'pagerduty' | 'opsgenie';
-const ON_CALL_TARGET_TYPES: readonly string[] = ['email', 'slack', 'discord', 'pagerduty', 'opsgenie'];
+type OnCallTargetType = 'email' | 'slack' | 'discord' | 'pagerduty' | 'opsgenie' | 'push';
+const ON_CALL_TARGET_TYPES: readonly string[] = ['email', 'slack', 'discord', 'pagerduty', 'opsgenie', 'push'];
 
 export interface Incident {
   id: number;
