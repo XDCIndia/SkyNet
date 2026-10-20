@@ -51,6 +51,16 @@ export interface EpochReward {
    */
   expectedRewardWei?: string | null;
   recordedAt?: string;
+  /**
+   * Statement annotations (#1163), set by lib/reward-statement.ts. Local
+   * calendar day (YYYY-MM-DD in the requested tz) of the checkpoint block,
+   * the XDC/USD price for that day, and its provenance
+   * ('daily:<source>' | 'spot:<source>' | 'unavailable'). Absent on raw
+   * ledger rows, in which case callers fall back to one spot price.
+   */
+  rewardDay?: string | null;
+  priceUsd?: number | null;
+  priceSource?: string | null;
 }
 
 export interface RewardShortfall {
@@ -123,17 +133,47 @@ export function rewardWeiToUsd(wei: string, priceUsd: number | null): string | n
   }
 }
 
-/** Compute aggregate totals over ledger rows (pure — unit-testable). */
+/**
+ * USD value of one row: the row's own (reward-day) price when annotated
+ * (#1163), else the fallback spot price.
+ */
+export function rowRewardUsd(
+  row: Pick<EpochReward, 'rewardWei' | 'priceUsd'>,
+  fallbackPriceUsd: number | null,
+): string | null {
+  return rewardWeiToUsd(row.rewardWei, row.priceUsd !== undefined ? row.priceUsd : fallbackPriceUsd);
+}
+
+/**
+ * Compute aggregate totals over ledger rows (pure — unit-testable). When
+ * rows carry their own `priceUsd` (#1163) the USD total is the sum of the
+ * per-row values (each at its reward-day price), not total wei x one price.
+ */
 export function computeRewardTotals(
-  rows: Pick<EpochReward, 'epoch' | 'rewardWei'>[],
+  rows: Pick<EpochReward, 'epoch' | 'rewardWei' | 'priceUsd'>[],
   priceUsd: number | null = null,
 ): RewardTotals {
   const totalWei = sumRewardWei(rows.map((r) => r.rewardWei));
   const epochs = rows.map((r) => r.epoch);
+  let totalUsd: string | null;
+  if (rows.some((r) => r.priceUsd !== undefined)) {
+    let sum = 0;
+    let any = false;
+    for (const r of rows) {
+      const usd = rowRewardUsd(r, priceUsd);
+      if (usd != null) {
+        sum += Number(BigInt(r.rewardWei)) / 1e18 * (r.priceUsd !== undefined ? r.priceUsd! : priceUsd!);
+        any = true;
+      }
+    }
+    totalUsd = any ? sum.toFixed(2) : null;
+  } else {
+    totalUsd = rewardWeiToUsd(totalWei, priceUsd);
+  }
   return {
     totalRewardWei: totalWei,
     totalRewardXdc: weiToXdcString(totalWei),
-    totalRewardUsd: rewardWeiToUsd(totalWei, priceUsd),
+    totalRewardUsd: totalUsd,
     epochCount: rows.length,
     firstEpoch: epochs.length ? Math.min(...epochs) : null,
     lastEpoch: epochs.length ? Math.max(...epochs) : null,
@@ -275,6 +315,9 @@ export const REWARD_CSV_HEADERS = [
   'shortfall_pct',
   'source',
   'recorded_at',
+  'reward_date',
+  'price_usd',
+  'price_source',
 ] as const;
 
 /** Escape one CSV field per RFC 4180 (quotes, commas, CR/LF). */
@@ -299,6 +342,9 @@ export function rewardRowToCsvLine(row: EpochReward, rewardUsd: string | null): 
     shortfallPct != null ? shortfallPct.toFixed(2) : '',
     row.source,
     row.recordedAt ?? '',
+    row.rewardDay ?? '',
+    row.priceUsd != null ? String(row.priceUsd) : '',
+    row.priceSource ?? '',
   ]
     .map(csvEscapeField)
     .join(',');
@@ -308,7 +354,7 @@ export function rewardRowToCsvLine(row: EpochReward, rewardUsd: string | null): 
 export function buildRewardsCsv(rows: EpochReward[], priceUsd: number | null = null): string {
   const lines: string[] = [REWARD_CSV_HEADERS.join(',')];
   for (const row of rows) {
-    lines.push(rewardRowToCsvLine(row, rewardWeiToUsd(row.rewardWei, priceUsd)));
+    lines.push(rewardRowToCsvLine(row, rowRewardUsd(row, priceUsd)));
   }
   if (rows.length > 0) {
     const totals = computeRewardTotals(rows, priceUsd);
@@ -320,6 +366,9 @@ export function buildRewardsCsv(rows: EpochReward[], priceUsd: number | null = n
         totals.totalRewardWei,
         totals.totalRewardXdc,
         totals.totalRewardUsd ?? '',
+        '',
+        '',
+        '',
         '',
         '',
         '',
@@ -348,7 +397,7 @@ export function buildFleetRewardsCsv(
     a[0].localeCompare(b[0]),
   )) {
     for (const row of rows) {
-      lines.push(rewardRowToCsvLine(row, rewardWeiToUsd(row.rewardWei, priceUsd)));
+      lines.push(rewardRowToCsvLine(row, rowRewardUsd(row, priceUsd)));
       allRows.push(row);
     }
     if (rows.length > 0) {
@@ -367,6 +416,9 @@ export function buildFleetRewardsCsv(
           subtotal.firstEpoch != null && subtotal.lastEpoch != null
             ? `epochs ${subtotal.firstEpoch}-${subtotal.lastEpoch}`
             : '',
+          '',
+          '',
+          '',
         ]
           .map(csvEscapeField)
           .join(','),
@@ -384,6 +436,9 @@ export function buildFleetRewardsCsv(
         totals.totalRewardWei,
         totals.totalRewardXdc,
         totals.totalRewardUsd ?? '',
+        '',
+        '',
+        '',
         '',
         '',
         '',
@@ -412,7 +467,10 @@ function rewardRowToPdfLine(row: EpochReward, rewardUsd: string | null): string 
     (rewardUsd ?? '-').padStart(10),
     (row.expectedRewardWei != null ? weiToXdcString(row.expectedRewardWei) : '-').padStart(14),
     (shortfallPct != null ? shortfallPct.toFixed(2) : '-').padStart(8),
-    row.source,
+    row.source.padEnd(9),
+    (row.rewardDay ?? '-').padEnd(10),
+    (row.priceUsd != null ? String(row.priceUsd) : '-').padStart(10),
+    row.priceSource ?? '-',
   ].join(PDF_COL_SEP);
 }
 
@@ -423,7 +481,10 @@ const PDF_TABLE_HEADER = [
   '  usd',
   ' expected_xdc',
   'shrtfl%',
-  'source',
+  'source   ',
+  'day       ',
+  '  price_usd',
+  'price_source',
 ].join(PDF_COL_SEP);
 
 export interface RewardsPdfMeta {
@@ -443,7 +504,7 @@ function rewardsPdfSection(address: string, rows: EpochReward[], meta: RewardsPd
     '-'.repeat(PDF_TABLE_HEADER.length),
   ];
   for (const row of rows) {
-    lines.push(rewardRowToPdfLine(row, rewardWeiToUsd(row.rewardWei, meta.priceUsd)));
+    lines.push(rewardRowToPdfLine(row, rowRewardUsd(row, meta.priceUsd)));
   }
   if (rows.length > 0) {
     const totals = computeRewardTotals(rows, meta.priceUsd);
@@ -493,8 +554,9 @@ export function buildRewardsPdf(byAddress: Map<string, EpochReward[]>, meta: Rew
     );
   }
 
-  // ~66 lines per US-Letter page at 9pt/12 leading with 0.5in margins.
-  return buildTextPdf(paginateLines(lines, 66));
+  // 7pt Courier (~128 columns) fits the per-day price columns (#1163);
+  // ~78 lines per US-Letter page at 9pt leading with 0.5in margins.
+  return buildTextPdf(paginateLines(lines, 78), { fontSize: 7, leading: 9 });
 }
 
 
