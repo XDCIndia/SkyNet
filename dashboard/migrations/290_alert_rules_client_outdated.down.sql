@@ -1,0 +1,40 @@
+-- Restore the constraint as migration 279 left it (without client_outdated).
+ALTER TABLE skynet.alert_rules DROP CONSTRAINT IF EXISTS alert_rules_condition_type_check;
+ALTER TABLE skynet.alert_rules
+  ADD CONSTRAINT alert_rules_condition_type_check CHECK (condition_type IN (
+    'block_divergence',
+    'bridge_invariant',
+    'chain_tip_stale',
+    'clock_skew',
+    'composite',
+    'contract_event',
+    'cpu_usage',
+    'disk_usage',
+    'dormancy_wake',
+    'exchange_reserve',
+    'gap_block_streak',
+    'memory_usage',
+    'missed_seal_rate',
+    'missed_seal_streak',
+    'multisig_stale_tx',
+    'node_offline',
+    'peer_count',
+    'penalty_applied',
+    'privileged_op',
+    'quorum_margin',
+    'reorg_depth',
+    'reward_shortfall',
+    'round_timeout_rate',
+    'signer_inactive',
+    'slashing_risk',
+    'stale_client_version',
+    'stall_risk',
+    'sync_behind',
+    'sync_stall',
+    'treasury_config_drift',
+    'treasury_outflow',
+    'upgrade_countdown',
+    'watchlist_event',
+    'whale_flow'
+  )) NOT VALID;
+ALTER TABLE skynet.alert_rules VALIDATE CONSTRAINT alert_rules_condition_type_check;

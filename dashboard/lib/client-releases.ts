@@ -16,7 +16,7 @@
 import { query, queryAll } from '@/lib/db';
 import { logger } from '@/lib/logger';
 import { parseClient } from '@/lib/clients';
-import { compareVersions } from '@/lib/client-adoption';
+import { compareVersions, releasesBehind } from '@/lib/client-adoption';
 import { getFleetClientVersions, type NodeClientRow } from '@/lib/client-cve-monitor';
 
 /** client key (lib/clients parseClient key) -> GitHub repo. */
@@ -90,6 +90,40 @@ export function countNodesBehind(nodes: readonly NodeClientRow[], clientKey: str
     if (cmp !== null && cmp < 0) n++;
   }
   return n;
+}
+
+/** client key -> latest stored release tag; empty when the table is missing/unreadable. */
+export async function getLatestReleaseTags(): Promise<Map<string, string>> {
+  try {
+    const rows = await queryAll<{ client: string; latest_tag: string }>('SELECT client, latest_tag FROM skynet.client_releases');
+    return new Map(rows.map((r) => [r.client, r.latest_tag]));
+  } catch {
+    return new Map();
+  }
+}
+
+/** releasesBehind for one node row; null when the client has no stored release or the version is unmeasured. */
+export function nodeReleasesBehind(
+  node: { client_version?: string | null; client_type?: string | null },
+  tags: ReadonlyMap<string, string>,
+): number | null {
+  const parsed = parseClient(node.client_version, node.client_type);
+  return releasesBehind(parsed.version, tags.get(parsed.key));
+}
+
+/** #1150 client_outdated: nodes at least `threshold` (default 1) releases behind. Unmeasured never fires. */
+export function evaluateClientOutdated(
+  nodes: readonly NodeClientRow[],
+  tags: ReadonlyMap<string, string>,
+  threshold: number,
+): Array<{ node: NodeClientRow; behind: number; tag: string }> {
+  const min = Math.max(1, threshold || 1);
+  const out: Array<{ node: NodeClientRow; behind: number; tag: string }> = [];
+  for (const node of nodes) {
+    const behind = nodeReleasesBehind(node, tags);
+    if (behind !== null && behind >= min) out.push({ node, behind, tag: tags.get(parseClient(node.client_version, node.client_type).key)! });
+  }
+  return out;
 }
 
 interface StoredRelease {

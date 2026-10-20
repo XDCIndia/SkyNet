@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { query, Node } from '@/lib/db';
 import { authenticateRequest, hasPermission, unauthorizedResponse, forbiddenResponse } from '@/lib/auth';
 import { z } from 'zod';
+import { getLatestReleaseTags, nodeReleasesBehind } from '@/lib/client-releases';
 import { NODES_LIST_LATEST_SQL } from '@/lib/db/queries/node-metrics';
 
 const CreateNodeSchema = z.object({
@@ -44,8 +45,12 @@ export async function GET(request: NextRequest) {
     // cost ~1061; unbounded timed out at 30s.
     const result = await query(NODES_LIST_LATEST_SQL);
 
+    // #1150 — releases behind the latest stored release; null = unmeasured.
+    const tags = await getLatestReleaseTags();
+    const nodes = result.rows.map((n: any) => ({ ...n, releasesBehind: nodeReleasesBehind(n, tags) }));
+
     return NextResponse.json({
-      nodes: result.rows,
+      nodes,
       total: result.rowCount,
       timestamp: new Date().toISOString(),
     });

@@ -117,6 +117,21 @@ export function isVersionMinorsBehind(
 }
 
 /**
+ * Releases a node is behind the latest upstream release (#1150). Only the
+ * latest tag is stored, so this is an approximation: a newer major counts 1,
+ * otherwise the minor gap, otherwise 1 for a patch-only gap. null when either
+ * version is unparseable (unmeasured is never "behind"); 0 when current/ahead.
+ */
+export function releasesBehind(nodeVersion: string | null | undefined, latestTag: string | null | undefined): number | null {
+  const node = parseVersionParts(nodeVersion);
+  const latest = parseVersionParts(latestTag);
+  if (!node || !latest) return null;
+  if (latest[0] !== node[0]) return latest[0] > node[0] ? 1 : 0;
+  if (latest[1] !== node[1]) return Math.max(0, latest[1] - node[1]);
+  return latest[2] > node[2] ? 1 : 0;
+}
+
+/**
  * Latest version per client key across a fleet, via parseClient grouping.
  * 'unknown'/unparseable versions never win. Used by the stale-version alert
  * rule to compare a heartbeat's version against the fleet's latest seen.
