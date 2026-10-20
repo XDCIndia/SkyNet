@@ -1,16 +1,17 @@
-export function formatNumber(num: number): string {
+/** `locale` is a BCP-47 tag (useI18n().intl); default keeps the historical en-US output. */
+export function formatNumber(num: number, locale = 'en-US'): string {
   if (num === 0) return '0';
   if (!isFinite(num) || isNaN(num)) return '—';
-  return num.toLocaleString('en-US', { maximumFractionDigits: 0 });
+  return num.toLocaleString(locale, { maximumFractionDigits: 0 });
 }
 
-export function formatCompactNumber(num: number): string {
+export function formatCompactNumber(num: number, locale?: string): string {
   if (num === 0) return '0';
   if (!isFinite(num) || isNaN(num)) return '—';
   if (num >= 1e9) return (num / 1e9).toFixed(2) + 'B';
   if (num >= 1e6) return (num / 1e6).toFixed(2) + 'M';
   if (num >= 1e3) return (num / 1e3).toFixed(2) + 'K';
-  return num.toLocaleString();
+  return num.toLocaleString(locale);
 }
 
 export function formatBytes(bytes: number, decimals = 2): string {

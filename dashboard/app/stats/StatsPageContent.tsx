@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { useI18n } from '@/components/I18nProvider';
 import { Activity } from 'lucide-react';
 import DashboardLayout from '@/components/DashboardLayout';
 import StatsNodeTable, { resolveNodeVerdict } from '@/components/stats/StatsNodeTable';
@@ -62,6 +63,7 @@ export default function StatsPageContent({
   initialData?: StatsNodesPayload | null;
 }) {
   const { nodes, blocks, lastNodesAt, connected, error, subscribe } = useWebSocket(initialData);
+  const { t: tr } = useI18n();
 
   // SSR and the first client render both start at 'all' (hydration-safe);
   // the mount effect then applies any ?net= deep link.
@@ -553,7 +555,7 @@ export default function StatsPageContent({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <Activity className={`${ICON_CARD} text-[var(--accent-blue)]`} aria-hidden="true" />
-            <h1 className="text-2xl font-medium text-[var(--text-primary)]">Stats</h1>
+            <h1 className="text-2xl font-medium text-[var(--text-primary)]">{tr('stats.title')}</h1>
             <span
               role="status"
               aria-label={connected ? 'Live connection active' : 'Disconnected — reconnecting'}
@@ -593,7 +595,7 @@ export default function StatsPageContent({
             {error ? (
               <div role="alert" className="text-center space-y-3 py-6">
                 <p className="text-base font-medium text-[var(--critical)]">
-                  Live feed interrupted
+                  {tr('stats.feedInterrupted')}
                 </p>
                 <p className="text-sm text-[var(--text-tertiary)]">
                   {error} — reconnecting automatically with backoff.
@@ -603,7 +605,7 @@ export default function StatsPageContent({
                   onClick={() => window.location.reload()}
                   className="px-4 py-2 rounded-xl text-sm font-medium text-[var(--text-primary)] bg-[var(--accent-blue)] hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-blue)]"
                 >
-                  Retry now
+                  {tr('common.retry')}
                 </button>
               </div>
             ) : (
@@ -769,7 +771,7 @@ export default function StatsPageContent({
             {/* ③ Node table heading — the network selector is removed
                 (#925 step 3); the chain board above and the "All chains"
                 link are now the only ways to change `selected`. */}
-            <h2 className="text-base font-medium text-[var(--text-secondary)]">Nodes</h2>
+            <h2 className="text-base font-medium text-[var(--text-secondary)]">{tr('stats.nodes')}</h2>
 
             {/* ④ Node table */}
             <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl overflow-hidden">
