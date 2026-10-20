@@ -11,6 +11,15 @@ import {
   summarizeEpochRewards,
   EpochReward,
 } from '@/lib/reward-ledger';
+import {
+  aggregateDaily,
+  annotateRewardRows,
+  buildDailyRewardsCsv,
+  dateRangeToEpochs,
+  parseDateParam,
+  resolveTimezone,
+  StatementUnavailableError,
+} from '@/lib/reward-statement';
 import { listEntityLabels } from '@/lib/entity-labels';
 import { toXdcAddress } from '@/lib/ui-utils';
 
@@ -38,6 +47,10 @@ const MAX_FLEET_ADDRESSES = 50;
  *
  * Query params:
  *   format=json (default) | csv | pdf
+ *   from, to  — inclusive calendar dates (YYYY-MM-DD) in `tz` (IANA name,
+ *               default UTC; 400 when invalid) scoping every node's rows (#1163)
+ *   aggregate=daily — per-address, per-day totals (JSON `daily`, CSV daily rows)
+ *   Rows carry rewardDay + that day's priceUsd (spot fallback is marked).
  */
 export async function GET(request: NextRequest) {
   try {
@@ -56,6 +69,46 @@ export async function GET(request: NextRequest) {
         { success: false, error: 'Invalid format (expected json, csv or pdf)' },
         { status: 400 },
       );
+    }
+
+    // Calendar-date range + timezone (#1163).
+    const tz = resolveTimezone(searchParams.get('tz'));
+    if (tz == null) {
+      return NextResponse.json(
+        { success: false, error: 'Invalid tz (expected an IANA timezone name, e.g. Asia/Kolkata)' },
+        { status: 400 },
+      );
+    }
+    const fromRaw = searchParams.get('from');
+    const toRaw = searchParams.get('to');
+    const from = fromRaw == null ? null : parseDateParam(fromRaw);
+    const to = toRaw == null ? null : parseDateParam(toRaw);
+    if ((fromRaw != null && !from) || (toRaw != null && !to) || (from && to && from > to)) {
+      return NextResponse.json(
+        { success: false, error: 'Invalid from/to (expected YYYY-MM-DD, from <= to)' },
+        { status: 400 },
+      );
+    }
+    const aggregate = searchParams.get('aggregate');
+    if (aggregate != null && aggregate !== 'daily') {
+      return NextResponse.json(
+        { success: false, error: 'Invalid aggregate (expected daily)' },
+        { status: 400 },
+      );
+    }
+    const dateQuery =
+      (from ? `&from=${from}` : '') + (to ? `&to=${to}` : '') + (from || to ? `&tz=${encodeURIComponent(tz)}` : '');
+    let range: { sinceEpoch?: number; untilEpoch?: number } = {};
+    if (from || to) {
+      try {
+        const mapped = await dateRangeToEpochs({ from, to, tz });
+        range = { sinceEpoch: mapped.sinceEpoch, untilEpoch: mapped.untilEpoch };
+      } catch (error) {
+        if (error instanceof StatementUnavailableError) {
+          return NextResponse.json({ success: false, error: error.message }, { status: 503 });
+        }
+        throw error;
+      }
     }
 
     // ── Resolve the fleet address set ──────────────────────────────────
@@ -116,7 +169,7 @@ export async function GET(request: NextRequest) {
       const rows: EpochReward[] = [];
       let hitUnmigrated = false;
       try {
-        for await (const row of iterateEpochRewards(address)) rows.push(row);
+        for await (const row of iterateEpochRewards(address, 500, range)) rows.push(row);
       } catch {
         hitUnmigrated = true; // defensive; iterateEpochRewards swallows 42P01/42703
       }
@@ -124,7 +177,7 @@ export async function GET(request: NextRequest) {
       // per-node summarize probe distinguishes "no rows" from "unmigrated".
       const summary = await summarizeEpochRewards(address).catch(() => null);
       if (summary == null || hitUnmigrated) persisted = false;
-      byAddress.set(address, rows);
+      byAddress.set(address, await annotateRewardRows(rows, { tz, quote }));
     }
 
     // ── Exports ────────────────────────────────────────────────────────
@@ -136,7 +189,11 @@ export async function GET(request: NextRequest) {
       : 'xdc-rewards-fleet';
 
     if (format === 'csv') {
-      return new Response(buildFleetRewardsCsv(byAddress, priceUsd), {
+      const csv =
+        aggregate === 'daily'
+          ? buildDailyRewardsCsv(aggregateDaily([...byAddress.values()].flat()))
+          : buildFleetRewardsCsv(byAddress, priceUsd);
+      return new Response(csv, {
         headers: {
           'Content-Type': 'text/csv; charset=utf-8',
           'Content-Disposition': `attachment; filename="${filenameBase}.csv"`,
@@ -198,12 +255,14 @@ export async function GET(request: NextRequest) {
             shortfallCount: nodes.reduce((sum, n) => sum + n.shortfallCount, 0),
           },
           persisted,
+          tz,
+          ...(aggregate === 'daily' ? { daily: aggregateDaily(allRows) } : {}),
           usdAvailable: priceUsd != null,
           priceUsd,
           priceSource: quote.source,
           priceFetchedAt: quote.fetchedAt,
-          exportCsv: `/api/v1/fleet/rewards?format=csv&${addressesParam ? `addresses=${addressesParam}` : `entity=${encodeURIComponent(entity ?? '')}`}`,
-          exportPdf: `/api/v1/fleet/rewards?format=pdf&${addressesParam ? `addresses=${addressesParam}` : `entity=${encodeURIComponent(entity ?? '')}`}`,
+          exportCsv: `/api/v1/fleet/rewards?format=csv&${addressesParam ? `addresses=${addressesParam}` : `entity=${encodeURIComponent(entity ?? '')}`}${dateQuery}`,
+          exportPdf: `/api/v1/fleet/rewards?format=pdf&${addressesParam ? `addresses=${addressesParam}` : `entity=${encodeURIComponent(entity ?? '')}`}${dateQuery}`,
         },
         timestamp: new Date().toISOString(),
       },

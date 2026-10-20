@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticateRequest, unauthorizedResponse, isDashboardReadRequest, requirePermission } from '@/lib/auth';
+import { getClaim } from '@/lib/masternode-claims';
 import {
   getIdentity,
   identityRegistryAvailable,
@@ -111,6 +112,19 @@ export async function POST(
 
     // Only master keys may set verified=true (verified contact badge).
     const allowVerify = auth.permissions?.includes('*') === true;
+
+    // #1157: non-master keys may only edit an identity whose address has a
+    // verified ownership claim (signed-message proof of key control).
+    if (!allowVerify && !(await getClaim(rawAddress))) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: 'Ownership claim required - verify key control via /api/v1/masternodes/[address]/claim first',
+          code: 'CLAIM_REQUIRED',
+        },
+        { status: 403 },
+      );
+    }
 
     const identity = await upsertIdentity(normalizeAddress(rawAddress), validation.value, {
       verified: body.verified === true,

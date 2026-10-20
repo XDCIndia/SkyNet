@@ -123,6 +123,8 @@ export const CONDITION_TYPES = [
   { value: 'chain_tip_stale', label: 'Chain Halt', icon: <Clock className="w-4 h-4" />, unit: 's', unitLabel: 'seconds', description: 'Alert fires when the reference chain head is older than this many seconds (default 300). Never fires when the reference RPC is unreachable.' },
   { value: 'missed_seal_rate', label: 'Missed Seal Rate', icon: <Server className="w-4 h-4" />, unit: '%', unitLabel: '%', description: 'Alert fires when a masternode missed more than this percentage of its assigned seals over the last N epochs (minutes field = N epochs). Network-wide epochs are excluded.' },
   { value: 'missed_seal_streak', label: 'Missed Seal Streak', icon: <TrendingDown className="w-4 h-4" />, unit: 'epochs', unitLabel: 'epochs', description: 'Alert fires when a masternode missed seals in this many consecutive epochs (minutes field = N epochs window). Network-wide epochs are skipped.' },
+  // #1149 — node clock skew, evaluated by the regular alert engine.
+  { value: 'clock_skew', label: 'Clock Skew', icon: <Clock className="w-4 h-4" />, unit: 'ms', unitLabel: 'milliseconds', description: 'Alert fires when the median node clock offset against the monitor exceeds this many milliseconds (suggested 2000). Needs 3 or more offset samples; nodes that report none never fire.' },
 ];
 
 export const SEVERITY_COLORS = {

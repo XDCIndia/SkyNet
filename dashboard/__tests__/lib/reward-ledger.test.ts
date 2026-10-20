@@ -152,17 +152,17 @@ describe('reward-ledger: CSV export format', () => {
     expect(csvEscapeField('has\rcr')).toBe('"has\rcr"');
   });
 
-  it('serializes a row with all 10 columns', () => {
+  it('serializes a row with all 13 columns', () => {
     const line = rewardRowToCsvLine(makeRow({ expectedRewardWei: '100000000000000000000' }), '4.15');
     expect(line).toBe(
-      `${MN_A},12000,10800000,83000000000000000000,83,4.15,100000000000000000000,17.00,chain,2026-07-01T00:00:00.000Z`,
+      `${MN_A},12000,10800000,83000000000000000000,83,4.15,100000000000000000000,17.00,chain,2026-07-01T00:00:00.000Z,,,`,
     );
   });
 
   it('leaves USD empty when the price feed is unavailable', () => {
     const line = rewardRowToCsvLine(makeRow(), null);
     const cols = line.split(',');
-    expect(cols).toHaveLength(10);
+    expect(cols).toHaveLength(13);
     expect(cols[5]).toBe('');
   });
 
@@ -178,18 +178,18 @@ describe('reward-ledger: CSV export format', () => {
     const lines = csv.split('\r\n');
     expect(csv.endsWith('\r\n')).toBe(true);
     expect(lines[0]).toBe(
-      'address,epoch,checkpoint_block,reward_wei,reward_xdc,reward_usd,expected_wei,shortfall_pct,source,recorded_at',
+      'address,epoch,checkpoint_block,reward_wei,reward_xdc,reward_usd,expected_wei,shortfall_pct,source,recorded_at,reward_date,price_usd,price_source',
     );
     expect(lines[1]).toContain('11999,10799100,83000000000000000000,83,8.30');
     expect(lines[2]).toContain('12000,10800000,17000000000000000000,17,1.70');
     // TOTAL row: bigint-exact wei sum + XDC/USD conversions
-    expect(lines[3]).toBe('TOTAL,,,100000000000000000000,100,10.00,,,,');
+    expect(lines[3]).toBe('TOTAL,,,100000000000000000000,100,10.00,,,,,,,');
   });
 
   it('emits header-only CSV for an empty ledger', () => {
     const csv = buildRewardsCsv([]);
     expect(csv).toBe(
-      'address,epoch,checkpoint_block,reward_wei,reward_xdc,reward_usd,expected_wei,shortfall_pct,source,recorded_at\r\n',
+      'address,epoch,checkpoint_block,reward_wei,reward_xdc,reward_usd,expected_wei,shortfall_pct,source,recorded_at,reward_date,price_usd,price_source\r\n',
     );
   });
 
@@ -302,11 +302,11 @@ describe('reward-ledger: fleet consolidated export', () => {
     // MN_A sorts before MN_B
     expect(lines[1]?.startsWith(MN_A)).toBe(true);
     expect(lines[3]).toBe(
-      `SUBTOTAL ${MN_A},2 epochs,,100000000000000000000,100,10.00,,,,epochs 11999-12000`,
+      `SUBTOTAL ${MN_A},2 epochs,,100000000000000000000,100,10.00,,,,epochs 11999-12000,,,`,
     );
     expect(lines[4]?.startsWith(MN_B)).toBe(true);
     expect(lines[5]?.startsWith(`SUBTOTAL ${MN_B},1 epochs`)).toBe(true);
-    expect(lines[6]).toBe('TOTAL,3 epochs,,110000000000000000000,110,11.00,,,,');
+    expect(lines[6]).toBe('TOTAL,3 epochs,,110000000000000000000,110,11.00,,,,,,,');
   });
 
   it('emits header-only CSV for an empty fleet', () => {

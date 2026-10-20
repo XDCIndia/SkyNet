@@ -396,7 +396,10 @@ export default function ExplorerPage() {
               </div>
               <div>
                 <h1 className="text-base font-medium text-[var(--text-primary)]">Network Explorer</h1>
-                <p className="text-xs text-[var(--text-tertiary)]">XDC Mainnet Validator Leaderboard</p>
+                <p className="text-xs text-[var(--text-tertiary)]">
+                  XDC Mainnet Validator Leaderboard ·{' '}
+                  <a href="/tools" className="text-[var(--accent-blue)] hover:underline">Operator tools</a>
+                </p>
               </div>
             </div>
             

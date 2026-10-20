@@ -41,6 +41,8 @@ interface ScorecardEntry {
   };
   stake: string | null;
   owner: string | null;
+  /** #1156: 0-100 rank vs the active set over the last N epochs; null = not enough data. */
+  percentiles?: { signingRate: number | null; sealShare: number | null; healthScore: number | null };
 }
 
 interface ScorecardSummary {
@@ -281,24 +283,25 @@ export default function ValidatorHealthScorecardPage() {
                 <th className="px-4 py-3">Uptime ({days}d)</th>
                 <th className="px-4 py-3">Score</th>
                 <th className="px-4 py-3">Grade</th>
+                <th className="px-4 py-3">Percentile (active set)</th>
               </tr>
             </thead>
             <tbody>
               {loading && entries.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-10 text-center text-[var(--text-tertiary)]">
+                  <td colSpan={7} className="px-4 py-10 text-center text-[var(--text-tertiary)]">
                     Loading scorecard…
                   </td>
                 </tr>
               ) : error ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-10 text-center text-red-500">
+                  <td colSpan={7} className="px-4 py-10 text-center text-red-500">
                     {error}
                   </td>
                 </tr>
               ) : filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-10 text-center text-[var(--text-tertiary)]">
+                  <td colSpan={7} className="px-4 py-10 text-center text-[var(--text-tertiary)]">
                     No validators match the current filters.
                   </td>
                 </tr>
@@ -345,6 +348,26 @@ export default function ValidatorHealthScorecardPage() {
                       <span className={`inline-block rounded-full border px-2.5 py-0.5 text-xs font-medium ${GRADE_BADGE[entry.grade]}`}>
                         {entry.grade}
                       </span>
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="flex flex-wrap gap-1.5">
+                        {(
+                          [
+                            ['Signing', entry.percentiles?.signingRate],
+                            ['Seal share', entry.percentiles?.sealShare],
+                            ['Score', entry.percentiles?.healthScore],
+                          ] as const
+                        ).map(([label, pct]) => (
+                          <span
+                            key={label}
+                            title={`${label} percentile vs the active set (higher is better)`}
+                            aria-label={`${label} percentile ${pct == null ? 'not available' : `${pct}`}`}
+                            className="inline-block rounded-full border border-[var(--border-subtle)] px-2 py-0.5 text-xs font-medium text-[var(--text-secondary)]"
+                          >
+                            {label} {pct == null ? 'n/a' : `P${Math.round(pct)}`}
+                          </span>
+                        ))}
+                      </div>
                     </td>
                   </tr>
                 ))

@@ -16,6 +16,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -34,6 +35,12 @@ var Version = "dev"
 type Heartbeat struct {
 	NodeID       string  `json:"node_id"`
 	Timestamp    string  `json:"timestamp"`
+	// SentAt is the agent wall clock (ms precision) when the heartbeat was
+	// built; the dashboard derives clock skew from it (#1149). Replay is set
+	// only on spooled heartbeats re-sent after an outage: their clock fields
+	// are stale and must not be read as skew.
+	SentAt string `json:"sent_at,omitempty"`
+	Replay bool   `json:"replay,omitempty"`
 	OS           string  `json:"os"`
 	Arch         string  `json:"arch"`
 	CPUPct       float64 `json:"cpu_pct"`
@@ -49,6 +56,9 @@ type Heartbeat struct {
 	NetRxBps     float64 `json:"net_rx_bps"`
 	NetTxBps     float64 `json:"net_tx_bps"`
 	Version      string  `json:"version"`
+	// Virtual is true on a hypervisor guest, false on bare metal, omitted when
+	// undetectable (#1155).
+	Virtual *bool `json:"virtual,omitempty"`
 	// Blockchain health from the local XDC JSON-RPC (#416).
 	BlockHeight  int64   `json:"block_height,omitempty"`
 	PeerCount    int     `json:"peer_count,omitempty"`
@@ -259,9 +269,11 @@ func newHeartbeat(nodeID string, m HostMetrics) Heartbeat {
 	return Heartbeat{
 		NodeID:       nodeID,
 		Timestamp:    time.Now().UTC().Format(time.RFC3339),
+		SentAt:       time.Now().UTC().Format("2006-01-02T15:04:05.000Z"),
 		OS:           runtime.GOOS,
 		Arch:         runtime.GOARCH,
 		Version:      Version,
+		Virtual:      detectVirtual(),
 		CPUPct:       m.CPUPct,
 		MemPct:       m.MemPct,
 		MemUsedGB:    m.MemUsedGB,
@@ -291,6 +303,7 @@ func defaultSpoolDir() string {
 func main() {
 	nodeID := flag.String("node-id", "", "Unique node identifier (required unless auto-registration is used)")
 	apiKey := flag.String("api-key", "", "Dashboard API key (or set XDCNET_API_KEY)")
+	otelEndpoint := flag.String("otel-endpoint", "", "OTLP/HTTP collector base URL for trace export, e.g. http://collector:4318 (default: disabled, #1134)")
 	endpoint := flag.String("endpoint", "http://localhost:3000/api/v1/nodes/heartbeat", "Dashboard heartbeat API endpoint")
 	identifyEndpoint := flag.String("identify-endpoint", "", "Auto-registration endpoint (default: derived from --endpoint)")
 	stateFile := flag.String("state-file", "", "Persisted credential file (default: platform state path)")
@@ -324,6 +337,10 @@ func main() {
 		os.Args = append([]string{os.Args[0], "--check"}, os.Args[2:]...)
 	}
 	flag.Parse()
+	if *otelEndpoint == "" {
+		*otelEndpoint = os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT")
+	}
+	otelTracer = newOTLPTracer(*otelEndpoint, "skynet-agent")
 	if *metricsAddr == "" {
 		*metricsAddr = os.Getenv("SKYNET_AGENT_METRICS_ADDR")
 	}
@@ -707,12 +724,20 @@ func postHeartbeat(endpoint, apiKey string, body []byte) error {
 	if apiKey != "" {
 		req.Header.Set("Authorization", "Bearer "+apiKey)
 	}
+	// #1134: opt-in trace; span is nil (no-op) unless --otel-endpoint is set.
+	span := otelTracer.startSpan("heartbeat.post")
+	defer span.end()
+	if tp := span.traceparent(); tp != "" {
+		req.Header.Set("traceparent", tp)
+	}
 	signRequest(req, body, time.Now())
 	resp, err := httpClient.Do(req)
 	if err != nil {
+		span.setError(err.Error())
 		return err
 	}
 	defer resp.Body.Close()
+	span.setAttr("http.status_code", strconv.Itoa(resp.StatusCode))
 
 	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
 		return &authError{status: resp.StatusCode}
@@ -843,7 +868,7 @@ func sendHeartbeat(collector *Collector, xdc *xdcClient, rpcFailures *int, rpcNo
 	}
 
 	if spool != nil {
-		if err := spool.Flush(post); err != nil {
+		if err := spool.Flush(markReplay(post)); err != nil {
 			log.Printf("WARN spool replay incomplete: %v", err)
 		}
 	}
@@ -860,4 +885,20 @@ func sendHeartbeat(collector *Collector, xdc *xdcClient, rpcFailures *int, rpcNo
 
 	fmt.Printf("♥ heartbeat sent (%s) cpu=%.1f%% mem=%.1f%% disk=%.1f%% iops=%.0f rx=%.0fB/s tx=%.0fB/s\n",
 		hb.Timestamp, hb.CPUPct, hb.MemPct, hb.DiskPct, hb.DiskIOPS, hb.NetRxBps, hb.NetTxBps)
+}
+
+// markReplay wraps post so spooled heartbeats carry "replay":true (#1149).
+// A body that is not a JSON object is sent unchanged.
+func markReplay(post func(payload []byte) error) func(payload []byte) error {
+	return func(payload []byte) error {
+		var m map[string]json.RawMessage
+		if json.Unmarshal(payload, &m) != nil {
+			return post(payload)
+		}
+		m["replay"] = json.RawMessage("true")
+		if out, err := json.Marshal(m); err == nil {
+			return post(out)
+		}
+		return post(payload)
+	}
 }

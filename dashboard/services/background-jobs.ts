@@ -1115,6 +1115,31 @@ function startConsensusAlerts(): void {
   }, { intervalMs, initialDelayMs: 60_000 });
 }
 
+// Issue #1158: UpgradeCountdown job. Alerts at T-24h / T-1h (UPGRADE_ALERT_OFFSETS_H)
+// before each scheduled hard-fork activation; each offset fires once per
+// chain and fork (skynet.upgrade_alert_sent).
+function startUpgradeCountdown(): void {
+  const intervalMs = parseInt(process.env.JOB_UPGRADE_COUNTDOWN_INTERVAL_MS || '300000', 10);
+  logger.info(`[UpgradeCountdown] Starting hard-fork countdown alerts (${intervalMs} ms interval)`);
+  scheduleJob('UpgradeCountdown', async () => {
+    const { runUpgradeCountdownDefault } = await import('@/lib/upgrade-countdown');
+    const res = await runUpgradeCountdownDefault();
+    if (res.sent.length > 0) logger.info('[UpgradeCountdown] alerts sent', { sent: res.sent });
+  }, { intervalMs, initialDelayMs: 60_000 });
+}
+
+// Issue #1159: WatchlistAlerts job. Sends penalty / resignation / reward
+// shortfall / missed-seal alerts for addresses on skynet.watchlist.
+function startWatchlistAlerts(): void {
+  const intervalMs = parseInt(process.env.JOB_WATCHLIST_ALERTS_INTERVAL_MS || '300000', 10);
+  logger.info(`[WatchlistAlerts] Starting masternode watchlist alerts (${intervalMs} ms interval)`);
+  scheduleJob('WatchlistAlerts', async () => {
+    const { runWatchlistAlertsDefault } = await import('@/lib/watchlist-alerts');
+    const res = await runWatchlistAlertsDefault();
+    if (res.skipped.length > 0) logger.warn('[WatchlistAlerts] sources skipped', { skipped: res.skipped });
+  }, { intervalMs, initialDelayMs: 90_000 });
+}
+
 // ─────────────────────────────────────────────────────────────
 // Issues #1170/#1179/#1180/#1181/#1182/#1184: HostAlerts job. Evaluates the
 // agent host-health block (crash loop, unexpected reboot, read-only fs, inode /
@@ -1620,6 +1645,20 @@ const jobs: JobConfig[] = [
     intervalMs: parseInt(process.env.JOB_CONSENSUS_ALERTS_INTERVAL_MS || '60000', 10),
     startFunction: startConsensusAlerts,
   },
+  // Issue #1158: hard-fork activation countdown alerts. DEFAULT OFF.
+  {
+    name: 'UpgradeCountdown',
+    enabled: process.env.JOB_UPGRADE_COUNTDOWN_ENABLED === 'true',
+    intervalMs: parseInt(process.env.JOB_UPGRADE_COUNTDOWN_INTERVAL_MS || '300000', 10),
+    startFunction: startUpgradeCountdown,
+  },
+  // Issue #1159: per-masternode-address watchlist alerts. DEFAULT OFF.
+  {
+    name: 'WatchlistAlerts',
+    enabled: process.env.JOB_WATCHLIST_ALERTS_ENABLED === 'true',
+    intervalMs: parseInt(process.env.JOB_WATCHLIST_ALERTS_INTERVAL_MS || '300000', 10),
+    startFunction: startWatchlistAlerts,
+  },
   // Issues #1170/#1179-#1184: host-health alerts. DEFAULT OFF.
   {
     name: 'HostAlerts',
@@ -1628,6 +1667,45 @@ const jobs: JobConfig[] = [
     startFunction: startHostAlerts,
   },
   // Issue #1096: default-off twins of the /api/cron/* routes (block above).
+  // Issue #1154: archive nodes silent for N days (never deletes). DEFAULT OFF.
+  {
+    name: 'NodeArchive',
+    enabled: process.env.JOB_NODE_ARCHIVE_ENABLED === 'true',
+    intervalMs: parseInt(process.env.JOB_NODE_ARCHIVE_INTERVAL_MS || String(60 * 60_000), 10),
+    startFunction: () => {
+      scheduleJob(
+        'NodeArchive',
+        async () => {
+          const { archiveStaleNodes } = await import('@/lib/node-archive');
+          await archiveStaleNodes();
+        },
+        {
+          intervalMs: parseInt(process.env.JOB_NODE_ARCHIVE_INTERVAL_MS || String(60 * 60_000), 10),
+          initialDelayMs: 10 * 60_000,
+        }
+      );
+    },
+  },
+  // Issue #1150: poll GitHub for new XDC client releases and alert once per
+  // release. DEFAULT OFF; stops on HTTP 403/429 and retries next tick.
+  {
+    name: 'ClientReleases',
+    enabled: process.env.JOB_CLIENT_RELEASES_ENABLED === 'true',
+    intervalMs: parseInt(process.env.JOB_CLIENT_RELEASES_INTERVAL_MS || String(6 * 60 * 60_000), 10),
+    startFunction: () => {
+      scheduleJob(
+        'ClientReleases',
+        async () => {
+          const { runClientReleaseCheck } = await import('@/lib/client-releases');
+          await runClientReleaseCheck();
+        },
+        {
+          intervalMs: parseInt(process.env.JOB_CLIENT_RELEASES_INTERVAL_MS || String(6 * 60 * 60_000), 10),
+          initialDelayMs: 5 * 60_000,
+        }
+      );
+    },
+  },
   ...cronTwinJobs,
 ];
 

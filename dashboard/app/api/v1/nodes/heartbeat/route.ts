@@ -13,6 +13,8 @@ import { chainIdForNetwork } from '@/lib/chain-id';
 import { getChainConfig } from '@/lib/chains';
 import { configDriftSchema, recordConfigDrift } from '@/lib/config-drift';
 import { normalizeHeartbeatBody } from '@/lib/heartbeat-normalize';
+import { startSpan } from '@/lib/otel';
+import { computeClockOffsetMs } from '@/lib/clock-skew';
 import { parseHostHealth } from '@/lib/host-health';
 import { insertHostHealth } from '@/lib/db/queries/host-health';
 
@@ -38,6 +40,14 @@ const HeartbeatSchema = z.object({
   syncProgress: z.number().optional(),
   gasPrice: z.string().optional(),
   dockerImage: z.string().optional(),
+  // #1149: node-reported wall clock (agents send `timestamp`) and an optional
+  // agent-measured offset. Both are validated in lib/clock-skew.ts; an invalid
+  // value only drops the offset, never the heartbeat.
+  timestamp: z.string().max(64).optional(),
+  sent_at: z.string().max(64).optional(),
+  replay: z.boolean().optional(),
+  clockOffsetMs: z.unknown().optional(),
+  clock_offset_ms: z.unknown().optional(),
   system: z.object({
     cpuPercent: z.number().optional(),
     memoryPercent: z.number().optional(),
@@ -70,6 +80,7 @@ const HeartbeatSchema = z.object({
     release: z.string().optional(),
     arch: z.string().optional(),
     kernel: z.string().optional(),
+    virtual: z.boolean().optional(),
   }).optional(),
   security: z.object({
     score: z.number().optional(),
@@ -121,9 +132,37 @@ type HeartbeatBody = z.infer<typeof HeartbeatSchema>;
 // directly below by evaluateAlertsAsync()/loadLatestClientVersions(), each of
 // which acquires (and releases) its own connection strictly after POST's
 // transaction has already committed and released its connection.
+// #1149: newest node-reported timestamp per node (replay / out-of-order guard)
+const lastReportedAt = new Map<string, number>();
+
 const pool = getPool();
 
+/**
+ * #1134: continue the agent's trace (W3C traceparent) around the heartbeat
+ * handler. startSpan() is a shared no-op unless OTEL_EXPORTER_OTLP_ENDPOINT is
+ * set. ingest-tracing trace ids are 32-hex like OTel ids, so the span's trace
+ * id is attached as skynet.ingest_trace_id to join the two views.
+ */
 export async function POST(request: NextRequest) {
+  const span = startSpan('heartbeat.ingest', {
+    parent: request.headers.get('traceparent'),
+    attributes: { 'http.route': '/api/v1/nodes/heartbeat' },
+  });
+  span.setAttribute('skynet.ingest_trace_id', span.context.traceId);
+  try {
+    const res = await handleHeartbeat(request);
+    span.setAttribute('http.status_code', res.status);
+    if (res.status >= 500) span.setError(`status ${res.status}`);
+    return res;
+  } catch (err) {
+    span.setError(err instanceof Error ? err.message : String(err));
+    throw err;
+  } finally {
+    span.end();
+  }
+}
+
+async function handleHeartbeat(request: NextRequest) {
   // #1141: denylist before auth/parse.
   const denied = await denylistRejection(request);
   if (denied) return denied;
@@ -215,6 +254,25 @@ export async function POST(request: NextRequest) {
     const secScore   = body.security?.score ?? null;
     const dockerImg  = body.dockerImage ?? null;
     const healthScore = body.healthScore ?? null;
+    // #1149: null when neither source yields a finite offset within +-1 day.
+    // Spooled replays (replay flag) and stale/out-of-order timestamps give null.
+    const lastReportedMs = lastReportedAt.get(nodeId) ?? null;
+    const clockOffsetMs = computeClockOffsetMs(
+      {
+        clockOffsetMs: body.clockOffsetMs ?? body.clock_offset_ms,
+        sentAt: body.sent_at,
+        reportedAt: body.timestamp,
+        replay: body.replay,
+        lastReportedMs,
+      },
+      Date.now()
+    );
+    const tsMs = body.timestamp ? Date.parse(body.timestamp) : NaN;
+    if (Number.isFinite(tsMs) && (lastReportedMs == null || tsMs > lastReportedMs)) {
+      // ponytail: per-process map; a multi-instance deployment sees each node's own ordering only
+      if (lastReportedAt.size > 5000) lastReportedAt.clear();
+      lastReportedAt.set(nodeId, tsMs);
+    }
 
     // Consensus fields. #835: consensus_epoch (and this whole `consensus`
     // sub-object) is vestigial in practice — no agent in the fleet computes
@@ -345,6 +403,7 @@ export async function POST(request: NextRequest) {
           consensusEpoch, consensusRound, consensusV2, epochProgress, chainId,
           healthScore,
           diskReadBps, diskWriteBps, diskIops, netRxBps, netTxBps,
+          clockOffsetMs,
         ]
       );
 
@@ -459,6 +518,22 @@ export async function POST(request: NextRequest) {
         );
       } catch {
         await client.query('ROLLBACK TO SAVEPOINT sp_reg_activate');
+      }
+
+      // #1154: a heartbeat from an auto-archived node restores it; #1155: record
+      // the agent-reported VM flag. SAVEPOINT-scoped for pre-275/277 databases.
+      await client.query('SAVEPOINT sp_archive_virtual');
+      try {
+        await client.query(
+          `UPDATE skynet.nodes SET archived_at = NULL, is_active = true, updated_at = NOW()
+           WHERE id = $1 AND archived_at IS NOT NULL`,
+          [nodeId]
+        );
+        if (typeof body.os?.virtual === 'boolean') {
+          await client.query('UPDATE skynet.nodes SET is_virtual = $2 WHERE id = $1', [nodeId, body.os.virtual]);
+        }
+      } catch {
+        await client.query('ROLLBACK TO SAVEPOINT sp_archive_virtual');
       }
 
       // Sync timing: start tracking when node begins syncing

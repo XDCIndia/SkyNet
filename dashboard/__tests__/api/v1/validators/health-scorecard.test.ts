@@ -146,8 +146,10 @@ describe('GET /api/v1/validators/health-scorecard (#430)', () => {
     // Live-active with no sealing/penalty evidence still scores well.
     expect(body.data.validators[0].grade).toBe('A');
 
+    // #1156: the address filter is applied after merging so percentiles still
+    // rank against the whole set — the SQL is no longer address-bound.
     const [, sealingParams] = mockQuery.mock.calls[0];
-    expect(sealingParams[1]).toBe(MN_B);
+    expect(sealingParams).toHaveLength(1);
   });
 
   it('rejects invalid days and address filters with 400', async () => {

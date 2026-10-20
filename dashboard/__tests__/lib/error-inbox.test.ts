@@ -186,6 +186,20 @@ describe('ingestErrorEvent', () => {
 });
 
 describe('listErrorGroups', () => {
+  it('uses keyset predicate and returns next_cursor when more rows exist (#1151)', async () => {
+    const rows = [1, 2, 3].map((id) => ({ id, cursor_key: `2026-01-0${id}T00:00:00.000001+00` }));
+    const { queryFn, calls } = stubQuery([
+      { match: /ORDER BY last_seen_at DESC, id DESC/, rows },
+      { match: /COUNT/, rows: [{ total: '9' }] },
+    ]);
+    const res = await listErrorGroups({ limit: 2, after: { sortKey: '2026-02-01T00:00:00.5+00', id: '7' } }, queryFn);
+    expect(res.groups.map((g) => g.id)).toEqual([1, 2]);
+    expect((res.groups[0] as any).cursor_key).toBeUndefined();
+    expect(res.nextCursor).toBeTruthy();
+    expect(calls[0]!.text).toMatch(/\(last_seen_at, id\) < /);
+    expect(calls[0]!.params.slice(-4)).toEqual(['2026-02-01T00:00:00.5+00', '7', 3, 0]);
+  });
+
   it('filters by status and reports tableMissing on 42P01', async () => {
     const { queryFn, calls } = stubQuery([
       { match: /ORDER BY last_seen_at DESC/, rows: [{ id: 1 }] },
@@ -203,7 +217,7 @@ describe('listErrorGroups', () => {
       throw err;
     }) as any;
     const res2 = await listErrorGroups({}, missing);
-    expect(res2).toEqual({ groups: [], total: 0, tableMissing: true });
+    expect(res2).toEqual({ groups: [], total: 0, tableMissing: true, nextCursor: null });
   });
 });
 

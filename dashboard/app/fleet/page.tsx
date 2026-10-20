@@ -39,6 +39,8 @@ import { ICON_CARD, ICON_EMPTY } from '@/lib/design-tokens';
 import ClientCveAlert from '@/components/ClientCveAlert';
 import ClientDistributionChart from '@/components/ClientDistributionChart';
 import NodeTierCard from '@/components/fleet/NodeTierCard';
+import HardwareDistributionPanel from '@/components/fleet/HardwareDistributionPanel';
+import ArchivedNodesPanel from '@/components/fleet/ArchivedNodesPanel';
 import TopologyMap, { type TopologyNode } from './components/TopologyMap';
 import NodeComparison from './components/NodeComparison';
 
@@ -755,6 +757,10 @@ export default function FleetPage() {
             )}
           </div>
         )}
+
+        {/* Hardware/OS distribution (#1155) and archived nodes with Restore (#1154) */}
+        {!showSkeleton && <HardwareDistributionPanel />}
+        {!showSkeleton && <ArchivedNodesPanel onRestored={fetchFleet} />}
 
         {/* Comparison Mode — select 2-3 nodes side-by-side (Issue #100) */}
         {!showSkeleton && nodes.length > 0 && (

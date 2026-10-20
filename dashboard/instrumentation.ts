@@ -16,6 +16,11 @@ export async function register() {
     // #1136: optional custom chains file; logs and skips when invalid.
     const { loadCustomChainsAtStartup } = await import('./lib/chains-custom');
     loadCustomChainsAtStartup();
+    // #1134: trace export is opt-in; nothing is imported when unset.
+    if (process.env.OTEL_EXPORTER_OTLP_ENDPOINT) {
+      const { initOtel } = await import('./lib/otel');
+      initOtel();
+    }
   }
 
   if (process.env.NEXT_RUNTIME === 'edge') {

@@ -45,6 +45,8 @@ import {
   HeartPulse,
   History,
   Radar,
+  Calculator,
+  Hammer,
 } from 'lucide-react';
 import { Button } from './ui';
 import { ICON_NAV } from '@/lib/design-tokens';
@@ -102,6 +104,7 @@ const navGroups: NavGroup[] = [
       { id: 'peers',        label: 'Peers',            icon: <Globe className={ICON_NAV} />,           path: '/peers' },
       { id: 'masternodes',  label: 'Masternodes',      icon: <Pickaxe className={ICON_NAV} />,         path: '/masternodes' },
       { id: 'validator-health', label: 'Validator Health', icon: <HeartPulse className={ICON_NAV} />,  path: '/masternodes/scorecard' },
+      { id: 'rewards-calculator', label: 'Rewards Calculator', icon: <Calculator className={ICON_NAV} />, path: '/masternodes/calculator', isPublic: true },
       { id: 'portfolio',    label: 'Portfolio',        icon: <Briefcase className={ICON_NAV} />,       path: '/portfolio' },
       { id: 'localnet',     label: 'Local Net',        icon: <Network className={ICON_NAV} />,         path: '/localnet' },
     ],
@@ -142,6 +145,7 @@ const navGroups: NavGroup[] = [
       { id: 'security',     label: 'Security Audit', icon: <ShieldAlert className={ICON_NAV} />,  path: '/security' },
       { id: 'treasury',     label: 'Treasury Watch', icon: <Wallet className={ICON_NAV} />,       path: '/treasury' },
       { id: 'node-scanner', label: 'Node Scanner',   icon: <ScanLine className={ICON_NAV} />,     path: '/node-scanner' },
+      { id: 'tools',        label: 'Operator Tools', icon: <Hammer className={ICON_NAV} />,       path: '/tools', isPublic: true },
     ],
   },
   {

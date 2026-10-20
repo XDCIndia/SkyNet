@@ -39,6 +39,8 @@
   },
   "dependencies": {
     "@axe-core/playwright": "^4.11.3",
+    "@noble/curves": "1.9.7",
+    "@noble/hashes": "1.8.0",
     "@playwright/test": "^1.60.0",
     "@sentry/nextjs": "^10.55.0",
     "@types/jsonwebtoken": "^9.0.10",

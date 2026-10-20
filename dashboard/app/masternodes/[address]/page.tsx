@@ -83,6 +83,126 @@ interface MasternodeDetail {
   voterCount?: number;
   ethstatsName?: string;
   voters: Voter[];
+  emptyBlocks?: { h24: EmptyBlockStat; d7: EmptyBlockStat } | null;
+}
+
+// Per-proposer empty-block counter (#1176)
+interface EmptyBlockStat {
+  empty: number;
+  total: number;
+  ratio: number;
+}
+
+function EmptyBlocksSection({ stats }: { stats: MasternodeDetail['emptyBlocks'] }) {
+  if (!stats) return null;
+  const fmt = (s: EmptyBlockStat) =>
+    `${s.empty.toLocaleString()} of ${s.total.toLocaleString()} (${(s.ratio * 100).toFixed(1)}%)`;
+  return (
+    <div className="card-xdc">
+      <h2 className="text-base font-medium text-[var(--text-primary)] mb-2">Empty Blocks Proposed</h2>
+      <dl className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+        <div>
+          <dt className="text-[var(--text-secondary)]">Last 24h</dt>
+          <dd className="font-mono-nums text-[var(--text-primary)]">{fmt(stats.h24)}</dd>
+        </div>
+        <div>
+          <dt className="text-[var(--text-secondary)]">Last 7d</dt>
+          <dd className="font-mono-nums text-[var(--text-primary)]">{fmt(stats.d7)}</dd>
+        </div>
+      </dl>
+    </div>
+  );
+}
+
+// Ownership claim by signed message (#1157)
+function ClaimSection({ address }: { address: string }) {
+  const [claimed, setClaimed] = useState<boolean | null>(null);
+  const [challenge, setChallenge] = useState<{ nonce: string; message: string } | null>(null);
+  const [signature, setSignature] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch(`/api/v1/masternodes/${address}/claim`)
+      .then((res) => res.json())
+      .then((json) => {
+        if (!cancelled && json.success) setClaimed(json.data.claimed);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [address]);
+
+  const call = async (method: 'POST' | 'PUT', body?: unknown) => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const res = await fetchWithAdminAuth(`/api/v1/masternodes/${address}/claim`, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: body ? JSON.stringify(body) : undefined,
+      });
+      const json = await res.json();
+      if (!json.success) throw new Error(json.error || 'Request failed');
+      return json.data;
+    } catch (err: any) {
+      setMsg(err instanceof MissingAdminTokenError ? 'Set your admin token first (see Operator Identity).' : err.message);
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="card-xdc">
+      <h2 className="text-base font-medium text-[var(--text-primary)] mb-2">Ownership Claim</h2>
+      {claimed ? (
+        <p className="text-sm text-[var(--success)]">Verified: key control proven by signed message.</p>
+      ) : (
+        <div className="space-y-3 text-sm">
+          <p className="text-[var(--text-secondary)]">
+            Prove control of the owner or coinbase key. Request a challenge, sign it with personal_sign, and paste the signature.
+          </p>
+          {!challenge ? (
+            <button
+              onClick={async () => {
+                const d = await call('POST');
+                if (d) setChallenge({ nonce: d.nonce, message: d.message });
+              }}
+              disabled={busy}
+              className="px-4 py-2 text-sm bg-[var(--accent-blue)]/10 text-[var(--accent-blue)] rounded-xl hover:bg-[var(--accent-blue)]/20 disabled:opacity-50"
+            >
+              Request challenge
+            </button>
+          ) : (
+            <>
+              <pre className="bg-[var(--bg-hover)] rounded-xl p-3 text-xs font-mono whitespace-pre-wrap break-all">{challenge.message}</pre>
+              <input
+                value={signature}
+                onChange={(e) => setSignature(e.target.value)}
+                placeholder="0x signature (65 bytes)"
+                aria-label="Signature"
+                className="w-full bg-[var(--bg-hover)] rounded-xl p-3 text-sm text-[var(--text-primary)] outline-none border border-[var(--border-input)] focus:border-[var(--accent-blue)]"
+              />
+              <button
+                onClick={async () => {
+                  const d = await call('PUT', { nonce: challenge.nonce, signature });
+                  if (d) setClaimed(true);
+                }}
+                disabled={busy || !signature.trim()}
+                className="px-4 py-2 text-sm bg-[var(--accent-blue)]/10 text-[var(--accent-blue)] rounded-xl hover:bg-[var(--accent-blue)]/20 disabled:opacity-50"
+              >
+                Verify
+              </button>
+            </>
+          )}
+          {msg && <div className="text-xs text-[var(--critical)]">{msg}</div>}
+        </div>
+      )}
+    </div>
+  );
 }
 
 // Operator Reward Ledger (Epic #477)
@@ -1484,6 +1604,11 @@ export default function MasternodeDetailPage() {
         
         {/* Operator Identity (Issue #698) — moniker/avatar/website/verified contact */}
         <IdentitySection address={detail.address} />
+
+        <ClaimSection address={detail.address} />
+
+        {/* Empty-block proposals (#1176) */}
+        <EmptyBlocksSection stats={detail.emptyBlocks} />
 
         {/* Node Health Section — shows when coinbase matches a registered node */}
         {nodeHealth && (

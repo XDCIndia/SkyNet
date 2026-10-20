@@ -2302,9 +2302,32 @@ paths:
       responses:
         '200':
           description: Success
+  /api/v1/fleet/archive:
+    get:
+      summary: List fleet archive
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+    put:
+      summary: Update fleet archive
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
   /api/v1/fleet/config-drift:
     get:
       summary: List fleet config drift
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+  /api/v1/fleet/hardware:
+    get:
+      summary: List fleet hardware
       description: Auto-generated scaffold — hand-fill request/response details.
       tags: [v1]
       responses:
@@ -2420,6 +2443,29 @@ paths:
             type: string
             enum: [json, csv, pdf]
             default: json
+        - name: from
+          in: query
+          description: Inclusive start calendar date (YYYY-MM-DD) in `tz` (#1163)
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          description: Inclusive end calendar date (YYYY-MM-DD) in `tz` (#1163)
+          schema:
+            type: string
+            format: date
+        - name: tz
+          in: query
+          description: IANA timezone name (default UTC); 400 when invalid (#1163)
+          schema:
+            type: string
+        - name: aggregate
+          in: query
+          description: daily groups rows per address and local day (#1163)
+          schema:
+            type: string
+            enum: [daily]
       responses:
         '200':
           description: Consolidated per-node totals + grand total (JSON), or CSV/PDF export
@@ -3038,6 +3084,46 @@ paths:
           description: Masternode details
         '404':
           description: Not found
+  /api/v1/masternodes/{address}/claim:
+    get:
+      summary: Masternode ownership claim status
+      description: Whether a verified signed-message ownership claim exists (#1157).
+      tags: [v1, masternodes]
+      parameters:
+        - name: address
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Issue an ownership-claim challenge
+      description: Admin only. Returns a random nonce and the message to sign with personal_sign (EIP-191); expires in 10 minutes (#1157).
+      tags: [v1, masternodes]
+      parameters:
+        - name: address
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+    put:
+      summary: Verify an ownership-claim signature
+      description: Admin only. Body {nonce, signature}. The recovered signer must equal the owner (0x88 validator contract) or the coinbase address; the nonce is burned (#1157).
+      tags: [v1, masternodes]
+      parameters:
+        - name: address
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
   /api/v1/masternodes/{address}/delegations:
     get:
       summary: Masternode voter/delegation breakdown + stake-change history
@@ -3272,6 +3358,29 @@ paths:
           in: query
           schema:
             type: integer
+        - name: from
+          in: query
+          description: Inclusive start calendar date (YYYY-MM-DD) in `tz`; mapped to epochs (#1163)
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          description: Inclusive end calendar date (YYYY-MM-DD) in `tz` (#1163)
+          schema:
+            type: string
+            format: date
+        - name: tz
+          in: query
+          description: IANA timezone name (default UTC); 400 when invalid (#1163)
+          schema:
+            type: string
+        - name: aggregate
+          in: query
+          description: daily groups rows per local day (JSON `daily`, CSV daily totals) (#1163)
+          schema:
+            type: string
+            enum: [daily]
         - name: live
           in: query
           description: Set to 0 to skip the chain sync and serve the ledger only
@@ -3474,6 +3583,15 @@ paths:
           description: Invalid address/body, no ledger row, or no usable voter stakes
         '401':
           description: Missing or invalid API credentials
+  /api/v1/masternodes/calculator:
+    get:
+      summary: List masternodes calculator
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
+      responses:
+        '200':
+          description: Success
   /api/v1/masternodes/censorship:
     get:
       summary: Tx-ordering fairness + proposer censorship radar (#739)
@@ -4586,6 +4704,20 @@ paths:
           description: Success
     post:
       summary: Record a node restart
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+  /api/v1/nodes/{id}/restore:
+    post:
+      summary: Submit nodes restore
+      description: Auto-generated scaffold — hand-fill request/response details.
       tags: [v1]
       parameters:
         - name: id
@@ -6817,6 +6949,15 @@ paths:
       responses:
         '200':
           description: Success
+  /api/v1/tools/block-by-time:
+    get:
+      summary: List tools block by time
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
+      responses:
+        '200':
+          description: Success
   /api/v1/treasury:
     get:
       summary: List treasury
@@ -7354,6 +7495,91 @@ paths:
           description: Unauthorized
         '404':
           description: Watch not found
+  /api/v1/watchlist:
+    delete:
+      summary: Delete watchlist
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+    get:
+      summary: List watchlist
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Submit watchlist
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+  /api/v1/widget/fleet:
+    get:
+      summary: List widget fleet
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
+      responses:
+        '200':
+          description: Success
+    options:
+      summary: CORS preflight for widget fleet
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
+      responses:
+        '200':
+          description: Success
+  /api/v1/widget/masternode/{address}:
+    get:
+      summary: Get widget masternode
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
+      parameters:
+        - name: address
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+    options:
+      summary: CORS preflight for widget masternode
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
+      parameters:
+        - name: address
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+  /api/v1/widget/status:
+    get:
+      summary: List widget status
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
+      responses:
+        '200':
+          description: Success
+    options:
+      summary: CORS preflight for widget status
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
+      responses:
+        '200':
+          description: Success
   /api/v1/ws:
     get:
       summary: WebSocket upgrade endpoint for realtime updates

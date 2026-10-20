@@ -133,6 +133,11 @@ export function normalizeHeartbeatBody(raw: unknown): unknown {
       body.os = { ...body.os, arch: body.arch };
     }
   }
+  // #1155: lift the agent's flat `virtual` flag into os.virtual.
+  if (typeof body.virtual === 'boolean') {
+    const osObj = isPlainObject(body.os) ? body.os : {};
+    if (osObj.virtual === undefined) body.os = { ...osObj, virtual: body.virtual };
+  }
 
   return body;
 }

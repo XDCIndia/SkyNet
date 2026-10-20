@@ -157,6 +157,11 @@ describe('normalizeHeartbeatBody — canonical payloads are not disturbed', () =
     expect(normalizeHeartbeatBody([1, 2])).toEqual([1, 2]);
   });
 
+  it('lifts the agent virtual flag into os.virtual (#1155)', () => {
+    const out = normalizeHeartbeatBody({ node_id: 'x', os: 'linux', virtual: true }) as any;
+    expect(out.os).toEqual({ type: 'linux', virtual: true });
+  });
+
   it('preserves config_drift, which the route schema already dual-accepts', () => {
     const drift = { baselineHash: 'a', effectiveHash: 'b' };
     const out = normalizeHeartbeatBody({ nodeId: 'x', config_drift: drift }) as any;
@@ -173,6 +178,9 @@ describe('#772 drift guard — agent/main.go Heartbeat struct', () => {
   const DELIBERATELY_UNMAPPED = new Set([
     // Ingestion stamps its own collected_at; the agent's clock is not trusted.
     'timestamp',
+    // #1149: read directly by the heartbeat schema (clock-skew derivation), no renaming needed.
+    'sent_at',
+    'replay',
     // Lifted into os.arch alongside the `os` string.
     'arch',
     // The *agent's* build version, not the node's client version. Mapping it to
@@ -192,7 +200,7 @@ describe('#772 drift guard — agent/main.go Heartbeat struct', () => {
 
   /** Tags handled by the normalizer or already dual-accepted by the schema. */
   const HANDLED = new Set([
-    'node_id', 'os', 'cpu_pct', 'mem_pct', 'disk_pct', 'disk_used_gb',
+    'node_id', 'os', 'virtual', 'cpu_pct', 'mem_pct', 'disk_pct', 'disk_used_gb',
     'disk_total_gb', 'disk_read_bps', 'disk_write_bps', 'disk_iops',
     'net_rx_bps', 'net_tx_bps', 'block_height', 'peer_count', 'is_syncing',
     'sync_progress', 'rpc_latency_ms', 'config_drift',
@@ -244,7 +252,7 @@ describe('#772 drift guard — agent/main.go Heartbeat struct', () => {
       // peer_details is only renamed when it's a plain object (see the
       // normalizer's isPlainObject guard); a bare `1` would never "land"
       // and produce a false failure here, same reasoning as `os`.
-      const value = tag === 'os' ? 'linux' : tag === 'peer_details' || tag === 'host_health' ? { peers: [] } : 1;
+      const value = tag === 'os' ? 'linux' : tag === 'virtual' ? true : tag === 'peer_details' || tag === 'host_health' ? { peers: [] } : 1;
       const out = normalizeHeartbeatBody({ [tag]: value }) as any;
       // The raw snake_case key must have produced a canonical destination —
       // either a top-level camelCase key or an entry under system/os.

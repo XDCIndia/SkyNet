@@ -66,6 +66,8 @@ export type AuditAction =
   | 'node.stop'
   | 'node.start'
   | 'node.delete'
+  | 'node.archive'
+  | 'node.restore'
   | 'node.create'
   | 'node.config.update'
   | 'peer.inject'

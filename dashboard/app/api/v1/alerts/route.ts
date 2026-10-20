@@ -6,6 +6,7 @@ import { validateBody, AlertSchema, AlertNotifySchema } from '@/lib/validation';
 import { logger } from '@/lib/logger';
 import { invalidateByTag, withCache, CACHE_TTLS, generateCacheKey } from '@/lib/cache';
 import { z } from 'zod';
+import { decodeCursor, buildPage, invalidCursorResponse } from '@/lib/pagination';
 
 // Query params schema
 const AlertQuerySchema = z.object({
@@ -39,6 +40,11 @@ async function getHandler(request: NextRequest) {
     cursor: searchParams.get('cursor') ?? undefined,
   });
 
+  // Legacy cursor = plain numeric id (pre-#1151): keep the old `id < n` semantics.
+  const legacyId = params.cursor && /^\d{1,18}$/.test(params.cursor) ? params.cursor : null;
+  const decoded = params.cursor && !legacyId ? decodeCursor(params.cursor) : null;
+  if (params.cursor && !legacyId && !decoded) return invalidCursorResponse();
+
   const cacheKey = generateCacheKey('alerts', 'list', params);
   
   const data = await withCache(cacheKey, async () => {
@@ -61,32 +67,38 @@ async function getHandler(request: NextRequest) {
       values.push(params.nodeId);
     }
 
-    if (params.cursor) {
-      conditions.push(`i.id < $${paramIndex++}`);
-      values.push(parseInt(params.cursor, 10));
+    if (legacyId) {
+      conditions.push(`i.id < $${paramIndex++}::bigint`);
+      values.push(legacyId);
+    }
+
+    if (decoded) {
+      // Keyset on (detected_at, id) — matches ORDER BY below (#1151)
+      conditions.push(`(i.detected_at, i.id) < ($${paramIndex++}::timestamptz, $${paramIndex++}::bigint)`);
+      values.push(decoded.sortKey, decoded.id);
     }
 
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
 
     const incidents = await queryAll(`
-      SELECT i.*, n.name as node_name
+      SELECT i.*, i.detected_at::text AS cursor_key, n.name as node_name
       FROM skynet.incidents i
       LEFT JOIN skynet.nodes n ON i.node_id = n.id
       ${whereClause}
-      ORDER BY i.detected_at DESC
+      ORDER BY i.detected_at DESC, i.id DESC
       LIMIT $${paramIndex}
     `, [...values, params.limit + 1]);
 
-    const hasMore = incidents.length > params.limit;
-    const data = hasMore ? incidents.slice(0, -1) : incidents;
-    const nextCursor = hasMore && data.length > 0 ? String(data[data.length - 1].id) : null;
+    const page = buildPage(incidents, params.limit, (r: any) => ({ sortKey: r.cursor_key, id: r.id }));
+    const data = page.items.map(({ cursor_key: _k, ...row }: any) => row);
 
-    return { incidents: data, hasMore, nextCursor };
+    return { incidents: data, hasMore: page.hasMore, nextCursor: page.nextCursor };
   }, CACHE_TTLS.incidents);
 
   return NextResponse.json({
     success: true,
     data: data.incidents,
+    next_cursor: data.nextCursor,
     meta: {
       hasMore: data.hasMore,
       cursor: data.nextCursor,

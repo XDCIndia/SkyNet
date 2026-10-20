@@ -12,6 +12,7 @@ import {
   type ValidatorChainStatus,
   type ValidatorHealthScore,
 } from '@/lib/validator-health-scorecard';
+import { computePercentiles, parseEpochsParam, type ValidatorPercentiles } from '@/lib/validator-percentiles';
 
 export const dynamic = 'force-dynamic';
 
@@ -67,6 +68,15 @@ export async function GET(request: NextRequest) {
       );
     }
 
+    // #1156: percentile window — last N epochs (default 10).
+    const percentileEpochs = parseEpochsParam(searchParams.get('epochs'));
+    if (percentileEpochs === null) {
+      return NextResponse.json(
+        { success: false, error: 'Invalid epochs — must be an integer between 1 and 2000' },
+        { status: 400 },
+      );
+    }
+
     const addressParam = searchParams.get('address');
     let addressFilter: string | null = null;
     if (addressParam) {
@@ -92,9 +102,8 @@ export async function GET(request: NextRequest) {
                 SUM(missed_slots)::int   AS missed_slots
          FROM skynet.sealing_stats
          WHERE epoch >= (SELECT COALESCE(MAX(epoch), 0) FROM skynet.sealing_stats) - $1
-           ${addressFilter ? 'AND masternode = $2' : ''}
          GROUP BY masternode`,
-        addressFilter ? [windowEpochs, addressFilter] : [windowEpochs],
+        [windowEpochs],
       );
       sealingByValidator = new Map(
         rows.map((r: any) => [
@@ -123,9 +132,8 @@ export async function GET(request: NextRequest) {
                 COUNT(*) FILTER (WHERE event_type = 'penalized')::int AS penalized_count
          FROM skynet.penalty_events
          WHERE detected_at >= NOW() - make_interval(days => $1)
-           ${addressFilter ? 'AND address = $2' : ''}
          GROUP BY address`,
-        addressFilter ? [days, addressFilter] : [days],
+        [days],
       );
       penaltyCountByValidator = new Map(
         rows.map((r) => [r.address, Number(r.penalized_count) || 0]),
@@ -135,6 +143,35 @@ export async function GET(request: NextRequest) {
         console.warn('Health scorecard: penalty events unavailable:', error?.message);
       }
       penaltiesReady = false;
+    }
+
+    // ── Percentile window: last N epochs (#1156) ─────────────────────────
+    let percentileSealing = new Map<string, SealingWindow>();
+    try {
+      const rows = await queryAll(
+        `SELECT masternode,
+                SUM(assigned_slots)::int AS assigned_slots,
+                SUM(sealed_slots)::int   AS sealed_slots,
+                SUM(missed_slots)::int   AS missed_slots
+         FROM skynet.sealing_stats
+         WHERE epoch > (SELECT COALESCE(MAX(epoch), 0) FROM skynet.sealing_stats) - $1
+         GROUP BY masternode`,
+        [percentileEpochs],
+      );
+      percentileSealing = new Map(
+        rows.map((r: any) => [
+          r.masternode,
+          {
+            assignedSlots: Number(r.assigned_slots) || 0,
+            sealedSlots: Number(r.sealed_slots) || 0,
+            missedSlots: Number(r.missed_slots) || 0,
+          },
+        ]),
+      );
+    } catch (error: any) {
+      if ((error as { code?: string })?.code !== '42P01') {
+        console.warn('Health scorecard: percentile window unavailable:', error?.message);
+      }
     }
 
     // ── Live masternode set (best-effort chain read) ──────────────────────
@@ -164,13 +201,8 @@ export async function GET(request: NextRequest) {
       ...sealingByValidator.keys(),
       ...penaltyCountByValidator.keys(),
     ]);
-    if (addressFilter) {
-      for (const addr of [...universe]) {
-        if (addr !== addressFilter) universe.delete(addr);
-      }
-      // A filtered address with no data anywhere still gets a (neutral) row.
-      universe.add(addressFilter);
-    }
+    // A filtered address with no data anywhere still gets a (neutral) row.
+    if (addressFilter) universe.add(addressFilter);
 
     const validators: ValidatorHealthScore[] = [...universe].map((address) => {
       const live = liveByAddress.get(address);
@@ -184,6 +216,14 @@ export async function GET(request: NextRequest) {
       });
     });
     validators.sort(byScoreDescending);
+
+    // #1156: percentile vs the ACTIVE set (whole fleet when chain status is
+    // unavailable), computed before any address filter so a filtered request
+    // still ranks against everyone.
+    const population = validators.filter((v) => (chainAvailable ? v.status === 'active' : true));
+    const percentilesByAddress = computePercentiles(population, percentileSealing);
+    const nullPercentiles: ValidatorPercentiles = { signingRate: null, sealShare: null, healthScore: null };
+    const visible = addressFilter ? validators.filter((v) => v.masternode === addressFilter) : validators;
 
     return NextResponse.json(
       {
@@ -200,13 +240,15 @@ export async function GET(request: NextRequest) {
           chainAvailable,
           epoch,
           blockNumber,
-          validators: validators.map((v, i) => ({
-            rank: i + 1,
+          percentileWindow: { epochs: percentileEpochs, populationSize: population.length },
+          validators: visible.map((v) => ({
+            rank: validators.indexOf(v) + 1,
             ...v,
+            percentiles: percentilesByAddress.get(v.masternode) ?? nullPercentiles,
             stake: liveByAddress.get(v.masternode)?.stake ?? null,
             owner: liveByAddress.get(v.masternode)?.owner ?? null,
           })),
-          summary: summarizeScorecard(validators),
+          summary: summarizeScorecard(visible),
         },
         timestamp: new Date().toISOString(),
       },
