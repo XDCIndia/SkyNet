@@ -14,6 +14,7 @@ import XdposConsensusPanel from '@/components/stats/XdposConsensusPanel';
 import BlockPropagationPanel from '@/components/stats/BlockPropagationPanel';
 import ForkBalPanel from '@/components/stats/ForkBalPanel';
 import TpsPanel from '@/components/stats/TpsPanel';
+import ChainOperatorPanel from '@/components/stats/ChainOperatorPanel';
 import ChainLivenessBanner from '@/components/stats/ChainLivenessBanner';
 import StatsCharts from '@/components/stats/StatsCharts';
 import { LoadingState } from '@/components/ui/LoadingState';
@@ -31,7 +32,7 @@ import {
 } from '@/lib/stats-underperformance';
 import type { FleetNodeEntry } from '@/lib/fleet-verdict';
 import type { Measured } from '@/lib/measured-contract';
-import type { ObservedProducerSet } from '@/lib/xdpos-panel';
+import type { ObservedProducerSet, ValidatorSetCounts } from '@/lib/xdpos-panel';
 import type { SealingBasis } from '@/lib/observed-sealing';
 
 // #826: labels come from the single-source-of-truth chain registry
@@ -519,6 +520,39 @@ export default function StatsPageContent({
   // arbitrary tiebreak (the review's own judgment call).
   const chartChainId = useMemo((): number | null => (selected !== 'all' ? selected : null), [selected]);
 
+  // #1207: the selected chain's validator set (seated + standby addresses) for
+  // the node table's seated/standby labels and the operator panel. Same route
+  // and cache as XdposConsensusPanel; unmeasured keeps its reason.
+  const [validatorSet, setValidatorSet] = useState<{ chainId: number; set: Measured<ValidatorSetCounts> } | null>(null);
+  useEffect(() => {
+    if (chartChainId == null) return;
+    let cancelled = false;
+    const load = () => {
+      fetch(`/api/v1/stats/xdpos-panel?chainId=${chartChainId}`)
+        .then((res) => (res.ok ? res.json() : null))
+        .then((json) => {
+          if (!cancelled && json?.success && json.data?.validatorSet) {
+            setValidatorSet({ chainId: chartChainId, set: json.data.validatorSet });
+          }
+        })
+        .catch(() => {
+          // keep the last value; a transient failure must not flip labels to unmeasured
+        });
+    };
+    load();
+    const id = setInterval(load, 60_000);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
+  }, [chartChainId]);
+  const chainValidatorSet =
+    validatorSet && validatorSet.chainId === chartChainId && validatorSet.set.measured ? validatorSet.set.value : null;
+  const validatorSetsByChain = useMemo(
+    () => (chartChainId != null && chainValidatorSet ? { [chartChainId]: chainValidatorSet } : {}),
+    [chartChainId, chainValidatorSet],
+  );
+
   const chartSeries = chartChainId != null ? blocks?.charts?.[String(chartChainId)] ?? null : null;
   const histogram = chartChainId != null ? blocks?.propagationHistogram?.[String(chartChainId)] ?? [] : [];
   // #955 R7: Top Miners is dropped from StatsCharts (uniform by construction
@@ -734,6 +768,22 @@ export default function StatsPageContent({
               <ForkBalPanel chainId={chartChainId} chainLabel={networkLabel(chartChainId)} />
             )}
 
+            {/* #1207: txpool summary + seated-masternode coverage for the selected chain. */}
+            {chartChainId != null && (
+              <ChainOperatorPanel
+                chainLabel={networkLabel(chartChainId)}
+                nodes={filteredNodes}
+                validatorSet={chainValidatorSet}
+                validatorSetReason={
+                  validatorSet && validatorSet.chainId === chartChainId && !validatorSet.set.measured
+                    ? validatorSet.set.reason
+                    : null
+                }
+                producers={observedProducersByChain[chartChainId]}
+                nowMs={now}
+              />
+            )}
+
             {/* #1206 T5: TPS card — max TPS @ block, sustained windows, theoretical ceiling. */}
             {chartChainId != null && (
               <TpsPanel
@@ -811,6 +861,7 @@ export default function StatsPageContent({
                 observedProducersByChain={observedProducersByChain}
                 sealingWindowsByChain={sealingWindowsByChain}
                 nowMs={now}
+                validatorSetsByChain={validatorSetsByChain}
               />
             </div>
 

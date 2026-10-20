@@ -57,6 +57,10 @@ export interface StatsNode {
   blockHash: string | null;
   peers: number | null;
   pending: number | null;
+  /** #1207: txpool queued (v_stats_nodes.tx_pool_queued); null = not reported. Optional for pre-#1207 fixtures. */
+  queued?: number | null;
+  /** #1207: ISO time of this node's last report (v_stats_nodes.last_seen). */
+  lastSeen?: string | null;
   gasPrice: number | null;
   latencyMs: number | null;
   active: boolean;

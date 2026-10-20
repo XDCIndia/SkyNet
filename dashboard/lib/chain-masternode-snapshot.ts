@@ -17,6 +17,12 @@ import { logger } from './logger';
 import { listChains, getChainConfig } from './chains';
 import { chainSpecificRpcUrl, rpcCallForChain } from './rpc';
 import { normalizeMasternodesResult, type ValidatorSetCounts } from './xdpos-panel';
+import { decodeAddressArray } from './treasury-watch';
+
+/** XDC Validator contract (0x88) and its getCandidates() selector. */
+const VALIDATOR_CONTRACT = '0x0000000000000000000000000000000000000088';
+const GET_CANDIDATES = '0x06a49fce';
+const ZERO_ADDRESS = '0x' + '0'.repeat(40);
 
 export interface SnapshotRow {
   address: string;
@@ -34,8 +40,17 @@ const ADDR = /^0x[0-9a-fA-F]{40}$/;
 const addrs = (v: unknown): string[] =>
   Array.isArray(v) ? v.filter((a): a is string => typeof a === 'string' && ADDR.test(a)).map((a) => a.toLowerCase()) : [];
 
-/** Pure: raw RPC result -> rows. null when the response is unusable (never fabricates a set). */
-export function parseMasternodesSnapshot(chainId: number, rawResult: unknown): ParsedSnapshot | null {
+/**
+ * Pure: raw RPC result -> rows. null when the response is unusable (never fabricates a set).
+ * `candidates` (#1207): Validator-contract getCandidates() for chains whose
+ * XDPoS response has no standby list (net2030) — candidates that are not
+ * seated become 'standby'. Ignored when the response carries Standbynodes.
+ */
+export function parseMasternodesSnapshot(
+  chainId: number,
+  rawResult: unknown,
+  candidates: string[] | null = null,
+): ParsedSnapshot | null {
   const raw = normalizeMasternodesResult(rawResult);
   if (!raw || raw.Error || !Array.isArray(raw.Masternodes)) return null;
   const n = typeof raw.Number === 'string' ? parseInt(raw.Number, 10) : raw.Number;
@@ -44,7 +59,11 @@ export function parseMasternodesSnapshot(chainId: number, rawResult: unknown): P
   if (active.length === 0) return null;
   const seen = new Set(active);
   const rows: SnapshotRow[] = active.map((address) => ({ address, status: 'active' }));
-  for (const [list, status] of [[addrs(raw.Standbynodes), 'standby'], [addrs(raw.Penalty), 'penalized']] as const) {
+  const standby =
+    raw.Standbynodes === undefined && candidates
+      ? candidates.filter((a) => a !== ZERO_ADDRESS)
+      : addrs(raw.Standbynodes);
+  for (const [list, status] of [[standby, 'standby'], [addrs(raw.Penalty), 'penalized']] as const) {
     for (const address of list) {
       if (seen.has(address)) continue;
       seen.add(address);
@@ -61,7 +80,22 @@ export function parseMasternodesSnapshot(chainId: number, rawResult: unknown): P
 export async function collectChainMasternodeSnapshot(chainId: number): Promise<number> {
   if (chainSpecificRpcUrl(chainId) === null) return 0;
   const result = await rpcCallForChain(chainId, 'XDPoS_getMasternodesByNumber', ['latest'], { guarded: true });
-  const snap = parseMasternodesSnapshot(chainId, result);
+  // #1207: no standby list in the XDPoS response → read the candidate list from
+  // the Validator contract. A failure leaves standby unmeasured (no rows), never guessed.
+  let candidates: string[] | null = null;
+  if (normalizeMasternodesResult(result)?.Standbynodes === undefined) {
+    try {
+      candidates = decodeAddressArray(
+        await rpcCallForChain(chainId, 'eth_call', [{ to: VALIDATOR_CONTRACT, data: GET_CANDIDATES }, 'latest'], { guarded: true }),
+      );
+    } catch (err) {
+      logger.warn('[ChainMasternodeSnapshot] getCandidates failed; standby unmeasured', {
+        chainId,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+  const snap = parseMasternodesSnapshot(chainId, result, candidates);
   if (!snap) {
     logger.warn('[ChainMasternodeSnapshot] unusable XDPoS_getMasternodesByNumber response', { chainId });
     return 0;
@@ -108,7 +142,7 @@ export async function collectAllChainMasternodeSnapshots(): Promise<Record<numbe
 export async function getChainValidatorSetCounts(chainId: number): Promise<ValidatorSetCounts | null> {
   const row = await queryOne<{
     active: string | number; standby: string | number; penalized: string | number;
-    epoch: number | null; as_of: string; addresses: string[] | null;
+    epoch: number | null; as_of: string; addresses: string[] | null; standby_addresses: string[] | null;
   }>(
     `WITH latest AS (SELECT MAX(epoch) AS epoch FROM skynet.masternode_snapshots WHERE chain_id = $1)
      SELECT COUNT(*) FILTER (WHERE status = 'active') AS active,
@@ -116,7 +150,8 @@ export async function getChainValidatorSetCounts(chainId: number): Promise<Valid
             COUNT(*) FILTER (WHERE status = 'penalized') AS penalized,
             (SELECT epoch FROM latest) AS epoch,
             MAX(collected_at) AS as_of,
-            ARRAY_AGG(address ORDER BY address) FILTER (WHERE status = 'active') AS addresses
+            ARRAY_AGG(address ORDER BY address) FILTER (WHERE status = 'active') AS addresses,
+            ARRAY_AGG(address ORDER BY address) FILTER (WHERE status = 'standby') AS standby_addresses
        FROM skynet.masternode_snapshots
       WHERE chain_id = $1 AND epoch = (SELECT epoch FROM latest)`,
     [chainId],
@@ -130,5 +165,6 @@ export async function getChainValidatorSetCounts(chainId: number): Promise<Valid
     epoch: Number(row.epoch),
     asOf: row.as_of,
     addresses: row.addresses ?? [],
+    standbyAddresses: row.standby_addresses ?? [],
   };
 }

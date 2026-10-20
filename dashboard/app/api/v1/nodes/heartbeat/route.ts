@@ -243,8 +243,9 @@ async function handleHeartbeat(request: NextRequest) {
     const diskIops     = sys.diskIops     ?? null;
     const netRxBps     = sys.netRxBps     ?? null;
     const netTxBps     = sys.netTxBps     ?? null;
-    const txPending  = body.txPool?.pending ?? 0;
-    const txQueued   = body.txPool?.queued  ?? 0;
+    // #1207: an unreported txpool is NULL (unmeasured), never a fabricated 0.
+    const txPending  = body.txPool?.pending ?? null;
+    const txQueued   = body.txPool?.queued  ?? null;
     const gasPrice   = body.gasPrice ? parseInt(body.gasPrice, 16) || 0 : 0;
     const rpcLatency = body.rpcLatencyMs ?? 0;
     const syncPct    = body.syncProgress ?? null;

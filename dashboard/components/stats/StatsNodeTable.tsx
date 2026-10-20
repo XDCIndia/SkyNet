@@ -38,7 +38,9 @@ import {
   type NodeRole,
 } from '@/lib/stats-row';
 import { resolveNodeEndpoints } from '@/lib/node-endpoints';
-import type { ObservedProducerSet } from '@/lib/xdpos-panel';
+import type { ObservedProducerSet, ValidatorSetCounts } from '@/lib/xdpos-panel';
+import { validatorRole, VALIDATOR_ROLE_LABEL, normAddr, type ValidatorRole } from '@/lib/stats-operator';
+import { formatDurationHuman } from '@/lib/chain-tip-age';
 import { deriveAddressSealingState, type SealingBasis } from '@/lib/observed-sealing';
 import type { Measured } from '@/lib/measured-contract';
 import {
@@ -171,6 +173,12 @@ export interface StatsNodeTableProps {
    * `bestBlocks`' own age computation — one clock, not a second one.
    */
   nowMs?: number | null;
+  /**
+   * #1207 — per-chain validator set (seated + standby addresses) from
+   * /api/v1/stats/xdpos-panel. A chain with no entry renders every node's
+   * validator role as unmeasured ("—"), never a guess.
+   */
+  validatorSetsByChain?: Record<number, ValidatorSetCounts>;
 }
 
 /** Pure helper: slice a sorted list into a page window. */
@@ -704,14 +712,46 @@ function FlagsCell({ node, verdict, role }: { node: StatsNode; verdict: NodeVerd
  * one (lib/chains.ts explorerBaseUrl — never fabricate a link for a chain
  * with none). The full value moves to the expansion row.
  */
+const VALIDATOR_ROLE_TITLE: Record<ValidatorRole, string> = {
+  seated: "This node's own reported coinbase is in the chain's current seated masternode set (XDPoS_getMasternodesByNumber).",
+  standby: "This node's own reported coinbase is a Validator-contract candidate that is not seated this epoch.",
+  not_masternode: "This node's own reported coinbase is neither seated nor a Validator-contract candidate.",
+  not_seated:
+    "This node's own reported coinbase is not in the seated set. This chain's RPC exposes no standby/candidate list, so standby cannot be told apart from not-a-masternode.",
+  unmeasured: 'Unmeasured: no validator set for this chain, or this node reported no coinbase.',
+};
+
+const VALIDATOR_ROLE_CLASS: Record<ValidatorRole, string> = {
+  seated: 'bg-[var(--success)]/15 text-[var(--success)]',
+  standby: 'bg-[var(--accent-blue)]/15 text-[var(--accent-blue)]',
+  not_masternode: 'bg-[var(--bg-hover)] text-[var(--text-tertiary)]',
+  not_seated: 'bg-[var(--bg-hover)] text-[var(--text-tertiary)]',
+  unmeasured: '',
+};
+
+/** #1207: seated / standby / not-a-masternode chip; renders nothing when unmeasured. */
+function ValidatorRoleChip({ role }: { role: ValidatorRole }) {
+  if (role === 'unmeasured') return null;
+  return (
+    <span
+      title={VALIDATOR_ROLE_TITLE[role]}
+      className={`inline-flex items-center rounded-full px-1.5 py-0.5 text-xs font-medium ${VALIDATOR_ROLE_CLASS[role]}`}
+    >
+      {VALIDATOR_ROLE_LABEL[role]}
+    </span>
+  );
+}
+
 function CoinbaseCell({
   node,
   shareCount,
   explorerBaseUrl,
+  role,
 }: {
   node: StatsNode;
   shareCount: number;
   explorerBaseUrl: string | null;
+  role: ValidatorRole;
 }) {
   const [copied, setCopied] = useState(false);
   const copiedTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -723,7 +763,11 @@ function CoinbaseCell({
   const display = coinbaseDisplay(node);
 
   if (display.state === 'unknown') {
-    return <span className="text-[var(--text-tertiary)]">—</span>;
+    return (
+      <span className="text-[var(--text-tertiary)]" title="This node has not reported its own coinbase">
+        —
+      </span>
+    );
   }
 
   // #935: 0x0000…0000 means "no etherbase configured" — an ordinary state
@@ -768,6 +812,7 @@ function CoinbaseCell({
       >
         <Copy className="w-3 h-3" aria-hidden="true" />
       </button>
+      <ValidatorRoleChip role={role} />
       {explorerBaseUrl && (
         <a
           href={`${explorerBaseUrl}/address/${coinbase}`}
@@ -817,6 +862,11 @@ interface NodeTableRowProps {
   hidden: ReadonlySet<string>;
   pinned: boolean;
   onTogglePin: () => void;
+  /** #1207: this row's chain validator set, or null when unmeasured. */
+  validatorSet: ValidatorSetCounts | null;
+  /** #1207: last block sealed by this node's own coinbase (observed producers), or null. */
+  lastSealed: { lastBlockNumber: number; lastBlockTs: string } | null;
+  nowMs: number | null | undefined;
 }
 
 /**
@@ -880,6 +930,9 @@ function NodeTableRow({
   hidden,
   pinned,
   onTogglePin,
+  validatorSet,
+  lastSealed,
+  nowMs,
 }: NodeTableRowProps) {
   const rowRef = useRef<HTMLTableRowElement | null>(null);
 
@@ -907,6 +960,11 @@ function NodeTableRow({
   // coinbase membership alone never asserts sealing, and why self-reported
   // mining alone never does either.
   const role = deriveNodeRole(node, client.name, producerAddresses, sealingState);
+  const vRole = validatorRole(node.coinbase, validatorSet);
+  const ago = (iso: string | null | undefined): string | null => {
+    const t = iso ? Date.parse(iso) : NaN;
+    return nowMs != null && Number.isFinite(t) ? `${formatDurationHuman(Math.max(0, nowMs - t))} ago` : null;
+  };
   const geoParts: string[] = [];
   if (node.country) geoParts.push(node.country);
   if (node.lat != null && node.lng != null) geoParts.push(`${node.lat.toFixed(2)}, ${node.lng.toFixed(2)}`);
@@ -987,6 +1045,7 @@ function NodeTableRow({
             node={node}
             shareCount={coinbaseShareCount}
             explorerBaseUrl={chainCfg?.explorerBaseUrl ?? null}
+            role={vRole}
           />
         </td>
         )}
@@ -1039,6 +1098,25 @@ function NodeTableRow({
         <td className="px-3 py-1.5 font-mono-nums">{node.peers ?? '—'}</td>
         )}
 
+        {!hidden.has('txpool') && (
+        <td className="px-3 py-1.5 font-mono-nums whitespace-nowrap">
+          {/* #1207: pending from ethstats/agent; queued only when the node's agent reports txpool_status. */}
+          <span className="block" title={node.pending != null ? 'Pending transactions in this node\'s txpool' : 'Pending not reported by this node'}>
+            {node.pending != null ? node.pending.toLocaleString() : '—'}
+          </span>
+          <span
+            className="block text-xs text-[var(--text-tertiary)]"
+            title={
+              node.queued != null
+                ? 'Queued (future-nonce) transactions in this node\'s txpool'
+                : 'Queued unmeasured: the ethstats protocol reports pending only; queued comes from an agent heartbeat (txpool_status)'
+            }
+          >
+            {node.queued != null ? `${node.queued.toLocaleString()} queued` : '— queued'}
+          </span>
+        </td>
+        )}
+
         {!hidden.has('latency') && (
         <td className="px-3 py-1.5 font-mono-nums text-[var(--text-tertiary)] whitespace-nowrap">
           <span className="block">{node.latencyMs != null ? `${node.latencyMs}ms RPC` : '—'}</span>
@@ -1078,6 +1156,29 @@ function NodeTableRow({
               <div>
                 <dt className="text-[var(--text-tertiary)]">Location</dt>
                 <dd>{geoParts.length > 0 ? geoParts.join(' · ') : '—'}</dd>
+              </div>
+              <div>
+                <dt className="text-[var(--text-tertiary)]">Last report</dt>
+                <dd>{ago(node.lastSeen) ?? '—'}</dd>
+              </div>
+              <div>
+                <dt className="text-[var(--text-tertiary)]">Uptime (self-reported)</dt>
+                <dd>{node.uptimePercent != null ? `${node.uptimePercent}%` : '—'}</dd>
+              </div>
+              <div>
+                <dt className="text-[var(--text-tertiary)]">Masternode set</dt>
+                <dd title={VALIDATOR_ROLE_TITLE[vRole]}>
+                  {vRole === 'unmeasured' ? 'Unmeasured' : VALIDATOR_ROLE_LABEL[vRole]}
+                  {validatorSet?.epoch != null && vRole !== 'unmeasured' ? ` · epoch ${validatorSet.epoch}` : ''}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[var(--text-tertiary)]">Last block sealed by this coinbase</dt>
+                <dd>
+                  {lastSealed
+                    ? `#${lastSealed.lastBlockNumber.toLocaleString()}${ago(lastSealed.lastBlockTs) ? ` · ${ago(lastSealed.lastBlockTs)}` : ''}`
+                    : '—'}
+                </dd>
               </div>
               <div>
                 <dt className="text-[var(--text-tertiary)]">IP (masked)</dt>
@@ -1383,6 +1484,7 @@ const COLUMNS: ColumnDef[] = [
   { key: 'block', label: 'Block' },
   { key: 'committed', label: 'Committed' },
   { key: 'peers', label: 'Peers' },
+  { key: 'txpool', label: 'Txpool' },
   { key: 'latency', label: 'Latency' },
   { key: 'flags', label: 'Flags' },
 ];
@@ -1390,7 +1492,7 @@ const COLUMNS: ColumnDef[] = [
 const DEFAULT_PAGE_SIZE = 25;
 
 /** #1148: headers that sort (column key -> sort key). */
-const SORTABLE: Record<string, NodeSortKey> = { node: 'name', block: 'block', peers: 'peers', latency: 'latency' };
+const SORTABLE: Record<string, NodeSortKey> = { node: 'name', block: 'block', peers: 'peers', txpool: 'txpool', latency: 'latency' };
 
 export default function StatsNodeTable({
   nodes,
@@ -1405,6 +1507,7 @@ export default function StatsNodeTable({
   observedProducersByChain,
   sealingWindowsByChain,
   nowMs,
+  validatorSetsByChain,
 }: StatsNodeTableProps) {
   // #942 part 1: per-chain lowercased producer-address Set, derived once
   // from the (optional) Measured<ObservedProducerSet> map — a plain Set is
@@ -1701,7 +1804,7 @@ export default function StatsNodeTable({
         </div>
       </details>
       <table className="w-full text-sm tracking-[-0.15px]">
-        <caption className="sr-only">Network nodes — block, peer, latency and consensus status per node</caption>
+        <caption className="sr-only">Network nodes — block, peer, txpool, latency and consensus status per node</caption>
         <thead className="sticky top-0 bg-[var(--bg-header)] z-10">
           <tr className="border-b border-[var(--border-subtle)]">
             {visibleColumns.map(col => {
@@ -1815,6 +1918,12 @@ export default function StatsNodeTable({
                     hidden={hiddenSet}
                     pinned={pinnedSet.has(rowKey)}
                     onTogglePin={() => togglePin(rowKey)}
+                    validatorSet={node.chainId != null ? validatorSetsByChain?.[node.chainId] ?? null : null}
+                    lastSealed={(() => {
+                      const a = normAddr(node.coinbase);
+                      return node.chainId != null && a ? lastProducedByChain.get(node.chainId)?.get(a) ?? null : null;
+                    })()}
+                    nowMs={nowMs}
                   />
                 );
               })}
