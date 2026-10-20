@@ -15,6 +15,7 @@ import {
 import { ICON_CARD, ICON_EMPTY } from '@/lib/design-tokens';
 import SectionLabel from '@/components/SectionLabel';
 import DivergenceWatchdog from '@/components/DivergenceWatchdog';
+import { ExecTable, type Percentiles } from '@/app/nodes/[id]/components/ExecMetricsPanel';
 import { EmptyState, LoadingState } from '@/components/ui';
 import { deriveNodeSource, nodeSourceInfo, presentAgentOnlyMetric } from '@/lib/node-source';
 
@@ -47,6 +48,26 @@ const CLIENT_LABELS: { [key: string]: string } = {
   nethermind: 'Nethermind',
   reth: 'Reth'
 };
+
+/** #1174: fleet Mgas/s and execution-ms p50/p95 per client, from agent log samples. */
+function ClientExecPanel() {
+  const [rows, setRows] = useState<Percentiles[]>([]);
+  useEffect(() => {
+    const ctrl = new AbortController();
+    fetch('/api/v1/network/exec-metrics?hours=24', { cache: 'no-store', signal: ctrl.signal })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => setRows(j?.data?.clients ?? []))
+      .catch(() => {});
+    return () => ctrl.abort();
+  }, []);
+  if (rows.length === 0) return null;
+  return (
+    <section aria-label="Block processing by client" className="card-xdc mt-6">
+      <h2 className="text-base font-medium mb-3">Block processing by client (24h)</h2>
+      <ExecTable title="Mgas/s and execution time" rows={rows} />
+    </section>
+  );
+}
 
 export default function MultiClientPage() {
   const [nodes, setNodes] = useState<Node[]>([]);
@@ -531,6 +552,7 @@ export default function MultiClientPage() {
           })}
         </div>
       )}
+      <ClientExecPanel />
     </div>
   );
 }

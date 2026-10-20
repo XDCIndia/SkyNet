@@ -4105,6 +4105,14 @@ paths:
       responses:
         '200':
           description: Epoch data
+  /api/v1/network/exec-metrics:
+    get:
+      summary: Fleet block-processing performance per client
+      description: "#1174 - Mgas/s and execution-ms p50/p95 grouped by client from agent log samples. Query param hours (1..168, default 24)."
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
   /api/v1/network/fork-status:
     get:
       summary: Get fork detection status

@@ -11,7 +11,7 @@ import { Gauge } from 'lucide-react';
 import { Sparkline } from '@/components/charts/Sparkline';
 import { ICON_CARD } from '@/lib/design-tokens';
 
-interface Percentiles {
+export interface Percentiles {
   client: string;
   samples: number;
   nodes: number;
@@ -26,7 +26,7 @@ interface SeriesRow {
 
 const f = (v: number | null) => (v === null || v === undefined ? '—' : Number(v).toFixed(1));
 
-function Table({ title, rows }: { title: string; rows: Percentiles[] }) {
+export function ExecTable({ title, rows }: { title: string; rows: Percentiles[] }) {
   if (rows.length === 0) return null;
   return (
     <div className="mb-3">
@@ -93,8 +93,8 @@ export default function ExecMetricsPanel({ nodeId }: { nodeId: string }) {
         <Gauge className={`${ICON_CARD} text-[var(--accent-blue)]`} aria-hidden="true" />
         <h2 className="text-base font-medium">Block processing (24h)</h2>
       </div>
-      <Table title="This node" rows={node} />
-      <Table title="Fleet, same client" rows={fleet.filter((r) => node.some((n) => n.client === r.client))} />
+      <ExecTable title="This node" rows={node} />
+      <ExecTable title="Fleet, same client" rows={fleet.filter((r) => node.some((n) => n.client === r.client))} />
       {series.length > 1 && (
         <div>
           <h3 className="text-xs uppercase tracking-wider text-[var(--text-muted)] font-medium mb-1">Mgas/s samples</h3>
