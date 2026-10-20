@@ -109,6 +109,14 @@ export const CONDITION_TYPES = [
   { value: 'cpu_usage', label: 'CPU Usage', icon: <Cpu className="w-4 h-4" />, unit: '%', unitLabel: '%', description: 'Alert fires when CPU usage exceeds this percentage (0–100).' },
   { value: 'memory_usage', label: 'Memory Usage', icon: <Server className="w-4 h-4" />, unit: '%', unitLabel: '%', description: 'Alert fires when memory usage exceeds this percentage (0–100).' },
   { value: 'stall_risk', label: 'Predicted Stall', icon: <TrendingDown className="w-4 h-4" />, unit: 'min', unitLabel: 'minutes', description: 'Alert fires when the stall predictor estimates a node will stall within this many minutes (predictive, needs ENABLE_STALL_PREDICTOR).' },
+  // #1140 / #1162 / #1169 — consensus-event rules, evaluated by the ConsensusAlerts job (JOB_CONSENSUS_ALERTS_ENABLED).
+  { value: 'penalty_applied', label: 'Penalty Applied', icon: <Server className="w-4 h-4" />, unit: 'n', unitLabel: 'unused (any value > 0)', description: 'Alert fires once per masternode and epoch when a new penalty is recorded. Minutes field is the look-back window.' },
+  { value: 'round_timeout_rate', label: 'Round Timeout Rate', icon: <Clock className="w-4 h-4" />, unit: '%', unitLabel: '%', description: 'Alert fires when the share of XDPoS rounds that produced no block exceeds this percentage and holds for the min breach time.' },
+  { value: 'quorum_margin', label: 'Thin Quorum Margin', icon: <Wifi className="w-4 h-4" />, unit: 'nodes', unitLabel: 'masternodes', description: 'Alert fires when active masternodes minus the quorum falls below this headroom. Based on the active count; observed QC signatures are unmeasured.' },
+  { value: 'gap_block_streak', label: 'Gap Block Streak', icon: <TrendingDown className="w-4 h-4" />, unit: 'blocks', unitLabel: 'blocks', description: 'Alert fires when this many consecutive gap blocks are recorded.' },
+  { value: 'chain_tip_stale', label: 'Chain Halt', icon: <Clock className="w-4 h-4" />, unit: 's', unitLabel: 'seconds', description: 'Alert fires when the reference chain head is older than this many seconds (default 300). Never fires when the reference RPC is unreachable.' },
+  { value: 'missed_seal_rate', label: 'Missed Seal Rate', icon: <Server className="w-4 h-4" />, unit: '%', unitLabel: '%', description: 'Alert fires when a masternode missed more than this percentage of its assigned seals over the last N epochs (minutes field = N epochs). Network-wide epochs are excluded.' },
+  { value: 'missed_seal_streak', label: 'Missed Seal Streak', icon: <TrendingDown className="w-4 h-4" />, unit: 'epochs', unitLabel: 'epochs', description: 'Alert fires when a masternode missed seals in this many consecutive epochs (minutes field = N epochs window). Network-wide epochs are skipped.' },
 ];
 
 export const SEVERITY_COLORS = {

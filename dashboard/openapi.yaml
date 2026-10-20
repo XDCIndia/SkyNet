@@ -1163,6 +1163,14 @@ paths:
           description: Rule deleted
         '404':
           description: Rule not found
+  /api/v1/alerts/rules/dry-run:
+    post:
+      summary: Submit alerts rules dry run
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
   /api/v1/alerts/silences:
     delete:
       summary: Delete alerts silences

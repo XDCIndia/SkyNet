@@ -1089,6 +1089,32 @@ function cronTwin(
   };
 }
 
+// ─────────────────────────────────────────────────────────────
+// Issues #1140/#1162/#1169: ConsensusAlerts job. Evaluates the consensus-event
+// rule types through the canonical alert engine (same fingerprint, hysteresis,
+// silence, cooldown and delivery path). The penalty set is synced from chain
+// first (best-effort) because penalty_events is only written by that sync.
+// ─────────────────────────────────────────────────────────────
+
+function startConsensusAlerts(): void {
+  const intervalMs = parseInt(process.env.JOB_CONSENSUS_ALERTS_INTERVAL_MS || '60000', 10);
+  logger.info(`[ConsensusAlerts] Starting consensus-event alert evaluation (${intervalMs} ms interval)`);
+  scheduleJob('ConsensusAlerts', async () => {
+    const { syncPenaltiesFromChain } = await import('@/lib/penalty-tracker');
+    const { runAlertEngine } = await import('@/lib/alert-engine');
+    const { refreshMissedSealGauges } = await import('@/lib/consensus-alert-inputs');
+    try {
+      await syncPenaltiesFromChain();
+    } catch (err: any) {
+      // RPC down: penalty_applied evaluates the rows already recorded.
+      logger.warn('[ConsensusAlerts] penalty sync skipped', { message: err?.message });
+    }
+    await runAlertEngine({ onlyConsensus: true });
+    await refreshMissedSealGauges().catch((err: any) =>
+      logger.warn('[ConsensusAlerts] missed-seal gauges not refreshed', { message: err?.message }));
+  }, { intervalMs, initialDelayMs: 60_000 });
+}
+
 const HOUR_MS = 60 * 60_000;
 const DAY_MS = 24 * HOUR_MS;
 
@@ -1569,6 +1595,14 @@ const jobs: JobConfig[] = [
     startFunction: () =>
       startPeerMeshSync(parseInt(process.env.PEER_MESH_SYNC_INTERVAL_MS || '300000', 10)),
     stopFunction: stopPeerMeshSync,
+  },
+  // Issues #1140/#1162/#1169: consensus-event alert rules (penalty, timeout
+  // rate, quorum margin, gap streak, chain halt, missed seals). DEFAULT OFF.
+  {
+    name: 'ConsensusAlerts',
+    enabled: process.env.JOB_CONSENSUS_ALERTS_ENABLED === 'true',
+    intervalMs: parseInt(process.env.JOB_CONSENSUS_ALERTS_INTERVAL_MS || '60000', 10),
+    startFunction: startConsensusAlerts,
   },
   // Issue #1096: default-off twins of the /api/cron/* routes (block above).
   ...cronTwinJobs,
