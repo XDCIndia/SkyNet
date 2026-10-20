@@ -20,6 +20,8 @@ const MAX_CANDIDATES = parseInt(process.env.P2P_CRAWL_MAX_CANDIDATES || '250');
 const SEND_INTERVAL_MS = parseInt(process.env.P2P_CRAWL_SEND_INTERVAL_MS || '50');
 const PONG_WAIT_MS = parseInt(process.env.P2P_CRAWL_PONG_WAIT_MS || '5000');
 const LISTEN_PORT = parseInt(process.env.P2P_CRAWL_LISTEN_PORT || '0'); // 0 = ephemeral
+const MAX_IN_FLIGHT = parseInt(process.env.P2P_CRAWL_MAX_IN_FLIGHT || '50');
+const BOOTNODE_NETWORK = process.env.P2P_CRAWL_NETWORK || 'mainnet';
 const BOOTNODES = process.env.XDC_BOOTNODES
   ? process.env.XDC_BOOTNODES.split(',').map((s) => s.trim()).filter(Boolean)
   : undefined;
@@ -77,6 +79,8 @@ async function tick(): Promise<void> {
         sendIntervalMs: SEND_INTERVAL_MS,
         pongWaitMs: PONG_WAIT_MS,
         listenPort: LISTEN_PORT,
+        maxInFlight: MAX_IN_FLIGHT,
+        bootnodeNetwork: BOOTNODE_NETWORK,
       },
       log,
     );

@@ -10,14 +10,11 @@
  *                       divergence detectors, stall predictor, RPC probes (#167)
  *   - skynet-geo-enrich : Node IP geolocation worker (interval GEO_ENRICH_INTERVAL_MS, default 15 min)
  *
- * skynet-p2p-crawler was REMOVED. It was declared here but never once started:
- * absent from `pm2 list`, no log file, and skynet.p2p_peers has 0 rows. A pm2
- * app that has never run is not a process — it is a claim that something is
- * monitored when nothing is. p2p-crawler-worker.ts and lib/p2p-crawler.ts are
- * left in the tree; if the discv4 census is wanted, add the app back
- * deliberately and verify it writes rows. Note lib/p2p-crawler.ts seeds its
- * candidate list from skynet.peer_snapshots, which is itself empty (#837), so
- * it cannot bootstrap peer data on its own today.
+ * skynet-p2p-crawler is OPT-IN (#1132): it is only added to `apps` when
+ * P2P_CRAWLER_ENABLED=true (env or env files), so a plain
+ * `pm2 start ecosystem.config.js` starts exactly the apps it always did. Start it explicitly:  P2P_CRAWLER_ENABLED=true npx pm2 start ecosystem.config.js --only skynet-p2p-crawler
+ * It seeds from XDC_BOOTNODES / the built-in XDC list and skynet.bootnodes and writes
+ * skynet.p2p_peers. Verify rows afterwards; see docs/P2P-CRAWLER.md.
  *
  * Secrets are NEVER hardcoded here. This config LOADS them from the env files
  * itself (.env, then .env.local layered on top), so every process gets the same
@@ -114,6 +111,33 @@ if (!baseEnv.DATABASE_URL) {
     'Refusing to generate a pm2 config that would boot against lib/env.ts\'s ' +
     'dev fallback (localhost:5432) instead of the real database.'
   );
+}
+
+// Opt-in apps (#1132): present in `apps` only when explicitly requested, so a
+// plain `pm2 start ecosystem.config.js` starts exactly the same set as before.
+const optInApps = [];
+if (pick('P2P_CRAWLER_ENABLED', 'false') === 'true') {
+  optInApps.push({
+    name: 'skynet-p2p-crawler',
+    script: 'node_modules/.bin/tsx',
+    args: ['p2p-crawler-worker.ts'],
+    cwd,
+    instances: 1,
+    exec_mode: 'fork',
+    autorestart: true,
+    max_restarts: 10,
+    min_uptime: '30s',
+    max_memory_restart: '256M',
+    kill_timeout: 5000,
+    env: {
+      ...baseEnv,
+      P2P_CRAWL_INTERVAL_MS: pick('P2P_CRAWL_INTERVAL_MS', '300000'),
+    },
+    out_file: path.join(cwd, 'logs', 'p2p-crawler.out.log'),
+    error_file: path.join(cwd, 'logs', 'p2p-crawler.err.log'),
+    log_date_format: 'YYYY-MM-DD HH:mm:ss Z',
+    merge_logs: true,
+  });
 }
 
 module.exports = {
@@ -239,5 +263,6 @@ module.exports = {
       log_date_format: 'YYYY-MM-DD HH:mm:ss Z',
       merge_logs: true,
     },
+    ...optInApps,
   ],
 };

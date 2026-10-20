@@ -37,7 +37,9 @@ liveness into `skynet.p2p_peers`; the dashboard exposes the results at
   - `P2P_CRAWL_SEND_INTERVAL_MS` (default 50),
   - `P2P_CRAWL_PONG_WAIT_MS` (default 5000),
   - `P2P_CRAWL_LISTEN_PORT` (default 0 = ephemeral),
-  - `XDC_BOOTNODES` (comma-separated enode URLs; overrides the built-in list).
+  - `XDC_BOOTNODES` (comma-separated enode URLs; overrides the built-in list),
+  - `P2P_CRAWL_MAX_IN_FLIGHT` (default 50; pings awaiting a pong before sending pauses),
+  - `P2P_CRAWL_NETWORK` (default `mainnet`; `skynet.bootnodes` network to seed from).
 - **API + UI**: `GET /api/v1/peers/census` (dashboard session or API key,
   globally rate-limited, 503 with explicit message when migration 115 is
   missing) and `/peers/census` (linked from `/peers`).
@@ -73,4 +75,22 @@ liveness into `skynet.p2p_peers`; the dashboard exposes the results at
 `__tests__/lib/discv4.test.ts` (keccak/secp256k1/RLP published vectors,
 packet round-trips, tamper rejection) and
 `__tests__/lib/p2p-crawler.test.ts` (sanitizer, loopback UDP integration with
-an honest responder, an unresponsive endpoint, and a forged-pong endpoint).
+an honest responder, an unresponsive endpoint, and a forged-pong endpoint),
+plus a fake-transport test (seed order incl. `skynet.bootnodes`, in-flight cap).
+
+## Running it in production (opt-in, #1132)
+
+The worker is NOT part of the default pm2 fleet. `ecosystem.config.js` adds
+`skynet-p2p-crawler` to `apps` only when `P2P_CRAWLER_ENABLED=true`:
+
+```
+P2P_CRAWLER_ENABLED=true npx pm2 start ecosystem.config.js --only skynet-p2p-crawler
+```
+
+Seed order each cycle: `XDC_BOOTNODES` (or the built-in XDC list), then active
+`skynet.bootnodes` rows for `P2P_CRAWL_NETWORK` (migration 231), then recent
+`peer_snapshots`, then known `p2p_peers` due for re-probing. Every ping is
+rate-limited (`P2P_CRAWL_SEND_INTERVAL_MS`) and capped by
+`P2P_CRAWL_MAX_IN_FLIGHT` and `P2P_CRAWL_MAX_CANDIDATES`. After starting, check
+`SELECT count(*) FROM skynet.p2p_peers WHERE last_probed > now() - interval '1 hour'`
+before relying on `/api/v1/peers/census`.
