@@ -15,6 +15,14 @@ import { z } from 'zod';
 // Environment Schema
 // =============================================================================
 
+const urlList = z.string().refine(
+  (v) => {
+    const parts = v.split(',').map((x) => x.trim()).filter(Boolean);
+    return parts.length > 0 && parts.every((x) => z.string().url().safeParse(x).success);
+  },
+  { message: 'Invalid url (or comma-separated url list)' }
+);
+
 const envSchema = z.object({
   // Required
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
@@ -44,8 +52,9 @@ const envSchema = z.object({
   // fleet/status, etc.) and to avoid a startup crash in any fresh clone, CI
   // run, or preview deploy that never set these vars — the defaults now
   // point at hosts confirmed working with a real POST eth_chainId call.
-  XDC_RPC_URL: z.string().url().default('https://rpc.xdc.network'),
-  XDC_APOTHEM_RPC_URL: z.string().url().default('https://rpc.apothem.network'),
+  // #1142: each may be a comma-separated list of URLs (failover); a single URL is unchanged.
+  XDC_RPC_URL: urlList.default('https://rpc.xdc.network'),
+  XDC_APOTHEM_RPC_URL: urlList.default('https://rpc.apothem.network'),
   RPC_URL: z.string().optional(),
   ERIGON_RPC_URL: z.string().optional(),
   GETH_RPC_URL: z.string().optional(),
