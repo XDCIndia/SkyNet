@@ -194,6 +194,10 @@ const envSchema = z.object({
   // interpolated straight into an `INTERVAL 'N minutes'` SQL literal (see
   // STATS_NODES_SQL) — never a raw process.env passthrough.
   STATS_STALE_NODE_MINUTES: z.coerce.number().int().positive().optional().default(15),
+
+  // Optional custom chain registry file (#1136), merged over built-ins at
+  // server start by lib/chains-custom.ts. See docs/ADD-A-CHAIN.md.
+  CUSTOM_CHAINS_FILE: z.string().min(1).optional(),
 });
 
 export type ValidatedEnv = z.infer<typeof envSchema>;

@@ -281,6 +281,19 @@ ingress:
   #    hosts:
   #      - skynet.example.com
 
+# Prometheus Operator integration (#1145). Both off by default; they need the
+# monitoring.coreos.com CRDs. The dashboard /api/v1/metrics route needs a
+# Bearer API key: point bearerTokenSecret at a Secret holding ONE key.
+monitoring:
+  serviceMonitor:
+    enabled: false
+    interval: 30s
+    labels: {}
+    bearerTokenSecret: {}   # {name: my-secret, key: token}
+  prometheusRule:
+    enabled: false
+    labels: {}
+
 serviceAccount:
   create: true
   annotations: {}

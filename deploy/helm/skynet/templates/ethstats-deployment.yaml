@@ -34,6 +34,9 @@ spec:
             - name: ethstats
               containerPort: 3007
               protocol: TCP
+            - name: metrics
+              containerPort: 9107
+              protocol: TCP
           env:
             - name: NODE_ENV
               value: "production"
