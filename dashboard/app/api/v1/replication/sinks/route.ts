@@ -2,7 +2,7 @@
  * GET/POST /api/v1/replication/sinks
  *
  * Data replication sinks (#697): operators register external targets (S3 /
- * S3-compatible, Postgres) that receive SkyNet's node-health and consensus
+ * S3-compatible, Postgres, signed HTTP webhook, Kafka via REST proxy) that receive SkyNet's node-health and consensus
  * history. The ReplicationRelay job streams new rows per sink using
  * per-dataset checkpoints; daily bulk exports are mirrored to S3 sinks.
  *
@@ -25,7 +25,7 @@ const DatasetEnum = z.enum(['network_health', 'consensus_health']);
 
 const CreateSinkSchema = z.object({
   name: z.string().min(1).max(100),
-  type: z.enum(['s3', 'postgres']),
+  type: z.enum(['s3', 'postgres', 'http', 'kafka']),
   config: z.record(z.unknown()),
   datasets: z.array(DatasetEnum).min(1).max(REPLICATION_DATASET_NAMES.length).optional(),
   isActive: z.boolean().default(true),

@@ -116,11 +116,55 @@ export interface SelfMonitoringSnapshot {
     sampledAt: string | null;
     status: ComponentStatus;
   };
+  /** #1132: discv4 crawler health. measured=false when the crawler is not enabled. */
+  p2pCrawler: P2pCrawlerHealth;
   rpcEndpointsReady: boolean;
   rpcEndpoints: RpcEndpointHealth[];
   /** #1142: endpoint currently serving each configured chain, credentials redacted. */
   activeRpcEndpoint: Array<{ chainId: number; endpoint: string | null; configured: number }>;
   timestamp: string;
+}
+
+export interface P2pCrawlerHealth {
+  enabled: boolean;
+  measured: boolean;
+  lastSuccessAt: string | null;
+  peersAlive: number | null;
+  status: ComponentStatus;
+}
+
+export const P2P_CRAWLER_STALE_MINUTES = parseInt(process.env.SELFMON_P2P_CRAWLER_STALE_MINUTES ?? '30', 10);
+
+/** Disabled -> unknown/unmeasured; enabled with no pong within the window (or ever) -> degraded. */
+export function crawlerStatus(enabled: boolean, ageSeconds: number | null, staleMinutes = P2P_CRAWLER_STALE_MINUTES): ComponentStatus {
+  if (!enabled) return 'unknown';
+  if (ageSeconds == null || !Number.isFinite(ageSeconds)) return 'degraded';
+  return ageSeconds > staleMinutes * 60 ? 'degraded' : 'up';
+}
+
+export function isP2pCrawlerEnabled(): boolean {
+  return process.env.JOB_P2P_CRAWLER_ENABLED === 'true' || process.env.P2P_CRAWLER_ENABLED === 'true';
+}
+
+export async function getP2pCrawlerHealth(): Promise<P2pCrawlerHealth> {
+  const enabled = isP2pCrawlerEnabled();
+  if (!enabled) return { enabled, measured: false, lastSuccessAt: null, peersAlive: null, status: 'unknown' };
+  try {
+    const res = await query<{ last_success: string | null; alive: number }>(
+      `SELECT MAX(last_seen) AS last_success, COUNT(*) FILTER (WHERE alive)::int AS alive FROM skynet.p2p_peers`
+    );
+    const lastSuccessAt = res.rows[0]?.last_success ? new Date(res.rows[0].last_success).toISOString() : null;
+    return {
+      enabled,
+      measured: true,
+      lastSuccessAt,
+      peersAlive: Number(res.rows[0]?.alive ?? 0),
+      status: crawlerStatus(enabled, ageSeconds(lastSuccessAt)),
+    };
+  } catch {
+    // Table missing / DB error: enabled but unverifiable.
+    return { enabled, measured: false, lastSuccessAt: null, peersAlive: null, status: 'unknown' };
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -332,10 +376,11 @@ export function activeRpcEndpoints(): SelfMonitoringSnapshot['activeRpcEndpoint'
 
 /** Full meta-monitoring snapshot for the dashboard panel / API. */
 export async function buildSelfMonitoringSnapshot(): Promise<SelfMonitoringSnapshot> {
-  const [{ rows, storageReady }, lag, rpc] = await Promise.all([
+  const [{ rows, storageReady }, lag, rpc, p2pCrawler] = await Promise.all([
     getSelfMetricRows(),
     computeIngestorLag(),
     getRpcEndpointHealth(),
+    getP2pCrawlerHealth(),
   ]);
 
   const byMetric = new Map(rows.map((r) => [r.metric, r]));
@@ -377,6 +422,7 @@ export async function buildSelfMonitoringSnapshot(): Promise<SelfMonitoringSnaps
       sampledAt: wsDepth?.updated_at ?? null,
       status: queueDepthStatus(wsDepth != null ? Number(wsDepth.value) : null),
     },
+    p2pCrawler,
     rpcEndpointsReady: rpc.ready,
     rpcEndpoints: rpc.endpoints,
     activeRpcEndpoint: activeRpcEndpoints(),
