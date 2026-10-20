@@ -61,6 +61,7 @@ import {
   RPCMatrix,
   ContainerPanel,
   HostHealthPanel,
+  ExecMetricsPanel,
   ConsensusPanel,
   RestartHistory,
   NodeTimeline,
@@ -1253,6 +1254,11 @@ export default function NodeDetailPage() {
           {/* Agent host health: saturation, fs, unit, network, hardware (#1170 #1179-#1184) */}
           <ErrorBoundary section="Host health panel">
             <HostHealthPanel nodeId={nodeId} />
+          </ErrorBoundary>
+
+          {/* Block-processing performance from client logs (#1174) */}
+          <ErrorBoundary section="Exec metrics panel">
+            <ExecMetricsPanel nodeId={nodeId} />
           </ErrorBoundary>
 
           {/* Grid: TxPool & Storage */}

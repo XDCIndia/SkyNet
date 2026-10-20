@@ -17,6 +17,8 @@ import { startSpan } from '@/lib/otel';
 import { computeClockOffsetMs } from '@/lib/clock-skew';
 import { parseHostHealth } from '@/lib/host-health';
 import { insertHostHealth } from '@/lib/db/queries/host-health';
+import { parseBlockPerf } from '@/lib/block-perf';
+import { insertExecMetrics } from '@/lib/db/queries/node-exec-metrics';
 
 // Zod schema for heartbeat request body — validates at the API boundary (#164)
 const HeartbeatSchema = z.object({
@@ -115,6 +117,9 @@ const HeartbeatSchema = z.object({
   // field cannot reject the heartbeat.
   hostHealth: z.unknown().optional(),
   host_health: z.unknown().optional(),
+  // #1174: sampled block-import timings parsed from client logs; validated
+  // by parseBlockPerf, which never throws.
+  block_perf: z.unknown().optional(),
 });
 
 type HeartbeatBody = z.infer<typeof HeartbeatSchema>;
@@ -502,6 +507,21 @@ async function handleHeartbeat(request: NextRequest) {
           await client.query('ROLLBACK TO SAVEPOINT sp_host_health');
           if (!hhErr?.message?.includes('does not exist')) {
             console.error('[heartbeat] Failed to persist host health:', hhErr?.message);
+          }
+        }
+      }
+
+      // #1174: persist sampled block-import timings. Non-fatal, SAVEPOINT-scoped
+      // (migration 280 may not be applied yet).
+      const blockPerf = parseBlockPerf(body.block_perf);
+      if (blockPerf.length > 0) {
+        await client.query('SAVEPOINT sp_exec_metrics');
+        try {
+          await insertExecMetrics((text: string, params?: unknown[]) => client.query(text, params), nodeId, blockPerf);
+        } catch (bpErr: any) {
+          await client.query('ROLLBACK TO SAVEPOINT sp_exec_metrics');
+          if (!bpErr?.message?.includes('does not exist')) {
+            console.error('[heartbeat] Failed to persist exec metrics:', bpErr?.message);
           }
         }
       }
