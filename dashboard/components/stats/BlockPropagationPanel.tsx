@@ -168,7 +168,97 @@ export default function BlockPropagationPanel({ chainId, chainLabel }: BlockProp
             </div>
           </div>
         )}
+        {summary && <BucketTable chainId={chainId} />}
       </DataState>
     </section>
+  );
+}
+
+interface Bucket {
+  label: string;
+  blocks: number;
+  samples: number;
+  p50Ms: number | null;
+  p95Ms: number | null;
+}
+const DIMENSIONS = [
+  { id: 'size', label: 'Block size' },
+  { id: 'gas', label: 'Gas used' },
+  { id: 'txs', label: 'Tx count' },
+] as const;
+
+/** #1175: p50/p95 propagation per block size / gas / tx-count bucket. */
+function BucketTable({ chainId }: { chainId: number }) {
+  const [by, setBy] = useState<(typeof DIMENSIONS)[number]['id']>('size');
+  const [buckets, setBuckets] = useState<Bucket[] | null>(null);
+  const [ready, setReady] = useState(true);
+
+  useEffect(() => {
+    const ctrl = new AbortController();
+    setBuckets(null);
+    fetch(`/api/v1/network/propagation?chainId=${chainId}&blocks=100&by=${by}`, { signal: ctrl.signal })
+      .then((r) => r.json())
+      .then((json) => {
+        setBuckets(json?.data?.buckets ?? []);
+        setReady(json?.data?.bucketsReady !== false);
+      })
+      .catch(() => {
+        if (!ctrl.signal.aborted) setBuckets([]);
+      });
+    return () => ctrl.abort();
+  }, [chainId, by]);
+
+  return (
+    <div className="mt-4">
+      <div className="flex items-center justify-between gap-3 flex-wrap mb-2">
+        <h3 className="text-xs font-medium text-[var(--text-tertiary)] uppercase tracking-wide">
+          Propagation by bucket
+        </h3>
+        <div role="group" aria-label="Bucket dimension" className="flex gap-1">
+          {DIMENSIONS.map((d) => (
+            <button
+              key={d.id}
+              type="button"
+              aria-pressed={by === d.id}
+              onClick={() => setBy(d.id)}
+              className={`rounded-xl border border-[var(--border-subtle)] px-2 py-0.5 text-xs ${
+                by === d.id ? 'bg-[var(--bg-hover)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'
+              }`}
+            >
+              {d.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      {buckets === null ? (
+        <p className="text-xs text-[var(--text-tertiary)]">Loading…</p>
+      ) : !ready || buckets.every((b) => b.samples === 0) ? (
+        <UnmeasuredChip
+          label="No data"
+          reason="No blocks with a stored size/gas/tx count overlap the propagation window (size needs migration 281 and re-indexing)."
+        />
+      ) : (
+        <table className="w-full text-sm" aria-label={`Propagation latency by ${by} bucket`}>
+          <thead>
+            <tr className="text-xs text-[var(--text-tertiary)] text-left">
+              <th className="font-medium py-1">Bucket</th>
+              <th className="font-medium py-1">p50 ms</th>
+              <th className="font-medium py-1">p95 ms</th>
+              <th className="font-medium py-1">Blocks</th>
+            </tr>
+          </thead>
+          <tbody className="font-mono-nums">
+            {buckets.map((b) => (
+              <tr key={b.label} className="border-t border-[var(--border-subtle)]">
+                <td className="py-1">{b.label}</td>
+                <td>{b.p50Ms ?? '—'}</td>
+                <td>{b.p95Ms ?? '—'}</td>
+                <td>{b.blocks}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
   );
 }

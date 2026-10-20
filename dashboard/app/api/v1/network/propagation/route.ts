@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { queryAll } from '@/lib/db';
+import { isBucketDimension, propagationBuckets, type PropagationBucket } from '@/lib/db/queries/block-propagation-buckets';
 import { authenticateRequest, unauthorizedResponse, isDashboardReadRequest } from '@/lib/auth';
 
 /**
@@ -12,6 +13,8 @@ import { authenticateRequest, unauthorizedResponse, isDashboardReadRequest } fro
  *   chainId — numeric chain id (default 50 = mainnet)
  *   blocks  — number of recent blocks (columns), 1..100 (default 25)
  *   nodes   — max nodes (rows) returned, 1..200 (default 40), slowest first
+ *   by      — optional size|gas|txs (#1175): adds `buckets`, p50/p95 propagation
+ *             per block-size / gas / tx-count bucket over the same blocks/nodes window
  */
 
 const DEFAULT_CHAIN_ID = 50;
@@ -54,6 +57,14 @@ export async function GET(request: NextRequest) {
     const chainId = parseIntParam(searchParams.get('chainId'), DEFAULT_CHAIN_ID, 1, 2 ** 31 - 1);
     const blockCount = parseIntParam(searchParams.get('blocks'), DEFAULT_BLOCKS, 1, MAX_BLOCKS);
     const nodeLimit = parseIntParam(searchParams.get('nodes'), DEFAULT_NODES, 1, MAX_NODES);
+
+    const byRaw = searchParams.get('by');
+    if (byRaw !== null && !isBucketDimension(byRaw)) {
+      return NextResponse.json(
+        { error: 'Invalid params. by: size | gas | txs', code: 'INVALID_PARAMS' },
+        { status: 400 }
+      );
+    }
 
     if (chainId === null || blockCount === null || nodeLimit === null) {
       return NextResponse.json(
@@ -99,6 +110,26 @@ export async function GET(request: NextRequest) {
         rows = [];
       } else {
         throw err;
+      }
+    }
+
+    // #1175: optional bucketed view. Missing size_bytes (migration 281) or
+    // block_propagation degrades to an empty, not-ready bucket set.
+    let buckets: PropagationBucket[] | undefined;
+    let bucketsReady = true;
+    if (byRaw !== null && isBucketDimension(byRaw)) {
+      try {
+        buckets = await propagationBuckets(
+          async (text, params) => ({ rows: await queryAll(text, params) }),
+          byRaw,
+          chainId,
+          blockCount,
+          nodeLimit
+        );
+      } catch (err: any) {
+        if (!err?.message?.includes('does not exist')) throw err;
+        bucketsReady = false;
+        buckets = [];
       }
     }
 
@@ -158,6 +189,7 @@ export async function GET(request: NextRequest) {
         blocks,
         nodes,
         summary,
+        ...(byRaw !== null ? { by: byRaw, buckets, bucketsReady } : {}),
         timestamp: new Date().toISOString(),
       },
     });
