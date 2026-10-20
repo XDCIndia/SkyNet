@@ -45,12 +45,20 @@
  *      relayer workflow (dry-run eth_call simulation by default; live mode
  *      dispatches to an HMAC-signed relayer service). Fire-and-forget —
  *      response actions never delay or break alerting.
+ *  10. Consensus-event rules (#1140, #1162, #1169): penalty_applied,
+ *      round_timeout_rate, quorum_margin, gap_block_streak, chain_tip_stale,
+ *      missed_seal_rate, missed_seal_streak. Evaluated by lib/consensus-alert-
+ *      inputs.ts under the measured/unmeasured contract (an unmeasured input
+ *      fires nothing and resolves nothing). They need RPC calls, so the 60 s
+ *      engine loop skips them; the default-OFF ConsensusAlerts job
+ *      (JOB_CONSENSUS_ALERTS_ENABLED) runs them through runAlertEngine
+ *      ({ onlyConsensus: true }). Resolution sends a resolved notice.
  */
 
 import { query } from '@/lib/db';
 import { logger } from '@/lib/logger';
 import { broadcastAlert } from './websocket';
-import { deliverAlert } from './alert-delivery';
+import { deliverAlert, deliverResolution } from './alert-delivery';
 import { findMatchingActiveSilence, isInhibitedByNodeDown } from './alert-silences';
 import { tryAutoInvestigateAlert } from './alert-investigator';
 import { assignAlertToCluster, sweepResolvedClusters } from './alert-clustering';
@@ -58,6 +66,14 @@ import { handleAlertFired, tickRunbooks } from '@/services/runbook-engine';
 import { tryTriggerRelayerWorkflows } from './relayer-workflows';
 import { recordAlertFired, recordAlertEngineRun } from './metrics';
 import { reportJobRun } from './job-monitor';
+import {
+  DEFAULT_CHAIN_TIP_STALE_SECONDS,
+  defaultConsensusInputs,
+  evaluateConsensusRule,
+  holdsInDeadBand,
+  isConsensusAlertType,
+  type ConsensusEvaluation,
+} from './consensus-alert-inputs';
 import {
   CompositeExpression,
   computeGroupKeys,
@@ -92,7 +108,15 @@ export type AlertConditionType =
   | 'exchange_reserve'
   | 'whale_flow'
   | 'dormancy_wake'
-  | 'composite';
+  | 'composite'
+  // #1140 / #1162 / #1169 — consensus-event rules (see lib/consensus-alert-inputs.ts)
+  | 'penalty_applied'
+  | 'round_timeout_rate'
+  | 'quorum_margin'
+  | 'gap_block_streak'
+  | 'chain_tip_stale'
+  | 'missed_seal_rate'
+  | 'missed_seal_streak';
 
 export type AlertSeverity = 'critical' | 'warning' | 'info';
 
@@ -158,7 +182,7 @@ export interface EngineRunSummary {
   rulesEvaluated: number;
   totalNewAlerts: number;
   resolved: number;
-  results: Array<{ rule: string; newAlerts: number; skipped: number }>;
+  results: Array<{ rule: string; newAlerts: number; skipped: number; unmeasured?: string }>;
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -413,7 +437,7 @@ function envInt(name: string, fallback: number): number {
 
 export function buildBootstrapRules(): AlertRule[] {
   const cooldown = envInt('ALERT_COOLDOWN_MINUTES', 30);
-  return [
+  const rules: AlertRule[] = [
     {
       id: 'bootstrap:node_offline',
       name: 'Node offline (env bootstrap)',
@@ -465,6 +489,32 @@ export function buildBootstrapRules(): AlertRule[] {
       nodeId: null,
       conditionType: 'block_divergence',
       thresholdValue: 1,
+      durationMinutes: 5,
+      severity: 'critical',
+      cooldownMinutes: cooldown,
+      restoreThresholdValue: null,
+      minBreachMinutes: 0,
+      expression: null,
+      groupBy: [],
+      forDurationMinutes: 0,
+    },
+  ];
+  return [...rules, ...buildConsensusBootstrapRules(cooldown)];
+}
+
+/**
+ * #1162 — bootstrap chain-halt rule. Disabled unless
+ * ALERT_CHAIN_TIP_STALE_ENABLED=true (it needs a reachable reference RPC).
+ */
+function buildConsensusBootstrapRules(cooldown: number): AlertRule[] {
+  if (process.env.ALERT_CHAIN_TIP_STALE_ENABLED !== 'true') return [];
+  return [
+    {
+      id: 'bootstrap:chain_tip_stale',
+      name: 'Chain halt (env bootstrap)',
+      nodeId: null,
+      conditionType: 'chain_tip_stale',
+      thresholdValue: envInt('ALERT_CHAIN_TIP_STALE_SECONDS', DEFAULT_CHAIN_TIP_STALE_SECONDS),
       durationMinutes: 5,
       severity: 'critical',
       cooldownMinutes: cooldown,
@@ -946,8 +996,34 @@ async function resolveRecovered(
     WHERE status = 'active'
       AND fingerprint LIKE $1
       AND NOT (fingerprint = ANY($2))
-    RETURNING id
+    RETURNING id, node_id, title, severity, message, triggered_at
   `, [`${rule.id}:${rule.conditionType}:%`, Array.from(stillBreaching)]).catch(() => ({ rows: [] as any[] }));
+
+  // #1162 — consensus-event rules send a resolved notice (the other rule
+  // types resolve silently, unchanged). Best-effort: never breaks the run.
+  if (isConsensusAlertType(rule.conditionType)) {
+    for (const row of res.rows) {
+      try {
+        await deliverResolution(
+          {
+            id: Number(row.id),
+            node_id: row.node_id ?? '',
+            type: rule.conditionType,
+            severity: row.severity ?? rule.severity,
+            title: row.title ?? rule.name,
+            description: row.message ?? undefined,
+            detected_at: row.triggered_at ? new Date(row.triggered_at).toISOString() : new Date().toISOString(),
+            status: 'resolved',
+          },
+          undefined,
+          'Condition cleared: the monitored value is back inside its threshold.'
+        );
+      } catch (err: any) {
+        logger.error('[AlertEngine] resolution delivery failed',
+          err instanceof Error ? err : new Error(String(err)), { alertId: row.id });
+      }
+    }
+  }
   return res.rows.length;
 }
 
@@ -2048,13 +2124,25 @@ async function suppressActiveAlert(fingerprint: string): Promise<void> {
 // Main evaluation loop
 // ─────────────────────────────────────────────────────────────
 
-export async function runAlertEngine(): Promise<EngineRunSummary> {
+export interface RunAlertEngineOptions {
+  /**
+   * #1140/#1162/#1169: true evaluates ONLY the consensus-event rule types and
+   * skips the shared tail work (retention, cluster sweep, runbook tick).
+   * false/omitted evaluates every OTHER rule type — consensus rules need RPC
+   * calls and run from the default-OFF ConsensusAlerts job instead.
+   */
+  onlyConsensus?: boolean;
+}
+
+export async function runAlertEngine(options: RunAlertEngineOptions = {}): Promise<EngineRunSummary> {
+  const onlyConsensus = options.onlyConsensus === true;
   let rules = await loadRules();
   if (rules.length === 0) {
     // Bootstrap-only path: no DB rules yet — preserve env-var behavior
     // until the seed migration lands.
     rules = buildBootstrapRules();
   }
+  rules = rules.filter((r) => isConsensusAlertType(r.conditionType) === onlyConsensus);
 
   // #496: evaluate node_offline rules first so a node_offline alert fired
   // this run immediately inhibits the same node's peer/sync checks below.
@@ -2086,7 +2174,32 @@ export async function runAlertEngine(): Promise<EngineRunSummary> {
                            rule.conditionType === 'composite') && !rule.nodeId
         ? await getSamples()
         : undefined;
-      const breaching = await findBreachingNodes(rule, ruleSamples);
+      // #1140/#1162/#1169 — consensus-event rules: measured/unmeasured
+      // contract. An unmeasured input fires nothing and touches no state.
+      let consensusEval: ConsensusEvaluation | undefined;
+      let breaching: BreachingNode[];
+      if (isConsensusAlertType(rule.conditionType)) {
+        const ev = await evaluateConsensusRule(
+          {
+            conditionType: rule.conditionType,
+            thresholdValue: rule.thresholdValue,
+            durationMinutes: rule.durationMinutes,
+          },
+          defaultConsensusInputs
+        );
+        if (!ev.measured) {
+          logger.warn(`[AlertEngine] ${rule.conditionType} skipped, input unmeasured`, {
+            rule: rule.name,
+            reason: ev.reason,
+          });
+          summary.results.push({ rule: rule.name, newAlerts: 0, skipped: 0, unmeasured: ev.reason });
+          continue;
+        }
+        consensusEval = ev.value;
+        breaching = ev.value.candidates.map((c) => ({ nodeId: null, ...c }));
+      } else {
+        breaching = await findBreachingNodes(rule, ruleSamples);
+      }
       const fingerprints = new Set<string>();
 
       // #668 — per-fingerprint condition state for hysteresis,
@@ -2267,6 +2380,20 @@ export async function runAlertEngine(): Promise<EngineRunSummary> {
           continue;
         }
 
+        // #1140/#1162/#1169 — hysteresis for consensus rules: hold a firing
+        // alert while its current value sits in the dead band.
+        if (st.state === 'firing' &&
+            rule.restoreThresholdValue != null &&
+            consensusEval &&
+            isConsensusAlertType(rule.conditionType)) {
+          const current = st.nodeKey ? consensusEval.currentValues[st.nodeKey] : undefined;
+          if (current != null &&
+              holdsInDeadBand(rule.conditionType, rule.restoreThresholdValue, current)) {
+            fingerprints.add(fingerprint);
+            continue;
+          }
+        }
+
         if (st.state === 'firing' &&
             rule.restoreThresholdValue != null &&
             SAMPLE_BASED_CONDITIONS.includes(rule.conditionType)) {
@@ -2314,6 +2441,9 @@ export async function runAlertEngine(): Promise<EngineRunSummary> {
     summary.totalNewAlerts += newAlerts;
     summary.results.push({ rule: rule.name, newAlerts, skipped });
   }
+
+  // The consensus-only pass shares nothing below with the main loop.
+  if (onlyConsensus) return summary;
 
   // Retention: settled states only matter for flap counting; prune them
   // once they are far older than any plausible flap window. Best-effort.

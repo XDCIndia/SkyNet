@@ -558,7 +558,7 @@ CREATE TABLE IF NOT EXISTS skynet.alert_rules (
     for_duration_minutes integer DEFAULT 0 NOT NULL,
     config_slug text,
     config_version text,
-    CONSTRAINT alert_rules_condition_type_check CHECK (((condition_type)::text = ANY (ARRAY['node_offline'::text, 'sync_behind'::text, 'disk_usage'::text, 'peer_count'::text, 'cpu_usage'::text, 'memory_usage'::text, 'stale_client_version'::text, 'sync_stall'::text, 'block_divergence'::text, 'composite'::text])))
+    CONSTRAINT alert_rules_condition_type_check CHECK (((condition_type)::text = ANY (ARRAY['node_offline'::text, 'sync_behind'::text, 'disk_usage'::text, 'peer_count'::text, 'cpu_usage'::text, 'memory_usage'::text, 'stale_client_version'::text, 'sync_stall'::text, 'block_divergence'::text, 'composite'::text, 'penalty_applied'::text, 'round_timeout_rate'::text, 'quorum_margin'::text, 'gap_block_streak'::text, 'chain_tip_stale'::text, 'missed_seal_rate'::text, 'missed_seal_streak'::text])))
 );
 
 

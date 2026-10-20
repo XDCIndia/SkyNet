@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { getCurrentEpoch } from '@/lib/consensus-epoch';
+import { analyzeMissedSeals, defaultConsensusInputs, type MissedSealSummary } from '@/lib/consensus-alert-inputs';
+import { setMissedSealGauges } from '@/lib/metrics';
 
 export const dynamic = 'force-dynamic';
 
@@ -31,6 +33,13 @@ interface Validator {
   overallScore: number | null;
   /** false when there is no skynet.validator_performance row for this validator/epoch. */
   measured: boolean;
+  /**
+   * #1169: consecutive recent epochs with a solo missed seal (network-wide
+   * epochs skipped) and the count of solo-miss epochs in the window. `null`
+   * (never 0) when skynet.sealing_stats has no row for this validator.
+   */
+  missedSealStreak: number | null;
+  soloMissEpochs: number | null;
   unmeasuredReason?: string;
   lastSeen: string;
 }
@@ -132,6 +141,19 @@ export async function GET(request: NextRequest) {
     // shape. `measured`/`unmeasuredReason` follow lib/measured-contract.ts's
     // convention so a consumer can render "not measured" instead of a false
     // failing score.
+    // #1169: windowed missed-seal analysis from skynet.sealing_stats. Any
+    // failure or empty table leaves the fields null (unmeasured).
+    let sealing = new Map<string, MissedSealSummary>();
+    try {
+      const rows = await defaultConsensusInputs.sealingRows(10);
+      if (rows.measured && rows.value.length > 0) {
+        sealing = analyzeMissedSeals(rows.value).summaries;
+        setMissedSealGauges([...sealing.values()]);
+      }
+    } catch {
+      // sealing_stats unavailable — missed-seal fields stay null
+    }
+
     const validators: Validator[] = validatorResult.rows.map((v, index) => {
       const perf = performanceData.find(p => p.address.toLowerCase() === v.address.toLowerCase());
       const xdcAddress = v.address.startsWith('0x')
@@ -158,6 +180,8 @@ export async function GET(request: NextRequest) {
         gapBlocks: perf?.gap_blocks_created || 0,
         overallScore: measured ? (perf?.overall_score ?? null) : null,
         measured,
+        missedSealStreak: sealing.get(v.address.toLowerCase())?.streak ?? null,
+        soloMissEpochs: sealing.get(v.address.toLowerCase())?.soloMissEpochs ?? null,
         ...(measured ? {} : { unmeasuredReason: 'No skynet.validator_performance row for this validator/epoch (#883 — table has no writer).' }),
         lastSeen: v.collected_at
       };

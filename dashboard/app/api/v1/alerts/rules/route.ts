@@ -27,7 +27,11 @@ const AlertRuleSchema = z.object({
   name: z.string().min(1).max(100),
   description: z.string().max(500).optional(),
   nodeId: z.string().uuid().optional(),
-  conditionType: z.enum(['node_offline', 'sync_behind', 'disk_usage', 'peer_count', 'cpu_usage', 'memory_usage', 'stale_client_version', 'stall_risk', 'composite']),
+  conditionType: z.enum(['node_offline', 'sync_behind', 'disk_usage', 'peer_count', 'cpu_usage', 'memory_usage', 'stale_client_version', 'stall_risk', 'composite',
+    // #1140 / #1162 / #1169 consensus-event rules (evaluated by the ConsensusAlerts job)
+    'penalty_applied', 'round_timeout_rate', 'quorum_margin', 'gap_block_streak',
+    'chain_tip_stale', 'missed_seal_rate', 'missed_seal_streak',
+  ]),
   thresholdValue: z.number().positive(),
   durationMinutes: z.number().int().min(1).max(1440).default(5),
   severity: z.enum(['critical', 'warning', 'info']).default('warning'),
