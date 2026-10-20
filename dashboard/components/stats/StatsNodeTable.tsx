@@ -9,7 +9,13 @@ import {
   HelpCircle,
   Copy,
   ExternalLink,
+  Pin,
+  ArrowUp,
+  ArrowDown,
+  Columns3,
 } from 'lucide-react';
+import { useNodeTablePrefs } from './useNodeTablePrefs';
+import { HIDEABLE_COLUMNS, sortWithPins, type NodeSortKey } from '@/lib/node-table-prefs';
 import type { StatsNode } from '@/lib/hooks/useWebSocket';
 import { parseClient } from '@/lib/clients';
 import { diffChangedNodeKeys, nodeRowKey } from '@/lib/stats-freshness';
@@ -807,6 +813,10 @@ interface NodeTableRowProps {
   producerAddresses: ReadonlySet<string> | undefined;
   /** #946 — this row's precomputed observed-sealing state (`resolveNodeSealingState`), threaded straight into `deriveNodeRole`. */
   sealingState: ReturnType<typeof resolveNodeSealingState>;
+  /** #1148: viewer-hidden column keys (see HIDEABLE_COLUMNS). */
+  hidden: ReadonlySet<string>;
+  pinned: boolean;
+  onTogglePin: () => void;
 }
 
 /**
@@ -867,6 +877,9 @@ function NodeTableRow({
   verdict,
   producerAddresses,
   sealingState,
+  hidden,
+  pinned,
+  onTogglePin,
 }: NodeTableRowProps) {
   const rowRef = useRef<HTMLTableRowElement | null>(null);
 
@@ -919,6 +932,20 @@ function NodeTableRow({
         <td className="px-3 py-1.5">
           <button
             type="button"
+            onClick={onTogglePin}
+            aria-pressed={pinned}
+            aria-label={pinned ? `Unpin ${node.name}` : `Pin ${node.name}`}
+            title={pinned ? 'Unpin node' : 'Pin node to top'}
+            className={`inline-flex items-center justify-center hover:text-[var(--text-primary)] ${
+              pinned ? 'text-[var(--accent-blue)]' : 'text-[var(--text-tertiary)]'
+            }`}
+          >
+            <Pin className="w-3.5 h-3.5" aria-hidden="true" />
+          </button>
+        </td>
+        <td className="px-3 py-1.5">
+          <button
+            type="button"
             onClick={onToggleExpand}
             aria-expanded={expanded}
             aria-controls={expansionId}
@@ -946,9 +973,13 @@ function NodeTableRow({
             </span>
           )}
         </td>
+        {!hidden.has('source') && (
         <td className="px-3 py-1.5 whitespace-nowrap">
           <NodeSourceBadge node={node} />
         </td>
+        )}
+
+        {!hidden.has('coinbase') && (
         <td className="px-3 py-1.5 whitespace-nowrap">
           <CoinbaseCell
             node={node}
@@ -956,6 +987,9 @@ function NodeTableRow({
             explorerBaseUrl={chainCfg?.explorerBaseUrl ?? null}
           />
         </td>
+        )}
+
+        {!hidden.has('client') && (
         <td className="px-3 py-1.5 whitespace-nowrap">
           <span className="text-sm font-medium text-[var(--text-primary)]">{client.name}</span>
           {client.version && (
@@ -964,6 +998,9 @@ function NodeTableRow({
             </span>
           )}
         </td>
+        )}
+
+        {!hidden.has('block') && (
         <td className="px-3 py-1.5 font-mono-nums whitespace-nowrap">
           <span>{node.blockNumber != null ? node.blockNumber.toLocaleString() : '—'}</span>
           {behind != null && behind > 0 && (
@@ -972,6 +1009,9 @@ function NodeTableRow({
             </span>
           )}
         </td>
+        )}
+
+        {!hidden.has('committed') && (
         <td className="px-3 py-1.5 font-mono-nums whitespace-nowrap">
           {(() => {
             const lag = committedLag(node);
@@ -988,7 +1028,13 @@ function NodeTableRow({
             return <span title={title}>{lag}</span>;
           })()}
         </td>
+        )}
+
+        {!hidden.has('peers') && (
         <td className="px-3 py-1.5 font-mono-nums">{node.peers ?? '—'}</td>
+        )}
+
+        {!hidden.has('latency') && (
         <td className="px-3 py-1.5 font-mono-nums text-[var(--text-tertiary)] whitespace-nowrap">
           <span className="block">{node.latencyMs != null ? `${node.latencyMs}ms RPC` : '—'}</span>
           <span className="block text-xs">
@@ -999,9 +1045,14 @@ function NodeTableRow({
               : '—'}
           </span>
         </td>
+        )}
+
+        {!hidden.has('flags') && (
         <td className="px-3 py-1.5 whitespace-nowrap">
           <FlagsCell node={node} verdict={verdict} role={role} />
         </td>
+        )}
+
       </tr>
       {expanded && (
         <tr id={expansionId} className="bg-[var(--bg-hover)]/40">
@@ -1318,6 +1369,7 @@ interface ColumnDef {
 
 const COLUMNS: ColumnDef[] = [
   { key: 'rownum', label: '#' },
+  { key: 'pin', label: '', srOnlyLabel: 'Pin' },
   { key: 'expand', label: '', srOnlyLabel: 'Row details' },
   { key: 'node', label: 'Node' },
   { key: 'source', label: 'Source' },
@@ -1331,6 +1383,9 @@ const COLUMNS: ColumnDef[] = [
 ];
 
 const DEFAULT_PAGE_SIZE = 25;
+
+/** #1148: headers that sort (column key -> sort key). */
+const SORTABLE: Record<string, NodeSortKey> = { node: 'name', block: 'block', peers: 'peers', latency: 'latency' };
 
 export default function StatsNodeTable({
   nodes,
@@ -1429,16 +1484,15 @@ export default function StatsNodeTable({
   // (the epic's own constraint: "same table component, pre-filtered rows").
   const effectiveNodes = exceptionsFirst && !showAllNodes ? attentionResult.attentionNodes : nodes;
 
-  // Default sort: blockNumber descending, nulls last.
+  // #1148: viewer prefs — pinned rows first, then the chosen sort (default
+  // blockNumber descending, nulls last — unchanged for a fresh viewer).
+  const { prefs, togglePin, toggleColumn, setSort } = useNodeTablePrefs();
+  const pinnedSet = useMemo(() => new Set(prefs.pinned), [prefs.pinned]);
+  const hiddenSet = useMemo(() => new Set(prefs.hiddenColumns), [prefs.hiddenColumns]);
+  const visibleColumns = useMemo(() => COLUMNS.filter(c => !hiddenSet.has(c.key)), [hiddenSet]);
   const sorted = useMemo(
-    () =>
-      [...effectiveNodes].sort((a, b) => {
-        if (a.blockNumber == null && b.blockNumber == null) return 0;
-        if (a.blockNumber == null) return 1;
-        if (b.blockNumber == null) return -1;
-        return b.blockNumber - a.blockNumber;
-      }),
-    [effectiveNodes]
+    () => sortWithPins(effectiveNodes, pinnedSet, nodeRowKey, prefs.sortKey, prefs.sortDir),
+    [effectiveNodes, pinnedSet, prefs.sortKey, prefs.sortDir]
   );
 
   // #955 R6: the exceptions-only view (exceptionsFirst && !showAllNodes)
@@ -1619,25 +1673,70 @@ export default function StatsNodeTable({
           onToggle={() => setShowAllNodes(v => !v)}
         />
       )}
+      <details className="relative flex justify-end px-3 py-1.5">
+        <summary className="inline-flex items-center gap-1.5 cursor-pointer list-none text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
+          <Columns3 className="w-3.5 h-3.5" aria-hidden="true" />
+          Columns
+        </summary>
+        <div
+          role="group"
+          aria-label="Visible columns"
+          className="absolute right-3 top-full z-20 mt-1 flex flex-col gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2 text-xs"
+        >
+          {HIDEABLE_COLUMNS.map(key => (
+            <label key={key} className="inline-flex items-center gap-2 text-[var(--text-secondary)]">
+              <input
+                type="checkbox"
+                checked={!hiddenSet.has(key)}
+                onChange={() => toggleColumn(key)}
+              />
+              {COLUMNS.find(c => c.key === key)?.label ?? key}
+            </label>
+          ))}
+        </div>
+      </details>
       <table className="w-full text-sm tracking-[-0.15px]">
         <caption className="sr-only">Network nodes — block, peer, latency and consensus status per node</caption>
         <thead className="sticky top-0 bg-[var(--bg-header)] z-10">
           <tr className="border-b border-[var(--border-subtle)]">
-            {COLUMNS.map(col => (
-              <th
-                key={col.key}
-                scope="col"
-                className="px-3 py-2 text-left text-xs font-medium text-[var(--text-secondary)] whitespace-nowrap"
-              >
-                {col.srOnlyLabel ? <span className="sr-only">{col.srOnlyLabel}</span> : col.label}
-              </th>
-            ))}
+            {visibleColumns.map(col => {
+              const sk = SORTABLE[col.key];
+              const active = sk != null && prefs.sortKey === sk;
+              return (
+                <th
+                  key={col.key}
+                  scope="col"
+                  aria-sort={active ? (prefs.sortDir === 'asc' ? 'ascending' : 'descending') : undefined}
+                  className="px-3 py-2 text-left text-xs font-medium text-[var(--text-secondary)] whitespace-nowrap"
+                >
+                  {sk ? (
+                    <button
+                      type="button"
+                      onClick={() => setSort(sk)}
+                      className="inline-flex items-center gap-1 hover:text-[var(--text-primary)]"
+                    >
+                      {col.label}
+                      {active &&
+                        (prefs.sortDir === 'asc' ? (
+                          <ArrowUp className="w-3 h-3" aria-hidden="true" />
+                        ) : (
+                          <ArrowDown className="w-3 h-3" aria-hidden="true" />
+                        ))}
+                    </button>
+                  ) : col.srOnlyLabel ? (
+                    <span className="sr-only">{col.srOnlyLabel}</span>
+                  ) : (
+                    col.label
+                  )}
+                </th>
+              );
+            })}
           </tr>
         </thead>
         <tbody className="divide-y divide-[var(--border-subtle)]">
           {sorted.length === 0 && (
             <tr>
-              <td colSpan={COLUMNS.length} className="px-4 py-8 text-center text-[var(--text-tertiary)]">
+              <td colSpan={visibleColumns.length} className="px-4 py-8 text-center text-[var(--text-tertiary)]">
                 {showingAttentionEmptyState
                   ? // The AttentionModeBar above already states which of the
                     // three outcomes this is (all-clear / not-evaluable /
@@ -1657,7 +1756,7 @@ export default function StatsNodeTable({
                   chainId={group.chainId}
                   nodesOnChain={nodesByChain.get(group.chainId) ?? group.nodes}
                   latestProducer={latestProducers?.[group.chainId]}
-                  columnCount={COLUMNS.length}
+                  columnCount={visibleColumns.length}
                 />
               )}
               {group.nodes.map(node => {
@@ -1704,10 +1803,13 @@ export default function StatsNodeTable({
                     expanded={expandedKeys.has(rowKey)}
                     onToggleExpand={() => toggleExpanded(rowKey)}
                     expansionId={`stats-row-detail-${rowKey}`}
-                    columnCount={COLUMNS.length}
+                    columnCount={visibleColumns.length}
                     verdict={verdict}
                     producerAddresses={node.chainId != null ? producerAddressesByChain.get(node.chainId) : undefined}
                     sealingState={sealingState}
+                    hidden={hiddenSet}
+                    pinned={pinnedSet.has(rowKey)}
+                    onTogglePin={() => togglePin(rowKey)}
                   />
                 );
               })}
