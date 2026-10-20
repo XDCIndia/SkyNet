@@ -16,6 +16,7 @@ import { backfillTpsRecords } from '@/lib/tps-records';
 
 /** Blocks scanned per incremental run per chain (≈ 5 min at 2 s blocks). */
 const INCREMENTAL_BLOCKS = 150;
+const RPC_BATCH = 20;
 
 /** Track the last-scanned tip per chain across runs within a process lifetime.
  *  ponytail: module-level map, resets on restart — acceptable since records are persisted in DB */
@@ -54,10 +55,11 @@ export async function collectAllTpsRecords(): Promise<void> {
 
       if (fromBlock > toBlock) continue;
 
-      await backfillTpsRecords(chainId, rpcUrl, fromBlock, toBlock, 50);
+      // 20 = max JSON-RPC batch on public chain proxies (e.g. net2030's :8530).
+      await backfillTpsRecords(chainId, rpcUrl, fromBlock, toBlock, RPC_BATCH);
       lastScanned.set(chainId, toBlock);
     } catch (err) {
-      logger.error('[TpsRecordCollector] scan failed', { err, chainId });
+      logger.error('[TpsRecordCollector] scan failed', { err: err instanceof Error ? err.message : String(err), chainId });
     }
   }
 }
