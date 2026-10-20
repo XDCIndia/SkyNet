@@ -50,6 +50,11 @@ describe('fetchLatestRelease', () => {
 });
 
 describe('getClientReleaseRepos', () => {
+  it('tracks the verified default repos only', () => {
+    expect(DEFAULT_CLIENT_RELEASE_REPOS).toEqual({
+      xdc: 'XinFinOrg/XDPoSChain', geth: 'XDCIndia/go-ethereum', erigon: 'XDCIndia/erigon-xdc', reth: 'XDCIndia/reth',
+    });
+  });
   it('uses defaults, accepts a valid JSON override, ignores garbage', () => {
     expect(getClientReleaseRepos(undefined)).toBe(DEFAULT_CLIENT_RELEASE_REPOS);
     expect(getClientReleaseRepos('{"xdc":"me/fork"}')).toEqual({ xdc: 'me/fork' });

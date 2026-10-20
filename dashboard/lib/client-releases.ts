@@ -22,10 +22,10 @@ import { getFleetClientVersions, type NodeClientRow } from '@/lib/client-cve-mon
 /** client key (lib/clients parseClient key) -> GitHub repo. */
 export const DEFAULT_CLIENT_RELEASE_REPOS: Record<string, string> = {
   xdc: 'XinFinOrg/XDPoSChain',
+  geth: 'XDCIndia/go-ethereum', // GP5 fork
   erigon: 'XDCIndia/erigon-xdc',
-  reth: 'XDCIndia/reth-xdc',
-  nethermind: 'XDCIndia/nethermind-xdc',
-  besu: 'XDCIndia/besu-xdc',
+  reth: 'XDCIndia/reth',
+  // besu / nethermind publish no public releases; add via CLIENT_RELEASE_REPOS.
 };
 
 export const GITHUB_FETCH_TIMEOUT_MS = 10_000;
