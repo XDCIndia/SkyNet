@@ -11,15 +11,23 @@ import {
   listRewardShortfalls,
   normalizeAddress,
   rewardRowToCsvLine,
-  rewardWeiToUsd,
+  rowRewardUsd,
   REWARD_CSV_HEADERS,
-  sumRewardWei,
   syncRewardsFromChain,
   weiToXdcString,
   EpochReward,
   RewardShortfall,
 } from '@/lib/reward-ledger';
 import { toXdcAddress } from '@/lib/ui-utils';
+import {
+  aggregateDaily,
+  annotateRewardRows,
+  buildDailyRewardsCsv,
+  dateRangeToEpochs,
+  parseDateParam,
+  resolveTimezone,
+  StatementUnavailableError,
+} from '@/lib/reward-statement';
 
 export const dynamic = 'force-dynamic';
 
@@ -48,6 +56,12 @@ function rangeFilenameSuffix(sinceEpoch: number | null, untilEpoch: number | nul
  *                 scope the statement to an epoch range (#738)
  *   format=pdf  — PDF reward statement over the same rows and epoch range
  *                 (epoch rows + totals + fiat provenance)
+ *   from, to    — inclusive calendar dates (YYYY-MM-DD) mapped to an epoch
+ *                 range in `tz` (IANA name, default UTC; 400 when invalid).
+ *                 Intersected with sinceEpoch/untilEpoch when both are given (#1163)
+ *   aggregate=daily — group rows per local day (JSON `daily`, CSV daily totals)
+ *   Every row carries rewardDay, priceUsd (that day's xdc_price_daily price;
+ *   spot fallback marked priceSource `spot:*`, else `unavailable`).
  *   /efficiency — reward efficiency score: realized vs theoretical with
  *                 miss-cost attribution (Issue #738)
  *
@@ -92,14 +106,62 @@ export async function GET(
       if (!Number.isFinite(parsed) || parsed < 0) return NaN;
       return parsed;
     };
-    const sinceEpoch = parseEpochParam('sinceEpoch');
-    const untilEpoch = parseEpochParam('untilEpoch');
-    if (Number.isNaN(sinceEpoch) || Number.isNaN(untilEpoch)) {
+    const sinceParam = parseEpochParam('sinceEpoch');
+    const untilParam = parseEpochParam('untilEpoch');
+    if (Number.isNaN(sinceParam) || Number.isNaN(untilParam)) {
       return NextResponse.json(
         { success: false, error: 'Invalid sinceEpoch/untilEpoch filter' },
         { status: 400 },
       );
     }
+
+    // Calendar-date range + timezone (#1163).
+    const tz = resolveTimezone(searchParams.get('tz'));
+    if (tz == null) {
+      return NextResponse.json(
+        { success: false, error: 'Invalid tz (expected an IANA timezone name, e.g. Asia/Kolkata)' },
+        { status: 400 },
+      );
+    }
+    const fromRaw = searchParams.get('from');
+    const toRaw = searchParams.get('to');
+    const from = fromRaw == null ? null : parseDateParam(fromRaw);
+    const to = toRaw == null ? null : parseDateParam(toRaw);
+    if ((fromRaw != null && !from) || (toRaw != null && !to) || (from && to && from > to)) {
+      return NextResponse.json(
+        { success: false, error: 'Invalid from/to (expected YYYY-MM-DD, from <= to)' },
+        { status: 400 },
+      );
+    }
+    const aggregate = searchParams.get('aggregate');
+    if (aggregate != null && aggregate !== 'daily') {
+      return NextResponse.json(
+        { success: false, error: 'Invalid aggregate (expected daily)' },
+        { status: 400 },
+      );
+    }
+    let sinceEpoch = sinceParam;
+    let untilEpoch = untilParam;
+    let epochMapping: 'indexed' | 'estimated' | null = null;
+    if (from || to) {
+      try {
+        const mapped = await dateRangeToEpochs({ from, to, tz });
+        epochMapping = mapped.mapping;
+        if (mapped.sinceEpoch != null) {
+          sinceEpoch = sinceEpoch == null ? mapped.sinceEpoch : Math.max(sinceEpoch, mapped.sinceEpoch);
+        }
+        if (mapped.untilEpoch != null) {
+          untilEpoch = untilEpoch == null ? mapped.untilEpoch : Math.min(untilEpoch, mapped.untilEpoch);
+        }
+      } catch (error) {
+        if (error instanceof StatementUnavailableError) {
+          return NextResponse.json({ success: false, error: error.message }, { status: 503 });
+        }
+        throw error;
+      }
+    }
+    const dateQuery =
+      (from ? `&from=${from}` : '') + (to ? `&to=${to}` : '') + (from || to || searchParams.has('tz') ? `&tz=${encodeURIComponent(tz)}` : '');
 
     // Optional USD price feed — never fails the request.
     const quote = await getXdcPriceQuote();
@@ -108,18 +170,18 @@ export async function GET(
     // CSV export: stream recorded rows (no pagination) — tax export.
     // sinceEpoch/untilEpoch scope the statement to an epoch range (#738).
     if (format === 'csv') {
-      return streamRewardsCsv(address, priceUsd, {
-        sinceEpoch: sinceEpoch ?? undefined,
-        untilEpoch: untilEpoch ?? undefined,
-      });
+      const rows = await annotateRewardRows(
+        await collectRows(address, { sinceEpoch: sinceEpoch ?? undefined, untilEpoch: untilEpoch ?? undefined }),
+        { tz, quote },
+      );
+      return rewardsCsvResponse(address, rows, priceUsd, aggregate === 'daily', sinceEpoch, untilEpoch);
     }
 
     // PDF export: ledger statement with fiat provenance (same rows + range
     // as the CSV export, #738).
     if (format === 'pdf') {
       const range = { sinceEpoch: sinceEpoch ?? undefined, untilEpoch: untilEpoch ?? undefined };
-      const rows: EpochReward[] = [];
-      for await (const row of iterateEpochRewards(address, 500, range)) rows.push(row);
+      const rows = await annotateRewardRows(await collectRows(address, range), { tz, quote });
       const rangeLabel =
         sinceEpoch != null || untilEpoch != null
           ? ` (epochs ${sinceEpoch ?? '…'}-${untilEpoch ?? '…'})`
@@ -172,13 +234,27 @@ export async function GET(
     // efficiency endpoint honor the same sinceEpoch/untilEpoch filter.
     const rangeQuery =
       (sinceEpoch != null ? `&sinceEpoch=${sinceEpoch}` : '') +
-      (untilEpoch != null ? `&untilEpoch=${untilEpoch}` : '');
+      (untilEpoch != null ? `&untilEpoch=${untilEpoch}` : '') +
+      dateQuery;
 
     // null => migration 117/151 not applied yet: degrade to chain-only payload.
     const persisted = result !== null;
     const rewards = result?.rewards ?? (chainAvailable ? chainRewards : []);
     const total = result?.total ?? rewards.length;
-    const totals = computeRewardTotals(rewards, priceUsd);
+    const pricedRewards = await annotateRewardRows(rewards, { tz, quote });
+    const totals = computeRewardTotals(pricedRewards, priceUsd);
+    const daily =
+      aggregate === 'daily'
+        ? aggregateDaily(
+            await annotateRewardRows(
+              await collectRows(address, {
+                sinceEpoch: sinceEpoch ?? undefined,
+                untilEpoch: untilEpoch ?? undefined,
+              }),
+              { tz, quote },
+            ),
+          )
+        : undefined;
 
     // Shortfall history: persisted table when migrated, else this sync's
     // in-memory detections. Degrades to [] without failing the request.
@@ -191,10 +267,10 @@ export async function GET(
         data: {
           address,
           xdcAddress: toXdcAddress(address),
-          rewards: rewards.map((r) => ({
+          rewards: pricedRewards.map((r) => ({
             ...r,
             rewardXdc: weiToXdcString(r.rewardWei),
-            rewardUsd: rewardWeiToUsd(r.rewardWei, priceUsd),
+            rewardUsd: rowRewardUsd(r, priceUsd),
             expectedRewardXdc:
               r.expectedRewardWei != null ? weiToXdcString(r.expectedRewardWei) : null,
             shortfallPct: computeShortfallPct(r.rewardWei, r.expectedRewardWei),
@@ -202,6 +278,9 @@ export async function GET(
           totals,
           shortfalls,
           shortfallCount: shortfalls.length,
+          tz,
+          epochMapping,
+          ...(daily ? { daily } : {}),
           chainAvailable,
           currentEpoch,
           persisted: persisted && chainPersisted,
@@ -237,67 +316,66 @@ export async function GET(
   }
 }
 
-/**
- * Stream the reward ledger for an address as CSV (RFC 4180, CRLF line
- * endings). Rows are pulled from the DB in pages via an async generator, so
- * memory stays flat regardless of ledger size. A trailing TOTAL row carries
- * bigint-exact wei sums for tax reconciliation. `range` scopes the export
- * to an epoch window (Issue #738).
- */
-async function streamRewardsCsv(
+async function collectRows(
   address: string,
+  range: { sinceEpoch?: number; untilEpoch?: number },
+): Promise<EpochReward[]> {
+  const rows: EpochReward[] = [];
+  for await (const row of iterateEpochRewards(address, 500, range)) rows.push(row);
+  return rows;
+}
+
+/**
+ * Reward ledger for an address as CSV (RFC 4180, CRLF line endings). Each row
+ * carries its reward day and per-day price (#1163). A trailing TOTAL row
+ * carries bigint-exact wei sums for tax reconciliation; `daily` swaps the
+ * per-epoch rows for per-day totals. `sinceEpoch`/`untilEpoch` only scope the
+ * file name (rows are already range-filtered).
+ */
+function rewardsCsvResponse(
+  address: string,
+  rows: EpochReward[],
   priceUsd: number | null,
-  range: { sinceEpoch?: number; untilEpoch?: number } = {},
-): Promise<Response> {
-  const encoder = new TextEncoder();
-  const filename = `xdc-rewards-${address.slice(0, 10)}${rangeFilenameSuffix(range.sinceEpoch ?? null, range.untilEpoch ?? null)}.csv`;
+  daily: boolean,
+  sinceEpoch: number | null,
+  untilEpoch: number | null,
+): Response {
+  const filename = `xdc-rewards-${address.slice(0, 10)}${rangeFilenameSuffix(sinceEpoch, untilEpoch)}${daily ? '-daily' : ''}.csv`;
 
-  const stream = new ReadableStream<Uint8Array>({
-    async start(controller) {
-      try {
-        controller.enqueue(encoder.encode(REWARD_CSV_HEADERS.join(',') + '\r\n'));
+  let body: string;
+  if (daily) {
+    body = buildDailyRewardsCsv(aggregateDaily(rows));
+  } else {
+    const lines: string[] = [REWARD_CSV_HEADERS.join(',')];
+    for (const row of rows) lines.push(rewardRowToCsvLine(row, rowRewardUsd(row, priceUsd)));
+    if (rows.length > 0) {
+      const totals = computeRewardTotals(rows, priceUsd);
+      lines.push(
+        [
+          'TOTAL',
+          '',
+          '',
+          totals.totalRewardWei,
+          totals.totalRewardXdc,
+          totals.totalRewardUsd ?? '',
+          '',
+          '',
+          `${rows.length} epochs`,
+          totals.firstEpoch != null && totals.lastEpoch != null
+            ? `epochs ${totals.firstEpoch}-${totals.lastEpoch}`
+            : '',
+          '',
+          '',
+          '',
+        ]
+          .map(csvEscapeField)
+          .join(','),
+      );
+    }
+    body = lines.join('\r\n') + '\r\n';
+  }
 
-        let count = 0;
-        let totalWei = '0';
-        let firstEpoch: number | null = null;
-        let lastEpoch: number | null = null;
-
-        for await (const row of iterateEpochRewards(address, 500, range)) {
-          controller.enqueue(
-            encoder.encode(rewardRowToCsvLine(row, rewardWeiToUsd(row.rewardWei, priceUsd)) + '\r\n'),
-          );
-          totalWei = sumRewardWei([totalWei, row.rewardWei]);
-          firstEpoch = firstEpoch == null ? row.epoch : Math.min(firstEpoch, row.epoch);
-          lastEpoch = lastEpoch == null ? row.epoch : Math.max(lastEpoch, row.epoch);
-          count++;
-        }
-
-        if (count > 0) {
-          const totalsLine = [
-            'TOTAL',
-            '',
-            '',
-            totalWei,
-            weiToXdcString(totalWei),
-            rewardWeiToUsd(totalWei, priceUsd) ?? '',
-            '',
-            '',
-            `${count} epochs`,
-            firstEpoch != null && lastEpoch != null ? `epochs ${firstEpoch}-${lastEpoch}` : '',
-          ]
-            .map(csvEscapeField)
-            .join(',');
-          controller.enqueue(encoder.encode(totalsLine + '\r\n'));
-        }
-
-        controller.close();
-      } catch (error) {
-        controller.error(error);
-      }
-    },
-  });
-
-  return new Response(stream, {
+  return new Response(body, {
     headers: {
       'Content-Type': 'text/csv; charset=utf-8',
       'Content-Disposition': `attachment; filename="${filename}"`,

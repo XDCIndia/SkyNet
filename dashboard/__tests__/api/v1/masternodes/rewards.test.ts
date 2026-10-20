@@ -8,6 +8,18 @@ import {
   iterateEpochRewards,
 } from '@/lib/reward-ledger';
 
+// No DB in unit tests: annotate rows with an empty price table (spot fallback).
+vi.mock('@/lib/reward-statement', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/reward-statement')>();
+  return {
+    ...actual,
+    dateRangeToEpochs: vi.fn(async () => ({ sinceEpoch: 100, untilEpoch: 150, mapping: 'indexed' })),
+    annotateRewardRows: vi.fn(async (rows: any[], o: any) =>
+      actual.applyDailyPrices(rows, new Map(), new Map(), o.tz, o.quote),
+    ),
+  };
+});
+
 vi.mock('@/lib/reward-ledger', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/reward-ledger')>();
   return {
@@ -71,12 +83,12 @@ describe('GET /api/v1/masternodes/[address]/rewards — range-scoped exports (#7
     const csv = await res.text();
     const lines = csv.split('\r\n').filter(Boolean);
     expect(lines[0]).toBe(
-      'address,epoch,checkpoint_block,reward_wei,reward_xdc,reward_usd,expected_wei,shortfall_pct,source,recorded_at',
+      'address,epoch,checkpoint_block,reward_wei,reward_xdc,reward_usd,expected_wei,shortfall_pct,source,recorded_at,reward_date,price_usd,price_source',
     );
     // Every exported row is present, then a bigint-exact TOTAL row.
     expect(lines[1]).toContain('100,90000,83000000000000000000,83,8.30');
     expect(lines[2]).toContain('101,90900,17000000000000000000,17,1.70');
-    expect(lines[3]).toBe('TOTAL,,,100000000000000000000,100,10.00,,,2 epochs,epochs 100-101');
+    expect(lines[3]).toBe('TOTAL,,,100000000000000000000,100,10.00,,,2 epochs,epochs 100-101,,,');
   });
 
   it('exports an open-ended range (untilEpoch only)', async () => {
@@ -123,5 +135,40 @@ describe('GET /api/v1/masternodes/[address]/rewards — range-scoped exports (#7
     );
     expect(res.status).toBe(400);
     expect(mockIterate).not.toHaveBeenCalled();
+  });
+
+  it('maps from/to/tz to an epoch range intersected with explicit epochs (#1163)', async () => {
+    const res = await callGet(
+      `/api/v1/masternodes/${MN_A}/rewards?format=csv&live=0&from=2026-01-01&to=2026-01-31&tz=Asia/Kolkata&untilEpoch=120`,
+    );
+    expect(res.status).toBe(200);
+    expect(mockIterate).toHaveBeenCalledWith(MN_A, 500, { sinceEpoch: 100, untilEpoch: 120 });
+  });
+
+  it('returns 400 for an invalid tz, bad dates, from > to, and bad aggregate (#1163)', async () => {
+    for (const q of [
+      'tz=Not/AZone',
+      'from=2026-13-01',
+      'from=2026-02-01&to=2026-01-01',
+      'aggregate=weekly',
+    ]) {
+      const res = await callGet(`/api/v1/masternodes/${MN_A}/rewards?format=csv&live=0&${q}`);
+      expect(res.status, q).toBe(400);
+    }
+    expect(mockIterate).not.toHaveBeenCalled();
+  });
+
+  it('exports per-day totals with aggregate=daily whose sums equal the row sums (#1163)', async () => {
+    mockIterate.mockReturnValue(
+      rows([
+        makeRow({ epoch: 100, checkpointBlock: 100 * EPOCH_LENGTH, rewardWei: '83000000000000000000' }),
+        makeRow({ epoch: 101, checkpointBlock: 101 * EPOCH_LENGTH, rewardWei: '17000000000000000000' }),
+      ]),
+    );
+    const res = await callGet(`/api/v1/masternodes/${MN_A}/rewards?format=csv&live=0&aggregate=daily`);
+    const lines = (await res.text()).split('\r\n').filter(Boolean);
+    expect(res.headers.get('Content-Disposition')).toContain('-daily.csv');
+    expect(lines[0]).toBe('address,day,epochs,reward_wei,reward_xdc,price_usd,reward_usd,price_source');
+    expect(lines[lines.length - 1]).toBe('TOTAL,,2,100000000000000000000,100,,10.00,');
   });
 });
