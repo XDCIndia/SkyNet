@@ -23,7 +23,8 @@ export function latestMasternodeSnapshots(
     `SELECT DISTINCT ON (address)
             LOWER(address) AS address, status, stake_xdc, epoch, round
        FROM skynet.masternode_snapshots
-      WHERE epoch = (SELECT MAX(epoch) FROM skynet.masternode_snapshots)
+      WHERE chain_id = 50
+        AND epoch = (SELECT MAX(epoch) FROM skynet.masternode_snapshots WHERE chain_id = 50)
       ORDER BY address, collected_at DESC
       LIMIT $1`,
     [limit]

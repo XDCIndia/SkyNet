@@ -2,6 +2,8 @@ import { V1_NODES_LIST_SQL, V1_NODES_KEYSET_SQL } from '@/lib/db/queries/node-me
 import { NextRequest, NextResponse } from 'next/server';
 import { query, queryOne } from '@/lib/db';
 import { authenticateRequest } from '@/lib/auth';
+import { parseChainIdParam } from '@/lib/validation';
+import { getChainConfig } from '@/lib/chains';
 import { decodeCursor, buildPage, invalidCursorResponse } from '@/lib/pagination';
 
 // Hits Postgres at request time — must never be pre-rendered at build.
@@ -55,7 +57,18 @@ export async function GET(request: NextRequest) {
     // #139 — pagination: cap limit at 200, default 50; offset defaults to 0
     const limit   = Math.min(Math.max(1, parseInt(searchParams.get('limit')  || '50',  10)), 200);
     const offset  = Math.max(0,                parseInt(searchParams.get('offset') || '0',   10));
-    const network = searchParams.get('network');
+    // #1192 G5: ?chainId=<id> -> the chain's network name ('mainnet'/'apothem' for
+    // 50/51, 'chain-<id>' otherwise). An explicit ?network= wins. A chainId that
+    // is present but invalid is a 400, never a silent "all chains".
+    const rawChainId = searchParams.get('chainId')?.trim() || null;
+    const chainIdParam = rawChainId === null ? null : parseChainIdParam(rawChainId);
+    if (rawChainId !== null && chainIdParam === null) {
+      return NextResponse.json(
+        { success: false, error: 'chainId must be a positive integer within int32 range' },
+        { status: 400 }
+      );
+    }
+    const network = searchParams.get('network') ?? (chainIdParam !== null ? getChainConfig(chainIdParam).network : null);
     const rawCursor = searchParams.get('cursor');
     const decoded = rawCursor ? decodeCursor(rawCursor) : null;
     if (rawCursor && !decoded) return invalidCursorResponse();

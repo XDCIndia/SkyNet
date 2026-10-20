@@ -17,7 +17,7 @@ import {
 import { useNodeTablePrefs } from './useNodeTablePrefs';
 import { HIDEABLE_COLUMNS, sortWithPins, type NodeSortKey } from '@/lib/node-table-prefs';
 import type { StatsNode } from '@/lib/hooks/useWebSocket';
-import { parseClient } from '@/lib/clients';
+import { parseClient, parseClientBuild } from '@/lib/clients';
 import { diffChangedNodeKeys, nodeRowKey } from '@/lib/stats-freshness';
 import { getChainConfig, listChains } from '@/lib/chains';
 import { deriveNodeSource, nodeSourceInfo } from '@/lib/node-source';
@@ -901,6 +901,8 @@ function NodeTableRow({
 
   const chainCfg = node.chainId != null ? getChainConfig(node.chainId) : null;
   const client = parseClient(node.clientVersion, node.clientType);
+  // #1192 G4: version label = client_version build tag + commit, not the ethstats name.
+  const build = parseClientBuild(node.clientVersion);
   // #942 part 1 / #946 — see deriveNodeRole's own doc comment for why
   // coinbase membership alone never asserts sealing, and why self-reported
   // mining alone never does either.
@@ -993,8 +995,11 @@ function NodeTableRow({
         <td className="px-3 py-1.5 whitespace-nowrap">
           <span className="text-sm font-medium text-[var(--text-primary)]">{client.name}</span>
           {client.version && (
-            <span className="block text-xs font-mono text-[var(--text-tertiary)] max-w-[160px] truncate">
-              {client.version}
+            <span
+              className="block text-xs font-mono text-[var(--text-tertiary)] max-w-[200px] truncate"
+              title={build?.commit ? `${build.tag} · commit ${build.commit}` : build?.tag}
+            >
+              {build?.label ?? client.version}
             </span>
           )}
         </td>

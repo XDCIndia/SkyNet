@@ -33,6 +33,7 @@
 import { query } from './db';
 import { logger } from './logger';
 import { scheduleJob } from './job-monitor';
+import { MASTERNODE_SNAPSHOT_CHAIN_ID } from './xdpos-panel';
 import {
   fetchMasternodeData,
   parseStakeXdc,
@@ -78,14 +79,14 @@ export async function collectMasternodeSnapshot(
 
   // Batch upsert. One row per candidate: (address, epoch) is unique
   // (migration 122), so a re-run within the same epoch updates in place.
-  const columnsPerRow = 8;
+  const columnsPerRow = 9;
   const values: unknown[] = [];
   const placeholders: string[] = [];
 
   candidates.forEach((c, i) => {
     const base = i * columnsPerRow;
     placeholders.push(
-      `($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6}, $${base + 7}, $${base + 8})`,
+      `($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6}, $${base + 7}, $${base + 8}, $${base + 9})`,
     );
     values.push(
       c.address.toLowerCase(),
@@ -96,14 +97,15 @@ export async function collectMasternodeSnapshot(
       data.round,
       data.blockNumber,
       new Date(),
+      MASTERNODE_SNAPSHOT_CHAIN_ID,
     );
   });
 
   await query(
     `INSERT INTO skynet.masternode_snapshots
-       (address, status, owner, stake_xdc, epoch, round, block_number, collected_at)
+       (address, status, owner, stake_xdc, epoch, round, block_number, collected_at, chain_id)
      VALUES ${placeholders.join(', ')}
-     ON CONFLICT (address, epoch) DO UPDATE SET
+     ON CONFLICT (chain_id, address, epoch) DO UPDATE SET
        status        = EXCLUDED.status,
        owner         = EXCLUDED.owner,
        stake_xdc     = EXCLUDED.stake_xdc,

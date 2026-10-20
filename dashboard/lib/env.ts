@@ -55,6 +55,8 @@ const envSchema = z.object({
   // #1142: each may be a comma-separated list of URLs (failover); a single URL is unchanged.
   XDC_RPC_URL: urlList.default('https://rpc.xdc.network'),
   XDC_APOTHEM_RPC_URL: urlList.default('https://rpc.apothem.network'),
+  // #1192: net2030 has no public default; unset = no live RPC for chain 2030.
+  XDC_NET2030_RPC_URL: urlList.optional(),
   RPC_URL: z.string().optional(),
   ERIGON_RPC_URL: z.string().optional(),
   GETH_RPC_URL: z.string().optional(),

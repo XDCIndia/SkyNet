@@ -10,6 +10,7 @@ import {
   resolveEpochLength,
   matchValidatorToCoinbase,
   truncateValidatorAddress,
+  CEIL_QUORUM_CHAIN_IDS,
   COINBASE_MATCH_CAVEAT,
   LIVE_QUORUM_BASIS_NOTE,
   OBSERVED_PRODUCER_BASIS_NOTE,
@@ -750,7 +751,7 @@ export default function XdposConsensusPanel({
               <div className="mt-1 flex items-center gap-1.5 flex-wrap">
                 <LiveMeasuredTag />
                 <span title={LIVE_QUORUM_BASIS_NOTE} className="text-xs text-[var(--text-tertiary)]">
-                  ⌊2n/3⌋+1 of the live active set — formula, not chain-reported
+                  {CEIL_QUORUM_CHAIN_IDS.has(chainId) ? '⌈2n/3⌉' : '⌊2n/3⌋+1'} of the live active set — formula, not chain-reported
                 </span>
               </div>
               <span className="block text-xs text-[var(--text-tertiary)] mt-0.5">
@@ -793,8 +794,14 @@ export default function XdposConsensusPanel({
                 · {data.validatorSet.value.standby} standby · {data.validatorSet.value.penalized} penalized
               </span>
               <span className="block text-xs text-[var(--text-tertiary)] mt-0.5">
-                epoch {data.validatorSet.value.epoch.toLocaleString()} (mainnet only)
+                epoch {data.validatorSet.value.epoch.toLocaleString()}
+                {chainId === 50 ? ' (mainnet only)' : ''}
               </span>
+              {data.validatorSet.value.addresses && data.validatorSet.value.addresses.length > 0 && (
+                <span className="block text-xs font-mono text-[var(--text-tertiary)] mt-0.5 break-all">
+                  Seated: {data.validatorSet.value.addresses.map((a) => truncateAddress(a)).join(', ')}
+                </span>
+              )}
             </p>
           ) : (
             <UnmeasuredChip reason={data.validatorSet.reason} />

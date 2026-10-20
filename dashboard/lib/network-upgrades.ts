@@ -187,3 +187,33 @@ export function computeUpgradeEta(
   if (blocksRemaining <= 0) return null;
   return { blocksRemaining, etaSeconds: Math.round(blocksRemaining * avgBlockTimeSeconds) };
 }
+
+export interface ForkStatus {
+  chainId: number;
+  label: string;
+  tip: number | null;
+  /** Latest upgrade whose block <= tip (ties: the last listed). null when tip unknown or none active. */
+  active: NetworkUpgrade | null;
+  /** Earliest scheduled upgrade with block > tip. */
+  next: NetworkUpgrade | null;
+  /** Activation block of the "Amsterdam" upgrade (EIP-7928 BAL), or null. */
+  amsterdamBlock: number | null;
+}
+
+/** Active + next fork for a chain at `tip` (#1192 G2). undefined for chains without a schedule. */
+export function forkStatus(chainId: number, tip: number | null): ForkStatus | undefined {
+  const s = getNetworkSchedule(chainId);
+  if (!s) return undefined;
+  let active: NetworkUpgrade | null = null;
+  let next: NetworkUpgrade | null = null;
+  if (tip !== null) {
+    for (const u of s.upgrades) {
+      if (u.block === null) continue;
+      if (u.block <= tip) {
+        if (!active || u.block >= (active.block as number)) active = u;
+      } else if (!next || u.block < (next.block as number)) next = u;
+    }
+  }
+  const amsterdamBlock = s.upgrades.find((u) => u.name === 'Amsterdam')?.block ?? null;
+  return { chainId, label: s.label, tip, active, next, amsterdamBlock };
+}

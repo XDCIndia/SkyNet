@@ -41,6 +41,7 @@ export async function getCurrentEpoch(): Promise<CurrentEpoch | null> {
   const row = await queryOne<{ epoch: number; round: number | null; block_number: number | null }>(`
     SELECT epoch, round, block_number
     FROM skynet.masternode_snapshots
+    WHERE chain_id = 50
     ORDER BY epoch DESC, block_number DESC NULLS LAST, collected_at DESC
     LIMIT 1
   `);

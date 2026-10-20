@@ -42,7 +42,7 @@ export async function collectOperatorAttributionInputs(): Promise<OperatorAttrib
     queryAll(
       `SELECT DISTINCT ON (address) address, owner
        FROM skynet.masternode_snapshots
-       WHERE owner IS NOT NULL
+       WHERE chain_id = 50 AND owner IS NOT NULL
          AND collected_at >= NOW() - INTERVAL '${OWNER_WINDOW}'
        ORDER BY address, collected_at DESC`,
     ),

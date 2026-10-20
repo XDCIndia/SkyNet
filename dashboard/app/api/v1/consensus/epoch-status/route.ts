@@ -88,7 +88,8 @@ export async function GET(request: NextRequest) {
           COUNT(*) as total_masternodes,
           COUNT(CASE WHEN status = 'active' THEN 1 END) as active_masternodes
         FROM skynet.masternode_snapshots
-        WHERE epoch = (SELECT MAX(epoch) FROM skynet.masternode_snapshots)
+        WHERE chain_id = 50
+          AND epoch = (SELECT MAX(epoch) FROM skynet.masternode_snapshots WHERE chain_id = 50)
       `);
       if (masternodeResult.rows.length > 0 && masternodeResult.rows[0].total_masternodes !== null) {
         const total = parseInt(masternodeResult.rows[0].total_masternodes);

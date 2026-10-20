@@ -58,7 +58,7 @@ async function getValidatorSetChanges(currentEpoch: number): Promise<ValidatorSe
     const result = await query(
       `SELECT DISTINCT ON (epoch, address) epoch, address
        FROM skynet.masternode_snapshots
-       WHERE epoch >= $1 AND address IS NOT NULL
+       WHERE chain_id = 50 AND epoch >= $1 AND address IS NOT NULL
        ORDER BY epoch, address, collected_at DESC`,
       [currentEpoch - RECENT_EPOCHS]
     );

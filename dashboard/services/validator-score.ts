@@ -415,7 +415,7 @@ async function getStakeTrend(address: string): Promise<number | null> {
   const rows = await queryAll<{ stake_xdc: string | null; collected_at: string }>(
     `SELECT stake_xdc, collected_at
      FROM skynet.masternode_snapshots
-     WHERE LOWER(address) = $1 AND collected_at > NOW() - ($2 || ' days')::interval
+     WHERE chain_id = 50 AND LOWER(address) = $1 AND collected_at > NOW() - ($2 || ' days')::interval
      ORDER BY collected_at ASC`,
     [address, String(STAKE_TREND_DAYS)]
   );
@@ -566,7 +566,7 @@ export async function getValidatorHistory(
        date_trunc('day', collected_at)::date::text AS bucket,
        AVG(stake_xdc)::text AS stake
      FROM skynet.masternode_snapshots
-     WHERE LOWER(address) = $1 AND collected_at > NOW() - ($2 || ' days')::interval
+     WHERE chain_id = 50 AND LOWER(address) = $1 AND collected_at > NOW() - ($2 || ' days')::interval
      GROUP BY 1
      ORDER BY 1 ASC`,
     [address, String(safeDays)]

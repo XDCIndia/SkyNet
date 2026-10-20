@@ -353,7 +353,7 @@ async function getReadiness(currentEpoch: number): Promise<WarRoomReadiness> {
      FROM (
        SELECT DISTINCT ON (address) address, status
        FROM skynet.masternode_snapshots
-       WHERE epoch = $1
+       WHERE chain_id = 50 AND epoch = $1
        ORDER BY address, collected_at DESC
      ) current_set`,
     [currentEpoch],
@@ -381,7 +381,7 @@ async function getReadiness(currentEpoch: number): Promise<WarRoomReadiness> {
      LEFT JOIN (
        SELECT DISTINCT ON (address) address, status
        FROM skynet.masternode_snapshots
-       WHERE epoch = $1
+       WHERE chain_id = 50 AND epoch = $1
        ORDER BY address, collected_at DESC
      ) ms ON LOWER(ms.address) = LOWER(vp.address)
      WHERE vp.epoch_number = $1

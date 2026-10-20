@@ -913,6 +913,20 @@ ALTER SEQUENCE skynet.block_divergence_events_id_seq OWNED BY skynet.block_diver
 
 
 --
+-- Name: block_bal_presence; Type: TABLE; Schema: skynet; Owner: -
+--
+
+CREATE TABLE IF NOT EXISTS skynet.block_bal_presence (
+    chain_id integer NOT NULL,
+    block_number bigint NOT NULL,
+    has_bal boolean NOT NULL,
+    bal_hash text,
+    observed_at timestamp with time zone DEFAULT now() NOT NULL,
+    PRIMARY KEY (chain_id, block_number)
+);
+
+
+--
 -- Name: block_propagation; Type: TABLE; Schema: skynet; Owner: -
 --
 
@@ -3429,7 +3443,8 @@ CREATE TABLE IF NOT EXISTS skynet.masternode_snapshots (
     epoch integer,
     round integer,
     block_number bigint,
-    collected_at timestamp with time zone DEFAULT now()
+    collected_at timestamp with time zone DEFAULT now(),
+    chain_id integer DEFAULT 50 NOT NULL
 );
 
 
@@ -8832,11 +8847,11 @@ ALTER TABLE ONLY skynet.masternode_scores
 
 
 --
--- Name: masternode_snapshots masternode_snapshots_address_epoch_key; Type: CONSTRAINT; Schema: skynet; Owner: -
+-- Name: masternode_snapshots masternode_snapshots_chain_address_epoch_key; Type: CONSTRAINT; Schema: skynet; Owner: -
 --
 
 ALTER TABLE ONLY skynet.masternode_snapshots
-    ADD CONSTRAINT masternode_snapshots_address_epoch_key UNIQUE (address, epoch);
+    ADD CONSTRAINT masternode_snapshots_chain_address_epoch_key UNIQUE (chain_id, address, epoch);
 
 
 --
@@ -10727,6 +10742,13 @@ CREATE INDEX IF NOT EXISTS idx_issues_type ON skynet.issues USING btree (type);
 --
 
 CREATE INDEX IF NOT EXISTS idx_marketplace_listings_category ON skynet.marketplace_listings USING btree (status, category, created_at DESC);
+
+
+--
+-- Name: idx_masternode_snapshots_chain_epoch; Type: INDEX; Schema: skynet; Owner: -
+--
+
+CREATE INDEX IF NOT EXISTS idx_masternode_snapshots_chain_epoch ON skynet.masternode_snapshots USING btree (chain_id, epoch DESC);
 
 
 --

@@ -12,6 +12,7 @@ import ClientChainMatrix from '@/components/stats/ClientChainMatrix';
 import ChainClientStrip from '@/components/stats/ChainClientStrip';
 import XdposConsensusPanel from '@/components/stats/XdposConsensusPanel';
 import BlockPropagationPanel from '@/components/stats/BlockPropagationPanel';
+import ForkBalPanel from '@/components/stats/ForkBalPanel';
 import ChainLivenessBanner from '@/components/stats/ChainLivenessBanner';
 import StatsCharts from '@/components/stats/StatsCharts';
 import { LoadingState } from '@/components/ui/LoadingState';
@@ -724,6 +725,12 @@ export default function StatsPageContent({
                 latestProducer={latestProducers[chartChainId]}
                 coinbaseCounts={coinbasesByChain[chartChainId]}
               />
+            )}
+
+            {/* #1192 G2/G3: active + next fork and the EIP-7928 BAL strip; renders
+                nothing for chains without a block-gated fork schedule. */}
+            {chartChainId != null && (
+              <ForkBalPanel chainId={chartChainId} chainLabel={networkLabel(chartChainId)} />
             )}
 
             {/* ②a.6 Block propagation panel (#913 phase 4) — chain-scoped like
