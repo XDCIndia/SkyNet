@@ -827,9 +827,74 @@ paths:
       responses:
         '200':
           description: Success
+  /api/v1/admin/ingest-denylist:
+    get:
+      summary: List admin ingest denylist
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Submit admin ingest denylist
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+  /api/v1/admin/ingest-denylist/{id}:
+    delete:
+      summary: Delete admin ingest denylist
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
   /api/v1/admin/jobs/status:
     get:
       summary: List admin jobs status
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+  /api/v1/admin/nodes/{id}/approve:
+    post:
+      summary: Submit admin nodes approve
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+  /api/v1/admin/nodes/{id}/signing:
+    post:
+      summary: Submit admin nodes signing
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+  /api/v1/admin/nodes/pending:
+    get:
+      summary: List admin nodes pending
       description: Auto-generated scaffold — hand-fill request/response details.
       tags: [v1]
       responses:
