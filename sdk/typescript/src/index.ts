@@ -35,6 +35,8 @@ export interface SkyNetClientOptions {
   keyLabel?: string;
   /** Auto-flush the usage buffer after this many events (default 50). */
   meterFlushThreshold?: number;
+  /** Custom fetch implementation (tests, proxies). Defaults to global fetch. */
+  fetch?: typeof fetch;
 }
 
 export interface UsageEvent {
@@ -76,6 +78,7 @@ export class SkyNetClient {
   private readonly timeoutMs: number;
   private readonly keyLabel?: string;
   private readonly meterFlushThreshold: number;
+  private readonly fetchImpl: typeof fetch;
   private usageBuffer: UsageEvent[] = [];
 
   constructor(options: SkyNetClientOptions) {
@@ -85,6 +88,7 @@ export class SkyNetClient {
     this.timeoutMs = options.timeoutMs ?? 10_000;
     this.keyLabel = options.keyLabel;
     this.meterFlushThreshold = options.meterFlushThreshold ?? 50;
+    this.fetchImpl = options.fetch ?? ((...a) => fetch(...a));
   }
 
   // ── Core request helper ──────────────────────────────────────────────
@@ -105,7 +109,7 @@ export class SkyNetClient {
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
     let status = 0;
     try {
-      const res = await fetch(url, {
+      const res = await this.fetchImpl(url, {
         method,
         headers,
         body: body === undefined ? undefined : JSON.stringify(body),
@@ -199,5 +203,28 @@ export class SkyNetClient {
     const params = new URLSearchParams({ window });
     if (key) params.set('key', key);
     return this.get<T>(`/api/v1/developer/usage?${params.toString()}`);
+  }
+
+  /** GET /api/v1/nodes/:id */
+  getNode<T = unknown>(id: string): Promise<T> {
+    return this.get<T>(`/api/v1/nodes/${encodeURIComponent(id)}`);
+  }
+
+  /** GET /api/v1/alerts (requires an API key). */
+  getAlerts<T = unknown>(query: { status?: string; severity?: string; limit?: number } = {}): Promise<T> {
+    const params = new URLSearchParams();
+    for (const [k, v] of Object.entries(query)) if (v !== undefined) params.set(k, String(v));
+    const qs = params.toString();
+    return this.get<T>(`/api/v1/alerts${qs ? `?${qs}` : ''}`);
+  }
+
+  /** GET /api/v1/masternodes/:address */
+  getMasternode<T = unknown>(address: string): Promise<T> {
+    return this.get<T>(`/api/v1/masternodes/${encodeURIComponent(address)}`);
+  }
+
+  /** GET /api/v1/consensus/epoch-status (epoch, progress, averageBlockTime). */
+  getEpochStatus<T = unknown>(): Promise<T> {
+    return this.get<T>('/api/v1/consensus/epoch-status');
   }
 }
