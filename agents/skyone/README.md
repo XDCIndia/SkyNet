@@ -48,6 +48,27 @@ Peer auto-injection (`./agent.sh --add-peers`) fetches healthy peers from
 | Nethermind  | 7072     |
 | Reth XDC    | 8588     |
 
+## Request signing (#1152)
+
+Set `XDCNET_SIGNING_SECRET` (needs `openssl`) to sign every API call with
+`X-Skynet-Timestamp` and `X-Skynet-Signature`, the same scheme as the Go agent
+(HMAC-SHA256 over `METHOD\nPATH\nTS\nsha256hex(body)`). Unset = bearer only.
+The path signed is the URL path of `SKYNET_API_URL` + endpoint, so it must be
+the path the server sees. Note that `openssl -hmac` puts the secret on the
+process command line for a few milliseconds.
+
+## Host health (#1170 #1179 #1180 #1181 #1182 #1184)
+
+Each heartbeat adds a `hostHealth` object (same fields as the Go agent's
+`host_health`, see `agent/README.md`): PSI, load, swap, OOM delta, datadir
+disk busy %, inodes and read-only state, network error/drop/retransmit rates,
+conntrack and fd headroom, client process and `systemctl show` unit state,
+boot time, temperature, EDAC, md RAID and NVMe wear (`smartctl`, cached 10
+min). Unmeasurable signals are omitted. Rate state lives in
+`$XDC_STATE_DIR/hosthealth.prev`. Disable with `SKYNET_HOST_HEALTH=false`.
+Create `/var/lib/xdcnet-agent/maintenance` (or `XDCNET_MAINTENANCE_FILE`) at
+least 2 minutes before a planned reboot to suppress the reboot alert.
+
 ## Source
 
 Originally from [XDC-Node-Setup](https://github.com/XDCIndia/XDC-Node-Setup/blob/main/docker/skynet-agent.sh).

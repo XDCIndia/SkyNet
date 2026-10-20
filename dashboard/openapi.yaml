@@ -4491,6 +4491,20 @@ paths:
       responses:
         '200':
           description: Success
+  /api/v1/nodes/{id}/host-health:
+    get:
+      summary: List nodes host health
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
   /api/v1/nodes/{id}/logs:
     post:
       summary: Upload node logs

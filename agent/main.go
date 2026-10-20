@@ -77,6 +77,10 @@ type Heartbeat struct {
 	// failed, the node has zero peers, or this isn't a peer-detail tick
 	// (sent every 5th heartbeat — see sendHeartbeat's heartbeatCount).
 	PeerDetails *PeerDetails `json:"peer_details,omitempty"`
+	// HostHealth carries saturation, filesystem, network, client process/unit,
+	// boot-time and hardware telemetry; nil when disabled. Every sub-field is
+	// optional: an unmeasurable signal is omitted, never zero-filled.
+	HostHealth *HostHealth `json:"host_health,omitempty"`
 }
 
 // HostMetrics is a single host-metric sample. Throughput/rate fields
@@ -311,6 +315,9 @@ func main() {
 	samplingTier := flag.String("sampling-tier", SamplingTierStandard, "Sampling tier: standard (per-heartbeat) or high (sub-heartbeat aggregates, #667)")
 	highResInterval := flag.Duration("high-res-interval", defaultHighResInterval, "Sample interval in the high sampling tier (#667)")
 	metricsAddr := flag.String("metrics-addr", "", "Serve Prometheus /metrics and /healthz on this address; a bare port binds 127.0.0.1 (default: disabled, #1178)")
+	signingSecretFlag := flag.String("signing-secret", "", "HMAC secret for opt-in request signing; must match the API key's signing_secret (or set XDCNET_SIGNING_SECRET, #1152)")
+	hostHealthOn := flag.Bool("host-health", true, "Collect host health telemetry: saturation, fs, network, client process/unit, boot time, hardware (#1170 #1179 #1180 #1181 #1182 #1184)")
+	datadirFlag := flag.String("datadir", "", "Client datadir override for fs/IO health (default: discovered, then /; or XDCNET_DATADIR)")
 	check := flag.Bool("check", false, "Validate configuration and probe the node RPC and dashboard, then exit non-zero on failure (#1153)")
 	// `skynet-agent validate [flags]` is an alias for `--check`.
 	if len(os.Args) > 1 && os.Args[1] == "validate" {
@@ -321,6 +328,17 @@ func main() {
 		*metricsAddr = os.Getenv("SKYNET_AGENT_METRICS_ADDR")
 	}
 	*metricsAddr = normalizeMetricsAddr(*metricsAddr)
+
+	signingSecret = *signingSecretFlag
+	if signingSecret == "" {
+		signingSecret = os.Getenv("XDCNET_SIGNING_SECRET")
+	}
+	if v := os.Getenv("XDCNET_HOST_HEALTH"); v == "false" || v == "0" || v == "off" {
+		*hostHealthOn = false
+	}
+	if *datadirFlag == "" {
+		*datadirFlag = os.Getenv("XDCNET_DATADIR")
+	}
 
 	if *nodeID == "" {
 		if v := os.Getenv("XDCNET_NODE_ID"); v != "" {
@@ -501,6 +519,10 @@ func main() {
 	}
 
 	collector := NewCollector()
+	if *hostHealthOn {
+		hostHealthMon = NewHostHealthMonitor(*datadirFlag)
+		log.Printf("Host health telemetry enabled")
+	}
 
 	// Store-and-forward buffer (#666): heartbeats that fail to deliver are
 	// spooled to disk and replayed in order once the endpoint recovers.
@@ -652,7 +674,13 @@ func (e *authError) Error() string {
 // other non-2xx statuses are logged but treated as final (re-sending a
 // malformed/rejected payload would never succeed).
 func postJSON(endpoint string, body []byte) error {
-	resp, err := httpClient.Post(endpoint, "application/json", bytes.NewReader(body))
+	req, err := http.NewRequest(http.MethodPost, endpoint, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	signRequest(req, body, time.Now())
+	resp, err := httpClient.Do(req)
 	if err != nil {
 		return err
 	}
@@ -679,6 +707,7 @@ func postHeartbeat(endpoint, apiKey string, body []byte) error {
 	if apiKey != "" {
 		req.Header.Set("Authorization", "Bearer "+apiKey)
 	}
+	signRequest(req, body, time.Now())
 	resp, err := httpClient.Do(req)
 	if err != nil {
 		return err
@@ -762,6 +791,9 @@ func sendHeartbeat(collector *Collector, xdc *xdcClient, rpcFailures *int, rpcNo
 	}
 	if highRes != nil {
 		hb.HighRes = highRes.Report(time.Now())
+	}
+	if hostHealthMon != nil {
+		hb.HostHealth = hostHealthMon.Collect(time.Now(), hb.Client)
 	}
 
 	// Blockchain health from the local XDC JSON-RPC (#416).

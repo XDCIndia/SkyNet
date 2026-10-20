@@ -110,7 +110,18 @@ api_call() {
     local args=(-s -m 15 -X "$method" "${SKYNET_API}${endpoint}" -H "Content-Type: application/json")
     [[ -n "$auth_key" ]] && args+=(-H "Authorization: Bearer ${auth_key}")
     [[ -n "$data" ]] && args+=(-d "$data")
-    
+    # #1152: opt-in HMAC request signing, matches dashboard/lib/ingest/request-guard.ts
+    if [[ -n "${XDCNET_SIGNING_SECRET:-}" ]] && command -v openssl >/dev/null 2>&1; then
+        local sig_ts sig_path sig_body_hash sig
+        sig_ts=$(date +%s)
+        sig_path="${SKYNET_API}${endpoint}"
+        sig_path="${sig_path#*://}"; sig_path="/${sig_path#*/}"; sig_path="${sig_path%%\?*}"
+        sig_body_hash=$(printf '%s' "$data" | openssl dgst -sha256 -hex | awk '{print $NF}')
+        sig=$(printf '%s\n%s\n%s\n%s' "$(printf '%s' "$method" | tr '[:lower:]' '[:upper:]')" "$sig_path" "$sig_ts" "$sig_body_hash" \
+            | openssl dgst -sha256 -hmac "$XDCNET_SIGNING_SECRET" -hex | awk '{print $NF}')
+        args+=(-H "X-Skynet-Timestamp: ${sig_ts}" -H "X-Skynet-Signature: ${sig}")
+    fi
+
     curl "${args[@]}" 2>/dev/null || echo '{"error":"connection_failed"}'
 }
 
@@ -437,6 +448,175 @@ register_node() {
 }
 
 #==============================================================================
+# Host health (#1170 #1179 #1180 #1181 #1182 #1184)
+#
+# Emits the heartbeat "hostHealth" object (same fields as agent/hosthealth.go).
+# Contract: an unmeasurable signal is OMITTED, never zero-filled, and nothing
+# here may fail the heartbeat. Opt out with SKYNET_HOST_HEALTH=false.
+# /proc and /sys roots are overridable (HH_PROC / HH_SYS) so tests can use fixtures.
+#==============================================================================
+HH_PROC="${HH_PROC:-/proc}"
+HH_SYS="${HH_SYS:-/sys}"
+HH_STATE="${HH_STATE:-${XDC_STATE_DIR}/hosthealth.prev}"
+
+# hh_emit KEY VALUE — print "KEY=VALUE" only when VALUE is non-empty.
+# Strings are prefixed with "@" via hh_emit_s so jq keeps them as strings.
+hh_emit()   { [[ -n "${2:-}" ]] && printf '%s=%s\n' "$1" "$2"; return 0; }
+hh_emit_s() { [[ -n "${2:-}" ]] && printf '%s=@%s\n' "$1" "$2"; return 0; }
+
+hh_prev_get() { # KEY -> previous value or empty
+    [[ -f "$HH_STATE" ]] && awk -F= -v k="$1" '$1==k{print $2}' "$HH_STATE" 2>/dev/null | tail -1
+    return 0
+}
+
+collect_host_health() {
+    [[ "${SKYNET_HOST_HEALTH:-true}" == "false" ]] && { echo '{}'; return 0; }
+    local now; now=$(date +%s)
+    local cur="" f p_t
+    mkdir -p "$(dirname "$HH_STATE")" 2>/dev/null || true
+    local datadir="${XDCNET_DATADIR:-${XDC_DATA:-/root/xdcchain}}"
+    [[ -d "$datadir" ]] || datadir="/"
+
+    {
+        # boot / uptime (#1181 scope: unexpected-reboot detection)
+        hh_emit boot_time "$(awk '/^btime /{print $2}' "$HH_PROC/stat" 2>/dev/null)"
+        hh_emit uptime_sec "$(awk '{print $1}' "$HH_PROC/uptime" 2>/dev/null)"
+        [[ -e "${XDCNET_MAINTENANCE_FILE:-/var/lib/xdcnet-agent/maintenance}" ]] && echo "planned_maintenance=true"
+
+        # saturation (#1179)
+        for r in cpu io memory; do
+            hh_emit "saturation.psi_${r}_some_pct" "$(awk '$1=="some"{sub("avg10=","",$2); print $2}' "$HH_PROC/pressure/$r" 2>/dev/null)"
+        done
+        read -r l1 l5 _ < "$HH_PROC/loadavg" 2>/dev/null || true
+        hh_emit saturation.load1 "${l1:-}"; hh_emit saturation.load5 "${l5:-}"
+        hh_emit saturation.swap_used_pct "$(awk '/^SwapTotal:/{t=$2} /^SwapFree:/{f=$2} END{if(t!="") printf "%.2f", (t>0)?(t-f)/t*100:0}' "$HH_PROC/meminfo" 2>/dev/null)"
+        local oom prev_oom
+        oom=$(awk '$1=="oom_kill"{print $2}' "$HH_PROC/vmstat" 2>/dev/null)
+        prev_oom=$(hh_prev_get oom)
+        [[ -n "$oom" && -n "$prev_oom" && "$oom" -ge "$prev_oom" ]] && hh_emit saturation.oom_kills_delta "$((oom - prev_oom))"
+        [[ -n "$oom" ]] && cur+="oom=$oom"$'\n'
+
+        # filesystem holding the datadir + its block device (#1180, #1179 IO)
+        local mnt src opts dev
+        read -r mnt src opts < <(findmnt -no TARGET,SOURCE,OPTIONS -T "$datadir" 2>/dev/null) || true
+        if [[ -n "${mnt:-}" ]]; then
+            hh_emit_s filesystem.fs_mountpoint "$mnt"; hh_emit_s filesystem.fs_device "$src"
+            if [[ ",${opts:-}," == *,ro,* ]]; then echo "filesystem.fs_readonly=true"; else echo "filesystem.fs_readonly=false"; fi
+            dev=$(basename "$(readlink -f "$src" 2>/dev/null || echo "$src")")
+        fi
+        local inodes
+        inodes=$(df -i "$datadir" 2>/dev/null | awk 'NR==2 && $2>0 {printf "%.2f %d", $3/$2*100, $4}')
+        [[ -n "$inodes" ]] && { hh_emit filesystem.inodes_used_pct "${inodes% *}"; hh_emit filesystem.inodes_free "${inodes#* }"; }
+        if [[ -n "${dev:-}" ]]; then
+            local ds ios rms wms iot; ds=$(awk -v d="$dev" '$3==d{print $4+$8, $7, $11, $13}' "$HH_PROC/diskstats" 2>/dev/null)
+            if [[ -n "$ds" ]]; then
+                read -r ios rms wms iot <<<"$ds"
+                cur+="disk_ios=$ios"$'\n'"disk_ms=$((rms + wms))"$'\n'"disk_iot=$iot"$'\n'
+                local p_ios p_ms p_iot p_t
+                p_ios=$(hh_prev_get disk_ios); p_ms=$(hh_prev_get disk_ms); p_iot=$(hh_prev_get disk_iot); p_t=$(hh_prev_get t)
+                if [[ -n "$p_iot" && -n "$p_t" && "$now" -gt "$p_t" && "$iot" -ge "$p_iot" && "$ios" -ge "$p_ios" ]]; then
+                    hh_emit saturation.io_util_pct "$(awk -v a="$iot" -v b="$p_iot" -v dt="$((now - p_t))" 'BEGIN{v=(a-b)/(dt*1000)*100; if(v>100)v=100; printf "%.2f", v}')"
+                    hh_emit saturation.io_await_ms "$(awk -v a="$((rms + wms))" -v b="$p_ms" -v n="$((ios - p_ios))" 'BEGIN{printf "%.2f", (n>0)?(a-b)/n:0}')"
+                fi
+            fi
+        fi
+
+        # network (#1182): all non-loopback, non-virtual interfaces combined
+        local nd
+        nd=$(awk -F'[: ]+' 'NR>2{n=$2; if(n=="lo"||n~/^(veth|docker|br-|virbr|cni|flannel|cali|tun|tap)/)next; rp+=$4;re+=$5;rd+=$6;tp+=$12;te+=$13;td+=$14} END{if(NR>2) print rp,re,rd,tp,te,td}' "$HH_PROC/net/dev" 2>/dev/null)
+        if [[ -n "$nd" ]]; then
+            cur+="net=$nd"$'\n'
+            local pn; pn=$(hh_prev_get net)
+            if [[ -n "$pn" ]]; then
+                awk -v c="$nd" -v p="$pn" 'BEGIN{split(c,a," ");split(p,b," ");
+                    for(i=1;i<=6;i++) if(a[i]<b[i]) exit;
+                    drp=a[3]-b[3]+a[6]-b[6]; rxp=a[1]-b[1]; txp=a[4]-b[4]; rxe=a[2]-b[2]; txe=a[5]-b[5];
+                    printf "network.net_rx_err_pct=%.2f\n", (rxp+rxe>0)?rxe/(rxp+rxe)*100:0;
+                    printf "network.net_tx_err_pct=%.2f\n", (txp+txe>0)?txe/(txp+txe)*100:0;
+                    printf "network.net_drop_pct=%.2f\n", (rxp+txp+drp>0)?drp/(rxp+txp+drp)*100:0}'
+            fi
+        fi
+        local tcp; tcp=$(awk '/^Tcp:/{ if(!h){for(i=1;i<=NF;i++){if($i=="RetransSegs")r=i; if($i=="OutSegs")o=i} h=1} else if(r&&o) print $r, $o}' "$HH_PROC/net/snmp" 2>/dev/null)
+        if [[ -n "$tcp" ]]; then
+            cur+="tcp=$tcp"$'\n'
+            local pt; pt=$(hh_prev_get tcp)
+            [[ -n "$pt" ]] && hh_emit network.tcp_retrans_pct "$(awk -v c="$tcp" -v p="$pt" 'BEGIN{split(c,a," ");split(p,b," "); if(a[2]>b[2]&&a[1]>=b[1]) printf "%.2f",(a[1]-b[1])/(a[2]-b[2])*100}')"
+        fi
+        local cc cm
+        cc=$(cat "$HH_PROC/sys/net/netfilter/nf_conntrack_count" 2>/dev/null) || cc=""
+        cm=$(cat "$HH_PROC/sys/net/netfilter/nf_conntrack_max" 2>/dev/null) || cm=""
+        [[ -n "$cc" && -n "$cm" && "$cm" -gt 0 ]] && hh_emit network.conntrack_used_pct "$(awk -v a="$cc" -v m="$cm" 'BEGIN{printf "%.2f", a/m*100}')"
+        local fa fm
+        fa=$(awk '{print $1}' "$HH_PROC/sys/fs/file-nr" 2>/dev/null) || fa=""
+        fm=$(cat "$HH_PROC/sys/fs/file-max" 2>/dev/null) || fm=""
+        [[ -n "$fa" && -n "$fm" && "$fm" -gt 0 ]] && hh_emit network.fd_used_pct "$(awk -v a="$fa" -v m="$fm" 'BEGIN{printf "%.2f", a/m*100}')"
+
+        # client process + unit (#1170, #1181)
+        local pid; pid=$(pgrep -x XDC 2>/dev/null | head -1) || pid=""
+        if [[ -n "$pid" && -r "$HH_PROC/$pid/stat" ]]; then
+            hh_emit client_process.pid "$pid"
+            local ticks start
+            read -r ticks start < <(sed 's/^.*) //' "$HH_PROC/$pid/stat" | awk '{print $12+$13, $20}') || true
+            local p_ticks; p_ticks=$(hh_prev_get ticks); p_t=$(hh_prev_get t)
+            [[ -n "${ticks:-}" ]] && cur+="ticks=$ticks"$'\n'
+            [[ -n "${ticks:-}" && -n "$p_ticks" && -n "$p_t" && "$now" -gt "$p_t" && "$ticks" -ge "$p_ticks" ]] && \
+                hh_emit client_process.cpu_pct "$(awk -v a="$ticks" -v b="$p_ticks" -v dt="$((now - p_t))" 'BEGIN{printf "%.2f",(a-b)/100/dt*100}')"
+            hh_emit client_process.rss_bytes "$(awk '/^VmRSS:/{print $2*1024}' "$HH_PROC/$pid/status" 2>/dev/null)"
+            hh_emit client_process.threads "$(awk '/^Threads:/{print $2}' "$HH_PROC/$pid/status" 2>/dev/null)"
+            hh_emit client_process.open_fds "$(ls "$HH_PROC/$pid/fd" 2>/dev/null | wc -l | tr -d ' ')"
+            local bt; bt=$(awk '/^btime /{print $2}' "$HH_PROC/stat" 2>/dev/null)
+            if [[ -n "$bt" && -n "${start:-}" ]]; then
+                hh_emit client_process.start_time "$((bt + start / 100))"
+                hh_emit client_process.uptime_sec "$((now - bt - start / 100))"
+            fi
+            local unit
+            unit=$(awk -F: '{n=split($3,s,"/"); if(s[n] ~ /^[A-Za-z0-9:_.@-]+\.service$/) u=s[n]} END{print u}' "$HH_PROC/$pid/cgroup" 2>/dev/null)
+            if [[ -n "$unit" ]] && command -v systemctl >/dev/null 2>&1; then
+                local show; show=$(timeout 3 systemctl show "$unit" -p ActiveState,SubState,NRestarts,ActiveEnterTimestamp,Result 2>/dev/null) || show=""
+                if [[ -n "$show" ]]; then
+                    hh_emit_s client_unit.manager systemd; hh_emit_s client_unit.unit "$unit"
+                    hh_emit_s client_unit.active_state "$(sed -n 's/^ActiveState=//p' <<<"$show")"
+                    hh_emit_s client_unit.sub_state "$(sed -n 's/^SubState=//p' <<<"$show")"
+                    hh_emit_s client_unit.result "$(sed -n 's/^Result=//p' <<<"$show")"
+                    hh_emit_s client_unit.active_enter_ts "$(sed -n 's/^ActiveEnterTimestamp=//p' <<<"$show")"
+                    hh_emit client_unit.n_restarts "$(sed -n 's/^NRestarts=//p' <<<"$show")"
+                fi
+            fi
+        fi
+
+        # hardware (#1184): absent tools or paths => field omitted
+        hh_emit hardware.temp_max_c "$(cat "$HH_SYS"/class/hwmon/hwmon*/temp*_input "$HH_SYS"/class/thermal/thermal_zone*/temp 2>/dev/null | awk '$1>-50000 && $1<=150000 && (m==""||$1>m){m=$1} END{if(m!="") printf "%.1f", m/1000}')"
+        compgen -G "$HH_SYS/devices/system/edac/mc/mc*/ue_count" >/dev/null && \
+            hh_emit hardware.ecc_uncorrectable "$(cat "$HH_SYS"/devices/system/edac/mc/mc*/ue_count 2>/dev/null | awk '{s+=$1} END{print s+0}')"
+        [[ -r "$HH_PROC/mdstat" ]] && hh_emit hardware.raid_degraded "$(awk '/blocks/ && match($0,/\[[U_]+\]$/){ if (substr($0,RSTART,RLENGTH) ~ /_/) n++ } END{print n+0}' "$HH_PROC/mdstat")"
+        if command -v smartctl >/dev/null 2>&1; then
+            local cache="${HH_STATE}.smart" cnow; cnow=$now
+            if [[ ! -f "$cache" || $((cnow - $(stat -c %Y "$cache" 2>/dev/null || echo 0))) -ge 600 ]]; then
+                : > "$cache" 2>/dev/null || true
+                for f in "$HH_SYS"/class/nvme/nvme*; do
+                    [[ -e "$f" ]] || continue
+                    timeout 2 smartctl -j -a "/dev/$(basename "$f")" 2>/dev/null \
+                        | jq -r '.nvme_smart_health_information_log | select(.percentage_used != null) | "\(.percentage_used) \(.critical_warning // 0)"' >> "$cache" 2>/dev/null || true
+                done
+            fi
+            local sm; sm=$(sort -rn "$cache" 2>/dev/null | head -1)
+            [[ -n "$sm" ]] && { hh_emit hardware.nvme_percentage_used "${sm% *}"; hh_emit hardware.nvme_critical_warning "${sm#* }"; }
+        fi
+    } 2>/dev/null > "${HH_STATE}.out.$$" || true
+
+    # persist counters for the next heartbeat's deltas, then assemble JSON
+    printf '%st=%s\n' "$cur" "$now" > "$HH_STATE" 2>/dev/null || true
+    jq -Rn 'reduce inputs as $l ({};
+        ($l | capture("^(?<k>[^=]+)=(?<v>.*)$")?) as $c
+        | if $c == null then . else
+          setpath($c.k | split("."); $c.v | if startswith("@") then .[1:]
+              elif . == "true" then true elif . == "false" then false
+              else (tonumber? // .) end) end)' < "${HH_STATE}.out.$$" 2>/dev/null || echo '{}'
+    rm -f "${HH_STATE}.out.$$" 2>/dev/null || true
+    return 0
+}
+
+#==============================================================================
 # Collect Metrics
 #==============================================================================
 collect_metrics() {
@@ -686,6 +866,7 @@ collect_metrics() {
         --arg genesisNetwork "$genesis_network" \
         --argjson genesisMismatch "$genesis_mismatch" \
         --arg timestamp "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+        --argjson hostHealth "$(collect_host_health 2>/dev/null || echo '{}')" \
         '{
             nodeId: $nodeId,
             chainId: $chainId,
@@ -720,7 +901,9 @@ collect_metrics() {
             startupParams: $startupParams,
             genesis: {hash: $genesisHash, network: $genesisNetwork, mismatch: $genesisMismatch},
             timestamp: $timestamp
-        } | if .syncProgress == null then del(.syncProgress) else . end'
+            ,hostHealth: $hostHealth
+        } | if .syncProgress == null then del(.syncProgress) else . end
+          | if (.hostHealth | length) == 0 then del(.hostHealth) else . end'
 }
 
 #==============================================================================

@@ -13,6 +13,8 @@ import { chainIdForNetwork } from '@/lib/chain-id';
 import { getChainConfig } from '@/lib/chains';
 import { configDriftSchema, recordConfigDrift } from '@/lib/config-drift';
 import { normalizeHeartbeatBody } from '@/lib/heartbeat-normalize';
+import { parseHostHealth } from '@/lib/host-health';
+import { insertHostHealth } from '@/lib/db/queries/host-health';
 
 // Zod schema for heartbeat request body — validates at the API boundary (#164)
 const HeartbeatSchema = z.object({
@@ -97,6 +99,11 @@ const HeartbeatSchema = z.object({
   // 'config_drift' alert.
   configDrift: configDriftSchema.optional(),
   config_drift: configDriftSchema.optional(),
+  // #1170/#1179-#1184: agent host-health block. Validated and clamped by
+  // parseHostHealth (lib/host-health.ts), which never throws, so a malformed
+  // field cannot reject the heartbeat.
+  hostHealth: z.unknown().optional(),
+  host_health: z.unknown().optional(),
 });
 
 type HeartbeatBody = z.infer<typeof HeartbeatSchema>;
@@ -420,6 +427,22 @@ export async function POST(request: NextRequest) {
           await client.query('ROLLBACK TO SAVEPOINT sp_config_drift');
           if (!driftErr?.message?.includes('does not exist')) {
             console.error('[heartbeat] Failed to persist config drift:', driftErr?.message);
+          }
+        }
+      }
+
+      // #1170/#1179-#1184: persist the agent's host-health block (rate-limited
+      // per node). Non-fatal and SAVEPOINT-scoped — migration 265 may not be
+      // applied yet, and this must never abort the heartbeat cycle.
+      const hostHealth = parseHostHealth(body.hostHealth ?? body.host_health);
+      if (hostHealth) {
+        await client.query('SAVEPOINT sp_host_health');
+        try {
+          await insertHostHealth((text: string, params?: unknown[]) => client.query(text, params), nodeId, hostHealth);
+        } catch (hhErr: any) {
+          await client.query('ROLLBACK TO SAVEPOINT sp_host_health');
+          if (!hhErr?.message?.includes('does not exist')) {
+            console.error('[heartbeat] Failed to persist host health:', hhErr?.message);
           }
         }
       }
