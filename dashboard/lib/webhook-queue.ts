@@ -25,6 +25,7 @@ import { logger } from '@/lib/logger';
 import { reportJobRun } from '@/lib/job-monitor';
 import { guardedFetch, GuardedFetchRefusedError } from '@/lib/guarded-fetch';
 import { recordDelivery } from '@/lib/channel-health';
+import { startSpan, formatTraceparent } from '@/lib/otel';
 
 export const WEBHOOK_SIGNATURE_HEADER = 'X-SkyNet-Signature';
 export const WEBHOOK_DELIVERY_HEADER = 'X-SkyNet-Delivery';
@@ -162,12 +163,15 @@ interface AttemptOutcome {
  */
 async function attemptDelivery(row: WebhookDeliveryRow): Promise<AttemptOutcome> {
   const t0 = Date.now();
+  // #1134: span + traceparent per delivery (no-op unless OTLP is configured).
+  const span = startSpan('webhook.delivery', { attributes: { 'webhook.delivery_id': row.id } });
   try {
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
       'User-Agent': USER_AGENT,
       [WEBHOOK_DELIVERY_HEADER]: row.id,
     };
+    if (span.context.sampled) headers.traceparent = formatTraceparent(span.context);
     if (row.signature) headers[WEBHOOK_SIGNATURE_HEADER] = row.signature;
 
     const res = await guardedFetch(row.url, {
@@ -179,6 +183,9 @@ async function attemptDelivery(row: WebhookDeliveryRow): Promise<AttemptOutcome>
     });
 
     const text = await res.text().catch(() => '');
+    span.setAttribute('http.status_code', res.status);
+    if (res.status >= 300) span.setError(`status ${res.status}`);
+    span.end();
     return {
       ok: res.status >= 200 && res.status < 300,
       responseStatus: res.status,
@@ -191,6 +198,8 @@ async function attemptDelivery(row: WebhookDeliveryRow): Promise<AttemptOutcome>
     // inside guardedFetch — no double-logging needed here, just fold it
     // into the same failure/retry path as any other delivery error.
     const error = err instanceof GuardedFetchRefusedError ? err.message : toError(err).message;
+    span.setError(error);
+    span.end();
     return {
       ok: false,
       responseStatus: null,
