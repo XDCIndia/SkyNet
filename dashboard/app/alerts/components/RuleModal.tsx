@@ -25,6 +25,7 @@ export function RuleModal({ rule, channels, preselectedNodeId, preselectedNodeNa
     severity: rule?.severity || 'warning',
     isActive: rule?.isActive ?? true,
     channelIds: rule?.channels.map(c => c.id) || [],
+    runbookUrl: rule?.runbookUrl || '',
   });
   const [saving, setSaving] = useState(false);
   // #284 — inline error state; modal stays open and form is preserved on failure
@@ -40,7 +41,12 @@ export function RuleModal({ rule, channels, preselectedNodeId, preselectedNodeNa
     try {
       const url = '/api/v1/alerts/rules';
       const method = rule ? 'PUT' : 'POST';
-      const body = rule ? { ...form, id: rule.id } : form;
+      // #1172: blank = default runbook for the condition type. On create the
+      // field is omitted when blank so the request works before migration 247.
+      const { runbookUrl, ...rest } = form;
+      const body = rule
+        ? { ...rest, runbookUrl: runbookUrl.trim(), id: rule.id }
+        : runbookUrl.trim() ? { ...rest, runbookUrl: runbookUrl.trim() } : rest;
 
       const res = await fetch(url, {
         method,
@@ -184,6 +190,19 @@ export function RuleModal({ rule, channels, preselectedNodeId, preselectedNodeNa
                 className="w-full px-3 py-2 bg-[var(--bg-hover)] border border-[var(--border-subtle)] rounded-xl text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)]"
               />
             </div>
+          </div>
+
+          <div>
+            <label htmlFor="alert-runbook-url" className="block text-sm font-medium text-[var(--text-secondary)] mb-1">Runbook URL</label>
+            <input
+              id="alert-runbook-url"
+              type="url"
+              value={form.runbookUrl}
+              onChange={e => setForm({ ...form, runbookUrl: e.target.value })}
+              placeholder="https://... (blank = default for this condition type)"
+              maxLength={2048}
+              className="w-full px-3 py-2 bg-[var(--bg-hover)] border border-[var(--border-subtle)] rounded-xl text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)]"
+            />
           </div>
 
           <div>

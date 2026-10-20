@@ -26,6 +26,7 @@ import { DiagnosisPanel } from './components/shared';
 import { ActiveAlertsTab } from './components/ActiveAlertsTab';
 import { RulesTab } from './components/RulesTab';
 import { ChannelsTab } from './components/ChannelsTab';
+import { TemplateModal } from './components/TemplateModal';
 import { HistoryTab } from './components/HistoryTab';
 import { DeliveriesTab } from './components/DeliveriesTab';
 import { WatchesTab } from './components/WatchesTab';
@@ -88,6 +89,22 @@ export default function AlertsPage() {
     nodeName: string;
     alertTitle: string;
   } | null>(null);
+
+  const [templateChannel, setTemplateChannel] = useState<AlertChannel | null>(null);
+
+  // #1165 -- clear an auto-paused channel's failure state.
+  const handleResumeChannel = useCallback(async (channelId: string) => {
+    try {
+      const res = await fetchWithAdminAuth(`/api/v1/alerts/channels/${channelId}/resume`, { method: 'POST' });
+      if (res.ok) {
+        setChannels(prev => prev.map(c => c.id === channelId
+          ? { ...c, pausedAt: null, consecutiveFailures: 0, lastError: null }
+          : c));
+      }
+    } catch (err) {
+      console.error('Error resuming channel:', err);
+    }
+  }, []);
 
   const handleTestChannel = useCallback(async (channelId: string) => {
     setTestResults((prev: Record<string, TestResult>) => ({ ...prev, [channelId]: 'pending' }));
@@ -516,6 +533,8 @@ export default function AlertsPage() {
             onEditChannel={(channel) => { setEditingChannel(channel); setShowChannelModal(true); }}
             onDeleteChannel={handleDeleteChannel}
             onTestChannel={handleTestChannel}
+            onResumeChannel={handleResumeChannel}
+            onEditTemplate={setTemplateChannel}
           />
         )}
 
@@ -576,6 +595,10 @@ export default function AlertsPage() {
             fetchData();
           }}
         />
+      )}
+
+      {templateChannel && (
+        <TemplateModal channel={templateChannel} onClose={() => setTemplateChannel(null)} />
       )}
 
       {/* Channel Modal */}

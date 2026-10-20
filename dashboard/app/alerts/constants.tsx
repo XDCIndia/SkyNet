@@ -22,6 +22,8 @@ export interface AlertRule {
   severity: 'critical' | 'warning' | 'info';
   isActive: boolean;
   channels: Array<{ id: string; name: string; channelType: string }>;
+  /** #1172: per-rule runbook link; blank/absent = default for the condition type. */
+  runbookUrl?: string | null;
   createdAt: string;
 }
 
@@ -31,6 +33,10 @@ export interface AlertChannel {
   channelType: 'telegram' | 'email' | 'webhook';
   config: any;
   isActive: boolean;
+  /** #1165 delivery health; absent until migration 245 is applied. */
+  consecutiveFailures?: number;
+  lastError?: string | null;
+  pausedAt?: string | null;
 }
 
 export interface AlertHistory {
