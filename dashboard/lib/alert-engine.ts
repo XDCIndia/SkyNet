@@ -53,6 +53,10 @@
  *      engine loop skips them; the default-OFF ConsensusAlerts job
  *      (JOB_CONSENSUS_ALERTS_ENABLED) runs them through runAlertEngine
  *      ({ onlyConsensus: true }). Resolution sends a resolved notice.
+ *  11. clock_skew (#1149): median of the heartbeat clock_offset_ms over the
+ *      rule window; needs >= 3 samples, so a node reporting nothing never fires.
+ *  12. fireOneShotAlert (#1158 fork countdown, #1159 watchlist): deduped
+ *      one-shot events through the same delivery path.
  */
 
 import { query } from '@/lib/db';
@@ -81,7 +85,8 @@ import {
   describeCompositeExpression,
   expressionRequiresMetrics,
 } from './alert-expressions';
-import { latestSamplesWithNodes, syncStalledNodes, divergentBlockHashes } from '@/lib/db/queries/node-metrics-internal';
+import { latestSamplesWithNodes, syncStalledNodes, divergentBlockHashes, clockOffsetMedians } from '@/lib/db/queries/node-metrics-internal';
+import { evaluateClockSkew } from './clock-skew';
 
 // ─────────────────────────────────────────────────────────────
 // Types
@@ -118,7 +123,12 @@ export type AlertConditionType =
   | 'gap_block_streak'
   | 'chain_tip_stale'
   | 'missed_seal_rate'
-  | 'missed_seal_streak';
+  | 'missed_seal_streak'
+  // #1149 — median node clock offset above threshold (lib/clock-skew.ts)
+  | 'clock_skew'
+  // One-shot event alerts (no alert_rules row): #1158 fork countdown, #1159 watchlist
+  | 'upgrade_countdown'
+  | 'watchlist_event';
 
 export type AlertSeverity = 'critical' | 'warning' | 'info';
 
@@ -769,6 +779,28 @@ async function findBreachingNodes(
         }
         return [];
       }
+    }
+
+    case 'clock_skew': {
+      // #1149 — median heartbeat clock offset over the window (>= 3 samples,
+      // NULL offsets ignored) vs threshold_value ms. A node that reports no
+      // offset has no samples and is never flagged.
+      const rows = await clockOffsetMedians(query, Math.max(5, safeInt(rule.durationMinutes, 5)), rule.nodeId);
+      return evaluateClockSkew(
+        rows.rows.map((r: any) => ({
+          nodeId: String(r.node_id),
+          nodeName: r.node_name || String(r.node_id),
+          medianMs: Number(r.median_ms),
+          samples: Number(r.samples),
+        })),
+        threshold
+      ).map((b) => ({
+        nodeId: b.nodeId,
+        nodeName: b.nodeName,
+        fingerprintKey: b.nodeId,
+        message: b.message,
+        value: b.value,
+      }));
     }
 
     case 'stall_risk': {
@@ -1490,6 +1522,60 @@ export async function fireMultisigAlert(
     subject: input.subject,
     alertId,
   });
+  await deliverFiring(alertId, rule, node);
+  return alertId;
+}
+
+// ─────────────────────────────────────────────────────────────
+// Generic one-shot event alert (#1158 fork countdown, #1159 watchlist).
+// Same path as the reward-shortfall alert above: silences, fingerprint dedupe
+// with a long cooldown, then the normal delivery fan-out (clustering, channel
+// templates + deep links, runbooks). Not node-scoped; no auto-resolution.
+// ─────────────────────────────────────────────────────────────
+
+export interface OneShotAlertInput {
+  conditionType: 'upgrade_countdown' | 'watchlist_event';
+  /** Short rule label, e.g. "Hard fork countdown". */
+  name: string;
+  severity: AlertSeverity;
+  /** Stable dedupe key; the alert fires once per key inside the cooldown. */
+  fingerprintKey: string;
+  nodeName: string;
+  message: string;
+  value?: number;
+  /** Default 30 days. */
+  cooldownMinutes?: number;
+}
+
+/** Returns the new alert id, or null when silenced/deduped. */
+export async function fireOneShotAlert(input: OneShotAlertInput): Promise<number | null> {
+  const rule: AlertRule = {
+    id: `${input.conditionType}:event`,
+    name: input.name,
+    nodeId: null,
+    conditionType: input.conditionType,
+    thresholdValue: 0,
+    durationMinutes: 0,
+    severity: input.severity,
+    cooldownMinutes: input.cooldownMinutes ?? 30 * 24 * 60,
+    restoreThresholdValue: null,
+    minBreachMinutes: 0,
+    expression: null,
+    groupBy: [],
+    forDurationMinutes: 0,
+  };
+  const node: BreachingNode = {
+    nodeId: null,
+    nodeName: input.nodeName,
+    fingerprintKey: input.fingerprintKey,
+    message: input.message,
+    value: input.value ?? 0,
+  };
+  const fingerprint = computeFingerprint(rule.id, rule.conditionType, node.fingerprintKey);
+  if (await isSilenced(rule, node, fingerprint)) return null;
+  const alertId = await fireAlert(rule, node, fingerprint);
+  if (alertId == null) return null;
+  logger.info(`[AlertEngine] fired ${rule.conditionType} ${input.fingerprintKey}`, { alertId });
   await deliverFiring(alertId, rule, node);
   return alertId;
 }

@@ -13,6 +13,7 @@ import { chainIdForNetwork } from '@/lib/chain-id';
 import { getChainConfig } from '@/lib/chains';
 import { configDriftSchema, recordConfigDrift } from '@/lib/config-drift';
 import { normalizeHeartbeatBody } from '@/lib/heartbeat-normalize';
+import { computeClockOffsetMs } from '@/lib/clock-skew';
 
 // Zod schema for heartbeat request body — validates at the API boundary (#164)
 const HeartbeatSchema = z.object({
@@ -36,6 +37,12 @@ const HeartbeatSchema = z.object({
   syncProgress: z.number().optional(),
   gasPrice: z.string().optional(),
   dockerImage: z.string().optional(),
+  // #1149: node-reported wall clock (agents send `timestamp`) and an optional
+  // agent-measured offset. Both are validated in lib/clock-skew.ts; an invalid
+  // value only drops the offset, never the heartbeat.
+  timestamp: z.string().max(64).optional(),
+  clockOffsetMs: z.unknown().optional(),
+  clock_offset_ms: z.unknown().optional(),
   system: z.object({
     cpuPercent: z.number().optional(),
     memoryPercent: z.number().optional(),
@@ -208,6 +215,11 @@ export async function POST(request: NextRequest) {
     const secScore   = body.security?.score ?? null;
     const dockerImg  = body.dockerImage ?? null;
     const healthScore = body.healthScore ?? null;
+    // #1149: null when neither source yields a finite offset within +-1 day.
+    const clockOffsetMs = computeClockOffsetMs(
+      { clockOffsetMs: body.clockOffsetMs ?? body.clock_offset_ms, reportedAt: body.timestamp },
+      Date.now()
+    );
 
     // Consensus fields. #835: consensus_epoch (and this whole `consensus`
     // sub-object) is vestigial in practice — no agent in the fleet computes
@@ -338,6 +350,7 @@ export async function POST(request: NextRequest) {
           consensusEpoch, consensusRound, consensusV2, epochProgress, chainId,
           healthScore,
           diskReadBps, diskWriteBps, diskIops, netRxBps, netTxBps,
+          clockOffsetMs,
         ]
       );
 

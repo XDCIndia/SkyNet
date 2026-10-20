@@ -467,7 +467,7 @@ export const V1_NODE_STATUS_LATEST_SQL = `SELECT
         COALESCE(iops_estimate, ROUND(disk_iops)::integer) AS iops_estimate,
         mount_point, mount_percent, sentries,
         consensus_epoch, consensus_round, consensus_v2, epoch_progress, chain_id,
-        health_score
+        health_score, clock_offset_ms
        FROM skynet.node_metrics 
        WHERE node_id = $1 
        ORDER BY collected_at DESC 
@@ -499,6 +499,7 @@ export const V1_INSERT_BULK_HEARTBEAT_SQL = `INSERT INTO skynet.node_metrics (
            consensus_epoch, consensus_round, consensus_v2, epoch_progress, chain_id,
            health_score,
            disk_read_bps, disk_write_bps, disk_iops, net_rx_bps, net_tx_bps,
+           clock_offset_ms,
            collected_at
          ) VALUES (
            $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,
@@ -508,6 +509,7 @@ export const V1_INSERT_BULK_HEARTBEAT_SQL = `INSERT INTO skynet.node_metrics (
            $29,$30,$31,$32,$33,
            $34,
            $35,$36,$37,$38,$39,
+           $40,
            NOW()
          )`;
 
