@@ -21,6 +21,11 @@
  * producers skip writes, consumers report `storageReady: false`.
  */
 
+import { listChains } from './chains';
+import { rpcUrlsForChain } from './rpc';
+import { getActiveEndpoint, pickEndpoint, redactUrl } from './rpc-endpoint-pool';
+import { getNodeRpcBreaker } from './outbound-breakers';
+import { CircuitState } from './circuit-breaker';
 import { query } from './db';
 import { logger } from './logger';
 import { newestCollectedAt, maxBlockHeightLast15m } from '@/lib/db/queries/node-metrics-internal';
@@ -113,6 +118,8 @@ export interface SelfMonitoringSnapshot {
   };
   rpcEndpointsReady: boolean;
   rpcEndpoints: RpcEndpointHealth[];
+  /** #1142: endpoint currently serving each configured chain, credentials redacted. */
+  activeRpcEndpoint: Array<{ chainId: number; endpoint: string | null; configured: number }>;
   timestamp: string;
 }
 
@@ -310,6 +317,19 @@ function ageSeconds(iso: string | null): number | null {
   return Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
 }
 
+/** Active (last-successful, else top-ranked) endpoint for each chain with its own RPC env key. */
+export function activeRpcEndpoints(): SelfMonitoringSnapshot['activeRpcEndpoint'] {
+  return listChains()
+    .filter((c) => c.rpcEnvKey)
+    .map((c) => {
+      const urls = rpcUrlsForChain(c.chainId);
+      const active =
+        getActiveEndpoint(c.chainId) ??
+        pickEndpoint(urls, undefined, (u) => getNodeRpcBreaker(u).getState() === CircuitState.OPEN);
+      return { chainId: c.chainId, endpoint: active ? redactUrl(active) : null, configured: urls.length };
+    });
+}
+
 /** Full meta-monitoring snapshot for the dashboard panel / API. */
 export async function buildSelfMonitoringSnapshot(): Promise<SelfMonitoringSnapshot> {
   const [{ rows, storageReady }, lag, rpc] = await Promise.all([
@@ -359,6 +379,7 @@ export async function buildSelfMonitoringSnapshot(): Promise<SelfMonitoringSnaps
     },
     rpcEndpointsReady: rpc.ready,
     rpcEndpoints: rpc.endpoints,
+    activeRpcEndpoint: activeRpcEndpoints(),
     timestamp: new Date().toISOString(),
   };
 }

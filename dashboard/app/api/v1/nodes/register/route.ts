@@ -6,6 +6,8 @@ import { chainIdForNetwork } from '@/lib/chain-id';
 import { hostValidationError } from '@/lib/public-host';
 import { createErrorResponse, withErrorHandling } from '@/lib/errors';
 import { logger } from '@/lib/logger';
+import { getClientIP } from '@/lib/rate-limiter';
+import { checkAndRecordRegistration, registrationLimits } from '@/lib/registration-quota';
 import { z } from 'zod';
 import crypto from 'crypto';
 
@@ -133,7 +135,8 @@ async function postHandler(request: NextRequest) {
   }
 
   const apiKey = generateSecureApiKey();
-  
+  const limits = registrationLimits();
+
   // Parse smart node name for metadata
   const smartNameInfo = parseSmartNodeName(data.name);
 
@@ -200,12 +203,23 @@ async function postHandler(request: NextRequest) {
         );
         node = updateResult.rows[0];
       } else {
+        // #1173: quota applies to NEW registrations only (re-registration with a
+        // valid key took the branch above and is exempt).
+        const quotaReason = await checkAndRecordRegistration(
+          (text, params) => client.query(text, params),
+          { ip: getClientIP(request), email: data.email },
+          limits,
+        );
+        if (quotaReason) {
+          throw Object.assign(new Error(quotaReason), { _status: 429, _code: 'REGISTRATION_QUOTA' });
+        }
+
         // Insert new node with smart name metadata
         const nodeResult = await client.query(
           `INSERT INTO skynet.nodes
            (name, host, role, location_city, location_country, tags, is_active, email, telegram,
-            client_type, client_version, network, chain_id)
-           VALUES ($1, $2, $3, $4, $5, $6, true, $7, $8, $9, $10, $11, $12)
+            client_type, client_version, network, chain_id, registration_status)
+           VALUES ($1, $2, $3, $4, $5, $6, $14, $7, $8, $9, $10, $11, $12, $13)
            RETURNING id, name, host, role, created_at`,
           [
             data.name,
@@ -220,6 +234,8 @@ async function postHandler(request: NextRequest) {
             smartNameInfo?.version || data.clientVersion || null,
             effectiveNetwork,
             registerChainId,
+            limits.requireApproval ? 'pending' : 'approved',
+            !limits.requireApproval,
           ]
         );
         node = nodeResult.rows[0];
@@ -277,6 +293,7 @@ async function postHandler(request: NextRequest) {
         host: result.host,
         role: result.role,
         createdAt: result.createdAt,
+        status: !result.isUpdate && limits.requireApproval ? 'pending' : 'approved',
         apiKey,
       },
       message: 'Node registered successfully. Please save your API key - it will not be shown again.',
@@ -293,6 +310,12 @@ async function postHandler(request: NextRequest) {
           code: 'NAME_TAKEN',
         },
         { status: 409 }
+      );
+    }
+    if (error?._code === 'REGISTRATION_QUOTA') {
+      return NextResponse.json(
+        { success: false, error: error.message, code: 'REGISTRATION_QUOTA' },
+        { status: 429 }
       );
     }
     // Ownership check: key supplied but does not match this node → 403

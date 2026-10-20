@@ -182,6 +182,8 @@ export XDCNET_API_KEY=xdc_...
 | `--plugin-timeout` | — | `5s` | Per-plugin execution timeout (#667) |
 | `--sampling-tier` | `XDCNET_SAMPLING_TIER` | `standard` | `standard` (per-heartbeat) or `high` (sub-heartbeat aggregates) (#667) |
 | `--high-res-interval` | `XDCNET_HIGH_RES_INTERVAL` | `1s` | Sample interval in the high sampling tier (#667) |
+| `--metrics-addr` | `SKYNET_AGENT_METRICS_ADDR` | (disabled) | Serve Prometheus `/metrics` + `/healthz`; a bare port (`9100`) binds `127.0.0.1` (#1178) |
+| `--check` / `validate` | — | off | Validate config and probe node RPC + dashboard, then exit (#1153) |
 
 ## Config drift detection (#730)
 
@@ -330,6 +332,49 @@ aggregates are shipped. The field is omitted entirely in the standard tier.
 }
 ```
 
+## Install
+
+### systemd
+
+```bash
+cd agent && make release            # or download agent-linux-amd64 + .sha256 from a release
+sha256sum -c agent-linux-amd64.sha256
+sudo install -m 0755 agent-linux-amd64 /usr/local/bin/skynet-agent
+sudo install -d /etc/skynet
+printf 'XDCNET_API_KEY=xdc_...\nXDC_RPC_URL=http://127.0.0.1:8545\n' | sudo tee /etc/skynet/agent.env >/dev/null
+sudo chmod 600 /etc/skynet/agent.env
+sudo cp skynet-agent.service /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now skynet-agent
+```
+
+State and spool live in `/var/lib/skynet-agent` (`StateDirectory`). Paths read by
+`--log-file` or `--config-baseline` must be readable by the dynamic service user.
+
+### Docker
+
+```bash
+make image                          # builds linux/amd64+arm64, does not push
+make image PUSH=--push IMAGE=ghcr.io/<org>/skynet-agent   # publish (needs registry login)
+docker run -d --name skynet-agent -v skynet-agent:/data -e XDCNET_API_KEY=xdc_... \
+  ghcr.io/xdcindia/skynet-agent:<version>
+```
+
+Runs as non-root (uid 65532) on distroless; state is in the `/data` volume.
+The Helm chart (`deploy/helm/skynet`, `agent.image.repository`) uses this image.
+
+### Preflight
+
+`skynet-agent validate [flags]` (alias `--check`) checks flag values, the baseline
+YAML, spool-dir writability, the node RPC (`eth_blockNumber`) and the dashboard
+endpoint + API key (a GET; nothing is written, no auto-registration). It prints one
+`FAIL` line per problem and exits 1.
+
+### Prometheus endpoint
+
+`--metrics-addr 9100` serves `/metrics` (spool depth, push failures, last push time,
+version, cpu/mem/disk, peers, block height, plugin metrics) and `/healthz` (503 when
+the last push is older than 3x `--interval`) on `127.0.0.1:9100`.
+
 ## Roadmap
 
 - [x] Real CPU/memory/disk metrics via gopsutil (#699 — includes disk IOPS and network bandwidth)
@@ -341,6 +386,7 @@ aggregates are shipped. The field is omitted entirely in the standard tier.
 - [x] Custom check plugins + high-resolution sampling tier (#667)
 - [x] Auto-registration via /api/v1/nodes/identify (#417)
 - [x] XDC blockchain node health checks (block height, peer count) (#416)
-- [ ] Prometheus `/metrics` endpoint
-- [ ] Systemd service file
-- [ ] Docker image
+- [x] Prometheus `/metrics` endpoint (#1178)
+- [x] Systemd service file (#1183)
+- [x] Docker image (#1183)
+- [x] `validate` preflight subcommand (#1153)

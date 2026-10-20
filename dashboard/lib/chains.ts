@@ -77,7 +77,7 @@ export interface ChainConfig {
 /** Chain used whenever the caller does not (or cannot) specify one. */
 export const DEFAULT_CHAIN_ID = 50;
 
-const REGISTRY: Readonly<Record<number, ChainConfig>> = {
+const REGISTRY: Record<number, ChainConfig> = {
   50: {
     chainId: 50,
     network: 'mainnet',
@@ -177,6 +177,24 @@ function fallbackConfig(chainId: number): ChainConfig {
     features: { xdpos: true, masternodes: true, explorer: false },
     favourite: false,
   };
+}
+
+/**
+ * Merge operator-supplied chains (#1136, loaded server-side by
+ * lib/chains-custom.ts) into the registry. Additive only: a chain id that
+ * already exists (built-in or earlier custom) is skipped and returned, never
+ * overridden. Custom entries are always unverified and never favourites.
+ */
+export function registerCustomChains(entries: readonly ChainConfig[]): number[] {
+  const skipped: number[] = [];
+  for (const e of entries) {
+    if (hasRegistryEntry(e.chainId)) {
+      skipped.push(e.chainId);
+      continue;
+    }
+    REGISTRY[e.chainId] = { ...e, constantsVerified: false, favourite: false };
+  }
+  return skipped;
 }
 
 /**

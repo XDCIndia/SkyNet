@@ -24,13 +24,18 @@ describe('background-jobs lifecycle (#375)', () => {
     vi.useRealTimers();
   });
 
+  // Jobs with a JOB_<NAME>_ENABLED flag default OFF (#1096, #1140, #1143, …);
+  // asserting a fixed list of core jobs instead of a name pattern means new
+  // default-off jobs do not have to edit this test.
+  const CORE_DEFAULT_ON = ['BlockHashDivergenceDetector', 'MetricRetentionLifecycle'];
+
   it('reports running=false before start even for enabled jobs', () => {
     const status = getJobStatus();
     expect(status.length).toBeGreaterThan(0);
+    for (const name of CORE_DEFAULT_ON) {
+      expect(status.find((j) => j.name === name)?.enabled).toBe(true);
+    }
     for (const job of status) {
-      // Core jobs default to enabled; the Cron* twins of the retired
-      // /api/cron routes default OFF until JOB_<NAME>_ENABLED=true (#1096).
-      expect(job.enabled).toBe(!job.name.startsWith('Cron'));
       expect(job.running).toBe(false); // …but none are actually running yet
       expect(job.lastRunAt).toBeNull();
       expect(job.consecutiveFailures).toBe(0);

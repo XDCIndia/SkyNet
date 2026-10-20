@@ -33,6 +33,7 @@ import net from 'net';
 
 import { env } from './env';
 import { recordRpcProbe } from './metrics';
+import { parseUrlList, setEndpointHealth } from './rpc-endpoint-pool';
 
 // ─────────────────────────────────────────────────────────────
 // Types
@@ -132,7 +133,14 @@ export function getProbeEndpoints(): string[] {
     .map((s) => s.trim())
     .filter(Boolean);
 
-  const candidates = [...fromEnvList, env.XDC_RPC_URL, ...DEFAULT_RPC_ENDPOINTS];
+  // #1142: chain env values may be comma-separated lists; probe every entry.
+  const candidates = [
+    ...fromEnvList,
+    ...parseUrlList(env.XDC_RPC_URL),
+    ...parseUrlList(env.RPC_URL),
+    ...parseUrlList(env.XDC_APOTHEM_RPC_URL),
+    ...DEFAULT_RPC_ENDPOINTS,
+  ];
 
   const urls: string[] = [];
   for (const candidate of candidates) {
@@ -682,6 +690,18 @@ export async function runProbeCycle(deps: {
     tasks.push(probeHttpKeyword(spec, region, fetchImpl, DEFAULT_PROBE_TIMEOUT_MS));
   }
   const results = await Promise.all(tasks);
+
+  // #1142: feed the failover pool's ranking with the freshest eth_blockNumber probes.
+  setEndpointHealth(
+    results
+      .filter((r) => r.method === PROBE_METHOD)
+      .map((r) => ({
+        endpointUrl: r.endpointUrl,
+        lastOk: r.ok,
+        lastBlockNumber: r.blockNumber,
+        avgLatencyMs: r.latencyMs,
+      }))
+  );
 
   // #501: Prometheus probe series (endpoint/region are operator-configured,
   // bounded label sets).

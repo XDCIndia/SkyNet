@@ -9,7 +9,9 @@ import { recordCollectorCycle, recordCollectorErrors } from './metrics';
 // #810: one circuit breaker per node RPC host — a single unresponsive node
 // must never throttle collection for the rest of the fleet.
 import { getNodeRpcBreaker } from './outbound-breakers';
-import { CircuitBreakerError } from './circuit-breaker';
+import { CircuitBreakerError, CircuitState } from './circuit-breaker';
+// #1142: comma-separated RPC_URL => ranked failover across the list.
+import { parseUrlList, rankEndpoints, recordActiveEndpoint } from './rpc-endpoint-pool';
 import { insertDynamicRow, latestHealthInputsLast5m } from '@/lib/db/queries/node-metrics-internal';
 
 const RPC_URL = process.env.RPC_URL || 'http://127.0.0.1:8989';
@@ -74,7 +76,31 @@ function normalizeRpcUrl(raw: string, defaultPort = 8545): string {
   return `http://${raw}${hasPort ? '' : `:${defaultPort}`}`;
 }
 
+/** Marks a transport-level failure (vs. a JSON-RPC error, which is a normal null result). */
+const RPC_FAILED = Symbol('rpc-failed');
+
 async function rpcCall(method: string, params: unknown[] = [], url: string = RPC_URL, opts: { nodeSupplied?: boolean } = {}): Promise<unknown> {
+  // #1142: a single URL (every node.host, and the usual RPC_URL) takes the
+  // exact pre-existing path. Only a comma list fans out. Every attempt goes
+  // through rpcCallOnce, so the #965 guard and per-URL breaker apply per entry.
+  const list = url.includes(',') ? parseUrlList(url) : [];
+  if (list.length > 1) {
+    const ranked = rankEndpoints(list.map(normalizeRpcUrl), undefined, (u) => getNodeRpcBreaker(u).getState() === CircuitState.OPEN);
+    for (const candidate of ranked) {
+      const out = await rpcCallOnce(method, params, candidate, opts);
+      if (out !== RPC_FAILED) {
+        recordActiveEndpoint('collector', candidate);
+        return out;
+      }
+    }
+    console.error(`RPC ${method}: all ${list.length} endpoints failed`);
+    return null;
+  }
+  const out = await rpcCallOnce(method, params, url, opts);
+  return out === RPC_FAILED ? null : out;
+}
+
+async function rpcCallOnce(method: string, params: unknown[], url: string, opts: { nodeSupplied?: boolean }): Promise<unknown> {
   const normalizedUrl = normalizeRpcUrl(url);
   try {
     // #810 — per-host breaker: a network error, timeout, or a non-JSON
@@ -110,14 +136,14 @@ async function rpcCall(method: string, params: unknown[] = [], url: string = RPC
     if (error instanceof GuardedFetchRefusedError) {
       // Already logged loudly (host + reason) inside guardedFetch — just
       // fail this call rather than double-logging a generic message.
-      return null;
+      return RPC_FAILED;
     }
     if (error instanceof CircuitBreakerError) {
       console.error(`RPC circuit breaker OPEN for ${normalizedUrl} — skipping ${method} (retry in ${error.retryAfterMs}ms)`);
     } else {
       console.error(`RPC call failed for ${method}:`, error);
     }
-    return null;
+    return RPC_FAILED;
   }
 }
 

@@ -7,7 +7,7 @@ on Kubernetes, with an optional SkyNet agent + XDC node sidecar (issue #734).
 
 | Component | Kind | Port | Notes |
 |-----------|------|------|-------|
-| dashboard | Deployment | 3005 | Next.js UI + REST API (`/api/v1/health` probe) |
+| dashboard | Deployment | 3005 | Next.js UI + REST API (`/api/v1/live` liveness, `/api/v1/ready` readiness) |
 | websocket | Deployment | 3006 | `ws-server.ts` sidecar server |
 | ethstats | Deployment | 3007 | ethstats-compatible ingestion (`ethstats-server.ts`) |
 | postgres | StatefulSet | 5432 | Optional — disable for an external database |

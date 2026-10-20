@@ -1,6 +1,12 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { POST } from '@/app/api/v2/telemetry/otlp/v1/metrics/route';
 import { createMockRequest, mockPgPool, mockQuery } from '@/lib/test-utils';
+// #1141/#1152: denylist + signing lookups hit the pool; stub so these tests keep their ordered query queues.
+vi.mock('@/lib/ingest/denylist', () => ({ checkDenylist: async () => null }));
+vi.mock('@/lib/ingest/signing-state', () => ({
+  getSigningState: async () => ({ at: 0, secret: null, required: false }),
+  resetSigningCache: () => {},
+}));
 import { resetIngestionGuards } from '@/lib/ingestion-guard';
 
 // #634: OTLP/HTTP+JSON metrics ingestion — auth, node binding, curated mapping.

@@ -827,9 +827,74 @@ paths:
       responses:
         '200':
           description: Success
+  /api/v1/admin/ingest-denylist:
+    get:
+      summary: List admin ingest denylist
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Submit admin ingest denylist
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+  /api/v1/admin/ingest-denylist/{id}:
+    delete:
+      summary: Delete admin ingest denylist
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
   /api/v1/admin/jobs/status:
     get:
       summary: List admin jobs status
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+  /api/v1/admin/nodes/{id}/approve:
+    post:
+      summary: Submit admin nodes approve
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+  /api/v1/admin/nodes/{id}/signing:
+    post:
+      summary: Submit admin nodes signing
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+  /api/v1/admin/nodes/pending:
+    get:
+      summary: List admin nodes pending
       description: Auto-generated scaffold — hand-fill request/response details.
       tags: [v1]
       responses:
@@ -1166,6 +1231,14 @@ paths:
           description: Rule deleted
         '404':
           description: Rule not found
+  /api/v1/alerts/rules/dry-run:
+    post:
+      summary: Submit alerts rules dry run
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
   /api/v1/alerts/silences:
     delete:
       summary: Delete alerts silences
@@ -1555,6 +1628,35 @@ paths:
           description: Invalid filter parameter
         '401':
           description: Missing or invalid API key
+  /api/v1/chain/indexer/backfill:
+    get:
+      summary: List chain indexer backfill
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Submit chain indexer backfill
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+  /api/v1/chain/indexer/backfill/{id}:
+    delete:
+      summary: Delete chain indexer backfill
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
   /api/v1/chain/indexer/status:
     get:
       summary: Chain indexer lag and health
@@ -2817,6 +2919,15 @@ paths:
       responses:
         '200':
           description: Success
+  /api/v1/live:
+    get:
+      summary: List live
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
+      responses:
+        '200':
+          description: Success
   /api/v1/localnet/status:
     get:
       summary: List localnet status
@@ -3983,6 +4094,14 @@ paths:
   /api/v1/network/propagation:
     get:
       summary: List network propagation
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+  /api/v1/network/reorgs:
+    get:
+      summary: List network reorgs
       description: Auto-generated scaffold — hand-fill request/response details.
       tags: [v1]
       responses:
@@ -5554,6 +5673,15 @@ paths:
           description: Unauthorized
         '403':
           description: Forbidden
+  /api/v1/ready:
+    get:
+      summary: List ready
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
+      responses:
+        '200':
+          description: Success
   /api/v1/relayer-workflows:
     get:
       summary: List relayer workflows

@@ -398,6 +398,22 @@ export function recordBridgeInvariantBreach(bridge: string): void {
   bridgeInvariantBreaches.labels(bridge).inc();
 }
 
+// ── Chain reorg depth (#1144) ────────────────────────────────────────────────
+export const chainReorgDepthMax = gauge({
+  name: 'chain_reorg_depth_max',
+  help: 'Deepest chain reorg recorded by this process, per chain',
+  labelNames: ['chain_id'] as const,
+  registers: [metricsRegistry],
+});
+
+const reorgDepthSeen = new Map<number, number>();
+export function setReorgDepthMax(chainId: number, depth: number): void {
+  if (depth > (reorgDepthSeen.get(chainId) ?? 0)) {
+    reorgDepthSeen.set(chainId, depth);
+    chainReorgDepthMax.labels(String(chainId)).set(depth);
+  }
+}
+
 export function recordCollectorCycle(): void {
   collectorCycles.inc();
 }
@@ -442,4 +458,33 @@ export function recordIngestDuplicateDelivery(): void {
  */
 export function setIngestActiveSeries(keyFingerprint: string, count: number): void {
   ingestActiveSeries.labels(keyFingerprint).set(count);
+}
+
+// ── Masternode missed-seal streak / solo misses (#1169) ──────────────────────
+// Address labels come from the epoch masternode set (bounded, ~108), never
+// from node-reported free text.
+export const masternodeMissedSealStreak = gauge({
+  name: 'skynet_masternode_missed_seal_streak',
+  help: 'Consecutive most-recent epochs in which the masternode missed at least one seal (network-wide epochs skipped)',
+  labelNames: ['address'] as const,
+  registers: [metricsRegistry],
+});
+
+export const masternodeSoloMissEpochs = gauge({
+  name: 'skynet_masternode_solo_miss_epochs',
+  help: 'Epochs in the window where only this masternode (not the network) missed seals',
+  labelNames: ['address'] as const,
+  registers: [metricsRegistry],
+});
+
+/** Replace both gauges with the current per-masternode values (drops stale label sets). */
+export function setMissedSealGauges(
+  rows: Array<{ address: string; streak: number; soloMissEpochs: number }>
+): void {
+  masternodeMissedSealStreak.reset();
+  masternodeSoloMissEpochs.reset();
+  for (const r of rows) {
+    masternodeMissedSealStreak.labels(r.address).set(r.streak);
+    masternodeSoloMissEpochs.labels(r.address).set(r.soloMissEpochs);
+  }
 }
