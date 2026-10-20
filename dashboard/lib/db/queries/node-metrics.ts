@@ -634,7 +634,11 @@ export const V1_ANALYTICS_DISK_SQL = (bucketExpr: string, nodeFilter: string) =>
 
 export const V1_ANALYTICS_SUMMARY_SQL = (nodeFilter: string) => `
     SELECT 
-      COUNT(DISTINCT node_id) as node_count,
+      -- Per-node index probe: COUNT(DISTINCT node_id) sorted ~5M raw rows (3.4 s).
+      (SELECT COUNT(*) FROM skynet.nodes n WHERE EXISTS (
+        SELECT 1 FROM skynet.node_metrics m
+        WHERE m.node_id = n.id AND m.collected_at > NOW() - $1::interval
+        ${nodeFilter.replace('node_id', 'm.node_id')})) as node_count,
       MIN(collected_at) as earliest,
       MAX(collected_at) as latest,
       COUNT(*) as total_metrics
