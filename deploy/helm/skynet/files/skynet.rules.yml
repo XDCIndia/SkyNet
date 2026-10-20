@@ -1,0 +1,58 @@
+# SkyNet Prometheus alert rules (#1145).
+#
+# Series used (all exported by dashboard/lib/metrics.ts at /api/v1/metrics;
+# SkyNet exports no per-node gauges, so every rule keys on a fleet-level
+# counter):
+#   skynet_collector_cycles_total       collector heartbeat (one inc per cycle)
+#   skynet_collector_errors_total       per-node collection failures
+#   skynet_stall_predictions_total{level="watch|predicted"}
+#   skynet_disk_full_predictions_total{level="watch|predicted"}
+#   skynet_rpc_probes_total{result="ok|error"}
+#   skynet_ethstats_events_total{event}  ethstats ingest throughput
+groups:
+  - name: skynet
+    rules:
+      - alert: SkyNetHeartbeatStale
+        expr: increase(skynet_collector_cycles_total[15m]) == 0
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: "SkyNet collector has completed no cycle for 15m"
+          description: "No node heartbeat is being collected. Check the collector job and the dashboard process."
+      - alert: SkyNetSyncStallPredicted
+        expr: increase(skynet_stall_predictions_total{level="predicted"}[15m]) > 0
+        labels: {severity: warning}
+        annotations:
+          summary: "SkyNet predicts a node sync stall"
+          description: "The stall predictor recorded predicted-level stalls in the last 15m."
+      - alert: SkyNetDiskFullPredicted
+        expr: increase(skynet_disk_full_predictions_total{level="predicted"}[15m]) > 0
+        labels: {severity: warning}
+        annotations:
+          summary: "SkyNet predicts a node disk will fill"
+          description: "The disk-full ETA model recorded predicted-level events in the last 15m."
+      - alert: SkyNetNodeCollectionFailing
+        expr: |
+          sum(rate(skynet_collector_errors_total[10m]))
+            / clamp_min(sum(rate(skynet_collector_cycles_total[10m])), 1e-9) > 0.25
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "More than 25% of collector work fails"
+          description: "Nodes are unreachable (peer or RPC drop). Check node connectivity."
+      - alert: SkyNetRpcProbeFailing
+        expr: |
+          sum(rate(skynet_rpc_probes_total{result="error"}[10m]))
+            / clamp_min(sum(rate(skynet_rpc_probes_total[10m])), 1e-9) > 0.5
+        for: 10m
+        labels: {severity: critical}
+        annotations:
+          summary: "Over half of synthetic RPC probes fail"
+          description: "Chain RPC is failing or blocks are stale."
+      - alert: SkyNetIngestStalled
+        expr: sum(increase(skynet_ethstats_events_total[10m])) == 0
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: "No ethstats events ingested for 10m"
+          description: "The ethstats ingest server receives nothing. Check the ethstats service and node connections."
