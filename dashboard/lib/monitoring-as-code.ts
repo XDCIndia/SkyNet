@@ -77,6 +77,7 @@ export const CONFIG_CONDITION_TYPES = [
   'sync_stall',
   'block_divergence',
   'composite',
+  'client_outdated',
 ] as const;
 
 export type ConfigConditionType = (typeof CONFIG_CONDITION_TYPES)[number];
