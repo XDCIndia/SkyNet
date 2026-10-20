@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { Zap } from 'lucide-react';
+import { blockLink } from '@/lib/block-link';
 
 interface TpsPanelData {
   chainId: number;
@@ -57,16 +58,13 @@ export default function TpsPanel({
   // Don't render the card if there's nothing to show.
   if (!data.maxTps && !data.realtimeTps && !data.theoreticalTps) return null;
 
-  const blockLink = (block: number) => {
-    if (!explorerBaseUrl) return null;
-    return `${explorerBaseUrl.replace(/\/$/, '')}/block/${block}`;
-  };
+  const blockHref = (block: number) => blockLink(chainId, block, explorerBaseUrl);
 
   return (
     <section className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] p-4 space-y-3">
       <div className="flex items-center gap-2 text-[var(--text-primary)]">
         <Zap className="h-4 w-4 text-[var(--accent-blue)]" aria-hidden />
-        <h3 className="text-sm font-semibold">TPS</h3>
+        <h3 className="text-sm font-medium">TPS</h3>
       </div>
 
       <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
@@ -82,18 +80,15 @@ export default function TpsPanel({
             <dt className="text-[var(--text-secondary)]">Max (single block)</dt>
             <dd className="font-mono text-[var(--text-primary)] text-right">
               {fmt(data.maxTps.value)}{' '}
-              {blockLink(data.maxTps.block) ? (
-                <a
-                  href={blockLink(data.maxTps.block)!}
-                  target="_blank"
-                  rel="noopener noreferrer"
+              <a
+                  href={blockHref(data.maxTps.block)}
+                  target={explorerBaseUrl ? '_blank' : '_self'}
+                  rel={explorerBaseUrl ? 'noopener noreferrer' : undefined}
                   className="text-[var(--accent-blue)] hover:underline"
+                  aria-label={`Max TPS block ${data.maxTps.block.toLocaleString()}`}
                 >
                   @&nbsp;#{data.maxTps.block.toLocaleString()}
                 </a>
-              ) : (
-                <span className="text-[var(--text-secondary)]">@ #{data.maxTps.block.toLocaleString()}</span>
-              )}
             </dd>
           </>
         )}
