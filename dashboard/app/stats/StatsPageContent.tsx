@@ -13,6 +13,7 @@ import ChainClientStrip from '@/components/stats/ChainClientStrip';
 import XdposConsensusPanel from '@/components/stats/XdposConsensusPanel';
 import BlockPropagationPanel from '@/components/stats/BlockPropagationPanel';
 import ForkBalPanel from '@/components/stats/ForkBalPanel';
+import TpsPanel from '@/components/stats/TpsPanel';
 import ChainLivenessBanner from '@/components/stats/ChainLivenessBanner';
 import StatsCharts from '@/components/stats/StatsCharts';
 import { LoadingState } from '@/components/ui/LoadingState';
@@ -20,7 +21,7 @@ import { useWebSocket } from '@/lib/hooks/useWebSocket';
 import type { StatsNodesPayload } from '@/lib/hooks/useWebSocket';
 import { formatAgo, nodeRowKey } from '@/lib/stats-freshness';
 import { ICON_CARD } from '@/lib/design-tokens';
-import { chainLabel } from '@/lib/chains';
+import { chainLabel, getChainConfig } from '@/lib/chains';
 import { latestProducerByChain, coinbaseShareCountsByChain } from '@/lib/stats-row';
 import {
   buildChainVerdictContext,
@@ -731,6 +732,14 @@ export default function StatsPageContent({
                 nothing for chains without a block-gated fork schedule. */}
             {chartChainId != null && (
               <ForkBalPanel chainId={chartChainId} chainLabel={networkLabel(chartChainId)} />
+            )}
+
+            {/* #1206 T5: TPS card — max TPS @ block, sustained windows, theoretical ceiling. */}
+            {chartChainId != null && (
+              <TpsPanel
+                chainId={chartChainId}
+                explorerBaseUrl={getChainConfig(chartChainId).explorerBaseUrl}
+              />
             )}
 
             {/* ②a.6 Block propagation panel (#913 phase 4) — chain-scoped like
