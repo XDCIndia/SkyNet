@@ -1644,6 +1644,45 @@ const jobs: JobConfig[] = [
     startFunction: startWatchlistAlerts,
   },
   // Issue #1096: default-off twins of the /api/cron/* routes (block above).
+  // Issue #1154: archive nodes silent for N days (never deletes). DEFAULT OFF.
+  {
+    name: 'NodeArchive',
+    enabled: process.env.JOB_NODE_ARCHIVE_ENABLED === 'true',
+    intervalMs: parseInt(process.env.JOB_NODE_ARCHIVE_INTERVAL_MS || String(60 * 60_000), 10),
+    startFunction: () => {
+      scheduleJob(
+        'NodeArchive',
+        async () => {
+          const { archiveStaleNodes } = await import('@/lib/node-archive');
+          await archiveStaleNodes();
+        },
+        {
+          intervalMs: parseInt(process.env.JOB_NODE_ARCHIVE_INTERVAL_MS || String(60 * 60_000), 10),
+          initialDelayMs: 10 * 60_000,
+        }
+      );
+    },
+  },
+  // Issue #1150: poll GitHub for new XDC client releases and alert once per
+  // release. DEFAULT OFF; stops on HTTP 403/429 and retries next tick.
+  {
+    name: 'ClientReleases',
+    enabled: process.env.JOB_CLIENT_RELEASES_ENABLED === 'true',
+    intervalMs: parseInt(process.env.JOB_CLIENT_RELEASES_INTERVAL_MS || String(6 * 60 * 60_000), 10),
+    startFunction: () => {
+      scheduleJob(
+        'ClientReleases',
+        async () => {
+          const { runClientReleaseCheck } = await import('@/lib/client-releases');
+          await runClientReleaseCheck();
+        },
+        {
+          intervalMs: parseInt(process.env.JOB_CLIENT_RELEASES_INTERVAL_MS || String(6 * 60 * 60_000), 10),
+          initialDelayMs: 5 * 60_000,
+        }
+      );
+    },
+  },
   ...cronTwinJobs,
 ];
 

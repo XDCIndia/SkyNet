@@ -2302,9 +2302,32 @@ paths:
       responses:
         '200':
           description: Success
+  /api/v1/fleet/archive:
+    get:
+      summary: List fleet archive
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+    put:
+      summary: Update fleet archive
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
   /api/v1/fleet/config-drift:
     get:
       summary: List fleet config drift
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      responses:
+        '200':
+          description: Success
+  /api/v1/fleet/hardware:
+    get:
+      summary: List fleet hardware
       description: Auto-generated scaffold — hand-fill request/response details.
       tags: [v1]
       responses:
@@ -4658,6 +4681,20 @@ paths:
           description: Success
     post:
       summary: Record a node restart
+      tags: [v1]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+  /api/v1/nodes/{id}/restore:
+    post:
+      summary: Submit nodes restore
+      description: Auto-generated scaffold — hand-fill request/response details.
       tags: [v1]
       parameters:
         - name: id
