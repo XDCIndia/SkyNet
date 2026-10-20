@@ -1,0 +1,26 @@
+# Review routing (#1138). Owner derived from git authorship: every commit under
+# these paths is by Anil Chinchawale (GitHub: AnilChinchawale, repo collaborator).
+# Add more owners here only with handles confirmed by the repo owner.
+# Syntax check: gh api repos/XDCIndia/SkyNet/codeowners/errors
+
+# Consensus
+/dashboard/lib/consensus*.ts        @AnilChinchawale
+/dashboard/lib/xdpos*.ts            @AnilChinchawale
+/dashboard/app/api/v1/consensus/    @AnilChinchawale
+
+# Auth and RBAC
+/dashboard/lib/auth.ts              @AnilChinchawale
+/dashboard/lib/rbac.ts              @AnilChinchawale
+/dashboard/lib/ethstats-auth.ts     @AnilChinchawale
+/dashboard/lib/ws-auth-policy.ts    @AnilChinchawale
+
+# Database migrations
+/dashboard/migrations/              @AnilChinchawale
+
+# Agent, deployment, SDK
+/agent/                             @AnilChinchawale
+/deploy/                            @AnilChinchawale
+/sdk/                               @AnilChinchawale
+
+# CODEOWNERS itself
+/.github/CODEOWNERS                 @AnilChinchawale
