@@ -28,6 +28,7 @@ export { default as SyncTimeline } from './SyncTimeline';
 export { default as P2PProtocolPanel } from './P2PProtocolPanel';
 export { default as SecurityPanel } from './SecurityPanel';
 export { default as PeerInjectionWidget } from './PeerInjectionWidget';
+export { default as HostHealthPanel } from './HostHealthPanel';
 
 // Export types
 export * from './types';

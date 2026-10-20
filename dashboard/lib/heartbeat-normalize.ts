@@ -118,6 +118,12 @@ export function normalizeHeartbeatBody(raw: unknown): unknown {
     body.peerDetails = body.peer_details;
   }
 
+  // #1170/#1179-#1184: the agent's host_health block keeps its own snake_case
+  // inner shape (lib/host-health.ts validates it); only the key is renamed.
+  if (body.hostHealth === undefined && isPlainObject(body.host_health)) {
+    body.hostHealth = body.host_health;
+  }
+
   if (typeof body.os === 'string') {
     const osObj: Record<string, unknown> = { type: body.os };
     if (typeof body.arch === 'string') osObj.arch = body.arch;

@@ -207,6 +207,8 @@ describe('#772 drift guard — agent/main.go Heartbeat struct', () => {
     // #837: peer_details -> peerDetails (key rename only, see the two tests
     // above and agent/xdc_health.go's PeerDetail/PeerDiversity).
     'peer_details',
+    // #1170/#1179-#1184: host_health -> hostHealth (key rename; lib/host-health.ts validates).
+    'host_health',
   ]);
 
   function heartbeatStructTags(): string[] {
@@ -250,7 +252,7 @@ describe('#772 drift guard — agent/main.go Heartbeat struct', () => {
       // peer_details is only renamed when it's a plain object (see the
       // normalizer's isPlainObject guard); a bare `1` would never "land"
       // and produce a false failure here, same reasoning as `os`.
-      const value = tag === 'os' ? 'linux' : tag === 'virtual' ? true : tag === 'peer_details' ? { peers: [] } : 1;
+      const value = tag === 'os' ? 'linux' : tag === 'virtual' ? true : tag === 'peer_details' || tag === 'host_health' ? { peers: [] } : 1;
       const out = normalizeHeartbeatBody({ [tag]: value }) as any;
       // The raw snake_case key must have produced a canonical destination —
       // either a top-level camelCase key or an entry under system/os.

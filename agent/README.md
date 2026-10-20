@@ -185,6 +185,31 @@ export XDCNET_API_KEY=xdc_...
 | `--high-res-interval` | `XDCNET_HIGH_RES_INTERVAL` | `1s` | Sample interval in the high sampling tier (#667) |
 | `--metrics-addr` | `SKYNET_AGENT_METRICS_ADDR` | (disabled) | Serve Prometheus `/metrics` + `/healthz`; a bare port (`9100`) binds `127.0.0.1` (#1178) |
 | `--check` / `validate` | — | off | Validate config and probe node RPC + dashboard, then exit (#1153) |
+| `--signing-secret` | `XDCNET_SIGNING_SECRET` | (disabled) | Opt-in HMAC request signing: sends `X-Skynet-Timestamp` and `X-Skynet-Signature` (HMAC-SHA256 over `METHOD\nPATH\nTS\nsha256hex(body)`); use the node's signing secret from `POST /api/v1/admin/nodes/{id}/signing` (#1152) |
+| `--host-health` | `XDCNET_HOST_HEALTH` | `true` | Send the `host_health` heartbeat block (see below) |
+| `--datadir` | `XDCNET_DATADIR` | discovered, then `/` | Datadir used to pick the filesystem and disk for fs/IO health |
+| — | `XDCNET_MAINTENANCE_FILE` | `/var/lib/xdcnet-agent/maintenance` | If this file exists the heartbeat carries `planned_maintenance`, which suppresses the unexpected-reboot alert. Create it at least 2 minutes before a planned reboot |
+
+## Host health (#1170 #1179 #1180 #1181 #1182 #1184)
+
+Each heartbeat carries an optional `host_health` object (Linux `/proc` and
+`/sys`; other platforms send what they can). Every field is optional: a signal
+the host cannot provide (no PSI, no `smartctl`, no conntrack, no systemd) is
+**omitted**, never zero-filled, and no probe can fail the heartbeat.
+
+| Block | Fields | Source |
+|---|---|---|
+| top level | `boot_time`, `uptime_sec`, `planned_maintenance` | `/proc/stat` btime, `/proc/uptime` |
+| `saturation` | `psi_{cpu,io,memory}_some_pct`, `load1`, `load5`, `swap_used_pct`, `oom_kills_delta`, `io_util_pct`, `io_await_ms` | `/proc/pressure/*`, `/proc/loadavg`, `/proc/meminfo`, `/proc/vmstat`, `/proc/diskstats` deltas for the datadir device |
+| `filesystem` | `inodes_used_pct`, `inodes_free`, `fs_readonly`, `fs_mountpoint`, `fs_device` | statfs + `/proc/mounts` for the datadir |
+| `network` | `net_rx_err_pct`, `net_tx_err_pct`, `net_drop_pct`, `tcp_retrans_pct`, `conntrack_used_pct`, `fd_used_pct` | `/proc/net/dev` (non-loopback, non-virtual NICs combined), `/proc/net/snmp`, `/proc/sys/net/netfilter`, `/proc/sys/fs` |
+| `client_process` | `pid`, `cpu_pct`, `rss_bytes`, `open_fds`, `threads`, `start_time`, `uptime_sec`, `container.*` | `/proc/<pid>`; Docker Engine API on `/var/run/docker.sock` when the client runs in a container |
+| `client_unit` | `manager`, `unit`, `active_state`, `sub_state`, `n_restarts`, `result`, `oom_killed` | `systemctl show` (3 s timeout) or Docker inspect |
+| `hardware` | `nvme_percentage_used`, `nvme_critical_warning`, `temp_max_c`, `ecc_uncorrectable`, `raid_degraded` | `smartctl -j -a` (only if installed, cached 10 min, 2 s timeout), hwmon/thermal, EDAC, `/proc/mdstat` |
+
+Rates (`io_*`, `net_*`, `tcp_retrans_pct`, `oom_kills_delta`, `cpu_pct`) are
+absent on the first sample after start. The agent's headline `disk_pct` still
+reports `/`; the datadir filesystem is reported under `filesystem`.
 
 ## Config drift detection (#730)
 

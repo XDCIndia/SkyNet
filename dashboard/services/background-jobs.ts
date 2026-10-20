@@ -1140,6 +1140,22 @@ function startWatchlistAlerts(): void {
   }, { intervalMs, initialDelayMs: 90_000 });
 }
 
+// ─────────────────────────────────────────────────────────────
+// Issues #1170/#1179/#1180/#1181/#1182/#1184: HostAlerts job. Evaluates the
+// agent host-health block (crash loop, unexpected reboot, read-only fs, inode /
+// OOM / PSI / IO / network / hardware thresholds) in lib/host-alerts.ts.
+// DEFAULT OFF: JOB_HOST_ALERTS_ENABLED=true.
+// ─────────────────────────────────────────────────────────────
+
+function startHostAlerts(): void {
+  const intervalMs = parseInt(process.env.JOB_HOST_ALERTS_INTERVAL_MS || '60000', 10);
+  logger.info(`[HostAlerts] Starting host-health alert evaluation (${intervalMs} ms interval)`);
+  scheduleJob('HostAlerts', async () => {
+    const { runHostAlerts } = await import('@/lib/host-alerts');
+    await runHostAlerts();
+  }, { intervalMs, initialDelayMs: 90_000 });
+}
+
 const HOUR_MS = 60 * 60_000;
 const DAY_MS = 24 * HOUR_MS;
 
@@ -1642,6 +1658,13 @@ const jobs: JobConfig[] = [
     enabled: process.env.JOB_WATCHLIST_ALERTS_ENABLED === 'true',
     intervalMs: parseInt(process.env.JOB_WATCHLIST_ALERTS_INTERVAL_MS || '300000', 10),
     startFunction: startWatchlistAlerts,
+  },
+  // Issues #1170/#1179-#1184: host-health alerts. DEFAULT OFF.
+  {
+    name: 'HostAlerts',
+    enabled: process.env.JOB_HOST_ALERTS_ENABLED === 'true',
+    intervalMs: parseInt(process.env.JOB_HOST_ALERTS_INTERVAL_MS || '60000', 10),
+    startFunction: startHostAlerts,
   },
   // Issue #1096: default-off twins of the /api/cron/* routes (block above).
   // Issue #1154: archive nodes silent for N days (never deletes). DEFAULT OFF.

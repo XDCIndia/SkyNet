@@ -60,6 +60,7 @@ import {
   ComparisonPanel,
   RPCMatrix,
   ContainerPanel,
+  HostHealthPanel,
   ConsensusPanel,
   RestartHistory,
   NodeTimeline,
@@ -1248,6 +1249,11 @@ export default function NodeDetailPage() {
 
           {/* Container Info Panel (#870) */}
           <ContainerPanel node={node} status={status} />
+
+          {/* Agent host health: saturation, fs, unit, network, hardware (#1170 #1179-#1184) */}
+          <ErrorBoundary section="Host health panel">
+            <HostHealthPanel nodeId={nodeId} />
+          </ErrorBoundary>
 
           {/* Grid: TxPool & Storage */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
