@@ -32,7 +32,9 @@ import { activeNodeSamplesAsc, cardinalityCounts } from '@/lib/db/queries/node-m
 
 export const INGEST_AUDIT_RULE_TYPE = 'ingest_audit';
 
-export type AuditFindingKind = 'silent_node' | 'metric_gap' | 'out_of_order' | 'cardinality';
+export type AuditFindingKind =
+  | 'silent_node' | 'metric_gap' | 'out_of_order' | 'cardinality'
+  | 'denylist_reject' | 'signature_reject';
 export type AuditSeverity = 'info' | 'warning' | 'critical';
 
 export interface AuditFinding {

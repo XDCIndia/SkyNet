@@ -291,6 +291,7 @@ async function handleMessage(ws: EthstatsSocket, raw: string): Promise<void> {
         name: rec.name,
         chainId: rec.chainId,
         sharedSecretsRaw: SECRETS_RAW,
+        remoteIp: ws.remoteIp,
       },
       {
         enforceKeyedNames: ENFORCE_KEYED_NAMES,
@@ -308,7 +309,9 @@ async function handleMessage(ws: EthstatsSocket, raw: string): Promise<void> {
           ? 'name registered — node key required'
           : auth.reason === 'shared-secret-disabled'
             ? 'shared secret disabled — node key required'
-            : 'invalid secret';
+            : auth.reason === 'denylisted'
+              ? 'denied'
+              : 'invalid secret';
       ws.close(1008, closeReason);
       return;
     }
