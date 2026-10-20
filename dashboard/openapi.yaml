@@ -3491,6 +3491,15 @@ paths:
           description: Invalid address/body, no ledger row, or no usable voter stakes
         '401':
           description: Missing or invalid API credentials
+  /api/v1/masternodes/calculator:
+    get:
+      summary: List masternodes calculator
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
+      responses:
+        '200':
+          description: Success
   /api/v1/masternodes/censorship:
     get:
       summary: Tx-ordering fairness + proposer censorship radar (#739)
@@ -6823,6 +6832,15 @@ paths:
       summary: Submit token unlocks schedules
       description: Auto-generated scaffold — hand-fill request/response details.
       tags: [v1]
+      responses:
+        '200':
+          description: Success
+  /api/v1/tools/block-by-time:
+    get:
+      summary: List tools block by time
+      description: Auto-generated scaffold — hand-fill request/response details.
+      tags: [v1]
+      security: []
       responses:
         '200':
           description: Success
