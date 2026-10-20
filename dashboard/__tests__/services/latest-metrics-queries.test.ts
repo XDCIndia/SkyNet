@@ -23,6 +23,15 @@ describe('latest-metrics queries are bounded (#1092)', () => {
   }
 });
 
+describe('fleet/status peak raw tail has a 24h floor', () => {
+  it('V1_FLEET_STATUS_COUNTS_SQL cannot scan raw node_metrics past 24h when the rollup is stale', () => {
+    const sql = read('lib/db/queries/node-metrics.ts')
+      .split('export const V1_FLEET_STATUS_COUNTS_SQL')[1]!
+      .split('\nexport ')[0]!;
+    expect(sql).toMatch(/GREATEST\([\s\S]*MAX\(bucket\)[\s\S]*NOW\(\) - INTERVAL '24 hours'/);
+  });
+});
+
 describe('divergence insert dedupes (#1093)', () => {
   it('every block_divergence_events insert is guarded by WHERE NOT EXISTS', () => {
     const inserts = read('services/background-jobs.ts').split('INSERT INTO skynet.block_divergence_events').slice(1);
