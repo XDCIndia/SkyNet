@@ -30,7 +30,8 @@ describe('background-jobs lifecycle (#375)', () => {
     for (const job of status) {
       // Core jobs default to enabled; the Cron* twins of the retired
       // /api/cron routes default OFF until JOB_<NAME>_ENABLED=true (#1096).
-      expect(job.enabled).toBe(!job.name.startsWith('Cron'));
+      // Other default-off jobs: IndexerBackfill (#1143).
+      expect(job.enabled).toBe(!job.name.startsWith('Cron') && job.name !== 'IndexerBackfill');
       expect(job.running).toBe(false); // …but none are actually running yet
       expect(job.lastRunAt).toBeNull();
       expect(job.consecutiveFailures).toBe(0);

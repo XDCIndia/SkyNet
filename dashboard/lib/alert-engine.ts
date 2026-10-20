@@ -79,6 +79,7 @@ export type AlertConditionType =
   | 'cpu_usage'
   | 'memory_usage'
   | 'block_divergence'
+  | 'reorg_depth'
   | 'stall_risk'
   | 'contract_event'
   | 'bridge_invariant'
@@ -684,6 +685,35 @@ async function findBreachingNodes(
         // block_hash column may not exist yet — log but don't crash
         if (!err?.message?.includes('block_hash')) {
           logger.error('[AlertEngine] block divergence check error',
+            err instanceof Error ? err : new Error(String(err)));
+        }
+        return [];
+      }
+    }
+
+    case 'reorg_depth': {
+      // #1144 — fire on reorgs deeper than threshold_value (default 3) seen
+      // in the last hour (skynet.chain_reorg_events, migration 256). Fleet-
+      // scoped; fingerprinted per event id so each reorg alerts once.
+      const minDepth = threshold > 0 ? threshold : 3;
+      try {
+        const res = await query(
+          `SELECT id, chain_id, depth, fork_block
+             FROM skynet.chain_reorg_events
+            WHERE detected_at > NOW() - INTERVAL '1 hour' AND depth > $1
+            ORDER BY detected_at DESC LIMIT 50`,
+          [minDepth]
+        );
+        return res.rows.map((r: any) => ({
+          nodeId: null,
+          nodeName: `Chain ${r.chain_id}`,
+          fingerprintKey: `reorg:${r.id}`,
+          message: `Chain ${r.chain_id} reorg of depth ${r.depth} at block ${r.fork_block} (threshold: ${minDepth})`,
+          value: Number(r.depth) || 0,
+        }));
+      } catch (err: any) {
+        if (!err?.message?.includes('does not exist')) {
+          logger.error('[AlertEngine] reorg depth check error',
             err instanceof Error ? err : new Error(String(err)));
         }
         return [];

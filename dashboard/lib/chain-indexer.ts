@@ -32,6 +32,7 @@ import { parseHexBlockNumber } from './rpc-probes';
 import { jsonRpcCall, rpcUrlForChain } from './contract-watches';
 import { eventTopic0 } from './keccak256';
 import { FAVOURITE_CHAIN_IDS } from './chains';
+import { recordReorg } from './reorg-events';
 
 // ─────────────────────────────────────────────────────────────
 // Types + tuning
@@ -229,7 +230,7 @@ export function eventDefsByTopic0(events: AbiEventDef[]): Map<string, AbiEventDe
 // Row mapping + registry reads
 // ─────────────────────────────────────────────────────────────
 
-function rowToContract(r: any): IndexedContract {
+export function rowToContract(r: any): IndexedContract {
   let events: AbiEventDef[] = [];
   try {
     const raw = typeof r.events === 'string' ? JSON.parse(r.events) : r.events;
@@ -247,7 +248,7 @@ function rowToContract(r: any): IndexedContract {
   };
 }
 
-function isMissingTable(err: any): boolean {
+export function isMissingTable(err: any): boolean {
   return typeof err?.message === 'string' && err.message.includes('does not exist');
 }
 
@@ -302,6 +303,7 @@ export async function handleReorgIfNeeded(
   let forkPoint = lastIndexedBlock - 1;
   const floor = Math.max(-1, lastIndexedBlock - MAX_REORG_DEPTH);
   let matched = false;
+  const dropped: string[] = [lastIndexedHash.toLowerCase()];
   while (forkPoint > floor) {
     const stored = await queryFn(
       `SELECT hash FROM skynet.chain_blocks WHERE chain_id = $1 AND number = $2`,
@@ -315,6 +317,7 @@ export async function handleReorgIfNeeded(
       matched = true;
       break;
     }
+    dropped.push(String(storedHash).toLowerCase());
     forkPoint--;
   }
   if (!matched && forkPoint <= floor && lastIndexedBlock - forkPoint >= MAX_REORG_DEPTH) {
@@ -342,6 +345,19 @@ export async function handleReorgIfNeeded(
       WHERE chain_id = $1`,
     [chainId, forkPoint, newHash]
   );
+  // #1144: one event row per unwind; a failed write is logged, never thrown.
+  await recordReorg(
+    {
+      chainId,
+      depth: lastIndexedBlock - forkPoint,
+      forkBlock: forkPoint,
+      oldHeadHash: lastIndexedHash.toLowerCase(),
+      newHeadHash: canonicalHash,
+      droppedHashes: dropped,
+      source: 'indexer',
+    },
+    async (sql, params) => (await queryFn(sql, params)).rows
+  );
   return { cursor: forkPoint, rewound: true };
 }
 
@@ -356,7 +372,7 @@ export interface IndexerDeps {
   chainIds?: readonly number[];
 }
 
-async function markChainErrored(
+export async function markChainErrored(
   queryFn: QueryFn,
   chainId: number,
   message: string
@@ -541,6 +557,58 @@ async function indexChain(
   }
   const toBlock = Math.min(safeTip, fromBlock + MAX_BLOCKS_PER_CYCLE - 1);
 
+  const range = await indexRange(
+    { chainId, rpcUrl, queryFn, fetchImpl, contracts, decoderByAddress, summary },
+    fromBlock,
+    toBlock
+  );
+  if (!range.ok) return; // cursor not advanced — retry same range next cycle
+
+  // Advance the cursor only on success; clears the errored state.
+  await queryFn(
+    `UPDATE skynet.chain_indexer_state
+        SET last_indexed_block = $2,
+            last_indexed_hash = $3,
+            chain_tip = $4,
+            status = 'ok',
+            last_error = NULL,
+            consecutive_failures = 0,
+            updated_at = NOW()
+      WHERE chain_id = $1`,
+    [chainId, toBlock, range.lastHash, tip]
+  );
+}
+
+export interface RangeContext {
+  chainId: number;
+  rpcUrl: string;
+  queryFn: QueryFn;
+  fetchImpl: typeof fetch;
+  contracts: IndexedContract[];
+  decoderByAddress: Map<string, Map<string, AbiEventDef>>;
+  summary: IndexCycleSummary;
+}
+
+/**
+ * Index blocks, transactions and logs for [fromBlock, toBlock] (#1143).
+ * Shared by the tip-following cycle and the operator backfill. Never moves
+ * the cursor. With `backfill`, the chain-state row is left alone and each block's parentHash must equal the
+ * previous block's hash (a mismatch means the chain moved under the slice:
+ * the slice fails and is retried by the caller).
+ */
+export async function indexRange(
+  ctx: RangeContext,
+  fromBlock: number,
+  toBlock: number,
+  opts: { backfill?: boolean } = {}
+): Promise<{ ok: boolean; lastHash: string | null; error?: string }> {
+  const { chainId, rpcUrl, queryFn, fetchImpl, contracts, decoderByAddress, summary } = ctx;
+  const fail = async (message: string) => {
+    summary.errored++;
+    if (!opts.backfill) await markChainErrored(queryFn, chainId, message);
+    return { ok: false, lastHash: null, error: message };
+  };
+
   // Blocks + transactions.
   let lastHash: string | null = null;
   for (let n = fromBlock; n <= toBlock; n++) {
@@ -551,13 +619,7 @@ async function indexChain(
       fetchImpl
     );
     if (!blockRes.ok || !blockRes.result || typeof blockRes.result !== 'object') {
-      summary.errored++;
-      await markChainErrored(
-        queryFn,
-        chainId,
-        `eth_getBlockByNumber(${n}) failed: ${blockRes.error ?? 'null block'}`
-      );
-      return; // cursor not advanced — retry same range next cycle
+      return fail(`eth_getBlockByNumber(${n}) failed: ${blockRes.error ?? 'null block'}`);
     }
     const block = blockRes.result as any;
     const hash = typeof block.hash === 'string' && HEX_32_BYTES.test(block.hash)
@@ -567,9 +629,10 @@ async function indexChain(
       ? block.parentHash.toLowerCase()
       : null;
     if (!hash || !parentHash) {
-      summary.errored++;
-      await markChainErrored(queryFn, chainId, `block ${n} missing hash/parentHash`);
-      return;
+      return fail(`block ${n} missing hash/parentHash`);
+    }
+    if (opts.backfill && lastHash !== null && parentHash !== lastHash) {
+      return fail(`reorg inside range: block ${n} parentHash does not match block ${n - 1}`);
     }
 
     const txs = parseBlockTxs(block.transactions);
@@ -621,9 +684,7 @@ async function indexChain(
       fetchImpl
     );
     if (!logsRes.ok) {
-      summary.errored++;
-      await markChainErrored(queryFn, chainId, `eth_getLogs failed: ${logsRes.error}`);
-      return;
+      return fail(`eth_getLogs failed: ${logsRes.error}`);
     }
     const logs = Array.isArray(logsRes.result) ? logsRes.result : [];
     for (const log of logs) {
@@ -676,19 +737,7 @@ async function indexChain(
     }
   }
 
-  // Advance the cursor only on success; clears the errored state.
-  await queryFn(
-    `UPDATE skynet.chain_indexer_state
-        SET last_indexed_block = $2,
-            last_indexed_hash = $3,
-            chain_tip = $4,
-            status = 'ok',
-            last_error = NULL,
-            consecutive_failures = 0,
-            updated_at = NOW()
-      WHERE chain_id = $1`,
-    [chainId, toBlock, lastHash, tip]
-  );
+  return { ok: true, lastHash };
 }
 
 // ─────────────────────────────────────────────────────────────
