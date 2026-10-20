@@ -8,6 +8,7 @@ import { authenticateRequest, hasPermission } from '@/lib/auth';
 import { checkRateLimit, getClientIP } from '@/lib/rate-limiter';
 import { fetchShareLinkByToken, evaluateShareLink, isValidShareTokenFormat } from '@/lib/share-links';
 import { query } from '@/lib/db';
+import type { MasternodeWidgetRow } from '@/lib/db/queries/widget';
 import { memGet, memSet } from '@/lib/cache';
 import { weiToXdcString } from '@/lib/reward-ledger';
 import { renderBadgeSvg, renderBadgeHtml } from '@/lib/widget-status';
@@ -18,7 +19,7 @@ export const WIDGET_CACHE_TTL_SECONDS = 30;
 /** Fixed payload — these keys and no others. */
 export interface WidgetPayload {
   status: PublicStatus;
-  /** Null: no signing-rate source is measured yet (never fabricated). */
+  /** Percent 0-100 from sealing_stats (latest epoch); null when unmeasured (never fabricated). */
   signing_rate: number | null;
   last_reward: { epoch: number; xdc: string } | null;
   unresolved_alerts: number;
@@ -66,13 +67,22 @@ export function masternodeStatusToPublic(s: string | null): PublicStatus {
   return 'unknown';
 }
 
+export function signingRate(assigned: number | string | null | undefined, missed: number | string | null | undefined): number | null {
+  const a = Number(assigned);
+  const m = Number(missed ?? 0);
+  if (assigned == null || !Number.isFinite(a) || a <= 0 || !Number.isFinite(m)) return null;
+  return Math.round(((a - m) / a) * 10000) / 100;
+}
+
 export function buildMasternodePayload(
-  row: { status: string | null; last_reward_wei: string | null; last_reward_epoch: number | null; unresolved_alerts: string },
+  row: Pick<MasternodeWidgetRow, 'status' | 'last_reward_wei' | 'last_reward_epoch' | 'unresolved_alerts'> &
+    Partial<Pick<MasternodeWidgetRow, 'assigned_slots' | 'missed_slots'>>,
   now = new Date(),
 ): WidgetPayload {
   return {
     status: masternodeStatusToPublic(row.status),
-    signing_rate: null,
+    // Same formula as xdc_masternode_signing_rate (#1196); null when no slots were assigned.
+    signing_rate: signingRate(row.assigned_slots, row.missed_slots),
     last_reward:
       row.last_reward_wei !== null && row.last_reward_epoch !== null
         ? { epoch: row.last_reward_epoch, xdc: weiToXdcString(row.last_reward_wei) }

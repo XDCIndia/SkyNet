@@ -26,12 +26,14 @@
  */
 
 import crypto from 'crypto';
+import { gzipSync } from 'zlib';
 import { Client } from 'pg';
 import { query } from '@/lib/db';
 import { logger } from '@/lib/logger';
 import { ValidationError } from '@/lib/errors';
 import { hostValidationError } from '@/lib/public-host';
 import { guardedFetch } from '@/lib/guarded-fetch';
+import { getCircuitBreaker } from '@/lib/circuit-breaker';
 
 // ─────────────────────────────────────────────────────────────
 // Datasets
@@ -98,9 +100,9 @@ export const REPLICATION_DATASET_NAMES = Object.keys(
 // Types
 // ─────────────────────────────────────────────────────────────
 
-export type SinkType = 's3' | 'postgres';
+export type SinkType = 's3' | 'postgres' | 'http' | 'kafka';
 
-export const SINK_TYPES: SinkType[] = ['s3', 'postgres'];
+export const SINK_TYPES: SinkType[] = ['s3', 'postgres', 'http', 'kafka'];
 
 export interface S3SinkConfig {
   bucket: string;
@@ -119,7 +121,26 @@ export interface PostgresSinkConfig {
   table?: string;
 }
 
-export type SinkConfig = S3SinkConfig | PostgresSinkConfig;
+/** Batched NDJSON+gzip POST, HMAC-SHA256 signed (header x-skynet-signature). */
+export interface HttpSinkConfig {
+  url: string;
+  /** Shared secret; receivers recompute the HMAC over the raw (gzipped) body. */
+  secret: string;
+}
+
+/**
+ * Kafka via the Confluent REST Proxy (v2 JSON embedded format). No Kafka
+ * client library is added to the dashboard: the proxy is plain HTTP, so it
+ * reuses guardedFetch (SSRF guard) and a per-destination circuit breaker.
+ */
+export interface KafkaSinkConfig {
+  restProxyUrl: string;
+  topic: string;
+  username?: string;
+  password?: string;
+}
+
+export type SinkConfig = S3SinkConfig | PostgresSinkConfig | HttpSinkConfig | KafkaSinkConfig;
 
 export interface ReplicationSink {
   id: string;
@@ -165,6 +186,25 @@ export const RELAY_BATCH_SIZE = 500;
 const S3_BUCKET_RE = /^[a-z0-9][a-z0-9.\-]{1,61}[a-z0-9]$/;
 const S3_REGION_RE = /^[a-z0-9][a-z0-9-]{0,31}$/;
 const PG_TABLE_RE = /^[a-z_][a-z0-9_]{0,62}$/;
+
+const KAFKA_TOPIC_RE = /^[A-Za-z0-9._-]{1,249}$/;
+
+/** http(s) URL that passes the #965 SSRF screen (same as the S3 endpoint). */
+function assertPublicHttpUrl(raw: unknown, field: string, label: string): void {
+  let parsed: URL | null = null;
+  try {
+    parsed = typeof raw === 'string' ? new URL(raw) : null;
+  } catch {
+    parsed = null;
+  }
+  if (!parsed || (parsed.protocol !== 'https:' && parsed.protocol !== 'http:')) {
+    throw new ValidationError(`Invalid ${label}`, [{ field, message: 'must be an http(s) URL', code: 'custom' }]);
+  }
+  const hostError = hostValidationError(String(raw));
+  if (hostError) {
+    throw new ValidationError(`Invalid ${label}`, [{ field, message: hostError, code: 'custom' }]);
+  }
+}
 
 export function isValidSinkType(type: string): type is SinkType {
   return (SINK_TYPES as string[]).includes(type);
@@ -253,6 +293,33 @@ export function assertSinkConfigValid(type: SinkType, config: Record<string, unk
     return;
   }
 
+  if (type === 'http') {
+    const c = config as Partial<HttpSinkConfig>;
+    assertPublicHttpUrl(c.url, 'config.url', 'HTTP sink URL');
+    if (typeof c.secret !== 'string' || c.secret.length < 16) {
+      throw new ValidationError('HTTP sink secret is required', [
+        { field: 'config.secret', message: 'required, at least 16 characters', code: 'custom' },
+      ]);
+    }
+    return;
+  }
+
+  if (type === 'kafka') {
+    const c = config as Partial<KafkaSinkConfig>;
+    assertPublicHttpUrl(c.restProxyUrl, 'config.restProxyUrl', 'Kafka REST proxy URL');
+    if (typeof c.topic !== 'string' || !KAFKA_TOPIC_RE.test(c.topic)) {
+      throw new ValidationError('Invalid Kafka topic', [
+        { field: 'config.topic', message: 'must match [A-Za-z0-9._-]{1,249}', code: 'custom' },
+      ]);
+    }
+    if ((c.username === undefined) !== (c.password === undefined)) {
+      throw new ValidationError('Kafka username and password must be set together', [
+        { field: 'config.username', message: 'username and password go together', code: 'custom' },
+      ]);
+    }
+    return;
+  }
+
   // postgres
   const c = config as Partial<PostgresSinkConfig>;
   if (typeof c.connectionString !== 'string' || c.connectionString.length === 0) {
@@ -288,6 +355,16 @@ function maskTail(value: string): string {
   return value.length <= 4 ? '********' : `********${value.slice(-4)}`;
 }
 
+function maskUrlCredentials(raw: string): string {
+  try {
+    const u = new URL(raw);
+    if (u.password) u.password = '********';
+    return u.toString();
+  } catch {
+    return '********';
+  }
+}
+
 /** Shape returned by API reads: secrets reduced, connection shape visible. */
 export function maskSinkConfig(type: SinkType, config: SinkConfig): Record<string, unknown> {
   if (type === 's3') {
@@ -299,6 +376,19 @@ export function maskSinkConfig(type: SinkType, config: SinkConfig): Record<strin
       ...(c.endpoint !== undefined && { endpoint: c.endpoint }),
       accessKeyId: maskTail(c.accessKeyId ?? ''),
       hasSecretAccessKey: Boolean(c.secretAccessKey),
+    };
+  }
+  if (type === 'http') {
+    const c = config as HttpSinkConfig;
+    return { url: maskUrlCredentials(c.url), hasSecret: Boolean(c.secret) };
+  }
+  if (type === 'kafka') {
+    const c = config as KafkaSinkConfig;
+    return {
+      restProxyUrl: maskUrlCredentials(c.restProxyUrl),
+      topic: c.topic,
+      ...(c.username !== undefined && { username: c.username }),
+      hasPassword: Boolean(c.password),
     };
   }
   const c = config as PostgresSinkConfig;
@@ -546,6 +636,130 @@ export async function deliverToPostgres(
   }
 }
 
+// ─────────────────────────────────────────────────────────────
+// HTTP / Kafka (REST proxy) delivery
+// ─────────────────────────────────────────────────────────────
+
+export const SINK_HTTP_MAX_ATTEMPTS = 3;
+export const SINK_HTTP_BASE_BACKOFF_MS = 500;
+
+export interface HttpDeliveryOptions {
+  /** Injectable for tests. */
+  sleep?: (ms: number) => Promise<void>;
+  maxAttempts?: number;
+}
+
+class NonRetryableSinkError extends Error {}
+
+/** HMAC-SHA256 over the exact bytes sent, "sha256=<hex>" (same format as webhook-queue). */
+export function signSinkBody(body: Uint8Array | string, secret: string): string {
+  return 'sha256=' + crypto.createHmac('sha256', secret).update(body).digest('hex');
+}
+
+/**
+ * POST with SSRF guard, exponential backoff (4xx other than 408/429 is not
+ * retried) and one per-destination circuit breaker around the whole attempt
+ * loop, so a dead endpoint stops being hammered on every relay tick.
+ */
+async function postWithRetry(
+  url: string,
+  init: RequestInit,
+  context: string,
+  opts: HttpDeliveryOptions
+): Promise<Response> {
+  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const max = opts.maxAttempts ?? SINK_HTTP_MAX_ATTEMPTS;
+  const breaker = getCircuitBreaker(
+    `replication-sink:${crypto.createHash('sha256').update(url).digest('hex').slice(0, 16)}`,
+    { failureThreshold: 5, resetTimeoutMs: 60_000, halfOpenMaxCalls: 1, successThreshold: 1 }
+  );
+  return breaker.execute(async () => {
+    let lastErr: unknown;
+    for (let attempt = 1; attempt <= max; attempt++) {
+      try {
+        const res = await guardedFetch(url, {
+          ...init,
+          signal: AbortSignal.timeout(SINK_REQUEST_TIMEOUT_MS),
+          context,
+        });
+        if (res.ok) return res;
+        const text = await res.text().catch(() => '');
+        const err = new Error(`HTTP ${res.status} ${text.slice(0, 200)}`);
+        if (res.status < 500 && res.status !== 408 && res.status !== 429) {
+          throw new NonRetryableSinkError(err.message);
+        }
+        lastErr = err;
+      } catch (err) {
+        if (err instanceof NonRetryableSinkError) throw err;
+        // Refused by the SSRF guard: retrying cannot help.
+        if (err instanceof Error && err.name === 'GuardedFetchRefusedError') throw err;
+        lastErr = err;
+      }
+      if (attempt < max) await sleep(SINK_HTTP_BASE_BACKOFF_MS * 2 ** (attempt - 1));
+    }
+    throw lastErr instanceof Error ? lastErr : new Error(String(lastErr));
+  });
+}
+
+/** POST one gzipped NDJSON batch, HMAC-signed. Throws on failure. */
+export async function deliverToHttp(
+  config: HttpSinkConfig,
+  dataset: ReplicationDataset,
+  rows: Record<string, unknown>[],
+  opts: HttpDeliveryOptions = {}
+): Promise<void> {
+  const body = gzipSync(toNdjson(rows));
+  await postWithRetry(
+    config.url,
+    {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/x-ndjson',
+        'content-encoding': 'gzip',
+        'x-skynet-dataset': dataset,
+        'x-skynet-signature': signSinkBody(body, config.secret),
+      },
+      body: new Uint8Array(body),
+    },
+    `HTTP sink ${new URL(config.url).host}`,
+    opts
+  );
+}
+
+/** Produce one batch to Kafka through the Confluent REST Proxy. Throws on failure. */
+export async function deliverToKafka(
+  config: KafkaSinkConfig,
+  dataset: ReplicationDataset,
+  rows: Record<string, unknown>[],
+  opts: HttpDeliveryOptions = {}
+): Promise<void> {
+  const url = `${config.restProxyUrl.replace(/\/+$/, '')}/topics/${encodeURIComponent(config.topic)}`;
+  const headers: Record<string, string> = {
+    'content-type': 'application/vnd.kafka.json.v2+json',
+    accept: 'application/vnd.kafka.v2+json',
+  };
+  if (config.username !== undefined) {
+    headers.authorization =
+      'Basic ' + Buffer.from(`${config.username}:${config.password ?? ''}`).toString('base64');
+  }
+  const res = await postWithRetry(
+    url,
+    {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ records: rows.map((value) => ({ key: dataset, value })) }),
+    },
+    `Kafka sink ${new URL(url).host}`,
+    opts
+  );
+  // The proxy answers 200 even when individual records failed.
+  const json = (await res.json().catch(() => null)) as {
+    offsets?: Array<{ error_code?: number | null; error?: string | null }>;
+  } | null;
+  const failed = json?.offsets?.find((o) => o.error_code);
+  if (failed) throw new Error(`Kafka produce failed: ${failed.error_code} ${failed.error ?? ''}`.trim());
+}
+
 /** Deliver one batch to a sink. Throws on failure — callers record/alert. */
 export async function deliverBatch(
   sink: ReplicationSink,
@@ -560,6 +774,14 @@ export async function deliverBatch(
   }
   if (sink.type === 'postgres') {
     await deliverToPostgres(sink.config as PostgresSinkConfig, dataset, rows);
+    return;
+  }
+  if (sink.type === 'http') {
+    await deliverToHttp(sink.config as HttpSinkConfig, dataset, rows);
+    return;
+  }
+  if (sink.type === 'kafka') {
+    await deliverToKafka(sink.config as KafkaSinkConfig, dataset, rows);
     return;
   }
   throw new Error(`Unsupported sink type: ${sink.type}`);

@@ -3,7 +3,8 @@
  *
  * Strategy: devp2p discv4 ping/pong liveness probing. Every cycle the
  * crawler collects a bounded candidate set —
- *   1. the canonical XDC mainnet bootnodes (XinFin-Node bootnodes.list),
+ *   1. the canonical XDC mainnet bootnodes (XinFin-Node bootnodes.list, or the
+ *      XDC_BOOTNODES override) plus active rows of skynet.bootnodes (#1132),
  *   2. enodes recently reported by the SkyNet fleet (peer_snapshots),
  *   3. previously discovered peers due for re-probing (p2p_peers) —
  * then sends each a signed discv4 ping over UDP and waits for pongs. A peer
@@ -71,8 +72,14 @@ export const DEFAULT_BOOTNODES: readonly string[] = [
 export type LogFn = (level: 'debug' | 'info' | 'warn' | 'error', message: string, context?: Record<string, unknown>) => void;
 
 export interface CrawlOptions {
-  /** Overrides DEFAULT_BOOTNODES when provided. */
+  /** Overrides DEFAULT_BOOTNODES when provided. skynet.bootnodes rows are added on top. */
   bootnodes?: string[];
+  /** skynet.bootnodes network to seed from. Default 'mainnet'. */
+  bootnodeNetwork?: string;
+  /** Max pings awaiting a pong at once; sending pauses above it. Default 50. */
+  maxInFlight?: number;
+  /** UDP socket factory; tests inject a fake transport. Default dgram udp4. */
+  createSocket?: () => UdpTransport;
   /** Hard cap on probes per cycle. Default 250. */
   maxCandidates?: number;
   /** Delay between ping sends. Default 50ms (≈20 packets/sec). */
@@ -87,6 +94,16 @@ export interface CrawlOptions {
   snapshotLookbackHours?: number;
   /** discv4 node key for this crawler. Random per boot when omitted. */
   privateKey?: Buffer;
+}
+
+/** The slice of dgram.Socket the prober uses (lets tests fake the network). */
+export interface UdpTransport {
+  on(event: 'message', cb: (msg: Buffer, rinfo: { address: string; port: number }) => void): unknown;
+  on(event: 'error', cb: (err: Error) => void): unknown;
+  bind(port: number, cb: () => void): unknown;
+  address(): { port: number } | string;
+  send(msg: Buffer, port: number, address: string, cb: (err: Error | null) => void): unknown;
+  close(): unknown;
 }
 
 export interface CrawlStats {
@@ -165,6 +182,39 @@ export async function collectCandidates(
     } catch {
       log('warn', 'p2p_crawl_bad_bootnode', { enode: url.slice(0, 40) });
     }
+  }
+
+  // 1b. Bootnodes reported by the fleet (skynet.bootnodes, migration 231).
+  // Fail-quiet: the table may not exist yet; static bootnodes still seed.
+  try {
+    const rows = await pool.query(
+      `SELECT enode FROM skynet.bootnodes
+       WHERE network = $1 AND is_active = true
+       ORDER BY last_seen DESC
+       LIMIT $2`,
+      [opts.bootnodeNetwork ?? 'mainnet', max],
+    );
+    for (const row of rows.rows) {
+      try {
+        const ep = parseEnode(String(row.enode));
+        ipToBytes(ep.ip);
+        add({
+          nodeId: ep.nodeId,
+          enode: String(row.enode).slice(0, 300),
+          ip: ep.ip,
+          udpPort: ep.udpPort,
+          tcpPort: ep.tcpPort,
+          source: 'bootnode',
+          clientVersion: null,
+        });
+      } catch {
+        // skip malformed rows (e.g. hostnames or truncated enodes)
+      }
+    }
+  } catch (err) {
+    log('warn', 'p2p_crawl_bootnodes_query_failed', {
+      error: err instanceof Error ? err.message : String(err),
+    });
   }
 
   // 2. Recently reported peers from the SkyNet fleet (peer_snapshots).
@@ -285,7 +335,8 @@ export function probeCandidates(
     );
     const pending = new Map<string, PendingPing>();
 
-    const socket = dgram.createSocket({ type: 'udp4', reuseAddr: false });
+    const maxInFlight = Math.max(1, opts.maxInFlight ?? 50);
+    const socket: UdpTransport = opts.createSocket ? opts.createSocket() : dgram.createSocket({ type: 'udp4', reuseAddr: false });
     let settled = false;
     let sendTimer: NodeJS.Timeout | null = null;
     let doneTimer: NodeJS.Timeout | null = null;
@@ -338,8 +389,18 @@ export function probeCandidates(
 
       let idx = 0;
       sendTimer = setInterval(() => {
+        if (idx < candidates.length) {
+          // Concurrency cap: count pings still inside their pong window.
+          const now = Date.now();
+          let inFlight = 0;
+          for (const [k, p] of pending) {
+            if (!results.get(k)?.ok && now - p.sentAt < pongWait) inFlight++;
+          }
+          if (inFlight >= maxInFlight) return; // wait for pongs/timeouts
+        }
         if (idx >= candidates.length) {
           if (sendTimer) clearInterval(sendTimer);
+          if (doneTimer) clearTimeout(doneTimer); // replace the hard stop with the pong window
           doneTimer = setTimeout(finish, pongWait);
           return;
         }
@@ -364,7 +425,11 @@ export function probeCandidates(
       }, sendInterval);
       // Hard stop even if the interval never fires (e.g. empty candidate list
       // is handled on the first tick, but belt-and-braces for send stalls).
-      doneTimer = setTimeout(finish, candidates.length * sendInterval + pongWait + 5000);
+      // With the in-flight cap, sends can stall for up to a pong window per wave.
+      doneTimer = setTimeout(
+        finish,
+        candidates.length * sendInterval + Math.ceil(candidates.length / maxInFlight) * pongWait + pongWait + 5000,
+      );
     });
   });
 }

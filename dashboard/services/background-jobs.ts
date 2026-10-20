@@ -1168,6 +1168,27 @@ function startHostAlerts(): void {
   }, { intervalMs, initialDelayMs: 90_000 });
 }
 
+// Issue #1132: P2pCrawler job. One bounded discv4 census cycle per interval
+// (default 1h), writing skynet.p2p_peers. DEFAULT OFF: JOB_P2P_CRAWLER_ENABLED=true.
+function startP2pCrawler(): void {
+  const intervalMs = parseInt(process.env.JOB_P2P_CRAWLER_INTERVAL_MS || '3600000', 10);
+  logger.info(`[P2pCrawler] Starting discv4 census crawler (${intervalMs} ms interval)`);
+  scheduleJob('P2pCrawler', async () => {
+    const { runCrawlCycle } = await import('@/lib/p2p-crawler');
+    const { getPool } = await import('@/lib/db/pool');
+    const bootnodes = process.env.XDC_BOOTNODES
+      ? process.env.XDC_BOOTNODES.split(',').map((x) => x.trim()).filter(Boolean)
+      : undefined;
+    const stats = await runCrawlCycle(getPool(), {
+      bootnodes,
+      maxCandidates: parseInt(process.env.P2P_CRAWL_MAX_CANDIDATES || '250', 10),
+      maxInFlight: parseInt(process.env.P2P_CRAWL_MAX_IN_FLIGHT || '50', 10),
+      bootnodeNetwork: process.env.P2P_CRAWL_NETWORK || 'mainnet',
+    }, (level, message, context) => logger[level === 'debug' ? 'debug' : level](`[P2pCrawler] ${message}`, context));
+    logger.info('[P2pCrawler] cycle done', { ...stats });
+  }, { intervalMs, initialDelayMs: 2 * 60_000 });
+}
+
 const HOUR_MS = 60 * 60_000;
 const DAY_MS = 24 * HOUR_MS;
 
@@ -1684,6 +1705,13 @@ const jobs: JobConfig[] = [
     enabled: process.env.JOB_HOST_ALERTS_ENABLED === 'true',
     intervalMs: parseInt(process.env.JOB_HOST_ALERTS_INTERVAL_MS || '60000', 10),
     startFunction: startHostAlerts,
+  },
+  // Issue #1132: discv4 peer census crawler. DEFAULT OFF.
+  {
+    name: 'P2pCrawler',
+    enabled: process.env.JOB_P2P_CRAWLER_ENABLED === 'true',
+    intervalMs: parseInt(process.env.JOB_P2P_CRAWLER_INTERVAL_MS || '3600000', 10),
+    startFunction: startP2pCrawler,
   },
   // Issue #1096: default-off twins of the /api/cron/* routes (block above).
   // Issue #1154: archive nodes silent for N days (never deletes). DEFAULT OFF.

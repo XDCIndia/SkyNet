@@ -45,6 +45,17 @@ describe('widget masternode/fleet (#1167)', () => {
     expect(mnRow).toHaveBeenCalledTimes(1);
   });
 
+  it('masternode: signing_rate from latest-epoch sealing slots; null when unmeasured', async () => {
+    mnRow.mockResolvedValueOnce({ status: 'MASTERNODE', last_reward_wei: null, last_reward_epoch: null, unresolved_alerts: '0', assigned_slots: 30, missed_slots: 1 });
+    expect((await (await mnGet(req(`/api/v1/widget/masternode/${ADDR}`), ctx(ADDR))).json()).signing_rate).toBe(96.67);
+    _resetMemStoreForTesting();
+    mnRow.mockResolvedValueOnce({ status: 'MASTERNODE', last_reward_wei: null, last_reward_epoch: null, unresolved_alerts: '0', assigned_slots: 0, missed_slots: 0 });
+    expect((await (await mnGet(req(`/api/v1/widget/masternode/${ADDR}`), ctx(ADDR))).json()).signing_rate).toBeNull();
+    _resetMemStoreForTesting();
+    mnRow.mockResolvedValueOnce({ status: 'MASTERNODE', last_reward_wei: null, last_reward_epoch: null, unresolved_alerts: '0', assigned_slots: null, missed_slots: null });
+    expect((await (await mnGet(req(`/api/v1/widget/masternode/${ADDR}`), ctx(ADDR))).json()).signing_rate).toBeNull();
+  });
+
   it('401 without key or share token; no detail', async () => {
     authenticateRequest.mockResolvedValue({ valid: false, error: 'bad key detail' });
     const res = await mnGet(req(`/api/v1/widget/masternode/${ADDR}`), ctx(ADDR));

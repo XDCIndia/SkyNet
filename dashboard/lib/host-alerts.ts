@@ -21,6 +21,7 @@ import {
   pruneHostHealth,
   type QueryFn,
 } from '@/lib/db/queries/host-health';
+import { pruneExecMetrics } from '@/lib/db/queries/node-exec-metrics';
 
 export const HOST_ALERT_TYPES = [
   'host_crash_loop',
@@ -405,5 +406,7 @@ export async function runHostAlerts(deps: RunHostAlertsDeps = {}): Promise<HostA
   }
 
   summary.pruned = await pruneHostHealth(q, deps.retentionDays ?? envNum(process.env, 'HOST_HEALTH_RETENTION_DAYS', 7)).catch(() => 0);
+  // #1174: same retention window for sampled block-import timings.
+  await pruneExecMetrics(q, deps.retentionDays ?? envNum(process.env, 'HOST_HEALTH_RETENTION_DAYS', 7)).catch(() => 0);
   return summary;
 }
