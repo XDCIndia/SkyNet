@@ -310,7 +310,17 @@ func main() {
 	pluginTimeout := flag.Duration("plugin-timeout", defaultPluginTimeout, "Per-plugin execution timeout (#667)")
 	samplingTier := flag.String("sampling-tier", SamplingTierStandard, "Sampling tier: standard (per-heartbeat) or high (sub-heartbeat aggregates, #667)")
 	highResInterval := flag.Duration("high-res-interval", defaultHighResInterval, "Sample interval in the high sampling tier (#667)")
+	metricsAddr := flag.String("metrics-addr", "", "Serve Prometheus /metrics and /healthz on this address; a bare port binds 127.0.0.1 (default: disabled, #1178)")
+	check := flag.Bool("check", false, "Validate configuration and probe the node RPC and dashboard, then exit non-zero on failure (#1153)")
+	// `skynet-agent validate [flags]` is an alias for `--check`.
+	if len(os.Args) > 1 && os.Args[1] == "validate" {
+		os.Args = append([]string{os.Args[0], "--check"}, os.Args[2:]...)
+	}
 	flag.Parse()
+	if *metricsAddr == "" {
+		*metricsAddr = os.Getenv("SKYNET_AGENT_METRICS_ADDR")
+	}
+	*metricsAddr = normalizeMetricsAddr(*metricsAddr)
 
 	if *nodeID == "" {
 		if v := os.Getenv("XDCNET_NODE_ID"); v != "" {
@@ -382,7 +392,13 @@ func main() {
 		return s
 	}
 
-	if *nodeID == "" {
+	// In check mode never auto-register (that writes to the dashboard); use
+	// persisted credentials when present.
+	if *nodeID == "" && *check {
+		if s, err := loadState(*stateFile); err == nil {
+			*nodeID, *apiKey = s.NodeID, s.APIKey
+		}
+	} else if *nodeID == "" {
 		if s, err := loadState(*stateFile); err == nil {
 			state = s
 			*nodeID = s.NodeID
@@ -399,7 +415,7 @@ func main() {
 		}
 	}
 
-	if strings.Contains(*endpoint, "/api/v1/nodes") && *apiKey == "" {
+	if !*check && strings.Contains(*endpoint, "/api/v1/nodes") && *apiKey == "" {
 		log.Fatal("--api-key or XDCNET_API_KEY is required for the dashboard node endpoint")
 	}
 
@@ -457,7 +473,32 @@ func main() {
 		log.Printf("WARN high-res interval %s >= heartbeat interval %s; high tier adds nothing", *highResInterval, *interval)
 	}
 
+	if *check {
+		failures := runPreflight(preflightConfig{
+			Endpoint: *endpoint, APIKey: *apiKey, XDCRPCURL: *xdcRPCURL, SpoolDir: *spoolDir,
+			ConfigBaseline: *configBaseline, NodeConfigFile: *nodeConfigFile,
+			MetricsAddr: *metricsAddr, Interval: *interval,
+		})
+		for _, f := range failures {
+			fmt.Println("FAIL", f)
+		}
+		if len(failures) > 0 {
+			os.Exit(1)
+		}
+		fmt.Println("OK all checks passed")
+		return
+	}
+
 	log.Printf("XDCNet Agent %s starting (node=%s, interval=%s)", Version, *nodeID, *interval)
+
+	if *metricsAddr != "" {
+		stop, err := serveMetrics(*metricsAddr, *interval)
+		if err != nil {
+			log.Fatalf("cannot start metrics listener on %s: %v", *metricsAddr, err)
+		}
+		defer stop()
+		log.Printf("Metrics listener enabled (%s)", *metricsAddr)
+	}
 
 	collector := NewCollector()
 
@@ -762,6 +803,7 @@ func sendHeartbeat(collector *Collector, xdc *xdcClient, rpcFailures *int, rpcNo
 		}
 	}
 
+	agentStats.observe(hb, spool)
 	body, err := json.Marshal(hb)
 	if err != nil {
 		log.Printf("ERROR marshal: %v", err)
@@ -774,11 +816,13 @@ func sendHeartbeat(collector *Collector, xdc *xdcClient, rpcFailures *int, rpcNo
 		}
 	}
 
-	if err := post(body); err != nil {
+	err = post(body)
+	if err != nil && spool != nil {
+		spool.Enqueue(body)
+	}
+	agentStats.pushResult(err, spool)
+	if err != nil {
 		log.Printf("ERROR post: %v — buffering to spool", err)
-		if spool != nil {
-			spool.Enqueue(body)
-		}
 		return
 	}
 

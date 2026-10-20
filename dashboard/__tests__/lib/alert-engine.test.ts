@@ -297,6 +297,52 @@ describe('alert-engine: run loop dedup (#452 regression)', () => {
   });
 });
 
+describe('alert-engine: reorg_depth rule (#1144)', () => {
+  beforeEach(() => {
+    mockQuery.mockReset();
+    mockDeliverAlert.mockClear();
+  });
+
+  it('fires one fleet-scoped alert for a reorg deeper than the threshold', async () => {
+    mockQuery.mockImplementation(async (sql: string, params?: unknown[]) => {
+      if (sql.includes('FROM skynet.alert_rules') && sql.includes('is_active')) {
+        return {
+          rows: [{ ...PEER_RULE, condition_type: 'reorg_depth', threshold_value: 3 }],
+        };
+      }
+      if (sql.includes('FROM skynet.chain_reorg_events')) {
+        expect(params).toEqual([3]);
+        return { rows: [{ id: 7, chain_id: 50, depth: 5, fork_block: 91234567 }] };
+      }
+      if (sql.includes('SELECT id FROM skynet.alerts')) return { rows: [] };
+      if (sql.includes('INSERT INTO skynet.alerts')) return { rows: [{ id: 9 }] };
+      return { rows: [] };
+    });
+
+    const summary = await runAlertEngine();
+
+    expect(summary.totalNewAlerts).toBe(1);
+    const insert = mockQuery.mock.calls.find(([sql]: [string]) =>
+      sql.includes('INSERT INTO skynet.alerts')
+    )!;
+    expect(insert[1]).toContain('11111111-1111-1111-1111-111111111111:reorg_depth:reorg:7');
+  });
+
+  it('matches nothing when the reorg table is missing', async () => {
+    mockQuery.mockImplementation(async (sql: string) => {
+      if (sql.includes('FROM skynet.alert_rules') && sql.includes('is_active')) {
+        return { rows: [{ ...PEER_RULE, condition_type: 'reorg_depth', threshold_value: 0 }] };
+      }
+      if (sql.includes('FROM skynet.chain_reorg_events')) {
+        throw new Error('relation "skynet.chain_reorg_events" does not exist');
+      }
+      return { rows: [] };
+    });
+    const summary = await runAlertEngine();
+    expect(summary.totalNewAlerts).toBe(0);
+  });
+});
+
 describe('alert-engine: scheduler re-entrancy guard (#449)', () => {
   beforeEach(() => {
     mockQuery.mockReset();

@@ -1,0 +1,30 @@
+# Alertmanager routing example for SkyNet (#1145). Copy, then mount the
+# secret files below. Secrets are read from files, never inline.
+global:
+  resolve_timeout: 5m
+route:
+  receiver: slack
+  group_by: [alertname]
+  routes:
+    - matchers: [severity="critical"]
+      receiver: pagerduty
+      continue: true
+    - matchers: [severity="critical"]
+      receiver: telegram
+    - matchers: [severity="warning"]
+      receiver: slack
+receivers:
+  - name: slack
+    slack_configs:
+      - api_url_file: /etc/alertmanager/secrets/slack_webhook_url
+        channel: "#skynet-alerts"
+        send_resolved: true
+  - name: telegram
+    telegram_configs:
+      - bot_token_file: /etc/alertmanager/secrets/telegram_bot_token
+        chat_id: 0 # set your chat id (an id, not a secret)
+        send_resolved: true
+  - name: pagerduty
+    pagerduty_configs:
+      - routing_key_file: /etc/alertmanager/secrets/pagerduty_routing_key
+        send_resolved: true

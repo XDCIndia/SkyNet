@@ -54,6 +54,7 @@ import { backfillRecentEpochs } from '@/lib/sealing-accountability';
 import { startRpcProbeRunner, stopRpcProbeRunner } from './rpc-probe-runner';
 import { startContractWatchPoller, stopContractWatchPoller } from '@/lib/contract-watches';
 import { startChainIndexer, stopChainIndexer } from '@/lib/chain-indexer';
+import { recordReorg } from '@/lib/reorg-events';
 import { startChainUsageRollups, stopChainUsageRollups } from '@/lib/chain-usage-rollups';
 import { startExchangeFlowsPoller, stopExchangeFlowsPoller } from '@/lib/exchange-flows';
 import { startBridgeInvariantPoller, stopBridgeInvariantPoller } from '@/lib/bridge-invariants';
@@ -269,6 +270,20 @@ async function resolveDivergence(): Promise<void> {
         blockHeight: height,
         minority: minorityNodes.map((n: any) => n.node_name),
         majorityHash: majorityHash.slice(0, 12),
+      });
+
+      // #1144: the majority side won — log it as a reorg event (never throws).
+      // chain_id 0 = fleet-wide: the divergence tables carry no chain id.
+      // Dedup: the events are resolved below, so this runs once per height.
+      await recordReorg({
+        chainId: 0,
+        depth: 1,
+        forkBlock: height,
+        oldHeadHash: String(minorityNodes[0].block_hash).toLowerCase(),
+        newHeadHash: majorityHash,
+        droppedHashes: [...new Set(minorityNodes.map((n: any) => String(n.block_hash).toLowerCase()))],
+        nodeIds: minorityNodes.map((n: any) => String(n.node_id)),
+        source: 'divergence',
       });
 
       // Create an incident for the divergence resolution
@@ -1241,6 +1256,28 @@ const jobs: JobConfig[] = [
     startFunction: () =>
       startChainIndexer(parseInt(process.env.CHAIN_INDEXER_INTERVAL_MS || '30000', 10)),
     stopFunction: stopChainIndexer,
+  },
+  // Issue #1143: operator-triggered historical backfill. DEFAULT OFF. Each
+  // tick advances ONE slice (<= MAX_BLOCKS_PER_CYCLE blocks) of the oldest
+  // queued/running skynet.indexer_backfill_jobs row (migration 255); the
+  // cursor is stored per slice so a restart resumes where it stopped.
+  {
+    name: 'IndexerBackfill',
+    enabled: process.env.JOB_INDEXER_BACKFILL_ENABLED === 'true',
+    intervalMs: parseInt(process.env.JOB_INDEXER_BACKFILL_INTERVAL_MS || '30000', 10),
+    startFunction: () => {
+      scheduleJob(
+        'IndexerBackfill',
+        async () => {
+          const { advanceBackfill } = await import('@/lib/indexer-backfill');
+          await advanceBackfill();
+        },
+        {
+          intervalMs: parseInt(process.env.JOB_INDEXER_BACKFILL_INTERVAL_MS || '30000', 10),
+          initialDelayMs: 60_000,
+        }
+      );
+    },
   },
   // Issue #671: Chain usage rollups — recomputes daily/weekly/monthly
   // active- and new-address rollups per chain from the indexed chain data

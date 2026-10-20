@@ -11,5 +11,11 @@ spec:
       targetPort: ethstats
       protocol: TCP
       name: ethstats
+    {{- if .Values.monitoring.serviceMonitor.enabled }}
+    - port: 9107
+      targetPort: metrics
+      protocol: TCP
+      name: metrics
+    {{- end }}
   selector:
     {{- include "skynet.componentSelectorLabels" (dict "root" . "component" "ethstats") | nindent 4 }}

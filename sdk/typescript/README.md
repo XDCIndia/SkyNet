@@ -31,3 +31,19 @@ await client.close(); // flush buffered usage events
 - Errors raise `SkyNetError` with the HTTP status and API error code.
 
 See `docs/API-USAGE-METERING.md` for the metering model.
+
+## `skynet` CLI
+
+`npm install && npm run build` installs a `skynet` binary (`dist/cli.js`).
+
+```bash
+export SKYNET_API_URL=https://skynet.example.com
+export SKYNET_API_KEY=...        # never printed; required for `alerts`
+
+skynet status | nodes | node <id> | alerts | masternode <addr> | epoch | block-time
+skynet nodes --json              # JSON instead of a plain table
+skynet status --url https://other.example.com --api-key ...
+```
+
+Exit codes: `0` ok, `1` API or network error, `2` usage error. `block-time` reads
+`averageBlockTime` from `/api/v1/consensus/epoch-status`. Tests: `npm test`.

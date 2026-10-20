@@ -1,0 +1,15 @@
+{{- if .Values.monitoring.prometheusRule.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "skynet.fullname" . }}
+  labels:
+    {{- include "skynet.labels" . | nindent 4 }}
+    {{- with .Values.monitoring.prometheusRule.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  # Copy of monitoring/rules/skynet.rules.yml (a vitest test keeps them equal).
+  groups:
+    {{- (.Files.Get "files/skynet.rules.yml" | fromYaml).groups | toYaml | nindent 4 }}
+{{- end }}

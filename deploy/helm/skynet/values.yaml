@@ -203,8 +203,9 @@ externalRedis:
 # ---------------------------------------------------------------------------
 # SkyNet agent (optional). Runs the Go heartbeat agent as a single-replica
 # StatefulSet, optionally with an XDC node sidecar container (#734).
-# NOTE: the agent has no published image yet — build and push one from
-# agent/ (see agent/README.md) and set agent.image.repository accordingly.
+# Image: built from agent/Dockerfile. Build with `make -C agent image`; push
+# with `make -C agent image PUSH=--push IMAGE=<repository>` (needs registry
+# login) and set agent.image.repository/tag to match.
 # ---------------------------------------------------------------------------
 agent:
   enabled: false
@@ -279,6 +280,19 @@ ingress:
   #  - secretName: skynet-tls
   #    hosts:
   #      - skynet.example.com
+
+# Prometheus Operator integration (#1145). Both off by default; they need the
+# monitoring.coreos.com CRDs. The dashboard /api/v1/metrics route needs a
+# Bearer API key: point bearerTokenSecret at a Secret holding ONE key.
+monitoring:
+  serviceMonitor:
+    enabled: false
+    interval: 30s
+    labels: {}
+    bearerTokenSecret: {}   # {name: my-secret, key: token}
+  prometheusRule:
+    enabled: false
+    labels: {}
 
 serviceAccount:
   create: true

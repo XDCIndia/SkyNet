@@ -314,6 +314,12 @@ describe('runChainIndexer', () => {
       expect(del!.params).toEqual([50, 499]);
     }
 
+    // #1144: exactly one reorg event row for the unwind (depth 500 - 499).
+    const reorgRows = ctx.statements.filter((s) => s.sql.includes('INSERT INTO skynet.chain_reorg_events'));
+    expect(reorgRows).toHaveLength(1);
+    expect(reorgRows[0]!.params.slice(0, 5)).toEqual([50, 1, 499, orphanedHash, hashFor(500)]);
+    expect(reorgRows[0]!.params[7]).toBe('indexer');
+
     // Cursor rewound to the fork point, then re-indexed 500..508.
     expect(summary.blocksIndexed).toBe(9);
     const cursorUpdate = ctx.statements.find(
