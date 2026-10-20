@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { getAdminToken } from '@/lib/admin-token';
+import { publishConnection } from '@/lib/connection-state';
 
 interface WebSocketMessage {
   type:
@@ -226,6 +227,7 @@ export function useWebSocket(initialNodes: StatsNodesPayload | null = null): Use
         setConnected(true);
         setError(null);
         reconnectAttempts.current = 0;
+        publishConnection({ connected: true, reconnectAttempt: 0 });
         
         // #486 — private ops channels (metrics/incidents/peers/health) now
         // require server-side auth. Anonymous dashboards get the public stats
@@ -257,6 +259,7 @@ export function useWebSocket(initialNodes: StatsNodesPayload | null = null): Use
       socket.onmessage = (event) => {
         try {
           const message: WebSocketMessage = JSON.parse(event.data);
+          publishConnection({ lastMessageAt: Date.now() });
           
           switch (message.type) {
             case 'metrics':
@@ -311,6 +314,7 @@ export function useWebSocket(initialNodes: StatsNodesPayload | null = null): Use
         const delay = Math.round(base * (0.75 + Math.random() * 0.5));
 
         reconnectAttempts.current++;
+        publishConnection({ connected: false, reconnectAttempt: reconnectAttempts.current });
 
         // Surface a visible error once reconnection has failed repeatedly —
         // without this the UI shows "Connecting…" forever with no failure
@@ -354,6 +358,7 @@ export function useWebSocket(initialNodes: StatsNodesPayload | null = null): Use
 
     return () => {
       cancelled.current = true;
+      publishConnection(null);
       if (reconnectTimeout.current) {
         clearTimeout(reconnectTimeout.current);
         reconnectTimeout.current = null;

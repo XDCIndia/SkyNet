@@ -19,7 +19,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "type-check": "tsc --noEmit",
-    "test": "tsc -p tsconfig.json && node --test dist/cli.test.js"
+    "test": "tsc -p tsconfig.json && node --test dist/cli.test.js dist/pagination.test.js"
   },
   "engines": {
     "node": ">=18"

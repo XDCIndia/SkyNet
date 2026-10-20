@@ -23,6 +23,7 @@ import crypto from 'node:crypto';
 import type { QueryResult, QueryResultRow } from 'pg';
 import { query } from '@/lib/db';
 import { logger } from '@/lib/logger';
+import { buildPage } from '@/lib/pagination';
 
 // ─────────────────────────────────────────────────────────────
 // Types + limits
@@ -276,13 +277,15 @@ export interface ListGroupsOptions {
   level?: ErrorLevel;
   limit?: number;
   offset?: number;
+  /** Decoded keyset cursor (last_seen_at::text, id) — wins over offset (#1151). */
+  after?: { sortKey: string; id: string | number };
 }
 
 /** Inbox listing, most recently seen first. Empty when tables are missing. */
 export async function listErrorGroups(
   options: ListGroupsOptions = {},
   queryFn: QueryFn = query
-): Promise<{ groups: ErrorGroupRow[]; total: number; tableMissing: boolean }> {
+): Promise<{ groups: ErrorGroupRow[]; total: number; tableMissing: boolean; nextCursor: string | null }> {
   const status = options.status ?? 'open';
   const limit = Math.min(Math.max(1, options.limit ?? 50), MAX_GROUPS_PER_PAGE);
   const offset = Math.max(0, options.offset ?? 0);
@@ -298,24 +301,34 @@ export async function listErrorGroups(
     conditions.push(`level = $${params.length}`);
   }
   const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
+  const countWhere = where;
+  let pageWhere = where;
+  const pageParams = [...params];
+  if (options.after) {
+    pageParams.push(options.after.sortKey, options.after.id);
+    const kp = `($${pageParams.length - 1}::timestamptz, $${pageParams.length}::bigint)`;
+    pageWhere += `${where ? ' AND' : 'WHERE'} (last_seen_at, id) < ${kp}`;
+  }
 
   try {
     const [rows, count] = await Promise.all([
-      queryFn<ErrorGroupRow>(
-        `SELECT ${ERROR_GROUP_COLUMNS}
-           FROM skynet.error_groups ${where}
-          ORDER BY last_seen_at DESC
-          LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
-        [...params, limit, offset]
+      queryFn<ErrorGroupRow & { cursor_key: string }>(
+        `SELECT ${ERROR_GROUP_COLUMNS}, last_seen_at::text AS cursor_key
+           FROM skynet.error_groups ${pageWhere}
+          ORDER BY last_seen_at DESC, id DESC
+          LIMIT $${pageParams.length + 1} OFFSET $${pageParams.length + 2}`,
+        [...pageParams, limit + 1, options.after ? 0 : offset]
       ),
       queryFn<{ total: string }>(
-        `SELECT COUNT(*)::text AS total FROM skynet.error_groups ${where}`,
+        `SELECT COUNT(*)::text AS total FROM skynet.error_groups ${countWhere}`,
         params
       ),
     ]);
-    return { groups: rows.rows, total: parseInt(count.rows[0]?.total ?? '0', 10), tableMissing: false };
+    const page = buildPage(rows.rows, limit, (r) => ({ sortKey: r.cursor_key, id: r.id }));
+    const groups = page.items.map(({ cursor_key: _k, ...g }) => g as ErrorGroupRow);
+    return { groups, total: parseInt(count.rows[0]?.total ?? '0', 10), tableMissing: false, nextCursor: page.nextCursor };
   } catch (err: any) {
-    if (isTableMissingError(err)) return { groups: [], total: 0, tableMissing: true };
+    if (isTableMissingError(err)) return { groups: [], total: 0, tableMissing: true, nextCursor: null };
     throw err;
   }
 }

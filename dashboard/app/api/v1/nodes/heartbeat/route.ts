@@ -13,6 +13,7 @@ import { chainIdForNetwork } from '@/lib/chain-id';
 import { getChainConfig } from '@/lib/chains';
 import { configDriftSchema, recordConfigDrift } from '@/lib/config-drift';
 import { normalizeHeartbeatBody } from '@/lib/heartbeat-normalize';
+import { startSpan } from '@/lib/otel';
 import { computeClockOffsetMs } from '@/lib/clock-skew';
 
 // Zod schema for heartbeat request body — validates at the API boundary (#164)
@@ -128,7 +129,32 @@ const lastReportedAt = new Map<string, number>();
 
 const pool = getPool();
 
+/**
+ * #1134: continue the agent's trace (W3C traceparent) around the heartbeat
+ * handler. startSpan() is a shared no-op unless OTEL_EXPORTER_OTLP_ENDPOINT is
+ * set. ingest-tracing trace ids are 32-hex like OTel ids, so the span's trace
+ * id is attached as skynet.ingest_trace_id to join the two views.
+ */
 export async function POST(request: NextRequest) {
+  const span = startSpan('heartbeat.ingest', {
+    parent: request.headers.get('traceparent'),
+    attributes: { 'http.route': '/api/v1/nodes/heartbeat' },
+  });
+  span.setAttribute('skynet.ingest_trace_id', span.context.traceId);
+  try {
+    const res = await handleHeartbeat(request);
+    span.setAttribute('http.status_code', res.status);
+    if (res.status >= 500) span.setError(`status ${res.status}`);
+    return res;
+  } catch (err) {
+    span.setError(err instanceof Error ? err.message : String(err));
+    throw err;
+  } finally {
+    span.end();
+  }
+}
+
+async function handleHeartbeat(request: NextRequest) {
   // #1141: denylist before auth/parse.
   const denied = await denylistRejection(request);
   if (denied) return denied;

@@ -1,6 +1,7 @@
 import Sidebar from './Sidebar';
 import BroadcastBanner from './BroadcastBanner';
 import GlobalSearch from './GlobalSearch';
+import ConnectionIndicator from './ui/ConnectionIndicator';
 
 interface DashboardLayoutProps {
   children: React.ReactNode;
@@ -32,6 +33,10 @@ export default function DashboardLayout({
         <div className="max-w-[1440px] mx-auto px-4 lg:px-6 py-4">
           {/* Foundation network-wide announcements (#499) */}
           <BroadcastBanner />
+          {/* Live-feed state (#1129) — renders only when a page holds a socket. */}
+          <div className="flex justify-end empty:hidden">
+            <ConnectionIndicator />
+          </div>
           {/* Global entity search (#374, ADR-007) — distinct from Sidebar's
               Cmd+K nav filter: this one queries real data. */}
           <GlobalSearch />
