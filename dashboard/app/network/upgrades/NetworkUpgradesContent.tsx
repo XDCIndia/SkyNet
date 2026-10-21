@@ -55,11 +55,15 @@ export default function NetworkUpgradesContent({ initialChainId }: { initialChai
 
   useEffect(() => {
     let cancelled = false;
+    const poll = () => {
+      fetchJson<{ success?: boolean; data?: ChainTip }>(`/api/v1/stats/chain-tip?chainId=${chainId}`)
+        .then((json) => { if (!cancelled && json?.success && json.data) setTip(json.data); })
+        .catch(() => { /* tip stays unknown; the schedule still renders */ });
+    };
     setTip(null);
-    fetchJson<{ success?: boolean; data?: ChainTip }>(`/api/v1/stats/chain-tip?chainId=${chainId}`)
-      .then((json) => { if (!cancelled && json?.success && json.data) setTip(json.data); })
-      .catch(() => { /* tip stays unknown; the schedule still renders */ });
-    return () => { cancelled = true; };
+    poll();
+    const id = setInterval(poll, 12_000);
+    return () => { cancelled = true; clearInterval(id); };
   }, [chainId]);
 
   const selectNetwork = (id: number) => {
