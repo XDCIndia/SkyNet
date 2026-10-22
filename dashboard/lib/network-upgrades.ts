@@ -88,7 +88,7 @@ export const NETWORK_UPGRADES: NetworkSchedule[] = [
       xdc('TIPUpgradeReward / TIPUpgradePenalty', 83_600_000, 'XDPoSChain v2.8.0-testnet'),
       xdc('Gas2500x', 83_600_000, 'Base fee 625 gwei (XDPoSChain v2.9.0-testnet)'),
       xdc('DynamicGasLimit', 83_600_000),
-      eth('Prague', 87_633_000, 'Pectra', 'XDPoSChain v3.0.0-testnet'),
+      eth('Prague', 84_333_000, 'Pectra', 'XDPoSChain v3.0.0-testnet-1 (moved from 87,633,000)'),
       eth('Osaka', null, 'Fusaka'),
       eth('Amsterdam', null, 'Glamsterdam', 'Needs an XDC protocol decision and an XDPoSChain release'),
     ],
