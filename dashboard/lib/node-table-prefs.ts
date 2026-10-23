@@ -23,6 +23,7 @@ export const HIDEABLE_COLUMNS = [
   'latency',
   'uptime',
   'sealed',
+  'sync',
   'flags',
 ] as const;
 

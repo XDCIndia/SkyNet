@@ -93,6 +93,12 @@ export interface StatsNode {
    * managed" (i.e. render as a peer) via `Boolean(node.hasApiKey)`.
    */
   hasApiKey?: boolean;
+  /** XDC GP5 ≥ v1.17.9: sync mode ("full"|"snap"|"fast"); null when not reported by older clients. */
+  syncMode?: string | null;
+  /** XDC GP5 ≥ v1.17.9: gc mode ("full"|"archive"); null when not reported. */
+  gcMode?: string | null;
+  /** XDC GP5 ≥ v1.17.9: state scheme ("hash"|"path"); null when not reported. */
+  stateScheme?: string | null;
 }
 
 export interface StatsNodesPayload {

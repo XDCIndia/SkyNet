@@ -492,6 +492,7 @@ describe('upsertEthstatsNode', () => {
     // $12..$18 appended after the original 11 params
     expect(params.slice(11)).toEqual([
       98, true, 7, 99, 5, '0xcommitted', '203.0.113.10',
+      null, null, null,
     ]);
   });
 

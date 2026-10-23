@@ -36,6 +36,8 @@ import {
   NO_COINBASE_REASON,
   deriveNodeRole,
   nodeRoleCopy,
+  syncInfoLabel,
+  syncInfoTitle,
   type NodeRole,
 } from '@/lib/stats-row';
 import { resolveNodeEndpoints } from '@/lib/node-endpoints';
@@ -1249,6 +1251,18 @@ function NodeTableRow({
           </Td>
         )}
 
+        {!hidden.has('sync') && (
+          <Td label="Sync" className="whitespace-nowrap font-mono-nums">
+            {(() => {
+              const label = syncInfoLabel(node);
+              const title = syncInfoTitle(node);
+              return label
+                ? <span title={title} className="text-xs text-[var(--text-secondary)]">{label}</span>
+                : <Dash title={title} />;
+            })()}
+          </Td>
+        )}
+
         {!hidden.has('flags') && (
           <Td label="Flags" className="whitespace-nowrap stats-row-flags">
             <FlagsCell node={node} verdict={verdict} role={role} />
@@ -1415,6 +1429,7 @@ function UnmonitoredMasternodeRow({
           <LastSealedText lastSealed={lastSealed} nowMs={nowMs} />
         </Td>
       )}
+      {!hidden.has('sync') && <Td label="Sync" className="whitespace-nowrap font-mono-nums" />}
       {!hidden.has('flags') && <Td label="Flags" className="stats-row-flags" />}
     </tr>
   );
@@ -1644,6 +1659,7 @@ const COLUMNS: ColumnDef[] = [
   { key: 'latency', label: 'Propagation' },
   { key: 'uptime', label: 'Uptime' },
   { key: 'sealed', label: 'Last sealed' },
+  { key: 'sync', label: 'Sync' },
   { key: 'flags', label: 'Flags' },
 ];
 

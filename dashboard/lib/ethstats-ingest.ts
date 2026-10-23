@@ -28,6 +28,12 @@ export interface HelloInfo {
   client?: string;
   canUpdateHistory?: boolean;
   coinbase?: string;
+  /** XDC GP5 ≥ v1.17.9: sync mode ("full"|"snap"|"fast"). Old clients omit this. */
+  syncMode?: string;
+  /** XDC GP5 ≥ v1.17.9: garbage-collection mode ("full"|"archive"). Old clients omit this. */
+  gcMode?: string;
+  /** XDC GP5 ≥ v1.17.9: state trie storage scheme ("hash"|"path"). Old clients omit this. */
+  stateScheme?: string;
 }
 
 export interface HelloPayload {
@@ -139,6 +145,12 @@ export interface EthstatsNodeRecord {
   lastCommittedHash?: string;
   /** remote IP of the node's websocket connection */
   nodeIp?: string;
+  /** XDC GP5 ≥ v1.17.9: sync mode ("full"|"snap"|"fast"); null when not reported. */
+  syncMode?: string;
+  /** XDC GP5 ≥ v1.17.9: gc mode ("full"|"archive"); null when not reported. */
+  gcMode?: string;
+  /** XDC GP5 ≥ v1.17.9: state scheme ("hash"|"path"); null when not reported. */
+  stateScheme?: string;
 }
 
 // =============================================================================
@@ -246,6 +258,17 @@ function mapNetwork(net: string | undefined): { chainId?: number; network?: stri
   return { chainId: id, network: getChainConfig(id).network };
 }
 
+export const VALID_SYNC_MODES = new Set(['full', 'snap', 'fast']);
+export const VALID_GC_MODES = new Set(['full', 'archive']);
+export const VALID_STATE_SCHEMES = new Set(['hash', 'path']);
+
+/** Validate and normalise a sync-info string field; returns undefined for unknown/absent values. */
+export function validSyncField(value: string | undefined, allowed: ReadonlySet<string>): string | undefined {
+  if (!value) return undefined;
+  const v = value.trim().toLowerCase();
+  return allowed.has(v) ? v : undefined;
+}
+
 /** Parse client_type from a geth node-version string */
 function parseClientType(nodeStr?: string): string {
   if (!nodeStr) return 'geth';
@@ -270,6 +293,9 @@ export function mapHello(payload: HelloPayload): EthstatsNodeRecord {
     clientVersion: nodeStr || clientStr || undefined,
     clientType: parseClientType(nodeStr || clientStr),
     coinbase: ownCoinbase(payload.info?.coinbase),
+    syncMode: validSyncField(payload.info?.syncMode, VALID_SYNC_MODES),
+    gcMode: validSyncField(payload.info?.gcMode, VALID_GC_MODES),
+    stateScheme: validSyncField(payload.info?.stateScheme, VALID_STATE_SCHEMES),
   };
 }
 
@@ -688,7 +714,7 @@ export async function upsertEthstatsNode(
         status, is_active, last_seen, last_heartbeat,
         uptime_percent, mining, pending_tx,
         last_committed_number, last_committed_round, last_committed_hash,
-        node_ip)
+        node_ip, sync_mode, gc_mode, state_scheme)
      VALUES
        ($1,  '',  'fullnode',
         $2, $3, $4, $5,
@@ -697,7 +723,7 @@ export async function upsertEthstatsNode(
         $11, NOW(), NOW(),
         $12, $13, $14,
         $15, $16, $17,
-        $18)
+        $18, $19, $20, $21)
      ${conflictTarget}
        network         = COALESCE($2,  skynet.nodes.network),
        chain_id        = COALESCE($3,  skynet.nodes.chain_id),
@@ -718,7 +744,10 @@ export async function upsertEthstatsNode(
        last_committed_number = COALESCE($15, skynet.nodes.last_committed_number),
        last_committed_round  = COALESCE($16, skynet.nodes.last_committed_round),
        last_committed_hash   = COALESCE($17, skynet.nodes.last_committed_hash),
-       node_ip               = COALESCE($18, skynet.nodes.node_ip)`,
+       node_ip               = COALESCE($18, skynet.nodes.node_ip),
+       sync_mode             = COALESCE($19, skynet.nodes.sync_mode),
+       gc_mode               = COALESCE($20, skynet.nodes.gc_mode),
+       state_scheme          = COALESCE($21, skynet.nodes.state_scheme)`,
     [
       rec.name,
       rec.network ?? null,
@@ -738,6 +767,9 @@ export async function upsertEthstatsNode(
       rec.lastCommittedRound ?? null,
       rec.lastCommittedHash ?? null,
       rec.nodeIp ?? null,
+      rec.syncMode ?? null,
+      rec.gcMode ?? null,
+      rec.stateScheme ?? null,
     ]
   );
 
