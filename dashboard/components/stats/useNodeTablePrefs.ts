@@ -64,7 +64,7 @@ export function useNodeTablePrefs() {
       update((p) => ({
         ...p,
         sortKey: key,
-        sortDir: p.sortKey === key ? (p.sortDir === 'asc' ? 'desc' : 'asc') : key === 'name' ? 'asc' : 'desc',
+        sortDir: p.sortKey === key ? (p.sortDir === 'asc' ? 'desc' : 'asc') : key === 'name' || key === 'client' ? 'asc' : 'desc',
       })),
     [update]
   );

@@ -1,7 +1,7 @@
 'use client';
 
 import { compactNodeName } from '@/lib/node-display-name';
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
@@ -14,6 +14,7 @@ import {
   ArrowUp,
   ArrowDown,
   Columns3,
+  Search,
 } from 'lucide-react';
 import { useNodeTablePrefs } from './useNodeTablePrefs';
 import { HIDEABLE_COLUMNS, sortWithPins, type NodeSortKey } from '@/lib/node-table-prefs';
@@ -23,6 +24,7 @@ import { diffChangedNodeKeys, nodeRowKey } from '@/lib/stats-freshness';
 import { getChainConfig, listChains } from '@/lib/chains';
 import { deriveNodeSource, nodeSourceInfo } from '@/lib/node-source';
 import { copyToClipboard } from '@/lib/ui-utils';
+import { filterNodeRows, syncModesOf, type NodeQuickFilter } from '@/lib/node-table-filter';
 import {
   sealingStatus,
   committedLag,
@@ -482,14 +484,40 @@ function ValidatorSealingFlag({ role, coinbase }: { role: NodeRole; coinbase: Re
   );
 }
 
-function OfflineFlag() {
+function OfflineFlag({ lastReport }: { lastReport: string | null }) {
   return (
     <span
-      title="Node has not reported within the freshness window"
+      title={`Node has not reported within the freshness window${lastReport ? ` — last report ${lastReport}` : ''}`}
       className="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium bg-[var(--critical)]/15 text-[var(--critical)]"
     >
-      ○ Offline
+      ○ Offline{lastReport ? <span className="ml-1 font-normal opacity-80">{lastReport}</span> : null}
     </span>
+  );
+}
+
+/** Copy-to-clipboard icon button with a transient "Copied" state. */
+function CopyButton({ value, label }: { value: string; label: string }) {
+  const [copied, setCopied] = useState(false);
+  const timeout = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (timeout.current) clearTimeout(timeout.current);
+  }, []);
+  return (
+    <button
+      type="button"
+      onClick={async () => {
+        if (await copyToClipboard(value)) {
+          setCopied(true);
+          if (timeout.current) clearTimeout(timeout.current);
+          timeout.current = setTimeout(() => setCopied(false), 1500);
+        }
+      }}
+      aria-label={`${label} ${value}`}
+      title={copied ? 'Copied' : label}
+      className="inline-flex items-center text-[var(--text-tertiary)] hover:text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent-blue)]"
+    >
+      <Copy className="w-3 h-3" aria-hidden="true" />
+    </button>
   );
 }
 
@@ -720,12 +748,22 @@ function UnderperformanceFlag({ verdict }: { verdict: NodeVerdict | null }) {
  * doesn't have this new signal wired up (`verdict` is `null` on every such
  * row today, per `resolveNodeVerdict`'s contract).
  */
-function FlagsCell({ node, verdict, role }: { node: StatsNode; verdict: NodeVerdict | null; role: NodeRole }) {
+function FlagsCell({
+  node,
+  verdict,
+  role,
+  lastReport,
+}: {
+  node: StatsNode;
+  verdict: NodeVerdict | null;
+  role: NodeRole;
+  lastReport: string | null;
+}) {
   const netState = networkConsistency(node);
   const badges: React.ReactNode[] = [];
 
   if (!node.active) {
-    badges.push(<OfflineFlag key="offline" />);
+    badges.push(<OfflineFlag key="offline" lastReport={lastReport} />);
   } else if (node.syncing) {
     badges.push(<SyncingFlag key="syncing" />);
   }
@@ -816,13 +854,6 @@ function CoinbaseCell({
   shareCount: number;
   explorerBaseUrl: string | null;
 }) {
-  const [copied, setCopied] = useState(false);
-  const copiedTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => () => {
-    if (copiedTimeout.current) clearTimeout(copiedTimeout.current);
-  }, []);
-
   const display = coinbaseDisplay(node);
 
   if (display.state === 'unknown') {
@@ -859,22 +890,7 @@ function CoinbaseCell({
           {`×${shareCount}`}
         </span>
       )}
-      <button
-        type="button"
-        onClick={async () => {
-          const ok = await copyToClipboard(coinbase);
-          if (ok) {
-            setCopied(true);
-            if (copiedTimeout.current) clearTimeout(copiedTimeout.current);
-            copiedTimeout.current = setTimeout(() => setCopied(false), 1500);
-          }
-        }}
-        aria-label={`Copy configured coinbase ${coinbase}`}
-        title={copied ? 'Copied' : 'Copy full address'}
-        className="inline-flex items-center text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
-      >
-        <Copy className="w-3 h-3" aria-hidden="true" />
-      </button>
+      <CopyButton value={coinbase} label="Copy configured coinbase" />
       {explorerBaseUrl && (
         <a
           href={`${explorerBaseUrl}/address/${coinbase}`}
@@ -906,8 +922,8 @@ interface NodeTableRowProps {
   coinbaseShareCount: number;
   isLatestProducerMatch: boolean;
   expanded: boolean;
-  onToggleExpand: () => void;
-  expansionId: string;
+  onToggleExpand: (rowKey: string) => void;
+  rowKey: string;
   columnCount: number;
   /** #913 phase 3: this row's underperformance verdict, or `null` when the
    *  feature is dormant (see `resolveNodeVerdict`). */
@@ -925,7 +941,7 @@ interface NodeTableRowProps {
   /** #1148: viewer-hidden column keys (see HIDEABLE_COLUMNS). */
   hidden: ReadonlySet<string>;
   pinned: boolean;
-  onTogglePin: () => void;
+  onTogglePin: (rowKey: string) => void;
   /** #1213: Role column value (validator set, else observed producer, else unmeasured). */
   tableRole: NodeTableRole;
   /** #1207: last block sealed by this node's own coinbase (observed producers), or null. */
@@ -1007,7 +1023,7 @@ function LastSealedText({
  * `<NodeTableRow>` element at the call site (unchanged). Neither new `<tr>`
  * needs its own key since they are not themselves array elements.
  */
-function NodeTableRow({
+const NodeTableRow = memo(function NodeTableRow({
   node,
   behind,
   blockAgeMs,
@@ -1018,7 +1034,7 @@ function NodeTableRow({
   isLatestProducerMatch,
   expanded,
   onToggleExpand,
-  expansionId,
+  rowKey,
   columnCount,
   verdict,
   producerAddresses,
@@ -1060,14 +1076,17 @@ function NodeTableRow({
   if (node.country) geoParts.push(node.country);
   if (node.lat != null && node.lng != null) geoParts.push(`${node.lat.toFixed(2)}, ${node.lng.toFixed(2)}`);
   const lastReport = agoText(node.lastSeen, nowMs);
+  const expansionId = `stats-row-detail-${rowKey}`;
+  const aliases = node.aliases ?? [];
 
   return (
     <>
       <tr
         ref={rowRef}
+        data-offline={node.active ? undefined : 'true'}
         className={`hover:bg-[var(--bg-hover)] transition-colors${flashing ? ' animate-node-row-flash' : ''}${
           isLatestProducerMatch ? ' bg-[var(--accent-blue)]/5' : ''
-        }`}
+        }${node.active ? '' : ' opacity-70'}`}
       >
         <Td className="stats-row-ctl text-[var(--text-tertiary)] font-mono-nums">
           <span className="inline-flex items-center gap-1.5">
@@ -1084,7 +1103,7 @@ function NodeTableRow({
         <Td className="stats-row-ctl">
           <button
             type="button"
-            onClick={onTogglePin}
+            onClick={() => onTogglePin(rowKey)}
             aria-pressed={pinned}
             aria-label={pinned ? `Unpin ${node.name}` : `Pin ${node.name}`}
             title={pinned ? 'Unpin node' : 'Pin node to top'}
@@ -1098,7 +1117,7 @@ function NodeTableRow({
         <Td className="stats-row-ctl">
           <button
             type="button"
-            onClick={onToggleExpand}
+            onClick={() => onToggleExpand(rowKey)}
             aria-expanded={expanded}
             aria-controls={expansionId}
             aria-label={expanded ? `Collapse details for ${node.name}` : `Expand details for ${node.name}`}
@@ -1117,6 +1136,17 @@ function NodeTableRow({
           title={node.name}
         >
           {compactNodeName(node.name)}
+          <span className="ml-1 align-middle">
+            <CopyButton value={node.name} label="Copy node name" />
+          </span>
+          {aliases.length > 0 && (
+            <span
+              title={`Also seen as: ${aliases.join(', ')} — same chain and coinbase, folded into this row`}
+              className="ml-1.5 inline-flex items-center rounded-full px-1.5 py-0.5 text-xs font-medium bg-[var(--bg-hover)] text-[var(--text-tertiary)] align-middle"
+            >
+              {`+${aliases.length} alias${aliases.length === 1 ? '' : 'es'}`}
+            </span>
+          )}
           {isLatestProducerMatch && (
             <span
               title="This node's configured coinbase matches the chain's latest observed block producer. Coinbase can be shared by several nodes, so this shows consistency, not unique identification."
@@ -1132,7 +1162,7 @@ function NodeTableRow({
           </Td>
         )}
         {!hidden.has('source') && (
-          <Td label="Source" className="whitespace-nowrap">
+          <Td label="Source" className="whitespace-nowrap stats-col-secondary">
             <NodeSourceBadge node={node} />
           </Td>
         )}
@@ -1179,7 +1209,7 @@ function NodeTableRow({
         )}
 
         {!hidden.has('committed') && (
-          <Td label="Committed" className="font-mono-nums whitespace-nowrap">
+          <Td label="Committed" className="font-mono-nums whitespace-nowrap stats-col-secondary">
             {(() => {
               const lag = committedLag(node);
               if (lag == null) return <Dash title="lastCommitted not reported by this node" />;
@@ -1220,7 +1250,7 @@ function NodeTableRow({
         )}
 
         {!hidden.has('latency') && (
-          <Td label="Propagation" className="font-mono-nums text-[var(--text-tertiary)] whitespace-nowrap">
+          <Td label="Propagation" className="font-mono-nums text-[var(--text-tertiary)] whitespace-nowrap stats-col-secondary">
             <span className="block">
               {node.propagationMs != null
                 ? node.propagationMs > 60000
@@ -1246,7 +1276,7 @@ function NodeTableRow({
         )}
 
         {!hidden.has('sealed') && (
-          <Td label="Last sealed" className="font-mono-nums whitespace-nowrap">
+          <Td label="Last sealed" className="font-mono-nums whitespace-nowrap stats-col-secondary">
             <LastSealedText lastSealed={lastSealed} nowMs={nowMs} />
           </Td>
         )}
@@ -1265,7 +1295,7 @@ function NodeTableRow({
 
         {!hidden.has('flags') && (
           <Td label="Flags" className="whitespace-nowrap stats-row-flags">
-            <FlagsCell node={node} verdict={verdict} role={role} />
+            <FlagsCell node={node} verdict={verdict} role={role} lastReport={lastReport} />
           </Td>
         )}
 
@@ -1294,6 +1324,12 @@ function NodeTableRow({
                 <dt className="text-[var(--text-tertiary)]">Last report</dt>
                 <dd>{lastReport ?? '—'}</dd>
               </div>
+              {aliases.length > 0 && (
+                <div>
+                  <dt className="text-[var(--text-tertiary)]">Also seen as</dt>
+                  <dd className="font-mono break-all">{aliases.join(', ')}</dd>
+                </div>
+              )}
               <div>
                 <dt className="text-[var(--text-tertiary)]">Role</dt>
                 <dd title={NODE_ROLE_TITLE[tableRole]}>{tableRole === 'unmeasured' ? 'Unmeasured' : NODE_ROLE_LABEL[tableRole]}</dd>
@@ -1371,7 +1407,7 @@ function NodeTableRow({
       )}
     </>
   );
-}
+});
 
 /**
  * #1213 — a seated/standby masternode from the chain's validator set that NO
@@ -1411,7 +1447,7 @@ function UnmonitoredMasternodeRow({
           <RoleChip role={role} />
         </Td>
       )}
-      {!hidden.has('source') && <Td label="Source">{dash}</Td>}
+      {!hidden.has('source') && <Td label="Source" className="stats-col-secondary">{dash}</Td>}
       {!hidden.has('coinbase') && (
         <Td label="Coinbase" className="whitespace-nowrap">
           <CoinbaseCell node={{ coinbase: address }} shareCount={0} explorerBaseUrl={explorerBaseUrl} />
@@ -1419,13 +1455,13 @@ function UnmonitoredMasternodeRow({
       )}
       {!hidden.has('client') && <Td label="Client">{dash}</Td>}
       {!hidden.has('block') && <Td label="Block">{dash}</Td>}
-      {!hidden.has('committed') && <Td label="Committed">{dash}</Td>}
+      {!hidden.has('committed') && <Td label="Committed" className="stats-col-secondary">{dash}</Td>}
       {!hidden.has('peers') && <Td label="Peers">{dash}</Td>}
       {!hidden.has('txpool') && <Td label="Txpool">{dash}</Td>}
-      {!hidden.has('latency') && <Td label="Propagation">{dash}</Td>}
+      {!hidden.has('latency') && <Td label="Propagation" className="stats-col-secondary">{dash}</Td>}
       {!hidden.has('uptime') && <Td label="Uptime">{dash}</Td>}
       {!hidden.has('sealed') && (
-        <Td label="Last sealed" className="font-mono-nums whitespace-nowrap">
+        <Td label="Last sealed" className="font-mono-nums whitespace-nowrap stats-col-secondary">
           <LastSealedText lastSealed={lastSealed} nowMs={nowMs} />
         </Td>
       )}
@@ -1666,7 +1702,42 @@ const COLUMNS: ColumnDef[] = [
 const DEFAULT_PAGE_SIZE = 25;
 
 /** #1148: headers that sort (column key -> sort key). */
-const SORTABLE: Record<string, NodeSortKey> = { node: 'name', block: 'block', peers: 'peers', txpool: 'txpool', latency: 'latency' };
+const SORTABLE: Record<string, NodeSortKey> = {
+  node: 'name',
+  client: 'client',
+  block: 'block',
+  peers: 'peers',
+  txpool: 'txpool',
+  latency: 'latency',
+  uptime: 'seen',
+};
+
+/** Offline rows sort after every live row of the same chain (rank offset > any NODE_ROLE_RANK). */
+const OFFLINE_RANK_OFFSET = 10;
+
+const QUICK_FILTERS: { key: NodeQuickFilter; label: string }[] = [
+  { key: 'validators', label: 'Validators' },
+  { key: 'followers', label: 'Full nodes' },
+  { key: 'syncing', label: 'Syncing' },
+  { key: 'offline', label: 'Offline' },
+];
+
+function FilterChip({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      onClick={onClick}
+      className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--accent-blue)] ${
+        active
+          ? 'border-[var(--accent-blue)] bg-[var(--accent-blue)]/15 text-[var(--accent-blue)]'
+          : 'border-[var(--border-subtle)] bg-[var(--bg-input)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
+      }`}
+    >
+      {children}
+    </button>
+  );
+}
 
 export default function StatsNodeTable({
   nodes,
@@ -1815,10 +1886,41 @@ export default function StatsNodeTable({
     return map;
   }, [recentByChain]);
 
+  // Search + quick-filter chips. Role for the Validators/Followers chips is
+  // the same `roleByKey` the Role column and the sort's rankOf use.
+  const [query, setQuery] = useState('');
+  const [filters, setFilters] = useState<ReadonlySet<NodeQuickFilter>>(() => new Set());
+  const toggleFilter = useCallback((f: NodeQuickFilter) => {
+    setFilters((prev) => {
+      const next = new Set(prev);
+      if (next.has(f)) next.delete(f);
+      else next.add(f);
+      return next;
+    });
+  }, []);
+  const syncModes = useMemo(() => syncModesOf(nodes), [nodes]);
+  const filtered = useMemo(
+    () => filterNodeRows(effectiveNodes, query, filters, (n) => roleByKey.get(nodeRowKey(n)) ?? 'unmeasured'),
+    [effectiveNodes, query, filters, roleByKey]
+  );
+  const filterActive = query.trim() !== '' || filters.size > 0;
+
+  // Offline rows collapse into a "Offline / stale (n)" section instead of
+  // mixing with live nodes. Never collapsed in the exceptions-first view
+  // (offline IS an exception there) or when the Offline chip is on.
+  const [showStale, setShowStale] = useState(false);
+  const staleCollapsible = !(exceptionsFirst && !showAllNodes) && !filters.has('offline');
+  const staleCount = useMemo(() => filtered.reduce((c, n) => c + (n.active ? 0 : 1), 0), [filtered]);
+  const visibleNodes = useMemo(
+    () => (staleCollapsible && !showStale ? filtered.filter((n) => n.active) : filtered),
+    [filtered, staleCollapsible, showStale]
+  );
+
   const sorted = useMemo(() => {
-    const rankOf = (n: StatsNode) => NODE_ROLE_RANK[roleByKey.get(nodeRowKey(n)) ?? 'unmeasured'];
-    return sortWithPins(effectiveNodes, pinnedSet, nodeRowKey, prefs.sortKey, prefs.sortDir, rankOf);
-  }, [effectiveNodes, pinnedSet, prefs.sortKey, prefs.sortDir, roleByKey]);
+    const rankOf = (n: StatsNode) =>
+      NODE_ROLE_RANK[roleByKey.get(nodeRowKey(n)) ?? 'unmeasured'] + (n.active ? 0 : OFFLINE_RANK_OFFSET);
+    return sortWithPins(visibleNodes, pinnedSet, nodeRowKey, prefs.sortKey, prefs.sortDir, rankOf);
+  }, [visibleNodes, pinnedSet, prefs.sortKey, prefs.sortDir, roleByKey]);
 
   // #955 R6: the exceptions-only view (exceptionsFirst && !showAllNodes)
   // never paginates — measured live, 25/page while showing ~33 of 96 nodes
@@ -1918,14 +2020,14 @@ export default function StatsNodeTable({
   // #913 phase 1: row expansion state, keyed on the same stable rowKey used
   // for React reconciliation (#879) — never on array index.
   const [expandedKeys, setExpandedKeys] = useState<Set<string>>(() => new Set());
-  const toggleExpanded = (key: string) => {
+  const toggleExpanded = useCallback((key: string) => {
     setExpandedKeys(prev => {
       const next = new Set(prev);
       if (next.has(key)) next.delete(key);
       else next.add(key);
       return next;
     });
-  };
+  }, []);
 
   // #913 phase 1 de-duplication: chain-scoped aggregates (coinbase sharing,
   // gas price median, country uniformity) computed over the FULL node list
@@ -1998,7 +2100,59 @@ export default function StatsNodeTable({
           onToggle={() => setShowAllNodes(v => !v)}
         />
       )}
-      <details className="relative flex justify-end px-3 py-1.5">
+      <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-[var(--border-subtle)]" role="search">
+        <label className="relative flex-1 min-w-[180px] max-w-sm">
+          <span className="sr-only">Search nodes by name, coinbase, client or sync mode</span>
+          <Search className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[var(--text-tertiary)]" aria-hidden="true" />
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search name, coinbase, client, sync…"
+            className="w-full rounded-xl border border-[var(--border-input)] bg-[var(--bg-input)] pl-7 pr-2 py-1 text-xs text-[var(--text-primary)] placeholder:text-[var(--placeholder)] focus:outline-none focus:border-[var(--accent-blue)]"
+          />
+        </label>
+        <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Quick filters">
+          {QUICK_FILTERS.map((f) => (
+            <FilterChip key={f.key} active={filters.has(f.key)} onClick={() => toggleFilter(f.key)}>
+              {f.label}
+            </FilterChip>
+          ))}
+          {syncModes.map((m) => (
+            <FilterChip key={`sync:${m}`} active={filters.has(`sync:${m}`)} onClick={() => toggleFilter(`sync:${m}`)}>
+              {m}
+            </FilterChip>
+          ))}
+          {filterActive && (
+            <button
+              type="button"
+              onClick={() => {
+                setQuery('');
+                setFilters(new Set());
+              }}
+              className="inline-flex items-center gap-0.5 text-xs text-[var(--text-tertiary)] hover:text-[var(--text-primary)] px-1"
+            >
+              <X className="w-3 h-3" aria-hidden="true" />
+              Clear
+            </button>
+          )}
+        </div>
+        {staleCollapsible && staleCount > 0 && (
+          <button
+            type="button"
+            aria-pressed={showStale}
+            onClick={() => setShowStale((v) => !v)}
+            title="Nodes that have not reported within the freshness window. Offline entries for a coinbase that also has a live node are already folded into that node's row."
+            className="inline-flex items-center gap-1 rounded-full border border-dashed border-[var(--border-subtle)] px-2.5 py-0.5 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent-blue)]"
+          >
+            <ChevronDown className={`w-3 h-3 transition-transform${showStale ? '' : ' -rotate-90'}`} aria-hidden="true" />
+            {`Offline / stale (${staleCount})`}
+          </button>
+        )}
+        <span className="text-xs text-[var(--text-tertiary)] ml-auto" aria-live="polite">
+          {`${sorted.length} of ${effectiveNodes.length} nodes`}
+        </span>
+      <details className="relative">
         <summary className="inline-flex items-center gap-1.5 cursor-pointer list-none text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
           <Columns3 className="w-3.5 h-3.5" aria-hidden="true" />
           Columns
@@ -2006,7 +2160,7 @@ export default function StatsNodeTable({
         <div
           role="group"
           aria-label="Visible columns"
-          className="absolute right-3 top-full z-20 mt-1 flex flex-col gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2 text-xs"
+          className="absolute right-0 top-full z-20 mt-1 flex flex-col gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2 text-xs shadow-[var(--shadow-md)]"
         >
           {HIDEABLE_COLUMNS.map(key => (
             <label key={key} className="inline-flex items-center gap-2 text-[var(--text-secondary)]">
@@ -2020,6 +2174,7 @@ export default function StatsNodeTable({
           ))}
         </div>
       </details>
+      </div>
       <table className="stats-node-table w-full text-sm tracking-[-0.15px]">
         <caption className="sr-only">Network nodes — role, coinbase, block, peers, txpool, propagation, uptime, last sealed block and status per node; masternodes without a monitored node are listed as rows</caption>
         <thead className="sticky top-0 bg-[var(--bg-header)] z-10">
@@ -2038,7 +2193,8 @@ export default function StatsNodeTable({
                     <button
                       type="button"
                       onClick={() => setSort(sk)}
-                      className="inline-flex items-center gap-1 hover:text-[var(--text-primary)]"
+                      aria-label={`Sort by ${col.label}${active ? ` (${prefs.sortDir === 'asc' ? 'ascending' : 'descending'})` : ''}`}
+                      className="inline-flex items-center gap-1 hover:text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent-blue)]"
                     >
                       {col.label}
                       {active &&
@@ -2070,7 +2226,11 @@ export default function StatsNodeTable({
                     // "No nodes reporting" that reads as "the fleet is
                     // empty" when it is actually "nothing needs attention".
                     'See the summary above — every node was accounted for as healthy, unmeasured, or hidden by the filter.'
-                  : 'No nodes reporting'}
+                  : filterActive && effectiveNodes.length > 0
+                    ? `No nodes match${query.trim() ? ` “${query.trim()}”` : ' the selected filters'}`
+                    : staleCollapsible && staleCount > 0 && effectiveNodes.length > 0
+                      ? `No live nodes — ${staleCount} offline / stale hidden above`
+                      : 'No nodes reporting'}
               </td>
             </tr>
           )}
@@ -2084,6 +2244,7 @@ export default function StatsNodeTable({
               extras.map((e) => ({ rank: NODE_ROLE_RANK[e.role], item: e })),
               page === totalPages
             );
+            const firstStaleIdx = rows.findIndex((r) => r.kind === 'node' && !r.item.active);
             return (
             <Fragment key={`chain-${chainId ?? 'none'}`}>
               {chainId != null && (
@@ -2096,7 +2257,15 @@ export default function StatsNodeTable({
                   unmonitored={extras}
                 />
               )}
-              {rows.map((row) => {
+              {rows.map((row, idx) => {
+                const staleDivider =
+                  idx === firstStaleIdx ? (
+                    <tr key={`stale-${chainId ?? 'none'}`} className="bg-[var(--bg-hover)]/60">
+                      <td colSpan={visibleColumns.length} className="px-3 py-1 text-xs text-[var(--text-tertiary)]">
+                        Offline / stale — not reported within the freshness window
+                      </td>
+                    </tr>
+                  ) : null;
                 if (row.kind === 'extra') {
                   const { address, role } = row.item;
                   return (
@@ -2140,11 +2309,13 @@ export default function StatsNodeTable({
                     : undefined;
                 const coinbaseLower = normAddr(node.coinbase);
                 return (
-                  // #879: the row's identity is `rowKey` (nodeRowKey — stable,
-                  // chainId-disambiguated) alone. It must never incorporate
-                  // `flashGen` or anything else that changes on routine
-                  // telemetry pushes — see the doc comment on NodeTableRow for
-                  // why that was the actual root cause of the reported flicker.
+                  <Fragment key={rowKey}>
+                  {staleDivider}
+                  {/* #879: the row's identity is `rowKey` (nodeRowKey — stable,
+                      chainId-disambiguated) alone. It must never incorporate
+                      `flashGen` or anything else that changes on routine
+                      telemetry pushes — see the doc comment on NodeTableRow for
+                      why that was the actual root cause of the reported flicker. */}
                   <NodeTableRow
                     key={rowKey}
                     node={node}
@@ -2159,15 +2330,15 @@ export default function StatsNodeTable({
                     coinbaseShareCount={shareCount}
                     isLatestProducerMatch={matchesLatestProducer(node, producer)}
                     expanded={expandedKeys.has(rowKey)}
-                    onToggleExpand={() => toggleExpanded(rowKey)}
-                    expansionId={`stats-row-detail-${rowKey}`}
+                    onToggleExpand={toggleExpanded}
+                    rowKey={rowKey}
                     columnCount={visibleColumns.length}
                     verdict={verdict}
                     producerAddresses={node.chainId != null ? producerAddressesByChain.get(node.chainId) : undefined}
                     sealingState={sealingState}
                     hidden={hiddenSet}
                     pinned={pinnedSet.has(rowKey)}
-                    onTogglePin={() => togglePin(rowKey)}
+                    onTogglePin={togglePin}
                     tableRole={roleByKey.get(rowKey) ?? 'unmeasured'}
                     lastSealed={
                       node.chainId != null && coinbaseLower
@@ -2176,6 +2347,7 @@ export default function StatsNodeTable({
                     }
                     nowMs={nowMs}
                   />
+                  </Fragment>
                 );
               })}
             </Fragment>

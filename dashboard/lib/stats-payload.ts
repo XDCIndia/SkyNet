@@ -17,6 +17,7 @@
 import { maskEmbeddedIps, maskPublicIp } from './mask-ip';
 import { nodeSourceKey, fetchManagedNodeKeys } from './node-source';
 import { env } from './env';
+import { dedupeNodes } from './stats-dedupe';
 import type { StatsNodesPayload } from './hooks/useWebSocket';
 
 export type StatsRow = Record<string, unknown>;
@@ -100,7 +101,9 @@ export function buildNodesMessageData(
    */
   managedNodeKeys: Set<string> = new Set(),
 ): StatsNodesPayload {
-  const nodes = nodeRows.map((row) => ({
+  // Dedupe renamed/moved nodes by (chain, coinbase) BEFORE the per-chain
+  // counts below so tiles and table agree — see lib/stats-dedupe.ts.
+  const nodes = dedupeNodes(nodeRows.map((row) => ({
     // R10: names/client strings are operator-controlled and sometimes embed
     // the node's own IPv4 ("geth-apothem-203.0.113.10") — mask those too in
     // the anon variant, or the ip-field redaction is reassemblable.
@@ -152,7 +155,7 @@ export function buildNodesMessageData(
     syncMode: (row.sync_mode as string | null) ?? null,
     gcMode: (row.gc_mode as string | null) ?? null,
     stateScheme: (row.state_scheme as string | null) ?? null,
-  }));
+  })));
 
   // #878: recompute the per-chain node/active/syncing counts from the SAME
   // (already stale-filtered, by STATS_NODES_SQL) node rows the table
