@@ -99,6 +99,12 @@ export interface StatsNode {
   gcMode?: string | null;
   /** XDC GP5 ≥ v1.17.9: state scheme ("hash"|"path"); null when not reported. */
   stateScheme?: string | null;
+  /**
+   * Other ethstats names this same node (same chain + coinbase) has reported
+   * under and that were folded into this row — see lib/stats-dedupe.ts.
+   * Absent when nothing was folded.
+   */
+  aliases?: string[];
 }
 
 export interface StatsNodesPayload {

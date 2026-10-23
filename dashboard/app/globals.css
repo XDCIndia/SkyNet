@@ -1203,3 +1203,11 @@ input::placeholder, textarea::placeholder {
     content: none;
   }
 }
+
+/* /stats node table: secondary columns drop out of the phone card layout
+   (they stay available via the Columns toggle on wider screens). */
+@media (max-width: 640px) {
+  .stats-node-table td.stats-col-secondary {
+    display: none;
+  }
+}

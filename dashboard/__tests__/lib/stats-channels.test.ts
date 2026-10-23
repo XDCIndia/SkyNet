@@ -189,7 +189,9 @@ describe('buildNodesMessageData (nodes channel)', () => {
     // networkRow as before.
     const chain50Active = { ...fullNodeRow, name: 'n1', chain_id: '50', is_active: true, is_syncing: false };
     const chain50Syncing = { ...fullNodeRow, name: 'n2', chain_id: '50', is_active: true, is_syncing: true };
-    const chain50Offline = { ...fullNodeRow, name: 'n3', chain_id: '50', is_active: false, is_syncing: false };
+    // Distinct coinbase: an offline row sharing a live row's coinbase is
+    // folded by lib/stats-dedupe.ts and would (correctly) not be counted.
+    const chain50Offline = { ...fullNodeRow, name: 'n3', chain_id: '50', coinbase: '0xdef', is_active: false, is_syncing: false };
     const data = helpers.buildNodesMessageData(
       [chain50Active, chain50Syncing, chain50Offline],
       [networkRow]
@@ -224,6 +226,7 @@ describe('buildNodesMessageData (nodes channel)', () => {
       'coinbase',
       'country',
       'gasPrice',
+      'gcMode',
       'hasApiKey',
       'ip',
       'lastCommitted',
@@ -238,6 +241,8 @@ describe('buildNodesMessageData (nodes channel)', () => {
       'pending',
       'propagationMs',
       'queued',
+      'stateScheme',
+      'syncMode',
       'syncing',
       'uptimePercent',
     ]);
@@ -274,6 +279,9 @@ describe('buildNodesMessageData (nodes channel)', () => {
       // No managedNodeKeys arg was passed — refs #852/#837/#814, defaults to
       // "not known to be managed" rather than guessing.
       hasApiKey: false,
+      syncMode: null,
+      gcMode: null,
+      stateScheme: null,
     });
   });
 
@@ -308,6 +316,9 @@ describe('buildNodesMessageData (nodes channel)', () => {
       lng: null,
       country: null,
       hasApiKey: false,
+      syncMode: null,
+      gcMode: null,
+      stateScheme: null,
     });
   });
 
