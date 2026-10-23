@@ -486,3 +486,41 @@ export function nodeRoleCopy(role: NodeRole, coinbase: CoinbaseDisplay): { badge
     }
   }
 }
+
+// -----------------------------------------------------------------------
+// Sync info label (#1851 — ethstats syncMode/gcMode/stateScheme fields).
+// -----------------------------------------------------------------------
+
+/**
+ * Format the three sync-info fields into a compact label for the Sync column.
+ *
+ * Rules:
+ *   - gcMode "full" is the default and adds no information; omit it.
+ *   - Parts are joined with " · ".
+ *   - Returns null when none of the three fields is present (old client).
+ *
+ * Examples:
+ *   snap · path
+ *   full · archive · hash
+ *   fast · path
+ */
+export function syncInfoLabel(
+  node: Pick<{ syncMode?: string | null; gcMode?: string | null; stateScheme?: string | null }, 'syncMode' | 'gcMode' | 'stateScheme'>
+): string | null {
+  const parts: string[] = [];
+  if (node.syncMode) parts.push(node.syncMode);
+  if (node.gcMode && node.gcMode !== 'full') parts.push(node.gcMode);
+  if (node.stateScheme) parts.push(node.stateScheme);
+  return parts.length > 0 ? parts.join(' · ') : null;
+}
+
+/** Title attribute for the Sync column cell. */
+export function syncInfoTitle(
+  node: Pick<{ syncMode?: string | null; gcMode?: string | null; stateScheme?: string | null }, 'syncMode' | 'gcMode' | 'stateScheme'>
+): string {
+  const parts: string[] = [];
+  if (node.syncMode) parts.push(`sync mode: ${node.syncMode}`);
+  if (node.gcMode) parts.push(`gc mode: ${node.gcMode}`);
+  if (node.stateScheme) parts.push(`state scheme: ${node.stateScheme}`);
+  return parts.length > 0 ? parts.join(' · ') : 'Sync info not reported by this node — old client';
+}

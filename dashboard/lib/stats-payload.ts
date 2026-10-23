@@ -149,6 +149,9 @@ export function buildNodesMessageData(
     // Keyed on the RAW (unmasked) name/chain_id — masking is a display
     // concern and must never affect the join against the managed set.
     hasApiKey: managedNodeKeys.has(nodeSourceKey(String(row.name ?? ''), row.chain_id as number | string | null)),
+    syncMode: (row.sync_mode as string | null) ?? null,
+    gcMode: (row.gc_mode as string | null) ?? null,
+    stateScheme: (row.state_scheme as string | null) ?? null,
   }));
 
   // #878: recompute the per-chain node/active/syncing counts from the SAME
