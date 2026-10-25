@@ -930,17 +930,16 @@ describe('upsertEthstatsNode — skipMetrics', () => {
 });
 
 describe('metricsSignature', () => {
-  it('is stable for identical records and changes with any metrics field', () => {
-    const a = { name: 'n', blockHeight: 100, peerCount: 3, isSyncing: false };
+  it('changes with sync state and client, not with per-block values', () => {
+    const a = { name: 'n', blockHeight: 100, peerCount: 3, isSyncing: false, clientVersion: 'v1' };
     expect(metricsSignature(a)).toBe(metricsSignature({ ...a }));
-    expect(metricsSignature(a)).not.toBe(metricsSignature({ ...a, blockHeight: 101 }));
-    expect(metricsSignature(a)).not.toBe(metricsSignature({ ...a, peerCount: 4 }));
-    expect(metricsSignature(a)).not.toBe(metricsSignature({ ...a, isSyncing: true }));
-  });
-
-  it('ignores rpc latency (latency-only events collapse into the previous row)', () => {
-    const a = { name: 'n', blockHeight: 100, latencyMs: 40 };
+    // per-block and per-tick values are sampled, not written on every change
+    expect(metricsSignature(a)).toBe(metricsSignature({ ...a, blockHeight: 101 }));
+    expect(metricsSignature(a)).toBe(metricsSignature({ ...a, peerCount: 4 }));
     expect(metricsSignature(a)).toBe(metricsSignature({ ...a, latencyMs: 250 }));
+    // state changes are written at once
+    expect(metricsSignature(a)).not.toBe(metricsSignature({ ...a, isSyncing: true }));
+    expect(metricsSignature(a)).not.toBe(metricsSignature({ ...a, clientVersion: 'v2' }));
   });
 });
 

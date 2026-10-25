@@ -171,16 +171,20 @@ interface EthstatsSocket extends WebSocket {
 const lastUnknownEventLogAt = new Map<string, number>();
 
 /**
- * A changed-signature metrics row is always written; an unchanged one is
- * rewritten at most this often so staleness checks (MAX(collected_at)) keep
- * working for nodes whose reported values never change. Measured 2026-07-25:
- * 67% of node_metrics inserts were full duplicates of the previous row.
+ * node_metrics sampling: a row is written when the node's state signature
+ * (sync state, client) changes, otherwise at most once per this interval per
+ * connection. Per-block values ride along in the next sampled row; the live
+ * values are in skynet.nodes. MAX(collected_at) staleness checks keep working
+ * because a connected node still gets a row every interval.
  */
-const METRICS_DEDUPE_MS = 5 * 60 * 1000;
+const METRICS_SAMPLE_MS = Math.max(
+  1000,
+  Number.parseInt(process.env.ETHSTATS_METRICS_SAMPLE_MS ?? '', 10) || 60 * 1000
+);
 
 /**
- * Upsert the accumulated node record, suppressing full-duplicate metrics
- * rows. The nodes upsert (presence/last_seen) always runs.
+ * Upsert the accumulated node record, sampling metrics rows (see
+ * METRICS_SAMPLE_MS). The nodes upsert (presence/last_seen) always runs.
  *
  * opts.recordPropagation (#750): set only for live 'block' events so the
  * seal→import delay lands in skynet.block_propagation with now ≈ receive
@@ -195,7 +199,7 @@ async function persistNodeRecord(
   const sig = metricsSignature(ws.nodeRecord);
   const now = Date.now();
   const skipMetrics =
-    sig === ws.lastMetricsSig && now - (ws.lastMetricsAt ?? 0) < METRICS_DEDUPE_MS;
+    sig === ws.lastMetricsSig && now - (ws.lastMetricsAt ?? 0) < METRICS_SAMPLE_MS;
   try {
     await upsertEthstatsNode(pool, ws.nodeRecord, now, {
       skipMetrics,
