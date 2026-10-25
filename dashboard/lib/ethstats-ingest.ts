@@ -637,33 +637,21 @@ export function shouldNotifyNodeUpdate(
 // =============================================================================
 
 /**
- * Signature of the metrics fields that would be inserted into node_metrics
- * (excluding rpc_latency_ms — see below). Used by ethstats-server to skip
- * full-duplicate inserts: ~67% of node_metrics volume measured on 2026-07-25
- * was byte-identical to the node's previous row.
- *
- * rpc_latency_ms is deliberately NOT part of the signature: latency-only
- * events then collapse into the previous row instead of each writing their
- * own (the original hyper-growth complaint). The next block/stats event
- * carries the freshest latency along, so latest-row readers stay fresh.
+ * Signature of the node state whose change is written to node_metrics at once.
+ * Everything else an ethstats node reports (block height/hash, gas, tx counts,
+ * peer and pending counts, latency) changes every block and is only sampled:
+ * ethstats-server writes at most one row per node per sample interval unless
+ * this signature changed. The live values are always current in skynet.nodes;
+ * node_metrics is the time series. Writing a row per block per node was ~63
+ * rows/s and 25 GB per 7 days (~0.8 KB a row with indexes) on 2026-10-25.
  */
 export function metricsSignature(
   rec: Partial<EthstatsNodeRecord> & { name: string }
 ): string {
   return JSON.stringify([
-    rec.blockHeight ?? null,
-    rec.blockHash ?? null,
-    rec.peerCount ?? null,
     rec.isSyncing ?? null,
     rec.clientType ?? null,
     rec.clientVersion ?? null,
-    rec.pendingTx ?? null,
-    rec.gasPrice ?? null,
-    rec.gasUsed ?? null,
-    rec.gasLimit ?? null,
-    rec.difficulty ?? null,
-    rec.txCount ?? null,
-    rec.blockTime ?? null,
   ]);
 }
 

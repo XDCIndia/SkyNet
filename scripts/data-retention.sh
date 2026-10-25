@@ -342,6 +342,43 @@ retain_stats_blocks() {
     fi
 }
 
+retain_block_propagation() {
+    log_info "Processing block_propagation retention..."
+
+    if ! table_exists "block_propagation"; then
+        log_warn "block_propagation table does not exist, skipping"
+        return 0
+    fi
+
+    # Readers look back at most 24 h (node baselines, last 500 blocks); the
+    # table had no retention and grew to 30M rows. Batched on the received_at
+    # index so the first run does not hold one long delete.
+    if [[ "$DRY_RUN" == "true" ]]; then
+        log_warn "[DRY-RUN] Would delete block_propagation rows older than $RETENTION_DAYS_RAW days: $(query "SELECT COUNT(*) FROM ${DB_SCHEMA}.block_propagation WHERE received_at < NOW() - INTERVAL '${RETENTION_DAYS_RAW} days'" | xargs)"
+        return 0
+    fi
+
+    local deleted=0
+    local batch_deleted=1
+    while [[ "$batch_deleted" -gt 0 ]]; do
+        batch_deleted=$(query "
+            WITH deleted AS (
+                DELETE FROM ${DB_SCHEMA}.block_propagation
+                WHERE id IN (
+                    SELECT id FROM ${DB_SCHEMA}.block_propagation
+                    WHERE received_at < NOW() - INTERVAL '${RETENTION_DAYS_RAW} days'
+                    LIMIT ${BATCH_SIZE}
+                )
+                RETURNING id
+            )
+            SELECT COUNT(*) FROM deleted;
+        " | xargs)
+        batch_deleted=${batch_deleted:-0}
+        deleted=$((deleted + batch_deleted))
+    done
+    log_info "Deleted $deleted block_propagation rows older than $RETENTION_DAYS_RAW days"
+}
+
 # Vacuum and analyze tables after cleanup
 optimize_tables() {
     if [[ "$DRY_RUN" == "true" ]]; then
@@ -356,6 +393,7 @@ optimize_tables() {
         VACUUM ANALYZE ${DB_SCHEMA}.peer_snapshots;
         VACUUM ANALYZE ${DB_SCHEMA}.incidents;
         VACUUM ANALYZE ${DB_SCHEMA}.stats_blocks;
+        VACUUM ANALYZE ${DB_SCHEMA}.block_propagation;
     " 2>/dev/null || log_warn "VACUUM may require higher privileges"
 }
 
@@ -527,6 +565,7 @@ case "${1:-}" in
         retain_incidents
         retain_audit_logs
         retain_stats_blocks
+        retain_block_propagation
         optimize_tables
         log_info "Retention policy applied successfully"
         ping_heartbeat
@@ -540,6 +579,7 @@ case "${1:-}" in
         retain_incidents
         retain_audit_logs
         retain_stats_blocks
+        retain_block_propagation
         ;;
     status)
         show_status
