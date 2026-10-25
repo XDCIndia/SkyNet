@@ -24,6 +24,7 @@ RETENTION_DAYS_METRICS="${RETENTION_DAYS_METRICS:-90}"
 RETENTION_DAYS_RAW="${RETENTION_DAYS_RAW:-7}"
 RETENTION_DAYS_AGGREGATED="${RETENTION_DAYS_AGGREGATED:-90}"
 RETENTION_DAYS_INCIDENTS="${RETENTION_DAYS_INCIDENTS:-365}"
+RETENTION_DAYS_CHAIN="${RETENTION_DAYS_CHAIN:-14}"
 BATCH_SIZE="${BATCH_SIZE:-10000}"
 DRY_RUN="${DRY_RUN:-false}"
 # Issue #681: lifecycle guard. When true (default) raw node_metrics are only
@@ -379,6 +380,53 @@ retain_block_propagation() {
     log_info "Deleted $deleted block_propagation rows older than $RETENTION_DAYS_RAW days"
 }
 
+retain_chain_history() {
+    log_info "Processing chain_transactions / chain_logs / chain_blocks retention..."
+
+    if ! table_exists "chain_blocks" || ! table_exists "chain_transactions"; then
+        log_warn "chain index tables do not exist, skipping"
+        return 0
+    fi
+
+    # The chain indexer stores every mainnet/apothem transaction; the dashboard
+    # only reads recent ones (stats block page, search). Neither table has a
+    # time index, so cut per chain by block number: the newest indexed block
+    # older than the window, from chain_blocks timestamps. chain_blocks goes
+    # last; the indexer's reorg check only needs its cursor block, which is
+    # always recent.
+    local chain cutoff t col
+    for chain in $(query "SELECT DISTINCT chain_id FROM ${DB_SCHEMA}.chain_blocks" | xargs); do
+        cutoff=$(query "SELECT COALESCE(MAX(number), 0) FROM ${DB_SCHEMA}.chain_blocks WHERE chain_id = ${chain} AND timestamp < NOW() - INTERVAL '${RETENTION_DAYS_CHAIN} days'" | xargs)
+        [[ -z "$cutoff" || "$cutoff" == "0" ]] && continue
+        for t in chain_transactions chain_logs chain_blocks; do
+            table_exists "$t" || continue
+            col=block_number; [[ "$t" == "chain_blocks" ]] && col=number
+            if [[ "$DRY_RUN" == "true" ]]; then
+                log_warn "[DRY-RUN] Would delete $t rows of chain $chain at or below block $cutoff: $(query "SELECT COUNT(*) FROM ${DB_SCHEMA}.$t WHERE chain_id = ${chain} AND ${col} <= ${cutoff}" | xargs)"
+                continue
+            fi
+            local deleted=0 batch_deleted=1
+            while [[ "$batch_deleted" -gt 0 ]]; do
+                batch_deleted=$(query "
+                    WITH deleted AS (
+                        DELETE FROM ${DB_SCHEMA}.$t
+                        WHERE ctid = ANY(ARRAY(
+                            SELECT ctid FROM ${DB_SCHEMA}.$t
+                            WHERE chain_id = ${chain} AND ${col} <= ${cutoff}
+                            LIMIT ${BATCH_SIZE}
+                        ))
+                        RETURNING 1
+                    )
+                    SELECT COUNT(*) FROM deleted;
+                " | xargs)
+                batch_deleted=${batch_deleted:-0}
+                deleted=$((deleted + batch_deleted))
+            done
+            log_info "Deleted $deleted $t rows of chain $chain at or below block $cutoff (older than $RETENTION_DAYS_CHAIN days)"
+        done
+    done
+}
+
 # Vacuum and analyze tables after cleanup
 optimize_tables() {
     if [[ "$DRY_RUN" == "true" ]]; then
@@ -394,6 +442,9 @@ optimize_tables() {
         VACUUM ANALYZE ${DB_SCHEMA}.incidents;
         VACUUM ANALYZE ${DB_SCHEMA}.stats_blocks;
         VACUUM ANALYZE ${DB_SCHEMA}.block_propagation;
+        VACUUM ANALYZE ${DB_SCHEMA}.chain_transactions;
+        VACUUM ANALYZE ${DB_SCHEMA}.chain_logs;
+        VACUUM ANALYZE ${DB_SCHEMA}.chain_blocks;
     " 2>/dev/null || log_warn "VACUUM may require higher privileges"
 }
 
@@ -566,6 +617,7 @@ case "${1:-}" in
         retain_audit_logs
         retain_stats_blocks
         retain_block_propagation
+        retain_chain_history
         optimize_tables
         log_info "Retention policy applied successfully"
         ping_heartbeat
@@ -580,6 +632,7 @@ case "${1:-}" in
         retain_audit_logs
         retain_stats_blocks
         retain_block_propagation
+        retain_chain_history
         ;;
     status)
         show_status
