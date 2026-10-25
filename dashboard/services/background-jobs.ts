@@ -1418,9 +1418,13 @@ const jobs: JobConfig[] = [
   // /api/v1/chain/usage. The recompute is idempotent (upsert on
   // (chain_id, period, period_start)) and idles quietly when the
   // migrations are not applied yet, the job never crashes.
+  // Opt-in (ENABLE_CHAIN_USAGE_ROLLUPS=true): each run rescans every indexed
+  // transaction, and on production (28.5M mainnet txs) it hit the statement
+  // timeout every 5 min from 2026-07-29 on, producing nothing while spilling
+  // GBs of temp files. No dashboard page reads the rollups.
   {
     name: 'ChainUsageRollups',
-    enabled: process.env.ENABLE_CHAIN_USAGE_ROLLUPS !== 'false',
+    enabled: process.env.ENABLE_CHAIN_USAGE_ROLLUPS === 'true',
     intervalMs: parseInt(process.env.CHAIN_USAGE_ROLLUPS_INTERVAL_MS || '300000', 10),
     startFunction: () =>
       startChainUsageRollups(parseInt(process.env.CHAIN_USAGE_ROLLUPS_INTERVAL_MS || '300000', 10)),
