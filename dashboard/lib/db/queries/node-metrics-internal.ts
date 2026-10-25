@@ -574,12 +574,23 @@ export function diskPercentFleetHistory<R>(exec: Exec<R>, lookbackHours: number)
 
 // ── ws-server (own Pool) ────────────────────────────────────
 
+// Live values come from skynet.nodes, which every ethstats/heartbeat event
+// updates; node_metrics is sampled once a minute per node, so its latest row
+// can be up to a minute old. Columns nodes does not keep come from that row.
 export function latestRowPerNodeWide<R>(exec: Exec<R>): Promise<R> {
   return exec(`
-      SELECT m.node_id, m.block_height, m.sync_percent, m.peer_count, m.cpu_percent,
-        m.memory_percent, m.disk_percent, m.tx_pool_pending, m.tx_pool_queued,
-        m.gas_price, m.tps, m.rpc_latency_ms, m.is_syncing, m.client_version, m.coinbase,
-        m.collected_at
+      SELECT m.node_id, COALESCE(n.block_height, m.block_height) AS block_height,
+        COALESCE(n.sync_percent, m.sync_percent) AS sync_percent,
+        COALESCE(n.peer_count, m.peer_count) AS peer_count,
+        COALESCE(n.cpu_percent, m.cpu_percent) AS cpu_percent,
+        COALESCE(n.memory_percent, m.memory_percent) AS memory_percent,
+        COALESCE(n.disk_percent, m.disk_percent) AS disk_percent,
+        COALESCE(n.pending_tx, m.tx_pool_pending) AS tx_pool_pending, m.tx_pool_queued,
+        m.gas_price, m.tps, m.rpc_latency_ms,
+        COALESCE(n.is_syncing, m.is_syncing) AS is_syncing,
+        COALESCE(n.client_version, m.client_version) AS client_version,
+        COALESCE(n.coinbase, m.coinbase) AS coinbase,
+        GREATEST(n.last_seen, m.collected_at) AS collected_at
       FROM skynet.nodes n
       CROSS JOIN LATERAL (
         SELECT node_id, block_height, sync_percent, peer_count, cpu_percent,
