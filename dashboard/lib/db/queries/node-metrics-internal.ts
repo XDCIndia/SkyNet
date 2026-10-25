@@ -409,26 +409,19 @@ export const NODE_METRICS_TABLE = 'skynet.node_metrics';
 
 // ── consensus-war-room ──────────────────────────────────────
 
+// Network head = highest block_height a node reported in the last 2 minutes.
+// Read from skynet.nodes (updated on every ethstats/heartbeat event), not from
+// node_metrics, which is sampled once a minute per node. One row, same shape as
+// before; prev_* stay NULL (the old rows all shared one height, so the caller's
+// block-time estimate already fell back to its default).
 export function networkHeadRecentBlocks<R>(exec: Exec<R>): Promise<R> {
   return exec(
-    `WITH head AS (
-       SELECT MAX(block_height) AS block_height
-       FROM skynet.node_metrics
-       WHERE block_height IS NOT NULL
-         AND collected_at > NOW() - INTERVAL '2 minutes'
-     )
-     SELECT h.block_height, m.collected_at,
-       LAG(m.block_height) OVER (ORDER BY m.collected_at) AS prev_height,
-       LAG(m.collected_at) OVER (ORDER BY m.collected_at) AS prev_time
-     FROM head h
-     JOIN LATERAL (
-       SELECT block_height, collected_at
-       FROM skynet.node_metrics
-       WHERE block_height = h.block_height
-       ORDER BY collected_at DESC
-       LIMIT 10
-     ) m ON true
-      ORDER BY m.collected_at DESC`,
+    `SELECT MAX(block_height) AS block_height, MAX(last_seen) AS collected_at,
+       NULL::bigint AS prev_height, NULL::timestamptz AS prev_time
+     FROM skynet.nodes
+     WHERE block_height IS NOT NULL
+       AND last_seen > NOW() - INTERVAL '2 minutes'
+     HAVING MAX(block_height) IS NOT NULL`,
     []
   );
 }
