@@ -194,7 +194,7 @@ const METRICS_SAMPLE_MS = Math.max(
 async function persistNodeRecord(
   ws: EthstatsSocket,
   event: string,
-  opts: { recordPropagation?: boolean } = {}
+  opts: { recordPropagation?: boolean; nodeUpdate?: boolean } = {}
 ): Promise<void> {
   const sig = metricsSignature(ws.nodeRecord);
   const now = Date.now();
@@ -204,6 +204,7 @@ async function persistNodeRecord(
     await upsertEthstatsNode(pool, ws.nodeRecord, now, {
       skipMetrics,
       recordPropagation: opts.recordPropagation,
+      nodeUpdate: opts.nodeUpdate,
     });
     if (!skipMetrics) {
       ws.lastMetricsSig = sig;
@@ -391,16 +392,9 @@ async function handleMessage(ws: EthstatsSocket, raw: string): Promise<void> {
     case 'stats': {
       const statsRec = mapStats(payload as StatsPayload);
       Object.assign(ws.nodeRecord, statsRec);
-      try {
-        // RT-SERVER-1: node-level event → throttled stats_node_update notify
-        await upsertEthstatsNode(pool, ws.nodeRecord, undefined, { nodeUpdate: true });
-      } catch (err) {
-        jsonLog('error', 'ethstats_db_error', {
-          event,
-          node: ws.nodeName,
-          error: err instanceof Error ? err.message : String(err),
-        });
-      }
+      // RT-SERVER-1: node-level event → throttled stats_node_update notify.
+      // Metrics rows are sampled like block events (persistNodeRecord).
+      await persistNodeRecord(ws, event, { nodeUpdate: true });
       break;
     }
 
@@ -408,16 +402,9 @@ async function handleMessage(ws: EthstatsSocket, raw: string): Promise<void> {
     case 'pending': {
       const pendingRec = mapPending(payload as PendingPayload);
       Object.assign(ws.nodeRecord, pendingRec);
-      try {
-        // RT-SERVER-1: node-level event → throttled stats_node_update notify
-        await upsertEthstatsNode(pool, ws.nodeRecord, undefined, { nodeUpdate: true });
-      } catch (err) {
-        jsonLog('error', 'ethstats_db_error', {
-          event,
-          node: ws.nodeName,
-          error: err instanceof Error ? err.message : String(err),
-        });
-      }
+      // RT-SERVER-1: node-level event → throttled stats_node_update notify.
+      // Metrics rows are sampled like block events (persistNodeRecord).
+      await persistNodeRecord(ws, event, { nodeUpdate: true });
       break;
     }
 
@@ -425,16 +412,9 @@ async function handleMessage(ws: EthstatsSocket, raw: string): Promise<void> {
     case 'latency': {
       const latRec = mapLatency(payload as LatencyPayload);
       Object.assign(ws.nodeRecord, latRec);
-      try {
-        // RT-SERVER-1: node-level event → throttled stats_node_update notify
-        await upsertEthstatsNode(pool, ws.nodeRecord, undefined, { nodeUpdate: true });
-      } catch (err) {
-        jsonLog('error', 'ethstats_db_error', {
-          event,
-          node: ws.nodeName,
-          error: err instanceof Error ? err.message : String(err),
-        });
-      }
+      // RT-SERVER-1: node-level event → throttled stats_node_update notify.
+      // Metrics rows are sampled like block events (persistNodeRecord).
+      await persistNodeRecord(ws, event, { nodeUpdate: true });
       break;
     }
 
@@ -448,15 +428,7 @@ async function handleMessage(ws: EthstatsSocket, raw: string): Promise<void> {
           if (newest) {
             const blockRec = mapBlock({ id: ws.nodeName, block: newest });
             Object.assign(ws.nodeRecord, blockRec);
-            try {
-              await upsertEthstatsNode(pool, ws.nodeRecord);
-            } catch (err) {
-              jsonLog('error', 'ethstats_db_error', {
-                event,
-                node: ws.nodeName,
-                error: err instanceof Error ? err.message : String(err),
-              });
-            }
+            await persistNodeRecord(ws, event);
           }
         }
       }
