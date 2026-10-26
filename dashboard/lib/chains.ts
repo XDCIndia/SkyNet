@@ -181,6 +181,23 @@ const REGISTRY: Record<number, ChainConfig> = {
     masternodeSnapshotRpc: true,
     favourite: false,
   },
+  // net2040, the modern-geth XDC private test chain that replaced net2030
+  // (11 seated masternodes, quorum 8). epochLength 900 matches the chain
+  // config; constantsVerified stays absent until checked over RPC.
+  2040: {
+    chainId: 2040,
+    network: 'chain-2040',
+    name: 'XDC Net2040',
+    symbol: 'XDC',
+    rpcEnvKey: 'XDC_NET2040_RPC_URL',
+    epochLength: 900,
+    quorum: 8,
+    masternodeCount: 11,
+    explorerBaseUrl: null,
+    features: { xdpos: true, masternodes: true, explorer: false },
+    masternodeSnapshotRpc: true,
+    favourite: false,
+  },
 };
 
 /**
