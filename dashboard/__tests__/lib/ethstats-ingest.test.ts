@@ -566,6 +566,47 @@ describe('upsertEthstatsNode', () => {
     expect(nodesParams[1][16]).toBe('0xcommitted'); // last_committed_hash ($17)
   });
 
+  it('memory-only chain (persistBlocks off) fires stats_block_live, writes NO stats_blocks row', async () => {
+    const queryMock = vi.fn()
+      .mockResolvedValueOnce({ rows: [] })              // nodes upsert
+      .mockResolvedValueOnce({ rows: [{ id: 'u1' }] })  // id select
+      .mockResolvedValueOnce({ rows: [] })              // metrics insert
+      .mockResolvedValueOnce({ rows: [] })              // stats_block_live notify
+      .mockResolvedValueOnce({ rows: [] });             // chain_tip upsert
+    const pool = { query: queryMock } as unknown as Pool;
+    const blockTime = Math.floor(Date.now() / 1000);
+
+    // chain 2040 is not flagged persistBlocks in lib/chains.ts → memory-only.
+    await upsertEthstatsNode(pool, {
+      name: 'net2040-node1',
+      chainId: 2040,
+      clientType: 'geth',
+      blockHeight: 123,
+      blockHash: '0x' + 'ab'.repeat(32),
+      miner: '0xminer',
+      gasUsed: 21000,
+      difficulty: '1',
+      txCount: 2,
+      blockTime,
+      isActive: true,
+    });
+
+    const sqls = queryMock.mock.calls.map((c) => String(c[0]));
+    // No per-block table writes at all.
+    expect(sqls.some((s) => s.includes('skynet.stats_blocks'))).toBe(false);
+    expect(sqls.some((s) => s.includes('skynet.block_propagation'))).toBe(false);
+    // The block went out over the live NOTIFY instead, carrying the summary.
+    const liveCall = queryMock.mock.calls.find((c) => String(c[0]).includes('stats_block_live'));
+    expect(liveCall).toBeDefined();
+    const payload = JSON.parse((liveCall as [string, unknown[]])[1][0] as string);
+    expect(payload).toMatchObject({ c: 2040, n: 123, h: '0x' + 'ab'.repeat(32), tx: 2, gu: 21000, bt: blockTime });
+    // ...and advances the one-row-per-chain tip heartbeat instead of a per-block row.
+    const tipCall = queryMock.mock.calls.find((c) => String(c[0]).includes('skynet.chain_tip'));
+    expect(tipCall).toBeDefined();
+    expect(String((tipCall as [string, unknown[]])[0])).toContain('EXCLUDED.number > skynet.chain_tip.number');
+    expect((tipCall as [string, unknown[]])[1]).toEqual([2040, 123, '0x' + 'ab'.repeat(32), blockTime]);
+  });
+
   it('replayed block still uses ON CONFLICT DO NOTHING for stats_blocks', async () => {
     const queryMock = vi.fn().mockImplementation((sql: string) =>
       Promise.resolve(
