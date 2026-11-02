@@ -102,17 +102,21 @@ export async function GET(request: NextRequest) {
     );
 
     let row = rows[0];
-    // Memory-only chains (lib/chains.ts persistBlocks=false) have no
-    // stats_blocks rows — fall back to the per-chain tip heartbeat (migration
-    // 299), which carries the latest block + its last inter-block interval.
-    if (row?.last_block_number == null) {
-      const tip = await queryAll<ChainTipRow>(
-        `SELECT number AS last_block_number, block_ts AS last_block_ts,
-                block_period_ms AS historical_period_ms
-         FROM skynet.chain_tip WHERE chain_id = $1`,
-        [chainId]
-      );
-      if (tip[0]?.last_block_number != null) row = tip[0];
+    // Memory-only chains (lib/chains.ts persistBlocks=false) stop writing
+    // stats_blocks, so the query above is empty (chain never persisted) or
+    // frozen at the last persisted block until 7-day retention purges it. The
+    // per-chain tip heartbeat (migration 299) is authoritative for them — use
+    // it whenever it is ahead of (or replaces) the stats_blocks tip.
+    const tip = await queryAll<ChainTipRow>(
+      `SELECT number AS last_block_number, block_ts AS last_block_ts,
+              block_period_ms AS historical_period_ms
+       FROM skynet.chain_tip WHERE chain_id = $1`,
+      [chainId]
+    );
+    const tipNumber = tip[0]?.last_block_number != null ? Number(tip[0].last_block_number) : null;
+    const sbNumber = row?.last_block_number != null ? Number(row.last_block_number) : null;
+    if (tipNumber != null && (sbNumber == null || tipNumber > sbNumber)) {
+      row = tip[0];
     }
 
     const lastBlockNumber =
