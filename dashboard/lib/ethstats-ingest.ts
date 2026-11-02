@@ -865,6 +865,32 @@ export async function upsertEthstatsNode(
         fs: Math.floor(nowMs / 1000),
       });
       await pool.query(`SELECT pg_notify('stats_block_live', $1)`, [payload]);
+
+      // Advance-only per-chain tip heartbeat (one row/chain, migration 299):
+      // the stalled-banner, chain-tip route and v_stats_network.blocks_fresh
+      // read liveness/tip-age from here for memory-only chains, since they have
+      // no stats_blocks rows. WHERE EXCLUDED.number > … makes replays and
+      // out-of-order reports from multiple nodes cheap no-ops. block_period_ms
+      // is the last inter-block interval (consecutive, positive, <= 2 min),
+      // computed against the previous stored tip.
+      await pool.query(
+        `INSERT INTO skynet.chain_tip (chain_id, number, hash, block_ts, block_period_ms, updated_at)
+         VALUES ($1, $2, $3, to_timestamp($4), NULL, now())
+         ON CONFLICT (chain_id) DO UPDATE SET
+           block_period_ms = CASE
+             WHEN EXCLUDED.number = skynet.chain_tip.number + 1
+              AND skynet.chain_tip.block_ts IS NOT NULL
+              AND EXCLUDED.block_ts > skynet.chain_tip.block_ts
+              AND EXCLUDED.block_ts - skynet.chain_tip.block_ts <= INTERVAL '120 seconds'
+             THEN EXTRACT(EPOCH FROM (EXCLUDED.block_ts - skynet.chain_tip.block_ts)) * 1000
+             ELSE skynet.chain_tip.block_period_ms END,
+           number = EXCLUDED.number,
+           hash = EXCLUDED.hash,
+           block_ts = EXCLUDED.block_ts,
+           updated_at = now()
+         WHERE EXCLUDED.number > skynet.chain_tip.number`,
+        [rec.chainId, rec.blockHeight ?? null, rec.blockHash, rec.blockTime ?? null]
+      );
     }
   }
 

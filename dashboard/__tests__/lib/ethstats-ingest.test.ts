@@ -571,7 +571,8 @@ describe('upsertEthstatsNode', () => {
       .mockResolvedValueOnce({ rows: [] })              // nodes upsert
       .mockResolvedValueOnce({ rows: [{ id: 'u1' }] })  // id select
       .mockResolvedValueOnce({ rows: [] })              // metrics insert
-      .mockResolvedValueOnce({ rows: [] });             // stats_block_live notify
+      .mockResolvedValueOnce({ rows: [] })              // stats_block_live notify
+      .mockResolvedValueOnce({ rows: [] });             // chain_tip upsert
     const pool = { query: queryMock } as unknown as Pool;
     const blockTime = Math.floor(Date.now() / 1000);
 
@@ -599,6 +600,11 @@ describe('upsertEthstatsNode', () => {
     expect(liveCall).toBeDefined();
     const payload = JSON.parse((liveCall as [string, unknown[]])[1][0] as string);
     expect(payload).toMatchObject({ c: 2040, n: 123, h: '0x' + 'ab'.repeat(32), tx: 2, gu: 21000, bt: blockTime });
+    // ...and advances the one-row-per-chain tip heartbeat instead of a per-block row.
+    const tipCall = queryMock.mock.calls.find((c) => String(c[0]).includes('skynet.chain_tip'));
+    expect(tipCall).toBeDefined();
+    expect(String((tipCall as [string, unknown[]])[0])).toContain('EXCLUDED.number > skynet.chain_tip.number');
+    expect((tipCall as [string, unknown[]])[1]).toEqual([2040, 123, '0x' + 'ab'.repeat(32), blockTime]);
   });
 
   it('replayed block still uses ON CONFLICT DO NOTHING for stats_blocks', async () => {

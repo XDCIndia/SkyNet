@@ -1325,6 +1325,27 @@ COMMENT ON TABLE skynet.chain_transactions IS 'Transactions of indexed canonical
 
 
 --
+-- Name: chain_tip; Type: TABLE; Schema: skynet; Owner: -
+--
+
+CREATE TABLE IF NOT EXISTS skynet.chain_tip (
+    chain_id integer NOT NULL,
+    number bigint NOT NULL,
+    hash text,
+    block_ts timestamp with time zone,
+    block_period_ms double precision,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: TABLE chain_tip; Type: COMMENT; Schema: skynet; Owner: -
+--
+
+COMMENT ON TABLE skynet.chain_tip IS 'One advance-only row per chain: latest observed block tip for chains that do not persist per-block stats_blocks rows (lib/chains.ts persistBlocks=false). Feeds v_stats_network.blocks_fresh/avg_block_time_ms and the chain-tip route so liveness/tip-age stay correct. Upserted by upsertEthstatsNode; bounded to one row per chain (299).';
+
+
+--
 -- Name: chain_usage_rollups; Type: TABLE; Schema: skynet; Owner: -
 --
 
@@ -6967,16 +6988,17 @@ CREATE VIEW skynet.v_stats_network AS
     count(*) FILTER (WHERE ((v.last_seen IS NULL) OR (v.last_seen < (now() - '00:05:00'::interval)))) AS offline_count,
     max(v.block_height) FILTER (WHERE (v.last_seen >= (now() - '00:05:00'::interval))) AS best_block,
     (array_agg(v.block_hash ORDER BY v.block_height DESC NULLS LAST) FILTER (WHERE (v.last_seen >= (now() - '00:05:00'::interval))))[1] AS best_block_hash,
-    bt.avg_block_time_ms,
+    COALESCE(bt.avg_block_time_ms, ct.block_period_ms::numeric) AS avg_block_time_ms,
     avg(v.propagation_ms) FILTER (WHERE ((v.propagation_ms >= (0)::numeric) AND (v.propagation_ms <= (60000)::numeric))) AS avg_propagation_ms,
     mc.top_miners,
-    (fc.chain_id IS NOT NULL) AS blocks_fresh
-   FROM (((skynet.v_stats_nodes v
+    ((fc.chain_id IS NOT NULL) OR (ct.updated_at >= (now() - '01:00:00'::interval))) AS blocks_fresh
+   FROM ((((skynet.v_stats_nodes v
      LEFT JOIN block_times bt ON ((bt.chain_id = v.chain_id)))
      LEFT JOIN miner_counts mc ON ((mc.chain_id = v.chain_id)))
      LEFT JOIN fresh_chains fc ON ((fc.chain_id = v.chain_id)))
+     LEFT JOIN skynet.chain_tip ct ON ((ct.chain_id = v.chain_id)))
   WHERE (v.chain_id IS NOT NULL)
-  GROUP BY v.chain_id, bt.avg_block_time_ms, mc.top_miners, fc.chain_id;
+  GROUP BY v.chain_id, bt.avg_block_time_ms, mc.top_miners, fc.chain_id, ct.block_period_ms, ct.updated_at;
 
 
 --
@@ -8311,6 +8333,14 @@ ALTER TABLE ONLY skynet.chain_logs
 
 ALTER TABLE ONLY skynet.chain_transactions
     ADD CONSTRAINT chain_transactions_pkey PRIMARY KEY (chain_id, hash);
+
+
+--
+-- Name: chain_tip chain_tip_pkey; Type: CONSTRAINT; Schema: skynet; Owner: -
+--
+
+ALTER TABLE ONLY skynet.chain_tip
+    ADD CONSTRAINT chain_tip_pkey PRIMARY KEY (chain_id);
 
 
 --
