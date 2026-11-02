@@ -72,6 +72,19 @@ export interface ChainConfig {
    */
   masternodeSnapshotRpc?: boolean;
   /**
+   * Persist every block to skynet.stats_blocks (+ block_propagation). Those
+   * rows feed the history-only analytics: fork detection, sealing-
+   * accountability, benchmarks/TPS-over-time, chain-tip-age, reward
+   * statements. Default FALSE — a chain with persistBlocks off writes NO
+   * per-block rows at all: its live block-per-node still flows from the
+   * upserted skynet.nodes row, and its recent-blocks ticker + mini charts are
+   * served from an in-memory ring buffer in the ws-server (fed by
+   * pg_notify('stats_block_live', …)). Opt in only for chains whose history
+   * analytics you actually need. See upsertEthstatsNode (lib/ethstats-ingest.ts)
+   * and the liveBlocksByChain ring in ws-server.ts.
+   */
+  persistBlocks?: boolean;
+  /**
    * Presentation-only pin (#826): featured/pinned ordering and default
    * selection in UI pickers. NEVER a gate — a chain with favourite=false is
    * still admitted, filtered, indexed and rendered identically; it only
@@ -100,6 +113,9 @@ const REGISTRY: Record<number, ChainConfig> = {
     // exactly. These are canonical for mainnet.
     constantsVerified: true,
     features: { xdpos: true, masternodes: true, explorer: true },
+    // Public flagship chains: keep per-block history for forks/sealing/
+    // benchmarks. Test/private chains below leave this off (memory-only).
+    persistBlocks: true,
     favourite: true,
   },
   51: {
@@ -122,6 +138,7 @@ const REGISTRY: Record<number, ChainConfig> = {
     // absent until the real per-chain epochLength/quorum/masternodeCount are
     // measured and this entry is corrected to match.
     features: { xdpos: true, masternodes: true, explorer: true },
+    persistBlocks: true,
     favourite: true,
   },
   5151: {

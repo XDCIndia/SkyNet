@@ -815,28 +815,56 @@ export async function upsertEthstatsNode(
   // new block (replays from other nodes conflict and notify nothing) — the
   // ws-server LISTENs on this channel to push realtime updates instead of
   // waiting for the 10s broadcast tick.
+  // persistBlocks (lib/chains.ts): default false. Off → write NO per-block
+  // rows; the live block-per-node is already in skynet.nodes (section 1) and
+  // the recent-blocks ticker/charts are served from the ws-server's in-memory
+  // ring, fed by the stats_block_live NOTIFY below. On → the historical
+  // analytics (forks, sealing, benchmarks, chain-tip-age) need the table.
+  const persistBlocks =
+    rec.chainId != null && getChainConfig(rec.chainId).persistBlocks === true;
+
   if (shouldRecordStatsBlock(rec, nowMs)) {
-    const inserted = await pool.query(
-      `INSERT INTO skynet.stats_blocks
-         (chain_id, number, hash, miner, tx_count, gas_used, gas_limit,
-          difficulty, block_ts)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, to_timestamp($9))
-       ON CONFLICT (chain_id, hash) DO NOTHING
-       RETURNING chain_id`,
-      [
-        rec.chainId,
-        rec.blockHeight ?? null,
-        rec.blockHash,
-        rec.miner ?? null,
-        rec.txCount ?? null,
-        rec.gasUsed ?? null,
-        rec.gasLimit ?? null,
-        rec.difficulty ?? null,
-        rec.blockTime ?? null,
-      ]
-    );
-    if (inserted.rowCount && inserted.rowCount > 0) {
-      await pool.query(`SELECT pg_notify('stats_block', $1)`, [String(rec.chainId)]);
+    if (persistBlocks) {
+      const inserted = await pool.query(
+        `INSERT INTO skynet.stats_blocks
+           (chain_id, number, hash, miner, tx_count, gas_used, gas_limit,
+            difficulty, block_ts)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, to_timestamp($9))
+         ON CONFLICT (chain_id, hash) DO NOTHING
+         RETURNING chain_id`,
+        [
+          rec.chainId,
+          rec.blockHeight ?? null,
+          rec.blockHash,
+          rec.miner ?? null,
+          rec.txCount ?? null,
+          rec.gasUsed ?? null,
+          rec.gasLimit ?? null,
+          rec.difficulty ?? null,
+          rec.blockTime ?? null,
+        ]
+      );
+      if (inserted.rowCount && inserted.rowCount > 0) {
+        await pool.query(`SELECT pg_notify('stats_block', $1)`, [String(rec.chainId)]);
+      }
+    } else {
+      // Memory-only chain: no stats_blocks row. Hand the block straight to the
+      // ws-server's in-memory ring over NOTIFY so the recent-blocks ticker and
+      // mini charts update in realtime with zero per-block DB rows. Compact
+      // keys keep the payload well under pg_notify's 8000-byte limit; the
+      // ws-server dedupes replays from multiple nodes by block number.
+      const payload = JSON.stringify({
+        c: rec.chainId,
+        n: rec.blockHeight ?? null,
+        h: rec.blockHash,
+        m: rec.miner ?? null,
+        diff: rec.difficulty ?? null,
+        tx: rec.txCount ?? null,
+        gu: rec.gasUsed ?? null,
+        bt: rec.blockTime ?? null,
+        fs: Math.floor(nowMs / 1000),
+      });
+      await pool.query(`SELECT pg_notify('stats_block_live', $1)`, [payload]);
     }
   }
 
@@ -846,7 +874,7 @@ export async function upsertEthstatsNode(
   // keeps the earliest import time and replays/duplicates are cheap no-ops.
   // Reuses the stats_blocks guard so sync-flood replays, forged hashes and
   // loopback test nodes never reach the table.
-  if (opts.recordPropagation && shouldRecordStatsBlock(rec, nowMs)) {
+  if (persistBlocks && opts.recordPropagation && shouldRecordStatsBlock(rec, nowMs)) {
     const propagationMs = computePropagationMs(rec.blockTime, nowMs);
     if (propagationMs !== null) {
       await pool.query(

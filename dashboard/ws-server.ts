@@ -341,16 +341,75 @@ async function getManagedNodeKeysCached(): Promise<Set<string>> {
   }
 }
 
+// ── In-memory recent blocks for memory-only chains (persistBlocks=false) ─────
+// Those chains write no skynet.stats_blocks rows (see lib/chains.ts +
+// upsertEthstatsNode); their recent-blocks ticker and mini charts come from
+// this ring instead, fed by pg_notify('stats_block_live', <json>) from the
+// ethstats ingest. Rows are shaped like v_stats_charts output (oldest->newest
+// per chain) so buildBlocksMessageData consumes them unchanged. Capped per
+// chain → bounded memory; nothing persists across a ws-server restart (the
+// ticker simply refills within ~40 blocks).
+const LIVE_BLOCKS_WINDOW = 40; // matches v_stats_charts rn <= 40
+const liveBlocksByChain = new Map<string, StatsRow[]>();
+
+function recordLiveBlock(raw: string): void {
+  let b: Record<string, unknown>;
+  try { b = JSON.parse(raw) as Record<string, unknown>; } catch { return; }
+  const chainId = Number(b.c);
+  const number = Number(b.n);
+  if (!Number.isFinite(chainId) || !Number.isFinite(number)) return;
+  const key = String(chainId);
+  const rows = liveBlocksByChain.get(key) ?? [];
+  // Dedup replays from multiple nodes: one entry per block number (keep first).
+  if (rows.some((r) => Number(r.number) === number)) return;
+  const btSec = Number(b.bt);
+  const prev = rows[rows.length - 1];
+  const prevBt = prev ? Number(prev.block_ts_sec) : NaN;
+  // block_time_ms like v_stats_charts: consecutive number, positive, <= 2 min.
+  const blockTimeMs =
+    prev && Number(prev.number) + 1 === number &&
+    Number.isFinite(prevBt) && Number.isFinite(btSec) &&
+    btSec > prevBt && btSec - prevBt <= 120
+      ? (btSec - prevBt) * 1000
+      : null;
+  rows.push({
+    chain_id: chainId,
+    number,
+    hash: typeof b.h === 'string' ? b.h : null,
+    miner: typeof b.m === 'string' ? b.m : null,
+    difficulty: b.diff == null ? null : String(b.diff),
+    tx_count: Number.isFinite(Number(b.tx)) ? Number(b.tx) : null,
+    gas_used: Number.isFinite(Number(b.gu)) ? Number(b.gu) : null,
+    block_ts: Number.isFinite(btSec) ? new Date(btSec * 1000).toISOString() : null,
+    block_ts_sec: btSec, // internal: next block's block_time_ms; ignored downstream
+    first_seen_at: Number.isFinite(Number(b.fs)) ? new Date(Number(b.fs) * 1000).toISOString() : null,
+    block_time_ms: blockTimeMs,
+  });
+  // Rare cross-node out-of-order arrival: keep oldest->newest by number.
+  rows.sort((a, c) => Number(a.number) - Number(c.number));
+  if (rows.length > LIVE_BLOCKS_WINDOW) rows.splice(0, rows.length - LIVE_BLOCKS_WINDOW);
+  liveBlocksByChain.set(key, rows);
+}
+
+function liveBlocksRows(): StatsRow[] {
+  const out: StatsRow[] = [];
+  for (const rows of liveBlocksByChain.values()) out.push(...rows);
+  return out;
+}
+
 async function getStatsCharts(): Promise<StatsRow[]> {
   try {
     const result = await dbQuery(`
       SELECT * FROM skynet.v_stats_charts
       ORDER BY chain_id, number ASC
     `);
-    return result.rows as StatsRow[];
+    // Append in-memory rows for memory-only chains, which have no
+    // v_stats_charts rows. Each chain is wholly in one source, so the per-chain
+    // oldest->newest order buildBlocksMessageData needs is preserved.
+    return [...(result.rows as StatsRow[]), ...liveBlocksRows()];
   } catch (error) {
     logStatsQueryErrorOnce('skynet.v_stats_charts', error);
-    return [];
+    return liveBlocksRows();
   }
 }
 
@@ -1449,7 +1508,11 @@ function main(): void {
     };
     listenClient.on('notification', (msg) => {
       if (msg.channel === 'stats_node_update') scheduleNodesRebroadcast();
-      else scheduleStatsRebroadcast();
+      else if (msg.channel === 'stats_block_live') {
+        // Memory-only chain block: feed the in-memory ring, then rebroadcast.
+        if (msg.payload) recordLiveBlock(msg.payload);
+        scheduleStatsRebroadcast();
+      } else scheduleStatsRebroadcast();
     });
     listenClient.on('error', (err) =>
       restart(safeForLog(err instanceof Error ? err.message : String(err)))
@@ -1458,6 +1521,7 @@ function main(): void {
     listenClient
       .connect()
       .then(() => listenClient.query('LISTEN stats_block'))
+      .then(() => listenClient.query('LISTEN stats_block_live'))
       .then(() => listenClient.query('LISTEN stats_node_update'))
       .then(() => jsonLog('info', 'ws_stats_listener_started', {}))
       .catch((err) =>
