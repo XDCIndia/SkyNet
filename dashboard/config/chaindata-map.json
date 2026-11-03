@@ -1,0 +1,8 @@
+{
+  "_comment": "Nodes whose skynet.nodes.name != their --ethstats name (reth/erigon/besu/nethermind/xone). name -> {dir}. Host comes from node_ip. Geth nodes with --ethstats are discovered automatically.",
+  "reth-xdc-net2040-fe49": { "dir": "/mnt/data/reth-n2040/datadir" },
+  "erigon-xdc-net2040-fe49": { "dir": "/mnt/data/erigon-n2040/datadir" },
+  "xone-net2040-snap": { "dir": "/root/xone-snap/dd" },
+  "xone-net2040-0xab92": { "dir": "/root/net2040/xone-ab92/dd" },
+  "xdc02-net2040-modern-929a783b-M1": { "dir": "/root/net2040/nodes/M1" }
+}

@@ -25,6 +25,7 @@ import { getChainConfig, listChains } from '@/lib/chains';
 import { deriveNodeSource, nodeSourceInfo } from '@/lib/node-source';
 import { copyToClipboard } from '@/lib/ui-utils';
 import { filterNodeRows, syncModesOf, type NodeQuickFilter } from '@/lib/node-table-filter';
+import { formatBytes } from '@/lib/formatters';
 import {
   sealingStatus,
   committedLag,
@@ -1290,6 +1291,12 @@ const NodeTableRow = memo(function NodeTableRow({
                 ? <span title={title} className="text-xs text-[var(--text-secondary)]">{label}</span>
                 : <Dash title={title} />;
             })()}
+            <span
+              className="block text-xs text-[var(--text-tertiary)]"
+              title={node.datadirMeasuredAt ? `Datadir size measured ${node.datadirMeasuredAt}` : 'Datadir size not measured yet'}
+            >
+              Chaindata {node.datadirBytes != null ? formatBytes(node.datadirBytes, 1) : '—'}
+            </span>
           </Td>
         )}
 

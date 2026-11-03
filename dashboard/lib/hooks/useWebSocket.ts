@@ -97,6 +97,9 @@ export interface StatsNode {
   syncMode?: string | null;
   /** XDC GP5 ≥ v1.17.9: gc mode ("full"|"archive"); null when not reported. */
   gcMode?: string | null;
+  /** SkyNet-measured datadir size in bytes (services/chaindata-collector); null until measured. */
+  datadirBytes?: number | null;
+  datadirMeasuredAt?: string | null;
   /** XDC GP5 ≥ v1.17.9: state scheme ("hash"|"path"); null when not reported. */
   stateScheme?: string | null;
   /**
