@@ -9,6 +9,7 @@ import GlobalSearch from './GlobalSearch';
 import ConnectionIndicator from './ui/ConnectionIndicator';
 import WorkspaceHeader from './WorkspaceHeader';
 import LegacyDashboardLayout from './legacy/LegacyDashboardLayout';
+import { isNewPath } from '@/lib/new-workspace';
 
 interface DashboardLayoutProps {
   children: React.ReactNode;
@@ -25,6 +26,11 @@ export default function DashboardLayout({
   const alreadyWrapped = useContext(WorkspaceContext);
   const pathname = usePathname() || '/';
   if (alreadyWrapped) return <>{children}</>;
+  // The opt-in workspace owns its shell. Match complete path segments so
+  // existing routes (including /newer) retain exactly the current layout.
+  if (isNewPath(pathname)) return (
+    <WorkspaceContext.Provider value={true}>{children}</WorkspaceContext.Provider>
+  );
   // /old/* serves the pre-#1240 UI (old shell + theme). The context flag stops
   // any nested DashboardLayout from re-wrapping it.
   if (pathname.startsWith('/old')) return (
@@ -78,4 +84,5 @@ export default function DashboardLayout({
     </WorkspaceContext.Provider>
   );
 }
+
 
