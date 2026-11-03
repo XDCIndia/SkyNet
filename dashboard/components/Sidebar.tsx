@@ -602,7 +602,6 @@ function SidebarContent({
         {isExpanded && (
           <div className="overflow-hidden">
             <h1 className="text-sm font-medium text-[var(--text-primary)] whitespace-nowrap">XDC SkyNet</h1>
-            <p className="text-xs text-[var(--text-tertiary)] whitespace-nowrap">{t('sidebar.tagline')}</p>
           </div>
         )}
         {isMobile && (

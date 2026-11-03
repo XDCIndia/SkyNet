@@ -346,7 +346,7 @@ function NetworkConsistencyBadge({ node }: { node: StatsNode }) {
     const label =
       node.chainId == null
         ? 'Network unknown: node reported no chain id'
-        : `Chain id ${node.chainId} is not in the registry — dynamically admitted (#826), not necessarily wrong`;
+        : `Chain id ${node.chainId} is not in the registry — dynamically admitted, not necessarily wrong`;
     return (
       <span role="img" aria-label={label} title={label} className="inline-flex items-center">
         <HelpCircle className="w-3.5 h-3.5 text-[var(--text-tertiary)]" aria-hidden="true" />

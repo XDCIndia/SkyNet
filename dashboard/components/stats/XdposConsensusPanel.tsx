@@ -532,7 +532,6 @@ function RotationUnreliableFallback({
  */
 export default function XdposConsensusPanel({
   chainId,
-  chainLabel,
   blockNumber,
   latestProducer,
   coinbaseCounts,
@@ -605,7 +604,6 @@ export default function XdposConsensusPanel({
           <ShieldCheck className="w-4 h-4 text-[var(--accent-blue)]" aria-hidden="true" />
           <h2 className="text-base font-medium text-[var(--text-primary)]">XDPoS consensus</h2>
         </div>
-        <span className="text-xs text-[var(--text-secondary)]">{chainLabel}</span>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

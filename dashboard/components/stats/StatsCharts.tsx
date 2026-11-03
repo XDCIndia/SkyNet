@@ -136,7 +136,7 @@ export function sliceWindow<T>(values: Array<T | null> | undefined, labels: Arra
  * top-miners ranked list. All colors come from theme CSS vars so dark/light
  * mode invert automatically.
  */
-export default function StatsCharts({ series, histogram, chainLabel, stale }: StatsChartsProps) {
+export default function StatsCharts({ series, histogram, stale }: StatsChartsProps) {
   // #925 step 6: a chain-wide absence collapses to ONE line, not several.
   // `stale` (#523) is a fact about the whole scope (this chain has produced
   // no guarded-fresh block in the last hour) — before this, every one of
@@ -148,14 +148,10 @@ export default function StatsCharts({ series, histogram, chainLabel, stale }: St
     return (
       <section aria-label="Block charts" className="card-xdc">
         <h2 className="text-base font-medium text-[var(--text-primary)] mb-1.5">
-          Block Charts{chainLabel ? ` — ${chainLabel}` : ''}
+          Block Charts
         </h2>
         <p className="text-sm text-[var(--text-secondary)]">
-          No fresh blocks reported on {chainLabel ?? 'this network'} in the last hour — chain data may be stale.
-        </p>
-        <p className="mt-1 text-xs text-[var(--text-tertiary)]">
-          Block time, transactions, gas used and propagation all derive from the same fresh-block feed, so none of
-          the four has anything different to show right now.
+          No fresh blocks reported in the last hour — chain data may be stale.
         </p>
       </section>
     );
@@ -180,7 +176,7 @@ export default function StatsCharts({ series, histogram, chainLabel, stale }: St
     <section aria-label="Block charts" className="space-y-4">
       <div className="flex items-center gap-2">
         <h2 className="text-base font-medium text-[var(--text-secondary)]">
-          Block Charts{chainLabel ? ` — ${chainLabel}` : ''}
+          Block Charts
         </h2>
       </div>
 

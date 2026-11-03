@@ -88,7 +88,7 @@ function Chip({ entry }: { entry: ChainClientStripEntry }) {
  * `computeClientCoverage()` — via `buildChainClientStrip`, never a second
  * coverage rule — for presence/absence.
  */
-export default function ChainClientStrip({ chainId, chainLabel, entries, fleetEntries }: ChainClientStripProps) {
+export default function ChainClientStrip({ chainId, entries, fleetEntries }: ChainClientStripProps) {
   const strip = useMemo(
     () => buildChainClientStrip(chainId, entries, fleetEntries),
     [chainId, entries, fleetEntries]
@@ -96,15 +96,11 @@ export default function ChainClientStrip({ chainId, chainLabel, entries, fleetEn
 
   if (strip.entries.length === 0) return null;
 
-  const hasObservedOnlyRow = strip.entries.some((e) => e.presence.measured && !e.expected);
-  const hasUnknownElsewhere = strip.entries.some((e) => e.coverageState === 'unknown-elsewhere');
-
   return (
     <section aria-label="Client diversity on this chain" className="card-xdc">
       <div className="flex items-center gap-2 mb-2 flex-wrap">
         <Boxes className="w-4 h-4 text-[var(--accent-blue)]" aria-hidden="true" />
         <h2 className="text-sm font-medium text-[var(--text-primary)]">Clients</h2>
-        <span className="text-xs text-[var(--text-secondary)]">on {chainLabel}</span>
       </div>
 
       <ul className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
@@ -112,25 +108,6 @@ export default function ChainClientStrip({ chainId, chainLabel, entries, fleetEn
           <Chip key={e.key} entry={e} />
         ))}
       </ul>
-
-      {(hasObservedOnlyRow || hasUnknownElsewhere) && (
-        <div className="mt-2 pt-2 border-t border-[var(--border-card)] space-y-1 text-xs text-[var(--text-tertiary)]">
-          {hasObservedOnlyRow && (
-            <p>
-              * observed here but not one of the clients this fleet is designed to run everywhere (e.g. classic xdc,
-              migrating off mainnet/Apothem — #935) — never a &quot;not yet deployed&quot; judgement.
-            </p>
-          )}
-          {hasUnknownElsewhere && (
-            <p>
-              <HelpCircle className="w-3 h-3 inline-block mr-1 align-[-1px]" aria-hidden="true" />
-              this chain&apos;s WS payload is narrowed to just this chain, so for the icons above, &quot;running
-              elsewhere in the fleet&quot; and &quot;deployed nowhere at all&quot; cannot be told apart from here — see
-              each one&apos;s note.
-            </p>
-          )}
-        </div>
-      )}
     </section>
   );
 }
