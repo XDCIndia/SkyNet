@@ -50,7 +50,7 @@ function UnmeasuredChip({ reason, label = 'Unmeasured' }: { reason: string; labe
  *      `Unmeasured` chip naming that cause — never a fabricated 0ms and
  *      never a single-sample "spread" — see lib/block-propagation-panel.ts.
  */
-export default function BlockPropagationPanel({ chainId, chainLabel }: BlockPropagationPanelProps) {
+export default function BlockPropagationPanel({ chainId }: BlockPropagationPanelProps) {
   const [data, setData] = useState<ApiPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [fetchError, setFetchError] = useState<string | null>(null);
@@ -108,7 +108,6 @@ export default function BlockPropagationPanel({ chainId, chainLabel }: BlockProp
           <Radio className="w-4 h-4 text-[var(--accent-blue)]" aria-hidden="true" />
           <h2 className="text-base font-medium text-[var(--text-primary)]">Block propagation</h2>
         </div>
-        <span className="text-xs text-[var(--text-secondary)]">{chainLabel}</span>
       </div>
 
       <DataState

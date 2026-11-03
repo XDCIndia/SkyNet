@@ -4,7 +4,6 @@ import { useMemo } from 'react';
 import { Boxes, Clock, CircleOff } from 'lucide-react';
 import {
   buildClientChainMatrix,
-  findSingleInstanceEverywhere,
   type ClientChainMatrixCell,
   type ClientChainMatrixEntry,
 } from '@/lib/client-chain-matrix';
@@ -76,21 +75,14 @@ function Cell({ cell }: { cell: ClientChainMatrixCell }) {
  */
 export default function ClientChainMatrix({ entries, chainIds }: ClientChainMatrixProps) {
   const matrix = useMemo(() => buildClientChainMatrix(entries, chainIds), [entries, chainIds]);
-  const singleInstance = useMemo(() => findSingleInstanceEverywhere(matrix), [matrix]);
 
   if (matrix.rows.length === 0 || chainIds.length === 0) return null;
-
-  const hasObservedOnlyRow = matrix.rows.some((r) => !r.expected);
 
   return (
     <section aria-label="Client chain matrix" className="card-xdc">
       <div className="flex items-center gap-2 mb-3">
         <Boxes className="w-4 h-4 text-[var(--accent-blue)]" aria-hidden="true" />
         <h2 className="text-base font-medium text-[var(--text-primary)]">Client × Chain</h2>
-        <span className="text-xs text-[var(--text-secondary)]">
-          {matrix.rows.length} client key{matrix.rows.length === 1 ? '' : 's'} across {chainIds.length} chain
-          {chainIds.length === 1 ? '' : 's'}
-        </span>
       </div>
 
       <div className="overflow-x-auto">
@@ -141,26 +133,6 @@ export default function ClientChainMatrix({ entries, chainIds }: ClientChainMatr
         </table>
       </div>
 
-      <div className="mt-3 pt-3 border-t border-[var(--border-card)] space-y-1.5 text-xs text-[var(--text-tertiary)]">
-        {hasObservedOnlyRow && (
-          <p>
-            * observed on the fleet but not one of the clients this fleet is designed to run everywhere (e.g.
-            classic xdc, migrating off mainnet/Apothem — #935) — a zero for these is a measured count, never a
-            &quot;not yet deployed&quot; judgement.
-          </p>
-        )}
-        {singleInstance.length > 0 ? (
-          <p>
-            <span className="font-medium text-[var(--text-secondary)]">Superminority risk:</span>{' '}
-            {singleInstance.map((r) => r.name).join(', ')} run{singleInstance.length === 1 ? 's' : ''} as the only
-            node of its kind on every chain {singleInstance.length === 1 ? 'it' : 'they'} appear
-            {singleInstance.length === 1 ? 's' : ''} on — no in-chain redundancy for{' '}
-            {singleInstance.length === 1 ? 'that client' : 'these clients'}.
-          </p>
-        ) : (
-          <p>No client is single-instance on every chain it appears on, in this measurement.</p>
-        )}
-      </div>
     </section>
   );
 }

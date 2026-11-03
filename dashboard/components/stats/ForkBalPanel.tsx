@@ -36,7 +36,7 @@ const forkName = (u: Upgrade) => (u.alias ? `${u.alias} (${u.name})` : u.name);
  * G2/G3). Renders nothing for chains without a fork schedule. A missing BAL
  * source is shown as unmeasured, never as zero.
  */
-export default function ForkBalPanel({ chainId, chainLabel }: { chainId: number; chainLabel: string }) {
+export default function ForkBalPanel({ chainId }: { chainId: number; chainLabel: string }) {
   const [forks, setForks] = useState<ForksPayload | null>(null);
   const [bal, setBal] = useState<BalPayload | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -83,7 +83,6 @@ export default function ForkBalPanel({ chainId, chainLabel }: { chainId: number;
           <GitBranch className="w-4 h-4 text-[var(--accent-blue)]" aria-hidden="true" />
           <h2 className="text-base font-medium text-[var(--text-primary)]">Forks</h2>
         </div>
-        <span className="text-xs text-[var(--text-secondary)]">{chainLabel}</span>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
