@@ -135,7 +135,7 @@ export default function V2FleetPage() {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 24, flexWrap: 'wrap', gap: 12, opacity: 0, animation: 'fadeUp .8s ease .1s forwards' }}>
         <div>
           <h1 style={{ fontSize: 24, fontWeight: 800, letterSpacing: '-0.04em', background: 'linear-gradient(135deg,white 60%,rgba(0,212,255,0.6))', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent', margin: 0 }}>Fleet Management</h1>
-          <p style={{ fontSize: 12, color: 'rgba(255,255,255,0.3)', marginTop: 4 }}>{stats.hosts} servers · {stats.total} nodes · auto-refresh 15s</p>
+          <p style={{ fontSize: 12, color: 'var(--text-tertiary)', marginTop: 4 }}>{stats.hosts} servers · {stats.total} nodes · auto-refresh 15s</p>
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
           {selected.size > 0 && (
@@ -143,7 +143,7 @@ export default function V2FleetPage() {
               <span style={{ padding: '8px 12px', borderRadius: 10, background: 'rgba(0,212,255,0.08)', border: '1px solid rgba(0,212,255,0.2)', color: 'rgba(0,212,255,0.9)', fontSize: 12, fontWeight: 600 }}>
                 {selected.size} selected
               </span>
-              <button onClick={clearSelection} style={{ padding: '8px 14px', borderRadius: 10, background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', color: 'rgba(255,255,255,0.5)', fontSize: 12, cursor: 'pointer' }}>
+              <button onClick={clearSelection} style={{ padding: '8px 14px', borderRadius: 10, background: 'var(--bg-hover)', border: '1px solid rgba(255,255,255,0.1)', color: 'var(--text-secondary)', fontSize: 12, cursor: 'pointer' }}>
                 Clear
               </button>
             </>
@@ -163,9 +163,9 @@ export default function V2FleetPage() {
           { label: 'ALERTS', value: activeAlerts.length, color: criticalAlerts.length > 0 ? '#FF453A' : '#FF9F0A', sub: `${criticalAlerts.length} critical` },
         ].map((c, i) => (
           <div key={c.label} className="glass-card" style={{ padding: 20, animationDelay: `${i * 0.05}s` }}>
-            <div style={{ fontSize: 9, fontWeight: 600, color: 'rgba(255,255,255,0.3)', letterSpacing: '.1em', marginBottom: 8 }}>{c.label}</div>
+            <div style={{ fontSize: 9, fontWeight: 600, color: 'var(--text-tertiary)', letterSpacing: '.1em', marginBottom: 8 }}>{c.label}</div>
             <div style={{ fontSize: 28, fontWeight: 800, letterSpacing: '-0.04em', color: c.color }}>{c.value}</div>
-            <div style={{ fontSize: 11, color: 'rgba(255,255,255,0.3)', marginTop: 4 }}>{c.sub}</div>
+            <div style={{ fontSize: 11, color: 'var(--text-tertiary)', marginTop: 4 }}>{c.sub}</div>
           </div>
         ))}
       </div>
@@ -174,7 +174,7 @@ export default function V2FleetPage() {
       {selected.size > 0 && (
         <div className="glass-card" style={{ padding: '12px 16px', marginBottom: 16, animationDelay: '0.2s' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-            <span style={{ fontSize: 12, color: 'rgba(255,255,255,0.5)' }}>Bulk actions for {selected.size} selected:</span>
+            <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>Bulk actions for {selected.size} selected:</span>
             {[
               { label: '⟳ Restart Selected', color: '#0A84FF' },
               { label: '↑ Update Selected', color: '#30D158' },
@@ -211,8 +211,8 @@ export default function V2FleetPage() {
                 </div>
                 <div style={{ fontSize: 16 }}>🖥️</div>
                 <div style={{ flex: 1 }}>
-                  <div style={{ fontSize: 14, fontWeight: 700, color: 'white', fontFamily: "'JetBrains Mono',monospace" }}>{host}</div>
-                  <div style={{ fontSize: 11, color: 'rgba(255,255,255,0.3)', marginTop: 2 }}>
+                  <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-primary)', fontFamily: "'JetBrains Mono',monospace" }}>{host}</div>
+                  <div style={{ fontSize: 11, color: 'var(--text-tertiary)', marginTop: 2 }}>
                     {hostNodes.length} nodes · {hostHealthy} healthy{hostOffline > 0 ? ` · ${hostOffline} offline` : ''}
                   </div>
                 </div>
@@ -221,7 +221,7 @@ export default function V2FleetPage() {
                     <div key={n.id} style={{ width: 8, height: 8, borderRadius: '50%', background: statusColor(n.status) }} title={n.name} />
                   ))}
                 </div>
-                <span style={{ fontSize: 16, color: 'rgba(255,255,255,0.3)', transition: 'transform 0.2s', transform: isExpanded ? 'rotate(90deg)' : 'none' }}>›</span>
+                <span style={{ fontSize: 16, color: 'var(--text-tertiary)', transition: 'transform 0.2s', transform: isExpanded ? 'rotate(90deg)' : 'none' }}>›</span>
               </div>
 
               {/* Nodes in this host */}
@@ -232,7 +232,7 @@ export default function V2FleetPage() {
                     const isSel = selected.has(node.id);
                     return (
                       <div key={node.id}
-                        style={{ padding: '12px 14px', borderRadius: 12, background: isSel ? 'rgba(0,212,255,0.04)' : 'rgba(255,255,255,0.02)', border: `1px solid ${isSel ? 'rgba(0,212,255,0.2)' : 'rgba(255,255,255,0.05)'}`, display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                        style={{ padding: '12px 14px', borderRadius: 12, background: isSel ? 'rgba(0,212,255,0.04)' : 'rgba(255,255,255,0.02)', border: `1px solid ${isSel ? 'rgba(0,212,255,0.2)' : 'var(--bg-hover)'}`, display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
                         <div
                           onClick={() => toggleSelect(node.id)}
                           style={{ width: 16, height: 16, borderRadius: 4, border: `1px solid ${isSel ? '#0AD4FF' : 'rgba(255,255,255,0.15)'}`, background: isSel ? 'rgba(0,212,255,0.2)' : 'transparent', cursor: 'pointer', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 10, color: '#0AD4FF' }}
@@ -241,9 +241,9 @@ export default function V2FleetPage() {
                         </div>
                         <div style={{ flex: '1 1 180px', minWidth: 0 }}>
                           <Link href={`/v2/nodes/${node.id}`} style={{ textDecoration: 'none' }}>
-                            <div style={{ fontSize: 13, fontWeight: 700, color: 'white' }}>{node.name}</div>
+                            <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)' }}>{node.name}</div>
                           </Link>
-                          <div style={{ fontSize: 10, color: 'rgba(255,255,255,0.3)', fontFamily: "'JetBrains Mono',monospace", marginTop: 2 }}>{node.clientType}</div>
+                          <div style={{ fontSize: 10, color: 'var(--text-tertiary)', fontFamily: "'JetBrains Mono',monospace", marginTop: 2 }}>{node.clientType}</div>
                         </div>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
                           <div style={{ width: 7, height: 7, borderRadius: '50%', background: sc }} />
@@ -252,7 +252,7 @@ export default function V2FleetPage() {
                         <div style={{ fontSize: 12, color: '#0AD4FF', fontFamily: "'JetBrains Mono',monospace", fontWeight: 700 }}>
                           #{(node.blockHeight || 0).toLocaleString()}
                         </div>
-                        <div style={{ fontSize: 11, color: 'rgba(255,255,255,0.4)' }}>
+                        <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
                           {(node.syncPercent || 0).toFixed(1)}% sync
                         </div>
                         <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
@@ -283,7 +283,7 @@ export default function V2FleetPage() {
       {/* Incident Panel */}
       {activeAlerts.length > 0 && (
         <div className="glass-card" style={{ padding: 20, animationDelay: '0.4s' }}>
-          <div style={{ fontSize: 11, fontWeight: 600, color: 'rgba(255,255,255,0.5)', marginBottom: 16, letterSpacing: '.06em' }}>ACTIVE INCIDENTS ({activeAlerts.length})</div>
+          <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 16, letterSpacing: '.06em' }}>ACTIVE INCIDENTS ({activeAlerts.length})</div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             {activeAlerts.slice(0, 10).map((a, i) => {
               const sc = a.severity === 'critical' ? '#FF453A' : a.severity === 'warning' ? '#FF9F0A' : '#0A84FF';
@@ -292,7 +292,7 @@ export default function V2FleetPage() {
                   <div style={{ width: 8, height: 8, borderRadius: '50%', background: sc, flexShrink: 0 }} />
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontSize: 12, color: 'rgba(255,255,255,0.8)', fontWeight: 600 }}>{a.title}</div>
-                    <div style={{ fontSize: 10, color: 'rgba(255,255,255,0.3)', marginTop: 2 }}>{a.node_name}</div>
+                    <div style={{ fontSize: 10, color: 'var(--text-tertiary)', marginTop: 2 }}>{a.node_name}</div>
                   </div>
                   <span style={{ fontSize: 9, fontWeight: 700, padding: '2px 8px', borderRadius: 5, background: `${sc}15`, color: sc, textTransform: 'uppercase', flexShrink: 0 }}>{a.severity}</span>
                 </div>
@@ -305,3 +305,4 @@ export default function V2FleetPage() {
     </div>
   );
 }
+

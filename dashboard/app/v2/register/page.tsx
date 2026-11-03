@@ -125,7 +125,7 @@ function inputStyle(hasError: boolean, isValid: boolean): React.CSSProperties {
     width: '100%',
     padding: '10px 14px',
     borderRadius: 10,
-    background: 'rgba(255,255,255,0.04)',
+    background: 'var(--bg-hover)',
     border: `1px solid ${
       hasError
         ? 'rgba(255,69,58,0.5)'
@@ -133,7 +133,7 @@ function inputStyle(hasError: boolean, isValid: boolean): React.CSSProperties {
         ? 'rgba(48,209,88,0.4)'
         : 'rgba(255,255,255,0.09)'
     }`,
-    color: 'white',
+    color: 'var(--text-primary)',
     fontSize: 13,
     outline: 'none',
     boxSizing: 'border-box',
@@ -165,7 +165,7 @@ function Field({ id, label, required, error, touched, value, hint, children }: F
     <div>
       <label
         htmlFor={id}
-        style={{ fontSize: 11, color: 'rgba(255,255,255,0.4)', marginBottom: 4, display: 'flex', alignItems: 'center', gap: 4 }}
+        style={{ fontSize: 11, color: 'var(--text-secondary)', marginBottom: 4, display: 'flex', alignItems: 'center', gap: 4 }}
       >
         {label}
         {required && <span aria-hidden="true" style={{ color: 'rgba(255,69,58,0.8)' }}>*</span>}
@@ -178,7 +178,7 @@ function Field({ id, label, required, error, touched, value, hint, children }: F
       {hint && (
         <p
           id={hintId}
-          style={{ fontSize: 10, color: 'rgba(255,255,255,0.3)', marginBottom: 5, lineHeight: 1.4 }}
+          style={{ fontSize: 10, color: 'var(--text-tertiary)', marginBottom: 5, lineHeight: 1.4 }}
         >
           {hint}
         </p>
@@ -224,13 +224,13 @@ function StepHeader({ currentStep }: { currentStep: number }) {
                     ? 'rgba(48,209,88,0.15)'
                     : currentStep === s.number
                     ? 'rgba(0,212,255,0.12)'
-                    : 'rgba(255,255,255,0.04)',
+                    : 'var(--bg-hover)',
                 border: `1px solid ${
                   currentStep > s.number
                     ? 'rgba(48,209,88,0.3)'
                     : currentStep === s.number
                     ? 'rgba(0,212,255,0.3)'
-                    : 'rgba(255,255,255,0.08)'
+                    : 'var(--border-card)'
                 }`,
                 color:
                   currentStep > s.number
@@ -260,11 +260,11 @@ function StepHeader({ currentStep }: { currentStep: number }) {
         ))}
       </div>
       <div>
-        <p style={{ fontSize: 10, color: 'rgba(255,255,255,0.3)', marginBottom: 2, letterSpacing: '0.08em' }}>
+        <p style={{ fontSize: 10, color: 'var(--text-tertiary)', marginBottom: 2, letterSpacing: '0.08em' }}>
           STEP {step.number} OF {STEPS.length}
         </p>
-        <h2 style={{ fontSize: 16, fontWeight: 700, color: 'white', margin: 0 }}>{step.title}</h2>
-        <p style={{ fontSize: 11, color: 'rgba(255,255,255,0.35)', marginTop: 2 }}>{step.description}</p>
+        <h2 style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>{step.title}</h2>
+        <p style={{ fontSize: 11, color: 'var(--text-tertiary)', marginTop: 2 }}>{step.description}</p>
       </div>
     </div>
   );
@@ -453,20 +453,20 @@ export default function V2RegisterPage() {
           <div style={{ textAlign: 'center', marginBottom: 28 }}>
             <div style={{ fontSize: 48, marginBottom: 12 }} aria-hidden="true">✓</div>
             <h1 style={{ fontSize: 22, fontWeight: 800, color: '#30D158', margin: 0, marginBottom: 8 }}>Node Registered!</h1>
-            <p style={{ fontSize: 13, color: 'rgba(255,255,255,0.4)', margin: 0 }}>
-              <strong style={{ color: 'white' }}>{result.data.name}</strong> has been added to your fleet
+            <p style={{ fontSize: 13, color: 'var(--text-secondary)', margin: 0 }}>
+              <strong style={{ color: 'var(--text-primary)' }}>{result.data.name}</strong> has been added to your fleet
             </p>
           </div>
 
           <div style={{ marginBottom: 16 }}>
-            <div style={{ fontSize: 11, color: 'rgba(255,255,255,0.35)', marginBottom: 6 }}>NODE ID</div>
+            <div style={{ fontSize: 11, color: 'var(--text-tertiary)', marginBottom: 6 }}>NODE ID</div>
             <div style={{ padding: '10px 14px', borderRadius: 10, background: 'rgba(0,212,255,0.06)', border: '1px solid rgba(0,212,255,0.15)', fontFamily: "'JetBrains Mono',monospace", fontSize: 12, color: '#0AD4FF', wordBreak: 'break-all' }}>
               {result.data.nodeId}
             </div>
           </div>
 
           <div style={{ marginBottom: 20 }}>
-            <div style={{ fontSize: 11, color: 'rgba(255,255,255,0.35)', marginBottom: 6 }}>API KEY</div>
+            <div style={{ fontSize: 11, color: 'var(--text-tertiary)', marginBottom: 6 }}>API KEY</div>
             <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
               <div style={{ flex: 1, padding: '10px 14px', borderRadius: 10, background: 'rgba(255,159,10,0.06)', border: '1px solid rgba(255,159,10,0.15)', fontFamily: "'JetBrains Mono',monospace", fontSize: 12, color: '#FF9F0A', wordBreak: 'break-all', overflowWrap: 'anywhere' }}>
                 {result.data.apiKey}
@@ -486,7 +486,7 @@ export default function V2RegisterPage() {
 
           {result.setupCommand && (
             <div style={{ marginBottom: 20 }}>
-              <div style={{ fontSize: 11, color: 'rgba(255,255,255,0.35)', marginBottom: 6 }}>SETUP COMMAND</div>
+              <div style={{ fontSize: 11, color: 'var(--text-tertiary)', marginBottom: 6 }}>SETUP COMMAND</div>
               <div style={{ padding: '12px 14px', borderRadius: 10, background: 'rgba(10,14,24,0.8)', border: '1px solid rgba(255,255,255,0.08)', fontFamily: "'JetBrains Mono',monospace", fontSize: 11, color: 'rgba(255,255,255,0.7)', wordBreak: 'break-all', overflowWrap: 'anywhere', lineHeight: 1.6 }}>
                 {result.setupCommand}
               </div>
@@ -503,7 +503,7 @@ export default function V2RegisterPage() {
                 setTouched({});
                 setCurrentStep(1);
               }}
-              style={{ flex: 1, padding: '11px 0', borderRadius: 10, background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)', color: 'rgba(255,255,255,0.6)', fontSize: 13, cursor: 'pointer' }}
+              style={{ flex: 1, padding: '11px 0', borderRadius: 10, background: 'var(--bg-hover)', border: '1px solid rgba(255,255,255,0.08)', color: 'var(--text-secondary)', fontSize: 13, cursor: 'pointer' }}
             >
               Register Another Node
             </button>
@@ -528,7 +528,7 @@ export default function V2RegisterPage() {
         <h1 style={{ fontSize: 24, fontWeight: 800, letterSpacing: '-0.04em', background: 'linear-gradient(135deg,white 60%,rgba(48,209,88,0.6))', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent', margin: 0 }}>
           Register Node
         </h1>
-        <p style={{ fontSize: 12, color: 'rgba(255,255,255,0.3)', marginTop: 4 }}>Add a new XDC node to your SkyNet fleet</p>
+        <p style={{ fontSize: 12, color: 'var(--text-tertiary)', marginTop: 4 }}>Add a new XDC node to your SkyNet fleet</p>
       </div>
 
       <form onSubmit={handleSubmit} noValidate>
@@ -542,7 +542,7 @@ export default function V2RegisterPage() {
               <div>
                 <div
                   id="role-group-label"
-                  style={{ fontSize: 11, fontWeight: 600, color: 'rgba(255,255,255,0.5)', marginBottom: 12, letterSpacing: '.06em' }}
+                  style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 12, letterSpacing: '.06em' }}
                 >
                   NODE ROLE <span aria-hidden="true" style={{ color: 'rgba(255,69,58,0.8)' }}>*</span>
                 </div>
@@ -581,7 +581,7 @@ export default function V2RegisterPage() {
                         <span style={{ fontSize: 13, fontWeight: 700, color: form.role === r.value ? r.color : 'rgba(255,255,255,0.7)' }}>{r.label}</span>
                         {form.role === r.value && <span style={{ marginLeft: 'auto', fontSize: 12, color: r.color }} aria-hidden="true">✓</span>}
                       </div>
-                      <div style={{ fontSize: 11, color: 'rgba(255,255,255,0.3)', lineHeight: 1.4 }}>{r.description}</div>
+                      <div style={{ fontSize: 11, color: 'var(--text-tertiary)', lineHeight: 1.4 }}>{r.description}</div>
                     </button>
                   ))}
                 </div>
@@ -704,12 +704,12 @@ export default function V2RegisterPage() {
 
               <div className="v2-grid-2" style={{ gap: 12 }}>
                 <div>
-                  <label htmlFor="v2-reg-client-type" style={{ fontSize: 11, color: 'rgba(255,255,255,0.4)', marginBottom: 6, display: 'block' }}>Client Type</label>
+                  <label htmlFor="v2-reg-client-type" style={{ fontSize: 11, color: 'var(--text-secondary)', marginBottom: 6, display: 'block' }}>Client Type</label>
                   <select
                     id="v2-reg-client-type"
                     value={form.clientType}
                     onChange={(e) => setForm((prev) => ({ ...prev, clientType: e.target.value }))}
-                    style={{ ...inputStyle(false, false), background: 'rgba(255,255,255,0.04)' }}
+                    style={{ ...inputStyle(false, false), background: 'var(--bg-hover)' }}
                   >
                     {CLIENTS.map((c) => (
                       <option key={c} value={c}>{c.charAt(0)?.toUpperCase() + c.slice(1)}</option>
@@ -717,12 +717,12 @@ export default function V2RegisterPage() {
                   </select>
                 </div>
                 <div>
-                  <label htmlFor="v2-reg-network" style={{ fontSize: 11, color: 'rgba(255,255,255,0.4)', marginBottom: 6, display: 'block' }}>Network</label>
+                  <label htmlFor="v2-reg-network" style={{ fontSize: 11, color: 'var(--text-secondary)', marginBottom: 6, display: 'block' }}>Network</label>
                   <select
                     id="v2-reg-network"
                     value={form.network}
                     onChange={(e) => setForm((prev) => ({ ...prev, network: e.target.value }))}
-                    style={{ ...inputStyle(false, false), background: 'rgba(255,255,255,0.04)' }}
+                    style={{ ...inputStyle(false, false), background: 'var(--bg-hover)' }}
                   >
                     {NETWORKS.map((n) => (
                       <option key={n} value={n}>{n.charAt(0)?.toUpperCase() + n.slice(1)}</option>
@@ -733,7 +733,7 @@ export default function V2RegisterPage() {
 
               <div className="v2-grid-2" style={{ gap: 12 }}>
                 <div>
-                  <label htmlFor="field-city" style={{ fontSize: 11, color: 'rgba(255,255,255,0.4)', marginBottom: 6, display: 'block' }}>City</label>
+                  <label htmlFor="field-city" style={{ fontSize: 11, color: 'var(--text-secondary)', marginBottom: 6, display: 'block' }}>City</label>
                   <input
                     id="field-city"
                     value={form.locationCity}
@@ -743,7 +743,7 @@ export default function V2RegisterPage() {
                   />
                 </div>
                 <div>
-                  <label htmlFor="field-country" style={{ fontSize: 11, color: 'rgba(255,255,255,0.4)', marginBottom: 6, display: 'block' }}>Country</label>
+                  <label htmlFor="field-country" style={{ fontSize: 11, color: 'var(--text-secondary)', marginBottom: 6, display: 'block' }}>Country</label>
                   <input
                     id="field-country"
                     value={form.locationCountry}
@@ -816,3 +816,4 @@ export default function V2RegisterPage() {
     </div>
   );
 }
+

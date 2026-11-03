@@ -112,7 +112,7 @@ export default function V2IssuesPage() {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 24, flexWrap: 'wrap', gap: 12, opacity: 0, animation: 'fadeUp .8s ease .1s forwards' }}>
         <div>
           <h1 style={{ fontSize: 24, fontWeight: 800, letterSpacing: '-0.04em', background: 'linear-gradient(135deg,white 60%,rgba(191,90,242,0.6))', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent', margin: 0 }}>GitHub Issues</h1>
-          <p style={{ fontSize: 12, color: 'rgba(255,255,255,0.3)', marginTop: 4 }}>{stats.open} open issues across {stats.repos} repos</p>
+          <p style={{ fontSize: 12, color: 'var(--text-tertiary)', marginTop: 4 }}>{stats.open} open issues across {stats.repos} repos</p>
         </div>
         <button onClick={fetchData} style={{ padding: '8px 16px', borderRadius: 10, background: 'rgba(0,212,255,0.08)', border: '1px solid rgba(0,212,255,0.2)', color: 'rgba(0,212,255,0.9)', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>
           ↺ Refresh
@@ -128,9 +128,9 @@ export default function V2IssuesPage() {
           { label: 'REPOS', value: stats.repos, color: '#BF5AF2', sub: 'tracked' },
         ].map((c, i) => (
           <div key={c.label} className="glass-card" style={{ padding: 20, animationDelay: `${i * 0.05}s` }}>
-            <div style={{ fontSize: 9, fontWeight: 600, color: 'rgba(255,255,255,0.3)', letterSpacing: '.1em', marginBottom: 8 }}>{c.label}</div>
+            <div style={{ fontSize: 9, fontWeight: 600, color: 'var(--text-tertiary)', letterSpacing: '.1em', marginBottom: 8 }}>{c.label}</div>
             <div style={{ fontSize: 28, fontWeight: 800, letterSpacing: '-0.04em', color: c.color }}>{c.value}</div>
-            <div style={{ fontSize: 11, color: 'rgba(255,255,255,0.3)', marginTop: 4 }}>{c.sub}</div>
+            <div style={{ fontSize: 11, color: 'var(--text-tertiary)', marginTop: 4 }}>{c.sub}</div>
           </div>
         ))}
       </div>
@@ -139,14 +139,14 @@ export default function V2IssuesPage() {
       <div className="glass-card" style={{ padding: '14px 16px', marginBottom: 16, animationDelay: '0.2s' }}>
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
           <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search issues..."
-            style={{ flex: 1, minWidth: 160, padding: '7px 12px', borderRadius: 8, background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)', color: 'white', fontSize: 12, outline: 'none' }} />
+            style={{ flex: 1, minWidth: 160, padding: '7px 12px', borderRadius: 8, background: 'var(--bg-hover)', border: '1px solid rgba(255,255,255,0.08)', color: 'var(--text-primary)', fontSize: 12, outline: 'none' }} />
           {[
             { label: 'Status', val: filterStatus, set: setFilterStatus, opts: ['all', 'open', 'resolved', 'closed'] },
             { label: 'Repo', val: filterRepo, set: setFilterRepo, opts: repos },
             { label: 'Severity', val: filterSeverity, set: setFilterSeverity, opts: severities },
           ].map(f => (
             <select key={f.label} value={f.val} onChange={e => f.set(e.target.value)}
-              style={{ padding: '7px 10px', borderRadius: 8, background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)', color: 'rgba(255,255,255,0.7)', fontSize: 12, outline: 'none' }}>
+              style={{ padding: '7px 10px', borderRadius: 8, background: 'var(--bg-hover)', border: '1px solid rgba(255,255,255,0.08)', color: 'rgba(255,255,255,0.7)', fontSize: 12, outline: 'none' }}>
               {f.opts.map(o => <option key={o} value={o}>{o === 'all' ? `All ${f.label}` : o}</option>)}
             </select>
           ))}
@@ -185,27 +185,27 @@ export default function V2IssuesPage() {
                         <span style={{ fontSize: 9, fontWeight: 700, padding: '2px 8px', borderRadius: 5, background: `${sc}15`, color: sc, border: `1px solid ${sc}25`, textTransform: 'uppercase' }}>{issue.severity}</span>
                       )}
                       <span style={{ fontSize: 9, padding: '2px 8px', borderRadius: 5, background: 'rgba(191,90,242,0.1)', color: '#BF5AF2', border: '1px solid rgba(191,90,242,0.2)' }}>{issue.repo}</span>
-                      {issue.number && <span style={{ fontSize: 10, color: 'rgba(255,255,255,0.3)', fontFamily: "'JetBrains Mono',monospace" }}>#{issue.number}</span>}
+                      {issue.number && <span style={{ fontSize: 10, color: 'var(--text-tertiary)', fontFamily: "'JetBrains Mono',monospace" }}>#{issue.number}</span>}
                       {issue.labels?.slice(0, 3).map(l => (
-                        <span key={l} style={{ fontSize: 9, padding: '2px 7px', borderRadius: 4, background: 'rgba(255,255,255,0.04)', color: 'rgba(255,255,255,0.4)', border: '1px solid rgba(255,255,255,0.07)' }}>{l}</span>
+                        <span key={l} style={{ fontSize: 9, padding: '2px 7px', borderRadius: 4, background: 'var(--bg-hover)', color: 'var(--text-secondary)', border: '1px solid rgba(255,255,255,0.07)' }}>{l}</span>
                       ))}
                     </div>
                     <div style={{ fontSize: 14, fontWeight: 700, color: 'rgba(255,255,255,0.9)', lineHeight: 1.4 }}>{issue.title}</div>
                     {!isOpen && issue.body && (
-                      <div style={{ fontSize: 11, color: 'rgba(255,255,255,0.35)', marginTop: 4, overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>
+                      <div style={{ fontSize: 11, color: 'var(--text-tertiary)', marginTop: 4, overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>
                         {issue.body.replace(/[#*`]/g, '').slice(0, 160)}
                       </div>
                     )}
                   </div>
                   <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexShrink: 0 }}>
                     <span style={{ fontSize: 10, color: 'rgba(255,255,255,0.25)' }}>{timeAgo(issue.created_at)}</span>
-                    <span style={{ color: 'rgba(255,255,255,0.3)', fontSize: 14, transition: 'transform 0.2s', transform: isOpen ? 'rotate(90deg)' : 'none' }} aria-hidden="true">›</span>
+                    <span style={{ color: 'var(--text-tertiary)', fontSize: 14, transition: 'transform 0.2s', transform: isOpen ? 'rotate(90deg)' : 'none' }} aria-hidden="true">›</span>
                   </div>
                 </div>
               </button>
               {isOpen && issue.body && (
                 <div id={`issue-${issue.id}-details`} style={{ padding: '0 18px 16px', borderTop: '1px solid rgba(255,255,255,0.05)' }}>
-                  <pre style={{ fontSize: 12, color: 'rgba(255,255,255,0.5)', lineHeight: 1.6, whiteSpace: 'pre-wrap', wordBreak: 'break-word', margin: '12px 0', fontFamily: 'inherit' }}>
+                  <pre style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.6, whiteSpace: 'pre-wrap', wordBreak: 'break-word', margin: '12px 0', fontFamily: 'inherit' }}>
                     {issue.body.replace(/[#*`]/g, '').slice(0, 800)}{issue.body.length > 800 ? '...' : ''}
                   </pre>
                   {url && (
@@ -223,3 +223,4 @@ export default function V2IssuesPage() {
     </div>
   );
 }
+

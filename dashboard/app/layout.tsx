@@ -3,6 +3,7 @@ import { cookies, headers } from "next/headers";
 import { ThemeProvider } from "next-themes";
 import localFont from "next/font/local";
 import "./globals.css";
+import "./workspace.css";
 import { ServiceWorkerRegistration } from "@/components/ServiceWorkerRegistration";
 import { WebVitalsReporter } from "@/components/WebVitalsReporter";
 import { ErrorReporter } from "@/components/ErrorReporter";
@@ -95,3 +96,4 @@ export default async function RootLayout({
     </html>
   );
 }
+

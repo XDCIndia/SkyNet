@@ -124,7 +124,7 @@ export default function V2PeersPage() {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 24, flexWrap: 'wrap', gap: 12, opacity: 0, animation: 'fadeUp .8s ease .1s forwards' }}>
         <div>
           <h1 style={{ fontSize: 24, fontWeight: 800, letterSpacing: '-0.04em', background: 'linear-gradient(135deg,white 60%,rgba(48,209,88,0.6))', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent', margin: 0 }}>Peers</h1>
-          <p style={{ fontSize: 12, color: 'rgba(255,255,255,0.3)', marginTop: 4 }}>{peers.length} discovered · {healthyPeers.length} healthy</p>
+          <p style={{ fontSize: 12, color: 'var(--text-tertiary)', marginTop: 4 }}>{peers.length} discovered · {healthyPeers.length} healthy</p>
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
           <button onClick={downloadStaticNodes}
@@ -147,19 +147,19 @@ export default function V2PeersPage() {
           })),
         ].map((c, i) => (
           <div key={c.label} className="glass-card" style={{ padding: 20, animationDelay: `${i * 0.05}s` }}>
-            <div style={{ fontSize: 9, fontWeight: 600, color: 'rgba(255,255,255,0.3)', letterSpacing: '.1em', marginBottom: 8 }}>{c.label}</div>
+            <div style={{ fontSize: 9, fontWeight: 600, color: 'var(--text-tertiary)', letterSpacing: '.1em', marginBottom: 8 }}>{c.label}</div>
             <div style={{ fontSize: 28, fontWeight: 800, letterSpacing: '-0.04em', color: c.color }}>{c.value}</div>
-            <div style={{ fontSize: 11, color: 'rgba(255,255,255,0.3)', marginTop: 4 }}>{c.sub}</div>
+            <div style={{ fontSize: 11, color: 'var(--text-tertiary)', marginTop: 4 }}>{c.sub}</div>
           </div>
         ))}
       </div>
 
       {/* Tabs + Filters */}
       <div style={{ display: 'flex', gap: 10, marginBottom: 14, flexWrap: 'wrap', alignItems: 'center' }}>
-        <div style={{ display: 'flex', gap: 2, padding: '4px', background: 'rgba(255,255,255,0.03)', borderRadius: 10, border: '1px solid rgba(255,255,255,0.06)' }}>
+        <div style={{ display: 'flex', gap: 2, padding: '4px', background: 'var(--bg-card)', borderRadius: 10, border: '1px solid rgba(255,255,255,0.06)' }}>
           {[{ id: 'all', label: `All (${peers.length})` }, { id: 'healthy', label: `Healthy (${healthyPeers.length})` }].map(t => (
             <button key={t.id} onClick={() => setTab(t.id as any)}
-              style={{ padding: '6px 14px', borderRadius: 8, fontSize: 12, fontWeight: 600, cursor: 'pointer', background: tab === t.id ? 'rgba(0,212,255,0.1)' : 'transparent', border: tab === t.id ? '1px solid rgba(0,212,255,0.2)' : '1px solid transparent', color: tab === t.id ? '#0AD4FF' : 'rgba(255,255,255,0.4)', transition: 'all 0.2s' }}>
+              style={{ padding: '6px 14px', borderRadius: 8, fontSize: 12, fontWeight: 600, cursor: 'pointer', background: tab === t.id ? 'rgba(0,212,255,0.1)' : 'transparent', border: tab === t.id ? '1px solid rgba(0,212,255,0.2)' : '1px solid transparent', color: tab === t.id ? '#0AD4FF' : 'var(--text-secondary)', transition: 'all 0.2s' }}>
               {t.label}
             </button>
           ))}
@@ -169,14 +169,14 @@ export default function V2PeersPage() {
       <div className="glass-card" style={{ padding: '12px 14px', marginBottom: 14, animationDelay: '0.2s' }}>
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
           <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search by IP or enode..."
-            style={{ flex: 1, minWidth: 160, padding: '7px 12px', borderRadius: 8, background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)', color: 'white', fontSize: 12, outline: 'none' }} />
+            style={{ flex: 1, minWidth: 160, padding: '7px 12px', borderRadius: 8, background: 'var(--bg-hover)', border: '1px solid rgba(255,255,255,0.08)', color: 'var(--text-primary)', fontSize: 12, outline: 'none' }} />
           <select value={filterClient} onChange={e => setFilterClient(e.target.value)}
-            style={{ padding: '7px 10px', borderRadius: 8, background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)', color: 'rgba(255,255,255,0.7)', fontSize: 12, outline: 'none' }}>
+            style={{ padding: '7px 10px', borderRadius: 8, background: 'var(--bg-hover)', border: '1px solid rgba(255,255,255,0.08)', color: 'rgba(255,255,255,0.7)', fontSize: 12, outline: 'none' }}>
             {clientTypes.map(o => <option key={o} value={o}>{o === 'all' ? 'All Clients' : o}</option>)}
           </select>
           <input value={minBlock} onChange={e => setMinBlock(e.target.value)} placeholder="Min block height..."
             type="number"
-            style={{ width: 150, padding: '7px 10px', borderRadius: 8, background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)', color: 'rgba(255,255,255,0.7)', fontSize: 12, outline: 'none' }} />
+            style={{ width: 150, padding: '7px 10px', borderRadius: 8, background: 'var(--bg-hover)', border: '1px solid rgba(255,255,255,0.08)', color: 'rgba(255,255,255,0.7)', fontSize: 12, outline: 'none' }} />
         </div>
       </div>
 
@@ -207,8 +207,8 @@ export default function V2PeersPage() {
                     <td style={{ padding: '10px 14px', color: '#0AD4FF', fontFamily: "'JetBrains Mono',monospace", fontWeight: 700 }}>
                       {(p.blockHeight || 0).toLocaleString()}
                     </td>
-                    <td style={{ padding: '10px 14px', color: 'rgba(255,255,255,0.35)', fontFamily: "'JetBrains Mono',monospace" }}>{p.port}</td>
-                    <td style={{ padding: '10px 14px', color: 'rgba(255,255,255,0.3)', fontFamily: "'JetBrains Mono',monospace", fontSize: 10, maxWidth: 200 }}>
+                    <td style={{ padding: '10px 14px', color: 'var(--text-tertiary)', fontFamily: "'JetBrains Mono',monospace" }}>{p.port}</td>
+                    <td style={{ padding: '10px 14px', color: 'var(--text-tertiary)', fontFamily: "'JetBrains Mono',monospace", fontSize: 10, maxWidth: 200 }}>
                       {p.enode ? p.enode.slice(0, 30) + '…' : '—'}
                     </td>
                     <td style={{ padding: '10px 14px' }}>
@@ -237,3 +237,4 @@ export default function V2PeersPage() {
     </div>
   );
 }
+

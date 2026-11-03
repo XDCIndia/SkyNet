@@ -91,6 +91,7 @@ export default function StatsPageContent({
     else params.set('net', String(value));
     const qs = params.toString();
     window.history.replaceState(null, '', qs ? `${window.location.pathname}?${qs}` : window.location.pathname);
+    window.dispatchEvent(new Event('skynet:network-change'));
   };
 
   // RT-UI-2: the LIVE chip shows the real last-push latency, so it needs a
@@ -619,6 +620,14 @@ export default function StatsPageContent({
           </div>
         </header>
 
+        <p className="workspace-stats-intro">Check network health. Inspect nodes that need attention. Use consensus and block data to verify the cause.</p>
+        {nodes && <nav className="workspace-stats-nav" aria-label="Stats sections">
+          <a href="#stats-health">Health</a>
+          {chartChainId != null && <a href="#stats-consensus">Consensus</a>}
+          <a href="#stats-nodes">Nodes</a>
+          {chartChainId != null && <a href="#stats-blocks">Blocks and throughput</a>}
+        </nav>}
+
         {!nodes ? (
           /* Empty / loading state — no data yet (disconnected or first broadcast pending) */
           <div className="card-xdc space-y-4">
@@ -819,3 +828,4 @@ export default function StatsPageContent({
     </DashboardLayout>
   );
 }
+

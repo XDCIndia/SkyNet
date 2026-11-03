@@ -69,6 +69,7 @@ export default function NetworkUpgradesContent({ initialChainId }: { initialChai
   const selectNetwork = (id: number) => {
     setChainId(id);
     window.history.replaceState(null, '', `/network/upgrades?net=${id}`);
+    window.dispatchEvent(new Event('skynet:network-change'));
   };
 
   const schedule = getNetworkSchedule(chainId)!;
@@ -178,3 +179,4 @@ export default function NetworkUpgradesContent({ initialChainId }: { initialChai
     </DashboardLayout>
   );
 }
+

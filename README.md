@@ -1,5 +1,7 @@
 # XDC SkyNet
 
+> **UX review:** [Workspace revamp, route inventory and validation](docs/ux/REVAMP.md). The runnable sample preview is available at `/ux-review/index.html` when the dashboard is served. Use `/pages` to find any product page.
+
 <div align="center">
 
 ![XDC SkyNet](https://img.shields.io/badge/XDC-SkyNet-blue?style=for-the-badge&logo=server)
@@ -907,3 +909,4 @@ MIT License. See [LICENSE](LICENSE) for details.
 [🌐 Live Dashboard](https://xdc.openscan.ai) • [📚 Documentation](docs/) • [💬 Discord](https://discord.gg/xdc)
 
 </div>
+

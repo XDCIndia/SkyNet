@@ -31,9 +31,9 @@ function statusColor(s: string) {
 function MetricCard({ label, value, sub, color }: { label: string; value: string | number; sub?: string; color?: string }) {
   return (
     <div className="glass-card" style={{ padding: 18, animationDelay: '0.1s' }}>
-      <div style={{ fontSize: 9, fontWeight: 600, color: 'rgba(255,255,255,0.3)', letterSpacing: '.1em', marginBottom: 8 }}>{label}</div>
+      <div style={{ fontSize: 9, fontWeight: 600, color: 'var(--text-tertiary)', letterSpacing: '.1em', marginBottom: 8 }}>{label}</div>
       <div style={{ fontSize: 24, fontWeight: 800, letterSpacing: '-0.04em', color: color || 'white' }}>{value}</div>
-      {sub && <div style={{ fontSize: 11, color: 'rgba(255,255,255,0.3)', marginTop: 4 }}>{sub}</div>}
+      {sub && <div style={{ fontSize: 11, color: 'var(--text-tertiary)', marginTop: 4 }}>{sub}</div>}
     </div>
   );
 }
@@ -57,10 +57,10 @@ function ResourceBar({ label, value }: { label: string; value: number }) {
   return (
     <div style={{ marginBottom: 14 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
-        <span style={{ fontSize: 11, color: 'rgba(255,255,255,0.5)' }}>{label}</span>
+        <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{label}</span>
         <span style={{ fontSize: 11, fontWeight: 700, color: c }}>{value.toFixed(1)}%</span>
       </div>
-      <div style={{ height: 5, background: 'rgba(255,255,255,0.06)', borderRadius: 3, overflow: 'hidden' }}>
+      <div style={{ height: 5, background: 'var(--border-subtle)', borderRadius: 3, overflow: 'hidden' }}>
         <div style={{ height: '100%', width: `${Math.min(value, 100)}%`, background: c, borderRadius: 3, transition: 'width 0.5s ease', transformOrigin: 'left', animation: 'barGrow 0.8s ease forwards' }} />
       </div>
     </div>
@@ -167,12 +167,12 @@ export default function V2NodeDetailPage() {
               {nodeData.name}
             </h1>
             <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginTop: 4, flexWrap: 'wrap' }}>
-              <span style={{ fontSize: 11, color: 'rgba(255,255,255,0.3)', fontFamily: "'JetBrains Mono',monospace" }}>{nodeData.host}</span>
+              <span style={{ fontSize: 11, color: 'var(--text-tertiary)', fontFamily: "'JetBrains Mono',monospace" }}>{nodeData.host}</span>
               <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
                 <div style={{ width: 7, height: 7, borderRadius: '50%', background: sc, animation: (s.status || nodeData.status) !== 'healthy' ? 'pulse 2s ease infinite' : 'none' }} />
                 <span style={{ fontSize: 10, color: sc, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.06em' }}>{s.status || nodeData.status}</span>
               </div>
-              <span style={{ fontSize: 10, padding: '2px 8px', borderRadius: 6, background: 'rgba(255,255,255,0.04)', color: 'rgba(255,255,255,0.4)', border: '1px solid rgba(255,255,255,0.06)', textTransform: 'capitalize' }}>
+              <span style={{ fontSize: 10, padding: '2px 8px', borderRadius: 6, background: 'var(--bg-hover)', color: 'var(--text-secondary)', border: '1px solid rgba(255,255,255,0.06)', textTransform: 'capitalize' }}>
                 {s.clientType || nodeData.clientType || nodeData.client_type || 'unknown'}
               </span>
             </div>
@@ -196,14 +196,14 @@ export default function V2NodeDetailPage() {
       {/* Resource Usage + Sparklines */}
       <div className="v2-grid-2" style={{ marginBottom: 16 }}>
         <div className="glass-card" style={{ padding: 20, animationDelay: '0.15s' }}>
-          <div style={{ fontSize: 11, fontWeight: 600, color: 'rgba(255,255,255,0.5)', marginBottom: 16, letterSpacing: '.06em' }}>RESOURCE USAGE</div>
+          <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 16, letterSpacing: '.06em' }}>RESOURCE USAGE</div>
           <ResourceBar label="CPU" value={s.cpuPercent || nodeData.cpuPercent || 0} />
           <ResourceBar label="Memory" value={s.memoryPercent || nodeData.memoryPercent || 0} />
           <ResourceBar label="Disk" value={s.diskPercent || nodeData.diskPercent || 0} />
         </div>
 
         <div className="glass-card" style={{ padding: 20, animationDelay: '0.2s' }}>
-          <div style={{ fontSize: 11, fontWeight: 600, color: 'rgba(255,255,255,0.5)', marginBottom: 16, letterSpacing: '.06em' }}>TRENDS (6h)</div>
+          <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 16, letterSpacing: '.06em' }}>TRENDS (6h)</div>
           {metrics.length > 0 ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               <div>
@@ -231,7 +231,7 @@ export default function V2NodeDetailPage() {
       <div className="v2-grid-2" style={{ marginBottom: 16 }}>
         {/* Incidents */}
         <div className="glass-card" style={{ padding: 20, animationDelay: '0.25s' }}>
-          <div style={{ fontSize: 11, fontWeight: 600, color: 'rgba(255,255,255,0.5)', marginBottom: 16, letterSpacing: '.06em' }}>INCIDENTS</div>
+          <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 16, letterSpacing: '.06em' }}>INCIDENTS</div>
           {alerts.length === 0 ? (
             <div style={{ textAlign: 'center', padding: '20px 0', color: 'rgba(48,209,88,0.7)', fontSize: 12 }}>✓ No incidents</div>
           ) : (
@@ -245,7 +245,7 @@ export default function V2NodeDetailPage() {
                       <span style={{ fontSize: 9, color: 'rgba(255,255,255,0.25)' }}>{timeAgo(a.detected_at || new Date().toISOString())}</span>
                     </div>
                     <div style={{ fontSize: 12, color: 'rgba(255,255,255,0.8)' }}>{a.title}</div>
-                    {a.description && <div style={{ fontSize: 11, color: 'rgba(255,255,255,0.35)', marginTop: 3 }}>{a.description}</div>}
+                    {a.description && <div style={{ fontSize: 11, color: 'var(--text-tertiary)', marginTop: 3 }}>{a.description}</div>}
                   </div>
                 );
               })}
@@ -255,16 +255,16 @@ export default function V2NodeDetailPage() {
 
         {/* Peers */}
         <div className="glass-card" style={{ padding: 20, animationDelay: '0.3s' }}>
-          <div style={{ fontSize: 11, fontWeight: 600, color: 'rgba(255,255,255,0.5)', marginBottom: 16, letterSpacing: '.06em' }}>PEERS ({peers.length})</div>
+          <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 16, letterSpacing: '.06em' }}>PEERS ({peers.length})</div>
           {peers.length === 0 ? (
             <div style={{ textAlign: 'center', padding: '20px 0', color: 'rgba(255,255,255,0.2)', fontSize: 12 }}>No peers discovered</div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 260, overflowY: 'auto' }}>
               {peers.slice(0, 20).map((p: any, i) => (
-                <div key={i} style={{ padding: '8px 10px', borderRadius: 8, background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.06)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div key={i} style={{ padding: '8px 10px', borderRadius: 8, background: 'var(--bg-card)', border: '1px solid rgba(255,255,255,0.06)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <div>
                     <div style={{ fontSize: 11, color: 'rgba(255,255,255,0.7)', fontFamily: "'JetBrains Mono',monospace' "}}>{p.ip || p.enode?.slice(0, 20) || 'unknown'}</div>
-                    <div style={{ fontSize: 10, color: 'rgba(255,255,255,0.3)', marginTop: 1 }}>{p.clientType || 'unknown'}</div>
+                    <div style={{ fontSize: 10, color: 'var(--text-tertiary)', marginTop: 1 }}>{p.clientType || 'unknown'}</div>
                   </div>
                   <div style={{ fontSize: 10, color: '#0AD4FF', fontFamily: "'JetBrains Mono',monospace" }}>{(p.blockHeight || 0).toLocaleString()}</div>
                 </div>
@@ -276,7 +276,7 @@ export default function V2NodeDetailPage() {
 
       {/* System Info */}
       <div className="glass-card" style={{ padding: 20, animationDelay: '0.35s' }}>
-        <div style={{ fontSize: 11, fontWeight: 600, color: 'rgba(255,255,255,0.5)', marginBottom: 16, letterSpacing: '.06em' }}>SYSTEM INFORMATION</div>
+        <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 16, letterSpacing: '.06em' }}>SYSTEM INFORMATION</div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: 12 }}>
           {[
             { label: 'Node ID', value: nodeData.id?.slice(0, 16) + '...' },
@@ -286,7 +286,7 @@ export default function V2NodeDetailPage() {
             { label: 'Node Type', value: nodeData.nodeType || s.nodeType || '—' },
             { label: 'Peak Block', value: (nodeData.peakBlock || s.peakBlock || 0).toLocaleString() },
           ].map((item, i) => (
-            <div key={i} style={{ padding: '10px 12px', borderRadius: 10, background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.06)' }}>
+            <div key={i} style={{ padding: '10px 12px', borderRadius: 10, background: 'var(--bg-card)', border: '1px solid rgba(255,255,255,0.06)' }}>
               <div style={{ fontSize: 9, color: 'rgba(255,255,255,0.25)', marginBottom: 4, letterSpacing: '.08em', textTransform: 'uppercase' }}>{item.label}</div>
               <div style={{ fontSize: 12, color: 'rgba(255,255,255,0.8)', fontWeight: 600, fontFamily: "'JetBrains Mono',monospace", wordBreak: 'break-all' }}>{item.value}</div>
             </div>
@@ -296,3 +296,4 @@ export default function V2NodeDetailPage() {
     </div>
   );
 }
+
