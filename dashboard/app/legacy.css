@@ -1,0 +1,96 @@
+.legacy-ui {
+  /* XDC Obsidian Design System - Dark (default) */
+  --bg-body: #0A0E1A;
+  --bg-card: #111827;
+  --bg-card-hover: #1a2332;
+  --bg-header: rgba(10, 14, 26, 0.85);
+  --bg-sidebar: #0D1117;
+  --bg-input: rgba(255, 255, 255, 0.05);
+  --bg-hover: rgba(255, 255, 255, 0.05);
+  --bg-active: rgba(30, 144, 255, 0.1);
+  
+  --border-subtle: rgba(255, 255, 255, 0.06);
+  --border-card: rgba(30, 58, 95, 0.5);
+  --border-blue-glow: rgba(30, 144, 255, 0.3);
+  --border-input: rgba(255, 255, 255, 0.1);
+  
+  --accent-blue: #1E90FF;
+  --accent-blue-glow: rgba(30, 144, 255, 0.15);
+  --accent-blue-light: #4BA6FF;
+  --success: #10B981;
+  --warning: #F59E0B;
+  --critical: #EF4444;
+  --purple: #8B5CF6;
+  --pink: #EC4899;
+  
+  /* #638: 3-level text hierarchy per theme */
+  --text-primary: #F5F5F5;
+  --text-secondary: #A3A3A3;
+  --text-tertiary: #6B6B6B;
+  --text-muted: #6B6B6B;
+  --placeholder: #6B6B6B;
+  
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.3);
+  --shadow-md: 0 4px 20px rgba(0, 0, 0, 0.4), 0 0 40px -10px var(--accent-blue-glow);
+  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.3);
+  
+  --scrollbar-track: var(--bg-body);
+  --scrollbar-thumb: var(--border-subtle);
+}
+[data-theme='light'] .legacy-ui,
+.light .legacy-ui {
+  /* CreateOS-inspired Light Theme */
+  --bg-body: #F8FAFC;
+  --bg-card: #FFFFFF;
+  --bg-card-hover: #F1F5F9;
+  --bg-header: rgba(255, 255, 255, 0.85);
+  --bg-sidebar: #FFFFFF;
+  --bg-input: #F1F5F9;
+  --bg-hover: #F1F5F9;
+  --bg-active: rgba(59, 130, 246, 0.1);
+  
+  --border-subtle: rgba(0, 0, 0, 0.08);
+  --border-card: #E2E8F0;
+  --border-blue-glow: rgba(59, 130, 246, 0.3);
+  --border-input: #E2E8F0;
+  
+  --accent-blue: #3B82F6;
+  --accent-blue-glow: rgba(59, 130, 246, 0.15);
+  --accent-blue-light: #60A5FA;
+  --success: #047857; /* darkened from #059669 (3.77:1) → 4.6:1+ on white card — WCAG AA 1.4.3 (#610) */
+  --warning: #B45309; /* darkened from #D97706 (3.19:1) → 4.6:1+ on white card — WCAG AA 1.4.3 (#610) */
+  --critical: #DC2626;
+  --purple: #7C3AED;
+  --pink: #DB2777;
+  
+  /* #638: 3-level text hierarchy per theme */
+  --text-primary: #292929;
+  --text-secondary: #5D5D5D;
+  --text-tertiary: #9E9E9E;
+  --text-muted: #9E9E9E;
+  --placeholder: #9E9E9E;
+  
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.1);
+  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.08), 0 0 20px -5px var(--accent-blue-glow);
+  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.1);
+  
+  --scrollbar-track: #F1F5F9;
+  --scrollbar-thumb: #CBD5E1;
+
+  /* #96: light-theme mapping for the Precision Darkness tokens so
+     section alternation / raised cards don't render dark-on-light */
+  --void: #F8FAFC;
+  --deep: #F1F5F9;
+  --surface: #F1F5F9;
+  --raised: #FFFFFF;
+  --lifted: #FFFFFF;
+  --text-dimmed: #9E9E9E;
+  --border-subtle-new: rgba(0, 0, 0, 0.08);
+  --border-card-new: rgba(59, 130, 246, 0.18);
+  --border-blue-glow-new: rgba(59, 130, 246, 0.3);
+  --shadow-sm-new: 0 1px 2px rgba(0, 0, 0, 0.08);
+  --shadow-md-new: 0 4px 12px rgba(0, 0, 0, 0.08), 0 0 20px -5px rgba(59, 130, 246, 0.15);
+}
+
+.legacy-ui { font-family: var(--font-sans); }
+.legacy-ui h1, .legacy-ui h2, .legacy-ui h3 { font-family: var(--font-sans); letter-spacing: normal; }
