@@ -37,3 +37,35 @@ describe('blockCellText', () => {
     expect(blockCellText({ blockNumber: null, syncing: true, syncPercent: 41.6, syncTargetBlock: 522900 })).toBe(`syncing 42% → ${(522900).toLocaleString()}`));
   it('not syncing, no head', () => expect(blockCellText({ blockNumber: null })).toBe('—'));
 });
+
+import { buildClientSyncMatrix } from '@/lib/stats-row';
+
+describe('buildClientSyncMatrix', () => {
+  it('groups by client × sync; counts, sizes, ≥ (partial) and Unreported column', () => {
+    const now = Date.UTC(2026, 0, 1);
+    const fresh = new Date(now).toISOString();
+    const m = buildClientSyncMatrix(
+      [
+        // two Geth snap·path: one sized (reported, fresh), one unsized
+        { name: 'geth-a', clientType: 'geth', syncMode: 'snap', stateScheme: 'path', dbChaindataSize: 100, lastHeartbeat: fresh },
+        { name: 'geth-b', clientType: 'geth', syncMode: 'snap', stateScheme: 'path' },
+        // one Besu with no sync flags but a measured size
+        { name: 'besu-a', clientType: 'besu', datadirBytes: 200 },
+      ],
+      now,
+    );
+    // columns: snap·path first, Unreported last
+    expect(m.columns.map((c) => c.key)).toEqual(['snap · path', 'unreported']);
+    expect(m.columns[1]!.unreported).toBe(true);
+    // rows: Geth (2) before Besu (1)
+    expect(m.rows.map((r) => r.key)).toEqual(['geth', 'besu']);
+    const geth = m.rows[0]!;
+    expect(geth.cells[0]).toMatchObject({ count: 2, sized: 1, bytes: 100 }); // partial ⇒ renderer shows ≥
+    expect(geth.cells[1]!.count).toBe(0); // Geth has nothing Unreported
+    expect(geth.total).toMatchObject({ count: 2, sized: 1, bytes: 100 });
+    const besu = m.rows[1]!;
+    expect(besu.cells[1]).toMatchObject({ count: 1, sized: 1, bytes: 200 }); // besu in Unreported col
+    // footer grand total: 3 nodes, 2 sized, 300 bytes
+    expect(m.footer.total).toMatchObject({ count: 3, sized: 2, bytes: 300 });
+  });
+});
