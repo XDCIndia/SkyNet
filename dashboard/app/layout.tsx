@@ -4,6 +4,7 @@ import { ThemeProvider } from "next-themes";
 import localFont from "next/font/local";
 import "./globals.css";
 import "./workspace.css";
+import DashboardLayout from '@/components/DashboardLayout';
 import { ServiceWorkerRegistration } from "@/components/ServiceWorkerRegistration";
 import { WebVitalsReporter } from "@/components/WebVitalsReporter";
 import { ErrorReporter } from "@/components/ErrorReporter";
@@ -14,8 +15,8 @@ import { LOCALE_COOKIE, resolveLocale } from "@/lib/i18n";
 // Import server initialization (only runs on server)
 import "@/lib/server-init";
 
-// XDC brand fonts are self-hosted in public/brand/fonts (CSP font-src self).
-// workspace.css maps DM Sans / Manrope; the system stack remains a fallback.
+// #635: system-font stack — no Google webfonts, faster FCP, native feel.
+// CSS variables --font-sans / --font-mono are defined in globals.css.
 
 // #96: JetBrains Mono for stats (block heights, peer counts, TPS, percentages)
 // and // section labels. Self-hosted woff2 (CSP is font-src 'self'), exposed
@@ -82,12 +83,12 @@ export default async function RootLayout({
       <body className={`${jetbrainsMono.variable} antialiased`}>
         <ThemeProvider
           attribute="data-theme"
-          defaultTheme="light"
+          defaultTheme="dark"
           enableSystem={true}
           disableTransitionOnChange={false}
           nonce={nonce}
         >
-          <I18nProvider initialLocale={locale}>{children}</I18nProvider>
+          <I18nProvider initialLocale={locale}><DashboardLayout>{children}</DashboardLayout></I18nProvider>
         </ThemeProvider>
         <ServiceWorkerRegistration />
         <WebVitalsReporter />

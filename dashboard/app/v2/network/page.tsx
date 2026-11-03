@@ -45,9 +45,9 @@ function StatCard({ label, value, sub, color, icon }: { label: string; value: st
   return (
     <div className="glass-card" style={{ padding: 20, animationDelay: '0.1s' }}>
       {icon && <div style={{ fontSize: 20, marginBottom: 8 }}>{icon}</div>}
-      <div style={{ fontSize: 9, fontWeight: 600, color: 'var(--text-tertiary)', letterSpacing: '.1em', marginBottom: 8 }}>{label}</div>
+      <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', letterSpacing: '.1em', marginBottom: 8 }}>{label}</div>
       <div style={{ fontSize: 24, fontWeight: 800, letterSpacing: '-0.04em', color: color || 'white' }}>{value}</div>
-      {sub && <div style={{ fontSize: 11, color: 'var(--text-tertiary)', marginTop: 4 }}>{sub}</div>}
+      {sub && <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}>{sub}</div>}
     </div>
   );
 }
@@ -165,14 +165,14 @@ export default function V2NetworkPage() {
   return (
     <div>
       {/* Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: statsStale ? 12 : 24, flexWrap: 'wrap', gap: 12, opacity: 0, animation: 'fadeUp .8s ease .1s forwards' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: statsStale ? 12 : 24, flexWrap: 'wrap', gap: 12, opacity: 1 }}>
         <div>
           <h1 style={{ fontSize: 24, fontWeight: 800, letterSpacing: '-0.04em', background: 'linear-gradient(135deg,white 60%,rgba(10,132,255,0.6))', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent', margin: 0 }}>Network Stats</h1>
-          <p style={{ fontSize: 12, color: statsStale ? 'rgba(251,191,36,0.7)' : 'var(--text-tertiary)', marginTop: 4 }}>
+          <p style={{ fontSize: 12, color: statsStale ? 'rgba(251,191,36,0.7)' : "var(--text-secondary)", marginTop: 4 }}>
             {statsStale ? 'Stats temporarily unavailable — retrying automatically' : 'XDC Network live metrics · auto-refresh 15s'}
           </p>
         </div>
-        <button onClick={fetchData} style={{ padding: '8px 16px', borderRadius: 10, background: 'rgba(0,212,255,0.08)', border: '1px solid rgba(0,212,255,0.2)', color: 'rgba(0,212,255,0.9)', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>
+        <button onClick={fetchData} style={{ padding: '8px 16px', borderRadius: 10, background: 'rgba(0,212,255,0.08)', border: '1px solid rgba(0,212,255,0.2)', color: 'var(--accent-blue)', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>
           ↺ Refresh
         </button>
       </div>
@@ -207,18 +207,18 @@ export default function V2NetworkPage() {
         <div className="glass-card" style={{ padding: 20, marginBottom: 16, animationDelay: '0.2s' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
             <div>
-              <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', letterSpacing: '.06em' }}>EPOCH PROGRESS</div>
-              <div style={{ fontSize: 20, fontWeight: 800, color: '#0AD4FF', marginTop: 4 }}>Epoch #{epoch.number}</div>
+              <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', letterSpacing: '.06em' }}>EPOCH PROGRESS</div>
+              <div style={{ fontSize: 20, fontWeight: 800, color: 'var(--accent-blue)', marginTop: 4 }}>Epoch #{epoch.number}</div>
             </div>
             <div style={{ textAlign: 'right' }}>
               <div style={{ fontSize: 28, fontWeight: 800, color: 'var(--text-primary)' }}>{Math.round(epoch.progress * 100)}%</div>
-              <div style={{ fontSize: 11, color: 'var(--text-tertiary)', marginTop: 2 }}>{epoch.blocksRemaining?.toLocaleString()} blocks remaining</div>
+              <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>{epoch.blocksRemaining?.toLocaleString()} blocks remaining</div>
             </div>
           </div>
-          <div style={{ height: 8, background: 'var(--border-subtle)', borderRadius: 4, overflow: 'hidden' }}>
+          <div style={{ height: 8, background: 'var(--bg-input)', borderRadius: 4, overflow: 'hidden' }}>
             <div style={{ height: '100%', width: `${Math.min(epoch.progress * 100, 100)}%`, background: 'linear-gradient(90deg,#0AD4FF,#0A84FF)', borderRadius: 4, transition: 'width 0.5s ease' }} />
           </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 6, fontSize: 10, color: 'rgba(255,255,255,0.25)' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 6, fontSize: 12, color: 'var(--text-secondary)' }}>
             <span>Start</span>
             <span>{Math.round(epoch.progress * 100)}% complete</span>
             <span>End</span>
@@ -229,9 +229,9 @@ export default function V2NetworkPage() {
       {/* Block time chart */}
       {stats?.blockTimes && stats.blockTimes.length > 0 && (
         <div className="glass-card" style={{ padding: 20, marginBottom: 16, animationDelay: '0.25s' }}>
-          <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 12, letterSpacing: '.06em' }}>BLOCK TIME TREND</div>
+          <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 12, letterSpacing: '.06em' }}>BLOCK TIME TREND</div>
           <MiniBlockTimeChart data={stats.blockTimes} />
-          <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 6, fontSize: 10, color: 'rgba(255,255,255,0.25)' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 6, fontSize: 12, color: 'var(--text-secondary)' }}>
             <span>Min: {Math.min(...stats.blockTimes).toFixed(1)}s</span>
             <span>Avg: {(stats.blockTimes.reduce((a, b) => a + b, 0) / stats.blockTimes.length).toFixed(2)}s</span>
             <span>Max: {Math.max(...stats.blockTimes).toFixed(1)}s</span>
@@ -242,24 +242,24 @@ export default function V2NetworkPage() {
       {/* Recent Blocks */}
       {lastBlocks.length > 0 && (
         <div className="glass-card" style={{ padding: 20, animationDelay: '0.3s' }}>
-          <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 14, letterSpacing: '.06em' }}>RECENT BLOCKS</div>
+          <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 14, letterSpacing: '.06em' }}>RECENT BLOCKS</div>
           <div style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
               <thead>
                 <tr>
                   {['Block', 'Hash', 'Txs', 'Gas Used', 'Time'].map(h => (
-                    <th key={h} style={{ textAlign: 'left', padding: '6px 10px', fontSize: 9, fontWeight: 600, color: 'rgba(255,255,255,0.25)', letterSpacing: '.08em', textTransform: 'uppercase', borderBottom: '1px solid rgba(255,255,255,0.06)' }}>{h}</th>
+                    <th key={h} style={{ textAlign: 'left', padding: '6px 10px', fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', letterSpacing: '.08em', textTransform: 'uppercase', borderBottom: '1px solid rgba(255,255,255,0.06)' }}>{h}</th>
                   ))}
                 </tr>
               </thead>
               <tbody>
                 {lastBlocks.slice(0, 10).map((b) => (
                   <tr key={b.hash || b.number} style={{ borderBottom: '1px solid rgba(255,255,255,0.03)' }}>
-                    <td style={{ padding: '8px 10px', color: '#0AD4FF', fontFamily: "'JetBrains Mono',monospace", fontWeight: 700 }}>#{b.number?.toLocaleString()}</td>
-                    <td style={{ padding: '8px 10px', color: 'var(--text-secondary)', fontFamily: "'JetBrains Mono',monospace", fontSize: 10 }}>{b.hash?.slice(0, 14)}…</td>
-                    <td style={{ padding: '8px 10px', color: '#30D158', fontWeight: 600 }}>{b.txCount}</td>
+                    <td style={{ padding: '8px 10px', color: 'var(--accent-blue)', fontFamily: "'JetBrains Mono',monospace", fontWeight: 700 }}>#{b.number?.toLocaleString()}</td>
+                    <td style={{ padding: '8px 10px', color: 'var(--text-secondary)', fontFamily: "'JetBrains Mono',monospace", fontSize: 12 }}>{b.hash?.slice(0, 14)}…</td>
+                    <td style={{ padding: '8px 10px', color: 'var(--success)', fontWeight: 600 }}>{b.txCount}</td>
                     <td style={{ padding: '8px 10px', color: 'var(--text-secondary)' }}>{b.gasUsed ? `${(b.gasUsed / 1e6).toFixed(1)}M` : '0'}</td>
-                    <td style={{ padding: '8px 10px', color: 'var(--text-tertiary)', fontSize: 11 }}>
+                    <td style={{ padding: '8px 10px', color: 'var(--text-secondary)', fontSize: 12 }}>
                       {b.time ? new Date(b.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—'}
                     </td>
                   </tr>
@@ -272,7 +272,7 @@ export default function V2NetworkPage() {
 
       {/* Health indicators */}
       <div className="glass-card" style={{ padding: 20, marginTop: 16, animationDelay: '0.35s' }}>
-        <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 14, letterSpacing: '.06em' }}>NETWORK HEALTH INDICATORS</div>
+        <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 14, letterSpacing: '.06em' }}>NETWORK HEALTH INDICATORS</div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))', gap: 10 }}>
           {[
             { label: 'Block Production', ok: (stats?.avgBlockTime || 0) < 5, detail: `${(stats?.avgBlockTime || 0).toFixed(2)}s avg` },
@@ -282,10 +282,10 @@ export default function V2NetworkPage() {
           ].map((ind) => (
             <div key={ind.label} style={{ padding: '10px 12px', borderRadius: 10, background: ind.ok ? 'rgba(48,209,88,0.06)' : 'rgba(255,69,58,0.06)', border: `1px solid ${ind.ok ? 'rgba(48,209,88,0.15)' : 'rgba(255,69,58,0.15)'}` }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
-                <div style={{ width: 6, height: 6, borderRadius: '50%', background: ind.ok ? '#30D158' : '#FF453A' }} />
-                <span style={{ fontSize: 11, fontWeight: 600, color: 'rgba(255,255,255,0.7)' }}>{ind.label}</span>
+                <div style={{ width: 6, height: 6, borderRadius: '50%', background: ind.ok ? 'var(--success)' : 'var(--critical)' }} />
+                <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)' }}>{ind.label}</span>
               </div>
-              <div style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>{ind.detail}</div>
+              <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{ind.detail}</div>
             </div>
           ))}
         </div>
@@ -293,4 +293,3 @@ export default function V2NetworkPage() {
     </div>
   );
 }
-

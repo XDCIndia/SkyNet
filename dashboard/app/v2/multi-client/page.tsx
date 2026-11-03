@@ -31,17 +31,17 @@ interface ClientGroup {
 // Client type display names and colors
 const CLIENT_CONFIG: Record<string, { label: string; color: string; bgColor: string }> = {
   geth: { label: 'GP5', color: '#0A84FF', bgColor: 'rgba(10,132,255,0.1)' },
-  erigon: { label: 'Erigon', color: '#FF9F0A', bgColor: 'rgba(255,159,10,0.1)' },
+  erigon: { label: 'Erigon', color: 'var(--warning)', bgColor: 'rgba(255,159,10,0.1)' },
   nethermind: { label: 'NM', color: '#BF5AF2', bgColor: 'rgba(191,90,242,0.1)' },
-  reth: { label: 'Reth', color: '#30D158', bgColor: 'rgba(48,209,88,0.1)' },
+  reth: { label: 'Reth', color: 'var(--success)', bgColor: 'rgba(48,209,88,0.1)' },
 };
 
 function getClientConfig(clientType: string) {
   const key = clientType?.toLowerCase() || 'unknown';
-  return CLIENT_CONFIG[key] || { 
-    label: clientType || 'Unknown', 
-    color: '#8E8E93', 
-    bgColor: 'rgba(142,142,147,0.1)' 
+  return CLIENT_CONFIG[key] || {
+    label: clientType || 'Unknown',
+    color: '#8E8E93',
+    bgColor: 'rgba(142,142,147,0.1)'
   };
 }
 
@@ -50,17 +50,17 @@ function formatNumber(num: number): string {
 }
 
 function statusColor(value: number, thresholds: { warning: number; critical: number }) {
-  if (value >= thresholds.critical) return '#FF453A';
-  if (value >= thresholds.warning) return '#FF9F0A';
-  return '#30D158';
+  if (value >= thresholds.critical) return 'var(--critical)';
+  if (value >= thresholds.warning) return 'var(--warning)';
+  return 'var(--success)';
 }
 
 function blockHeightColor(height: number, maxHeight: number): string {
   const diff = maxHeight - height;
-  if (diff > 100) return '#FF453A'; // Critical - more than 100 blocks behind
-  if (diff > 50) return '#FF9F0A';  // Warning - more than 50 blocks behind
+  if (diff > 100) return 'var(--critical)'; // Critical - more than 100 blocks behind
+  if (diff > 50) return 'var(--warning)';  // Warning - more than 50 blocks behind
   if (diff > 10) return '#FFD60A';  // Caution - more than 10 blocks behind
-  return '#30D158';
+  return 'var(--success)';
 }
 
 export default function MultiClientPage() {
@@ -104,7 +104,7 @@ export default function MultiClientPage() {
   // Group nodes by client type
   const clientGroups = useMemo((): ClientGroup[] => {
     const groups = new Map<string, Node[]>();
-    
+
     for (const node of nodes) {
       const clientType = node.clientType?.toLowerCase() || 'unknown';
       if (!groups.has(clientType)) {
@@ -116,7 +116,7 @@ export default function MultiClientPage() {
     return Array.from(groups.entries()).map(([clientType, nodes]) => {
       const heights = nodes.map(n => n.blockHeight || 0);
       const bestHeight = Math.max(...heights, 0);
-      
+
       // Find consensus hash (most common hash among nodes at best height)
       const hashCounts = new Map<string, number>();
       for (const node of nodes) {
@@ -181,13 +181,13 @@ export default function MultiClientPage() {
   if (loading) {
     return (
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '60vh' }}>
-        <div style={{ 
-          width: 36, 
-          height: 36, 
-          borderRadius: '50%', 
-          border: '2px solid rgba(255,255,255,0.05)', 
-          borderTop: '2px solid rgba(0,212,255,0.8)', 
-          animation: 'spin 0.8s linear infinite' 
+        <div style={{
+          width: 36,
+          height: 36,
+          borderRadius: '50%',
+          border: '2px solid rgba(255,255,255,0.05)',
+          borderTop: '2px solid rgba(0,212,255,0.8)',
+          animation: 'spin 0.8s linear infinite'
         }} />
       </div>
     );
@@ -196,27 +196,27 @@ export default function MultiClientPage() {
   return (
     <div>
       {/* Header */}
-      <div style={{ 
-        display: 'flex', 
-        justifyContent: 'space-between', 
-        alignItems: 'flex-start', 
-        marginBottom: 24, 
-        flexWrap: 'wrap', 
-        gap: 12 
+      <div style={{
+        display: 'flex',
+        justifyContent: 'space-between',
+        alignItems: 'flex-start',
+        marginBottom: 24,
+        flexWrap: 'wrap',
+        gap: 12
       }}>
         <div>
-          <h1 style={{ 
-            fontSize: 24, 
-            fontWeight: 800, 
-            letterSpacing: '-0.04em', 
-            background: 'linear-gradient(135deg,white 60%,rgba(0,212,255,0.6))', 
-            WebkitBackgroundClip: 'text', 
-            WebkitTextFillColor: 'transparent', 
-            margin: 0 
+          <h1 style={{
+            fontSize: 24,
+            fontWeight: 800,
+            letterSpacing: '-0.04em',
+            background: 'linear-gradient(135deg,white 60%,rgba(0,212,255,0.6))',
+            WebkitBackgroundClip: 'text',
+            WebkitTextFillColor: 'transparent',
+            margin: 0
           }}>
             Multi-Client Comparison
           </h1>
-          <p style={{ fontSize: 12, color: 'var(--text-tertiary)', marginTop: 4 }}>
+          <p style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}>
             Cross-client consensus monitoring · auto-refresh 15s
           </p>
         </div>
@@ -232,25 +232,25 @@ export default function MultiClientPage() {
             border: `1px solid ${allClientsAgree ? 'rgba(48,209,88,0.3)' : 'rgba(255,159,10,0.3)'}`,
           }}>
             <span style={{ fontSize: 16 }}>{allClientsAgree ? '✅' : '⚠️'}</span>
-            <span style={{ 
-              fontSize: 12, 
-              fontWeight: 600, 
-              color: allClientsAgree ? '#30D158' : '#FF9F0A' 
+            <span style={{
+              fontSize: 12,
+              fontWeight: 600,
+              color: allClientsAgree ? 'var(--success)' : 'var(--warning)'
             }}>
               {allClientsAgree ? 'Consensus' : 'Divergence Detected'}
             </span>
           </div>
-          <button 
+          <button
             onClick={fetchData}
-            style={{ 
-              padding: '8px 16px', 
-              borderRadius: 10, 
-              background: 'rgba(0,212,255,0.08)', 
-              border: '1px solid rgba(0,212,255,0.2)', 
-              color: 'rgba(0,212,255,0.9)', 
-              fontSize: 12, 
-              fontWeight: 600, 
-              cursor: 'pointer' 
+            style={{
+              padding: '8px 16px',
+              borderRadius: 10,
+              background: 'rgba(0,212,255,0.08)',
+              border: '1px solid rgba(0,212,255,0.2)',
+              color: 'var(--accent-blue)',
+              fontSize: 12,
+              fontWeight: 600,
+              cursor: 'pointer'
             }}
           >
             ↺ Refresh
@@ -261,51 +261,51 @@ export default function MultiClientPage() {
       {/* Summary Stats */}
       <div className="v2-grid-4" style={{ marginBottom: 24 }}>
         <div className="glass-card" style={{ padding: 20 }}>
-          <div style={{ fontSize: 9, fontWeight: 600, color: 'var(--text-tertiary)', letterSpacing: '.1em', marginBottom: 8 }}>
+          <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', letterSpacing: '.1em', marginBottom: 8 }}>
             ACTIVE CLIENTS
           </div>
-          <div style={{ fontSize: 28, fontWeight: 800, letterSpacing: '-0.04em', color: '#0AD4FF' }}>
+          <div style={{ fontSize: 28, fontWeight: 800, letterSpacing: '-0.04em', color: 'var(--accent-blue)' }}>
             {clientMetrics.length}
           </div>
-          <div style={{ fontSize: 11, color: 'var(--text-tertiary)', marginTop: 4 }}>
+          <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}>
             {nodes.length} total nodes
           </div>
         </div>
         <div className="glass-card" style={{ padding: 20 }}>
-          <div style={{ fontSize: 9, fontWeight: 600, color: 'var(--text-tertiary)', letterSpacing: '.1em', marginBottom: 8 }}>
+          <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', letterSpacing: '.1em', marginBottom: 8 }}>
             GLOBAL MAX HEIGHT
           </div>
-          <div style={{ fontSize: 28, fontWeight: 800, letterSpacing: '-0.04em', color: '#30D158' }}>
+          <div style={{ fontSize: 28, fontWeight: 800, letterSpacing: '-0.04em', color: 'var(--success)' }}>
             {formatNumber(globalMaxHeight)}
           </div>
-          <div style={{ fontSize: 11, color: 'var(--text-tertiary)', marginTop: 4 }}>
+          <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}>
             best across all clients
           </div>
         </div>
         <div className="glass-card" style={{ padding: 20 }}>
-          <div style={{ fontSize: 9, fontWeight: 600, color: 'var(--text-tertiary)', letterSpacing: '.1em', marginBottom: 8 }}>
+          <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', letterSpacing: '.1em', marginBottom: 8 }}>
             CONSENSUS STATUS
           </div>
-          <div style={{ 
-            fontSize: 28, 
-            fontWeight: 800, 
-            letterSpacing: '-0.04em', 
-            color: allClientsAgree ? '#30D158' : '#FF453A' 
+          <div style={{
+            fontSize: 28,
+            fontWeight: 800,
+            letterSpacing: '-0.04em',
+            color: allClientsAgree ? 'var(--success)' : 'var(--critical)'
           }}>
             {allClientsAgree ? 'SYNCED' : 'FORK'}
           </div>
-          <div style={{ fontSize: 11, color: 'var(--text-tertiary)', marginTop: 4 }}>
+          <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}>
             {allClientsAgree ? 'All clients agree' : 'Hash mismatch detected'}
           </div>
         </div>
         <div className="glass-card" style={{ padding: 20 }}>
-          <div style={{ fontSize: 9, fontWeight: 600, color: 'var(--text-tertiary)', letterSpacing: '.1em', marginBottom: 8 }}>
+          <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', letterSpacing: '.1em', marginBottom: 8 }}>
             LAST UPDATE
           </div>
           <div style={{ fontSize: 28, fontWeight: 800, letterSpacing: '-0.04em', color: '#BF5AF2' }}>
             {lastUpdated}s
           </div>
-          <div style={{ fontSize: 11, color: 'var(--text-tertiary)', marginTop: 4 }}>
+          <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}>
             ago
           </div>
         </div>
@@ -325,12 +325,12 @@ export default function MultiClientPage() {
         <div style={{ overflowX: 'auto' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse' }}>
             <thead>
-              <tr style={{ background: 'rgba(255,255,255,0.02)' }}>
-                <th style={{ 
-                  padding: '14px 16px', 
-                  textAlign: 'left', 
-                  fontSize: 10, 
-                  fontWeight: 600, 
+              <tr style={{ background: 'var(--bg-input)' }}>
+                <th style={{
+                  padding: '14px 16px',
+                  textAlign: 'left',
+                  fontSize: 12,
+                  fontWeight: 600,
                   color: 'var(--text-secondary)',
                   letterSpacing: '.1em',
                   borderBottom: '1px solid rgba(255,255,255,0.05)'
@@ -338,12 +338,12 @@ export default function MultiClientPage() {
                   METRIC
                 </th>
                 {clientMetrics.map(client => (
-                  <th key={client.clientType} style={{ 
-                    padding: '14px 16px', 
-                    textAlign: 'center', 
-                    fontSize: 10, 
-                    fontWeight: 600, 
-                    color: client.config.color, 
+                  <th key={client.clientType} style={{
+                    padding: '14px 16px',
+                    textAlign: 'center',
+                    fontSize: 12,
+                    fontWeight: 600,
+                    color: client.config.color,
                     letterSpacing: '.1em',
                     borderBottom: '1px solid rgba(255,255,255,0.05)',
                     background: client.config.bgColor
@@ -356,31 +356,31 @@ export default function MultiClientPage() {
             <tbody>
               {/* Nodes Count */}
               <tr>
-                <td style={{ 
-                  padding: '14px 16px', 
-                  fontSize: 12, 
+                <td style={{
+                  padding: '14px 16px',
+                  fontSize: 12,
                   color: 'var(--text-secondary)',
                   borderBottom: '1px solid rgba(255,255,255,0.03)'
                 }}>
                   Active Nodes
                 </td>
                 {clientMetrics.map(client => (
-                  <td key={client.clientType} style={{ 
-                    padding: '14px 16px', 
+                  <td key={client.clientType} style={{
+                    padding: '14px 16px',
                     textAlign: 'center',
                     borderBottom: '1px solid rgba(255,255,255,0.03)'
                   }}>
-                    <span style={{ 
-                      fontSize: 14, 
-                      fontWeight: 700, 
+                    <span style={{
+                      fontSize: 14,
+                      fontWeight: 700,
                       color: 'var(--text-primary)',
                       fontFamily: "'JetBrains Mono',monospace"
                     }}>
                       {client.nodeCount}
                     </span>
-                    <span style={{ 
-                      fontSize: 10, 
-                      color: 'var(--text-tertiary)',
+                    <span style={{
+                      fontSize: 12,
+                      color: 'var(--text-secondary)',
                       marginLeft: 4
                     }}>
                       ({client.healthyNodes} healthy)
@@ -391,9 +391,9 @@ export default function MultiClientPage() {
 
               {/* Block Height */}
               <tr>
-                <td style={{ 
-                  padding: '14px 16px', 
-                  fontSize: 12, 
+                <td style={{
+                  padding: '14px 16px',
+                  fontSize: 12,
                   color: 'var(--text-secondary)',
                   borderBottom: '1px solid rgba(255,255,255,0.03)'
                 }}>
@@ -403,24 +403,24 @@ export default function MultiClientPage() {
                   const color = blockHeightColor(client.maxHeight, globalMaxHeight);
                   const diff = globalMaxHeight - client.maxHeight;
                   return (
-                    <td key={client.clientType} style={{ 
-                      padding: '14px 16px', 
+                    <td key={client.clientType} style={{
+                      padding: '14px 16px',
                       textAlign: 'center',
                       borderBottom: '1px solid rgba(255,255,255,0.03)',
                       background: diff > 100 ? 'rgba(255,69,58,0.05)' : 'transparent'
                     }}>
-                      <span style={{ 
-                        fontSize: 16, 
-                        fontWeight: 800, 
+                      <span style={{
+                        fontSize: 16,
+                        fontWeight: 800,
                         color,
                         fontFamily: "'JetBrains Mono',monospace"
                       }}>
                         {formatNumber(client.maxHeight)}
                       </span>
                       {diff > 0 && (
-                        <span style={{ 
-                          fontSize: 10, 
-                          color: '#FF453A',
+                        <span style={{
+                          fontSize: 12,
+                          color: 'var(--critical)',
                           display: 'block',
                           marginTop: 2
                         }}>
@@ -434,24 +434,24 @@ export default function MultiClientPage() {
 
               {/* Peers */}
               <tr>
-                <td style={{ 
-                  padding: '14px 16px', 
-                  fontSize: 12, 
+                <td style={{
+                  padding: '14px 16px',
+                  fontSize: 12,
                   color: 'var(--text-secondary)',
                   borderBottom: '1px solid rgba(255,255,255,0.03)'
                 }}>
                   Avg Peers
                 </td>
                 {clientMetrics.map(client => (
-                  <td key={client.clientType} style={{ 
-                    padding: '14px 16px', 
+                  <td key={client.clientType} style={{
+                    padding: '14px 16px',
                     textAlign: 'center',
                     borderBottom: '1px solid rgba(255,255,255,0.03)'
                   }}>
-                    <span style={{ 
-                      fontSize: 14, 
-                      fontWeight: 700, 
-                      color: client.avgPeers > 10 ? '#30D158' : client.avgPeers > 5 ? '#FF9F0A' : '#FF453A',
+                    <span style={{
+                      fontSize: 14,
+                      fontWeight: 700,
+                      color: client.avgPeers > 10 ? 'var(--success)' : client.avgPeers > 5 ? 'var(--warning)' : 'var(--critical)',
                       fontFamily: "'JetBrains Mono',monospace"
                     }}>
                       {client.avgPeers.toFixed(1)}
@@ -462,17 +462,17 @@ export default function MultiClientPage() {
 
               {/* Sync % */}
               <tr>
-                <td style={{ 
-                  padding: '14px 16px', 
-                  fontSize: 12, 
+                <td style={{
+                  padding: '14px 16px',
+                  fontSize: 12,
                   color: 'var(--text-secondary)',
                   borderBottom: '1px solid rgba(255,255,255,0.03)'
                 }}>
                   Avg Sync %
                 </td>
                 {clientMetrics.map(client => (
-                  <td key={client.clientType} style={{ 
-                    padding: '14px 16px', 
+                  <td key={client.clientType} style={{
+                    padding: '14px 16px',
                     textAlign: 'center',
                     borderBottom: '1px solid rgba(255,255,255,0.03)'
                   }}>
@@ -482,14 +482,14 @@ export default function MultiClientPage() {
                       gap: 8,
                       padding: '4px 10px',
                       borderRadius: 6,
-                      background: client.avgSync >= 99.9 ? 'rgba(48,209,88,0.1)' : 
+                      background: client.avgSync >= 99.9 ? 'rgba(48,209,88,0.1)' :
                                  client.avgSync >= 95 ? 'rgba(255,214,10,0.1)' : 'rgba(255,69,58,0.1)',
                     }}>
-                      <span style={{ 
-                        fontSize: 14, 
-                        fontWeight: 700, 
-                        color: client.avgSync >= 99.9 ? '#30D158' : 
-                               client.avgSync >= 95 ? '#FFD60A' : '#FF453A',
+                      <span style={{
+                        fontSize: 14,
+                        fontWeight: 700,
+                        color: client.avgSync >= 99.9 ? 'var(--success)' :
+                               client.avgSync >= 95 ? '#FFD60A' : 'var(--critical)',
                         fontFamily: "'JetBrains Mono',monospace"
                       }}>
                         {client.avgSync.toFixed(2)}%
@@ -501,17 +501,17 @@ export default function MultiClientPage() {
 
               {/* CPU */}
               <tr>
-                <td style={{ 
-                  padding: '14px 16px', 
-                  fontSize: 12, 
+                <td style={{
+                  padding: '14px 16px',
+                  fontSize: 12,
                   color: 'var(--text-secondary)',
                   borderBottom: '1px solid rgba(255,255,255,0.03)'
                 }}>
                   Avg CPU
                 </td>
                 {clientMetrics.map(client => (
-                  <td key={client.clientType} style={{ 
-                    padding: '14px 16px', 
+                  <td key={client.clientType} style={{
+                    padding: '14px 16px',
                     textAlign: 'center',
                     borderBottom: '1px solid rgba(255,255,255,0.03)'
                   }}>
@@ -530,9 +530,9 @@ export default function MultiClientPage() {
                           borderRadius: 2
                         }} />
                       </div>
-                      <span style={{ 
-                        fontSize: 12, 
-                        fontWeight: 600, 
+                      <span style={{
+                        fontSize: 12,
+                        fontWeight: 600,
                         color: statusColor(client.avgCpu, { warning: 70, critical: 85 }),
                         fontFamily: "'JetBrains Mono',monospace",
                         minWidth: 36
@@ -546,17 +546,17 @@ export default function MultiClientPage() {
 
               {/* Memory */}
               <tr>
-                <td style={{ 
-                  padding: '14px 16px', 
-                  fontSize: 12, 
+                <td style={{
+                  padding: '14px 16px',
+                  fontSize: 12,
                   color: 'var(--text-secondary)',
                   borderBottom: '1px solid rgba(255,255,255,0.03)'
                 }}>
                   Avg Memory
                 </td>
                 {clientMetrics.map(client => (
-                  <td key={client.clientType} style={{ 
-                    padding: '14px 16px', 
+                  <td key={client.clientType} style={{
+                    padding: '14px 16px',
                     textAlign: 'center',
                     borderBottom: '1px solid rgba(255,255,255,0.03)'
                   }}>
@@ -575,9 +575,9 @@ export default function MultiClientPage() {
                           borderRadius: 2
                         }} />
                       </div>
-                      <span style={{ 
-                        fontSize: 12, 
-                        fontWeight: 600, 
+                      <span style={{
+                        fontSize: 12,
+                        fontWeight: 600,
                         color: statusColor(client.avgMemory, { warning: 75, critical: 90 }),
                         fontFamily: "'JetBrains Mono',monospace",
                         minWidth: 36
@@ -591,9 +591,9 @@ export default function MultiClientPage() {
 
               {/* Block Hash */}
               <tr>
-                <td style={{ 
-                  padding: '14px 16px', 
-                  fontSize: 12, 
+                <td style={{
+                  padding: '14px 16px',
+                  fontSize: 12,
                   color: 'var(--text-secondary)',
                   borderBottom: '1px solid rgba(255,255,255,0.03)'
                 }}>
@@ -603,10 +603,10 @@ export default function MultiClientPage() {
                   const hash = client.consensusHash;
                   const isFirst = idx === 0;
                   const matchesFirst = isFirst || hash === clientMetrics[0]?.consensusHash;
-                  
+
                   return (
-                    <td key={client.clientType} style={{ 
-                      padding: '14px 16px', 
+                    <td key={client.clientType} style={{
+                      padding: '14px 16px',
                       textAlign: 'center',
                       borderBottom: '1px solid rgba(255,255,255,0.03)'
                     }}>
@@ -619,20 +619,20 @@ export default function MultiClientPage() {
                           borderRadius: 6,
                           background: matchesFirst ? 'rgba(48,209,88,0.1)' : 'rgba(255,69,58,0.1)',
                         }}>
-                          <span style={{ fontSize: 10 }}>
+                          <span style={{ fontSize: 12 }}>
                             {matchesFirst ? '✅' : '⚠️'}
                           </span>
-                          <span style={{ 
-                            fontSize: 10, 
-                            fontWeight: 600, 
-                            color: matchesFirst ? '#30D158' : '#FF453A',
+                          <span style={{
+                            fontSize: 12,
+                            fontWeight: 600,
+                            color: matchesFirst ? 'var(--success)' : 'var(--critical)',
                             fontFamily: "'JetBrains Mono',monospace"
                           }}>
                             {hash.substring(0, 12)}...{hash.substring(hash.length - 8)}
                           </span>
                         </div>
                       ) : (
-                        <span style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>
+                        <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
                           No data
                         </span>
                       )}
@@ -643,19 +643,19 @@ export default function MultiClientPage() {
 
               {/* Actions */}
               <tr>
-                <td style={{ 
-                  padding: '14px 16px', 
-                  fontSize: 12, 
+                <td style={{
+                  padding: '14px 16px',
+                  fontSize: 12,
                   color: 'var(--text-secondary)'
                 }}>
                   Actions
                 </td>
                 {clientMetrics.map(client => (
-                  <td key={client.clientType} style={{ 
-                    padding: '14px 16px', 
+                  <td key={client.clientType} style={{
+                    padding: '14px 16px',
                     textAlign: 'center'
                   }}>
-                    <Link 
+                    <Link
                       href={`/v2/nodes?client=${client.clientType}`}
                       style={{
                         display: 'inline-block',
@@ -663,7 +663,7 @@ export default function MultiClientPage() {
                         borderRadius: 6,
                         background: client.config.bgColor,
                         color: client.config.color,
-                        fontSize: 11,
+                        fontSize: 12,
                         fontWeight: 600,
                         textDecoration: 'none',
                         border: `1px solid ${client.config.color}40`
@@ -691,7 +691,7 @@ export default function MultiClientPage() {
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12 }}>
             <span style={{ fontSize: 24 }}>🚨</span>
             <div>
-              <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: '#FF453A' }}>
+              <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: 'var(--critical)' }}>
                 NETWORK FORK DETECTED
               </h3>
               <p style={{ margin: '4px 0 0 0', fontSize: 12, color: 'var(--text-secondary)' }}>
@@ -704,11 +704,11 @@ export default function MultiClientPage() {
               <div key={c.name} style={{
                 padding: '8px 12px',
                 borderRadius: 8,
-                background: 'var(--bg-hover)',
+                background: 'var(--bg-input)',
                 border: '1px solid rgba(255,255,255,0.1)',
               }}>
-                <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-primary)' }}>{c.name}</div>
-                <div style={{ fontSize: 10, color: 'var(--text-secondary)', fontFamily: "'JetBrains Mono',monospace" }}>
+                <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-primary)' }}>{c.name}</div>
+                <div style={{ fontSize: 12, color: 'var(--text-secondary)', fontFamily: "'JetBrains Mono',monospace" }}>
                   {c.blockHash?.substring(0, 20)}...
                 </div>
               </div>
@@ -718,44 +718,43 @@ export default function MultiClientPage() {
       )}
 
       {/* Legend */}
-      <div style={{ 
+      <div style={{
         marginTop: 24,
         padding: '16px 20px',
         borderRadius: 10,
-        background: 'rgba(255,255,255,0.02)',
+        background: 'var(--bg-input)',
         border: '1px solid rgba(255,255,255,0.05)'
       }}>
-        <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 12, letterSpacing: '.05em' }}>
+        <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 12, letterSpacing: '.05em' }}>
           COLOR LEGEND
         </div>
         <div style={{ display: 'flex', gap: 20, flexWrap: 'wrap' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <span style={{ color: '#30D158', fontSize: 12 }}>●</span>
-            <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>Healthy / Synced</span>
+            <span style={{ color: 'var(--success)', fontSize: 12 }}>●</span>
+            <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>Healthy / Synced</span>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <span style={{ color: '#FFD60A', fontSize: 12 }}>●</span>
-            <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{'>'}10 blocks behind</span>
+            <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{'>'}10 blocks behind</span>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <span style={{ color: '#FF9F0A', fontSize: 12 }}>●</span>
-            <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{'>'}50 blocks behind</span>
+            <span style={{ color: 'var(--warning)', fontSize: 12 }}>●</span>
+            <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{'>'}50 blocks behind</span>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <span style={{ color: '#FF453A', fontSize: 12 }}>●</span>
-            <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{'>'}100 blocks behind</span>
+            <span style={{ color: 'var(--critical)', fontSize: 12 }}>●</span>
+            <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{'>'}100 blocks behind</span>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <span style={{ fontSize: 12 }}>✅</span>
-            <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>Hash matches</span>
+            <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>Hash matches</span>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <span style={{ fontSize: 12 }}>⚠️</span>
-            <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>Hash diverged</span>
+            <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>Hash diverged</span>
           </div>
         </div>
       </div>
     </div>
   );
 }
-

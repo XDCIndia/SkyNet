@@ -44,7 +44,7 @@ function DonutChart({ data, size = 130 }: { data: { name: string; value: number;
       <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="rgba(255,255,255,0.03)" strokeWidth={sw} />
       {data.map((d, i) => {
         const pct = total > 0 ? d.value / total : 0, adj = Math.max(pct - 0.01, 0.001), da = `${circ * adj} ${circ * (1 - adj)}`, off = -offset * circ; offset += pct;
-        return <circle key={i} cx={size / 2} cy={size / 2} r={r} fill="none" stroke={`url(#dg${i})`} strokeWidth={sw} strokeDasharray={da} strokeDashoffset={off} strokeLinecap="round" filter="url(#dglow)" transform={`rotate(-90 ${size / 2} ${size / 2})`} style={{ opacity: 0, animation: `fadeSliceIn 1s ease ${0.5 + i * 0.15}s forwards` }} />;
+        return <circle key={i} cx={size / 2} cy={size / 2} r={r} fill="none" stroke={`url(#dg${i})`} strokeWidth={sw} strokeDasharray={da} strokeDashoffset={off} strokeLinecap="round" filter="url(#dglow)" transform={`rotate(-90 ${size / 2} ${size / 2})`} style={{ opacity: 1 }} />;
       })}
       <text x={size / 2} y={size / 2 - 5} textAnchor="middle" fill="white" fontSize="24" fontWeight="700" fontFamily="'Outfit',sans-serif" letterSpacing="-0.04em">{total}</text>
       <text x={size / 2} y={size / 2 + 11} textAnchor="middle" fill="rgba(255,255,255,0.35)" fontSize="8" fontWeight="600" letterSpacing="0.12em" fontFamily="'Outfit',sans-serif">NODES</text>
@@ -60,9 +60,9 @@ function Sparkline({ data, color, w = 90, h = 26 }: { data: number[]; color: str
   return (
     <svg width={w} height={h} style={{ overflow: "visible" }}>
       <defs><linearGradient id={id} x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor={color} stopOpacity="0.18" /><stop offset="100%" stopColor={color} stopOpacity="0" /></linearGradient></defs>
-      <polygon points={`${pts} ${w},${h} 0,${h}`} fill={`url(#${id})`} style={{ opacity: 0, animation: "fadeIn 1s ease 0.8s forwards" }} />
-      <polyline points={pts} fill="none" stroke={color} strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{ strokeDasharray: 400, strokeDashoffset: 400, animation: "drawLine 2s ease 0.5s forwards" }} />
-      <circle cx={w} cy={ly} r="2.5" fill={color} style={{ opacity: 0, animation: "fadeIn 0.5s ease 2s forwards", filter: `drop-shadow(0 0 4px ${color})` }} />
+      <polygon points={`${pts} ${w},${h} 0,${h}`} fill={`url(#${id})`} style={{ opacity: 1 }} />
+      <polyline points={pts} fill="none" stroke={color} strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{ strokeDasharray: 400, strokeDashoffset: 0 }} />
+      <circle cx={w} cy={ly} r="2.5" fill={color} style={{ opacity: 1, filter: `drop-shadow(0 0 4px ${color})` }} />
     </svg>
   );
 }
@@ -70,11 +70,11 @@ function Sparkline({ data, color, w = 90, h = 26 }: { data: number[]; color: str
 function ResourceBar({ value, color, icon }: { value: number; color: string; icon: string }) {
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 7, marginBottom: 5 }}>
-      <span style={{ fontSize: 9, color: "rgba(255,255,255,0.3)", width: 16, textAlign: "center" }}>{icon}</span>
-      <div style={{ flex: 1, height: 3, background: "rgba(255,255,255,0.05)", borderRadius: 2, overflow: "hidden" }}>
-        <div style={{ height: "100%", width: `${value}%`, borderRadius: 2, background: `linear-gradient(90deg,${color},${color}88)`, animation: "barGrow 1.2s cubic-bezier(0.16,1,0.3,1) forwards", transformOrigin: "left", boxShadow: value > 80 ? `0 0 8px ${color}40` : "none" }} />
+      <span style={{ fontSize: 12, color: 'var(--text-secondary)', width: 16, textAlign: "center" }}>{icon}</span>
+      <div style={{ flex: 1, height: 3, background: 'var(--bg-input)', borderRadius: 2, overflow: "hidden" }}>
+        <div style={{ height: "100%", width: `${value}%`, borderRadius: 2, background: `linear-gradient(90deg,${color},color-mix(in srgb, ${color} 53%, transparent))`, animation: "barGrow 1.2s cubic-bezier(0.16,1,0.3,1) forwards", transformOrigin: "left", boxShadow: value > 80 ? `0 0 8px color-mix(in srgb, ${color} 25%, transparent)` : "none" }} />
       </div>
-      <span style={{ fontSize: 9, color: "rgba(255,255,255,0.35)", width: 26, textAlign: "right", fontVariantNumeric: "tabular-nums", fontFamily: "'JetBrains Mono',monospace" }}>{value}%</span>
+      <span style={{ fontSize: 12, color: 'var(--text-secondary)', width: 26, textAlign: "right", fontVariantNumeric: "tabular-nums", fontFamily: "'JetBrains Mono',monospace" }}>{value}%</span>
     </div>
   );
 }
@@ -85,10 +85,10 @@ function HexIndicator({ value, max, color, label }: { value: number; max: number
     <div className="hex-item">
       <svg width="32" height="32" viewBox="0 0 36 36">
         <polygon points="18,2 32,10 32,26 18,34 4,26 4,10" fill="none" stroke="rgba(255,255,255,0.06)" strokeWidth="1.5" />
-        <polygon points="18,2 32,10 32,26 18,34 4,26 4,10" fill={`${color}08`} stroke={color} strokeWidth="1.5" strokeOpacity="0.4" strokeDasharray={`${pct * 1.2} 200`} style={{ filter: `drop-shadow(0 0 4px ${color}40)` }} />
+        <polygon points="18,2 32,10 32,26 18,34 4,26 4,10" fill={`color-mix(in srgb, ${color} 3%, transparent)`} stroke={color} strokeWidth="1.5" strokeOpacity="0.4" strokeDasharray={`${pct * 1.2} 200`} style={{ filter: `drop-shadow(0 0 4px color-mix(in srgb, ${color} 25%, transparent))` }} />
         <text x="18" y="20" textAnchor="middle" fill={value > 0 ? color : "rgba(255,255,255,0.2)"} fontSize="11" fontWeight="700" fontFamily="'Outfit',sans-serif">{value}</text>
       </svg>
-      <span style={{ fontSize: 9, color: "rgba(255,255,255,0.35)", fontWeight: 500, textAlign: "center" }}>{label}</span>
+      <span style={{ fontSize: 12, color: 'var(--text-secondary)', fontWeight: 500, textAlign: "center" }}>{label}</span>
     </div>
   );
 }
@@ -117,40 +117,40 @@ function NodeCard({ node, index }: { node: NodeData; index: number }) {
   const peak = node.peakBlock || node.fleetMaxBlock || 0;
   return (
     <GlassCard delay={0.08 + index * 0.05} glowColor={sc} style={{ padding: 0 }}>
-      <div style={{ height: 2, background: `linear-gradient(90deg,transparent,${sc}55,transparent)`, borderRadius: "20px 20px 0 0" }} />
+      <div style={{ height: 2, background: `linear-gradient(90deg,transparent,color-mix(in srgb, ${sc} 33%, transparent),transparent)`, borderRadius: "20px 20px 0 0" }} />
       <div style={{ padding: "16px 18px 18px" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 10 }}>
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 4 }}>
-              <div style={{ width: 6, height: 6, borderRadius: "50%", background: sc, boxShadow: `0 0 8px ${sc}55`, flexShrink: 0, animation: "pulse 3s ease infinite" }} />
+              <div style={{ width: 6, height: 6, borderRadius: "50%", background: sc, boxShadow: `0 0 8px color-mix(in srgb, ${sc} 33%, transparent)`, flexShrink: 0, animation: "pulse 3s ease infinite" }} />
               <span style={{ fontSize: 12, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{node.name}</span>
             </div>
-            <span style={{ fontSize: 9, fontFamily: "'JetBrains Mono',monospace", color: "rgba(0,212,255,0.5)", background: "rgba(0,212,255,0.06)", padding: "1px 7px", borderRadius: 3, border: "1px solid rgba(0,212,255,0.08)" }}>{node.host}</span>
+            <span style={{ fontSize: 12, fontFamily: "'JetBrains Mono',monospace", color: 'var(--accent-blue)', background: "rgba(0,212,255,0.06)", padding: "1px 7px", borderRadius: 3, border: "1px solid rgba(0,212,255,0.08)" }}>{node.host}</span>
           </div>
-          <span className="badge" style={{ background: `${sc}12`, color: sc, border: `1px solid ${sc}20`, marginLeft: 8, flexShrink: 0 }}>{node.status}</span>
+          <span className="badge" style={{ background: `color-mix(in srgb, ${sc} 7%, transparent)`, color: sc, border: `1px solid color-mix(in srgb, ${sc} 13%, transparent)`, marginLeft: 8, flexShrink: 0 }}>{node.status}</span>
         </div>
         <div style={{ display: "flex", gap: 4, marginBottom: 12, flexWrap: "wrap" }}>
-          {[clientLabel, node.nodeType || "fullnode"].map((t, i) => <span key={i} style={{ fontSize: 9, padding: "2px 8px", borderRadius: 5, background: "rgba(255,255,255,0.04)", color: "rgba(255,255,255,0.4)", border: "1px solid rgba(255,255,255,0.05)" }}>{t}</span>)}
+          {[clientLabel, node.nodeType || "fullnode"].map((t, i) => <span key={i} style={{ fontSize: 12, padding: "2px 8px", borderRadius: 5, background: 'var(--bg-input)', color: 'var(--text-secondary)', border: "1px solid rgba(255,255,255,0.05)" }}>{t}</span>)}
         </div>
-        <div style={{ background: "rgba(255,255,255,0.02)", borderRadius: 13, padding: "12px 14px", marginBottom: 11, border: "1px solid rgba(255,255,255,0.04)" }}>
+        <div style={{ background: 'var(--bg-input)', borderRadius: 13, padding: "12px 14px", marginBottom: 11, border: "1px solid rgba(255,255,255,0.04)" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 8 }}>
-            <span style={{ fontSize: 8, fontWeight: 600, color: "rgba(255,255,255,0.28)", letterSpacing: ".1em" }}>BLOCK HEIGHT</span>
+            <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', letterSpacing: ".1em" }}>BLOCK HEIGHT</span>
             <span style={{ fontSize: 20, fontWeight: 700, letterSpacing: "-0.03em", fontFamily: "'Outfit',sans-serif" }}>{node.blockHeight.toLocaleString()}</span>
           </div>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <span style={{ fontSize: 8, fontWeight: 600, color: "rgba(255,255,255,0.28)", letterSpacing: ".1em" }}>SYNC</span>
+            <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', letterSpacing: ".1em" }}>SYNC</span>
             <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-              <div style={{ width: 48, height: 3, borderRadius: 2, background: "rgba(255,255,255,0.06)", overflow: "hidden" }}>
-                <div style={{ height: "100%", width: `${Math.max(node.syncPercent, 2)}%`, borderRadius: 2, background: `linear-gradient(90deg,${sc},${sc}aa)`, animation: "barGrow 1.5s ease forwards", transformOrigin: "left" }} />
+              <div style={{ width: 48, height: 3, borderRadius: 2, background: 'var(--bg-input)', overflow: "hidden" }}>
+                <div style={{ height: "100%", width: `${Math.max(node.syncPercent, 2)}%`, borderRadius: 2, background: `linear-gradient(90deg,${sc},color-mix(in srgb, ${sc} 67%, transparent))`, animation: "barGrow 1.5s ease forwards", transformOrigin: "left" }} />
               </div>
-              <span style={{ fontSize: 11, fontWeight: 700, color: sc, fontFamily: "'JetBrains Mono',monospace" }}>{node.syncPercent.toFixed(1)}%</span>
+              <span style={{ fontSize: 12, fontWeight: 700, color: sc, fontFamily: "'JetBrains Mono',monospace" }}>{node.syncPercent.toFixed(1)}%</span>
             </div>
           </div>
         </div>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", marginBottom: 11 }}>
           <div style={{ display: "flex", gap: 14 }}>
             {[["PEERS", node.peerCount], ["PEAK", peak.toLocaleString()]].map(([l, v]) => (
-              <div key={l as string}><div style={{ fontSize: 8, color: "rgba(255,255,255,0.24)", marginBottom: 2, letterSpacing: ".08em", fontWeight: 600 }}>{l}</div><div style={{ fontSize: 14, fontWeight: 700 }}>{v}</div></div>
+              <div key={l as string}><div style={{ fontSize: 12, color: 'var(--text-secondary)', marginBottom: 2, letterSpacing: ".08em", fontWeight: 600 }}>{l}</div><div style={{ fontSize: 14, fontWeight: 700 }}>{v}</div></div>
             ))}
           </div>
           <Sparkline data={spark} color={sc} />
@@ -160,8 +160,8 @@ function NodeCard({ node, index }: { node: NodeData; index: number }) {
         <ResourceBar value={mem} color={mem > 90 ? "#FF453A" : mem > 70 ? "#FF9F0A" : "#0A84FF"} icon="◻" />
         <ResourceBar value={disk} color={disk > 90 ? "#FF453A" : disk > 70 ? "#FF9F0A" : "#30D158"} icon="▪" />
         <div style={{ display: "flex", justifyContent: "space-between", marginTop: 11 }}>
-          <span style={{ fontSize: 9, color: "rgba(255,255,255,0.2)", fontFamily: "'JetBrains Mono',monospace" }}>{osLabel}</span>
-          <span style={{ fontSize: 9, color: "rgba(255,255,255,0.2)" }}>{ago}</span>
+          <span style={{ fontSize: 12, color: 'var(--text-secondary)', fontFamily: "'JetBrains Mono',monospace" }}>{osLabel}</span>
+          <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{ago}</span>
         </div>
       </div>
     </GlassCard>
@@ -240,7 +240,7 @@ export default function SkyNetV2Dashboard() {
   if (loading) return (
     <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "60vh", flexDirection: "column", gap: 16 }}>
       <div style={{ width: 36, height: 36, borderRadius: "50%", border: "2px solid rgba(0,212,255,0.2)", borderTop: "2px solid rgba(0,212,255,0.8)", animation: "spin 1s linear infinite" }} />
-      <span style={{ color: "rgba(255,255,255,0.3)", fontSize: 13 }}>Loading fleet…</span>
+      <span style={{ color: 'var(--text-secondary)', fontSize: 13 }}>Loading fleet…</span>
     </div>
   );
 
@@ -262,7 +262,7 @@ export default function SkyNetV2Dashboard() {
     <>
       <style>{`
         .hex-item{display:flex;flex-direction:column;align-items:center;gap:6px;padding:14px 10px;background:rgba(255,255,255,0.02);border-radius:13px;border:1px solid rgba(255,255,255,0.04);min-width:60px;flex:1}
-        .hex-row{display:flex;gap:8px;margin-bottom:22px;opacity:0;animation:fadeUp .7s ease .2s forwards;flex-wrap:wrap}
+        .hex-row{display:flex;gap:8px;margin-bottom:22px;opacity:1;flex-wrap:wrap}
         @media(max-width:640px){.hex-item{min-width:calc(33.33% - 6px);flex:none}.hex-row{gap:5px}}
       `}</style>
 
@@ -271,7 +271,7 @@ export default function SkyNetV2Dashboard() {
         <div role="alert" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, padding: "10px 14px", marginBottom: 14, borderRadius: 10, background: "rgba(255,69,58,0.08)", border: "1px solid rgba(255,69,58,0.25)", flexWrap: "wrap" }}>
           <span style={{ fontSize: 12, color: "#FF453A" }}>Unable to refresh fleet status: {error}. Showing last known data.</span>
           <button onClick={() => fetchFleet()}
-            style={{ padding: "5px 12px", borderRadius: 8, background: "rgba(255,69,58,0.1)", border: "1px solid rgba(255,69,58,0.3)", color: "#FF453A", fontSize: 11, fontWeight: 600, cursor: "pointer" }}>
+            style={{ padding: "5px 12px", borderRadius: 8, background: "rgba(255,69,58,0.1)", border: "1px solid rgba(255,69,58,0.3)", color: "#FF453A", fontSize: 12, fontWeight: 600, cursor: "pointer" }}>
             ↺ Retry
           </button>
         </div>
@@ -298,55 +298,55 @@ export default function SkyNetV2Dashboard() {
         <HexIndicator value={offline} max={total} color="#FF453A" label="Offline" />
         <HexIndicator value={totalPeers} max={Math.max(totalPeers, 100)} color="rgba(255,255,255,0.3)" label="Peers" />
         <div className="hex-item" style={{ background: "rgba(255,159,10,0.04)", borderColor: "rgba(255,159,10,0.1)" }}>
-          <span style={{ fontSize: 22, fontWeight: 800, color: "#FF9F0A", letterSpacing: "-0.04em" }}>{avgSync.toFixed(1)}<span style={{ fontSize: 11, opacity: .6 }}>%</span></span>
-          <span style={{ fontSize: 9, color: "rgba(255,159,10,0.5)" }}>Avg Sync</span>
+          <span style={{ fontSize: 22, fontWeight: 800, color: "#FF9F0A", letterSpacing: "-0.04em" }}>{avgSync.toFixed(1)}<span style={{ fontSize: 12, opacity: .6 }}>%</span></span>
+          <span style={{ fontSize: 12, color: "rgba(255,159,10,0.5)" }}>Avg Sync</span>
         </div>
       </div>
 
       {/* Charts */}
       <div className="v2-grid-3" style={{ marginBottom: 22 }}>
         <GlassCard delay={0.3} style={{ padding: 20 }}>
-          <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 16, color: "rgba(255,255,255,0.9)" }}>Client Distribution</div>
+          <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 16, color: 'var(--text-secondary)' }}>Client Distribution</div>
           <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
-            <DonutChart data={clientData.length > 0 ? clientData : [{ name: "–", value: 1, color: "rgba(255,255,255,0.1)" }]} />
+            <DonutChart data={clientData.length > 0 ? clientData : [{ name: "–", value: 1, color: 'var(--text-secondary)' }]} />
             <div style={{ display: "flex", flexDirection: "column", gap: 9, flex: 1, minWidth: 80 }}>
-              {clientData.map((d, i) => <div key={i} style={{ display: "flex", alignItems: "center", gap: 7 }}><div style={{ width: 7, height: 7, borderRadius: 2, background: d.color }} /><span style={{ fontSize: 11, color: "rgba(255,255,255,0.45)", flex: 1 }}>{d.name}</span><span style={{ fontSize: 14, fontWeight: 700 }}>{d.value}</span></div>)}
+              {clientData.map((d, i) => <div key={i} style={{ display: "flex", alignItems: "center", gap: 7 }}><div style={{ width: 7, height: 7, borderRadius: 2, background: d.color }} /><span style={{ fontSize: 12, color: 'var(--text-secondary)', flex: 1 }}>{d.name}</span><span style={{ fontSize: 14, fontWeight: 700 }}>{d.value}</span></div>)}
             </div>
           </div>
         </GlassCard>
 
         <GlassCard delay={0.35} style={{ padding: 20 }}>
-          <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 16, color: "rgba(255,255,255,0.9)" }}>OS Distribution</div>
+          <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 16, color: 'var(--text-secondary)' }}>OS Distribution</div>
           <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
             <DonutChart data={osData.length > 0 ? osData : [{ name: "Linux", value: total, color: "#64D2FF" }]} size={120} />
             <div style={{ flex: 1, minWidth: 70 }}>
-              {osData.map((os, i) => <div key={i} style={{ display: "flex", alignItems: "center", gap: 7, marginBottom: 9 }}><span style={{ fontSize: 14 }}>{os.name === 'Ubuntu' ? '🐧' : '🐳'}</span><div><div style={{ fontSize: 12, fontWeight: 700 }}>{os.name}</div><div style={{ fontSize: 10, color: "rgba(255,255,255,0.3)" }}>{os.value} nodes</div></div></div>)}
+              {osData.map((os, i) => <div key={i} style={{ display: "flex", alignItems: "center", gap: 7, marginBottom: 9 }}><span style={{ fontSize: 14 }}>{os.name === 'Ubuntu' ? '🐧' : '🐳'}</span><div><div style={{ fontSize: 12, fontWeight: 700 }}>{os.name}</div><div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{os.value} nodes</div></div></div>)}
             </div>
           </div>
         </GlassCard>
 
         <GlassCard delay={0.4} style={{ padding: 20 }}>
-          <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 16, color: "rgba(255,255,255,0.9)" }}>Fleet by Network</div>
+          <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 16, color: 'var(--text-secondary)' }}>Fleet by Network</div>
           <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
             {/* #826: one row per chain id actually reporting (favourites
                 first), not a fixed Mainnet/Apothem/Devnet triple — a chain
                 like 34093 used to have no row here at all. */}
             {chainGroups.length === 0 ? (
-              <div style={{ fontSize: 12, color: "rgba(255,255,255,0.22)" }}>No chains reporting</div>
+              <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>No chains reporting</div>
             ) : chainGroups.map((g) => (
               <div key={g.chainId} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "10px 13px", borderRadius: 11, background: `${g.color}08`, border: `1px solid ${g.color}14` }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
                   <div style={{ width: 6, height: 6, borderRadius: 2, background: g.color }} />
-                  <span style={{ fontSize: 12, color: "rgba(255,255,255,0.8)" }}>{g.label}</span>
+                  <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{g.label}</span>
                 </div>
-                <span style={{ fontSize: 17, fontWeight: 800, color: "white" }}>{g.count}</span>
+                <span style={{ fontSize: 17, fontWeight: 800, color: 'var(--text-primary)' }}>{g.count}</span>
               </div>
             ))}
           </div>
           {chainGroups[0] && (
             <div style={{ marginTop: 11 }}>
-              <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 5 }}><span style={{ fontSize: 9, color: "rgba(255,255,255,0.25)" }}>{chainGroups[0].label} Sync</span><span style={{ fontSize: 10, fontWeight: 700, color: "#FF9F0A", fontFamily: "'JetBrains Mono',monospace" }}>{chainGroups[0].syncAvg.toFixed(1)}%</span></div>
-              <div style={{ height: 4, borderRadius: 2, background: "rgba(255,255,255,0.04)", overflow: "hidden" }}><div style={{ width: `${Math.max(chainGroups[0].syncAvg, 0.5)}%`, minWidth: 6, height: "100%", borderRadius: 2, background: "linear-gradient(90deg,#FF9F0A,#FFD60A)", animation: "barGrow 1.5s ease forwards", transformOrigin: "left" }} /></div>
+              <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 5 }}><span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{chainGroups[0].label} Sync</span><span style={{ fontSize: 12, fontWeight: 700, color: "#FF9F0A", fontFamily: "'JetBrains Mono',monospace" }}>{chainGroups[0].syncAvg.toFixed(1)}%</span></div>
+              <div style={{ height: 4, borderRadius: 2, background: 'var(--bg-input)', overflow: "hidden" }}><div style={{ width: `${Math.max(chainGroups[0].syncAvg, 0.5)}%`, minWidth: 6, height: "100%", borderRadius: 2, background: "linear-gradient(90deg,#FF9F0A,#FFD60A)", animation: "barGrow 1.5s ease forwards", transformOrigin: "left" }} /></div>
             </div>
           )}
         </GlassCard>
@@ -354,12 +354,12 @@ export default function SkyNetV2Dashboard() {
 
       {/* Block Tips — #826: one tile per live chain id, favourites first,
           instead of a fixed Mainnet/Apothem pair. */}
-      <div className="v2-grid-2" style={{ marginBottom: 22, opacity: 0, animation: "fadeUp .7s ease .45s forwards" }}>
+      <div className="v2-grid-2" style={{ marginBottom: 22, opacity: 1 }}>
         {chainGroups.map((g) => (
-          <div key={g.chainId} style={{ background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.05)", borderRadius: 14, padding: "13px 18px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+          <div key={g.chainId} style={{ background: 'var(--bg-input)', border: "1px solid rgba(255,255,255,0.05)", borderRadius: 14, padding: "13px 18px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
               <svg width="13" height="13" viewBox="0 0 16 16"><polygon points="8,1 14,5 14,11 8,15 2,11 2,5" fill="none" stroke="rgba(0,212,255,0.3)" strokeWidth="1" /></svg>
-              <div><div style={{ fontSize: 10, color: "rgba(255,255,255,0.3)", marginBottom: 1 }}>{g.label} Tip</div><span style={{ fontSize: 9, fontFamily: "'JetBrains Mono',monospace", color: "rgba(0,212,255,0.35)" }}>{`chain:${g.chainId}`}</span></div>
+              <div><div style={{ fontSize: 12, color: 'var(--text-secondary)', marginBottom: 1 }}>{g.label} Tip</div><span style={{ fontSize: 12, fontFamily: "'JetBrains Mono',monospace", color: 'var(--accent-blue)' }}>{`chain:${g.chainId}`}</span></div>
             </div>
             <span style={{ fontSize: 17, fontWeight: 800, letterSpacing: "-0.03em" }}>{g.tip > 0 ? g.tip.toLocaleString() : "—"}</span>
           </div>
@@ -373,20 +373,20 @@ export default function SkyNetV2Dashboard() {
             <div style={{ width: 7, height: 7, borderRadius: "50%", background: "#30D158", animation: "pulse 2.5s ease infinite" }} />
             <span style={{ fontSize: 13, fontWeight: 600 }}>Active Incidents</span>
           </div>
-          <span style={{ fontSize: 10, fontWeight: 600, padding: "4px 13px", borderRadius: 14, background: "rgba(48,209,88,0.08)", color: "rgba(48,209,88,0.7)", border: "1px solid rgba(48,209,88,0.15)" }}>All clear</span>
+          <span style={{ fontSize: 12, fontWeight: 600, padding: "4px 13px", borderRadius: 14, background: "rgba(48,209,88,0.08)", color: "rgba(48,209,88,0.7)", border: "1px solid rgba(48,209,88,0.15)" }}>All clear</span>
         </div>
       </GlassCard>
 
       {/* Nodes */}
-      <div style={{ opacity: 0, animation: "fadeUp .7s ease .55s forwards" }}>
+      <div style={{ opacity: 1 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16, flexWrap: "wrap", gap: 10 }}>
           <div style={{ display: "flex", alignItems: "baseline", gap: 9 }}>
             <h2 style={{ fontSize: 20, fontWeight: 800, letterSpacing: "-0.03em", background: "linear-gradient(135deg,white 70%,rgba(0,212,255,0.5))", WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent" }}>Nodes</h2>
-            <span style={{ fontSize: 11, color: "rgba(255,255,255,0.25)" }}>{filteredNodes.length} of {total}</span>
+            <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{filteredNodes.length} of {total}</span>
           </div>
-          <div style={{ display: "flex", gap: 3, background: "rgba(255,255,255,0.03)", borderRadius: 11, padding: 3, border: "1px solid rgba(255,255,255,0.05)" }}>
+          <div style={{ display: "flex", gap: 3, background: 'var(--bg-input)', borderRadius: 11, padding: 3, border: "1px solid rgba(255,255,255,0.05)" }}>
             {["all", "healthy", "syncing", "offline"].map(f => (
-              <button key={f} onClick={() => setActiveFilter(f)} style={{ padding: "5px 11px", borderRadius: 8, border: "none", background: activeFilter === f ? "rgba(0,212,255,0.12)" : "transparent", color: activeFilter === f ? "rgba(0,212,255,0.9)" : "rgba(255,255,255,0.3)", fontSize: 11, fontWeight: 500, cursor: "pointer", fontFamily: "'Outfit',sans-serif", textTransform: "capitalize" as const }}>{f === "all" ? `All ${total}` : f}</button>
+              <button key={f} onClick={() => setActiveFilter(f)} style={{ padding: "5px 11px", borderRadius: 8, border: "none", background: activeFilter === f ? "rgba(0,212,255,0.12)" : "transparent", color: activeFilter === f ? "var(--accent-blue)" : "var(--text-secondary)", fontSize: 12, fontWeight: 500, cursor: "pointer", fontFamily: "'Outfit',sans-serif", textTransform: "capitalize" as const }}>{f === "all" ? `All ${total}` : f}</button>
             ))}
           </div>
         </div>

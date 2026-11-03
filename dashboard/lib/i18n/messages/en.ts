@@ -44,18 +44,18 @@ export const en = {
   'sidebar.registerNow': 'Register now',
 
   // nav groups
-  'nav.group.monitor': '// monitor',
-  'nav.group.respond': '// respond',
-  'nav.group.analyze': '// analyze',
-  'nav.group.operate': '// operate',
-  'nav.group.public': '// public',
+  'nav.group.monitor': 'Monitor',
+  'nav.group.respond': 'Respond',
+  'nav.group.analyze': 'Analyze',
+  'nav.group.operate': 'Operate',
+  'nav.group.public': 'Explore',
 
   // nav items (key = nav.<item id>)
   'nav.dashboard': 'Dashboard',
   'nav.nodes': 'SkyNet Nodes',
   'nav.fleet': 'Fleet',
-  'nav.network': 'Network Stats',
-  'nav.stats': 'Stats',
+  'nav.network': 'Network overview',
+  'nav.stats': 'Live stats',
   'nav.peers': 'Peers',
   'nav.masternodes': 'Masternodes',
   'nav.validator-health': 'Validator Health',
@@ -91,7 +91,7 @@ export const en = {
   'nav.marketplace': 'Marketplace',
 
   // stats page
-  'stats.title': 'Stats',
+  'stats.title': 'Live stats',
   'stats.feedInterrupted': 'Live feed interrupted',
   'stats.nodes': 'Nodes',
 

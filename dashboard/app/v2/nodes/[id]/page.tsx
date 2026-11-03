@@ -16,30 +16,30 @@ function timeAgo(ts: string) {
 }
 
 function resourceColor(v: number) {
-  if (v < 50) return '#30D158';
-  if (v < 80) return '#FF9F0A';
-  return '#FF453A';
+  if (v < 50) return 'var(--success)';
+  if (v < 80) return 'var(--warning)';
+  return 'var(--critical)';
 }
 
 function statusColor(s: string) {
-  if (s === 'healthy') return '#30D158';
-  if (s === 'syncing') return '#0AD4FF';
-  if (s === 'degraded') return '#FF9F0A';
-  return '#FF453A';
+  if (s === 'healthy') return 'var(--success)';
+  if (s === 'syncing') return 'var(--accent-blue)';
+  if (s === 'degraded') return 'var(--warning)';
+  return 'var(--critical)';
 }
 
 function MetricCard({ label, value, sub, color }: { label: string; value: string | number; sub?: string; color?: string }) {
   return (
     <div className="glass-card" style={{ padding: 18, animationDelay: '0.1s' }}>
-      <div style={{ fontSize: 9, fontWeight: 600, color: 'var(--text-tertiary)', letterSpacing: '.1em', marginBottom: 8 }}>{label}</div>
+      <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', letterSpacing: '.1em', marginBottom: 8 }}>{label}</div>
       <div style={{ fontSize: 24, fontWeight: 800, letterSpacing: '-0.04em', color: color || 'white' }}>{value}</div>
-      {sub && <div style={{ fontSize: 11, color: 'var(--text-tertiary)', marginTop: 4 }}>{sub}</div>}
+      {sub && <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}>{sub}</div>}
     </div>
   );
 }
 
-function Sparkline({ data, color = '#0AD4FF', height = 40 }: { data: number[]; color?: string; height?: number }) {
-  if (!data || data.length < 2) return <div style={{ height, background: 'rgba(255,255,255,0.02)', borderRadius: 6 }} />;
+function Sparkline({ data, color = 'var(--accent-blue)', height = 40 }: { data: number[]; color?: string; height?: number }) {
+  if (!data || data.length < 2) return <div style={{ height, background: 'var(--bg-input)', borderRadius: 6 }} />;
   const min = Math.min(...data);
   const max = Math.max(...data);
   const range = max - min || 1;
@@ -57,10 +57,10 @@ function ResourceBar({ label, value }: { label: string; value: number }) {
   return (
     <div style={{ marginBottom: 14 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
-        <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{label}</span>
-        <span style={{ fontSize: 11, fontWeight: 700, color: c }}>{value.toFixed(1)}%</span>
+        <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{label}</span>
+        <span style={{ fontSize: 12, fontWeight: 700, color: c }}>{value.toFixed(1)}%</span>
       </div>
-      <div style={{ height: 5, background: 'var(--border-subtle)', borderRadius: 3, overflow: 'hidden' }}>
+      <div style={{ height: 5, background: 'var(--bg-input)', borderRadius: 3, overflow: 'hidden' }}>
         <div style={{ height: '100%', width: `${Math.min(value, 100)}%`, background: c, borderRadius: 3, transition: 'width 0.5s ease', transformOrigin: 'left', animation: 'barGrow 0.8s ease forwards' }} />
       </div>
     </div>
@@ -137,8 +137,8 @@ export default function V2NodeDetailPage() {
     return (
       <div style={{ textAlign: 'center', padding: 60 }}>
         <div style={{ fontSize: 40, marginBottom: 16 }}>⚠️</div>
-        <div style={{ fontSize: 16, color: '#FF453A', marginBottom: 12 }}>{error || 'Node not found'}</div>
-        <Link href="/v2/nodes" style={{ color: '#0AD4FF', fontSize: 13 }}>← Back to Nodes</Link>
+        <div style={{ fontSize: 16, color: 'var(--critical)', marginBottom: 12 }}>{error || 'Node not found'}</div>
+        <Link href="/v2/nodes" style={{ color: 'var(--accent-blue)', fontSize: 13 }}>← Back to Nodes</Link>
       </div>
     );
   }
@@ -154,8 +154,8 @@ export default function V2NodeDetailPage() {
   return (
     <div>
       {/* Back + Header */}
-      <div style={{ marginBottom: 24, opacity: 0, animation: 'fadeUp .8s ease .1s forwards' }}>
-        <Link href="/v2/nodes" style={{ color: 'rgba(0,212,255,0.7)', fontSize: 12, textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 4, marginBottom: 16 }}>
+      <div style={{ marginBottom: 24, opacity: 1 }}>
+        <Link href="/v2/nodes" style={{ color: 'var(--accent-blue)', fontSize: 12, textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 4, marginBottom: 16 }}>
           ← Back to Nodes
         </Link>
         <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
@@ -167,18 +167,18 @@ export default function V2NodeDetailPage() {
               {nodeData.name}
             </h1>
             <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginTop: 4, flexWrap: 'wrap' }}>
-              <span style={{ fontSize: 11, color: 'var(--text-tertiary)', fontFamily: "'JetBrains Mono',monospace" }}>{nodeData.host}</span>
+              <span style={{ fontSize: 12, color: 'var(--text-secondary)', fontFamily: "'JetBrains Mono',monospace" }}>{nodeData.host}</span>
               <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
                 <div style={{ width: 7, height: 7, borderRadius: '50%', background: sc, animation: (s.status || nodeData.status) !== 'healthy' ? 'pulse 2s ease infinite' : 'none' }} />
-                <span style={{ fontSize: 10, color: sc, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.06em' }}>{s.status || nodeData.status}</span>
+                <span style={{ fontSize: 12, color: sc, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.06em' }}>{s.status || nodeData.status}</span>
               </div>
-              <span style={{ fontSize: 10, padding: '2px 8px', borderRadius: 6, background: 'var(--bg-hover)', color: 'var(--text-secondary)', border: '1px solid rgba(255,255,255,0.06)', textTransform: 'capitalize' }}>
+              <span style={{ fontSize: 12, padding: '2px 8px', borderRadius: 6, background: 'var(--bg-input)', color: 'var(--text-secondary)', border: '1px solid rgba(255,255,255,0.06)', textTransform: 'capitalize' }}>
                 {s.clientType || nodeData.clientType || nodeData.client_type || 'unknown'}
               </span>
             </div>
           </div>
           {activeAlerts.length > 0 && (
-            <div style={{ marginLeft: 'auto', padding: '4px 12px', borderRadius: 8, background: 'rgba(255,69,58,0.1)', border: '1px solid rgba(255,69,58,0.2)', fontSize: 11, color: '#FF453A', fontWeight: 600 }}>
+            <div style={{ marginLeft: 'auto', padding: '4px 12px', borderRadius: 8, background: 'rgba(255,69,58,0.1)', border: '1px solid rgba(255,69,58,0.2)', fontSize: 12, color: 'var(--critical)', fontWeight: 600 }}>
               {activeAlerts.length} active alert{activeAlerts.length > 1 ? 's' : ''}
             </div>
           )}
@@ -188,7 +188,7 @@ export default function V2NodeDetailPage() {
       {/* Key Metrics */}
       <div className="v2-grid-4" style={{ marginBottom: 16 }}>
         <MetricCard label="BLOCK HEIGHT" value={(s.blockHeight || nodeData.blockHeight || 0).toLocaleString()} color="#0AD4FF" />
-        <MetricCard label="SYNC" value={`${(s.syncPercent || nodeData.syncPercent || 0).toFixed(2)}%`} color={s.syncPercent >= 99.9 ? '#30D158' : '#FF9F0A'} />
+        <MetricCard label="SYNC" value={`${(s.syncPercent || nodeData.syncPercent || 0).toFixed(2)}%`} color={s.syncPercent >= 99.9 ? 'var(--success)' : 'var(--warning)'} />
         <MetricCard label="PEERS" value={s.peerCount || nodeData.peerCount || 0} color="#30D158" />
         <MetricCard label="LAST SEEN" value={timeAgo(s.lastSeen || nodeData.lastSeen || new Date().toISOString())} color="rgba(255,255,255,0.7)" />
       </div>
@@ -196,31 +196,31 @@ export default function V2NodeDetailPage() {
       {/* Resource Usage + Sparklines */}
       <div className="v2-grid-2" style={{ marginBottom: 16 }}>
         <div className="glass-card" style={{ padding: 20, animationDelay: '0.15s' }}>
-          <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 16, letterSpacing: '.06em' }}>RESOURCE USAGE</div>
+          <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 16, letterSpacing: '.06em' }}>RESOURCE USAGE</div>
           <ResourceBar label="CPU" value={s.cpuPercent || nodeData.cpuPercent || 0} />
           <ResourceBar label="Memory" value={s.memoryPercent || nodeData.memoryPercent || 0} />
           <ResourceBar label="Disk" value={s.diskPercent || nodeData.diskPercent || 0} />
         </div>
 
         <div className="glass-card" style={{ padding: 20, animationDelay: '0.2s' }}>
-          <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 16, letterSpacing: '.06em' }}>TRENDS (6h)</div>
+          <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 16, letterSpacing: '.06em' }}>TRENDS (6h)</div>
           {metrics.length > 0 ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               <div>
-                <div style={{ fontSize: 10, color: 'rgba(0,212,255,0.6)', marginBottom: 4 }}>Block Height</div>
+                <div style={{ fontSize: 12, color: 'var(--accent-blue)', marginBottom: 4 }}>Block Height</div>
                 <Sparkline data={blockSpark} color="#0AD4FF" height={36} />
               </div>
               <div>
-                <div style={{ fontSize: 10, color: 'rgba(48,209,88,0.6)', marginBottom: 4 }}>Peer Count</div>
+                <div style={{ fontSize: 12, color: 'rgba(48,209,88,0.6)', marginBottom: 4 }}>Peer Count</div>
                 <Sparkline data={peerSpark} color="#30D158" height={36} />
               </div>
               <div>
-                <div style={{ fontSize: 10, color: 'rgba(255,159,10,0.6)', marginBottom: 4 }}>CPU %</div>
+                <div style={{ fontSize: 12, color: 'rgba(255,159,10,0.6)', marginBottom: 4 }}>CPU %</div>
                 <Sparkline data={cpuSpark} color="#FF9F0A" height={36} />
               </div>
             </div>
           ) : (
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: 120, color: 'rgba(255,255,255,0.2)', fontSize: 12 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: 120, color: 'var(--text-secondary)', fontSize: 12 }}>
               No metrics history available
             </div>
           )}
@@ -231,21 +231,21 @@ export default function V2NodeDetailPage() {
       <div className="v2-grid-2" style={{ marginBottom: 16 }}>
         {/* Incidents */}
         <div className="glass-card" style={{ padding: 20, animationDelay: '0.25s' }}>
-          <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 16, letterSpacing: '.06em' }}>INCIDENTS</div>
+          <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 16, letterSpacing: '.06em' }}>INCIDENTS</div>
           {alerts.length === 0 ? (
             <div style={{ textAlign: 'center', padding: '20px 0', color: 'rgba(48,209,88,0.7)', fontSize: 12 }}>✓ No incidents</div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 260, overflowY: 'auto' }}>
               {alerts.map((a: any, i) => {
-                const sc2 = a.severity === 'critical' ? '#FF453A' : a.severity === 'warning' ? '#FF9F0A' : '#0A84FF';
+                const sc2 = a.severity === 'critical' ? 'var(--critical)' : a.severity === 'warning' ? 'var(--warning)' : '#0A84FF';
                 return (
                   <div key={i} style={{ padding: '10px 12px', borderRadius: 10, background: `${sc2}08`, border: `1px solid ${sc2}20` }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
-                      <span style={{ fontSize: 9, fontWeight: 700, color: sc2, textTransform: 'uppercase', letterSpacing: '.06em' }}>{a.severity}</span>
-                      <span style={{ fontSize: 9, color: 'rgba(255,255,255,0.25)' }}>{timeAgo(a.detected_at || new Date().toISOString())}</span>
+                      <span style={{ fontSize: 12, fontWeight: 700, color: sc2, textTransform: 'uppercase', letterSpacing: '.06em' }}>{a.severity}</span>
+                      <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{timeAgo(a.detected_at || new Date().toISOString())}</span>
                     </div>
-                    <div style={{ fontSize: 12, color: 'rgba(255,255,255,0.8)' }}>{a.title}</div>
-                    {a.description && <div style={{ fontSize: 11, color: 'var(--text-tertiary)', marginTop: 3 }}>{a.description}</div>}
+                    <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{a.title}</div>
+                    {a.description && <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 3 }}>{a.description}</div>}
                   </div>
                 );
               })}
@@ -255,18 +255,18 @@ export default function V2NodeDetailPage() {
 
         {/* Peers */}
         <div className="glass-card" style={{ padding: 20, animationDelay: '0.3s' }}>
-          <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 16, letterSpacing: '.06em' }}>PEERS ({peers.length})</div>
+          <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 16, letterSpacing: '.06em' }}>PEERS ({peers.length})</div>
           {peers.length === 0 ? (
-            <div style={{ textAlign: 'center', padding: '20px 0', color: 'rgba(255,255,255,0.2)', fontSize: 12 }}>No peers discovered</div>
+            <div style={{ textAlign: 'center', padding: '20px 0', color: 'var(--text-secondary)', fontSize: 12 }}>No peers discovered</div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 260, overflowY: 'auto' }}>
               {peers.slice(0, 20).map((p: any, i) => (
-                <div key={i} style={{ padding: '8px 10px', borderRadius: 8, background: 'var(--bg-card)', border: '1px solid rgba(255,255,255,0.06)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div key={i} style={{ padding: '8px 10px', borderRadius: 8, background: 'var(--bg-input)', border: '1px solid rgba(255,255,255,0.06)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <div>
-                    <div style={{ fontSize: 11, color: 'rgba(255,255,255,0.7)', fontFamily: "'JetBrains Mono',monospace' "}}>{p.ip || p.enode?.slice(0, 20) || 'unknown'}</div>
-                    <div style={{ fontSize: 10, color: 'var(--text-tertiary)', marginTop: 1 }}>{p.clientType || 'unknown'}</div>
+                    <div style={{ fontSize: 12, color: 'var(--text-secondary)', fontFamily: "'JetBrains Mono',monospace' "}}>{p.ip || p.enode?.slice(0, 20) || 'unknown'}</div>
+                    <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 1 }}>{p.clientType || 'unknown'}</div>
                   </div>
-                  <div style={{ fontSize: 10, color: '#0AD4FF', fontFamily: "'JetBrains Mono',monospace" }}>{(p.blockHeight || 0).toLocaleString()}</div>
+                  <div style={{ fontSize: 12, color: 'var(--accent-blue)', fontFamily: "'JetBrains Mono',monospace" }}>{(p.blockHeight || 0).toLocaleString()}</div>
                 </div>
               ))}
             </div>
@@ -276,7 +276,7 @@ export default function V2NodeDetailPage() {
 
       {/* System Info */}
       <div className="glass-card" style={{ padding: 20, animationDelay: '0.35s' }}>
-        <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 16, letterSpacing: '.06em' }}>SYSTEM INFORMATION</div>
+        <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 16, letterSpacing: '.06em' }}>SYSTEM INFORMATION</div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: 12 }}>
           {[
             { label: 'Node ID', value: nodeData.id?.slice(0, 16) + '...' },
@@ -286,9 +286,9 @@ export default function V2NodeDetailPage() {
             { label: 'Node Type', value: nodeData.nodeType || s.nodeType || '—' },
             { label: 'Peak Block', value: (nodeData.peakBlock || s.peakBlock || 0).toLocaleString() },
           ].map((item, i) => (
-            <div key={i} style={{ padding: '10px 12px', borderRadius: 10, background: 'var(--bg-card)', border: '1px solid rgba(255,255,255,0.06)' }}>
-              <div style={{ fontSize: 9, color: 'rgba(255,255,255,0.25)', marginBottom: 4, letterSpacing: '.08em', textTransform: 'uppercase' }}>{item.label}</div>
-              <div style={{ fontSize: 12, color: 'rgba(255,255,255,0.8)', fontWeight: 600, fontFamily: "'JetBrains Mono',monospace", wordBreak: 'break-all' }}>{item.value}</div>
+            <div key={i} style={{ padding: '10px 12px', borderRadius: 10, background: 'var(--bg-input)', border: '1px solid rgba(255,255,255,0.06)' }}>
+              <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginBottom: 4, letterSpacing: '.08em', textTransform: 'uppercase' }}>{item.label}</div>
+              <div style={{ fontSize: 12, color: 'var(--text-secondary)', fontWeight: 600, fontFamily: "'JetBrains Mono',monospace", wordBreak: 'break-all' }}>{item.value}</div>
             </div>
           ))}
         </div>
@@ -296,4 +296,3 @@ export default function V2NodeDetailPage() {
     </div>
   );
 }
-

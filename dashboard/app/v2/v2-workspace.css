@@ -1,0 +1,16 @@
+/* Keep the v2 grids while sharing workspace surfaces and controls. */
+.v2-workspace { color: var(--text-primary); font-family: var(--font-sans); min-width: 0; }
+.v2-workspace .glass-card { background: var(--bg-card); border: 1px solid var(--border-card); border-radius: var(--workspace-radius); position: relative; overflow: hidden; }
+.v2-workspace .glass-card:hover { border-color: var(--border-input); }
+.v2-workspace :is(.v2-grid-2, .v2-grid-3, .v2-grid-4) { display: grid; gap: 16px; }
+.v2-workspace .v2-grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.v2-workspace .v2-grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.v2-workspace .v2-grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.v2-workspace .v2-nodes-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 16px; }
+.v2-workspace .status-healthy { color: var(--success); }
+.v2-workspace .status-syncing { color: var(--accent-blue); }
+.v2-workspace .status-degraded { color: var(--warning); }
+.v2-workspace .status-offline { color: var(--critical); }
+.v2-workspace .badge { font-size: 12px; font-weight: 600; padding: 4px 8px; border-radius: 6px; }
+@media (max-width: 1000px) { .v2-workspace :is(.v2-grid-3, .v2-grid-4) { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) { .v2-workspace :is(.v2-grid-2, .v2-grid-3, .v2-grid-4) { grid-template-columns: 1fr; } }

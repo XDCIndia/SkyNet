@@ -2,7 +2,6 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { useI18n } from '@/components/I18nProvider';
-import { Activity } from 'lucide-react';
 import DashboardLayout from '@/components/DashboardLayout';
 import StatsNodeTable, { resolveNodeVerdict } from '@/components/stats/StatsNodeTable';
 import FleetVerdictPanel from '@/components/stats/FleetVerdictPanel';
@@ -21,7 +20,6 @@ import { LoadingState } from '@/components/ui/LoadingState';
 import { useWebSocket } from '@/lib/hooks/useWebSocket';
 import type { StatsNodesPayload } from '@/lib/hooks/useWebSocket';
 import { formatAgo, nodeRowKey } from '@/lib/stats-freshness';
-import { ICON_CARD } from '@/lib/design-tokens';
 import { chainLabel, getChainConfig } from '@/lib/chains';
 import { latestProducerByChain, coinbaseShareCountsByChain } from '@/lib/stats-row';
 import {
@@ -72,7 +70,10 @@ export default function StatsPageContent({
   // the mount effect then applies any ?net= deep link.
   const [selected, setSelected] = useState<number | 'all'>('all');
   useEffect(() => {
-    setSelected(parseNetParam(new URLSearchParams(window.location.search).get('net')));
+    const readNetwork = () => setSelected(parseNetParam(new URLSearchParams(window.location.search).get('net')));
+    readNetwork();
+    window.addEventListener('popstate', readNetwork);
+    return () => window.removeEventListener('popstate', readNetwork);
   }, []);
 
   // RT-SERVER-2: narrow the WS nodes/blocks feed to the selected chain
@@ -90,7 +91,7 @@ export default function StatsPageContent({
     if (value === 'all') params.delete('net');
     else params.set('net', String(value));
     const qs = params.toString();
-    window.history.replaceState(null, '', qs ? `${window.location.pathname}?${qs}` : window.location.pathname);
+    window.history.replaceState(null, '', `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`);
     window.dispatchEvent(new Event('skynet:network-change'));
   };
 
@@ -564,68 +565,36 @@ export default function StatsPageContent({
 
   return (
     <DashboardLayout>
-      <div className="p-4 sm:p-6 space-y-6 max-w-[1600px] mx-auto tracking-[-0.15px]">
+      <div className="stats-workspace">
 
-        {/* ① Network header */}
-        <header className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2.5 min-w-0">
-            <Activity className={`${ICON_CARD} text-[var(--accent-blue)]`} aria-hidden="true" />
-            <h1 className="text-2xl font-medium text-[var(--text-primary)] truncate">
-              {chainName ?? tr('stats.title')}
-            </h1>
-            {chartChainId != null && (
-              <span className="text-sm text-[var(--text-tertiary)] font-mono-nums">chain {chartChainId}</span>
-            )}
-            <span
-              role="status"
-              aria-label={connected ? 'Live connection active' : 'Disconnected — reconnecting'}
-              title={connected ? 'Live' : 'Disconnected'}
-              className={`inline-block w-2 h-2 rounded-full ${
-                connected ? 'bg-[var(--success)] animate-pulse' : 'bg-[var(--critical)]'
-              }`}
-            />
+        <header className="stats-page-header">
+          <div>
+            <span className="workspace-eyebrow">Network monitoring</span>
+            <h1>{chainName ?? tr('stats.title')}</h1>
+            <p>{chartChainId != null ? `Chain ${chartChainId} · Live node and consensus data` : 'A live view of every reporting chain'}</p>
           </div>
-          <div className="flex items-center gap-4">
-            {selected !== 'all' && (
-              <button
-                type="button"
-                onClick={() => handleNetworkChange('all')}
-                className="inline-flex items-center gap-1 text-sm text-[var(--accent-blue)] hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-blue)]"
-              >
-                ← All chains
-              </button>
-            )}
-            {/* aria-live="off": the latency text bumps with every nodes push —
-                a polite live region would re-announce the time forever. The
-                connection dot above (role="status") carries the meaningful
-                connectivity changes. */}
-            <span aria-live="off" className="inline-flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
-              {connected && lastNodesAt != null && now != null ? (
-                <>
-                  {/* key={lastNodesAt} remounts the dot on each arrival so the
-                      pop animation re-runs — a visual heartbeat for the feed. */}
-                  <span
-                    key={lastNodesAt}
-                    aria-hidden="true"
-                    className="inline-block w-1.5 h-1.5 rounded-full bg-[var(--success)] animate-live-pop"
-                  />
-                  LIVE · {formatAgo(now - lastNodesAt)}
-                </>
-              ) : connected ? (
-                'Waiting for first update…'
-              ) : (
-                'Connecting…'
-              )}
-            </span>
+          <div className="flex flex-col gap-3">
+            <label className="stats-network-control">
+              Network
+              <select aria-label="Network" value={selected} onChange={event => handleNetworkChange(parseNetParam(event.target.value))}>
+                <option value="all">All chains</option>
+                {Array.from(new Set([...chainIds, ...(selected === 'all' ? [] : [selected])])).sort((a, b) => a - b).map(id => (
+                  <option key={id} value={id}>{networkLabel(id)} · {id}</option>
+                ))}
+              </select>
+            </label>
+            <div className="stats-feed-status">
+              <span role="status" aria-label={connected ? 'Live connection active' : 'Disconnected — reconnecting'} className={connected ? 'bg-[var(--success)]' : 'bg-[var(--warning)]'} />
+              <span aria-live="off">{connected && lastNodesAt != null && now != null ? `Updated ${formatAgo(now - lastNodesAt)}` : connected ? 'Waiting for the first update' : 'Connecting to the live feed'}</span>
+            </div>
           </div>
         </header>
 
-        <p className="workspace-stats-intro">Check network health. Inspect nodes that need attention. Use consensus and block data to verify the cause.</p>
-        {nodes && <nav className="workspace-stats-nav" aria-label="Stats sections">
-          <a href="#stats-health">Health</a>
-          {chartChainId != null && <a href="#stats-consensus">Consensus</a>}
-          <a href="#stats-nodes">Nodes</a>
-          {chartChainId != null && <a href="#stats-blocks">Blocks and throughput</a>}
+        {nodes && <nav className="stats-section-nav" aria-label="Stats sections">
+          <a href="#stats-health"><span>01</span> Health</a>
+          <a href="#stats-nodes"><span>02</span> Nodes</a>
+          {chartChainId != null && <a href="#stats-consensus"><span>03</span> Consensus</a>}
+          {chartChainId != null && <a href="#stats-blocks"><span>04</span> Blocks</a>}
         </nav>}
 
         {!nodes ? (
@@ -637,7 +606,7 @@ export default function StatsPageContent({
                   {tr('stats.feedInterrupted')}
                 </p>
                 <p className="text-sm text-[var(--text-tertiary)]">
-                  {error} — reconnecting automatically with backoff.
+                  {error} — the feed will reconnect automatically.
                 </p>
                 <button
                   type="button"
@@ -667,7 +636,7 @@ export default function StatsPageContent({
           <>
             {/* ② Health / KPIs */}
             <section aria-labelledby="stats-health" className="space-y-4">
-              <h2 id="stats-health" className="section-label">health</h2>
+              <h2 id="stats-health" className="section-label">Health</h2>
               {/* Fleet verdict line + attention list (#925 step 2) — fleet-wide,
                   independent of `selected`. It answers "is anything wrong right
                   now" before the board answers "where". */}
@@ -715,29 +684,6 @@ export default function StatsPageContent({
               )}
             </section>
 
-            {/* ③ Consensus / forks / BAL — chain-scoped. #955 R5: the XDPoS
-                panel is suppressed on a STALLED chain (its micro-state is moot
-                once Gate 0 already knows the chain is dead and the banner
-                above states it); the fork/BAL strip is block-schedule data and
-                still renders. */}
-            {chartChainId != null && (
-              <section aria-labelledby="stats-consensus" className="space-y-4">
-                <h2 id="stats-consensus" className="section-label">consensus</h2>
-                {!chartChainStalled && (
-                  <XdposConsensusPanel
-                    chainId={chartChainId}
-                    chainLabel={networkLabel(chartChainId)}
-                    blockNumber={bestBlocks[chartChainId] ?? null}
-                    latestProducer={latestProducers[chartChainId]}
-                    coinbaseCounts={coinbasesByChain[chartChainId]}
-                  />
-                )}
-                {/* #1192 G2/G3: active + next fork and the EIP-7928 BAL strip;
-                    renders nothing for chains without a block-gated fork schedule. */}
-                <ForkBalPanel chainId={chartChainId} chainLabel={networkLabel(chartChainId)} />
-              </section>
-            )}
-
             {/* ④ Nodes — client coverage, then the merged node view (#1213:
                 roles, own coinbase, txpool, uptime, last sealed, and the
                 chain's unmonitored masternodes as rows; the chain header band
@@ -750,11 +696,6 @@ export default function StatsPageContent({
                   Single chain: a per-node breakdown — each node's client, sync
                   type and chaindata size (NodeSyncTable), the detail that makes
                   sense once scoped to one chain. */}
-              {selected === 'all' ? (
-                <ClientChainMatrix entries={clientMatrixEntries} chainIds={freshChainIds} />
-              ) : (
-                <NodeSyncTable nodes={filteredNodes} nowMs={now} />
-              )}
               <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl overflow-hidden">
                 {/* #872: listId={selected} is the chain-filter identity signal
                     StatsNodeTable uses to decide when to reset its pagination
@@ -780,7 +721,40 @@ export default function StatsPageContent({
                   recentByChain={blocks?.recent ?? null}
                 />
               </div>
+              <details className="stats-client-details">
+                <summary>Client coverage <span>Compare clients, sync modes, and storage</span></summary>
+                <div>
+              {selected === 'all' ? (
+                <ClientChainMatrix entries={clientMatrixEntries} chainIds={freshChainIds} />
+              ) : (
+                <NodeSyncTable nodes={filteredNodes} nowMs={now} />
+              )}
+                </div>
+              </details>
             </section>
+
+            {/* ③ Consensus / forks / BAL — chain-scoped. #955 R5: the XDPoS
+                panel is suppressed on a STALLED chain (its micro-state is moot
+                once Gate 0 already knows the chain is dead and the banner
+                above states it); the fork/BAL strip is block-schedule data and
+                still renders. */}
+            {chartChainId != null && (
+              <section aria-labelledby="stats-consensus" className="space-y-4">
+                <h2 id="stats-consensus" className="section-label">Consensus</h2>
+                {!chartChainStalled && (
+                  <XdposConsensusPanel
+                    chainId={chartChainId}
+                    chainLabel={networkLabel(chartChainId)}
+                    blockNumber={bestBlocks[chartChainId] ?? null}
+                    latestProducer={latestProducers[chartChainId]}
+                    coinbaseCounts={coinbasesByChain[chartChainId]}
+                  />
+                )}
+                {/* #1192 G2/G3: active + next fork and the EIP-7928 BAL strip;
+                    renders nothing for chains without a block-gated fork schedule. */}
+                <ForkBalPanel chainId={chartChainId} chainLabel={networkLabel(chartChainId)} />
+              </section>
+            )}
 
             {/* ⑤ Blocks / propagation / TPS — chain-scoped. #955 R5: Recent
                 Blocks and propagation are suppressed on a STALLED chain
@@ -789,7 +763,7 @@ export default function StatsPageContent({
                 to one line itself via `stale`. */}
             {chartChainId != null && (
               <section aria-labelledby="stats-blocks" className="space-y-4">
-                <h2 id="stats-blocks" className="section-label">blocks</h2>
+                <h2 id="stats-blocks" className="section-label">Blocks</h2>
                 {!chartChainStalled && (
                   <RecentBlocks
                     recentByChain={blocks?.recent ?? null}

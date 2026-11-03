@@ -1,6 +1,6 @@
-import DashboardLayout from '@/components/DashboardLayout';
+import './v2-workspace.css';
 
-/** Share navigation, page search, connection status and accessibility with the live workspace. */
+/** Alternative views use the root workspace and its accessible navigation. */
 export default function V2Layout({ children }: { children: React.ReactNode }) {
-  return <DashboardLayout><div className="v2-workspace">{children}</div></DashboardLayout>;
+  return <div className="v2-workspace">{children}</div>;
 }

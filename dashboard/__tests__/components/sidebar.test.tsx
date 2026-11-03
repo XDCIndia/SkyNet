@@ -150,19 +150,19 @@ describe('formatThemeLabel (#871): system is never mistaken for its resolved app
 describe('Sidebar navigation (#769/#770/#82)', () => {
   it('renders the navigation groups and items', () => {
     const html = renderToString(<Sidebar />);
-    expect(html).toContain('// monitor');
-    expect(html).toContain('Stats');
+    expect(html).toContain('Monitor');
+    expect(html).toContain('Live stats');
     expect(html).toContain('Alerts');
     expect(html).toContain('Main navigation');
   });
 
-  it('uses Precision Darkness monospace section labels (#82)', () => {
+  it('uses clear task labels for each navigation group', () => {
     const html = renderToString(<Sidebar />);
-    expect(html).toContain('// monitor');
-    expect(html).toContain('// respond');
-    expect(html).toContain('// analyze');
-    expect(html).toContain('// operate');
-    expect(html).toContain('// public');
+    expect(html).toContain('Monitor');
+    expect(html).toContain('Respond');
+    expect(html).toContain('Analyze');
+    expect(html).toContain('Operate');
+    expect(html).toContain('Explore');
   });
 
   it('#769/#770: SidebarContent is a stable top-level component (renders without re-mounting the whole tree)', () => {

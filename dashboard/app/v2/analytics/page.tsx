@@ -8,9 +8,9 @@ interface AnalyticsPoint {
   [key: string]: any;
 }
 
-function Sparkline({ data, color = '#0AD4FF', height = 60, fillOpacity = 0.1 }: { data: number[]; color?: string; height?: number; fillOpacity?: number }) {
+function Sparkline({ data, color = 'var(--accent-blue)', height = 60, fillOpacity = 0.1 }: { data: number[]; color?: string; height?: number; fillOpacity?: number }) {
   if (!data || data.length < 2) {
-    return <div style={{ height, background: 'rgba(255,255,255,0.02)', borderRadius: 6 }} />;
+    return <div style={{ height, background: 'var(--bg-input)', borderRadius: 6 }} />;
   }
   const min = Math.min(...data);
   const max = Math.max(...data);
@@ -38,7 +38,7 @@ function Sparkline({ data, color = '#0AD4FF', height = 60, fillOpacity = 0.1 }: 
 
 function LineChart({ series, labels, height = 180 }: { series: { name: string; data: number[]; color: string }[]; labels: string[]; height?: number }) {
   if (!series.length || !series[0]?.data.length) {
-    return <div style={{ height, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'rgba(255,255,255,0.2)', fontSize: 12 }}>No data available</div>;
+    return <div style={{ height, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-secondary)', fontSize: 12 }}>No data available</div>;
   }
 
   const allValues = series.flatMap(s => s.data);
@@ -98,7 +98,7 @@ function LineChart({ series, labels, height = 180 }: { series: { name: string; d
         {series.map(s => (
           <div key={s.name} style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
             <div style={{ width: 14, height: 2, background: s.color, borderRadius: 1 }} />
-            <span style={{ fontSize: 10, color: 'var(--text-secondary)' }}>{s.name}</span>
+            <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{s.name}</span>
           </div>
         ))}
       </div>
@@ -107,11 +107,11 @@ function LineChart({ series, labels, height = 180 }: { series: { name: string; d
 }
 
 const METRIC_DEFS = [
-  { id: 'blocks', label: 'Block Height', color: '#0AD4FF', unit: 'blocks' },
-  { id: 'peers', label: 'Peer Count', color: '#30D158', unit: 'peers' },
-  { id: 'cpu', label: 'CPU Usage', color: '#FF9F0A', unit: '%' },
+  { id: 'blocks', label: 'Block Height', color: 'var(--accent-blue)', unit: 'blocks' },
+  { id: 'peers', label: 'Peer Count', color: 'var(--success)', unit: 'peers' },
+  { id: 'cpu', label: 'CPU Usage', color: 'var(--warning)', unit: '%' },
   { id: 'memory', label: 'Memory', color: '#BF5AF2', unit: '%' },
-  { id: 'disk', label: 'Disk', color: '#FF453A', unit: '%' },
+  { id: 'disk', label: 'Disk', color: 'var(--critical)', unit: '%' },
   { id: 'uptime', label: 'Uptime', color: '#0A84FF', unit: '%' },
 ];
 
@@ -155,7 +155,7 @@ export default function V2AnalyticsPage() {
     return nodes.slice(0, 5).map((n: any, i: number) => ({
       name: n.name || `Node ${i + 1}`,
       data: [n.blockHeight || 0],
-      color: (['#0AD4FF', '#30D158', '#FF9F0A', '#BF5AF2', '#FF453A'][i % 5] ?? '#0AD4FF'),
+      color: (['var(--accent-blue)', 'var(--success)', 'var(--warning)', '#BF5AF2', 'var(--critical)'][i % 5] ?? 'var(--accent-blue)'),
     }));
   }, [nodes]);
 
@@ -171,7 +171,7 @@ export default function V2AnalyticsPage() {
     return keys.slice(0, 5).map((k, i) => ({
       name: k,
       data: data.map(d => Number(d[k]) || 0),
-      color: (['#0AD4FF', '#30D158', '#FF9F0A', '#BF5AF2', '#FF453A'][i % 5] ?? '#0AD4FF'),
+      color: (['var(--accent-blue)', 'var(--success)', 'var(--warning)', '#BF5AF2', 'var(--critical)'][i % 5] ?? 'var(--accent-blue)'),
     }));
   }, [data, selectedMetric]);
 
@@ -198,15 +198,15 @@ export default function V2AnalyticsPage() {
   return (
     <div>
       {/* Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 24, flexWrap: 'wrap', gap: 12, opacity: 0, animation: 'fadeUp .8s ease .1s forwards' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 24, flexWrap: 'wrap', gap: 12, opacity: 1 }}>
         <div>
           <h1 style={{ fontSize: 24, fontWeight: 800, letterSpacing: '-0.04em', background: 'linear-gradient(135deg,white 60%,rgba(0,212,255,0.6))', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent', margin: 0 }}>Analytics</h1>
-          <p style={{ fontSize: 12, color: 'var(--text-tertiary)', marginTop: 4 }}>Fleet performance metrics · auto-refresh 15s</p>
+          <p style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}>Fleet performance metrics · auto-refresh 15s</p>
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
           {['24h', '7d', '30d'].map(r => (
             <button key={r} onClick={() => setRange(r)}
-              style={{ padding: '7px 14px', borderRadius: 9, background: range === r ? 'rgba(0,212,255,0.1)' : 'var(--bg-hover)', border: `1px solid ${range === r ? 'rgba(0,212,255,0.3)' : 'var(--border-card)'}`, color: range === r ? '#0AD4FF' : 'var(--text-secondary)', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>
+              style={{ padding: '7px 14px', borderRadius: 9, background: range === r ? 'rgba(0,212,255,0.1)' : 'rgba(255,255,255,0.04)', border: `1px solid ${range === r ? 'rgba(0,212,255,0.3)' : 'rgba(255,255,255,0.08)'}`, color: range === r ? 'var(--accent-blue)' : "var(--text-secondary)", fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>
               {r}
             </button>
           ))}
@@ -217,15 +217,15 @@ export default function V2AnalyticsPage() {
       {summaryStats && (
         <div className="v2-grid-4" style={{ marginBottom: 20 }}>
           {[
-            { label: 'HEALTH SCORE', value: `${healthScore}%`, color: healthScore >= 90 ? '#30D158' : healthScore >= 70 ? '#FF9F0A' : '#FF453A', sub: 'fleet health' },
-            { label: 'MAX BLOCK', value: summaryStats.maxBlock.toLocaleString(), color: '#0AD4FF', sub: 'network tip' },
-            { label: 'AVG PEERS', value: summaryStats.avgPeers.toFixed(1), color: '#30D158', sub: 'per node' },
-            { label: 'AVG CPU', value: `${summaryStats.avgCpu.toFixed(1)}%`, color: summaryStats.avgCpu > 80 ? '#FF453A' : summaryStats.avgCpu > 60 ? '#FF9F0A' : '#30D158', sub: 'fleet average' },
+            { label: 'HEALTH SCORE', value: `${healthScore}%`, color: healthScore >= 90 ? 'var(--success)' : healthScore >= 70 ? 'var(--warning)' : 'var(--critical)', sub: 'fleet health' },
+            { label: 'MAX BLOCK', value: summaryStats.maxBlock.toLocaleString(), color: 'var(--accent-blue)', sub: 'network tip' },
+            { label: 'AVG PEERS', value: summaryStats.avgPeers.toFixed(1), color: 'var(--success)', sub: 'per node' },
+            { label: 'AVG CPU', value: `${summaryStats.avgCpu.toFixed(1)}%`, color: summaryStats.avgCpu > 80 ? 'var(--critical)' : summaryStats.avgCpu > 60 ? 'var(--warning)' : 'var(--success)', sub: 'fleet average' },
           ].map((c, i) => (
             <div key={c.label} className="glass-card" style={{ padding: 20, animationDelay: `${i * 0.05}s` }}>
-              <div style={{ fontSize: 9, fontWeight: 600, color: 'var(--text-tertiary)', letterSpacing: '.1em', marginBottom: 8 }}>{c.label}</div>
+              <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', letterSpacing: '.1em', marginBottom: 8 }}>{c.label}</div>
               <div style={{ fontSize: 28, fontWeight: 800, letterSpacing: '-0.04em', color: c.color }}>{c.value}</div>
-              <div style={{ fontSize: 11, color: 'var(--text-tertiary)', marginTop: 4 }}>{c.sub}</div>
+              <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}>{c.sub}</div>
             </div>
           ))}
         </div>
@@ -234,19 +234,19 @@ export default function V2AnalyticsPage() {
       {/* Resource Averages */}
       {summaryStats && (
         <div className="glass-card" style={{ padding: 20, marginBottom: 16, animationDelay: '0.2s' }}>
-          <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 16, letterSpacing: '.06em' }}>FLEET RESOURCE AVERAGES</div>
+          <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 16, letterSpacing: '.06em' }}>FLEET RESOURCE AVERAGES</div>
           <div style={{ display: 'flex', gap: 20, flexWrap: 'wrap' }}>
             {[
-              { label: 'CPU', value: summaryStats.avgCpu, color: '#FF9F0A' },
+              { label: 'CPU', value: summaryStats.avgCpu, color: 'var(--warning)' },
               { label: 'Memory', value: summaryStats.avgMem, color: '#BF5AF2' },
-              { label: 'Disk', value: summaryStats.avgDisk, color: '#FF453A' },
+              { label: 'Disk', value: summaryStats.avgDisk, color: 'var(--critical)' },
             ].map(r => (
               <div key={r.label} style={{ flex: 1, minWidth: 100 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
-                  <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{r.label}</span>
-                  <span style={{ fontSize: 11, fontWeight: 700, color: r.color }}>{r.value.toFixed(1)}%</span>
+                  <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{r.label}</span>
+                  <span style={{ fontSize: 12, fontWeight: 700, color: r.color }}>{r.value.toFixed(1)}%</span>
                 </div>
-                <div style={{ height: 6, background: 'var(--border-subtle)', borderRadius: 3, overflow: 'hidden' }}>
+                <div style={{ height: 6, background: 'var(--bg-input)', borderRadius: 3, overflow: 'hidden' }}>
                   <div style={{ height: '100%', width: `${Math.min(r.value, 100)}%`, background: r.color, borderRadius: 3 }} />
                 </div>
               </div>
@@ -258,11 +258,11 @@ export default function V2AnalyticsPage() {
       {/* Metric Selector + Chart */}
       <div className="glass-card" style={{ padding: 20, marginBottom: 16, animationDelay: '0.25s' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, flexWrap: 'wrap', gap: 10 }}>
-          <div style={{ fontSize: 13, fontWeight: 700, color: 'rgba(255,255,255,0.7)' }}>Timeseries Chart</div>
+          <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-secondary)' }}>Timeseries Chart</div>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
             {METRIC_DEFS.map(m => (
               <button key={m.id} onClick={() => setSelectedMetric(m.id)}
-                style={{ padding: '5px 12px', borderRadius: 8, fontSize: 11, fontWeight: 600, cursor: 'pointer', background: selectedMetric === m.id ? `${m.color}18` : 'var(--bg-card)', border: `1px solid ${selectedMetric === m.id ? m.color + '40' : 'rgba(255,255,255,0.07)'}`, color: selectedMetric === m.id ? m.color : 'var(--text-secondary)', transition: 'all 0.2s' }}>
+                style={{ padding: '5px 12px', borderRadius: 8, fontSize: 12, fontWeight: 600, cursor: 'pointer', background: selectedMetric === m.id ? `${m.color}18` : 'rgba(255,255,255,0.03)', border: `1px solid ${selectedMetric === m.id ? m.color + '40' : 'rgba(255,255,255,0.07)'}`, color: selectedMetric === m.id ? m.color : "var(--text-secondary)", transition: 'all 0.2s' }}>
                 {m.label}
               </button>
             ))}
@@ -271,7 +271,7 @@ export default function V2AnalyticsPage() {
         {chartSeries.length > 0 ? (
           <LineChart series={chartSeries} labels={chartLabels} height={200} />
         ) : (
-          <div style={{ height: 200, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'rgba(255,255,255,0.2)', fontSize: 12 }}>
+          <div style={{ height: 200, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-secondary)', fontSize: 12 }}>
             No analytics data for this time range. Historical metrics are collected over time.
           </div>
         )}
@@ -279,20 +279,20 @@ export default function V2AnalyticsPage() {
 
       {/* Per-Node Block Heights */}
       <div className="glass-card" style={{ padding: 20, animationDelay: '0.3s' }}>
-        <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 16, letterSpacing: '.06em' }}>CURRENT BLOCK HEIGHTS BY NODE</div>
+        <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 16, letterSpacing: '.06em' }}>CURRENT BLOCK HEIGHTS BY NODE</div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           {nodes.slice(0, 15).map((n: any, i: number) => {
             const maxBH = Math.max(...nodes.map((x: any) => x.blockHeight || 0));
             const pct = maxBH > 0 ? ((n.blockHeight || 0) / maxBH) * 100 : 0;
-            const colors = ['#0AD4FF', '#30D158', '#FF9F0A', '#BF5AF2', '#FF453A', '#0A84FF', '#FF6B35'];
+            const colors = ['var(--accent-blue)', 'var(--success)', 'var(--warning)', '#BF5AF2', 'var(--critical)', '#0A84FF', '#FF6B35'];
             const c = colors[i % colors.length];
             return (
               <div key={n.id || i} style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                <div style={{ width: 120, fontSize: 11, color: 'var(--text-secondary)', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', flexShrink: 0 }}>{n.name}</div>
-                <div style={{ flex: 1, height: 5, background: 'var(--bg-hover)', borderRadius: 3, overflow: 'hidden' }}>
+                <div style={{ width: 120, fontSize: 12, color: 'var(--text-secondary)', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', flexShrink: 0 }}>{n.name}</div>
+                <div style={{ flex: 1, height: 5, background: 'var(--bg-input)', borderRadius: 3, overflow: 'hidden' }}>
                   <div style={{ height: '100%', width: `${pct}%`, background: c, borderRadius: 3, transition: 'width 0.5s ease' }} />
                 </div>
-                <div style={{ width: 90, fontSize: 11, color: c, fontWeight: 700, textAlign: 'right', fontFamily: "'JetBrains Mono',monospace", flexShrink: 0 }}>{(n.blockHeight || 0).toLocaleString()}</div>
+                <div style={{ width: 90, fontSize: 12, color: c, fontWeight: 700, textAlign: 'right', fontFamily: "'JetBrains Mono',monospace", flexShrink: 0 }}>{(n.blockHeight || 0).toLocaleString()}</div>
               </div>
             );
           })}
@@ -301,4 +301,3 @@ export default function V2AnalyticsPage() {
     </div>
   );
 }
-

@@ -420,7 +420,7 @@ export default function ExplorerPage() {
         </div>
       </header>
 
-      <main className="max-w-7xl mx-auto px-4 py-6">
+      <div className="max-w-7xl mx-auto px-4 py-6">
         {/* Network Stats */}
         {stats && (
           <>
@@ -674,7 +674,7 @@ export default function ExplorerPage() {
             </div>
           </div>
         </footer>
-      </main>
+      </div>
     </div>
     </DashboardLayout>
   );

@@ -1,12 +1,14 @@
 'use client';
+
+import { createContext, useContext } from 'react';
 import { usePathname } from 'next/navigation';
-import LegacyDashboardLayout from './legacy/LegacyDashboardLayout';
 import Sidebar from './Sidebar';
 import SkipLink from './SkipLink';
 import BroadcastBanner from './BroadcastBanner';
 import GlobalSearch from './GlobalSearch';
 import ConnectionIndicator from './ui/ConnectionIndicator';
-import WorkspaceToolbar from './WorkspaceToolbar';
+import WorkspaceHeader from './WorkspaceHeader';
+import LegacyDashboardLayout from './legacy/LegacyDashboardLayout';
 
 interface DashboardLayoutProps {
   children: React.ReactNode;
@@ -14,25 +16,52 @@ interface DashboardLayoutProps {
   showHeader?: boolean;
 }
 
+const WorkspaceContext = createContext(false);
+
 export default function DashboardLayout({ 
   children, 
 }: DashboardLayoutProps) {
-  const pathname = usePathname();
-  if (pathname?.startsWith('/old')) return <LegacyDashboardLayout>{children}</LegacyDashboardLayout>;
+  // The root owns the single shell. Retained page wrappers do not nest it.
+  const alreadyWrapped = useContext(WorkspaceContext);
+  const pathname = usePathname() || '/';
+  if (alreadyWrapped) return <>{children}</>;
+  // /old/* serves the pre-#1240 UI (old shell + theme). The context flag stops
+  // any nested DashboardLayout from re-wrapping it.
+  if (pathname.startsWith('/old')) return (
+    <WorkspaceContext.Provider value={true}>
+      <LegacyDashboardLayout>{children}</LegacyDashboardLayout>
+    </WorkspaceContext.Provider>
+  );
+  // Shared reports and public status pages keep their own main landmark and
+  // do not start the operator sidebar's authenticated polling.
+  const publicPage = pathname === '/status' || pathname === '/snapshots' || pathname.startsWith('/share/') || pathname.startsWith('/validator/');
+  const PublicContent = pathname === '/status' || pathname === '/snapshots' ? 'div' : 'main';
+  if (publicPage) return (
+    <WorkspaceContext.Provider value={true}>
+      <div className="workspace-shell workspace-public">
+        <SkipLink />
+        <div className="workspace-content">
+          <WorkspaceHeader />
+          <PublicContent id="main-content" tabIndex={-1} className="workspace-page focus:outline-none">{children}</PublicContent>
+        </div>
+      </div>
+    </WorkspaceContext.Provider>
+  );
   return (
-    <div className="workspace-shell">
+    <WorkspaceContext.Provider value={true}>
+    <div className="workspace-shell min-h-screen bg-[var(--bg-body)]">
       <SkipLink />
 
-      <div className="workspace-sidebar"><Sidebar /></div>
+      <Sidebar />
 
       {/* Main content — offset by sidebar width on desktop, header height on mobile */}
       <main
         id="main-content"
         tabIndex={-1}
-        className="workspace-main"
+        className="workspace-main min-h-screen focus:outline-none"
       >
         <div className="workspace-content">
-          <WorkspaceToolbar />
+          <WorkspaceHeader />
           {/* Foundation network-wide announcements (#499) */}
           <BroadcastBanner />
           {/* Live-feed state (#1129) — renders only when a page holds a socket. */}
@@ -41,11 +70,12 @@ export default function DashboardLayout({
           </div>
           {/* Global entity search (#374, ADR-007) — distinct from Sidebar's
               Cmd+K nav filter: this one queries real data. */}
-          <GlobalSearch />
-          {children}
+          <div className="workspace-search"><GlobalSearch /></div>
+          <div className="workspace-page">{children}</div>
         </div>
       </main>
     </div>
+    </WorkspaceContext.Provider>
   );
 }
 

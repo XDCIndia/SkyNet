@@ -2,6 +2,9 @@
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
+import Link from 'next/link';
+import Image from 'next/image';
+import { canonicalWorkspacePath, matchesWorkspacePath } from '@/lib/workspace-pages';
 import { useTheme } from 'next-themes';
 import {
   LayoutDashboard,
@@ -54,7 +57,6 @@ import { ICON_NAV } from '@/lib/design-tokens';
 import { getNextTheme, formatThemeLabel } from '@/lib/theme-cycle';
 import { useI18n } from './I18nProvider';
 import LanguageSwitcher from './LanguageSwitcher';
-import { activeNavigationPath, workspaceHref } from '@/lib/workspace-navigation';
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
@@ -98,7 +100,7 @@ interface NetworkHealth {
 const navGroups: NavGroup[] = [
   {
     id: 'monitor',
-    label: '// monitor',
+    label: 'Monitor',
     items: [
       { id: 'dashboard',    label: 'Dashboard',        icon: <LayoutDashboard className={ICON_NAV} />, path: '/' },
       { id: 'nodes',        label: 'SkyNet Nodes',     icon: <Server className={ICON_NAV} />,         path: '/nodes' },
@@ -115,7 +117,7 @@ const navGroups: NavGroup[] = [
   },
   {
     id: 'respond',
-    label: '// respond',
+    label: 'Respond',
     items: [
       { id: 'alerts', label: 'Alerts', icon: <Bell className={ICON_NAV} />,        path: '/alerts' },
       { id: 'broadcasts', label: 'Broadcasts', icon: <Megaphone className={ICON_NAV} />, path: '/alerts/broadcasts' },
@@ -126,7 +128,7 @@ const navGroups: NavGroup[] = [
   },
   {
     id: 'analyze',
-    label: '// analyze',
+    label: 'Analyze',
     items: [
       { id: 'executive',    label: 'Executive',         icon: <Building2 className={ICON_NAV} />,   path: '/executive' },
       { id: 'analytics',   label: 'Analytics',          icon: <TrendingUp className={ICON_NAV} />,  path: '/analytics' },
@@ -144,19 +146,18 @@ const navGroups: NavGroup[] = [
   },
     {
     id: 'operate',
-    label: '// operate',
+    label: 'Operate',
     items: [
       { id: 'register',     label: 'Register Node',  icon: <ServerCog className={ICON_NAV} />,    path: '/register', isPublic: true },
       { id: 'security',     label: 'Security Audit', icon: <ShieldAlert className={ICON_NAV} />,  path: '/security' },
       { id: 'treasury',     label: 'Treasury Watch', icon: <Wallet className={ICON_NAV} />,       path: '/treasury' },
       { id: 'node-scanner', label: 'Node Scanner',   icon: <ScanLine className={ICON_NAV} />,     path: '/node-scanner' },
-      { id: 'pages', label: 'All pages', icon: <LayoutDashboard className={ICON_NAV} />, path: '/pages' },
       { id: 'tools',        label: 'Operator Tools', icon: <Hammer className={ICON_NAV} />,       path: '/tools', isPublic: true },
     ],
   },
   {
     id: 'public',
-    label: '// public',
+    label: 'Explore',
     items: [
       { id: 'explorer', label: 'Explorer', icon: <Globe className={ICON_NAV} />, path: '/explorer', isPublic: true },
       { id: 'benchmarks', label: 'Benchmarks', icon: <Zap className={ICON_NAV} />, path: '/benchmarks', isPublic: true },
@@ -389,7 +390,23 @@ function CollapsibleGroup({
   const { t } = useI18n();
   const itemLabel = (item: NavItem) => t(`nav.${item.id}`, undefined, item.label);
   const lsKey = `skynet-group-${group.id}-open`;
-  const [open, setOpen] = useState<boolean>(() => readLS(lsKey) !== 'false');
+  const route = canonicalWorkspacePath(pathname);
+  const activePath = navGroups.flatMap(item => item.items)
+    .filter(item => matchesWorkspacePath(route, item.path))
+    .sort((a, b) => b.path.length - a.path.length)[0]?.path;
+  const containsActivePage = group.items.some(item => item.path === activePath);
+  const [open, setOpen] = useState(group.id === 'monitor' || containsActivePage);
+
+  useEffect(() => {
+    const saved = readLS(lsKey);
+    setOpen(containsActivePage || (saved == null ? group.id === 'monitor' : saved !== 'false'));
+  }, [lsKey, group.id, containsActivePage]);
+
+  const navigate = (event: React.MouseEvent<HTMLAnchorElement>, path: string) => {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    onNavClick(path);
+  };
 
   const toggleOpen = () => {
     const next = !open;
@@ -412,12 +429,14 @@ function CollapsibleGroup({
     return (
       <div className="mb-2">
         {group.items.map(item => {
-          const isActive = activeNavigationPath(pathname, navGroups.flatMap(nav => nav.items.map(entry => entry.path))) === item.path;
+          const isActive = item.path === activePath;
           return (
-            <button
+            <Link
               key={item.id}
-              onClick={() => onNavClick(item.path)}
+              href={item.path}
               aria-current={isActive ? 'page' : undefined}
+              aria-label={itemLabel(item)}
+              onClick={event => navigate(event, item.path)}
               title={itemLabel(item)}
               className={`w-full flex items-center justify-center px-3 py-2.5 rounded-xl mb-0.5 transition-all border-l-2 ${
                 isActive
@@ -431,7 +450,7 @@ function CollapsibleGroup({
                   <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-[var(--critical)]" />
                 )}
               </span>
-            </button>
+            </Link>
           );
         })}
       </div>
@@ -468,12 +487,14 @@ function CollapsibleGroup({
         hidden={!itemsVisible}
       >
         {visibleItems.map(item => {
-          const isActive = activeNavigationPath(pathname, navGroups.flatMap(nav => nav.items.map(entry => entry.path))) === item.path;
+          const isActive = item.path === activePath;
           return (
-            <button
+            <Link
               key={item.id}
-              onClick={() => onNavClick(item.path)}
+              href={item.path}
               aria-current={isActive ? 'page' : undefined}
+              aria-label={itemLabel(item)}
+              onClick={event => navigate(event, item.path)}
               className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl mb-0.5 transition-all text-left border-l-2 ${
                 isActive
                   ? 'bg-[var(--bg-active)] text-[var(--accent-blue)] border-l-[var(--accent-blue)] shadow-[0_0_12px_var(--accent-blue-glow)]'
@@ -518,7 +539,7 @@ function CollapsibleGroup({
                   Public
                 </span>
               )}
-            </button>
+            </Link>
           );
         })}
       </div>
@@ -600,20 +621,15 @@ function SidebarContent({
     <>
       {/* Logo */}
       <div className="flex items-center gap-3 px-4 py-5 border-b border-[var(--border-card-new)]">
-        <div className="workspace-identity">
-          {isExpanded ? (
-            <>
-              <span className="workspace-wordmark">
-                <img className="xdc-wordmark-light" src="/brand/xdc-network-logo.svg" alt="XDC Network" width={132} height={43} />
-                <img className="xdc-wordmark-dark" src="/brand/xdc-network-logo-white.svg" alt="XDC Network" width={132} height={43} />
-              </span>
-              <div className="workspace-product">
-                <p className="workspace-brand whitespace-nowrap">SkyNet</p>
-                <p className="workspace-product-label">Network operations</p>
-              </div>
-            </>
-          ) : <img src="/xdc-logo.png" alt="XDC Network" width={32} height={32} />}
+        <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 overflow-hidden">
+          <Image src="/xdc-logo.png" alt="XDC" width={36} height={36} className="rounded-xl" />
         </div>
+        {isExpanded && (
+          <div className="overflow-hidden">
+            <p className="text-base font-semibold text-[var(--text-primary)] whitespace-nowrap">XDC SkyNet</p>
+            <p className="text-xs text-[var(--text-secondary)] mt-1">Network workspace</p>
+          </div>
+        )}
         {isMobile && (
           <button
             onClick={onCloseMobile}
@@ -625,7 +641,9 @@ function SidebarContent({
         )}
       </div>
 
-      {/* Reference metric. This poll is mainnet-only, not the selected stats chain. */}
+      {/* Mainnet is a reference, not the selected page network. */}
+      {isExpanded && <details className="workspace-mainnet-reference">
+        <summary>Mainnet reference</summary>
       {isExpanded && networkStatus && (
         <div className="px-4 py-3 border-b border-[var(--border-card-new)]">
           <div className="flex items-center gap-2 text-xs">
@@ -636,9 +654,8 @@ function SidebarContent({
                 : 'bg-[var(--critical)]'
               }`}
             />
-            <span className="text-[var(--text-secondary)]">{t('sidebar.mainnet')} · chain 50</span>
+            <span className="text-[var(--text-secondary)]">{t('sidebar.mainnet')}</span>
           </div>
-          <p className="workspace-sidebar-context">Mainnet reference. Page filters have their own scope.</p>
           <div className="text-xs text-[var(--text-tertiary)] mt-1">
             {t('sidebar.block', { block: formatBlock(networkStatus.bestBlock) })}
             <span className="mx-1">•</span>
@@ -678,16 +695,7 @@ function SidebarContent({
           <div className="text-xs text-[var(--text-tertiary)] mt-1">{t('sidebar.retryingAuto')}</div>
         </div>
       )}
-      {!isMobile && collapsed && networkStatus && (
-        <div className="flex justify-center py-2 border-b border-[var(--border-card-new)]">
-          <span
-            className={`w-2.5 h-2.5 rounded-full ${networkStatus.online ? 'bg-[var(--success)]' : networkStatus.stale ? 'bg-[var(--warning)]' : 'bg-[var(--critical)]'}`}
-            title={networkStatus.stale
-              ? `Block #${networkStatus.bestBlock.toLocaleString()} (stale — retrying)`
-              : `Block #${networkStatus.bestBlock.toLocaleString()}`}
-          />
-        </div>
-      )}
+      </details>}
 
       {/* Onboarding Strip — visible only in expanded sidebar */}
       {isExpanded && <OnboardingStrip onNavigate={onNavClick} />}
@@ -910,17 +918,13 @@ export default function Sidebar() {
       const isCmdK = (e.metaKey || e.ctrlKey) && e.key === 'k';
       if (isCmdK) {
         e.preventDefault();
-        window.dispatchEvent(new Event('skynet:open-page-search'));
+        const target = mobileOpen ? mobileSearchRef.current : desktopSearchRef.current;
+        target?.focus();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [mobileOpen]);
-
-  // Keep the content offset in sync with the actual sidebar width.
-  useEffect(() => {
-    document.documentElement.style.setProperty('--skynet-sidebar-width', collapsed ? '68px' : '232px');
-  }, [collapsed]);
 
   // Close mobile on route change
   useEffect(() => { setMobileOpen(false); }, [pathname]);
@@ -939,7 +943,7 @@ export default function Sidebar() {
   // ── Handlers ────────────────────────────────────────────────────────────────
 
   const handleNavClick = useCallback((path: string) => {
-    router.push(workspaceHref(path, window.location.search));
+    router.push(path);
     setMobileOpen(false);
   }, [router]);
 
@@ -990,7 +994,7 @@ export default function Sidebar() {
             </button>
             <div className="flex items-center gap-2">
               <div className="w-8 h-8 rounded-xl flex items-center justify-center flex-shrink-0 overflow-hidden">
-                <img src="/xdc-logo.png" alt="XDC" width={32} height={32} className="rounded-xl" />
+                <Image src="/xdc-logo.png" alt="XDC" width={32} height={32} className="rounded-xl" />
               </div>
               <span className="text-sm font-medium text-[var(--text-primary)]">XDC SkyNet</span>
             </div>
@@ -1024,12 +1028,8 @@ export default function Sidebar() {
               </button>
             )}
 
-            {networkStatus && (
-              <div className="flex items-center gap-2">
-                <span className={`w-2 h-2 rounded-full ${networkStatus.online ? 'bg-[var(--success)]' : 'bg-[var(--critical)]'}`} />
-                <span className="text-xs text-[var(--text-tertiary)]">#{formatBlock(networkStatus.bestBlock)}</span>
-              </div>
-            )}
+            {/* Mainnet metrics live in the labeled drawer disclosure. They
+                must not look like the selected chain's header status. */}
           </div>
         </div>
       </header>
@@ -1061,16 +1061,16 @@ export default function Sidebar() {
 
       {/* Desktop Sidebar */}
       <aside
-        className={`hidden lg:flex flex-col fixed left-0 top-0 h-screen z-50 transition-all duration-300 ${
-          collapsed ? 'w-[68px]' : 'w-[232px]'
+        data-collapsed={collapsed}
+        className={`workspace-sidebar hidden lg:flex flex-col fixed left-0 top-0 h-screen z-50 transition-all duration-300 ${
+          collapsed ? 'w-[68px]' : 'w-[220px]'
         } bg-[var(--bg-sidebar)] border-r border-[var(--border-card-new)]`}
         aria-label={t('sidebar.mainNav')}
       >
         <SidebarContent {...sidebarContentProps} />
       </aside>
 
-      {/* Mobile Bottom Spacer (for fixed header) */}
-      <div className="lg:hidden h-14" />
+
     </>
   );
 }
