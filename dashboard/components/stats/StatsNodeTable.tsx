@@ -39,6 +39,8 @@ import {
   NO_COINBASE_REASON,
   deriveNodeRole,
   nodeRoleCopy,
+  syncFlagsOf,
+  chaindataSize,
   syncInfoLabel,
   syncInfoTitle,
   type NodeRole,
@@ -1285,18 +1287,24 @@ const NodeTableRow = memo(function NodeTableRow({
         {!hidden.has('sync') && (
           <Td label="Sync" className="whitespace-nowrap font-mono-nums">
             {(() => {
-              const label = syncInfoLabel(node);
-              const title = syncInfoTitle(node);
+              const flags = syncFlagsOf(node);
+              const label = syncInfoLabel(flags);
+              const title = syncInfoTitle(flags);
               return label
                 ? <span title={title} className="text-xs text-[var(--text-secondary)]">{label}</span>
                 : <Dash title={title} />;
             })()}
-            <span
-              className="block text-xs text-[var(--text-tertiary)]"
-              title={node.datadirMeasuredAt ? `Datadir size measured ${node.datadirMeasuredAt}` : 'Datadir size not measured yet'}
-            >
-              Chaindata {node.datadirBytes != null ? formatBytes(node.datadirBytes, 1) : '—'}
-            </span>
+            {(() => {
+              const cd = chaindataSize(node, nowMs);
+              return (
+                <span
+                  className="block text-xs text-[var(--text-tertiary)]"
+                  title={cd ? `${cd.source === 'reported' ? 'Reported by node (ethstats heartbeat)' : 'Measured by SkyNet (whole datadir)'}${cd.at ? ` ${cd.at}` : ''}` : 'Chaindata size not available'}
+                >
+                  Chaindata {cd ? `${formatBytes(cd.bytes, 1)} ${cd.source === 'reported' ? '· reported' : '· measured'}` : '—'}
+                </span>
+              );
+            })()}
           </Td>
         )}
 

@@ -524,3 +524,46 @@ export function syncInfoTitle(
   if (node.stateScheme) parts.push(`state scheme: ${node.stateScheme}`);
   return parts.length > 0 ? parts.join(' · ') : 'Sync info not reported by this node — old client';
 }
+
+/**
+ * Sync flags for the "Sync type" label. Prefers what the node reported over
+ * ethstats (syncMode/gcMode/stateScheme); per field, falls back to tokens in the
+ * ethstats NAME (`...-sync-snap`, `-archive`, `-path`, `-hash`, `-snap`, ...).
+ * ponytail: token match on name; a name that coincidentally contains one is
+ * mislabelled — reported values always win.
+ */
+export function syncFlagsOf(node: {
+  name?: string | null;
+  syncMode?: string | null;
+  gcMode?: string | null;
+  stateScheme?: string | null;
+}): { syncMode: string | null; gcMode: string | null; stateScheme: string | null } {
+  const tokens = new Set((node.name ?? '').toLowerCase().split(/[^a-z0-9]+/));
+  const pick = (reported: string | null | undefined, opts: string[]) =>
+    reported || opts.find((o) => tokens.has(o)) || null;
+  const gcMode = pick(node.gcMode, ['archive']);
+  return {
+    syncMode: pick(node.syncMode, ['snap', 'fast', 'full']),
+    gcMode,
+    stateScheme: pick(node.stateScheme, ['path', 'hash']),
+  };
+}
+
+/** Chaindata size: ethstats/heartbeat-reported when fresh, else SSH-measured datadir. */
+export function chaindataSize(
+  node: {
+    dbChaindataSize?: number | null;
+    lastHeartbeat?: string | null;
+    datadirBytes?: number | null;
+    datadirMeasuredAt?: string | null;
+  },
+  nowMs: number | null | undefined,
+  freshMs = 15 * 60_000
+): { bytes: number; source: 'reported' | 'measured'; at: string | null } | null {
+  const hb = node.lastHeartbeat ? Date.parse(node.lastHeartbeat) : NaN;
+  if (node.dbChaindataSize != null && node.dbChaindataSize > 0 && nowMs != null && nowMs - hb <= freshMs)
+    return { bytes: node.dbChaindataSize, source: 'reported', at: node.lastHeartbeat ?? null };
+  if (node.datadirBytes != null)
+    return { bytes: node.datadirBytes, source: 'measured', at: node.datadirMeasuredAt ?? null };
+  return null;
+}

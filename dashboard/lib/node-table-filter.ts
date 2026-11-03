@@ -5,7 +5,7 @@
 
 import type { StatsNode } from './hooks/useWebSocket';
 import type { NodeTableRole } from './stats-operator';
-import { syncInfoLabel } from './stats-row';
+import { syncFlagsOf, syncInfoLabel } from './stats-row';
 
 /** Quick-filter chips. `sync:<mode>` chips are generated from the data. */
 export type NodeQuickFilter = 'validators' | 'followers' | 'syncing' | 'offline' | `sync:${string}`;
@@ -13,8 +13,8 @@ export type NodeQuickFilter = 'validators' | 'followers' | 'syncing' | 'offline'
 export const VALIDATOR_ROLES: ReadonlySet<NodeTableRole> = new Set(['seated', 'standby', 'producer']);
 
 /** Distinct sync modes present, sorted, for the `sync:<mode>` chips. */
-export function syncModesOf(nodes: ReadonlyArray<Pick<StatsNode, 'syncMode'>>): string[] {
-  return [...new Set(nodes.map((n) => n.syncMode).filter((m): m is string => !!m))].sort();
+export function syncModesOf(nodes: ReadonlyArray<Pick<StatsNode, 'name' | 'syncMode'>>): string[] {
+  return [...new Set(nodes.map((n) => syncFlagsOf(n).syncMode).filter((m): m is string => !!m))].sort();
 }
 
 /** Case-insensitive substring match over name, aliases, coinbase, client and sync label. */
@@ -27,7 +27,7 @@ export function matchesQuery(node: StatsNode, query: string): boolean {
     node.coinbase,
     node.clientType,
     node.clientVersion,
-    syncInfoLabel(node),
+    syncInfoLabel(syncFlagsOf(node)),
     node.ip,
   ];
   return hay.some((s) => s != null && s.toLowerCase().includes(q));
@@ -43,7 +43,7 @@ export function matchesQuickFilters(
     if (f === 'followers' && VALIDATOR_ROLES.has(role)) return false;
     if (f === 'syncing' && !(node.active && node.syncing)) return false;
     if (f === 'offline' && node.active) return false;
-    if (f.startsWith('sync:') && (node.syncMode ?? '') !== f.slice(5)) return false;
+    if (f.startsWith('sync:') && (syncFlagsOf(node).syncMode ?? '') !== f.slice(5)) return false;
   }
   return true;
 }
