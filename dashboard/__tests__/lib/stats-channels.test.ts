@@ -225,6 +225,8 @@ describe('buildNodesMessageData (nodes channel)', () => {
       'clientVersion',
       'coinbase',
       'country',
+      'datadirBytes',
+      'datadirMeasuredAt',
       'gasPrice',
       'gcMode',
       'hasApiKey',
@@ -282,6 +284,8 @@ describe('buildNodesMessageData (nodes channel)', () => {
       syncMode: null,
       gcMode: null,
       stateScheme: null,
+      datadirBytes: null,
+      datadirMeasuredAt: null,
     });
   });
 
@@ -319,6 +323,8 @@ describe('buildNodesMessageData (nodes channel)', () => {
       syncMode: null,
       gcMode: null,
       stateScheme: null,
+      datadirBytes: null,
+      datadirMeasuredAt: null,
     });
   });
 

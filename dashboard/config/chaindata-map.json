@@ -1,0 +1,55 @@
+{
+  "_comment": "Nodes whose skynet.nodes.name != their --ethstats name (besu, nethermind, some xone). name -> {dir, host?}. A trailing * on the name matches a prefix (nethermind appends -0x<hash>). host (optional) restricts the entry to nodes reporting that node_ip. Geth nodes with --ethstats are discovered automatically. 185.180.220.183 refuses SSH; nodes on 95.217.56.168 are ephemeral test runs with no stable datadir, so unmapped.",
+  "reth-xdc-net2040-fe49": {
+    "dir": "/mnt/data/reth-n2040/datadir"
+  },
+  "erigon-xdc-net2040-fe49": {
+    "dir": "/mnt/data/erigon-n2040/datadir"
+  },
+  "xone-net2040-snap": {
+    "dir": "/root/xone-snap/dd"
+  },
+  "xone-net2040-0xab92": {
+    "dir": "/root/net2040/xone-ab92/dd"
+  },
+  "xdc02-net2040-modern-929a783b-M1": {
+    "dir": "/root/net2040/nodes/M1"
+  },
+  "besu-net2040-042b": {
+    "dir": "/mnt/data/besu-net2040-0x042b/data",
+    "host": "135.181.117.109"
+  },
+  "besu-net2040-follower": {
+    "dir": "/mnt/data/besu-net2040-full/data",
+    "host": "135.181.117.109"
+  },
+  "xdc02-net2040-nethermind-b9bc-*": {
+    "dir": "/root/nm-net2040/db",
+    "host": "135.181.117.109"
+  },
+  "nm-net2040-snap-*": {
+    "dir": "/root/nm-net2040/db-snap",
+    "host": "135.181.117.109"
+  },
+  "nm-net2040-shadow-*": {
+    "dir": "/mnt/data/nm-net2040/db",
+    "host": "65.21.71.4"
+  },
+  "nm-net2040-fast-*": {
+    "dir": "/root/synctest-nm-fast/db",
+    "host": "95.217.112.125"
+  },
+  "xone-net2040-f1cap": {
+    "dir": "/root/xone-net2040/dd-f1",
+    "host": "95.217.112.125"
+  },
+  "xdc02-net2040-sync-archive": {
+    "dir": "/root/net2040/synctest/archive"
+  },
+  "xdc02-net2040-sync-archivepath": {
+    "dir": "/root/net2040/synctest/archivepath"
+  },
+  "xdc02-net2040-sync-snap": {
+    "dir": "/root/net2040/synctest/snap"
+  }
+}

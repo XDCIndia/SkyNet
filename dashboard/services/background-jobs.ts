@@ -52,6 +52,7 @@ import {
 import { assessDiskFullEta, type DiskMetricSample } from '@/lib/disk-full-eta';
 import { backfillRecentEpochs } from '@/lib/sealing-accountability';
 import { startRpcProbeRunner, stopRpcProbeRunner } from './rpc-probe-runner';
+import { startChaindataCollector, stopChaindataCollector } from './chaindata-collector';
 import { startContractWatchPoller, stopContractWatchPoller } from '@/lib/contract-watches';
 import { startChainIndexer, stopChainIndexer } from '@/lib/chain-indexer';
 import { recordReorg } from '@/lib/reorg-events';
@@ -1359,6 +1360,14 @@ const jobs: JobConfig[] = [
     intervalMs: parseInt(process.env.RPC_PROBE_INTERVAL_MS || '60000', 10),
     startFunction: startRpcProbeRunner,
     stopFunction: stopRpcProbeRunner,
+  },
+  // Datadir (chaindata) size per net2040 node, measured over SSH (migration 300).
+  {
+    name: 'ChaindataCollector',
+    enabled: process.env.ENABLE_CHAINDATA_COLLECTOR !== 'false',
+    intervalMs: parseInt(process.env.CHAINDATA_INTERVAL_MS || '600000', 10),
+    startFunction: startChaindataCollector,
+    stopFunction: stopChaindataCollector,
   },
   // Issue #505: Contract/event-level alerting — polls eth_getLogs for
   // configured watches (skynet.contract_watches, migration 119) every 60 s.

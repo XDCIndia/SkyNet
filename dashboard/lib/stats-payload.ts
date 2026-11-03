@@ -155,6 +155,8 @@ export function buildNodesMessageData(
     syncMode: (row.sync_mode as string | null) ?? null,
     gcMode: (row.gc_mode as string | null) ?? null,
     stateScheme: (row.state_scheme as string | null) ?? null,
+    datadirBytes: toNumOrNull(row.datadir_bytes),
+    datadirMeasuredAt: toIsoOrNull(row.datadir_measured_at),
   })));
 
   // #878: recompute the per-chain node/active/syncing counts from the SAME
