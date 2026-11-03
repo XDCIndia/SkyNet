@@ -20,6 +20,20 @@ describe('buildClientChainMatrix', () => {
     expect(gethRow.cells.map((c) => c.chainId)).toEqual([50, 51]);
   });
 
+  it('syncTypes: distinct observed sync labels per client row, sorted; empty when none reported', () => {
+    const entries: ClientChainMatrixEntry[] = [
+      { chainId: 50, clientType: 'geth', clientVersion: null, syncMode: 'snap', stateScheme: 'path' },
+      { chainId: 50, clientType: 'geth', clientVersion: null, syncMode: 'snap', stateScheme: 'path' }, // dup -> one entry
+      { chainId: 50, clientType: 'geth', clientVersion: null, syncMode: 'full', gcMode: 'archive' },
+      { chainId: 50, clientType: 'besu', clientVersion: null }, // no sync flags reported
+    ];
+    const matrix = buildClientChainMatrix(entries, [50]);
+    const geth = matrix.rows.find((r) => r.key === 'geth')!;
+    expect(geth.syncTypes).toEqual(['full · archive', 'snap · path']); // deduped + sorted
+    const besu = matrix.rows.find((r) => r.key === 'besu')!;
+    expect(besu.syncTypes).toEqual([]);
+  });
+
   it('present cell carries the real count/pct, measured', () => {
     const entries = [entry(50, 'geth'), entry(50, 'geth'), entry(50, 'besu')];
     const matrix = buildClientChainMatrix(entries, [50]);

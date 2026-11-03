@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo } from 'react';
-import { Boxes, Clock, CircleOff } from 'lucide-react';
+import { Boxes, Clock, CircleOff, Check, TriangleAlert } from 'lucide-react';
 import {
   buildClientChainMatrix,
   type ClientChainMatrixCell,
@@ -18,6 +18,10 @@ export interface ClientChainMatrixProps {
   entries: ClientChainMatrixEntry[];
   /** Column order — typically the page's `freshChainIds`. */
   chainIds: number[];
+  /** When set, that chain's column is highlighted — used on a single-chain
+   *  drill-in so the matrix stays fleet-wide while marking "the chain you're
+   *  on". Omitted in the fleet ('all') view. */
+  highlightChainId?: number | null;
 }
 
 function Cell({ cell }: { cell: ClientChainMatrixCell }) {
@@ -73,7 +77,7 @@ function Cell({ cell }: { cell: ClientChainMatrixCell }) {
  * `context`/`selected` prop — it always describes every fresh chain, since
  * the whole point is comparing clients ACROSS chains at once.
  */
-export default function ClientChainMatrix({ entries, chainIds }: ClientChainMatrixProps) {
+export default function ClientChainMatrix({ entries, chainIds, highlightChainId }: ClientChainMatrixProps) {
   const matrix = useMemo(() => buildClientChainMatrix(entries, chainIds), [entries, chainIds]);
 
   if (matrix.rows.length === 0 || chainIds.length === 0) return null;
@@ -101,7 +105,12 @@ export default function ClientChainMatrix({ entries, chainIds }: ClientChainMatr
                 <th
                   key={chainId}
                   scope="col"
-                  className="px-3 py-2 text-right text-xs font-medium text-[var(--text-secondary)] whitespace-nowrap"
+                  aria-current={chainId === highlightChainId ? 'true' : undefined}
+                  className={`px-3 py-2 text-right text-xs font-medium whitespace-nowrap ${
+                    chainId === highlightChainId
+                      ? 'bg-[var(--bg-hover)] text-[var(--text-primary)]'
+                      : 'text-[var(--text-secondary)]'
+                  }`}
                 >
                   {chainLabel(chainId)}
                 </th>
@@ -111,19 +120,41 @@ export default function ClientChainMatrix({ entries, chainIds }: ClientChainMatr
           <tbody className="divide-y divide-[var(--border-subtle)]">
             {matrix.rows.map((row) => (
               <tr key={row.key}>
-                <th scope="row" className="px-3 py-1.5 text-left font-normal whitespace-nowrap">
+                <th scope="row" className="px-3 py-1.5 text-left font-normal whitespace-nowrap align-top">
                   <span className="inline-flex items-center gap-2">
                     <ClientLogo clientKey={row.key} name={row.name} />
                     <span className="text-[var(--text-primary)]">{row.name}</span>
-                    {!row.expected && (
-                      <span className="text-[var(--text-tertiary)]" aria-label="observed, not part of the fleet's expected-client set">
-                        *
+                    {row.expected ? (
+                      <span
+                        className="inline-flex items-center gap-0.5 text-[var(--success)]"
+                        title="Supported — part of the fleet's expected client set"
+                      >
+                        <Check className="w-3 h-3" aria-hidden="true" />
+                        <span className="sr-only">supported client</span>
+                      </span>
+                    ) : (
+                      <span
+                        className="inline-flex items-center gap-0.5 text-[var(--warning)]"
+                        title="Unexpected — observed, but not one of the fleet's expected clients"
+                      >
+                        <TriangleAlert className="w-3 h-3" aria-hidden="true" />
+                        <span className="sr-only">unexpected client</span>
                       </span>
                     )}
                   </span>
+                  {row.syncTypes.length > 0 && (
+                    <span className="block pl-7 font-mono text-xs text-[var(--text-tertiary)]">
+                      {row.syncTypes.join(', ')}
+                    </span>
+                  )}
                 </th>
                 {row.cells.map((cell) => (
-                  <td key={cell.chainId} className="px-3 py-1.5 text-right whitespace-nowrap">
+                  <td
+                    key={cell.chainId}
+                    className={`px-3 py-1.5 text-right whitespace-nowrap align-top ${
+                      cell.chainId === highlightChainId ? 'bg-[var(--bg-hover)]' : ''
+                    }`}
+                  >
                     <Cell cell={cell} />
                   </td>
                 ))}

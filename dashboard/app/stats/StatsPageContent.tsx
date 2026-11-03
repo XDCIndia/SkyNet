@@ -9,7 +9,7 @@ import FleetVerdictPanel from '@/components/stats/FleetVerdictPanel';
 import ChainBoard from '@/components/stats/ChainBoard';
 import RecentBlocks from '@/components/stats/RecentBlocks';
 import ClientChainMatrix from '@/components/stats/ClientChainMatrix';
-import ChainClientStrip from '@/components/stats/ChainClientStrip';
+import type { ClientChainMatrixEntry } from '@/lib/client-chain-matrix';
 import XdposConsensusPanel from '@/components/stats/XdposConsensusPanel';
 import BlockPropagationPanel from '@/components/stats/BlockPropagationPanel';
 import ForkBalPanel from '@/components/stats/ForkBalPanel';
@@ -175,35 +175,39 @@ export default function StatsPageContent({
     [nodes]
   );
 
-  // #972: the per-chain client strip's fleet-context input. `clientMatrixEntries`
-  // is fleet-wide-by-construction only until RT-SERVER-2 narrows `nodes.nodes`
-  // to the selected chain — the normal state on a drill-in — at which point it
-  // degenerates to exactly this chain, same as `initialData` when a `?net=`
-  // deep link is the ENTRY point (app/stats/page.tsx SSR-filters `initialData`
-  // itself in that case). `initialData` recovers real fleet-wide visibility
-  // only when a chain was picked client-side from the 'all' view, since it
-  // then still holds the original unfiltered SSR snapshot from before the
-  // drill-in. Both are handed to buildChainClientStrip (lib/client-chain-matrix.ts),
-  // which detects at call time whether either one actually carries a chain id
-  // other than the selected one, and degrades honestly (never guesses) when
-  // neither does.
-  const initialDataFleetEntries = useMemo(
-    () =>
-      (initialData?.nodes ?? [])
-        .filter((n) => n.active && n.chainId != null)
-        .map((n) => ({ chainId: n.chainId as number, clientType: n.clientType, clientVersion: n.clientVersion })),
-    [initialData]
-  );
-  const chainClientFleetEntries = useMemo(
-    () => [...clientMatrixEntries, ...initialDataFleetEntries],
-    [clientMatrixEntries, initialDataFleetEntries]
-  );
-  // This chain's own entries for the strip — same active+chainId filter as
-  // the matrix's rows, just scoped to `selected` instead of every chain.
-  const chainClientEntries = useMemo(
-    () => (selected === 'all' ? [] : clientMatrixEntries.filter((e) => e.chainId === selected)),
-    [clientMatrixEntries, selected]
-  );
+  // Fleet-wide client × chain entries for the single-chain drill-in. On 'all'
+  // the matrix is fed by the live `clientMatrixEntries` above, but RT-SERVER-2
+  // narrows `nodes.nodes` to the selected chain on a drill-in (and a `?net=`
+  // deep link SSR-filters `initialData` the same way), so the fleet-level
+  // matrix has no fleet-wide source from the WS payload there. This standalone
+  // fetch is that source — one `/api/v1/stats/client-matrix` call (active
+  // nodes, client type/version + sync flags), independent of the narrowing.
+  // ~30s refetch matches the route's own Cache-Control s-maxage=30; client
+  // mix + sync type move slowly. Only runs while a chain is selected.
+  const [fleetMatrix, setFleetMatrix] = useState<{ entries: ClientChainMatrixEntry[]; chainIds: number[] }>({
+    entries: [],
+    chainIds: [],
+  });
+  useEffect(() => {
+    if (selected === 'all') return;
+    let cancelled = false;
+    const load = () => {
+      fetch('/api/v1/stats/client-matrix')
+        .then((res) => (res.ok ? res.json() : null))
+        .then((json) => {
+          if (!cancelled && json?.success) setFleetMatrix(json.data);
+        })
+        .catch(() => {
+          // keep the last payload; a transient failure must not blank the matrix
+        });
+    };
+    load();
+    const id = setInterval(load, 30_000);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
+  }, [selected]);
 
   // #925 step 2: the chain scope for the fleet verdict/attention list is
   // NOT `chainIds` (network ∪ nodes) — `chainIds` includes every row
@@ -766,18 +770,19 @@ export default function StatsPageContent({
                 be the separate operator panel). */}
             <section aria-labelledby="stats-nodes" className="space-y-4">
               <h2 id="stats-nodes" className="section-label">{tr('stats.nodes')}</h2>
-              {/* Client x chain matrix (#925 step 5) for the fleet view —
-                  gated to 'all' because the narrowed WS payload would collapse
-                  it to one column; the single-chain drill-in gets the compact
-                  strip (#972) instead, built on the same coverage rule. */}
+              {/* Client × chain matrix — fleet-wide in both views. 'all' is fed
+                  by the live WS entries; the single-chain drill-in is fed by the
+                  /api/v1/stats/client-matrix fetch above (the WS payload is
+                  narrowed to one chain there) and highlights the selected
+                  chain's column. Each client row carries its sync type(s) and a
+                  supported/unexpected marker (KNOWN_CLIENT_KEYS). */}
               {selected === 'all' ? (
                 <ClientChainMatrix entries={clientMatrixEntries} chainIds={freshChainIds} />
               ) : (
-                <ChainClientStrip
-                  chainId={selected}
-                  chainLabel={networkLabel(selected)}
-                  entries={chainClientEntries}
-                  fleetEntries={chainClientFleetEntries}
+                <ClientChainMatrix
+                  entries={fleetMatrix.entries}
+                  chainIds={fleetMatrix.chainIds}
+                  highlightChainId={selected}
                 />
               )}
               <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl overflow-hidden">
