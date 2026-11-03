@@ -247,6 +247,8 @@ describe('buildNodesMessageData (nodes channel)', () => {
       'queued',
       'stateScheme',
       'syncMode',
+      'syncPercent',
+      'syncTargetBlock',
       'syncing',
       'uptimePercent',
     ]);
@@ -290,6 +292,8 @@ describe('buildNodesMessageData (nodes channel)', () => {
       datadirMeasuredAt: null,
       dbChaindataSize: null,
       lastHeartbeat: null,
+      syncPercent: null,
+      syncTargetBlock: null,
     });
   });
 
@@ -331,6 +335,8 @@ describe('buildNodesMessageData (nodes channel)', () => {
       datadirMeasuredAt: null,
       dbChaindataSize: null,
       lastHeartbeat: null,
+      syncPercent: null,
+      syncTargetBlock: null,
     });
   });
 

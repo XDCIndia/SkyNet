@@ -103,6 +103,9 @@ export interface StatsNode {
   /** Node self-reported chaindata size (heartbeat) and when it last reported. */
   dbChaindataSize?: number | null;
   lastHeartbeat?: string | null;
+  /** Sync progress for a syncing node (nethermind reports a null head while syncing). */
+  syncPercent?: number | null;
+  syncTargetBlock?: number | null;
   /** XDC GP5 ≥ v1.17.9: state scheme ("hash"|"path"); null when not reported. */
   stateScheme?: string | null;
   /**

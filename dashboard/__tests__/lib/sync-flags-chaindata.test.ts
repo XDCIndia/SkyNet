@@ -29,3 +29,11 @@ describe('chaindataSize', () => {
     expect(chaindataSize({ dbChaindataSize: 1, lastHeartbeat: base.lastHeartbeat }, null)).toBeNull();
   });
 });
+
+import { blockCellText } from '@/lib/stats-row';
+describe('blockCellText', () => {
+  it('head wins', () => expect(blockCellText({ blockNumber: 1500, syncing: true })).toBe((1500).toLocaleString()));
+  it('syncing null head shows progress', () =>
+    expect(blockCellText({ blockNumber: null, syncing: true, syncPercent: 41.6, syncTargetBlock: 522900 })).toBe(`syncing 42% → ${(522900).toLocaleString()}`));
+  it('not syncing, no head', () => expect(blockCellText({ blockNumber: null })).toBe('—'));
+});

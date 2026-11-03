@@ -567,3 +567,17 @@ export function chaindataSize(
     return { bytes: node.datadirBytes, source: 'measured', at: node.datadirMeasuredAt ?? null };
   return null;
 }
+
+/** Block cell text: the head, or sync progress ("syncing 42% → 522,900") when a syncing node has no head. */
+export function blockCellText(node: {
+  blockNumber?: number | null;
+  syncing?: boolean;
+  syncPercent?: number | null;
+  syncTargetBlock?: number | null;
+}): string {
+  if (node.blockNumber != null) return node.blockNumber.toLocaleString();
+  if (!node.syncing) return '—';
+  const pct = node.syncPercent != null ? ` ${Math.round(node.syncPercent)}%` : '';
+  const tgt = node.syncTargetBlock ? ` → ${node.syncTargetBlock.toLocaleString()}` : '';
+  return `syncing${pct}${tgt}`;
+}

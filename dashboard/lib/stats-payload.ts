@@ -159,6 +159,8 @@ export function buildNodesMessageData(
     datadirMeasuredAt: toIsoOrNull(row.datadir_measured_at),
     dbChaindataSize: toNumOrNull(row.db_chaindata_size),
     lastHeartbeat: toIsoOrNull(row.last_heartbeat),
+    syncPercent: toNumOrNull(row.sync_percent),
+    syncTargetBlock: toNumOrNull(row.sync_target_block),
   })));
 
   // #878: recompute the per-chain node/active/syncing counts from the SAME

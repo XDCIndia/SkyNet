@@ -33,10 +33,17 @@ import {
   type ClientCoverageState,
   type ClientDiversityEntry,
 } from './clients';
+import { syncInfoLabel } from './stats-row';
 import { measuredValue, unmeasured, type Measured } from './measured-contract';
 
 export interface ClientChainMatrixEntry extends ClientDiversityEntry {
   chainId: number;
+  /** Reported sync flags (#1851). Optional — absent for old clients that
+   *  never report them. Used only to summarise each client row's observed
+   *  sync type(s); never affects coverage. */
+  syncMode?: string | null;
+  gcMode?: string | null;
+  stateScheme?: string | null;
 }
 
 export interface ClientChainMatrixCell {
@@ -63,6 +70,10 @@ export interface ClientChainMatrixRow {
   /** Total node count for this client across every column (chain) passed in. */
   fleetCount: number;
   fleetPct: number;
+  /** Distinct observed sync-type labels (#1851 `syncInfoLabel`, e.g.
+   *  "snap · archive") for this client across the passed chains, sorted.
+   *  Empty when no node of this client reported sync flags. */
+  syncTypes: string[];
   /** One cell per `chainIds` entry, in the same order. */
   cells: ClientChainMatrixCell[];
 }
@@ -97,6 +108,21 @@ export function buildClientChainMatrix(
   const fleetEntries = chainIds.flatMap((id) => entriesByChain.get(id) ?? []);
   const fleetGroups = aggregateClientDiversity(fleetEntries);
   const fleetByKey = new Map(fleetGroups.map((g) => [g.key, g]));
+
+  // Per-client distinct observed sync-type labels, keyed by the SAME
+  // parseClient key the rows use — reused, never a second parse rule. Iterates
+  // the raw `entries` (which carry the optional sync flags) rather than the
+  // aggregated groups (which drop them).
+  const syncByKey = new Map<string, Set<string>>();
+  for (const e of entries) {
+    if (!chainIdSet.has(e.chainId)) continue;
+    const label = syncInfoLabel(e);
+    if (!label) continue;
+    const key = parseClient(e.clientType, e.clientVersion).key;
+    let set = syncByKey.get(key);
+    if (!set) { set = new Set(); syncByKey.set(key, set); }
+    set.add(label);
+  }
 
   const chainGroupsById = new Map(
     chainIds.map((id) => [id, aggregateClientDiversity(entriesByChain.get(id) ?? [])] as const)
@@ -147,6 +173,7 @@ export function buildClientChainMatrix(
       expected,
       fleetCount: fleetGroup?.count ?? 0,
       fleetPct: fleetGroup?.pct ?? 0,
+      syncTypes: Array.from(syncByKey.get(key) ?? []).sort(),
       cells,
     };
   });
