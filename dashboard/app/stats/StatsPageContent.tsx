@@ -9,7 +9,7 @@ import FleetVerdictPanel from '@/components/stats/FleetVerdictPanel';
 import ChainBoard from '@/components/stats/ChainBoard';
 import RecentBlocks from '@/components/stats/RecentBlocks';
 import ClientChainMatrix from '@/components/stats/ClientChainMatrix';
-import type { ClientChainMatrixEntry } from '@/lib/client-chain-matrix';
+import NodeSyncTable from '@/components/stats/NodeSyncTable';
 import XdposConsensusPanel from '@/components/stats/XdposConsensusPanel';
 import BlockPropagationPanel from '@/components/stats/BlockPropagationPanel';
 import ForkBalPanel from '@/components/stats/ForkBalPanel';
@@ -174,40 +174,6 @@ export default function StatsPageContent({
         .map((n) => ({ chainId: n.chainId as number, clientType: n.clientType, clientVersion: n.clientVersion })),
     [nodes]
   );
-
-  // Fleet-wide client × chain entries for the single-chain drill-in. On 'all'
-  // the matrix is fed by the live `clientMatrixEntries` above, but RT-SERVER-2
-  // narrows `nodes.nodes` to the selected chain on a drill-in (and a `?net=`
-  // deep link SSR-filters `initialData` the same way), so the fleet-level
-  // matrix has no fleet-wide source from the WS payload there. This standalone
-  // fetch is that source — one `/api/v1/stats/client-matrix` call (active
-  // nodes, client type/version + sync flags), independent of the narrowing.
-  // ~30s refetch matches the route's own Cache-Control s-maxage=30; client
-  // mix + sync type move slowly. Only runs while a chain is selected.
-  const [fleetMatrix, setFleetMatrix] = useState<{ entries: ClientChainMatrixEntry[]; chainIds: number[] }>({
-    entries: [],
-    chainIds: [],
-  });
-  useEffect(() => {
-    if (selected === 'all') return;
-    let cancelled = false;
-    const load = () => {
-      fetch('/api/v1/stats/client-matrix')
-        .then((res) => (res.ok ? res.json() : null))
-        .then((json) => {
-          if (!cancelled && json?.success) setFleetMatrix(json.data);
-        })
-        .catch(() => {
-          // keep the last payload; a transient failure must not blank the matrix
-        });
-    };
-    load();
-    const id = setInterval(load, 30_000);
-    return () => {
-      cancelled = true;
-      clearInterval(id);
-    };
-  }, [selected]);
 
   // #925 step 2: the chain scope for the fleet verdict/attention list is
   // NOT `chainIds` (network ∪ nodes) — `chainIds` includes every row
@@ -770,20 +736,15 @@ export default function StatsPageContent({
                 be the separate operator panel). */}
             <section aria-labelledby="stats-nodes" className="space-y-4">
               <h2 id="stats-nodes" className="section-label">{tr('stats.nodes')}</h2>
-              {/* Client × chain matrix — fleet-wide in both views. 'all' is fed
-                  by the live WS entries; the single-chain drill-in is fed by the
-                  /api/v1/stats/client-matrix fetch above (the WS payload is
-                  narrowed to one chain there) and highlights the selected
-                  chain's column. Each client row carries its sync type(s) and a
-                  supported/unexpected marker (KNOWN_CLIENT_KEYS). */}
+              {/* Clients. Fleet ('all'): the aggregate Client × Chain matrix
+                  (client rows, with sync type + supported/unexpected per row).
+                  Single chain: a per-node breakdown — each node's client, sync
+                  type and chaindata size (NodeSyncTable), the detail that makes
+                  sense once scoped to one chain. */}
               {selected === 'all' ? (
                 <ClientChainMatrix entries={clientMatrixEntries} chainIds={freshChainIds} />
               ) : (
-                <ClientChainMatrix
-                  entries={fleetMatrix.entries}
-                  chainIds={fleetMatrix.chainIds}
-                  highlightChainId={selected}
-                />
+                <NodeSyncTable nodes={filteredNodes} nowMs={now} />
               )}
               <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl overflow-hidden">
                 {/* #872: listId={selected} is the chain-filter identity signal
