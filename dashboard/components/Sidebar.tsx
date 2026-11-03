@@ -600,14 +600,20 @@ function SidebarContent({
     <>
       {/* Logo */}
       <div className="flex items-center gap-3 px-4 py-5 border-b border-[var(--border-card-new)]">
-        <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 overflow-hidden">
-          <img src="/xdc-logo.png" alt="XDC" width={36} height={36} className="rounded-xl" />
+        <div className="workspace-identity">
+          {isExpanded ? (
+            <>
+              <span className="workspace-wordmark">
+                <img className="xdc-wordmark-light" src="/brand/xdc-network-logo.svg" alt="XDC Network" width={132} height={43} />
+                <img className="xdc-wordmark-dark" src="/brand/xdc-network-logo-white.svg" alt="XDC Network" width={132} height={43} />
+              </span>
+              <div className="workspace-product">
+                <p className="workspace-brand whitespace-nowrap">SkyNet</p>
+                <p className="workspace-product-label">Network operations</p>
+              </div>
+            </>
+          ) : <img src="/xdc-logo.png" alt="XDC Network" width={32} height={32} />}
         </div>
-        {isExpanded && (
-          <div className="overflow-hidden">
-            <p className="workspace-brand whitespace-nowrap">SkyNet</p><p className="text-[10px] tracking-widest text-[var(--text-secondary)]">XDC NETWORK</p>
-          </div>
-        )}
         {isMobile && (
           <button
             onClick={onCloseMobile}

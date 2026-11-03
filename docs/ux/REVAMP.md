@@ -115,7 +115,7 @@ The sample block-time chart uses a 2-second reference, time labels and 1h/24h/7d
 | Detail | Sort/filter controls beside table | Controls wrap; wide tables scroll within their panel |
 | Interaction | Visible focus, Cmd/Ctrl+K, native dialog in source | Focus moves into the menu and returns after close in preview |
 
-Source tokens use a navy background, mint primary accent and blue analytical accent. Status colors also have text labels. `prefers-reduced-motion` suppresses nonessential animation. Existing public layouts and operational controls retain their responsibilities.
+Source tokens now align with the current XDC website: a light canvas, white panels, navy text and royal-blue interaction/chart accents. The official XDC wordmark and self-hosted DM Sans/Manrope fonts are used. Light is the default for new visitors; saved theme preferences and the dark option remain available. See [XDC brand alignment](XDC-BRAND.md) for the reference paths and assets. Status colors also have text labels. `prefers-reduced-motion` suppresses nonessential animation. Existing public layouts and operational controls retain their responsibilities.
 
 ## Flow
 
@@ -151,7 +151,7 @@ Rollback: revert the UX commit. No database migration, API contract or productio
 
 ## Summary
 
-A private runnable design, a source-level shared workspace and a full route inventory are ready for review. The preview is sample-backed. The source retains existing data consumers. Integration validation remains the gate to merge.
+A private runnable design aligned with XDC, a source-level shared workspace and a full route inventory are ready for review. The preview is sample-backed. The source retains existing data consumers. Integration validation remains the gate to merge.
 
 ## Route coverage
 
