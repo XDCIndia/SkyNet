@@ -47,7 +47,7 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
   return (
     <div
       className={[
-        'flex flex-col items-center justify-center text-center',
+        'workspace-state flex flex-col items-center justify-center text-center',
         'py-16 px-6 gap-4',
         className,
       ]
@@ -83,10 +83,8 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
       {action && (
         <div className="mt-2">
           {action.href ? (
-            <a href={action.href}>
-              <Button variant="primary" size="md">
-                {action.label}
-              </Button>
+            <a href={action.href} className="workspace-empty-link">
+              {action.label}
             </a>
           ) : (
             <Button variant="primary" size="md" onClick={action.onClick}>

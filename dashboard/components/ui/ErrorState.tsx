@@ -58,7 +58,7 @@ export const ErrorState: React.FC<ErrorStateProps> = ({
     <div
       role="alert"
       className={[
-        'flex flex-col items-center justify-center text-center',
+        'workspace-state flex flex-col items-center justify-center text-center',
         'py-12 px-6 gap-4',
         className,
       ]

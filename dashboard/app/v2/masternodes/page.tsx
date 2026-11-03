@@ -18,9 +18,9 @@ interface Masternode {
 }
 
 function statusColor(m: Masternode) {
-  if (m.status === 'active') return '#30D158';
-  if (m.status === 'standby') return '#0AD4FF';
-  return '#FF453A';
+  if (m.status === 'active') return 'var(--success)';
+  if (m.status === 'standby') return 'var(--accent-blue)';
+  return 'var(--critical)';
 }
 
 function statusLabel(m: Masternode) {
@@ -129,12 +129,12 @@ export default function V2MasternodesPage() {
   return (
     <div>
       {/* Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 24, flexWrap: 'wrap', gap: 12, opacity: 0, animation: 'fadeUp .8s ease .1s forwards' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 24, flexWrap: 'wrap', gap: 12, opacity: 1 }}>
         <div>
           <h1 style={{ fontSize: 24, fontWeight: 800, letterSpacing: '-0.04em', background: 'linear-gradient(135deg,white 60%,rgba(255,159,10,0.6))', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent', margin: 0 }}>Masternodes</h1>
-          <p style={{ fontSize: 12, color: 'rgba(255,255,255,0.3)', marginTop: 4 }}>{stats.active} active · {stats.standby} standby · {stats.total} total</p>
+          <p style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}>{stats.active} active · {stats.standby} standby · {stats.total} total</p>
         </div>
-        <button onClick={fetchData} style={{ padding: '8px 16px', borderRadius: 10, background: 'rgba(0,212,255,0.08)', border: '1px solid rgba(0,212,255,0.2)', color: 'rgba(0,212,255,0.9)', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>
+        <button onClick={fetchData} style={{ padding: '8px 16px', borderRadius: 10, background: 'rgba(0,212,255,0.08)', border: '1px solid rgba(0,212,255,0.2)', color: 'var(--accent-blue)', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>
           ↺ Refresh
         </button>
       </div>
@@ -142,15 +142,15 @@ export default function V2MasternodesPage() {
       {/* Stats */}
       <div className="v2-grid-4" style={{ marginBottom: 20 }}>
         {[
-          { label: 'ACTIVE', value: stats.active, color: '#30D158', sub: 'block producers' },
-          { label: 'STANDBY', value: stats.standby, color: '#0AD4FF', sub: 'on reserve' },
-          { label: 'TOTAL', value: stats.total, color: 'white', sub: 'all masternodes' },
-          { label: 'TOTAL STAKE', value: fmtStake(stats.totalStake.toString()) + ' XDC', color: '#FF9F0A', sub: 'staked in consensus' },
+          { label: 'ACTIVE', value: stats.active, color: 'var(--success)', sub: 'block producers' },
+          { label: 'STANDBY', value: stats.standby, color: 'var(--accent-blue)', sub: 'on reserve' },
+          { label: 'TOTAL', value: stats.total, color: 'var(--text-primary)', sub: 'all masternodes' },
+          { label: 'TOTAL STAKE', value: fmtStake(stats.totalStake.toString()) + ' XDC', color: 'var(--warning)', sub: 'staked in consensus' },
         ].map((c, i) => (
           <div key={c.label} className="glass-card" style={{ padding: 20, animationDelay: `${i * 0.05}s` }}>
-            <div style={{ fontSize: 9, fontWeight: 600, color: 'rgba(255,255,255,0.3)', letterSpacing: '.1em', marginBottom: 8 }}>{c.label}</div>
+            <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', letterSpacing: '.1em', marginBottom: 8 }}>{c.label}</div>
             <div style={{ fontSize: 24, fontWeight: 800, letterSpacing: '-0.04em', color: c.color }}>{c.value}</div>
-            <div style={{ fontSize: 11, color: 'rgba(255,255,255,0.3)', marginTop: 4 }}>{c.sub}</div>
+            <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}>{c.sub}</div>
           </div>
         ))}
       </div>
@@ -159,14 +159,14 @@ export default function V2MasternodesPage() {
       <div className="glass-card" style={{ padding: '12px 14px', marginBottom: 14, animationDelay: '0.2s' }}>
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
           <input value={search} onChange={e => { setSearch(e.target.value); setPage(1); }} placeholder="Search by address or name..."
-            style={{ flex: 1, minWidth: 200, padding: '7px 12px', borderRadius: 8, background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)', color: 'white', fontSize: 12, outline: 'none' }} />
+            style={{ flex: 1, minWidth: 200, padding: '7px 12px', borderRadius: 8, background: 'var(--bg-input)', border: '1px solid rgba(255,255,255,0.08)', color: 'var(--text-primary)', fontSize: 12, outline: 'none' }} />
           <select value={filterStatus} onChange={e => { setFilterStatus(e.target.value); setPage(1); }}
-            style={{ padding: '7px 10px', borderRadius: 8, background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)', color: 'rgba(255,255,255,0.7)', fontSize: 12, outline: 'none' }}>
+            style={{ padding: '7px 10px', borderRadius: 8, background: 'var(--bg-input)', border: '1px solid rgba(255,255,255,0.08)', color: 'var(--text-secondary)', fontSize: 12, outline: 'none' }}>
             <option value="all">All Status</option>
             <option value="active">Active Only</option>
             <option value="standby">Standby Only</option>
           </select>
-          <span style={{ fontSize: 11, color: 'rgba(255,255,255,0.25)' }}>{filtered.length} results</span>
+          <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{filtered.length} results</span>
         </div>
       </div>
 
@@ -177,7 +177,7 @@ export default function V2MasternodesPage() {
             <thead>
               <tr style={{ borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
                 {['Rank', 'Address', 'Name', 'Status', 'Stake', 'Last Activity', ''].map(h => (
-                  <th key={h} style={{ padding: '10px 14px', textAlign: 'left', fontSize: 9, fontWeight: 600, color: 'rgba(255,255,255,0.25)', letterSpacing: '.08em', textTransform: 'uppercase' }}>{h}</th>
+                  <th key={h} style={{ padding: '10px 14px', textAlign: 'left', fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', letterSpacing: '.08em', textTransform: 'uppercase' }}>{h}</th>
                 ))}
               </tr>
             </thead>
@@ -191,27 +191,27 @@ export default function V2MasternodesPage() {
                   <tr key={mn.address || i} style={{ borderBottom: '1px solid rgba(255,255,255,0.03)' }}
                     onMouseEnter={e => (e.currentTarget.style.background = 'rgba(255,255,255,0.02)')}
                     onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}>
-                    <td style={{ padding: '10px 14px', color: 'rgba(255,255,255,0.3)', fontFamily: "'JetBrains Mono',monospace", fontWeight: 600 }}>#{rank}</td>
+                    <td style={{ padding: '10px 14px', color: 'var(--text-secondary)', fontFamily: "'JetBrains Mono',monospace", fontWeight: 600 }}>#{rank}</td>
                     <td style={{ padding: '10px 14px' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <span style={{ fontFamily: "'JetBrains Mono',monospace", fontSize: 11, color: '#0AD4FF' }}>
+                        <span style={{ fontFamily: "'JetBrains Mono',monospace", fontSize: 12, color: 'var(--accent-blue)' }}>
                           {xdcAddr.slice(0, 10)}…{xdcAddr.slice(-6)}
                         </span>
                       </div>
                     </td>
-                    <td style={{ padding: '10px 14px', color: 'rgba(255,255,255,0.6)', maxWidth: 140, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{mn.name || '—'}</td>
+                    <td style={{ padding: '10px 14px', color: 'var(--text-secondary)', maxWidth: 140, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{mn.name || '—'}</td>
                     <td style={{ padding: '10px 14px' }}>
-                      <span style={{ fontSize: 9, fontWeight: 700, padding: '2px 8px', borderRadius: 5, background: `${sc}15`, color: sc, border: `1px solid ${sc}25`, textTransform: 'uppercase' }}>{sl}</span>
+                      <span style={{ fontSize: 12, fontWeight: 700, padding: '2px 8px', borderRadius: 5, background: `color-mix(in srgb, ${sc} 8%, transparent)`, color: sc, border: `1px solid color-mix(in srgb, ${sc} 15%, transparent)`, textTransform: 'uppercase' }}>{sl}</span>
                     </td>
-                    <td style={{ padding: '10px 14px', color: '#FF9F0A', fontFamily: "'JetBrains Mono',monospace", fontWeight: 700 }}>
+                    <td style={{ padding: '10px 14px', color: 'var(--warning)', fontFamily: "'JetBrains Mono',monospace", fontWeight: 700 }}>
                       {fmtStake(mn.stake || mn.stakeRaw)} XDC
                     </td>
-                    <td style={{ padding: '10px 14px', color: 'rgba(255,255,255,0.3)', fontSize: 11 }}>
+                    <td style={{ padding: '10px 14px', color: 'var(--text-secondary)', fontSize: 12 }}>
                       {mn.lastActivity ? timeAgo(mn.lastActivity) : '—'}
                     </td>
                     <td style={{ padding: '10px 14px' }}>
                       <button onClick={() => copyAddress(mn.address || '')}
-                        style={{ padding: '3px 9px', borderRadius: 6, background: copied === mn.address ? 'rgba(48,209,88,0.1)' : 'rgba(0,212,255,0.06)', border: `1px solid ${copied === mn.address ? 'rgba(48,209,88,0.2)' : 'rgba(0,212,255,0.15)'}`, color: copied === mn.address ? '#30D158' : '#0AD4FF', fontSize: 10, cursor: 'pointer' }}>
+                        style={{ padding: '3px 9px', borderRadius: 6, background: copied === mn.address ? 'rgba(48,209,88,0.1)' : 'rgba(0,212,255,0.06)', border: `1px solid ${copied === mn.address ? 'rgba(48,209,88,0.2)' : 'rgba(0,212,255,0.15)'}`, color: copied === mn.address ? 'var(--success)' : 'var(--accent-blue)', fontSize: 12, cursor: 'pointer' }}>
                         {copied === mn.address ? '✓' : 'Copy'}
                       </button>
                     </td>
@@ -221,38 +221,38 @@ export default function V2MasternodesPage() {
             </tbody>
           </table>
           {paginated.length === 0 && (
-            <div style={{ padding: 40, textAlign: 'center', color: 'rgba(255,255,255,0.2)', fontSize: 12 }}>No masternodes match your search</div>
+            <div style={{ padding: 40, textAlign: 'center', color: 'var(--text-secondary)', fontSize: 12 }}>No masternodes match your search</div>
           )}
         </div>
 
         {/* Pagination */}
         {totalPages > 1 && (
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 14px', borderTop: '1px solid rgba(255,255,255,0.05)', fontSize: 12 }}>
-            <span style={{ color: 'rgba(255,255,255,0.3)' }}>Page {page} of {totalPages} · {filtered.length} total</span>
+            <span style={{ color: 'var(--text-secondary)' }}>Page {page} of {totalPages} · {filtered.length} total</span>
             <div style={{ display: 'flex', gap: 6 }}>
               <button onClick={() => setPage(1)} disabled={page === 1}
-                style={{ padding: '5px 10px', borderRadius: 7, background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)', color: page === 1 ? 'rgba(255,255,255,0.2)' : 'rgba(255,255,255,0.6)', cursor: page === 1 ? 'default' : 'pointer', fontSize: 11 }}>
+                style={{ padding: '5px 10px', borderRadius: 7, background: 'var(--bg-input)', border: '1px solid rgba(255,255,255,0.08)', color: page === 1 ? "var(--text-secondary)" : "var(--text-secondary)", cursor: page === 1 ? 'default' : 'pointer', fontSize: 12 }}>
                 ⟪
               </button>
               <button onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page === 1}
-                style={{ padding: '5px 12px', borderRadius: 7, background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)', color: page === 1 ? 'rgba(255,255,255,0.2)' : 'rgba(255,255,255,0.6)', cursor: page === 1 ? 'default' : 'pointer', fontSize: 11 }}>
+                style={{ padding: '5px 12px', borderRadius: 7, background: 'var(--bg-input)', border: '1px solid rgba(255,255,255,0.08)', color: page === 1 ? "var(--text-secondary)" : "var(--text-secondary)", cursor: page === 1 ? 'default' : 'pointer', fontSize: 12 }}>
                 ‹ Prev
               </button>
               {[...Array(Math.min(5, totalPages))].map((_, idx) => {
                 const p = Math.max(1, Math.min(totalPages - 4, page - 2)) + idx;
                 return (
                   <button key={p} onClick={() => setPage(p)}
-                    style={{ padding: '5px 10px', borderRadius: 7, background: p === page ? 'rgba(0,212,255,0.1)' : 'rgba(255,255,255,0.04)', border: `1px solid ${p === page ? 'rgba(0,212,255,0.3)' : 'rgba(255,255,255,0.08)'}`, color: p === page ? '#0AD4FF' : 'rgba(255,255,255,0.5)', cursor: 'pointer', fontSize: 11 }}>
+                    style={{ padding: '5px 10px', borderRadius: 7, background: p === page ? 'rgba(0,212,255,0.1)' : 'rgba(255,255,255,0.04)', border: `1px solid ${p === page ? 'rgba(0,212,255,0.3)' : 'rgba(255,255,255,0.08)'}`, color: p === page ? 'var(--accent-blue)' : "var(--text-secondary)", cursor: 'pointer', fontSize: 12 }}>
                     {p}
                   </button>
                 );
               })}
               <button onClick={() => setPage(p => Math.min(totalPages, p + 1))} disabled={page === totalPages}
-                style={{ padding: '5px 12px', borderRadius: 7, background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)', color: page === totalPages ? 'rgba(255,255,255,0.2)' : 'rgba(255,255,255,0.6)', cursor: page === totalPages ? 'default' : 'pointer', fontSize: 11 }}>
+                style={{ padding: '5px 12px', borderRadius: 7, background: 'var(--bg-input)', border: '1px solid rgba(255,255,255,0.08)', color: page === totalPages ? "var(--text-secondary)" : "var(--text-secondary)", cursor: page === totalPages ? 'default' : 'pointer', fontSize: 12 }}>
                 Next ›
               </button>
               <button onClick={() => setPage(totalPages)} disabled={page === totalPages}
-                style={{ padding: '5px 10px', borderRadius: 7, background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)', color: page === totalPages ? 'rgba(255,255,255,0.2)' : 'rgba(255,255,255,0.6)', cursor: page === totalPages ? 'default' : 'pointer', fontSize: 11 }}>
+                style={{ padding: '5px 10px', borderRadius: 7, background: 'var(--bg-input)', border: '1px solid rgba(255,255,255,0.08)', color: page === totalPages ? "var(--text-secondary)" : "var(--text-secondary)", cursor: page === totalPages ? 'default' : 'pointer', fontSize: 12 }}>
                 ⟫
               </button>
             </div>

@@ -1,8 +1,13 @@
+'use client';
+
+import { createContext, useContext } from 'react';
+import { usePathname } from 'next/navigation';
 import Sidebar from './Sidebar';
 import SkipLink from './SkipLink';
 import BroadcastBanner from './BroadcastBanner';
 import GlobalSearch from './GlobalSearch';
 import ConnectionIndicator from './ui/ConnectionIndicator';
+import WorkspaceHeader from './WorkspaceHeader';
 
 interface DashboardLayoutProps {
   children: React.ReactNode;
@@ -10,11 +15,33 @@ interface DashboardLayoutProps {
   showHeader?: boolean;
 }
 
+const WorkspaceContext = createContext(false);
+
 export default function DashboardLayout({ 
   children, 
 }: DashboardLayoutProps) {
+  // The root owns the single shell. Retained page wrappers do not nest it.
+  const alreadyWrapped = useContext(WorkspaceContext);
+  const pathname = usePathname() || '/';
+  if (alreadyWrapped) return <>{children}</>;
+  // Shared reports and public status pages keep their own main landmark and
+  // do not start the operator sidebar's authenticated polling.
+  const publicPage = pathname === '/status' || pathname === '/snapshots' || pathname.startsWith('/share/') || pathname.startsWith('/validator/');
+  const PublicContent = pathname === '/status' || pathname === '/snapshots' ? 'div' : 'main';
+  if (publicPage) return (
+    <WorkspaceContext.Provider value={true}>
+      <div className="workspace-shell workspace-public">
+        <SkipLink />
+        <div className="workspace-content">
+          <WorkspaceHeader />
+          <PublicContent id="main-content" tabIndex={-1} className="workspace-page focus:outline-none">{children}</PublicContent>
+        </div>
+      </div>
+    </WorkspaceContext.Provider>
+  );
   return (
-    <div className="min-h-screen bg-[var(--bg-body)]">
+    <WorkspaceContext.Provider value={true}>
+    <div className="workspace-shell min-h-screen bg-[var(--bg-body)]">
       <SkipLink />
 
       <Sidebar />
@@ -23,9 +50,10 @@ export default function DashboardLayout({
       <main
         id="main-content"
         tabIndex={-1}
-        className="lg:ml-[220px] min-h-screen pb-6 pt-16 lg:pt-0 focus:outline-none"
+        className="workspace-main min-h-screen focus:outline-none"
       >
-        <div className="max-w-[1440px] mx-auto px-4 lg:px-6 py-4">
+        <div className="workspace-content">
+          <WorkspaceHeader />
           {/* Foundation network-wide announcements (#499) */}
           <BroadcastBanner />
           {/* Live-feed state (#1129) — renders only when a page holds a socket. */}
@@ -34,10 +62,12 @@ export default function DashboardLayout({
           </div>
           {/* Global entity search (#374, ADR-007) — distinct from Sidebar's
               Cmd+K nav filter: this one queries real data. */}
-          <GlobalSearch />
-          {children}
+          <div className="workspace-search"><GlobalSearch /></div>
+          <div className="workspace-page">{children}</div>
         </div>
       </main>
     </div>
+    </WorkspaceContext.Provider>
   );
 }
+

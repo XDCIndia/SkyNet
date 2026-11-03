@@ -243,7 +243,7 @@ function BlockPageInner() {
 
 export default function BlockPage() {
   return (
-    <main className="max-w-4xl mx-auto px-4 py-6 space-y-4">
+    <div className="max-w-4xl mx-auto px-4 py-6 space-y-4">
       <div className="flex items-center gap-2 text-sm text-[var(--text-secondary)]">
         <Link href="/stats" className="hover:text-[var(--accent-blue)] transition-colors">
           ← Stats
@@ -252,6 +252,6 @@ export default function BlockPage() {
       <Suspense fallback={<p className="text-[var(--text-secondary)] text-sm py-8 text-center">Loading…</p>}>
         <BlockPageInner />
       </Suspense>
-    </main>
+    </div>
   );
 }

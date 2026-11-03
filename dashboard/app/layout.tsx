@@ -3,6 +3,8 @@ import { cookies, headers } from "next/headers";
 import { ThemeProvider } from "next-themes";
 import localFont from "next/font/local";
 import "./globals.css";
+import "./workspace.css";
+import DashboardLayout from '@/components/DashboardLayout';
 import { ServiceWorkerRegistration } from "@/components/ServiceWorkerRegistration";
 import { WebVitalsReporter } from "@/components/WebVitalsReporter";
 import { ErrorReporter } from "@/components/ErrorReporter";
@@ -86,7 +88,7 @@ export default async function RootLayout({
           disableTransitionOnChange={false}
           nonce={nonce}
         >
-          <I18nProvider initialLocale={locale}>{children}</I18nProvider>
+          <I18nProvider initialLocale={locale}><DashboardLayout>{children}</DashboardLayout></I18nProvider>
         </ThemeProvider>
         <ServiceWorkerRegistration />
         <WebVitalsReporter />
@@ -95,3 +97,4 @@ export default async function RootLayout({
     </html>
   );
 }
+

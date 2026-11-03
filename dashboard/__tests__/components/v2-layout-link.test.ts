@@ -1,28 +1,25 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
 import { join } from 'path';
+import { filterWorkspacePages, V2_WORKSPACE_PATHS } from '@/lib/workspace-pages';
 
-// Regression guard for #382: the v2 layout must use Next.js <Link> for
-// client-side navigation — native <a> elements cause full page reloads.
+// #382 still applies after v2 moves into the shared workspace: internal
+// navigation uses Next.js Link, and every alternate view remains reachable.
+const sidebar = readFileSync(join(__dirname, '../../components/Sidebar.tsx'), 'utf8');
+const directory = readFileSync(join(__dirname, '../../components/WorkspaceHeader.tsx'), 'utf8');
 
-const source = readFileSync(join(__dirname, '../../app/v2/layout.tsx'), 'utf8');
-
-describe('app/v2/layout.tsx — navigation links (#382)', () => {
-  it('imports Link from next/link', () => {
-    expect(source).toMatch(/import\s+Link\s+from\s+'next\/link'/);
-  });
-
-  it('renders nav items with Next.js <Link>', () => {
-    // NavItem should wrap its content in <Link>, not <a>.
-    expect(source).toMatch(/<Link\s+href=\{href\}/);
-    expect(source).not.toMatch(/<a\s+href=\{href\}/);
-    expect(source).not.toMatch(/<a\s+href=/);
-  });
-
-  it('keeps internal v2 routes as Link entries', () => {
-    const internalRoutes = ['/v2', '/v2/nodes', '/v2/fleet', '/v2/alerts', '/v2/issues', '/v2/analytics', '/v2/network', '/v2/peers', '/v2/masternodes', '/v2/explorer', '/v2/register'];
-    for (const route of internalRoutes) {
-      expect(source).toMatch(new RegExp(`href[:=]\\s*['"]${route}['"]`));
+describe('shared workspace — v2 navigation (#382)', () => {
+  it('uses Next.js Link for sidebar and directory routes', () => {
+    for (const source of [sidebar, directory]) {
+      expect(source).toContain("import Link from 'next/link'");
+      expect(source).toContain('<Link');
+      expect(source).not.toMatch(/<a\s+href=/);
     }
+  });
+
+  it('exposes all real v2 routes through the shared directory', () => {
+    const paths = filterWorkspacePages('').map(page => page.path);
+    for (const path of V2_WORKSPACE_PATHS) expect(paths).toContain(path);
+    expect(paths).not.toContain('/v2/explorer');
   });
 });

@@ -23,6 +23,7 @@ function fmtTps(n: number): string {
 }
 
 interface BenchmarkData {
+  chainId: number;
   realtimeTps: number | null;
   maxTps: { value: number; block: number } | null;
   sustainedTps150: { value: number; fromBlock: number; toBlock: number } | null;
@@ -89,6 +90,7 @@ export default function StatsSummaryTiles({ nodes, selected, networkCount }: Sta
   // #1217: fetch benchmarks only for single-chain views.
   const [bm, setBm] = useState<BenchmarkData | null>(null);
   useEffect(() => {
+    setBm(null);
     if (selected === 'all') { setBm(null); return; }
     let cancelled = false;
     fetch(`/api/v1/network/benchmarks?chainId=${selected}`)
@@ -97,6 +99,7 @@ export default function StatsSummaryTiles({ nodes, selected, networkCount }: Sta
         if (cancelled || !res.success) return;
         const d = res.data;
         setBm({
+          chainId: selected,
           realtimeTps: d.realtimeTps ?? null,
           maxTps: d.maxTps ?? null,
           sustainedTps150: d.sustainedTps150 ?? null,
@@ -105,6 +108,8 @@ export default function StatsSummaryTiles({ nodes, selected, networkCount }: Sta
       .catch(() => {});
     return () => { cancelled = true; };
   }, [selected]);
+
+  const scopedBm = bm?.chainId === selected ? bm : null;
 
   const explorerBaseUrl = selected !== 'all' ? (getChainConfig(selected).explorerBaseUrl ?? null) : null;
 
@@ -160,11 +165,11 @@ export default function StatsSummaryTiles({ nodes, selected, networkCount }: Sta
     : 'lg:grid-cols-5';
 
   return (
-    <div className={`grid grid-cols-2 sm:grid-cols-3 gap-3 ${colClass}`}>
+    <div className={`stats-summary-grid grid grid-cols-2 sm:grid-cols-3 gap-3 ${colClass}`}>
       {tiles.map(({ label, value, icon, badge, title }) => (
         <div
           key={label}
-          title={title}
+          title={title ?? (value === '—' ? 'No measurement is available. This is not a zero value.' : undefined)}
           className="card-xdc"
         >
           <div className="flex items-center gap-2 mb-2 text-[var(--text-secondary)]">
@@ -189,39 +194,39 @@ export default function StatsSummaryTiles({ nodes, selected, networkCount }: Sta
             <Zap className="w-5 h-5" aria-hidden="true" />
             <span className="text-xs">TPS</span>
           </div>
-          {!bm ? (
+          {!scopedBm ? (
             <div className="text-2xl font-medium font-mono-nums text-[var(--text-primary)]">—</div>
           ) : (
             <div className="space-y-1 min-w-0">
-              {bm.realtimeTps != null && (
+              {scopedBm.realtimeTps != null && (
                 <div className="text-2xl font-medium font-mono-nums text-[var(--text-primary)] leading-none">
-                  {fmtTps(bm.realtimeTps)}
+                  {fmtTps(scopedBm.realtimeTps)}
                   <span className="text-xs font-normal text-[var(--text-secondary)] ml-1">now</span>
                 </div>
               )}
-              {bm.maxTps && (
+              {scopedBm.maxTps && (
                 <div className="text-sm text-[var(--text-secondary)] truncate">
                   <a
-                    href={blockLink(selected as number, bm.maxTps.block, explorerBaseUrl)}
+                    href={blockLink(selected as number, scopedBm.maxTps.block, explorerBaseUrl)}
                     target={explorerBaseUrl ? '_blank' : '_self'}
                     rel={explorerBaseUrl ? 'noopener noreferrer' : undefined}
                     className="text-[var(--accent-blue)] hover:underline"
-                    aria-label={`Max TPS ${fmtTps(bm.maxTps.value)} at block ${bm.maxTps.block.toLocaleString()}, view block details`}
+                    aria-label={`Max TPS ${fmtTps(scopedBm.maxTps.value)} at block ${scopedBm.maxTps.block.toLocaleString()}, view block details`}
                   >
-                    {fmtTps(bm.maxTps.value)} @ #{bm.maxTps.block.toLocaleString()}
+                    {fmtTps(scopedBm.maxTps.value)} @ #{scopedBm.maxTps.block.toLocaleString()}
                   </a>
                 </div>
               )}
-              {bm.sustainedTps150 && (
+              {scopedBm.sustainedTps150 && (
                 <div className="text-xs text-[var(--text-secondary)] truncate">
                   <a
-                    href={blockLink(selected as number, bm.sustainedTps150.fromBlock, explorerBaseUrl)}
+                    href={blockLink(selected as number, scopedBm.sustainedTps150.fromBlock, explorerBaseUrl)}
                     target={explorerBaseUrl ? '_blank' : '_self'}
                     rel={explorerBaseUrl ? 'noopener noreferrer' : undefined}
                     className="text-[var(--accent-blue)] hover:underline"
-                    aria-label={`Sustained 150-block TPS ${fmtTps(bm.sustainedTps150.value)} at blocks ${bm.sustainedTps150.fromBlock.toLocaleString()} to ${bm.sustainedTps150.toBlock.toLocaleString()}, view first block`}
+                    aria-label={`Sustained 150-block TPS ${fmtTps(scopedBm.sustainedTps150.value)} at blocks ${scopedBm.sustainedTps150.fromBlock.toLocaleString()} to ${scopedBm.sustainedTps150.toBlock.toLocaleString()}, view first block`}
                   >
-                    {fmtTps(bm.sustainedTps150.value)} · #{bm.sustainedTps150.fromBlock.toLocaleString()}–{bm.sustainedTps150.toBlock.toLocaleString()}
+                    {fmtTps(scopedBm.sustainedTps150.value)} · #{scopedBm.sustainedTps150.fromBlock.toLocaleString()}–{scopedBm.sustainedTps150.toBlock.toLocaleString()}
                   </a>
                 </div>
               )}
