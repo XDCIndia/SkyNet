@@ -13,6 +13,7 @@
 
 import { measuredValue, unmeasured, type Measured } from './measured-contract';
 import { isZeroAddress } from './xdpos-panel';
+import { parseClient } from './clients';
 import type { AddressSealingState } from './observed-sealing';
 import type { StatsNode, StatsRecentBlock } from './hooks/useWebSocket';
 
@@ -580,4 +581,163 @@ export function blockCellText(node: {
   const pct = node.syncPercent != null ? ` ${Math.round(node.syncPercent)}%` : '';
   const tgt = node.syncTargetBlock ? ` → ${node.syncTargetBlock.toLocaleString()}` : '';
   return `syncing${pct}${tgt}`;
+}
+
+// --- Client × Sync matrix (single-chain Clients view) --------------------
+//
+// Groups a chain's nodes into a client (rows) × sync-combo (columns) grid, each
+// cell carrying node count + summed chaindata size. Reuses parseClient (client
+// identity), syncFlagsOf/syncInfoLabel (the exact "snap · path" sync label the
+// node table shows) and chaindataSize (reported-when-fresh else measured) — no
+// second rule. `sized < count` in a cell means some nodes have no known size,
+// which the renderer shows as a "≥" prefix (an honest minimum, never a guess);
+// `sized === 0` renders as "—". The `unreported` column holds nodes that never
+// reported sync flags and is always sorted last.
+
+/** A node's fields this matrix needs — a structural subset of StatsNode, so it
+ *  is directly testable with plain objects. */
+export interface SyncMatrixNode {
+  name?: string | null;
+  clientType?: string | null;
+  clientVersion?: string | null;
+  syncMode?: string | null;
+  gcMode?: string | null;
+  stateScheme?: string | null;
+  dbChaindataSize?: number | null;
+  lastHeartbeat?: string | null;
+  datadirBytes?: number | null;
+  datadirMeasuredAt?: string | null;
+}
+
+export interface SyncMatrixCell {
+  /** Nodes in this (client, sync) group, sorted by size desc then name. */
+  members: { name: string; bytes: number | null }[];
+  count: number;
+  /** Sum of KNOWN chaindata sizes (bytes). */
+  bytes: number;
+  /** How many of `count` had a known size. `sized < count` ⇒ show "≥". */
+  sized: number;
+}
+
+export interface SyncMatrixColumn {
+  /** `syncInfoLabel` string, or 'unreported'. */
+  key: string;
+  /** Header text: the sync label, or 'Unreported'. */
+  label: string;
+  unreported: boolean;
+}
+
+export interface SyncMatrixRow {
+  key: string;
+  name: string;
+  /** One cell per column, in `columns` order. */
+  cells: SyncMatrixCell[];
+  /** Row ('All') total across this client's cells. */
+  total: SyncMatrixCell;
+}
+
+export interface ClientSyncMatrix {
+  columns: SyncMatrixColumn[];
+  rows: SyncMatrixRow[];
+  /** 'All' row: per-column totals + grand total. */
+  footer: { cells: SyncMatrixCell[]; total: SyncMatrixCell };
+}
+
+function emptySyncCell(): SyncMatrixCell {
+  return { members: [], count: 0, bytes: 0, sized: 0 };
+}
+function addSyncMember(cell: SyncMatrixCell, name: string, bytes: number | null): void {
+  cell.members.push({ name, bytes });
+  cell.count += 1;
+  if (bytes != null) {
+    cell.bytes += bytes;
+    cell.sized += 1;
+  }
+}
+function finalizeSyncCell(cell: SyncMatrixCell): SyncMatrixCell {
+  cell.members.sort((a, b) => (b.bytes ?? -1) - (a.bytes ?? -1) || a.name.localeCompare(b.name));
+  return cell;
+}
+
+export function buildClientSyncMatrix(
+  nodes: readonly SyncMatrixNode[],
+  nowMs: number | null | undefined,
+): ClientSyncMatrix {
+  const colLabel = new Map<string, string>();
+  const colFlags = new Map<string, { syncMode: string | null; gcMode: string | null; stateScheme: string | null }>();
+  const clientName = new Map<string, string>();
+  const clientCount = new Map<string, number>();
+  const cellMap = new Map<string, SyncMatrixCell>(); // `${clientKey}\u0000${colKey}`
+
+  for (const n of nodes) {
+    const pc = parseClient(n.clientType ?? null, n.clientVersion ?? null);
+    const flags = syncFlagsOf(n);
+    const label = syncInfoLabel(flags);
+    const colKey = label ?? 'unreported';
+    if (!colLabel.has(colKey)) {
+      colLabel.set(colKey, label ?? 'Unreported');
+      colFlags.set(colKey, flags);
+    }
+    clientName.set(pc.key, pc.name);
+    clientCount.set(pc.key, (clientCount.get(pc.key) ?? 0) + 1);
+    const cd = chaindataSize(n, nowMs);
+    const mk = `${pc.key}\u0000${colKey}`;
+    let cell = cellMap.get(mk);
+    if (!cell) {
+      cell = emptySyncCell();
+      cellMap.set(mk, cell);
+    }
+    addSyncMember(cell, n.name ?? '—', cd ? cd.bytes : null);
+  }
+
+  // Canonical column order: snap < fast < full, pruned < archive, path < hash;
+  // 'unreported' always last so the real combos read left→right.
+  const rank = (k: string): number => {
+    const f = colFlags.get(k)!;
+    const sm = ({ snap: 0, fast: 1, full: 2 } as Record<string, number>)[f.syncMode ?? ''] ?? 3;
+    const gc = f.gcMode === 'archive' ? 1 : 0;
+    const ss = ({ path: 0, hash: 1 } as Record<string, number>)[f.stateScheme ?? ''] ?? 2;
+    return sm * 100 + gc * 10 + ss;
+  };
+  const columnKeys = Array.from(colLabel.keys()).sort((a, b) => {
+    if (a === 'unreported') return 1;
+    if (b === 'unreported') return -1;
+    return rank(a) - rank(b);
+  });
+  const columns: SyncMatrixColumn[] = columnKeys.map((k) => ({
+    key: k,
+    label: colLabel.get(k)!,
+    unreported: k === 'unreported',
+  }));
+
+  // Rows: clients by node count desc, then name.
+  const clientKeys = Array.from(clientName.keys()).sort((a, b) => {
+    const ca = clientCount.get(a) ?? 0;
+    const cb = clientCount.get(b) ?? 0;
+    if (cb !== ca) return cb - ca;
+    return clientName.get(a)!.localeCompare(clientName.get(b)!);
+  });
+
+  const footerCells = columns.map(() => emptySyncCell());
+  const footerTotal = emptySyncCell();
+
+  const rows: SyncMatrixRow[] = clientKeys.map((ck) => {
+    const rowTotal = emptySyncCell();
+    const cells = columns.map((col, ci) => {
+      const cell = cellMap.get(`${ck}\u0000${col.key}`) ?? emptySyncCell();
+      for (const m of cell.members) {
+        addSyncMember(rowTotal, m.name, m.bytes);
+        addSyncMember(footerCells[ci]!, m.name, m.bytes);
+        addSyncMember(footerTotal, m.name, m.bytes);
+      }
+      return finalizeSyncCell(cell);
+    });
+    return { key: ck, name: clientName.get(ck)!, cells, total: finalizeSyncCell(rowTotal) };
+  });
+
+  return {
+    columns,
+    rows,
+    footer: { cells: footerCells.map(finalizeSyncCell), total: finalizeSyncCell(footerTotal) },
+  };
 }
