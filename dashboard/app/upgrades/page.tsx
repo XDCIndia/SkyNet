@@ -52,18 +52,18 @@ interface VersionDrift {
 }
 
 const THEME = {
-  bg: '#0B0F19',
-  card: '#111827',
-  cardHover: '#161F2E',
+  bg: 'var(--bg-body)',
+  card: 'var(--bg-card)',
+  cardHover: 'var(--bg-card-hover)',
   border: 'var(--border-subtle)',
-  textPrimary: '#F8FAFC',
-  textSecondary: '#94A3B8',
-  textMuted: '#64748B',
-  accent: '#3B82F6',
-  planned: '#64748B',
-  in_progress: '#0EA5E9',
-  completed: '#22C55E',
-  failed: '#EF4444',
+  textPrimary: 'var(--text-primary)',
+  textSecondary: 'var(--text-secondary)',
+  textMuted: 'var(--text-muted)',
+  accent: 'var(--accent-blue)',
+  planned: 'var(--text-muted)',
+  in_progress: 'var(--accent-blue)',
+  completed: 'var(--success)',
+  failed: 'var(--critical)',
 };
 
 function GlassCard({ children, style = {}, className = '' }: any) {
@@ -922,3 +922,4 @@ export default function UpgradesPage() {
     </div>
   );
 }
+

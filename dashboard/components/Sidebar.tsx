@@ -54,6 +54,7 @@ import { ICON_NAV } from '@/lib/design-tokens';
 import { getNextTheme, formatThemeLabel } from '@/lib/theme-cycle';
 import { useI18n } from './I18nProvider';
 import LanguageSwitcher from './LanguageSwitcher';
+import { activeNavigationPath, workspaceHref } from '@/lib/workspace-navigation';
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
@@ -149,6 +150,7 @@ const navGroups: NavGroup[] = [
       { id: 'security',     label: 'Security Audit', icon: <ShieldAlert className={ICON_NAV} />,  path: '/security' },
       { id: 'treasury',     label: 'Treasury Watch', icon: <Wallet className={ICON_NAV} />,       path: '/treasury' },
       { id: 'node-scanner', label: 'Node Scanner',   icon: <ScanLine className={ICON_NAV} />,     path: '/node-scanner' },
+      { id: 'pages', label: 'All pages', icon: <LayoutDashboard className={ICON_NAV} />, path: '/pages' },
       { id: 'tools',        label: 'Operator Tools', icon: <Hammer className={ICON_NAV} />,       path: '/tools', isPublic: true },
     ],
   },
@@ -410,11 +412,12 @@ function CollapsibleGroup({
     return (
       <div className="mb-2">
         {group.items.map(item => {
-          const isActive = pathname === item.path || (item.path !== '/' && pathname.startsWith(item.path));
+          const isActive = activeNavigationPath(pathname, navGroups.flatMap(nav => nav.items.map(entry => entry.path))) === item.path;
           return (
             <button
               key={item.id}
               onClick={() => onNavClick(item.path)}
+              aria-current={isActive ? 'page' : undefined}
               title={itemLabel(item)}
               className={`w-full flex items-center justify-center px-3 py-2.5 rounded-xl mb-0.5 transition-all border-l-2 ${
                 isActive
@@ -465,11 +468,12 @@ function CollapsibleGroup({
         hidden={!itemsVisible}
       >
         {visibleItems.map(item => {
-          const isActive = pathname === item.path || (item.path !== '/' && pathname.startsWith(item.path));
+          const isActive = activeNavigationPath(pathname, navGroups.flatMap(nav => nav.items.map(entry => entry.path))) === item.path;
           return (
             <button
               key={item.id}
               onClick={() => onNavClick(item.path)}
+              aria-current={isActive ? 'page' : undefined}
               className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl mb-0.5 transition-all text-left border-l-2 ${
                 isActive
                   ? 'bg-[var(--bg-active)] text-[var(--accent-blue)] border-l-[var(--accent-blue)] shadow-[0_0_12px_var(--accent-blue-glow)]'
@@ -596,14 +600,20 @@ function SidebarContent({
     <>
       {/* Logo */}
       <div className="flex items-center gap-3 px-4 py-5 border-b border-[var(--border-card-new)]">
-        <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 overflow-hidden">
-          <img src="/xdc-logo.png" alt="XDC" width={36} height={36} className="rounded-xl" />
+        <div className="workspace-identity">
+          {isExpanded ? (
+            <>
+              <span className="workspace-wordmark">
+                <img className="xdc-wordmark-light" src="/brand/xdc-network-logo.svg" alt="XDC Network" width={132} height={43} />
+                <img className="xdc-wordmark-dark" src="/brand/xdc-network-logo-white.svg" alt="XDC Network" width={132} height={43} />
+              </span>
+              <div className="workspace-product">
+                <p className="workspace-brand whitespace-nowrap">SkyNet</p>
+                <p className="workspace-product-label">Network operations</p>
+              </div>
+            </>
+          ) : <img src="/xdc-logo.png" alt="XDC Network" width={32} height={32} />}
         </div>
-        {isExpanded && (
-          <div className="overflow-hidden">
-            <h1 className="text-sm font-medium text-[var(--text-primary)] whitespace-nowrap">XDC SkyNet</h1>
-          </div>
-        )}
         {isMobile && (
           <button
             onClick={onCloseMobile}
@@ -615,7 +625,7 @@ function SidebarContent({
         )}
       </div>
 
-      {/* Network Status */}
+      {/* Reference metric. This poll is mainnet-only, not the selected stats chain. */}
       {isExpanded && networkStatus && (
         <div className="px-4 py-3 border-b border-[var(--border-card-new)]">
           <div className="flex items-center gap-2 text-xs">
@@ -626,8 +636,9 @@ function SidebarContent({
                 : 'bg-[var(--critical)]'
               }`}
             />
-            <span className="text-[var(--text-secondary)]">{t('sidebar.mainnet')}</span>
+            <span className="text-[var(--text-secondary)]">{t('sidebar.mainnet')} · chain 50</span>
           </div>
+          <p className="workspace-sidebar-context">Mainnet reference. Page filters have their own scope.</p>
           <div className="text-xs text-[var(--text-tertiary)] mt-1">
             {t('sidebar.block', { block: formatBlock(networkStatus.bestBlock) })}
             <span className="mx-1">•</span>
@@ -899,13 +910,17 @@ export default function Sidebar() {
       const isCmdK = (e.metaKey || e.ctrlKey) && e.key === 'k';
       if (isCmdK) {
         e.preventDefault();
-        const target = mobileOpen ? mobileSearchRef.current : desktopSearchRef.current;
-        target?.focus();
+        window.dispatchEvent(new Event('skynet:open-page-search'));
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [mobileOpen]);
+
+  // Keep the content offset in sync with the actual sidebar width.
+  useEffect(() => {
+    document.documentElement.style.setProperty('--skynet-sidebar-width', collapsed ? '68px' : '232px');
+  }, [collapsed]);
 
   // Close mobile on route change
   useEffect(() => { setMobileOpen(false); }, [pathname]);
@@ -924,7 +939,7 @@ export default function Sidebar() {
   // ── Handlers ────────────────────────────────────────────────────────────────
 
   const handleNavClick = useCallback((path: string) => {
-    router.push(path);
+    router.push(workspaceHref(path, window.location.search));
     setMobileOpen(false);
   }, [router]);
 
@@ -1047,7 +1062,7 @@ export default function Sidebar() {
       {/* Desktop Sidebar */}
       <aside
         className={`hidden lg:flex flex-col fixed left-0 top-0 h-screen z-50 transition-all duration-300 ${
-          collapsed ? 'w-[68px]' : 'w-[220px]'
+          collapsed ? 'w-[68px]' : 'w-[232px]'
         } bg-[var(--bg-sidebar)] border-r border-[var(--border-card-new)]`}
         aria-label={t('sidebar.mainNav')}
       >
@@ -1059,3 +1074,4 @@ export default function Sidebar() {
     </>
   );
 }
+

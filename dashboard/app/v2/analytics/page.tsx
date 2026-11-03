@@ -98,7 +98,7 @@ function LineChart({ series, labels, height = 180 }: { series: { name: string; d
         {series.map(s => (
           <div key={s.name} style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
             <div style={{ width: 14, height: 2, background: s.color, borderRadius: 1 }} />
-            <span style={{ fontSize: 10, color: 'rgba(255,255,255,0.4)' }}>{s.name}</span>
+            <span style={{ fontSize: 10, color: 'var(--text-secondary)' }}>{s.name}</span>
           </div>
         ))}
       </div>
@@ -201,12 +201,12 @@ export default function V2AnalyticsPage() {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 24, flexWrap: 'wrap', gap: 12, opacity: 0, animation: 'fadeUp .8s ease .1s forwards' }}>
         <div>
           <h1 style={{ fontSize: 24, fontWeight: 800, letterSpacing: '-0.04em', background: 'linear-gradient(135deg,white 60%,rgba(0,212,255,0.6))', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent', margin: 0 }}>Analytics</h1>
-          <p style={{ fontSize: 12, color: 'rgba(255,255,255,0.3)', marginTop: 4 }}>Fleet performance metrics · auto-refresh 15s</p>
+          <p style={{ fontSize: 12, color: 'var(--text-tertiary)', marginTop: 4 }}>Fleet performance metrics · auto-refresh 15s</p>
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
           {['24h', '7d', '30d'].map(r => (
             <button key={r} onClick={() => setRange(r)}
-              style={{ padding: '7px 14px', borderRadius: 9, background: range === r ? 'rgba(0,212,255,0.1)' : 'rgba(255,255,255,0.04)', border: `1px solid ${range === r ? 'rgba(0,212,255,0.3)' : 'rgba(255,255,255,0.08)'}`, color: range === r ? '#0AD4FF' : 'rgba(255,255,255,0.5)', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>
+              style={{ padding: '7px 14px', borderRadius: 9, background: range === r ? 'rgba(0,212,255,0.1)' : 'var(--bg-hover)', border: `1px solid ${range === r ? 'rgba(0,212,255,0.3)' : 'var(--border-card)'}`, color: range === r ? '#0AD4FF' : 'var(--text-secondary)', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>
               {r}
             </button>
           ))}
@@ -223,9 +223,9 @@ export default function V2AnalyticsPage() {
             { label: 'AVG CPU', value: `${summaryStats.avgCpu.toFixed(1)}%`, color: summaryStats.avgCpu > 80 ? '#FF453A' : summaryStats.avgCpu > 60 ? '#FF9F0A' : '#30D158', sub: 'fleet average' },
           ].map((c, i) => (
             <div key={c.label} className="glass-card" style={{ padding: 20, animationDelay: `${i * 0.05}s` }}>
-              <div style={{ fontSize: 9, fontWeight: 600, color: 'rgba(255,255,255,0.3)', letterSpacing: '.1em', marginBottom: 8 }}>{c.label}</div>
+              <div style={{ fontSize: 9, fontWeight: 600, color: 'var(--text-tertiary)', letterSpacing: '.1em', marginBottom: 8 }}>{c.label}</div>
               <div style={{ fontSize: 28, fontWeight: 800, letterSpacing: '-0.04em', color: c.color }}>{c.value}</div>
-              <div style={{ fontSize: 11, color: 'rgba(255,255,255,0.3)', marginTop: 4 }}>{c.sub}</div>
+              <div style={{ fontSize: 11, color: 'var(--text-tertiary)', marginTop: 4 }}>{c.sub}</div>
             </div>
           ))}
         </div>
@@ -234,7 +234,7 @@ export default function V2AnalyticsPage() {
       {/* Resource Averages */}
       {summaryStats && (
         <div className="glass-card" style={{ padding: 20, marginBottom: 16, animationDelay: '0.2s' }}>
-          <div style={{ fontSize: 11, fontWeight: 600, color: 'rgba(255,255,255,0.5)', marginBottom: 16, letterSpacing: '.06em' }}>FLEET RESOURCE AVERAGES</div>
+          <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 16, letterSpacing: '.06em' }}>FLEET RESOURCE AVERAGES</div>
           <div style={{ display: 'flex', gap: 20, flexWrap: 'wrap' }}>
             {[
               { label: 'CPU', value: summaryStats.avgCpu, color: '#FF9F0A' },
@@ -243,10 +243,10 @@ export default function V2AnalyticsPage() {
             ].map(r => (
               <div key={r.label} style={{ flex: 1, minWidth: 100 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
-                  <span style={{ fontSize: 11, color: 'rgba(255,255,255,0.5)' }}>{r.label}</span>
+                  <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{r.label}</span>
                   <span style={{ fontSize: 11, fontWeight: 700, color: r.color }}>{r.value.toFixed(1)}%</span>
                 </div>
-                <div style={{ height: 6, background: 'rgba(255,255,255,0.06)', borderRadius: 3, overflow: 'hidden' }}>
+                <div style={{ height: 6, background: 'var(--border-subtle)', borderRadius: 3, overflow: 'hidden' }}>
                   <div style={{ height: '100%', width: `${Math.min(r.value, 100)}%`, background: r.color, borderRadius: 3 }} />
                 </div>
               </div>
@@ -262,7 +262,7 @@ export default function V2AnalyticsPage() {
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
             {METRIC_DEFS.map(m => (
               <button key={m.id} onClick={() => setSelectedMetric(m.id)}
-                style={{ padding: '5px 12px', borderRadius: 8, fontSize: 11, fontWeight: 600, cursor: 'pointer', background: selectedMetric === m.id ? `${m.color}18` : 'rgba(255,255,255,0.03)', border: `1px solid ${selectedMetric === m.id ? m.color + '40' : 'rgba(255,255,255,0.07)'}`, color: selectedMetric === m.id ? m.color : 'rgba(255,255,255,0.4)', transition: 'all 0.2s' }}>
+                style={{ padding: '5px 12px', borderRadius: 8, fontSize: 11, fontWeight: 600, cursor: 'pointer', background: selectedMetric === m.id ? `${m.color}18` : 'var(--bg-card)', border: `1px solid ${selectedMetric === m.id ? m.color + '40' : 'rgba(255,255,255,0.07)'}`, color: selectedMetric === m.id ? m.color : 'var(--text-secondary)', transition: 'all 0.2s' }}>
                 {m.label}
               </button>
             ))}
@@ -279,7 +279,7 @@ export default function V2AnalyticsPage() {
 
       {/* Per-Node Block Heights */}
       <div className="glass-card" style={{ padding: 20, animationDelay: '0.3s' }}>
-        <div style={{ fontSize: 11, fontWeight: 600, color: 'rgba(255,255,255,0.5)', marginBottom: 16, letterSpacing: '.06em' }}>CURRENT BLOCK HEIGHTS BY NODE</div>
+        <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 16, letterSpacing: '.06em' }}>CURRENT BLOCK HEIGHTS BY NODE</div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           {nodes.slice(0, 15).map((n: any, i: number) => {
             const maxBH = Math.max(...nodes.map((x: any) => x.blockHeight || 0));
@@ -288,8 +288,8 @@ export default function V2AnalyticsPage() {
             const c = colors[i % colors.length];
             return (
               <div key={n.id || i} style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                <div style={{ width: 120, fontSize: 11, color: 'rgba(255,255,255,0.6)', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', flexShrink: 0 }}>{n.name}</div>
-                <div style={{ flex: 1, height: 5, background: 'rgba(255,255,255,0.05)', borderRadius: 3, overflow: 'hidden' }}>
+                <div style={{ width: 120, fontSize: 11, color: 'var(--text-secondary)', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', flexShrink: 0 }}>{n.name}</div>
+                <div style={{ flex: 1, height: 5, background: 'var(--bg-hover)', borderRadius: 3, overflow: 'hidden' }}>
                   <div style={{ height: '100%', width: `${pct}%`, background: c, borderRadius: 3, transition: 'width 0.5s ease' }} />
                 </div>
                 <div style={{ width: 90, fontSize: 11, color: c, fontWeight: 700, textAlign: 'right', fontFamily: "'JetBrains Mono',monospace", flexShrink: 0 }}>{(n.blockHeight || 0).toLocaleString()}</div>
@@ -301,3 +301,4 @@ export default function V2AnalyticsPage() {
     </div>
   );
 }
+

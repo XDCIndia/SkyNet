@@ -3,6 +3,7 @@ import { cookies, headers } from "next/headers";
 import { ThemeProvider } from "next-themes";
 import localFont from "next/font/local";
 import "./globals.css";
+import "./workspace.css";
 import { ServiceWorkerRegistration } from "@/components/ServiceWorkerRegistration";
 import { WebVitalsReporter } from "@/components/WebVitalsReporter";
 import { ErrorReporter } from "@/components/ErrorReporter";
@@ -13,8 +14,8 @@ import { LOCALE_COOKIE, resolveLocale } from "@/lib/i18n";
 // Import server initialization (only runs on server)
 import "@/lib/server-init";
 
-// #635: system-font stack — no Google webfonts, faster FCP, native feel.
-// CSS variables --font-sans / --font-mono are defined in globals.css.
+// XDC brand fonts are self-hosted in public/brand/fonts (CSP font-src self).
+// workspace.css maps DM Sans / Manrope; the system stack remains a fallback.
 
 // #96: JetBrains Mono for stats (block heights, peer counts, TPS, percentages)
 // and // section labels. Self-hosted woff2 (CSP is font-src 'self'), exposed
@@ -81,7 +82,7 @@ export default async function RootLayout({
       <body className={`${jetbrainsMono.variable} antialiased`}>
         <ThemeProvider
           attribute="data-theme"
-          defaultTheme="dark"
+          defaultTheme="light"
           enableSystem={true}
           disableTransitionOnChange={false}
           nonce={nonce}
@@ -95,3 +96,4 @@ export default async function RootLayout({
     </html>
   );
 }
+

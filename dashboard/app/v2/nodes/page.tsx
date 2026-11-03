@@ -35,10 +35,10 @@ function MiniBar({ value, color }: { value: number; color: string }) {
   return (
     <div style={{ flex: 1 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 2 }}>
-        <span style={{ fontSize: 9, color: 'rgba(255,255,255,0.3)' }}></span>
+        <span style={{ fontSize: 9, color: 'var(--text-tertiary)' }}></span>
         <span style={{ fontSize: 9, color, fontWeight: 600 }}>{Math.round(value)}%</span>
       </div>
-      <div style={{ height: 3, background: 'rgba(255,255,255,0.06)', borderRadius: 2, overflow: 'hidden' }}>
+      <div style={{ height: 3, background: 'var(--border-subtle)', borderRadius: 2, overflow: 'hidden' }}>
         <div style={{ height: '100%', width: `${Math.min(value, 100)}%`, background: color, borderRadius: 2 }} />
       </div>
     </div>
@@ -144,7 +144,7 @@ export default function V2NodesPage() {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 24, flexWrap: 'wrap', gap: 12, opacity: 0, animation: 'fadeUp .8s ease .1s forwards' }}>
         <div>
           <h1 style={{ fontSize: 24, fontWeight: 800, letterSpacing: '-0.04em', background: 'linear-gradient(135deg,white 60%,rgba(0,212,255,0.6))', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent', margin: 0 }}>Fleet Nodes</h1>
-          <p style={{ fontSize: 12, color: 'rgba(255,255,255,0.3)', marginTop: 4 }}>{nodes.length} nodes monitored · auto-refresh 15s</p>
+          <p style={{ fontSize: 12, color: 'var(--text-tertiary)', marginTop: 4 }}>{nodes.length} nodes monitored · auto-refresh 15s</p>
         </div>
         <button onClick={fetchNodes} style={{ padding: '8px 16px', borderRadius: 10, background: 'rgba(0,212,255,0.08)', border: '1px solid rgba(0,212,255,0.2)', color: 'rgba(0,212,255,0.9)', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>
           ↺ Refresh
@@ -155,9 +155,9 @@ export default function V2NodesPage() {
       <div className="v2-grid-4" style={{ marginBottom: 20 }}>
         {statCards.map((c, i) => (
           <div key={c.label} className="glass-card" style={{ padding: 20, animationDelay: `${i * 0.05}s` }}>
-            <div style={{ fontSize: 9, fontWeight: 600, color: 'rgba(255,255,255,0.3)', letterSpacing: '.1em', marginBottom: 8 }}>{c.label}</div>
+            <div style={{ fontSize: 9, fontWeight: 600, color: 'var(--text-tertiary)', letterSpacing: '.1em', marginBottom: 8 }}>{c.label}</div>
             <div style={{ fontSize: 28, fontWeight: 800, letterSpacing: '-0.04em', color: c.color }}>{c.value}</div>
-            <div style={{ fontSize: 11, color: 'rgba(255,255,255,0.3)', marginTop: 4 }}>{c.sub}</div>
+            <div style={{ fontSize: 11, color: 'var(--text-tertiary)', marginTop: 4 }}>{c.sub}</div>
           </div>
         ))}
       </div>
@@ -168,7 +168,7 @@ export default function V2NodesPage() {
           <input
             value={search} onChange={e => setSearch(e.target.value)}
             placeholder="Search nodes..."
-            style={{ flex: 1, minWidth: 160, padding: '7px 12px', borderRadius: 8, background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)', color: 'white', fontSize: 12, outline: 'none' }}
+            style={{ flex: 1, minWidth: 160, padding: '7px 12px', borderRadius: 8, background: 'var(--bg-hover)', border: '1px solid rgba(255,255,255,0.08)', color: 'var(--text-primary)', fontSize: 12, outline: 'none' }}
           />
           {[
             { label: 'Status', val: filterStatus, set: setFilterStatus, opts: ['all', 'healthy', 'syncing', 'degraded', 'offline'] },
@@ -176,12 +176,12 @@ export default function V2NodesPage() {
             { label: 'Network', val: filterNetwork, set: setFilterNetwork, opts: ['all', ...networks] },
           ].map(f => (
             <select key={f.label} value={f.val} onChange={e => f.set(e.target.value)}
-              style={{ padding: '7px 10px', borderRadius: 8, background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)', color: 'rgba(255,255,255,0.7)', fontSize: 12, outline: 'none' }}>
+              style={{ padding: '7px 10px', borderRadius: 8, background: 'var(--bg-hover)', border: '1px solid rgba(255,255,255,0.08)', color: 'rgba(255,255,255,0.7)', fontSize: 12, outline: 'none' }}>
               {f.opts.map(o => <option key={o} value={o}>{o === 'all' ? `All ${f.label}` : o}</option>)}
             </select>
           ))}
           <select value={sortBy} onChange={e => setSortBy(e.target.value as any)}
-            style={{ padding: '7px 10px', borderRadius: 8, background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)', color: 'rgba(255,255,255,0.7)', fontSize: 12, outline: 'none' }}>
+            style={{ padding: '7px 10px', borderRadius: 8, background: 'var(--bg-hover)', border: '1px solid rgba(255,255,255,0.08)', color: 'rgba(255,255,255,0.7)', fontSize: 12, outline: 'none' }}>
             <option value="blockHeight">Sort: Block Height</option>
             <option value="syncPercent">Sort: Sync %</option>
             <option value="name">Sort: Name</option>
@@ -200,8 +200,8 @@ export default function V2NodesPage() {
                 {/* Header row */}
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 12 }}>
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: 14, fontWeight: 700, color: 'white', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{node.name}</div>
-                    <div style={{ fontSize: 11, color: 'rgba(255,255,255,0.3)', marginTop: 2, fontFamily: "'JetBrains Mono',monospace" }}>{node.host}</div>
+                    <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{node.name}</div>
+                    <div style={{ fontSize: 11, color: 'var(--text-tertiary)', marginTop: 2, fontFamily: "'JetBrains Mono',monospace" }}>{node.host}</div>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0, marginLeft: 8 }}>
                     <div style={{ width: 7, height: 7, borderRadius: '50%', background: sc, boxShadow: `0 0 6px ${sc}`, animation: node.status !== 'healthy' ? 'pulse 2s ease infinite' : 'none' }} />
@@ -214,14 +214,14 @@ export default function V2NodesPage() {
                   <span style={{ fontSize: 10, fontWeight: 700, padding: '2px 8px', borderRadius: 6, background: `${cc}18`, color: cc, border: `1px solid ${cc}30`, textTransform: 'capitalize' }}>
                     {node.clientType}
                   </span>
-                  <span style={{ fontSize: 10, padding: '2px 8px', borderRadius: 6, background: 'rgba(255,255,255,0.04)', color: 'rgba(255,255,255,0.4)', border: '1px solid rgba(255,255,255,0.06)' }}>
+                  <span style={{ fontSize: 10, padding: '2px 8px', borderRadius: 6, background: 'var(--bg-hover)', color: 'var(--text-secondary)', border: '1px solid rgba(255,255,255,0.06)' }}>
                     {node.network || 'mainnet'}
                   </span>
                 </div>
 
                 {/* Block height */}
                 <div style={{ marginBottom: 10 }}>
-                  <div style={{ fontSize: 9, color: 'rgba(255,255,255,0.3)', marginBottom: 3, letterSpacing: '.06em' }}>BLOCK HEIGHT</div>
+                  <div style={{ fontSize: 9, color: 'var(--text-tertiary)', marginBottom: 3, letterSpacing: '.06em' }}>BLOCK HEIGHT</div>
                   <div style={{ fontSize: 20, fontWeight: 800, letterSpacing: '-0.04em', color: '#0AD4FF', fontFamily: "'JetBrains Mono',monospace" }}>
                     {(node.blockHeight || 0).toLocaleString()}
                   </div>
@@ -230,12 +230,12 @@ export default function V2NodesPage() {
                 {/* Sync bar */}
                 <div style={{ marginBottom: 12 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
-                    <span style={{ fontSize: 10, color: 'rgba(255,255,255,0.3)' }}>Sync</span>
+                    <span style={{ fontSize: 10, color: 'var(--text-tertiary)' }}>Sync</span>
                     <span style={{ fontSize: 10, fontWeight: 700, color: node.syncPercent >= 99.9 ? '#30D158' : node.syncPercent >= 90 ? '#FF9F0A' : '#FF453A' }}>
                       {(node.syncPercent || 0).toFixed(2)}%
                     </span>
                   </div>
-                  <div style={{ height: 4, background: 'rgba(255,255,255,0.06)', borderRadius: 3, overflow: 'hidden' }}>
+                  <div style={{ height: 4, background: 'var(--border-subtle)', borderRadius: 3, overflow: 'hidden' }}>
                     <div style={{ height: '100%', width: `${Math.min(node.syncPercent || 0, 100)}%`, background: node.syncPercent >= 99.9 ? '#30D158' : node.syncPercent >= 90 ? '#FF9F0A' : '#FF453A', borderRadius: 3, transition: 'width 0.5s ease' }} />
                   </div>
                 </div>
@@ -249,7 +249,7 @@ export default function V2NodesPage() {
                   ].map(r => (
                     <div key={r.label} style={{ flex: 1 }}>
                       <div style={{ fontSize: 8, color: 'rgba(255,255,255,0.25)', textAlign: 'center', marginBottom: 3, letterSpacing: '.06em' }}>{r.label}</div>
-                      <div style={{ height: 3, background: 'rgba(255,255,255,0.06)', borderRadius: 2 }}>
+                      <div style={{ height: 3, background: 'var(--border-subtle)', borderRadius: 2 }}>
                         <div style={{ height: '100%', width: `${Math.min(r.val || 0, 100)}%`, background: resourceColor(r.val || 0), borderRadius: 2 }} />
                       </div>
                       <div style={{ fontSize: 9, color: resourceColor(r.val || 0), textAlign: 'center', marginTop: 2, fontWeight: 600 }}>{Math.round(r.val || 0)}%</div>
@@ -276,3 +276,4 @@ export default function V2NodesPage() {
     </div>
   );
 }
+

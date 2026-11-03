@@ -1,0 +1,123 @@
+{
+  "repository": "XDCIndia/xdc.network-web",
+  "ref": "a7ea23d10c474a0fa89bc5de06a4bda108c98e36",
+  "tokens": {
+    "blue": "#145de9",
+    "blueDark": "#0d47b9",
+    "ink": "#0c2442",
+    "muted": "#52647b",
+    "paper": "#fcfdfd",
+    "soft": "#f1f5f7",
+    "line": "#d7e1e8",
+    "radius": "12px",
+    "hero": "#edf4fd",
+    "heroBorder": "#d2dfed",
+    "header": "#ffffffed",
+    "headerBorder": "#dbe4ed",
+    "focus": "#fbad25"
+  },
+  "sourceMap": {
+    "blue": "src/app/reference-ux.css:2",
+    "blueDark": "src/app/reference-ux.css:2",
+    "ink": "src/app/reference-ux.css:2",
+    "muted": "src/app/reference-ux.css:2",
+    "paper": "src/app/ux.css:2",
+    "soft": "src/app/ux.css:2",
+    "line": "src/app/ux.css:2",
+    "radius": "src/app/globals.css:2",
+    "fonts": "src/app/globals.css:1-2",
+    "logo": "src/components/shell.tsx Brand()"
+  },
+  "fonts": {
+    "body": "DM Sans, Arial, sans-serif",
+    "heading": "Manrope, DM Sans, Arial, sans-serif",
+    "headingWeight": 600,
+    "headingLetterSpacing": "-.045em",
+    "bodyLineHeight": 1.55
+  },
+  "buttons": {
+    "shape": "pill",
+    "borderRadius": "999px",
+    "primaryFill": "#145de9",
+    "primaryHover": "#0d47b9",
+    "primaryText": "#fff",
+    "minHeight": "50px",
+    "fontSize": "14px",
+    "weight": 600
+  },
+  "logo": {
+    "light": "public/assets/images/xdc-network-logo.svg",
+    "dark": "public/assets/images/xdc-network-logo-white.svg",
+    "viewBox": "0 0 360 115.8",
+    "renderedDimensions": "132x43 in Brand()",
+    "colors": [
+      "#15294C",
+      "#416BAA",
+      "#B8B5B1",
+      "#254C82"
+    ]
+  },
+  "findings": [
+    "dispatch.css and knowledge.css have no :root token overrides or global body/font/button styles; they only style scoped components.",
+    "Use light-first blue editorial root application as reference; legacy design.md and STYLEGUIDE.md describe the older dark Labs palette and differ from shipped root app.",
+    "No repository LICENSE/COPYING file was found in recursive main tree; package.json marks root app private. Do not assert MIT or any repo-wide license.",
+    "Use official transparent 360x115.8 wordmark assets. Brand-assets/primary-logo.svg is a 1008x648 presentation artboard, not the header wordmark."
+  ],
+  "fontAssets": {
+    "css_source": "https://fonts.googleapis.com/css2?family=DM+Sans:wght@400..700&family=Manrope:wght@400..800&display=swap",
+    "fonts": [
+      {
+        "file": "dm-sans-latin-variable.woff2",
+        "url": "https://fonts.gstatic.com/s/dmsans/v17/rP2Yp2ywxg089UriI5-g4vlH9VoD8Cmcqbu0-K4.woff2",
+        "bytes": 36932,
+        "sha256": "9fea608a947e67020c33cad9a6fe3d60c54119dfb8cff87768a8117a15ed7543",
+        "axes": [
+          {
+            "tag": "wght",
+            "min": 100.0,
+            "max": 1000.0,
+            "default": 400.0
+          }
+        ],
+        "names": {
+          "1": "DM Sans 9pt",
+          "2": "Regular",
+          "5": "Version 4.004;gftools[0.9.30]",
+          "13": null,
+          "14": "https://scripts.sil.org/OFL"
+        },
+        "latin_glyphs_verified": true,
+        "license_file": "DM-Sans-OFL.txt",
+        "license_url": "https://github.com/google/fonts/blob/main/ofl/dmsans/OFL.txt",
+        "license_blob_sha": "4430b85ac62998e2edb914360f9ebdfe43f4deaa"
+      },
+      {
+        "file": "manrope-latin-variable.woff2",
+        "url": "https://fonts.gstatic.com/s/manrope/v23/xn7gYHE41ni1AdIRggexSg.woff2",
+        "bytes": 24532,
+        "sha256": "8c2def024c1bf31aacf3624ae3c4d701269b4ec3dc765c04830839f0d36b2d9e",
+        "axes": [
+          {
+            "tag": "wght",
+            "min": 200.0,
+            "max": 800.0,
+            "default": 200.0
+          }
+        ],
+        "names": {
+          "1": "Manrope ExtraLight",
+          "2": "Regular",
+          "5": "Version 4.505",
+          "13": null,
+          "14": "https://openfontlicense.org"
+        },
+        "latin_glyphs_verified": true,
+        "license_file": "Manrope-OFL.txt",
+        "license_url": "https://github.com/google/fonts/blob/main/ofl/manrope/OFL.txt",
+        "license_blob_sha": "e271172a9ed0cddc895aabb6509f1c7d880b492d"
+      }
+    ],
+    "downloaded_on": "2026-11-03",
+    "notes": "Unmodified Latin variable WOFF2 assets from official Google Fonts CSS response. Include each supplied OFL license beside redistributed font files. Fonts were not modified or subset locally. Non-Latin glyphs use system fallback."
+  }
+}
