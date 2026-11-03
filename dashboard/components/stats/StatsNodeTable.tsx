@@ -40,6 +40,7 @@ import {
   deriveNodeRole,
   nodeRoleCopy,
   syncFlagsOf,
+  blockCellText,
   chaindataSize,
   syncInfoLabel,
   syncInfoTitle,
@@ -1192,7 +1193,7 @@ const NodeTableRow = memo(function NodeTableRow({
 
         {!hidden.has('block') && (
           <Td label="Block" className="font-mono-nums whitespace-nowrap">
-            <span className="block">{node.blockNumber != null ? node.blockNumber.toLocaleString() : '—'}</span>
+            <span className="block">{blockCellText(node)}</span>
             {behind != null && behind > 0 && (
               <span className={`block text-xs ${behind > 100 ? 'text-[var(--critical)]' : 'text-[var(--warning)]'}`}>
                 {behind.toLocaleString()} behind
