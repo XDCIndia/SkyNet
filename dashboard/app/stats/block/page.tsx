@@ -4,6 +4,7 @@ import { useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useState, useCallback } from 'react';
 import Link from 'next/link';
 import { getChainConfig } from '@/lib/chains';
+import { workspaceHref } from '@/lib/workspace-navigation';
 
 interface BlockData {
   number: number;
@@ -241,13 +242,16 @@ function BlockPageInner() {
   );
 }
 
+function StatsBackLink() {
+  const params = useSearchParams();
+  return <Link href={workspaceHref('/stats', params.toString())} className="hover:text-[var(--accent-blue)] transition-colors">← Stats</Link>;
+}
+
 export default function BlockPage() {
   return (
     <div className="max-w-4xl mx-auto px-4 py-6 space-y-4">
       <div className="flex items-center gap-2 text-sm text-[var(--text-secondary)]">
-        <Link href="/stats" className="hover:text-[var(--accent-blue)] transition-colors">
-          ← Stats
-        </Link>
+        <Suspense fallback={<Link href="/stats">← Stats</Link>}><StatsBackLink /></Suspense>
       </div>
       <Suspense fallback={<p className="text-[var(--text-secondary)] text-sm py-8 text-center">Loading…</p>}>
         <BlockPageInner />
@@ -255,3 +259,4 @@ export default function BlockPage() {
     </div>
   );
 }
+

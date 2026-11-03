@@ -8,6 +8,7 @@ import BroadcastBanner from './BroadcastBanner';
 import GlobalSearch from './GlobalSearch';
 import ConnectionIndicator from './ui/ConnectionIndicator';
 import WorkspaceHeader from './WorkspaceHeader';
+import LegacyDashboardLayout from './legacy/LegacyDashboardLayout';
 
 interface DashboardLayoutProps {
   children: React.ReactNode;
@@ -24,6 +25,13 @@ export default function DashboardLayout({
   const alreadyWrapped = useContext(WorkspaceContext);
   const pathname = usePathname() || '/';
   if (alreadyWrapped) return <>{children}</>;
+  // /old/* serves the pre-#1240 UI (old shell + theme). The context flag stops
+  // any nested DashboardLayout from re-wrapping it.
+  if (pathname.startsWith('/old')) return (
+    <WorkspaceContext.Provider value={true}>
+      <LegacyDashboardLayout>{children}</LegacyDashboardLayout>
+    </WorkspaceContext.Provider>
+  );
   // Shared reports and public status pages keep their own main landmark and
   // do not start the operator sidebar's authenticated polling.
   const publicPage = pathname === '/status' || pathname === '/snapshots' || pathname.startsWith('/share/') || pathname.startsWith('/validator/');

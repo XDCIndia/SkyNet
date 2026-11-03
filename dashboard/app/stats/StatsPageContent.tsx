@@ -92,6 +92,7 @@ export default function StatsPageContent({
     else params.set('net', String(value));
     const qs = params.toString();
     window.history.replaceState(null, '', `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`);
+    window.dispatchEvent(new Event('skynet:network-change'));
   };
 
   // RT-UI-2: the LIVE chip shows the real last-push latency, so it needs a
