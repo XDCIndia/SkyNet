@@ -227,11 +227,13 @@ describe('buildNodesMessageData (nodes channel)', () => {
       'country',
       'datadirBytes',
       'datadirMeasuredAt',
+      'dbChaindataSize',
       'gasPrice',
       'gcMode',
       'hasApiKey',
       'ip',
       'lastCommitted',
+      'lastHeartbeat',
       'lastSeen',
       'lat',
       'latencyMs',
@@ -286,6 +288,8 @@ describe('buildNodesMessageData (nodes channel)', () => {
       stateScheme: null,
       datadirBytes: null,
       datadirMeasuredAt: null,
+      dbChaindataSize: null,
+      lastHeartbeat: null,
     });
   });
 
@@ -325,6 +329,8 @@ describe('buildNodesMessageData (nodes channel)', () => {
       stateScheme: null,
       datadirBytes: null,
       datadirMeasuredAt: null,
+      dbChaindataSize: null,
+      lastHeartbeat: null,
     });
   });
 
