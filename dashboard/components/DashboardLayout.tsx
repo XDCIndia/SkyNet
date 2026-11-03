@@ -1,3 +1,6 @@
+'use client';
+import { usePathname } from 'next/navigation';
+import LegacyDashboardLayout from './legacy/LegacyDashboardLayout';
 import Sidebar from './Sidebar';
 import SkipLink from './SkipLink';
 import BroadcastBanner from './BroadcastBanner';
@@ -14,6 +17,8 @@ interface DashboardLayoutProps {
 export default function DashboardLayout({ 
   children, 
 }: DashboardLayoutProps) {
+  const pathname = usePathname();
+  if (pathname?.startsWith('/old')) return <LegacyDashboardLayout>{children}</LegacyDashboardLayout>;
   return (
     <div className="workspace-shell">
       <SkipLink />
