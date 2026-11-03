@@ -58,7 +58,15 @@ export const sshRunner: Runner = (host, cmd, timeoutMs) =>
     execFile(bin, args, { timeout: timeoutMs, maxBuffer: 4 << 20 }, (e, stdout) => (e ? reject(e) : resolve(stdout)));
   });
 
-export function loadOverrides(file = path.join(process.cwd(), 'config/chaindata-map.json')): Record<string, { dir: string }> {
+export type Overrides = Record<string, { dir: string; host?: string }>;
+
+/** Exact name wins, then a `prefix*` key; entries pinned to another host are ignored. */
+export function overrideDir(o: Overrides, name: string, host: string): string | undefined {
+  const e = o[name] ?? Object.entries(o).find(([k]) => k.endsWith('*') && name.startsWith(k.slice(0, -1)))?.[1];
+  return e && (!e.host || e.host === host) ? e.dir : undefined;
+}
+
+export function loadOverrides(file = path.join(process.cwd(), 'config/chaindata-map.json')): Overrides {
   try { return JSON.parse(readFileSync(file, 'utf8')); } catch { return {}; }
 }
 
@@ -66,7 +74,7 @@ export function loadOverrides(file = path.join(process.cwd(), 'config/chaindata-
 export async function collectChaindata(
   nodes: NodeRef[],
   run: Runner = sshRunner,
-  overrides = loadOverrides(),
+  overrides: Overrides = loadOverrides(),
   log: (msg: string, ctx?: Record<string, unknown>) => void = () => {},
 ): Promise<Map<string, number>> {
   const result = new Map<string, number>();
@@ -78,7 +86,7 @@ export async function collectChaindata(
       const found = parseProcessList(await run(host, DISCOVER, 20_000));
       const dirOf = new Map<string, NodeRef[]>();
       for (const n of hostNodes) {
-        const dir = found.get(n.name) ?? overrides[n.name]?.dir;
+        const dir = found.get(n.name) ?? overrideDir(overrides, n.name, host);
         if (dir && SAFE_DIR.test(dir)) dirOf.set(dir, [...(dirOf.get(dir) ?? []), n]);
       }
       if (!dirOf.size) continue;

@@ -1,7 +1,15 @@
 import { describe, it, expect } from 'vitest';
 import { parseProcessList, parseDu, collectChaindata } from '@/lib/chaindata-collector';
 
+import { overrideDir } from '@/lib/chaindata-collector';
+
 describe('chaindata-collector', () => {
+  it('overrideDir: exact, prefix, host pin', () => {
+    const o = { 'nm-*': { dir: '/d', host: '1.1.1.1' }, x: { dir: '/x' } };
+    expect(overrideDir(o, 'nm-snap-0xabc', '1.1.1.1')).toBe('/d');
+    expect(overrideDir(o, 'nm-snap-0xabc', '2.2.2.2')).toBeUndefined();
+    expect(overrideDir(o, 'x', '9.9.9.9')).toBe('/x');
+  });
   it('parses ethstats name + absolute/relative datadir', () => {
     const m = parseProcessList(
       '/root\t/bin/geth --ethstats a-node:secret@h:443 --datadir /x/y --port 1\n' +
