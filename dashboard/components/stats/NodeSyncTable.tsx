@@ -86,13 +86,20 @@ function DataCell({
       <div
         aria-hidden="true"
         className="pointer-events-none absolute left-0 top-1 h-5 rounded-sm"
-        style={{ width: `max(3px, ${countPct}%)`, background: neutral ? 'var(--bg-input)' : 'var(--accent-blue-glow)' }}
+        style={{
+          width: `max(3px, ${countPct}%)`,
+          // A clearly-visible tint of the real accent — NOT --accent-blue-glow,
+          // which is an 8-15% alpha "glow" token and renders near-invisible.
+          background: neutral
+            ? 'color-mix(in srgb, var(--text-tertiary) 28%, transparent)'
+            : 'color-mix(in srgb, var(--accent-blue) 28%, transparent)',
+        }}
       />
       {/* chaindata-size hairline (known bytes only; honest underestimate when partial) */}
       {bytesPct > 0 && (
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute left-0 bottom-1 h-[2px] rounded-full opacity-60"
+          className="pointer-events-none absolute left-0 bottom-1 h-[3px] rounded-full opacity-80"
           style={{ width: `${bytesPct}%`, background: 'var(--text-tertiary)' }}
         />
       )}
