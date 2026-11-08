@@ -744,7 +744,7 @@ export default function StatsPageContent({
               {selected === 'all' ? (
                 <ClientChainMatrix entries={clientMatrixEntries} chainIds={freshChainIds} />
               ) : (
-                <NodeSyncTable nodes={filteredNodes} nowMs={now} />
+                <NodeSyncTable nodes={filteredNodes} nowMs={now} chainId={selected} />
               )}
               <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-xl overflow-hidden">
                 {/* #872: listId={selected} is the chain-filter identity signal
