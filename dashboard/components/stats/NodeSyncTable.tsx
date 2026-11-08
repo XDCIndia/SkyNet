@@ -5,12 +5,24 @@ import type { StatsNode } from '@/lib/hooks/useWebSocket';
 import { buildClientSyncMatrix, type SyncMatrixCell } from '@/lib/stats-row';
 import { formatBytes } from '@/lib/formatters';
 import ClientLogo from '@/components/clients/ClientLogo';
+import {
+  mintNodeType,
+  mintStatusFor,
+  MINT_STATUS_META,
+  MINT_SUPPORT_AS_OF,
+  MINT_SUPPORT_CHAIN_ID,
+  MINT_SUPPORT_SOURCE,
+  type MintStatus,
+} from '@/lib/client-mint-support';
 
 export interface NodeSyncTableProps {
   /** This chain's nodes (the page's `filteredNodes`, scoped to the selected chain). */
   nodes: StatsNode[];
   /** Ticking clock for chaindataSize's "reported fresh?" check. */
   nowMs: number | null;
+  /** Selected chain id (null for the 'all' fleet view). Enables the net2040
+   *  minting overlay when it is the net2040 chain. */
+  chainId?: number | null;
 }
 
 /**
@@ -23,6 +35,11 @@ export interface NodeSyncTableProps {
  * `buildClientSyncMatrix` (lib/stats-row.ts), reusing the node table's own
  * parseClient / syncInfoLabel / chaindataSize rules. The fleet ('all') view
  * keeps the aggregate Client × Chain matrix instead.
+ *
+ * On net2040 (the multi-client consensus test chain) each data cell also carries
+ * a curated MINTING mark — whether a seat of that client+node-type produces
+ * blocks (●), follows at tip (○), is in development (◐) or paused (◌) — mirroring
+ * go-ethereum tracker #1946. Source + semantics live in lib/client-mint-support.
  */
 function cellTitle(cell: SyncMatrixCell): string | undefined {
   if (cell.count === 0) return undefined;
@@ -55,7 +72,7 @@ function SizeLine({ cell }: { cell: SyncMatrixCell }) {
   );
 }
 
-function Cell({ cell, emphasis = false }: { cell: SyncMatrixCell; emphasis?: boolean }) {
+function Cell({ cell, emphasis = false, mint }: { cell: SyncMatrixCell; emphasis?: boolean; mint?: MintStatus }) {
   if (cell.count === 0) {
     return (
       <span className="text-[var(--text-tertiary)]" aria-label="0 nodes">
@@ -63,21 +80,36 @@ function Cell({ cell, emphasis = false }: { cell: SyncMatrixCell; emphasis?: boo
       </span>
     );
   }
+  const m = mint ? MINT_STATUS_META[mint] : null;
   return (
     <span title={cellTitle(cell)}>
-      <span className={`block text-[var(--text-primary)] ${emphasis ? 'font-medium' : ''}`}>
-        {cell.count}
-        <span className="sr-only"> nodes</span>
+      <span className={`flex items-center justify-end gap-1 text-[var(--text-primary)] ${emphasis ? 'font-medium' : ''}`}>
+        {m && (
+          <span
+            className={`text-xs leading-none ${m.cls}`}
+            title={`${m.label} (curated from go-ethereum #1946)`}
+            aria-label={m.label}
+          >
+            {m.glyph}
+          </span>
+        )}
+        <span>
+          {cell.count}
+          <span className="sr-only"> nodes</span>
+        </span>
       </span>
       <SizeLine cell={cell} />
     </span>
   );
 }
 
-export default function NodeSyncTable({ nodes, nowMs }: NodeSyncTableProps) {
+export default function NodeSyncTable({ nodes, nowMs, chainId = null }: NodeSyncTableProps) {
   if (nodes.length === 0) return null;
   const matrix = buildClientSyncMatrix(nodes, nowMs);
   if (matrix.rows.length === 0) return null;
+
+  // net2040-only: curated client × node-type minting overlay (mirrors #1946).
+  const showMint = chainId === MINT_SUPPORT_CHAIN_ID;
 
   const numericTh = 'px-3 py-2 text-right text-xs font-medium whitespace-nowrap';
   const td = 'px-3 py-1.5 text-right font-mono-nums whitespace-nowrap align-top';
@@ -125,11 +157,18 @@ export default function NodeSyncTable({ nodes, nowMs }: NodeSyncTableProps) {
                     <span className="text-[var(--text-primary)]">{row.name}</span>
                   </span>
                 </th>
-                {row.cells.map((cell, ci) => (
-                  <td key={matrix.columns[ci]!.key} className={td}>
-                    <Cell cell={cell} />
-                  </td>
-                ))}
+                {row.cells.map((cell, ci) => {
+                  const col = matrix.columns[ci]!;
+                  const mint =
+                    showMint && !col.unreported
+                      ? mintStatusFor(chainId, row.key, mintNodeType(col.flags))
+                      : undefined;
+                  return (
+                    <td key={col.key} className={td}>
+                      <Cell cell={cell} mint={mint} />
+                    </td>
+                  );
+                })}
                 <td className={td}>
                   <Cell cell={row.total} emphasis />
                 </td>
@@ -153,6 +192,28 @@ export default function NodeSyncTable({ nodes, nowMs }: NodeSyncTableProps) {
           </tfoot>
         </table>
       </div>
+
+      {showMint && (
+        <p className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--text-tertiary)]">
+          <span className="text-[var(--text-secondary)]">Minting (net2040):</span>
+          {(['mint', 'follower', 'wip', 'paused'] as MintStatus[]).map((s) => (
+            <span key={s} className="inline-flex items-center gap-1">
+              <span className={MINT_STATUS_META[s].cls} aria-hidden="true">
+                {MINT_STATUS_META[s].glyph}
+              </span>
+              {MINT_STATUS_META[s].label}
+            </span>
+          ))}
+          <a
+            href={MINT_SUPPORT_SOURCE}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="underline hover:text-[var(--text-secondary)]"
+          >
+            curated from #1946 · {MINT_SUPPORT_AS_OF}
+          </a>
+        </p>
+      )}
     </section>
   );
 }

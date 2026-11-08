@@ -625,6 +625,8 @@ export interface SyncMatrixColumn {
   /** Header text: the sync label, or 'Unreported'. */
   label: string;
   unreported: boolean;
+  /** The sync flags this column represents (all null for the 'unreported' column). */
+  flags: { syncMode: string | null; gcMode: string | null; stateScheme: string | null };
 }
 
 export interface SyncMatrixRow {
@@ -708,6 +710,7 @@ export function buildClientSyncMatrix(
     key: k,
     label: colLabel.get(k)!,
     unreported: k === 'unreported',
+    flags: colFlags.get(k)!,
   }));
 
   // Rows: clients by node count desc, then name.
