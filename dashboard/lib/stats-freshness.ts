@@ -39,15 +39,19 @@ export function nodeRowKey(node: StatsNode): string {
 }
 
 /**
- * Returns the row keys whose operator-relevant telemetry changed between two
- * consecutive nodes payloads. Compared fields: name (identity), blockNumber,
- * peers, pending. Latency/propagation cells live inside the same row, so they
- * are highlighted by the row flash whenever any of these change.
+ * Returns the row keys whose operator-relevant STATE changed between two
+ * consecutive nodes payloads: online/offline, syncing flip, or peers dropping
+ * to / recovering from zero. Routine telemetry (block advancing every ~2 s,
+ * txpool churn, peer count wobble) is deliberately not a change: flashing it
+ * lit up every row on every broadcast, so nothing stood out and the table
+ * read as constant flicker.
  *
  * A node that appears for the first time (not present in `prev`) counts as
  * changed so its new row flashes in. The very first payload after mount has
  * no `prev`, so nothing flashes on initial render.
  */
+const peerless = (p: number | null): boolean => p == null || p === 0;
+
 export function diffChangedNodeKeys(
   prev: StatsNode[] | null | undefined,
   next: StatsNode[] | null | undefined
@@ -60,9 +64,9 @@ export function diffChangedNodeKeys(
     const before = prevByKey.get(key);
     if (
       !before ||
-      before.blockNumber !== node.blockNumber ||
-      before.peers !== node.peers ||
-      before.pending !== node.pending
+      before.active !== node.active ||
+      before.syncing !== node.syncing ||
+      peerless(before.peers) !== peerless(node.peers)
     ) {
       changed.add(key);
     }
