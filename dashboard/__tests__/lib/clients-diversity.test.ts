@@ -478,3 +478,20 @@ describe('xone-rs (Rust xOne) vs xone (xOneGo) identity', () => {
     expect(clientAccentColor('xone-rs')).not.toBe(clientAccentColor('xone'));
   });
 });
+
+describe('xone-ts (TypeScript xOne) identity', () => {
+  const ts = 'xOneTS/v0.1.0-7769e7ec-12112026/linux-x86_64/bun1.4.0';
+
+  it('maps the xOneTS version prefix and client_type to xone-ts', () => {
+    expect(parseClient(ts).key).toBe('xone-ts');
+    expect(parseClient(ts, 'geth').key).toBe('xone-ts'); // ethstats catch-all yields
+    expect(parseClient(ts).version).toBe('v0.1.0-7769e7ec-12112026');
+    expect(parseClient(null, 'xone-ts').key).toBe('xone-ts');
+    expect(parseClient(ts).name).toBe('xOne (TS)');
+  });
+
+  it('is a known client with its own accent', () => {
+    expect(KNOWN_CLIENT_KEYS).toContain('xone-ts');
+    expect(clientAccentColor('xone-ts')).not.toBe(clientAccentColor('xone-rs'));
+  });
+});
