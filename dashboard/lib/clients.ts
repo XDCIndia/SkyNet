@@ -9,6 +9,7 @@
  *   reth/v0.3.1
  *   xOne/v1.2.0/linux-amd64/go1.22.2          (xOneGo)
  *   xOne/v0.1.0-46e87696-12112026/linux-x86_64/rustc1.94.0   (xOne Rust, key 'xone-rs')
+ *   xOneTS/v0.1.0-7769e7ec-12112026/linux-x86_64/bun1.4.0    (xOne TypeScript, key 'xone-ts')
  * parseClient() extracts a stable grouping key, a display name and the
  * version token so tables can show "Besu v0.3.1" and the diversity panel can
  * count clients ethernodes.org-style.
@@ -35,12 +36,14 @@ const DISPLAY_NAMES: Record<string, string> = {
   nethermind: 'Nethermind',
   xone: 'xOne',
   'xone-rs': 'xOne (Rust)',
+  'xone-ts': 'xOne (TS)',
 };
 
 function normalizeKey(raw: string): string {
   const k = raw.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
   if (k === 'oldxdc') return 'xdc';
   if (k === 'xoners') return 'xone-rs'; // client_type 'xone-rs' (hyphen stripped above)
+  if (k === 'xonets') return 'xone-ts'; // version token 'xOneTS' or client_type 'xone-ts'
   return k;
 }
 
@@ -159,6 +162,7 @@ const CLIENT_ACCENT_COLORS: Record<string, string> = {
   nethermind: 'var(--pink)',
   xone: 'var(--cyan)',
   'xone-rs': 'var(--lime)',
+  'xone-ts': 'var(--indigo)',
   // Neutral, not part of the rotating fallback palette below — the unknown
   // bucket should always read as "no data", not as if it were a real client.
   unknown: 'var(--text-muted)',
@@ -381,7 +385,7 @@ export function findSuperminorityRisk(
  * observed-but-not-expected is the correct state for a legacy client a
  * network is retiring, so it stays off this list.
  */
-export const KNOWN_CLIENT_KEYS: readonly string[] = ['besu', 'erigon', 'geth', 'nethermind', 'reth', 'xone', 'xone-rs'];
+export const KNOWN_CLIENT_KEYS: readonly string[] = ['besu', 'erigon', 'geth', 'nethermind', 'reth', 'xone', 'xone-rs', 'xone-ts'];
 
 export type ClientCoverageState = 'present' | 'absent-elsewhere' | 'absent-fleet';
 

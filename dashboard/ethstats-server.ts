@@ -139,6 +139,14 @@ const pool = new Pool({
   max: 5,
   idleTimeoutMillis: 30_000,
 });
+// Hello auth gets its own pool: on the shared max:5 pool every hello queued
+// behind ~110 nodes' ingest writes (8.5 s to 'ready' measured), and clients
+// with a 10 s login deadline (xOneTS) never got in.
+const authPool = new Pool({
+  connectionString: DATABASE_URL as string,
+  max: 2,
+  idleTimeoutMillis: 30_000,
+});
 
 // =============================================================================
 // Per-connection state
@@ -290,7 +298,7 @@ async function handleMessage(ws: EthstatsSocket, raw: string): Promise<void> {
     // impersonation. A node may instead hello with its own api_keys key,
     // bound to (name, chain); auth_mode is logged for the #586 cutover.
     const auth = await resolveHelloAuth(
-      pool,
+      authPool,
       {
         secret: String(hp.secret ?? ''),
         name: rec.name,
@@ -598,7 +606,7 @@ function main(): void {
       s.close(1001, 'server shutting down');
     });
     wss.close(() => {
-      pool.end().then(() => process.exit(0)).catch(() => process.exit(1));
+      Promise.all([pool.end(), authPool.end()]).then(() => process.exit(0)).catch(() => process.exit(1));
     });
   };
 
