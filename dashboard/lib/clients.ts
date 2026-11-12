@@ -10,6 +10,8 @@
  *   xOne/v1.2.0/linux-amd64/go1.22.2          (xOneGo)
  *   xOne/v0.1.0-46e87696-12112026/linux-x86_64/rustc1.94.0   (xOne Rust, key 'xone-rs')
  *   xOneTS/v0.1.0-7769e7ec-12112026/linux-x86_64/bun1.4.0    (xOne TypeScript, key 'xone-ts')
+ *   xOneC/v0.1.0-3331a4fb-13112026/linux-x86_64/clang22.1.8  (xOne C++, key 'xone-c')
+ *   xOnePy/v0.1.0-c9507642-13112026/linux-x86_64/cpython3.13.12 (xOne Python, key 'xone-py')
  * parseClient() extracts a stable grouping key, a display name and the
  * version token so tables can show "Besu v0.3.1" and the diversity panel can
  * count clients ethernodes.org-style.
@@ -37,6 +39,8 @@ const DISPLAY_NAMES: Record<string, string> = {
   xone: 'xOne',
   'xone-rs': 'xOne (Rust)',
   'xone-ts': 'xOne (TS)',
+  'xone-c': 'xOne (C++)',
+  'xone-py': 'xOne (Py)',
 };
 
 function normalizeKey(raw: string): string {
@@ -44,6 +48,8 @@ function normalizeKey(raw: string): string {
   if (k === 'oldxdc') return 'xdc';
   if (k === 'xoners') return 'xone-rs'; // client_type 'xone-rs' (hyphen stripped above)
   if (k === 'xonets') return 'xone-ts'; // version token 'xOneTS' or client_type 'xone-ts'
+  if (k === 'xonec') return 'xone-c'; // version token 'xOneC' or client_type 'xone-c'
+  if (k === 'xonepy') return 'xone-py'; // version token 'xOnePy' or client_type 'xone-py'
   return k;
 }
 
@@ -163,6 +169,8 @@ const CLIENT_ACCENT_COLORS: Record<string, string> = {
   xone: 'var(--cyan)',
   'xone-rs': 'var(--lime)',
   'xone-ts': 'var(--indigo)',
+  'xone-c': 'var(--teal)',
+  'xone-py': 'var(--yellow)',
   // Neutral, not part of the rotating fallback palette below — the unknown
   // bucket should always read as "no data", not as if it were a real client.
   unknown: 'var(--text-muted)',
@@ -385,7 +393,7 @@ export function findSuperminorityRisk(
  * observed-but-not-expected is the correct state for a legacy client a
  * network is retiring, so it stays off this list.
  */
-export const KNOWN_CLIENT_KEYS: readonly string[] = ['besu', 'erigon', 'geth', 'nethermind', 'reth', 'xone', 'xone-rs', 'xone-ts'];
+export const KNOWN_CLIENT_KEYS: readonly string[] = ['besu', 'erigon', 'geth', 'nethermind', 'reth', 'xone', 'xone-rs', 'xone-ts', 'xone-c', 'xone-py'];
 
 export type ClientCoverageState = 'present' | 'absent-elsewhere' | 'absent-fleet';
 
