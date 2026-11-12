@@ -17,7 +17,7 @@ import {
   Search,
 } from 'lucide-react';
 import { useNodeTablePrefs } from './useNodeTablePrefs';
-import { HIDEABLE_COLUMNS, sortWithPins, type NodeSortKey } from '@/lib/node-table-prefs';
+import { AT_TIP_LAG, HIDEABLE_COLUMNS, sortWithPins, type NodeSortKey } from '@/lib/node-table-prefs';
 import type { StatsNode, StatsRecentBlock } from '@/lib/hooks/useWebSocket';
 import { parseClient, parseClientBuild } from '@/lib/clients';
 import { diffChangedNodeKeys, nodeRowKey } from '@/lib/stats-freshness';
@@ -1194,11 +1194,9 @@ const NodeTableRow = memo(function NodeTableRow({
         {!hidden.has('block') && (
           <Td label="Block" className="font-mono-nums whitespace-nowrap">
             <span className="block">{blockCellText(node)}</span>
-            {behind != null && behind > 0 && (
-              <span className={`block text-xs ${behind > 100 ? 'text-[var(--critical)]' : 'text-[var(--warning)]'}`}>
-                {behind.toLocaleString()} behind
-              </span>
-            )}
+            {/* One fixed second line: a separate "N behind" line came and went as at-tip
+                nodes crossed 0 <-> 1-2 blocks on each push, resizing rows and shifting the table.
+                Lag within AT_TIP_LAG (the sort's at-tip band) is propagation noise, not shown. */}
             <span
               className="block text-xs text-[var(--text-tertiary)]"
               title={
@@ -1207,6 +1205,11 @@ const NodeTableRow = memo(function NodeTableRow({
                   : 'Block age unmeasured: the reported height is outside the recent-blocks window'
               }
             >
+              {behind != null && behind > AT_TIP_LAG && (
+                <span className={behind > 100 ? 'text-[var(--critical)]' : 'text-[var(--warning)]'}>
+                  {behind.toLocaleString()} behind ·{' '}
+                </span>
+              )}
               {blockAgeMs != null ? `${formatDurationHuman(blockAgeMs)} old` : '— age'}
             </span>
           </Td>
