@@ -57,14 +57,25 @@ describe('diffChangedNodeKeys', () => {
     expect(diffChangedNodeKeys(a, b).size).toBe(0);
   });
 
-  it('flags rows whose blockNumber, peers or pending changed', () => {
+  it('does not flag routine telemetry: block advance, peer wobble, txpool churn', () => {
     const prev = [makeNode(), makeNode({ name: 'node-b', ip: '5.6.7.8' })];
     const next = [
-      makeNode({ blockNumber: 101 }), // block advanced
+      makeNode({ blockNumber: 101 }),
       makeNode({ name: 'node-b', ip: '5.6.7.8', peers: 11, pending: 9 }),
     ];
-    const changed = diffChangedNodeKeys(prev, next);
-    expect(changed).toEqual(new Set(['node-a|1.2.3.4|50', 'node-b|5.6.7.8|50']));
+    expect(diffChangedNodeKeys(prev, next).size).toBe(0);
+  });
+
+  it('flags state changes: offline, syncing flip, peers lost', () => {
+    const prev = [makeNode(), makeNode({ name: 'node-b', ip: '5.6.7.8' }), makeNode({ name: 'node-c', ip: '7.7.7.7' })];
+    const next = [
+      makeNode({ active: !makeNode().active }),
+      makeNode({ name: 'node-b', ip: '5.6.7.8', syncing: !makeNode().syncing }),
+      makeNode({ name: 'node-c', ip: '7.7.7.7', peers: 0 }),
+    ];
+    expect(diffChangedNodeKeys(prev, next)).toEqual(
+      new Set(['node-a|1.2.3.4|50', 'node-b|5.6.7.8|50', 'node-c|7.7.7.7|50'])
+    );
   });
 
   it('does not flag rows where only non-diffed fields moved (latency, uptime…)', () => {
@@ -81,14 +92,15 @@ describe('diffChangedNodeKeys', () => {
 
   it('distinguishes nodes with the same name but different ips', () => {
     const prev = [makeNode({ ip: '1.1.1.1' }), makeNode({ ip: '2.2.2.2' })];
-    const next = [makeNode({ ip: '1.1.1.1' }), makeNode({ ip: '2.2.2.2', blockNumber: 200 })];
+    const next = [makeNode({ ip: '1.1.1.1' }), makeNode({ ip: '2.2.2.2', active: !makeNode().active })];
     expect(diffChangedNodeKeys(prev, next)).toEqual(new Set(['node-a|2.2.2.2|50']));
   });
 
-  it('flags null ↔ value transitions on diffed fields', () => {
-    const prev = [makeNode({ peers: null })];
-    const next = [makeNode({ peers: 0 })];
-    expect(diffChangedNodeKeys(prev, next)).toEqual(new Set(['node-a|1.2.3.4|50']));
+  it('flags peers recovering from unknown/zero, not null ↔ 0', () => {
+    expect(diffChangedNodeKeys([makeNode({ peers: null })], [makeNode({ peers: 0 })]).size).toBe(0);
+    expect(diffChangedNodeKeys([makeNode({ peers: 0 })], [makeNode({ peers: 5 })])).toEqual(
+      new Set(['node-a|1.2.3.4|50'])
+    );
   });
 });
 

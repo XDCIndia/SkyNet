@@ -74,9 +74,11 @@ describe('#848 nodeRowKey uniqueness', () => {
     const after = node({ name: 'a', chainId: 50, blockNumber: 11 });
     expect(nodeRowKey(after)).toBe(nodeRowKey(before));
 
-    // And the diff still reports it as changed (block moved), keyed identically.
-    const changed = diffChangedNodeKeys([before], [after]);
-    expect(changed.has(nodeRowKey(after))).toBe(true);
+    // A routine block advance is not a flash-worthy change; a state change
+    // (going offline) is, keyed identically.
+    expect(diffChangedNodeKeys([before], [after]).size).toBe(0);
+    const offline = node({ name: 'a', chainId: 50, blockNumber: 11, active: false });
+    expect(diffChangedNodeKeys([before], [offline]).has(nodeRowKey(after))).toBe(true);
   });
 
   it('a same-named node on another chain is not treated as the first one changing', () => {
