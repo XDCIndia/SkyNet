@@ -43,6 +43,8 @@ const KEY_COLOR_VARS: Record<string, [string, string]> = {
   xone: ['--cyan', '#06B6D4'],
   'xone-rs': ['--lime', '#84CC16'],
   'xone-ts': ['--indigo', '#6366F1'],
+  'xone-c': ['--teal', '#14B8A6'],
+  'xone-py': ['--yellow', '#EAB308'],
 };
 const FALLBACK_COLOR_VARS: Array<[string, string]> = [
   ['--critical', '#EF4444'],
