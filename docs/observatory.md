@@ -1,6 +1,20 @@
 # XDC SkyNet Observatory
 
-Open `/stats/observatory` for the reporting fleet or `/stats/observatory?net=2040` for XDC Net2040. The existing `/stats` view remains available; its Observatory link preserves the selected chain. The Monitor sidebar and page directory also expose the new route.
+The latest Observatory is the default landing page at `/`. Open `/?net=2040` for XDC Net2040. `/stats/observatory` remains a direct alias with the same query support. The existing `/stats` view remains available; its Observatory link preserves the selected chain. The Monitor sidebar and page directory also expose the monitor.
+
+## Retained UX versions
+
+| Route | Experience |
+| --- | --- |
+| `/` | Latest XDC Observatory with a compact monitoring header |
+| `/old` | V1: retained home content with the existing legacy shell and theme |
+| `/v2` | V2: previous default home content with the existing workspace shell |
+| `/v2/alternative` | Retained glass overview previously served at `/v2` |
+| `/stats` and `/old/stats` | Existing detailed stats views |
+
+The former default home is extracted unchanged into `components/home/ClassicHomePage.tsx`. `/old` imports this frozen component directly instead of re-exporting `/`, so later landing-page changes do not replace V1. `/v2` shares the retained content without the alternate grid wrapper. Existing `/v2/*` monitoring pages retain their scoped styling and routes. Version links are available in each shell; all monitoring pages remain accessible from the latest header.
+
+The root route and Observatory alias share the same server loader and live component. Existing `?net=`, `client`, and `country` investigations continue to work at either address.
 
 ## XDC identity and scope
 
@@ -28,4 +42,10 @@ Block times are converted from milliseconds to seconds at the chart boundary onc
 
 ## Validation
 
-The focused tests cover chain isolation, stale/missing/ahead references, offline rules, chart alignment/units, bounded observations, paused inspection cutoffs, official XDC branding and chain labels. Run the two Observatory Vitest suites and the dashboard TypeScript check in a complete checkout. The integration reuses the root dashboard shell rather than creating a second main landmark.
+The focused tests cover chain isolation, stale/missing/ahead references, offline rules, chart alignment/units, bounded observations, paused inspection cutoffs, official XDC branding, chain labels, retained home entry points, version metadata, scoped alternative styling, and a single main landmark on the default monitor. Run the Observatory and home-experience suites plus the dashboard TypeScript check in a complete checkout.
+
+## Production release
+
+These routes are part of the native Next.js application. The separate `chatgpt.site` preview is a design reference, not a replacement for the production API, WebSocket server, database, or `/old` route. Use the repository's existing production release process on the authenticated SkyNet server after review and CI. The current CI `Deploy to Production` step is a placeholder and does not publish to `skynet.xdcindia.com`.
+
+After release, verify `/`, `/?net=2040`, `/old`, `/old/stats`, `/v2`, `/v2/alternative`, and `/stats/observatory?net=2040`, including live reconnection and each version link. Keep the previous production release available for rollback. No deployment is implied by opening or updating the pull request.

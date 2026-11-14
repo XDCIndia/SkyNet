@@ -17,6 +17,10 @@ describe('XDC observatory server rendering', () => {
     expect(html).toContain('xdc-network-logo-white.svg');
     expect(html).toContain('XDC SKYNET');
     expect(html).toContain('href="/stats"');
+    expect(html).toContain('aria-label="SkyNet UX versions"');
+    expect(html).toContain('href="/v2"');
+    expect(html).toContain('href="/old"');
+    expect(html).toContain('href="/pages"');
     expect(html).not.toContain('chatgpt.site');
     expect(html).not.toContain('<iframe');
   });

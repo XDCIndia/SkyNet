@@ -11,6 +11,11 @@
 .xdc-observatory.obs-focus{position:fixed;inset:0;z-index:70;max-width:none;background:var(--obs-bg);overflow:auto;padding:28px clamp(18px,4vw,68px) 45px;overscroll-behavior:contain}
 .xdc-observatory.obs-focus .obs-heading{position:sticky;top:0;z-index:5;background:var(--obs-bg);padding-top:12px}
 .xdc-observatory .obs-heading{display:flex;justify-content:space-between;align-items:center;gap:20px;padding:5px 0 24px}
+.xdc-observatory .obs-experience{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;padding:0 0 22px}
+.xdc-observatory .obs-experience nav{display:flex;gap:4px;flex-wrap:wrap}
+.xdc-observatory .obs-experience nav a{border:1px solid var(--obs-line);border-radius:7px;padding:7px 11px;color:var(--obs-text);font-size:11px}
+.xdc-observatory .obs-experience nav a[aria-current=page]{border-color:var(--obs-blue);color:var(--obs-blue);background:var(--obs-surface)}
+.xdc-observatory .obs-experience>a{display:flex;align-items:center;gap:5px;font-size:11px}
 .xdc-observatory .obs-brand{display:flex;align-items:center;gap:21px;min-width:0}
 .xdc-observatory .obs-brand>a{display:block;flex:none;max-width:150px}
 .xdc-observatory .obs-brand img{height:auto;width:150px;max-width:100%;object-fit:contain}

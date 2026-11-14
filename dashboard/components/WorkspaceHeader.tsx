@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowUpRight, ChevronRight, Grid2X2, Search, X } from 'lucide-react';
 import { filterWorkspacePages, getWorkspacePage, WORKSPACE_GROUPS } from '@/lib/workspace-pages';
+import ExperienceSwitcher from './ExperienceSwitcher';
 
 /** One route directory for all dashboard pages, including routes outside the sidebar. */
 export default function WorkspaceHeader() {
@@ -54,6 +55,7 @@ export default function WorkspaceHeader() {
           <span aria-current="page">{page.title}</span>
         </nav>
         <div className="workspace-toolbar">
+        <ExperienceSwitcher current="v2" />
         <button type="button" className="workspace-button workspace-density" aria-label="Compact table spacing" aria-pressed={compact} onClick={toggleDensity}>{compact ? 'Compact' : 'Comfortable'}</button>
         <button ref={opener} type="button" className="workspace-button" onClick={openDirectory} aria-haspopup="dialog">
           <Grid2X2 size={16} aria-hidden="true" /> All pages
@@ -96,3 +98,4 @@ export default function WorkspaceHeader() {
     </>
   );
 }
+
