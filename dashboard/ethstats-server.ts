@@ -134,9 +134,12 @@ function jsonLog(level: LogLevel, message: string, context?: Record<string, unkn
 // Database pool
 // =============================================================================
 
+// ~150 reporters' ingest writes share this pool. At max:5 the writes queued
+// inside the process faster than they drained: 3.5 GB RSS and node/tip data
+// 79 min behind after 8 h (2026-11-14). 20 keeps up; Postgres allows 100.
 const pool = new Pool({
   connectionString: DATABASE_URL as string,
-  max: 5,
+  max: parseInt(process.env.ETHSTATS_DB_POOL_MAX || '20'),
   idleTimeoutMillis: 30_000,
 });
 // Hello auth gets its own pool: on the shared max:5 pool every hello queued
