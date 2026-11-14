@@ -5,8 +5,10 @@ import { filterNodesPayloadForChain } from '@/lib/ws-chain-filter';
 import { query } from '@/lib/db';
 import { logger, safeForLog } from '@/lib/logger';
 import { parseNetworkScope } from '@/lib/observatory';
+import { parseObservatoryView } from '@/lib/observatory-views';
 import type { StatsNodesPayload } from '@/lib/hooks/useWebSocket';
 import './observatory.css';
+import './observatory-shell.css';
 
 export const metadata: Metadata = {
   title: 'Observatory | XDC SkyNet',
@@ -15,7 +17,7 @@ export const metadata: Metadata = {
 export const revalidate = 10;
 
 export default async function ObservatoryPage({ searchParams }: {
-  searchParams?: Promise<{ net?: string; client?: string; country?: string }>;
+  searchParams?: Promise<{ net?: string; client?: string; country?: string; view?: string }>;
 }) {
   const params = await searchParams;
   const scope = parseNetworkScope(params?.net);
@@ -30,5 +32,5 @@ export default async function ObservatoryPage({ searchParams }: {
     logger.error('observatory_ssr_payload_failed', { error: safeForLog(String(error)) });
   }
   return <Observatory initialData={initialData} initialScope={scope}
-    initialClient={params?.client?.slice(0, 100) || ''} initialCountry={params?.country?.slice(0, 100) || ''} />;
+    initialView={parseObservatoryView(params?.view)} initialClient={params?.client?.slice(0, 100) || ''} initialCountry={params?.country?.slice(0, 100) || ''} />;
 }

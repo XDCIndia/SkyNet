@@ -13,11 +13,10 @@ describe('XDC observatory server rendering', () => {
   it('uses the repository’s official XDC branding and keeps existing stats reachable', () => {
     const html = renderToStaticMarkup(<Observatory initialData={null} initialScope="all" />);
     expect(html).toContain('alt="XDC Network"');
-    expect(html).toContain('xdc-network-logo.svg');
     expect(html).toContain('xdc-network-logo-white.svg');
-    expect(html).toContain('XDC SKYNET');
+    expect(html).toContain('XDC SkyNet home');
     expect(html).toContain('href="/stats"');
-    expect(html).toContain('aria-label="SkyNet UX versions"');
+    expect(html).toContain('aria-label="Retained SkyNet versions"');
     expect(html).toContain('href="/v2"');
     expect(html).toContain('href="/old"');
     expect(html).toContain('href="/pages"');

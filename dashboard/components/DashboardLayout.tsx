@@ -32,7 +32,7 @@ export default function DashboardLayout({
     <WorkspaceContext.Provider value={true}>
       <div className="min-h-screen bg-[var(--bg-body)]">
         <SkipLink />
-        <main id="main-content" tabIndex={-1} className="px-4 py-6 sm:px-6 lg:px-10 focus:outline-none">{children}</main>
+        <main id="main-content" tabIndex={-1} className="focus:outline-none">{children}</main>
       </div>
     </WorkspaceContext.Provider>
   );
