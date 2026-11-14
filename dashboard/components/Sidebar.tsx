@@ -107,6 +107,7 @@ const navGroups: NavGroup[] = [
       { id: 'fleet',        label: 'Fleet',            icon: <Wrench className={ICON_NAV} />,          path: '/fleet' },
       { id: 'network',      label: 'Network Stats',    icon: <BarChart3 className={ICON_NAV} />,       path: '/network' },
       { id: 'stats',        label: 'Stats',            icon: <Gauge className={ICON_NAV} />,           path: '/stats' },
+      { id: 'observatory',  label: 'Observatory',      icon: <Activity className={ICON_NAV} />,        path: '/stats/observatory' },
       { id: 'peers',        label: 'Peers',            icon: <Globe className={ICON_NAV} />,           path: '/peers' },
       { id: 'masternodes',  label: 'Masternodes',      icon: <Pickaxe className={ICON_NAV} />,         path: '/masternodes' },
       { id: 'validator-health', label: 'Validator Health', icon: <HeartPulse className={ICON_NAV} />,  path: '/masternodes/scorecard' },
@@ -1074,4 +1075,5 @@ export default function Sidebar() {
     </>
   );
 }
+
 

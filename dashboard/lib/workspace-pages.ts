@@ -9,6 +9,7 @@ export interface WorkspacePage {
 export const WORKSPACE_PAGES: WorkspacePage[] = [
   { path: '/', title: 'Overview', group: 'Monitor', description: 'Check network health. Open a node or alert to investigate a change.' },
   { path: '/stats', title: 'Live stats', group: 'Monitor', description: 'Select a chain. Check its health, inspect nodes, and follow new blocks.' },
+  { path: '/stats/observatory', title: 'XDC Observatory', group: 'Monitor', description: 'Explore reporting nodes by network, client or country. Compare nodes and investigate observed block production.' },
   { path: '/nodes', title: 'Nodes', group: 'Monitor', description: 'Find a node. Check its status, sync progress, and latest report.' },
   { path: '/fleet', title: 'Fleet', group: 'Monitor', description: 'Compare your nodes. Open a node to inspect its metrics and available actions.' },
   { path: '/network', title: 'Network overview', group: 'Monitor', description: 'Check network activity, node coverage, and service health.' },
@@ -104,3 +105,4 @@ export function filterWorkspacePages(query: string): WorkspacePage[] {
   const alternatives = V2_WORKSPACE_PATHS.map(path => ({ ...getWorkspacePage(path), path, title: `${getWorkspacePage(path).title} · v2` }));
   return [...WORKSPACE_PAGES, ...alternatives].filter(page => words.every(word => `${page.title} ${page.description} ${page.group} ${page.path}`.toLowerCase().includes(word)));
 }
+
