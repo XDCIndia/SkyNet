@@ -10,7 +10,7 @@ export default function ExperienceSwitcher({ current }: { current?: 'latest' | '
         { id: 'v1', href: '/old', label: 'V1 classic' },
       ] as const).map(version => (
         <Link key={version.id} href={version.href} aria-current={current === version.id ? 'page' : undefined}
-          className="rounded-lg border border-[var(--border-color)] px-3 py-2 text-[var(--text-secondary)] hover:text-[var(--accent-blue)] aria-[current=page]:border-[var(--accent-blue)] aria-[current=page]:text-[var(--accent-blue)]">
+          className="rounded-lg border border-[var(--border-subtle)] px-3 py-2 text-[var(--text-secondary)] hover:text-[var(--accent-blue)] aria-[current=page]:border-[var(--accent-blue)] aria-[current=page]:text-[var(--accent-blue)]">
           {version.label}
         </Link>
       ))}
