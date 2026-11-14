@@ -102,11 +102,12 @@ const navGroups: NavGroup[] = [
     id: 'monitor',
     label: 'Monitor',
     items: [
-      { id: 'dashboard',    label: 'Dashboard',        icon: <LayoutDashboard className={ICON_NAV} />, path: '/' },
+      { id: 'dashboard',    label: 'Dashboard',        icon: <LayoutDashboard className={ICON_NAV} />, path: '/v2' },
       { id: 'nodes',        label: 'SkyNet Nodes',     icon: <Server className={ICON_NAV} />,         path: '/nodes' },
       { id: 'fleet',        label: 'Fleet',            icon: <Wrench className={ICON_NAV} />,          path: '/fleet' },
       { id: 'network',      label: 'Network Stats',    icon: <BarChart3 className={ICON_NAV} />,       path: '/network' },
       { id: 'stats',        label: 'Stats',            icon: <Gauge className={ICON_NAV} />,           path: '/stats' },
+      { id: 'observatory',  label: 'Observatory',      icon: <Activity className={ICON_NAV} />,        path: '/' },
       { id: 'peers',        label: 'Peers',            icon: <Globe className={ICON_NAV} />,           path: '/peers' },
       { id: 'masternodes',  label: 'Masternodes',      icon: <Pickaxe className={ICON_NAV} />,         path: '/masternodes' },
       { id: 'validator-health', label: 'Validator Health', icon: <HeartPulse className={ICON_NAV} />,  path: '/masternodes/scorecard' },
@@ -1074,4 +1075,5 @@ export default function Sidebar() {
     </>
   );
 }
+
 

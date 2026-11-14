@@ -7,8 +7,12 @@ export interface WorkspacePage {
 }
 
 export const WORKSPACE_PAGES: WorkspacePage[] = [
-  { path: '/', title: 'Overview', group: 'Monitor', description: 'Check network health. Open a node or alert to investigate a change.' },
+  { path: '/', title: 'XDC Observatory', group: 'Monitor', description: 'Monitor reporting nodes, investigate exceptions, and follow observed block production.' },
+  { path: '/old', title: 'V1 classic', group: 'Monitor', description: 'Open the retained home content with the original classic navigation and theme.' },
+  { path: '/v2', title: 'V2 workspace', group: 'Monitor', description: 'Use the previous default dashboard with its existing workspace navigation and controls.' },
+  { path: '/v2/alternative', title: 'Alternative overview', group: 'Monitor', description: 'Open the retained glass overview alongside the existing alternative monitoring pages.' },
   { path: '/stats', title: 'Live stats', group: 'Monitor', description: 'Select a chain. Check its health, inspect nodes, and follow new blocks.' },
+  { path: '/stats/observatory', title: 'XDC Observatory', group: 'Monitor', description: 'Explore reporting nodes by network, client or country. Compare nodes and investigate observed block production.' },
   { path: '/nodes', title: 'Nodes', group: 'Monitor', description: 'Find a node. Check its status, sync progress, and latest report.' },
   { path: '/fleet', title: 'Fleet', group: 'Monitor', description: 'Compare your nodes. Open a node to inspect its metrics and available actions.' },
   { path: '/network', title: 'Network overview', group: 'Monitor', description: 'Check network activity, node coverage, and service health.' },
@@ -67,7 +71,7 @@ export const WORKSPACE_PAGES: WorkspacePage[] = [
 
 export const WORKSPACE_GROUPS = ['Monitor', 'Respond', 'Analyze', 'Operate', 'Explore'] as const;
 
-export const V2_WORKSPACE_PATHS = ['/v2', '/v2/alerts', '/v2/analytics', '/v2/fleet', '/v2/issues', '/v2/masternodes', '/v2/multi-client', '/v2/network', '/v2/nodes', '/v2/nodes/benchmark', '/v2/peers', '/v2/register'];
+export const V2_WORKSPACE_PATHS = ['/v2/alerts', '/v2/analytics', '/v2/fleet', '/v2/issues', '/v2/masternodes', '/v2/multi-client', '/v2/network', '/v2/nodes', '/v2/nodes/benchmark', '/v2/peers', '/v2/register'];
 
 /** Match route segments, not string prefixes (for example /nodes-old). */
 export function matchesWorkspacePath(pathname: string, path: string): boolean {
@@ -75,7 +79,7 @@ export function matchesWorkspacePath(pathname: string, path: string): boolean {
 }
 
 export function canonicalWorkspacePath(pathname: string): string {
-  if (pathname === '/v2') return '/';
+  if (pathname === '/v2' || pathname === '/v2/alternative') return pathname;
   if (pathname === '/v2/multi-client') return '/dashboard/multi-client';
   return pathname.startsWith('/v2/') ? pathname.slice(3) : pathname;
 }
@@ -104,3 +108,4 @@ export function filterWorkspacePages(query: string): WorkspacePage[] {
   const alternatives = V2_WORKSPACE_PATHS.map(path => ({ ...getWorkspacePage(path), path, title: `${getWorkspacePage(path).title} · v2` }));
   return [...WORKSPACE_PAGES, ...alternatives].filter(page => words.every(word => `${page.title} ${page.description} ${page.group} ${page.path}`.toLowerCase().includes(word)));
 }
+
