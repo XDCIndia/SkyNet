@@ -18,7 +18,7 @@ The root route and Observatory alias share the same server loader and live compo
 
 ## XDC identity and scope
 
-The native page uses the repository’s official XDC Network logo assets, with separate light/dark variants and their original aspect ratio. Network and client names come from `lib/chains.ts` and `lib/clients.ts`.
+The native page uses the repository’s official white XDC Network wordmark in the dark navigation rail, with its original aspect ratio. Its light/dark appearance is stored separately from V1/V2 preferences. Network and client names come from `lib/chains.ts` and `lib/clients.ts`.
 
 - XDC Mainnet: chain 50.
 - XDC Apothem: chain 51, public testnet, TXDC.
@@ -27,6 +27,18 @@ The native page uses the repository’s official XDC Network logo assets, with s
 The server seeds the page through the existing anonymous, IP-masked stats payload builder. `?net=` is applied before the initial render. The client reuses `useWebSocket()` and its configured/same-origin connection. No external Site, iframe, credential workaround, new API, dependency, or database migration is required.
 
 ## Investigation
+
+The compact 80px icon rail, search/source topbar, view headings, node drawer, and overview density follow the published Observatory Site. The native implementation retains its own measured telemetry contract. The Site is a visual reference, not a runtime dependency.
+
+| Query | Focused view |
+| --- | --- |
+| no `view` or `view=overview` | Overview, canvas, focus queue, cadence, clients, block stream and six-node preview |
+| `view=nodes` | Searchable, sortable node explorer with 12 rows per page |
+| `view=blocks` | Cadence, measured maximum, observed stream and recent-block evidence table |
+| `view=clients` | Reporting-family cards and concentration context |
+| `view=attention` | Exceptions, syncing, and unmeasured/ahead evidence in separate groups |
+
+`view=alerts` remains compatible with links from the original Site. Unknown values fall back to Overview. View, chain, client, and country navigation pushes a complete URL, so Back/Forward restores the investigation. Ordinary navigation resets transient node search/status filters; evidence shortcuts explicitly select their intended lens. Cmd/Ctrl+K opens search across views, networks, and nodes within the current scope. Dialogs restore focus, and the node inspector opens as a drawer.
 
 Each canvas square is a reporting node. Group by network, parsed client family, or country; status highlights connect to the node table. Client/country filter chips are shareable through the URL. The focus queue follows browser-local lag/latency thresholds. Pins and local thresholds remain in this browser; this page does not send notifications or change node processes.
 
@@ -42,7 +54,7 @@ Block times are converted from milliseconds to seconds at the chart boundary onc
 
 ## Validation
 
-The focused tests cover chain isolation, stale/missing/ahead references, offline rules, chart alignment/units, bounded observations, paused inspection cutoffs, official XDC branding, chain labels, retained home entry points, version metadata, scoped alternative styling, and a single main landmark on the default monitor. Run the Observatory and home-experience suites plus the dashboard TypeScript check in a complete checkout.
+The focused tests cover chain isolation, stale/missing/ahead references, offline rules, chart alignment/units, bounded observations, paused inspection cutoffs, official XDC branding, chain labels, retained home entry points, version metadata, scoped alternative styling, view parsing and focused content, and a single main landmark on the default monitor. Run the Observatory and home-experience suites plus the dashboard TypeScript check in a complete checkout. Browser verification uses the same scope and theme on both interfaces; changing live counts are not treated as screenshot fixtures. Illustrative records never seed the native monitor.
 
 ## Production release
 
