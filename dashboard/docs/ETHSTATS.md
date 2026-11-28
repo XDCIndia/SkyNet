@@ -70,6 +70,7 @@ location /api/ {
 | `ETHSTATS_PING_MS` | No | Primus ping interval in ms (default `20000`). |
 | `ETHSTATS_ENFORCE_KEYED_NAMES` | No | Name-squat guard (#586): when not `'0'` (the default as shipped), a shared-secret hello for a node name that holds an active per-node API key is refused (`1008 name registered — node key required`). Set to `'0'` only during the fleet migration window. |
 | `ETHSTATS_DISABLE_SHARED_SECRET` | No | Full cutover switch (#586): when `'1'`, the shared secret is refused for ALL names — every reporter must hello with its per-node API key. Default off (community fleet has no keys yet, #479). |
+| `ETHSTATS_PUBLIC_LOGIN` | No | Public-tier login. When not `'0'` (the default), a hello whose secret is the word `public` is accepted, so nodes started by the xone.sh installer (`--ethstats <id>:public@stats.xdcindia.com:443`) can report without a shared secret. `public` is not a credential: it is refused (`1008 name registered — node key required`) for any name that holds an active per-node key, whatever `ETHSTATS_ENFORCE_KEYED_NAMES` says, and it fails closed if the key lookup errors. It is independent of `ETHSTATS_WS_SECRET` and of `ETHSTATS_DISABLE_SHARED_SECRET`. Logged as `auth_mode: public`. |
 
 ## Per-node keyed hello (recommended)
 
