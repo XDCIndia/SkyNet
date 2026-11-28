@@ -83,6 +83,11 @@ const ENFORCE_KEYED_NAMES = process.env.ETHSTATS_ENFORCE_KEYED_NAMES !== '0';
 // #586: full cutover switch — refuse the shared secret for ALL names once
 // every reporter (incl. the community fleet, blocked on #479) has a key.
 const SHARED_SECRET_DISABLED = process.env.ETHSTATS_DISABLE_SHARED_SECRET === '1';
+// Public-tier login: the xone.sh installer sends the word `public` so new
+// nodes can report without a shared secret. Default ON; set
+// ETHSTATS_PUBLIC_LOGIN=0 to refuse it. A `public` session can only report
+// names that hold no per-node key (lib/ethstats-auth.ts).
+const PUBLIC_LOGIN_ENABLED = process.env.ETHSTATS_PUBLIC_LOGIN !== '0';
 // Per-connection message token bucket (#550): one authed connection used to be
 // able to drive unbounded concurrent DB writes against a pool of max:5.
 // Legit nodes send a block every ~2s + stats/latency every few seconds, so
@@ -109,7 +114,9 @@ if (!SECRETS_RAW) {
   process.stderr.write(JSON.stringify({
     timestamp: new Date().toISOString(), level: 'warn',
     service: 'skynet-ethstats',
-    message: 'ETHSTATS_WS_SECRET is not set — ALL connections will be REJECTED (fail-closed)',
+    message: PUBLIC_LOGIN_ENABLED
+      ? 'ETHSTATS_WS_SECRET is not set — shared-secret connections will be REJECTED; only the public login and per-node keys are accepted'
+      : 'ETHSTATS_WS_SECRET is not set — ALL connections will be REJECTED (fail-closed)',
   }) + '\n');
 }
 
@@ -312,6 +319,7 @@ async function handleMessage(ws: EthstatsSocket, raw: string): Promise<void> {
       {
         enforceKeyedNames: ENFORCE_KEYED_NAMES,
         sharedSecretDisabled: SHARED_SECRET_DISABLED,
+        publicLogin: PUBLIC_LOGIN_ENABLED,
       },
     );
     if (!auth.ok) {
@@ -327,7 +335,9 @@ async function handleMessage(ws: EthstatsSocket, raw: string): Promise<void> {
             ? 'shared secret disabled — node key required'
             : auth.reason === 'denylisted'
               ? 'denied'
-              : 'invalid secret';
+              : auth.reason === 'key-state-unavailable'
+                ? 'try again later'
+                : 'invalid secret';
       ws.close(1008, closeReason);
       return;
     }
@@ -599,6 +609,7 @@ function main(): void {
     primusPingDisabled: true, // primus pings are no longer sent (reth flapping fix)
     deprecatedPrimusPingMs: PRIMUS_PING_MS,
     secretsConfigured: SECRETS_RAW.split('|').filter(Boolean).length,
+    publicLogin: PUBLIC_LOGIN_ENABLED,
     db: (DATABASE_URL as string).replace(/:[^:@]+@/, ':***@'),
   });
 

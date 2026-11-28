@@ -239,3 +239,78 @@ describe('resolveHelloAuth — #975 verifies against key_hash, not plaintext key
     expect(d).toMatchObject({ ok: true, mode: 'keyed' });
   });
 });
+
+describe('resolveHelloAuth public-tier login', () => {
+  it('accepts `public` for an unkeyed name even when no shared secret is configured', async () => {
+    const { db } = stubDb(false, false);
+    const d = await resolveHelloAuth(db, {
+      secret: 'public', name: 'xone-3f9a1c', chainId: 50, sharedSecretsRaw: '',
+    });
+    expect(d).toMatchObject({ ok: true, mode: 'public', sharedOnKeyedName: false });
+  });
+
+  it('accepts `public` alongside the existing shared secret, which keeps working', async () => {
+    const { db } = stubDb(false, false);
+    const pub = await resolveHelloAuth(db, {
+      secret: 'public', name: 'a', chainId: 50, sharedSecretsRaw: SHARED,
+    });
+    const old = await resolveHelloAuth(db, {
+      secret: SHARED, name: 'b', chainId: 50, sharedSecretsRaw: SHARED,
+    });
+    expect(pub).toMatchObject({ ok: true, mode: 'public' });
+    expect(old).toMatchObject({ ok: true, mode: 'shared' });
+  });
+
+  it('refuses `public` for a name holding an active key, even with enforceKeyedNames off', async () => {
+    const { db } = stubDb(true, false);
+    const d = await resolveHelloAuth(
+      db,
+      { secret: 'public', name: 'xdc168-fast-mainnet', chainId: 50, sharedSecretsRaw: SHARED },
+      { enforceKeyedNames: false },
+    );
+    expect(d).toMatchObject({ ok: false, reason: 'name-registered' });
+  });
+
+  it('still accepts public when the shared secret is disabled (cutover does not kill the public tier)', async () => {
+    const { db } = stubDb(false, false);
+    const d = await resolveHelloAuth(
+      db,
+      { secret: 'public', name: 'xone-1', chainId: 50, sharedSecretsRaw: SHARED },
+      { sharedSecretDisabled: true },
+    );
+    expect(d).toMatchObject({ ok: true, mode: 'public' });
+  });
+
+  it('is refused when publicLogin is off', async () => {
+    const { db } = stubDb(false, false);
+    const d = await resolveHelloAuth(
+      db,
+      { secret: 'public', name: 'xone-1', chainId: 50, sharedSecretsRaw: SHARED },
+      { publicLogin: false },
+    );
+    expect(d).toMatchObject({ ok: false, reason: 'invalid-secret' });
+  });
+
+  it('fails CLOSED on a key-state DB error (public is not a secret)', async () => {
+    const d = await resolveHelloAuth(failingDb, {
+      secret: 'public', name: 'xone-1', chainId: 50, sharedSecretsRaw: SHARED,
+    });
+    expect(d).toMatchObject({ ok: false, reason: 'key-state-unavailable' });
+  });
+
+  it('a node key still wins over the public tier', async () => {
+    const { db } = stubDb(true, true);
+    const d = await resolveHelloAuth(db, {
+      secret: 'public', name: 'n', chainId: 50, sharedSecretsRaw: SHARED,
+    });
+    expect(d).toMatchObject({ ok: true, mode: 'keyed' });
+  });
+
+  it('does not accept look-alikes of the public word', async () => {
+    const { db } = stubDb(false, false);
+    for (const secret of ['Public', 'public ', 'publi', '']) {
+      const d = await resolveHelloAuth(db, { secret, name: 'x', chainId: 50, sharedSecretsRaw: SHARED });
+      expect(d.ok).toBe(false);
+    }
+  });
+});
