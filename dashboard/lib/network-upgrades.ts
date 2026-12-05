@@ -6,6 +6,7 @@
  *     (XDC*ChainConfig) and `consensus/XDPoS/network_constants.go`.
  *   - Chain 2030 (net2030): its genesis, as tabulated in
  *     XDCIndia/go-ethereum#1656; Amsterdam per #1653.
+ *   - Chain 20199 (PQ devnet): its genesis of 2026-12-05 (#1266).
  * Update this file when a fork block changes on go-ethereum main.
  */
 
@@ -173,6 +174,34 @@ export const NETWORK_UPGRADES: NetworkSchedule[] = [
       eth('Prague', 6_300, 'Pectra'),
       eth('Osaka', 6_750, 'Fusaka'),
       eth('Amsterdam', 50_400, 'Glamsterdam', 'EIP-7928 block-level access lists on (go-ethereum#1653)'),
+    ],
+  },
+  {
+    chainId: 20199,
+    label: 'PQ Devnet 20199',
+    upgrades: [
+      eth('Homestead', 1),
+      eth('EIP-150 / EIP-155 / EIP-158', 2, undefined, 'EIP-150 at 2; EIP-155/158 at 3'),
+      eth('Byzantium', 4),
+      xdc('TIPSigning', 450),
+      xdc('TIPRandomize', 900),
+      xdc('TIPIncreaseMasternodes', 1_350),
+      xdc('PQ key registry deployed', 1_350, 'ML-DSA key registry system contract at 0x…5051 (2 epochs before the PQ fork)'),
+      xdc('Denylist / NoHalvingMNReward / XDCX / Lending / CancellationFee / TRC21Fee', 1_800),
+      eth('Constantinople / Petersburg / Istanbul', 1_800, undefined, 'PQ key registration opens here (registry uses SHR)'),
+      eth('Berlin / London / Paris / Shanghai', 2_250, undefined, 'Paris is a marker only'),
+      xdc('XDPoS V2 switch', 2_700),
+      xdc('Gas50x', 2_700),
+      xdc('TIPXDCXMinerDisable', 2_700),
+      xdc('TIPXDCXReceiverDisable', 2_925),
+      eth('EIP-1559 fee market', 3_150),
+      xdc('Gas2500x', 3_150),
+      xdc('PQ consensus (ML-DSA votes / QC / TC)', 3_150, 'Gap block; masternodes without a registered PQ key are dropped from the next epoch'),
+      eth('Cancun', 3_600, 'Dencun'),
+      xdc('DynamicGasLimit / TIPUpgradeReward / TIPUpgradePenalty', 4_050),
+      eth('Prague', 4_500, 'Pectra'),
+      eth('Osaka', 4_950, 'Fusaka'),
+      eth('Amsterdam', 5_400, 'Glamsterdam'),
     ],
   },
 ];
