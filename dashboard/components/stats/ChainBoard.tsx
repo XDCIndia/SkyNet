@@ -198,6 +198,16 @@ function ChainNameCell({ row, onSelectChain }: { row: ChainBoardRow; onSelectCha
         )}
       </button>
       {PQ_CHAIN_IDS.includes(row.chainId) && <PqChip chainId={row.chainId} />}
+      {/* Blocks view (#1267): only chains the indexer covers (favourite + RPC configured), so the link never opens an empty page. */}
+      {cfg.favourite && cfg.rpcEnvKey && (
+        <a
+          href={`/network/blocks?net=${row.chainId}`}
+          aria-label={`Open ${row.identity.name}'s blocks and block sizes`}
+          className="text-xs text-[var(--accent-blue)] hover:underline"
+        >
+          Blocks
+        </a>
+      )}
       {row.hasExplorer && cfg.explorerBaseUrl && (
         <a
           href={cfg.explorerBaseUrl}
