@@ -41,12 +41,21 @@ export const PQ_DECLARATIONS: Record<number, ChainPqDecl> = {
       attestation_aggregation: { scheme: 'hash-based-lean-unconfirmed', note: 'WHIR aggregate proof' },
     },
   },
+  // ethPandaOps pq-devnet-1 (same Lighthouse PQ build family as -2; scheme unconfirmed).
+  701522068: {
+    chainId: 701522068, kind: 'beacon',
+    rpcEnvKey: 'PQ_DEVNET1_RPC_URL', beaconEnvKey: 'PQ_DEVNET1_BEACON_URL',
+    layers: {
+      block_signature: { scheme: 'hash-based-lean-unconfirmed' },
+      validator_keys: { scheme: 'hash-based-lean-unconfirmed' },
+      attestation_aggregation: { scheme: 'hash-based-lean-unconfirmed', note: 'WHIR aggregate proof' },
+    },
+  },
   // Other PQ devnets reporting to SkyNet: no endpoint configured, nothing declared.
   20199: { chainId: 20199, kind: 'xdpos', layers: {} },
   20200: { chainId: 20200, kind: 'xdpos', layers: {} },
   5052: { chainId: 5052, kind: 'xdpos', layers: {} },
   5053: { chainId: 5053, kind: 'xdpos', layers: {} },
-  701522068: { chainId: 701522068, kind: 'beacon', layers: {} }, // ethPandaOps pq-devnet-1
   585: { chainId: 585, kind: 'xdpos', layers: {} },
   20210: { chainId: 20210, kind: 'xdpos', layers: {} },
   // Per #1269: declared, scheduled; not measured.

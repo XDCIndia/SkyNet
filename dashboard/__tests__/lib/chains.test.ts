@@ -130,8 +130,8 @@ describe('chain registry (#495)', () => {
 });
 
 describe('favourites are presentation-only (#826)', () => {
-  it('the favourites are exactly 50, 51, 5151, 34093, 708091750', () => {
-    expect([...FAVOURITE_CHAIN_IDS].sort((a, b) => a - b)).toEqual([50, 51, 5151, 34093, 708091750].sort((a, b) => a - b));
+  it('the favourites are exactly 50, 51, 5151, 34093, 701522068, 708091750', () => {
+    expect([...FAVOURITE_CHAIN_IDS].sort((a, b) => a - b)).toEqual([50, 51, 5151, 34093, 701522068, 708091750].sort((a, b) => a - b));
   });
 
   it('isFavouriteChain is true only for the pinned set', () => {
