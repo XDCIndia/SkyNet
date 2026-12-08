@@ -581,6 +581,12 @@ export default function StatsPageContent({
             >
               Open XDC Observatory →
             </Link>
+            <Link
+              href={`/network/blocks${selected === 'all' ? '' : `?net=${selected}`}`}
+              className="text-sm font-medium text-[var(--accent-blue)] underline-offset-4 hover:underline"
+            >
+              Blocks and block size →
+            </Link>
             <label className="stats-network-control">
               Network
               <select aria-label="Network" value={selected} onChange={event => handleNetworkChange(parseNetParam(event.target.value))}>

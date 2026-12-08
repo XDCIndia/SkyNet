@@ -43,6 +43,7 @@ export const WORKSPACE_PAGES: WorkspacePage[] = [
   { path: '/fleet/logs', title: 'Fleet logs', group: 'Analyze', description: 'Filter recorded logs. Use timestamps to compare related events.' },
   { path: '/skyone', title: 'SkyOne', group: 'Analyze', description: 'Inspect SkyOne node metrics and reported agent health.' },
   { path: '/network/consensus', title: 'Network consensus', group: 'Analyze', description: 'Review chain consensus measurements and validator activity.' },
+  { path: '/network/blocks', title: 'Blocks', group: 'Analyze', description: 'List recent blocks per chain with execution and beacon block size.' },
   { path: '/network/indexer', title: 'Indexer health', group: 'Analyze', description: 'Check indexing progress and the freshness of recorded chain data.' },
   { path: '/network/ingest', title: 'Data ingestion', group: 'Analyze', description: 'Check incoming telemetry and find delayed or missing reports.' },
   { path: '/peers/census', title: 'Peer census', group: 'Analyze', description: 'Review discovered peers and their observed network coverage.' },
