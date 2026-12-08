@@ -8,6 +8,10 @@
  *     XDCIndia/go-ethereum#1656; Amsterdam per #1653.
  *   - Chain 20199 (PQ devnet): its genesis of 2026-12-05 (#1266).
  * Update this file when a fork block changes on go-ethereum main.
+ *
+ * Any OTHER chain id gets its schedule from an uploaded genesis file
+ * (POST /api/v1/network/genesis, lib/genesis-schedule.ts, #1266). A built-in
+ * entry here always wins over an upload for the same chain id.
  */
 
 export type UpgradeKind = 'ethereum' | 'xdc';
@@ -18,8 +22,10 @@ export interface NetworkUpgrade {
   /** Ethereum's combined (EL+CL) upgrade name, e.g. "Glamsterdam". */
   alias?: string;
   kind: UpgradeKind;
-  /** Activation block; null = not scheduled on this network. */
+  /** Activation block; null = not scheduled on this network (or time-activated). */
   block: number | null;
+  /** Unix activation time, for Ethereum-style timestamp forks (`<name>Time` in genesis). */
+  timestamp?: number;
   note?: string;
 }
 
@@ -27,6 +33,10 @@ export interface NetworkSchedule {
   chainId: number;
   label: string;
   upgrades: NetworkUpgrade[];
+  /** 'builtin' = curated in this file; 'genesis' = derived from an uploaded genesis (#1266). */
+  source?: 'builtin' | 'genesis';
+  /** Block period in seconds when known (XDPoS `period`), for ETAs. */
+  blockPeriodSeconds?: number;
 }
 
 const eth = (name: string, block: number | null, alias?: string, note?: string): NetworkUpgrade => ({
@@ -215,8 +225,14 @@ export function upgradeStatus(block: number | null, tip: number | null): Upgrade
   return tip >= block ? 'active' : 'scheduled';
 }
 
+/**
+ * Built-in (curated) schedule only. Server code should use
+ * resolveNetworkSchedule() (lib/network-schedules.ts), which also covers
+ * chains with an uploaded genesis.
+ */
 export function getNetworkSchedule(chainId: number): NetworkSchedule | undefined {
-  return NETWORK_UPGRADES.find((n) => n.chainId === chainId);
+  const s = NETWORK_UPGRADES.find((n) => n.chainId === chainId);
+  return s ? { ...s, source: 'builtin' } : undefined;
 }
 
 /** Default XDPoS block period (seconds). */
@@ -257,10 +273,14 @@ export interface ForkStatus {
   amsterdamBlock: number | null;
 }
 
-/** Active + next fork for a chain at `tip` (#1192 G2). undefined for chains without a schedule. */
+/** Active + next fork for a chain at `tip` (#1192 G2). undefined for chains without a built-in schedule. */
 export function forkStatus(chainId: number, tip: number | null): ForkStatus | undefined {
   const s = getNetworkSchedule(chainId);
-  if (!s) return undefined;
+  return s ? forkStatusOf(s, tip) : undefined;
+}
+
+/** Active + next fork of any schedule (built-in or genesis-derived, #1266) at `tip`. */
+export function forkStatusOf(s: NetworkSchedule, tip: number | null): ForkStatus {
   let active: NetworkUpgrade | null = null;
   let next: NetworkUpgrade | null = null;
   if (tip !== null) {
@@ -272,5 +292,5 @@ export function forkStatus(chainId: number, tip: number | null): ForkStatus | un
     }
   }
   const amsterdamBlock = s.upgrades.find((u) => u.name === 'Amsterdam')?.block ?? null;
-  return { chainId, label: s.label, tip, active, next, amsterdamBlock };
+  return { chainId: s.chainId, label: s.label, tip, active, next, amsterdamBlock };
 }

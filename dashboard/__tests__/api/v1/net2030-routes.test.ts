@@ -91,10 +91,12 @@ describe('G2 GET /api/v1/stats/forks', () => {
     expect(data.active).toBeNull();
   });
 
-  it('unscheduled chain -> schedule null, no DB read; bad chainId -> 400', async () => {
+  it('unscheduled chain -> schedule null, only the uploaded-genesis lookup (#1266); bad chainId -> 400', async () => {
+    mockQuery.mockResolvedValueOnce(null); // no skynet.chain_genesis row for 747
     const res = await forksGet(createMockRequest('GET', '/api/v1/stats/forks?chainId=747'));
     expect((await res.json()).data.schedule).toBeNull();
-    expect(mockQuery).not.toHaveBeenCalled();
+    expect(mockQuery).toHaveBeenCalledTimes(1);
+    expect(mockQuery.mock.calls[0]![0]).toMatch(/skynet\.chain_genesis/);
     expect((await forksGet(createMockRequest('GET', '/api/v1/stats/forks'))).status).toBe(400);
   });
 });
