@@ -33,42 +33,59 @@ export function PqChip({ chainId }: { chainId: number }) {
   return <PqChipView chip={data?.chip ?? 'Unknown'} />;
 }
 
-const STATUS_COLOR = { PQ: '#16a34a', 'PQ – non-standard params': '#ca8a04', Classical: '#d97706', Unknown: '#6b7280' } as const;
+type Lens = 'all' | 'pq' | 'classical' | 'unknown' | 'mismatch';
+type Row = PqStatusResult['rows'][number];
 
+/** Map a layer row onto the Observatory status palette (same squares and legend as "Live reporting sample"). */
+const pqClass = (r: Row) =>
+  r.mismatch ? 'offline' : r.status === 'PQ' ? 'healthy' : r.status === 'PQ – non-standard params' ? 'behind' : r.status === 'Classical' ? 'attention' : 'unmeasured';
+const LEGEND: [string, string][] = [['healthy', 'Post-quantum'], ['behind', 'PQ, non-standard params'], ['attention', 'Classical'], ['unmeasured', 'Unknown'], ['offline', 'Declared ≠ measured']];
+const inLens = (r: Row, lens: Lens) =>
+  lens === 'all' || (lens === 'pq' ? r.status.startsWith('PQ') : lens === 'classical' ? r.status === 'Classical' : lens === 'unknown' ? r.status === 'Unknown' : r.mismatch);
+const LAYER_TEXT: Record<string, string> = {
+  block_signature: 'Block signature', validator_keys: 'Validator keys', attestation_aggregation: 'Vote / attestation aggregation',
+  execution_transactions: 'Execution transactions', p2p_handshake: 'P2P handshake', rpc_tls: 'RPC TLS',
+};
+
+/** Per-layer PQ status, laid out like the Observatory "Live reporting sample" canvas. */
 export function PqPanel({ chainId }: { chainId: number }) {
   const { data, failed } = usePq(chainId);
-  const th: React.CSSProperties = { textAlign: 'left', padding: '4px 10px', fontWeight: 600, fontSize: 11 };
-  const td: React.CSSProperties = { padding: '6px 10px', verticalAlign: 'top', fontSize: 12, borderTop: '1px solid var(--border-card)' };
+  const [lens, setLens] = useState<Lens>('all');
+  const rows = data?.rows ?? [];
+  const lenses: [Lens, string][] = [['all', 'All layers'], ['pq', 'Post-quantum'], ['classical', 'Classical'], ['unknown', 'Unknown'], ['mismatch', 'Mismatch']];
+  const spec = data ? Object.entries(data.forkSpec).filter(([k]) => !k.endsWith('_SIZE_PQ')) : [];
   return (
-    <section className="obs-panel" aria-label="Post-quantum status" style={{ margin: '0 0 18px', overflowX: 'auto' }}>
-      <header><div><p>POST-QUANTUM STATUS</p><h2>Per-layer cryptography {data && <PqChipView chip={data.chip} />}</h2></div></header>
-      {failed && <p className="obs-empty">PQ status unavailable.</p>}
-      {!data && !failed && <p className="obs-empty">Measuring…</p>}
-      {data && (
-        <>
-          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-            <thead><tr><th style={th}>Layer</th><th style={th}>Status</th><th style={th}>Scheme</th><th style={th}>Standard</th><th style={th}>Conformance</th><th style={th}>Evidence</th></tr></thead>
-            <tbody>
-              {data.rows.map(r => (
-                <tr key={r.layer}>
-                  <td style={td}>{r.layer.replace(/_/g, ' ')}</td>
-                  <td style={{ ...td, color: STATUS_COLOR[r.status], fontWeight: 600 }}>{r.status}</td>
-                  <td style={td}>{r.scheme ?? '—'}{r.declared && <small style={{ display: 'block', opacity: .7 }}>declared: {r.declared.label}</small>}</td>
-                  <td style={td}>{r.standard ?? '—'}</td>
-                  <td style={td}>{r.conformance}</td>
-                  <td style={td}>
-                    {r.mismatch && <strong role="alert" style={{ color: 'var(--critical)', display: 'block' }}>Mismatch: declared and measured disagree</strong>}
-                    {r.evidence.value}
-                    <small style={{ display: 'block', opacity: .7 }}>{r.evidence.source} · {r.evidence.origin}{r.evidence.measuredAt ? ` · ${r.evidence.measuredAt.slice(11, 19)} UTC` : ''}</small>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {Object.keys(data.forkSpec).length > 0 && <p style={{ fontSize: 11, opacity: .8, padding: '6px 10px' }}>Fork spec (/eth/v1/config/spec): {Object.entries(data.forkSpec).filter(([k]) => !k.endsWith('_SIZE_PQ')).map(([k, v]) => `${k}=${v}`).join(' · ')}</p>}
-          {data.errors.length > 0 && <p style={{ fontSize: 11, color: 'var(--critical)', padding: '0 10px' }}>{data.errors.join('; ')}</p>}
-        </>
-      )}
+    <section className="obs-canvas obs-pq" aria-label="Post-quantum status">
+      <div className="obs-canvas-heading">
+        <div>
+          <p>{data ? `POST-QUANTUM STATUS · MEASURED ${data.measuredAt.slice(11, 19)} UTC` : 'POST-QUANTUM STATUS'}</p>
+          <h2>Per-layer cryptography. {data && <PqChipView chip={data.chip} />}</h2>
+          <span>One card, one layer. Measured from the chain, mapped to its NIST standard.</span>
+        </div>
+      </div>
+      {failed && <p className="obs-pq-note">PQ status unavailable.</p>}
+      {!data && !failed && <p className="obs-pq-note">Measuring…</p>}
+      {data && <>
+        <div className="obs-lenses" aria-label="Highlight layers">{lenses.map(([key, text]) =>
+          <button key={key} aria-pressed={lens === key} onClick={() => setLens(key)}>{text}<span>{rows.filter(r => inLens(r, key)).length}</span></button>)}</div>
+        <div className="obs-groups">{rows.map(r => {
+          const dim = !inLens(r, lens);
+          return <div key={r.layer} className={`obs-node-group obs-pq-card${dim ? ' is-dimmed' : ''}`}>
+            <div className="obs-group-title"><span>{LAYER_TEXT[r.layer] ?? r.layer}</span><small>{r.status}</small></div>
+            <div className="obs-pixels"><i className={`obs-pixel obs-status-${pqClass(r)}`} title={`${LAYER_TEXT[r.layer] ?? r.layer} · ${r.status}`} /></div>
+            <dl className="obs-pq-facts">
+              <dt>Scheme</dt><dd>{r.scheme ?? '—'}{r.declared && <small>declared: {r.declared.label}{r.declared.scheduledAtBlock != null ? ` · from block ${r.declared.scheduledAtBlock.toLocaleString('en-US')}` : ''}</small>}</dd>
+              <dt>Standard</dt><dd>{r.standard ?? '—'}</dd>
+              <dt>Conformance</dt><dd>{r.conformance}</dd>
+              <dt>Evidence</dt><dd>{r.mismatch && <strong role="alert">Declared and measured disagree. </strong>}{r.evidence.value}</dd>
+            </dl>
+            <p>{r.evidence.source} · {r.evidence.origin}</p>
+          </div>;
+        })}</div>
+        <div className="obs-legend">{LEGEND.map(([c, text]) => <span key={c}><i className={`obs-status-${c}`} />{text}</span>)}
+          <small>{spec.length ? `Fork spec: ${spec.map(([k, v]) => `${k}=${v}`).join(' · ')}` : 'No beacon fork spec measured for this chain.'}{data.errors.length ? ` · Errors: ${data.errors.join('; ')}` : ''}</small>
+        </div>
+      </>}
     </section>
   );
 }
