@@ -32,6 +32,8 @@ import { parseHexBlockNumber } from './rpc-probes';
 import { jsonRpcCall, rpcUrlForChain } from './contract-watches';
 import { eventTopic0 } from './keccak256';
 import { FAVOURITE_CHAIN_IDS } from './chains';
+import { beaconUrlForChain, fetchBeaconBlockSize } from './beacon-size';
+import { blockBlobCount } from './block-view';
 import { recordReorg } from './reorg-events';
 
 // ─────────────────────────────────────────────────────────────
@@ -558,7 +560,7 @@ async function indexChain(
   const toBlock = Math.min(safeTip, fromBlock + MAX_BLOCKS_PER_CYCLE - 1);
 
   const range = await indexRange(
-    { chainId, rpcUrl, queryFn, fetchImpl, contracts, decoderByAddress, summary },
+    { chainId, rpcUrl, queryFn, fetchImpl, contracts, decoderByAddress, summary, beaconUrl: beaconUrlForChain(chainId) },
     fromBlock,
     toBlock
   );
@@ -593,6 +595,8 @@ export interface RangeContext {
   contracts: IndexedContract[];
   decoderByAddress: Map<string, Map<string, AbiEventDef>>;
   summary: IndexCycleSummary;
+  /** #1267: beacon API base URL; absent = skip CL size. */
+  beaconUrl?: string | null;
 }
 
 /**
@@ -608,7 +612,7 @@ export async function indexRange(
   toBlock: number,
   opts: { backfill?: boolean } = {}
 ): Promise<{ ok: boolean; lastHash: string | null; error?: string }> {
-  const { chainId, rpcUrl, queryFn, fetchImpl, contracts, decoderByAddress, summary } = ctx;
+  const { chainId, rpcUrl, queryFn, fetchImpl, contracts, decoderByAddress, summary, beaconUrl } = ctx;
   const fail = async (message: string) => {
     summary.errored++;
     if (!opts.backfill) await markChainErrored(queryFn, chainId, message);
@@ -643,15 +647,23 @@ export async function indexRange(
 
     const txs = parseBlockTxs(block.transactions);
     const tsSec = parseHexBlockNumber(block.timestamp);
+    // #1267: slot comes from the EL block itself (never guessed); CL size only
+    // when a beacon API is configured. Failures stay NULL and never fail indexing.
+    const slot = parseHexBlockNumber(block.slotNumber);
+    const clSize = beaconUrl && slot !== null ? await fetchBeaconBlockSize(beaconUrl, slot, fetchImpl) : null;
     await queryFn(
       `INSERT INTO skynet.chain_blocks
-         (chain_id, number, hash, parent_hash, timestamp, miner, tx_count, gas_used, size_bytes, indexed_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,NOW())
+         (chain_id, number, hash, parent_hash, timestamp, miner, tx_count, gas_used, size_bytes,
+          gas_limit, blob_count, extra_data, slot, cl_size_bytes, indexed_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,NOW())
        ON CONFLICT (chain_id, number) DO UPDATE SET
          hash = EXCLUDED.hash, parent_hash = EXCLUDED.parent_hash,
          timestamp = EXCLUDED.timestamp, miner = EXCLUDED.miner,
          tx_count = EXCLUDED.tx_count, gas_used = EXCLUDED.gas_used,
          size_bytes = EXCLUDED.size_bytes,
+         gas_limit = EXCLUDED.gas_limit, blob_count = EXCLUDED.blob_count,
+         extra_data = EXCLUDED.extra_data, slot = EXCLUDED.slot,
+         cl_size_bytes = EXCLUDED.cl_size_bytes,
          indexed_at = NOW()`,
       [
         chainId, n, hash, parentHash,
@@ -660,6 +672,11 @@ export async function indexRange(
         txs.length,
         hexQuantityToDecimalString(block.gasUsed),
         blockSizeBytes(block.size),
+        hexQuantityToDecimalString(block.gasLimit),
+        blockBlobCount(block),
+        typeof block.extraData === 'string' && /^0x[0-9a-fA-F]*$/.test(block.extraData) ? block.extraData : null,
+        slot,
+        clSize,
       ]
     );
     for (const tx of txs) {
@@ -913,5 +930,25 @@ export function stopChainIndexer(): void {
   if (_indexerInterval) {
     clearInterval(_indexerInterval);
     _indexerInterval = null;
+  }
+}
+
+/** #1267: newest-first block rows for /api/v1/chain/blocks. */
+export async function queryChainBlocks(chainId: number, limit: number): Promise<{
+  rows: any[];
+  storageReady: boolean;
+}> {
+  try {
+    const res = await query(
+      `SELECT number, hash, timestamp, miner, tx_count, gas_used, gas_limit, blob_count,
+              extra_data, slot, size_bytes, cl_size_bytes
+         FROM skynet.chain_blocks WHERE chain_id = $1
+        ORDER BY number DESC LIMIT $2`,
+      [chainId, limit]
+    );
+    return { rows: res.rows, storageReady: true };
+  } catch (err: any) {
+    if (!isMissingTable(err) && err?.code !== '42703') throw err; // 42703 = migration 304 not applied
+    return { rows: [], storageReady: false };
   }
 }

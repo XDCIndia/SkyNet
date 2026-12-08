@@ -11,6 +11,7 @@ import { query } from '@/lib/db';
 import { logger } from '@/lib/logger';
 import { jsonRpcCall, rpcUrlForChain } from './contract-watches';
 import { parseHexBlockNumber } from './rpc-probes';
+import { beaconUrlForChain } from './beacon-size';
 import {
   INDEXER_CONFIRMATIONS,
   MAX_BLOCKS_PER_CYCLE,
@@ -167,7 +168,7 @@ export async function advanceBackfill(deps: BackfillDeps = {}): Promise<number |
   try {
     result = await indexRange(
       {
-        chainId, rpcUrl, queryFn, fetchImpl, contracts, summary,
+        chainId, rpcUrl, queryFn, fetchImpl, contracts, summary, beaconUrl: beaconUrlForChain(chainId),
         decoderByAddress: new Map(contracts.map((c) => [c.address, eventDefsByTopic0(c.events)] as const)),
       },
       slice.from,

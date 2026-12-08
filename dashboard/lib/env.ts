@@ -57,6 +57,9 @@ const envSchema = z.object({
   XDC_APOTHEM_RPC_URL: urlList.default('https://rpc.apothem.network'),
   // #1192: net2030 has no public default; unset = no live RPC for chain 2030.
   XDC_NET2030_RPC_URL: urlList.optional(),
+  // #1267: pq-devnet-2 EL RPC and beacon API; unset = chain not indexed / no CL size.
+  PQ_DEVNET2_RPC_URL: urlList.optional(),
+  PQ_DEVNET2_BEACON_URL: z.string().url().optional(),
   RPC_URL: z.string().optional(),
   ERIGON_RPC_URL: z.string().optional(),
   GETH_RPC_URL: z.string().optional(),
