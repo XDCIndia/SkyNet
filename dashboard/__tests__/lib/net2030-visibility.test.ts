@@ -133,9 +133,9 @@ describe('G2 fork registry', () => {
     expect(s.next?.name).toBe('Osaka');
     expect(s.next?.block).toBe(6_750);
   });
-  it('unknown tip => no claim; unknown chain => undefined; mainnet has no Amsterdam block', () => {
+  it('unknown tip => no claim; unknown private chain => default profile (#1269); mainnet has no Amsterdam block', () => {
     expect(forkStatus(2030, null)).toMatchObject({ active: null, next: null });
-    expect(forkStatus(999999, 1)).toBeUndefined();
+    expect(forkStatus(999999, 1)).toMatchObject({ label: 'Default: latest private', amsterdamBlock: null });
     expect(forkStatus(50, 1)!.amsterdamBlock).toBeNull();
   });
 });
