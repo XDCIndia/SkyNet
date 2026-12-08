@@ -225,13 +225,13 @@ export function upgradeStatus(block: number | null, tip: number | null): Upgrade
   return tip >= block ? 'active' : 'scheduled';
 }
 
-/** Public chains never use the default profile. */
-const PUBLIC_CHAIN_IDS = [50, 51];
+/** Never use the default: public XDC chains, and non-XDC chains (ethPandaOps pq-devnet-1/-2). */
+const NO_DEFAULT_CHAIN_IDS = [50, 51, 701522068, 708091750];
 
 /** Explicit entry if any; else "latest private" for a private chain (#1269). */
 export function getNetworkSchedule(chainId: number): NetworkSchedule | undefined {
   const own = NETWORK_UPGRADES.find((n) => n.chainId === chainId);
-  if (own || PUBLIC_CHAIN_IDS.includes(chainId)) return own;
+  if (own || NO_DEFAULT_CHAIN_IDS.includes(chainId)) return own;
   return { chainId, label: 'Default: latest private', upgrades: LATEST_PRIVATE, isDefault: true };
 }
 

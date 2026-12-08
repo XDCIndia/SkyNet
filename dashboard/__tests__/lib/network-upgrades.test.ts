@@ -52,6 +52,7 @@ describe('network upgrades', () => {
     it('falls back to the default for unknown private chains, never for 50/51', () => {
       expect(getNetworkSchedule(777777)).toMatchObject({ chainId: 777777, label: 'Default: latest private', isDefault: true, upgrades: LATEST_PRIVATE });
       for (const id of [50, 51]) expect(getNetworkSchedule(id)?.isDefault).toBeUndefined();
+      for (const id of [701522068, 708091750]) expect(getNetworkSchedule(id)).toBeUndefined(); // non-XDC chains
       expect(getNetworkSchedule(50)!.label).toBe('XDC Mainnet');
     });
 
