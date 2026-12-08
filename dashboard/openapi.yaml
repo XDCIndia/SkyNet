@@ -4399,6 +4399,83 @@ paths:
       responses:
         '200':
           description: Network statistics
+  /api/v1/network/genesis:
+    get:
+      summary: Uploaded genesis config of a chain and the fork schedule derived from it (#1266)
+      operationId: getChainGenesis
+      tags: [v1, network]
+      security: []
+      parameters:
+        - name: chainId
+          in: query
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: The stored genesis config and derived schedule, or data null when none was uploaded
+        '400':
+          description: chainId missing or invalid
+        '500':
+          description: Database error
+    post:
+      summary: Upload a chain's genesis so the network-upgrades page shows its fork schedule (#1266)
+      description: >-
+        Body { genesis, label?, chainId? }. `genesis` is the whole genesis.json
+        or only its `config` object; only the config is stored. Every numeric
+        `<name>Block` field becomes a fork row. Requires the admin permission.
+        Chains with a built-in schedule are refused with 409.
+      operationId: uploadChainGenesis
+      tags: [v1, network]
+      responses:
+        '201':
+          description: Stored; returns the derived schedule
+        '400':
+          description: Not a genesis file, chainId mismatch, or no fork fields
+        '401':
+          description: Missing or invalid token
+        '403':
+          description: Missing admin permission
+        '409':
+          description: Chain has a built-in schedule
+        '413':
+          description: Body too large
+        '500':
+          description: Database error
+        '503':
+          description: Migration 304 not applied
+    delete:
+      summary: Remove an uploaded genesis (#1266)
+      operationId: deleteChainGenesis
+      tags: [v1, network]
+      parameters:
+        - name: chainId
+          in: query
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Deleted (deleted = 0 when there was nothing to delete)
+        '400':
+          description: chainId missing or invalid
+        '401':
+          description: Missing or invalid token
+        '403':
+          description: Missing admin permission
+        '500':
+          description: Database error
+  /api/v1/network/schedules:
+    get:
+      summary: Chains the network-upgrades page can show (built-in, uploaded genesis, seen on SkyNet) (#1266)
+      operationId: listNetworkSchedules
+      tags: [v1, network]
+      security: []
+      responses:
+        '200':
+          description: List of { chainId, label, source } with source builtin, genesis or none
+        '500':
+          description: Database error
   /api/v1/network/upgrades:
     get:
       summary: List network upgrades
@@ -6799,13 +6876,22 @@ paths:
           description: Query failure
   /api/v1/stats/forks:
     get:
-      summary: List stats forks
-      description: Auto-generated scaffold — hand-fill request/response details.
+      summary: Fork schedule of any chain with active/next fork at its tip (built-in or from an uploaded genesis, #1266)
       tags: [v1]
       security: []
+      parameters:
+        - name: chainId
+          in: query
+          required: true
+          schema:
+            type: integer
       responses:
         '200':
-          description: Success
+          description: Success (schedule null when the chain has neither a built-in schedule nor an uploaded genesis)
+        '400':
+          description: chainId missing or invalid
+        '500':
+          description: Database error
   /api/v1/stats/node-advancement:
     get:
       summary: Per-node observed block-height advancement over a trailing window, for the #954 R1 frozen/losing-ground/syncing classification
