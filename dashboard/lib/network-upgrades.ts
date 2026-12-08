@@ -20,12 +20,16 @@ export interface NetworkUpgrade {
   /** Activation block; null = not scheduled on this network. */
   block: number | null;
   note?: string;
+  /** Post-quantum row (PQ precompiles / hybrid PQ consensus). */
+  pq?: boolean;
 }
 
 export interface NetworkSchedule {
   chainId: number;
   label: string;
   upgrades: NetworkUpgrade[];
+  /** True when no entry of its own exists and the "latest private" profile is shown. */
+  isDefault?: boolean;
 }
 
 const eth = (name: string, block: number | null, alias?: string, note?: string): NetworkUpgrade => ({
@@ -34,6 +38,40 @@ const eth = (name: string, block: number | null, alias?: string, note?: string):
 const xdc = (name: string, block: number | null, note?: string): NetworkUpgrade => ({
   name, kind: 'xdc', block, note,
 });
+
+/**
+ * Default "latest private" profile (#1269): every fork in XDC mainnet order
+ * inside the first three epochs (epoch 900, gap 450 -> nothing on 450/1350/2250),
+ * PQ precompiles at 1,800, hybrid PQ consensus at 2,700.
+ */
+const pq = (u: NetworkUpgrade): NetworkUpgrade => ({ ...u, pq: true });
+export const LATEST_PRIVATE: NetworkUpgrade[] = [
+  eth('Homestead', 1),
+  eth('EIP-150', 2),
+  eth('EIP-155 / EIP-158', 3),
+  eth('Byzantium', 4),
+  xdc('TIPSigning', 100),
+  xdc('TIPRandomize', 200),
+  xdc('TIPIncreaseMasternodes', 300),
+  xdc('Denylist / NoHalvingMNReward / XDCX / Lending / CancellationFee / TRC21Fee', 400),
+  eth('Petersburg / Istanbul', 400, undefined, 'Activated with TIPXDCXCancellationFee'),
+  eth('Constantinople / Berlin / London / Paris / Shanghai', 600, undefined, 'Paris is a marker only'),
+  xdc('XDPoS V2 switch', 900, 'End of the first epoch; V1 before'),
+  xdc('Gas50x', 900),
+  xdc('TIPXDCXMinerDisable', 900),
+  xdc('TIPXDCXReceiverDisable', 1_000),
+  eth('EIP-1559 fee market', 1_100),
+  eth('Cancun', 1_200, 'Dencun'),
+  xdc('DynamicGasLimit', 1_400),
+  xdc('Gas2500x', 1_400),
+  xdc('TIPUpgradeReward / TIPUpgradePenalty', 1_400),
+  eth('Prague', 1_500, 'Pectra'),
+  eth('Osaka', 1_650, 'Fusaka'),
+  eth('Amsterdam', 1_750, 'Glamsterdam'),
+  pq(xdc('PQ verify precompiles (ML-DSA-65, SLH-DSA)', 1_800, 'FIPS 204 / FIPS 205')),
+  xdc('TIPProportionalReward', 1_900),
+  pq(xdc('Hybrid PQ consensus (ECDSA + ML-DSA-65)', 2_700, 'FIPS 204; on an epoch boundary')),
+];
 
 export const NETWORK_UPGRADES: NetworkSchedule[] = [
   {
@@ -175,6 +213,7 @@ export const NETWORK_UPGRADES: NetworkSchedule[] = [
       eth('Amsterdam', 50_400, 'Glamsterdam', 'EIP-7928 block-level access lists on (go-ethereum#1653)'),
     ],
   },
+  { chainId: 5051, label: 'Network 5051 (PQ devnet, latest private)', upgrades: LATEST_PRIVATE },
 ];
 
 export type UpgradeStatus = 'active' | 'scheduled' | 'not-scheduled' | 'unknown';
@@ -186,8 +225,14 @@ export function upgradeStatus(block: number | null, tip: number | null): Upgrade
   return tip >= block ? 'active' : 'scheduled';
 }
 
+/** Public chains never use the default profile. */
+const PUBLIC_CHAIN_IDS = [50, 51];
+
+/** Explicit entry if any; else "latest private" for a private chain (#1269). */
 export function getNetworkSchedule(chainId: number): NetworkSchedule | undefined {
-  return NETWORK_UPGRADES.find((n) => n.chainId === chainId);
+  const own = NETWORK_UPGRADES.find((n) => n.chainId === chainId);
+  if (own || PUBLIC_CHAIN_IDS.includes(chainId)) return own;
+  return { chainId, label: 'Default: latest private', upgrades: LATEST_PRIVATE, isDefault: true };
 }
 
 /** Default XDPoS block period (seconds). */
@@ -242,6 +287,7 @@ export function forkStatus(chainId: number, tip: number | null): ForkStatus | un
       } else if (!next || u.block < (next.block as number)) next = u;
     }
   }
-  const amsterdamBlock = s.upgrades.find((u) => u.name === 'Amsterdam')?.block ?? null;
+  // Default profile is not a verified genesis: it must not switch on BAL collection.
+  const amsterdamBlock = s.isDefault ? null : s.upgrades.find((u) => u.name === 'Amsterdam')?.block ?? null;
   return { chainId, label: s.label, tip, active, next, amsterdamBlock };
 }
