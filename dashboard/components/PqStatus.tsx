@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import type { PqChip as Chip, PqStatusResult } from '@/lib/pq-status';
 
 function usePq(chainId: number) {
@@ -60,7 +61,7 @@ export function PqPanel({ chainId }: { chainId: number }) {
         <div>
           <p>{data ? `POST-QUANTUM STATUS · MEASURED ${data.measuredAt.slice(11, 19)} UTC` : 'POST-QUANTUM STATUS'}</p>
           <h2>Per-layer cryptography. {data && <PqChipView chip={data.chip} />}</h2>
-          <span>One card, one layer. Measured from the chain, mapped to its NIST standard.</span>
+          <span>One card, one layer. Measured from the chain, mapped to its NIST standard. <Link href={`/network/pq-progress?net=${chainId}`}>PQ progress across chains ↗</Link></span>
         </div>
       </div>
       {failed && <p className="obs-pq-note">PQ status unavailable.</p>}

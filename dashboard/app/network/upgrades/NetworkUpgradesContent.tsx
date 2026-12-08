@@ -20,7 +20,7 @@ interface ChainTip {
   historicalPeriodMs: number | null;
 }
 
-function formatEta(ms: number): string {
+export function formatEta(ms: number): string {
   const min = Math.round(ms / 60_000);
   if (min < 60) return `~${min} min`;
   const h = Math.round(min / 60);
