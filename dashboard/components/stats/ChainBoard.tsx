@@ -1,5 +1,7 @@
 'use client';
 
+import { PqChip } from '@/components/PqStatus';
+import { PQ_CHAIN_IDS } from '@/lib/pq-declarations';
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import {
   buildChainBoardRows,
@@ -195,6 +197,7 @@ function ChainNameCell({ row, onSelectChain }: { row: ChainBoardRow; onSelectCha
           <span className="text-[var(--text-tertiary)] font-normal">{`#${row.chainId}`}</span>
         )}
       </button>
+      {PQ_CHAIN_IDS.includes(row.chainId) && <PqChip chainId={row.chainId} />}
       {row.hasExplorer && cfg.explorerBaseUrl && (
         <a
           href={cfg.explorerBaseUrl}
