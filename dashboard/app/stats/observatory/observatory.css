@@ -331,3 +331,4 @@
 .xdc-observatory .obs-pq .obs-legend>small{overflow-wrap:anywhere}
 @media(max-width:950px){.xdc-observatory .obs-pq .obs-groups{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:600px){.xdc-observatory .obs-pq .obs-groups{grid-template-columns:1fr}}
+.xdc-observatory .obs-pq .obs-canvas-heading a{color:#a5c7f4;white-space:nowrap}
