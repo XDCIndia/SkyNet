@@ -36,6 +36,8 @@ export interface ChainConfig {
    * ('' when no env-configured endpoint is known — callers fall back).
    */
   rpcEnvKey: string;
+  /** #1267: env var holding the beacon (CL) API base URL; absent = no CL size. */
+  beaconEnvKey?: string;
   /** Blocks per XDPoS epoch (gap-block / checkpoint cadence). */
   epochLength: number;
   /** Minimum QC signatures for a valid quorum (2/3 of masternodeCount + 1). */
@@ -214,6 +216,23 @@ const REGISTRY: Record<number, ChainConfig> = {
     features: { xdpos: true, masternodes: true, explorer: false },
     masternodeSnapshotRpc: true,
     favourite: false,
+  },
+  // #1267: ethPandaOps pq-devnet-2 (post-quantum devnet, Lighthouse CL + Reth EL).
+  // Not XDPoS: epoch/quorum/masternode numbers below are placeholders from the
+  // fallback defaults, never verified (constantsVerified absent).
+  708091750: {
+    chainId: 708091750,
+    network: 'chain-708091750',
+    name: 'PQ Devnet 2',
+    symbol: 'ETH',
+    rpcEnvKey: 'PQ_DEVNET2_RPC_URL',
+    beaconEnvKey: 'PQ_DEVNET2_BEACON_URL',
+    epochLength: 900,
+    quorum: 73,
+    masternodeCount: 108,
+    explorerBaseUrl: null,
+    features: { xdpos: false, masternodes: false, explorer: false },
+    favourite: true,
   },
 };
 
