@@ -234,6 +234,21 @@ const REGISTRY: Record<number, ChainConfig> = {
     features: { xdpos: false, masternodes: false, explorer: false },
     favourite: true,
   },
+  // ethPandaOps pq-devnet-1. Not XDPoS: same placeholder caveat as 708091750.
+  701522068: {
+    chainId: 701522068,
+    network: 'chain-701522068',
+    name: 'PQ Devnet 1',
+    symbol: 'ETH',
+    rpcEnvKey: 'PQ_DEVNET1_RPC_URL',
+    beaconEnvKey: 'PQ_DEVNET1_BEACON_URL',
+    epochLength: 900,
+    quorum: 73,
+    masternodeCount: 108,
+    explorerBaseUrl: null,
+    features: { xdpos: false, masternodes: false, explorer: false },
+    favourite: true,
+  },
 };
 
 /**

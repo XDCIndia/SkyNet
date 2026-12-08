@@ -60,6 +60,8 @@ const envSchema = z.object({
   // #1267: pq-devnet-2 EL RPC and beacon API; unset = chain not indexed / no CL size.
   PQ_DEVNET2_RPC_URL: urlList.optional(),
   PQ_DEVNET2_BEACON_URL: z.string().url().optional(),
+  PQ_DEVNET1_RPC_URL: urlList.optional(),
+  PQ_DEVNET1_BEACON_URL: z.string().url().optional(),
   RPC_URL: z.string().optional(),
   ERIGON_RPC_URL: z.string().optional(),
   GETH_RPC_URL: z.string().optional(),
