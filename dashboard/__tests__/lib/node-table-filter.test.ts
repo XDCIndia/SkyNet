@@ -58,6 +58,7 @@ describe('matchesQuickFilters', () => {
     expect(matchesQuickFilters(live, new Set(['sync:full']), 'seated')).toBe(true);
     expect(matchesQuickFilters(live, new Set(['sync:snap']), 'seated')).toBe(false);
     expect(matchesQuickFilters(live, new Set(['sync:full', 'followers']), 'seated')).toBe(false);
+    expect(matchesQuickFilters(node({ name: 'm', syncMode: 'minimal' }), new Set(['sync:minimal']), 'seated')).toBe(true);
   });
 });
 
@@ -79,5 +80,6 @@ describe('filterNodeRows / syncModesOf', () => {
   });
   it('lists distinct sync modes sorted', () => {
     expect(syncModesOf(nodes)).toEqual(['full', 'snap']);
+    expect(syncModesOf([...nodes, node({ name: 'm', syncMode: 'minimal' })])).toEqual(['full', 'minimal', 'snap']);
   });
 });

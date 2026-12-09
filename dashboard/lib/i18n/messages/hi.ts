@@ -46,6 +46,7 @@ export const hi: Messages = {
   'nav.group.public': 'सार्वजनिक',
 
   'nav.dashboard': 'डैशबोर्ड',
+  'nav.observatory': 'ऑब्ज़र्वेटरी',
   'nav.nodes': 'स्काईनेट नोड',
   'nav.fleet': 'फ़्लीट',
   'nav.network': 'नेटवर्क अवलोकन',

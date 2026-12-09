@@ -6,7 +6,6 @@ import { join } from 'path';
 // visibility-aware polling helper instead of a raw setInterval loop.
 
 const PAGES = [
-  'app/v2/page.tsx',
   'app/v2/nodes/page.tsx',
   'app/v2/nodes/[id]/page.tsx',
   'app/v2/peers/page.tsx',
@@ -24,6 +23,17 @@ function readPage(relativePath: string): string {
 }
 
 describe('v2 pages — visibility-aware polling (#387)', () => {
+  it('app/v2/page.tsx is a workspace-shell re-export and its home component uses visibility-aware polling', () => {
+    const source = readPage('app/v2/page.tsx');
+    expect(source).toContain("export { default } from '@/components/home/ClassicHomePage'");
+    expect(source).not.toMatch(/setInterval\(/);
+
+    const home = readPage('components/home/ClassicHomePage.tsx');
+    expect(home).toMatch(/from\s+['"]@\/lib\/hooks\/useVisibilityPolling['"]/);
+    expect(home).toMatch(/useVisibilityPolling|startVisibilityPolling/);
+    expect(home).not.toMatch(/setInterval\([^)]*,?\s*15000\s*\)/);
+  });
+
   it.each(PAGES)('%s imports the visibility polling helper', (relativePath) => {
     const source = readPage(relativePath);
     expect(source).toMatch(/from\s+['"]@\/lib\/hooks\/useVisibilityPolling['"]/);

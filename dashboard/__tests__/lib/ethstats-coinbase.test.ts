@@ -58,8 +58,10 @@ describe('#1207 per-node coinbase', () => {
 
   it('the block miner still reaches stats_blocks.miner', async () => {
     const query = vi.fn().mockResolvedValue({ rows: [{ id: 'u1' }], rowCount: 0 });
-    await upsertEthstatsNode({ query } as unknown as Pool, { ...session('seal05', A), chainId: 2030 });
-    const blocks = query.mock.calls.find(([sql]) => String(sql).includes('skynet.stats_blocks'));
+    // Chain 50 persists block rows (persistBlocks=true); memory-only chains use
+    // stats_block_live notify instead of skynet.stats_blocks inserts.
+    await upsertEthstatsNode({ query } as unknown as Pool, { ...session('seal05', A), chainId: 50, network: 'mainnet' });
+    const blocks = query.mock.calls.find(([sql]) => String(sql).includes('INSERT INTO skynet.stats_blocks'));
     expect(blocks?.[1][3]).toBe(SEALER);
   });
 });

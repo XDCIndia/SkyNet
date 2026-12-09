@@ -187,6 +187,27 @@ describe('mapHello', () => {
   it('maps clientVersion from node string', () => {
     expect(mapHello(baseHello).clientVersion).toContain('XDC');
   });
+
+  it('maps syncMode "minimal" and normalizes case', () => {
+    const r = mapHello({ ...baseHello, info: { ...baseHello.info, syncMode: 'minimal' } });
+    expect(r.syncMode).toBe('minimal');
+    const r2 = mapHello({ ...baseHello, info: { ...baseHello.info, syncMode: 'Minimal' } });
+    expect(r2.syncMode).toBe('minimal');
+  });
+
+  it('maps existing sync modes (full, snap, fast)', () => {
+    for (const mode of ['full', 'snap', 'fast', 'FULL', 'Snap']) {
+      const r = mapHello({ ...baseHello, info: { ...baseHello.info, syncMode: mode } });
+      expect(r.syncMode).toBe(mode.toLowerCase());
+    }
+  });
+
+  it('keeps unknown syncMode undefined (COALESCE retains previous value)', () => {
+    const r = mapHello({ ...baseHello, info: { ...baseHello.info, syncMode: 'garbage' } });
+    expect(r.syncMode).toBeUndefined();
+    const r2 = mapHello({ ...baseHello, info: { ...baseHello.info, syncMode: undefined } });
+    expect(r2.syncMode).toBeUndefined();
+  });
 });
 
 // =============================================================================
@@ -433,6 +454,32 @@ describe('upsertEthstatsNode', () => {
 
     const firstCall = queryMock.mock.calls[0] as [string, unknown[]];
     expect(firstCall[0]).toContain('ON CONFLICT (name, chain_id)');
+  });
+
+  it('passes syncMode through to upsert (minimal overrides previous snap) (#1251)', async () => {
+    const queryMock = vi.fn().mockResolvedValue({ rows: [] });
+    const pool = { query: queryMock } as unknown as Pool;
+
+    await upsertEthstatsNode(pool, { name: 'n', chainId: 50, syncMode: 'minimal', clientType: 'geth' });
+
+    const firstCall = queryMock.mock.calls[0] as [string, unknown[]];
+    // $19 is sync_mode
+    expect(firstCall[1][18]).toBe('minimal');
+
+    await upsertEthstatsNode(pool, { name: 'n', chainId: 50, syncMode: 'snap', clientType: 'geth' });
+    const thirdCall = queryMock.mock.calls[2] as [string, unknown[]];
+    expect(thirdCall[1][18]).toBe('snap');
+  });
+
+  it('passes null syncMode when unknown (COALESCE keeps old value) (#1251)', async () => {
+    const queryMock = vi.fn().mockResolvedValue({ rows: [] });
+    const pool = { query: queryMock } as unknown as Pool;
+
+    await upsertEthstatsNode(pool, { name: 'n', chainId: 50, syncMode: undefined, clientType: 'geth' });
+
+    const firstCall = queryMock.mock.calls[0] as [string, unknown[]];
+    // undefined becomes null in params; SQL uses COALESCE($19, skynet.nodes.sync_mode)
+    expect(firstCall[1][18]).toBeNull();
   });
 
   it('falls back to the NULL-chain partial-index target when chainId is unknown (#544)', async () => {
