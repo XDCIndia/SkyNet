@@ -17,7 +17,8 @@ export interface PqRow {
   scheme: string | null;
   standard: Standard;
   conformance: Conformance;
-  evidence: { value: string; source: 'measured' | 'spec' | 'declared' | 'none'; origin: string; measuredAt: string | null };
+  evidence: { value: string; /** 'measured' = SkyNet observed it; 'reported' = the node said so (not independently observed). */
+    source: 'measured' | 'reported' | 'spec' | 'declared' | 'none'; origin: string; measuredAt: string | null };
   declared: { scheme: string; label: string; note?: string; scheduledAtBlock?: number } | null;
   /** Declared and measured disagree (render red). */
   mismatch: boolean;

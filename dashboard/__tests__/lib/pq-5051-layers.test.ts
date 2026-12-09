@@ -100,11 +100,13 @@ describe('5051 contract_verifiers (precompiles)', () => {
 
 describe('5051 declared-only layers', () => {
   const r = run(probe(true, false));
-  it('p2p_handshake is declared from the node start flags (strict hybrid), never measured, and not counted as measured PQ', () => {
+  it('p2p_handshake is declared from the node start flags (validators strict, public RPC node on), never measured, and not counted as measured PQ', () => {
     const p = row(r, 'p2p_handshake');
     expect(p.status).toBe('Unknown');
     expect(p.evidence.source).toBe('declared');
-    expect(p.evidence.value).toContain('--rlpx.pq strict');
+    expect(p.evidence.value).toContain('the validators start with --rlpx.pq strict');
+    expect(p.evidence.value).toContain('the public RPC node starts with --rlpx.pq on');
+    expect(p.evidence.value).not.toMatch(/every node/);
     expect(p.evidence.value).toContain('node start flags');
     expect(p.evidence.value).not.toMatch(/measured on/);
     expect(p.evidence.value).not.toMatch(/partial|compat/);

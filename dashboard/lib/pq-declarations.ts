@@ -98,8 +98,9 @@ export const PQ_DECLARATIONS: Record<number, ChainPqDecl> = {
       attestation_aggregation: { scheme: 'ml-dsa-65', scheduledAtBlock: 2701, note: 'hybrid ECDSA + ML-DSA-65 QC signatures (QC in extraData); first hybrid QC in block 2701' },
       execution_transactions: { scheme: 'ecdsa', note: 'user transactions are ECDSA only; the PQ transaction type is not enabled' },
       contract_verifiers: { scheme: 'ml-dsa-65', scheduledAtBlock: 1801, note: 'ML-DSA-65 / SLH-DSA verify precompiles (FIPS 204 / 205)' },
-      // Declared from the network configuration and the nodes' own metrics (operator-reported). A PQ handshake cannot be observed over the public RPC.
-      p2p_handshake: { scheme: 'ml-kem', note: 'every node starts with --rlpx.pq strict: hybrid X25519MLKEM768 RLPx handshake only, no classical fallback (node start flags, checked 9 Dec 2026); SkyNet cannot observe the peer handshake' },
+      // Declared from the network configuration (node start flags). A PQ handshake cannot be observed over the public RPC.
+      // The validators are strict; the public RPC node runs `on` (hybrid preferred, classical peers still accepted).
+      p2p_handshake: { scheme: 'ml-kem', note: 'the validators start with --rlpx.pq strict (hybrid X25519MLKEM768 RLPx handshake only, no classical fallback); the public RPC node starts with --rlpx.pq on (hybrid preferred, classical fallback allowed) (node start flags, checked 9 Dec 2026); SkyNet cannot observe the peer handshake' },
       rpc_tls: { scheme: 'ml-kem', note: 'hybrid key exchange (group X25519MLKEM768) with classical certificates' },
     },
   },
