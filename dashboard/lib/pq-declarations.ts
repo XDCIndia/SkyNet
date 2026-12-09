@@ -22,12 +22,16 @@ export interface LayerDecl {
   note?: string;
 }
 
+import type { KeyRegistryDecl } from './pq-key-registry';
+
 export interface ChainPqDecl {
   chainId: number;
   /** 'beacon' chains are measured over the beacon API; 'xdpos' have no measurer yet. */
   kind: 'beacon' | 'xdpos';
   rpcEnvKey?: string;
   beaconEnvKey?: string;
+  /** XDPoS chains with an on-chain PQ role-key registry: validator_keys is measured over eth_getStorageAt. */
+  keyRegistry?: KeyRegistryDecl;
   layers: Partial<Record<PqLayer, LayerDecl>>;
 }
 
@@ -59,16 +63,24 @@ export const PQ_DECLARATIONS: Record<number, ChainPqDecl> = {
   585: { chainId: 585, kind: 'xdpos', layers: {} },
   20210: { chainId: 20210, kind: 'xdpos', layers: {} },
   // Per #1269: pqBlock 1801, pqConsensusBlock 2700 (genesis config), 4 genesis
-  // validators with ML-DSA-65 role keys. Measured over the public eth RPC.
+  // validators with ML-DSA-65 role keys in the registry at 0x…5051. Measured over the public eth RPC.
   // The 1801 precompiles are a protocol verifier for contracts (PQ Tracker "Apps"),
-  // not a PQ account/tx type: execution_transactions stays undeclared until one ships.
+  // not a PQ account/tx type: execution_transactions stays classical (the PQ tx type is not enabled).
   5051: {
     chainId: 5051, kind: 'xdpos',
     rpcEnvKey: 'XDC_QNET5051_RPC_URL',
+    keyRegistry: {
+      address: '0x0000000000000000000000000000000000005051', epochLength: 900,
+      roles: ['Seal', 'Vote', 'Timeout', 'SignTx'], requiredRoles: ['Seal', 'Vote', 'Timeout'],
+      algs: { 2: 'ml-dsa-65' },
+    },
     layers: {
-      validator_keys: { scheme: 'ml-dsa-65', scheduledAtBlock: 0, note: 'ML-DSA-65 role keys registered at genesis' },
+      validator_keys: { scheme: 'ml-dsa-65', scheduledAtBlock: 0, note: 'ML-DSA-65 role keys (Seal, Vote, Timeout) registered at genesis, enforced as hybrid from block 2700' },
+      block_signature: { scheme: 'ml-dsa-65', scheduledAtBlock: 2700, note: 'hybrid ECDSA + ML-DSA-65 block seal' },
+      attestation_aggregation: { scheme: 'ml-dsa-65', scheduledAtBlock: 2701, note: 'hybrid ECDSA + ML-DSA-65 QC signatures (QC in extraData); first hybrid QC in block 2701' },
+      execution_transactions: { scheme: 'ecdsa', note: 'user transactions are ECDSA only; the PQ transaction type is not enabled' },
       contract_verifiers: { scheme: 'ml-dsa-65', scheduledAtBlock: 1801, note: 'ML-DSA-65 / SLH-DSA verify precompiles (FIPS 204 / 205)' },
-      block_signature: { scheme: 'ml-dsa-65', scheduledAtBlock: 2700, note: 'hybrid ECDSA + ML-DSA-65 consensus (QC in extraData)' },
+      rpc_tls: { scheme: 'ml-kem', note: 'X25519MLKEM768 hybrid key exchange; certificates are classical' },
     },
   },
 };
