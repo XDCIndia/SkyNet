@@ -248,7 +248,9 @@ export function buildPqStatus(args: {
         return mkRow(layer, ld, { evidence: declaredEv(args.precompilesWhy ?? (decl?.verifyPrecompiles ? (el ? 'precompile probe not run' : (args.elWhy ?? 'no endpoint configured')) : 'no probe configured')) });
       }
       case 'rpc_tls':
-        return tlsRow(ld, args.tls ?? null, args.now ?? new Date(), args.tlsWhy, declaredEv);
+        // Only chains with a configured TLS probe read the probe store; the others keep the declared-only row.
+        if (decl?.tlsProbe) return tlsRow(ld, args.tls ?? null, args.now ?? new Date(), args.tlsWhy, declaredEv);
+        return mkRow(layer, ld, { evidence: declaredEv('not measurable over the public RPC · from the network configuration') });
       default:
         // p2p_handshake: nothing to read from the public RPC. The row shows the declaration and says so.
         return mkRow(layer, ld, { evidence: declaredEv('not measurable over the public RPC · from the network configuration') });

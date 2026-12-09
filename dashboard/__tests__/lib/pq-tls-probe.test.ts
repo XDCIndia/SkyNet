@@ -89,6 +89,7 @@ const probe = (label: string, over: Partial<TlsProbeResult> = {}, o: { minAgo?: 
   return { targetLabel: label, region: o.region ?? 'region-a', probedAt: at(o.minAgo ?? 1), ok: o.ok ?? result.status !== 'Unknown', result };
 };
 const DECL = PQ_DECLARATIONS[5051]!;
+const rowsOf = (tlsRow: PqRow) => buildPqStatus({ chainId: 5051, decl: DECL, beacon: null, el: null, tls: null, now: NOW }).rows.map((r) => (r.layer === 'rpc_tls' ? tlsRow : r));
 const rowFor = (tlsProbes: StoredProbe[] | null, tlsWhy?: string): PqRow =>
   buildPqStatus({ chainId: 5051, decl: DECL, beacon: null, el: null, tls: tlsProbes, tlsWhy, now: NOW }).rows.find((r) => r.layer === 'rpc_tls')!;
 
@@ -198,6 +199,36 @@ describe('badge', () => {
   });
 });
 
+describe('chains without a TLS probe keep the declared-only rpc_tls row (same as before the probe)', () => {
+  const MAIN_ROW = {
+    layer: 'rpc_tls', status: 'Unknown', scheme: null, standard: null, conformance: 'unverified', mismatch: false, declared: null,
+    evidence: { value: 'not measured', source: 'none', origin: 'not measurable over the public RPC · from the network configuration', measuredAt: null },
+  };
+  const others = Object.values(PQ_DECLARATIONS).filter((d) => !d.tlsProbe);
+  it('only 5051 is probed', () => {
+    expect(Object.values(PQ_DECLARATIONS).filter((d) => d.tlsProbe).map((d) => d.chainId)).toEqual([5051]);
+    expect(others.length).toBeGreaterThan(0);
+  });
+  it.each(others.map((d) => [d.chainId, d] as const))('chain %i: row and notCovered text unchanged, stored probes ignored', (_id, d) => {
+    for (const tlsProbes of [null, [], [probe('rpc')]]) {
+      const r = buildPqStatus({ chainId: d.chainId, decl: d, beacon: null, el: null, tls: tlsProbes, now: NOW });
+      expect(r.rows.find((x) => x.layer === 'rpc_tls')).toEqual(MAIN_ROW);
+      const tlsLines = notCoveredOf(r.rows, 'unknown').filter((l) => /TLS/.test(l));
+      expect(tlsLines).toEqual(['RPC TLS: not measured']);
+    }
+  });
+  it('a chain that declares rpc_tls but has no probe keeps the plain name and the declared row', () => {
+    const d = { chainId: 999_999, kind: 'xdpos' as const, layers: { rpc_tls: { scheme: 'ml-kem', note: 'hybrid key exchange' } } };
+    const r = buildPqStatus({ chainId: d.chainId, decl: d, beacon: null, el: null, tls: [probe('rpc')], now: NOW });
+    const row = r.rows.find((x) => x.layer === 'rpc_tls')!;
+    expect(row).toMatchObject({ status: 'Unknown', evidence: { source: 'declared', origin: 'not measurable over the public RPC · from the network configuration · declared' } });
+    expect(notCoveredOf(r.rows, 'unknown').filter((l) => /TLS/.test(l))).toEqual(['RPC TLS: not measured (declared ML-KEM)']);
+  });
+  it('5051 keeps the proxy-terminated name', () => {
+    expect(notCoveredOf(rowsOf(rowFor([])), 'unknown').filter((l) => /TLS/.test(l))).toEqual(['Public RPC TLS (proxy-terminated): not measured (declared ML-KEM)']);
+  });
+});
+
 describe('parseProbeUrl / parse (response head)', () => {
   it('accepts https only and defaults the port', () => {
     expect(parseProbeUrl('https://rpc.example.test/')).toEqual({ host: 'rpc.example.test', port: 443, path: '/' });
@@ -268,6 +299,10 @@ describe('PM2 app definition (config only, nothing is started)', () => {
     } finally { keys.forEach((k, i) => (saved[i] === undefined ? delete process.env[k] : (process.env[k] = saved[i]!))); }
   };
   it('is off by default', () => { expect(load({}).map((a) => a.name)).not.toContain('skynet-pqprobe'); });
+  it.each(['1', 'yes', 'TRUE', 'True', '', ' true', 'true ', 'false', 'on'])('PQ_PROBE_ENABLED=%j leaves it off (only exactly "true" turns it on)', (v) => {
+    expect(load({ PQ_PROBE_ENABLED: v }).map((a) => a.name)).not.toContain('skynet-pqprobe');
+  });
+  it('PQ_PROBE_ENABLED=true turns it on', () => { expect(load({ PQ_PROBE_ENABLED: 'true' }).map((a) => a.name)).toContain('skynet-pqprobe'); });
   it('is a separate app under its own interpreter when enabled; the other apps keep theirs', () => {
     const apps = load({ PQ_PROBE_ENABLED: 'true', PQ_PROBE_NODE: '/opt/node24/bin/node' });
     const app = apps.find((a) => a.name === 'skynet-pqprobe');
