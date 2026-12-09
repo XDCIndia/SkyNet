@@ -42,4 +42,20 @@ describe('XDC observatory server rendering', () => {
     expect(apothem).toContain('Chain 51');
     expect(apothem).toContain('Apothem public testnet · TXDC');
   });
+
+  it('offers exactly XDC Mainnet, XDC Apothem and XDC QNet as network tabs (#1292)', () => {
+    const html = renderToStaticMarkup(<Observatory initialData={null} initialScope="all" />);
+    const tabs = html.match(/aria-label="Network shortcuts">(.*?)<\/div>/)![1]!;
+    const labels = [...tabs.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map(m => m[1]);
+    expect(labels).toEqual(['All reporting networks', 'XDC Mainnet', 'XDC Apothem', 'XDC QNet<small>PQ devnet</small>']);
+    expect(html).not.toMatch(/quantum-(safe|resistant)/i);
+  });
+
+  it('renders QNet and an empty Apothem without an error', () => {
+    const qnet = renderToStaticMarkup(<Observatory initialData={null} initialScope={5051} />);
+    expect(qnet).toContain('Chain 5051');
+    expect(qnet).toContain('href="/stats?net=5051"');
+    const apothem = renderToStaticMarkup(<Observatory initialData={null} initialScope={51} />);
+    expect(apothem).toContain('Waiting for reporting nodes.');
+  });
 });

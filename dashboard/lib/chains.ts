@@ -99,6 +99,9 @@ export interface ChainConfig {
 /** Chain used whenever the caller does not (or cannot) specify one. */
 export const DEFAULT_CHAIN_ID = 50;
 
+/** XDC networks offered as the Observatory's network tabs (#1292), in display order. */
+export const NETWORK_TAB_CHAIN_IDS: readonly number[] = [50, 51, 5051];
+
 const REGISTRY: Record<number, ChainConfig> = {
   50: {
     chainId: 50,
@@ -223,7 +226,7 @@ const REGISTRY: Record<number, ChainConfig> = {
   5051: {
     chainId: 5051,
     network: 'chain-5051',
-    name: 'XDC QNet (PQ devnet)',
+    name: 'XDC QNet',
     symbol: 'XDC',
     rpcEnvKey: 'XDC_QNET5051_RPC_URL',
     epochLength: 900,
