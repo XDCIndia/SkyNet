@@ -99,12 +99,12 @@ describe('5051 contract_verifiers (precompiles)', () => {
 
 describe('5051 declared-only layers', () => {
   const r = run(probe(true, false));
-  it('p2p_handshake is declared active (hybrid), never measured, and not counted as measured PQ', () => {
+  it('p2p_handshake is declared (hybrid), never claimed active or measured, and not counted as measured PQ', () => {
     const p = row(r, 'p2p_handshake');
     expect(p.status).toBe('Unknown');
     expect(p.evidence.source).toBe('declared');
-    expect(p.evidence.value).toContain('active: hybrid X25519MLKEM768');
-    expect(p.evidence.value).toContain('operator-reported');
+    expect(p.evidence.value).toContain('declared: hybrid X25519MLKEM768');
+    expect(p.evidence.value).not.toMatch(/active|every node|no classical fallback/);
     expect(p.evidence.value).not.toMatch(/partial|compat/);
     expect(p.evidence.origin).toContain('not measurable over the public RPC');
     expect(p.evidence.measuredAt).toBeNull();
