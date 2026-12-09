@@ -62,16 +62,24 @@ describe('pq-progress', () => {
 
   it('chain 5051: schedule (#1269) gives Draft spec before the block and Devnet once the tip passes it', () => {
     const noTip = chain(buildPqProgress({ now: NOW }), 5051);
-    expect(noTip.cells.accounts).toMatchObject({ stage: 'Draft spec', source: { kind: 'schedule', issue: 1269, href: '/network/upgrades?net=5051' } });
-    expect(noTip.cells.accounts.detail).toMatch(/1,801/);
+    expect(noTip.cells.apps).toMatchObject({ stage: 'Draft spec', source: { kind: 'schedule', issue: 1269, href: '/network/upgrades?net=5051' } });
+    expect(noTip.cells.apps.detail).toMatch(/1,801/);
     expect(noTip.cells.consensus).toMatchObject({ stage: 'Draft spec' });
     expect(noTip.cells.consensus.detail).toMatch(/2,700/);
 
     const mid = chain(buildPqProgress({ now: NOW, tips: { 5051: tip(2_000) } }), 5051);
-    expect(mid.cells.accounts.stage).toBe('Devnet');
-    expect(mid.cells.accounts.detail).toMatch(/not measured/);
+    expect(mid.cells.apps.stage).toBe('Devnet');
+    expect(mid.cells.apps.detail).toMatch(/not measured/);
     expect(mid.cells.consensus.stage).toBe('Draft spec');
     expect(mid.next).toMatchObject({ title: 'Hybrid PQ consensus (ECDSA + ML-DSA-65)', block: 2_700, status: 'upcoming' });
+  });
+
+  it('chain 5051: PQ verify precompiles are Apps, never Accounts (PQ Tracker method: Accounts needs a PQ account/tx type)', () => {
+    const c = chain(buildPqProgress({ now: NOW, tips: { 5051: tip(12_599) } }), 5051);
+    expect(c.cells.apps).toMatchObject({ stage: 'Devnet', basis: 'Block 1,801 passed' });
+    expect(c.cells.apps.detail).toMatch(/precompile/i);
+    expect(c.cells.accounts).toMatchObject({ stage: 'Not tracked', source: { kind: 'none' } });
+    expect(PQ_DECLARATIONS[5051]!.layers.execution_transactions).toBeUndefined();
   });
 
   it('chain 20199: stage and milestones come from issue #1266', () => {

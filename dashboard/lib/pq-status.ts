@@ -172,7 +172,7 @@ export function buildPqStatus(args: {
         return mkRow(layer, ld, { evidence: declaredEv(args.elWhy ?? 'no endpoint configured') });
       }
       default:
-        return mkRow(layer, ld, { evidence: none('not measurable from SkyNet') });
+        return mkRow(layer, ld, { evidence: declaredEv('not measurable from SkyNet') });
     }
   });
   return {

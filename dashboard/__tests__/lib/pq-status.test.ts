@@ -80,7 +80,7 @@ describe('no endpoint / declared-only', () => {
   });
   it('5051 shows declared scheduled layers, still Unknown (no measurement)', () => {
     const r = buildPqStatus({ chainId: 5051, decl: PQ_DECLARATIONS[5051]!, beacon: null, el: null });
-    const e = row(r, 'execution_transactions');
+    const e = row(r, 'contract_verifiers');
     expect(e.status).toBe('Unknown');
     expect(e.evidence.source).toBe('declared');
     expect(e.evidence.value).toContain('1,801');

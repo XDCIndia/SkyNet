@@ -45,7 +45,7 @@ const inLens = (r: Row, lens: Lens) =>
   lens === 'all' || (lens === 'pq' ? r.status.startsWith('PQ') : lens === 'classical' ? r.status === 'Classical' : lens === 'unknown' ? r.status === 'Unknown' : r.mismatch);
 const LAYER_TEXT: Record<string, string> = {
   block_signature: 'Block signature', validator_keys: 'Validator keys', attestation_aggregation: 'Vote / attestation aggregation',
-  execution_transactions: 'Execution transactions', p2p_handshake: 'P2P handshake', rpc_tls: 'RPC TLS',
+  execution_transactions: 'Execution transactions', contract_verifiers: 'Contract verifiers (precompiles)', p2p_handshake: 'P2P handshake', rpc_tls: 'RPC TLS',
 };
 
 /** Per-layer PQ status, laid out like the Observatory "Live reporting sample" canvas. */
