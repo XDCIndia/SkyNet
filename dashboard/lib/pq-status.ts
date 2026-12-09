@@ -3,7 +3,7 @@
  * then a small fetch layer with a 60 s in-memory cache. Nothing is persisted.
  */
 import { CLASSICAL_PK_BYTES, CLASSICAL_SIG_BYTES, SCHEMES, conformanceOf, sigMatches, type Conformance, type Standard } from './pq-standards';
-import { parseQcFromExtraData, ECDSA_SIG, MLDSA65_SIG, type QcInfo } from './qc-extra-data';
+import { parseQcFromExtraData, parseV2Rounds, isEpochSwitchByRound, ECDSA_SIG, MLDSA65_SIG, type QcInfo } from './qc-extra-data';
 import { recordSlot, decodeHeader, parseValidators, summarizeRegistry, REGISTRY_RECORDS, type RegistryMeasure, type RoleRecord } from './pq-key-registry';
 import { PQ_DECLARATIONS, PQ_LAYERS, type ChainPqDecl, type LayerDecl, type PqLayer } from './pq-declarations';
 import { PRECOMPILE_VECTORS } from './pq-precompile-vectors';
@@ -167,8 +167,8 @@ export function buildPqStatus(args: {
           const n = (v: number) => v.toLocaleString('en-US');
           const roleTxt = kr.roles.map((r) => `${r} ${m.perRole[r] ?? 0}`).join(', ');
           const ev: PqRow['evidence'] = {
-            value: `${n(m.total)} registered PQ keys for ${n(m.validators)} validators (${roleTxt}); ${n(m.covered)}/${n(m.validators)} hold ${m.required.join(' + ')}${m.validatorsFromBlock != null ? `; validator list from epoch-switch block ${n(m.validatorsFromBlock)} (newer epoch-switch headers carry no list)` : ''}`,
-            source: 'measured', origin: `eth_getStorageAt registry ${kr.address} (block ${n(m.blockNumber)}, epoch ${n(m.epoch)})`, measuredAt: at,
+            value: `${n(m.total)} registered PQ keys for ${n(m.validators)} validators (${roleTxt}); ${n(m.covered)}/${n(m.validators)} hold ${m.required.join(' + ')}${m.validatorsFromBlock != null ? `; validator list from epoch-switch block ${n(m.validatorsFromBlock)}${m.epochStartRound != null ? ` (epoch switch found by round, start round ${n(m.epochStartRound)})` : ''}` : ''}`,
+            source: 'measured', origin: `eth_getStorageAt registry ${kr.address} (block ${n(m.blockNumber)}, ${m.validatorsFromBlock != null ? `key epoch ${n(m.epoch)} = switch block ${n(m.validatorsFromBlock)} / ${kr.epochLength}` : `epoch ${n(m.epoch)}`})`, measuredAt: at,
           };
           const d = ld ? SCHEMES[ld.scheme] : undefined;
           if (m.total === 0) return mkRow(layer, ld, { status: 'Classical', scheme: SCHEMES.ecdsa?.label ?? 'ECDSA', evidence: ev, mismatch: !!d && !d.classical && (ld!.scheduledAtBlock ?? 0) <= m.blockNumber });
@@ -294,44 +294,66 @@ async function widenTxWindow(url: string, el: ElMeasure): Promise<void> {
   el.txFrom = from;
 }
 
-/** Validator list per endpoint and epoch: it cannot change inside an epoch, and a look-back is ten large headers. */
-const validatorMemo = new Map<string, { cp: number; validators: string[]; from: number }>();
-
-/** Older epochs to search for a validator list when the newest epoch-switch headers carry none. */
-const EPOCH_LOOKBACK = 8;
+/** Validator list per endpoint, keyed by the epoch's start round: it cannot change inside an epoch. */
+const validatorMemo = new Map<string, { startRound: number; validators: string[]; from: number }>();
 
 /**
- * Read the role-key registry at (head - 2): validators from the latest epoch-switch header that lists any,
- * then one batch of header words. The two newest epoch-switch headers are fetched first; only when both are
- * empty (a client that stopped writing the list into them) does it search back up to EPOCH_LOOKBACK more epochs,
- * and the result then says which block the list came from.
+ * Find the epoch-switch block of the epoch that contains block `at`, by round: the first block whose round is
+ * at or past the epoch's start round. Rounds grow by at least one per block, so it lies in
+ * [at - (round - startRound), at]; a binary search over that range needs about log2(epochLength) header reads.
+ */
+async function findEpochSwitch(url: string, epochLength: number, at: number, atHeader: any): Promise<{ block: number; header: any; startRound: number }> {
+  const header = async (n: number) => (await rpcBatch(url, [['eth_getBlockByNumber', ['0x' + n.toString(16), false]]]))[0];
+  const rounds = (h: any, n: number) => {
+    const r = parseV2Rounds(h?.extraData);
+    if (!r) throw new Error(`no XDPoS V2 round in the header of block ${n}`);
+    return r;
+  };
+  const top = rounds(atHeader, at);
+  const startRound = top.round - (top.round % epochLength);
+  if (isEpochSwitchByRound(top, epochLength)) return { block: at, header: atHeader, startRound };
+  let lo = Math.max(0, at - (top.round - startRound));
+  let hi = at; // invariant: round(hi) >= startRound
+  const seen = new Map<number, any>([[at, atHeader]]);
+  while (lo < hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    const h = await header(mid);
+    seen.set(mid, h);
+    if (rounds(h, mid).round >= startRound) hi = mid; else lo = mid + 1;
+  }
+  const h = seen.get(lo) ?? await header(lo);
+  const r = rounds(h, lo);
+  if (!isEpochSwitchByRound(r, epochLength)) throw new Error(`no epoch switch found by round for start round ${startRound} (block ${lo} is round ${r.round})`);
+  return { block: lo, header: h, startRound };
+}
+
+/**
+ * Read the role-key registry at (head - 2): validators from the epoch-switch header of the current epoch
+ * (found by round, not by block number), then one batch of header words.
  */
 export async function measureRegistry(url: string, kr: NonNullable<ChainPqDecl['keyRegistry']>, head: number): Promise<RegistryMeasure> {
   const at = Math.max(0, head - 2);
-  const cp = at - (at % kr.epochLength);
+  const [atHeader] = await rpcBatch(url, [['eth_getBlockByNumber', ['0x' + at.toString(16), false]]]);
+  const top = parseV2Rounds(atHeader?.extraData);
   const memo = validatorMemo.get(url);
-  const header = (n: number) => ['eth_getBlockByNumber', ['0x' + n.toString(16), false]] as [string, unknown[]];
-  const first = [cp, cp - kr.epochLength].filter((n) => n >= 0);
-  let validators: string[] = memo?.cp === cp ? memo.validators : [];
-  let from = memo?.cp === cp ? memo.from : cp;
-  if (!validators.length) {
-    const heads = await rpcBatch(url, first.map(header));
-    for (let i = 0; i < first.length && !validators.length; i++) { validators = parseValidators(heads[i]?.validators); from = first[i]!; }
+  let validators: string[]; let from: number; let startRound: number;
+  if (top && memo && memo.startRound === top.round - (top.round % kr.epochLength)) ({ validators, from, startRound } = memo);
+  else {
+    const sw = await findEpochSwitch(url, kr.epochLength, at, atHeader);
+    validators = parseValidators(sw.header?.validators); from = sw.block; startRound = sw.startRound;
+    if (!validators.length) throw new Error(`epoch-switch block ${sw.block} (start round ${sw.startRound}) has no validator list`);
+    validatorMemo.set(url, { startRound, validators, from });
   }
-  if (!validators.length) {
-    const older = Array.from({ length: EPOCH_LOOKBACK }, (_, i) => cp - (i + 2) * kr.epochLength).filter((n) => n >= 0);
-    const more = older.length ? await rpcBatch(url, older.map(header)) : [];
-    for (let i = 0; i < older.length && !validators.length; i++) { validators = parseValidators(more[i]?.validators); from = older[i]!; }
-  }
-  if (!validators.length) throw new Error('no validator set in the epoch-switch headers checked');
-  validatorMemo.set(url, { cp, validators, from });
   const calls: [string, unknown[]][] = [];
   for (const v of validators) for (let r = 0; r < kr.roles.length; r++) for (let k = 0; k < REGISTRY_RECORDS; k++) calls.push(['eth_getStorageAt', [kr.address, recordSlot(v, r, k), '0x' + at.toString(16)]]);
   const words = await rpcBatch(url, calls);
   let i = 0;
   const records: (RoleRecord | null)[][][] = validators.map(() => kr.roles.map(() => Array.from({ length: REGISTRY_RECORDS }, () => decodeHeader(words[i++]))));
-  const m = summarizeRegistry(kr, at, validators.length, records);
-  if (from !== cp) m.validatorsFromBlock = from;
+  // Key validity counts epochs by the switch block number (the registry's epoch_index = switchBlock / epochLength),
+  // while the switch itself is found by round.
+  const m = summarizeRegistry(kr, at, validators.length, records, Math.floor(from / kr.epochLength));
+  m.validatorsFromBlock = from;
+  m.epochStartRound = startRound;
   return m;
 }
 

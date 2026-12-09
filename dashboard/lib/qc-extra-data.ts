@@ -60,3 +60,30 @@ export function parseQcFromExtraData(hex: string | null | undefined): QcInfo | n
     return { certifies, signatures: sigs.length, sigLens, kind };
   } catch { return null; }
 }
+
+/** Header round and the round of the block its QC certifies (the parent), from V2 extraData. */
+export interface V2Rounds { round: number; qcRound: number }
+
+export function parseV2Rounds(hex: string | null | undefined): V2Rounds | null {
+  if (!hex || !/^0x([0-9a-fA-F]{2})+$/.test(hex)) return null;
+  try {
+    const b = Uint8Array.from(hex.slice(2).match(/../g)!.map((h) => parseInt(h, 16)));
+    if (b[0] !== 2) return null;
+    const [top] = dec(b, 1);
+    if (!Array.isArray(top) || top.length < 2 || !Array.isArray(top[1])) return null;
+    const info = (top[1] as Rlp[])[0];
+    const round = toNum(top[0]);
+    const qcRound = Array.isArray(info) ? toNum(info[1]) : null;
+    return round === null || qcRound === null ? null : { round, qcRound };
+  } catch { return null; }
+}
+
+/**
+ * XDPoS V2 epoch switch, decided by round (same rule as the reference client's IsEpochSwitch):
+ * a block opens an epoch when its parent's round (the QC round) is before the start round of the
+ * block's own epoch, start = round - round % epochLength. Timed-out rounds make rounds run ahead of
+ * block numbers, so the switch block is usually not a multiple of epochLength.
+ */
+export function isEpochSwitchByRound(r: V2Rounds, epochLength: number): boolean {
+  return r.qcRound < r.round - (r.round % epochLength);
+}

@@ -65,15 +65,19 @@ export interface RegistryMeasure {
   /** Validators holding an active key in every required role. */
   covered: number;
   required: readonly string[];
-  /** Set when the validator list came from an older epoch-switch header because the newer ones carry none. */
+  /** Epoch-switch block the validator list was read from (found by round). */
   validatorsFromBlock?: number;
+  /** Start round of the epoch that block opens. */
+  epochStartRound?: number;
 }
 
 /** records[v][role][k] -> header record (or null). */
 export function summarizeRegistry(
   decl: KeyRegistryDecl, blockNumber: number, validators: number, records: (RoleRecord | null)[][][],
+  /** Registry epoch index: the current epoch-switch block number / epochLength. Defaults to blockNumber / epochLength. */
+  epochNumber?: number,
 ): RegistryMeasure {
-  const epoch = Math.floor(blockNumber / decl.epochLength);
+  const epoch = epochNumber ?? Math.floor(blockNumber / decl.epochLength);
   const perRole: Record<string, number> = Object.fromEntries(decl.roles.map((r) => [r, 0]));
   const byAlg: Record<number, number> = {};
   let total = 0; let covered = 0;

@@ -3,6 +3,7 @@ import { createPublicKey, verify } from 'node:crypto';
 import { PQ_DECLARATIONS } from '@/lib/pq-declarations';
 import { PRECOMPILE_VECTORS } from '@/lib/pq-precompile-vectors';
 import { buildPqProgress } from '@/lib/pq-progress';
+import { v2Extra } from '../helpers/xdpos-v2-extra';
 import { PQ_FETCH_USER_AGENT, buildPqStatus, getPqStatus, parseElBlock, precompileInput, type PqStatusResult, type PrecompileMeasure } from '@/lib/pq-status';
 
 const DECL = PQ_DECLARATIONS[5051]!;
@@ -134,7 +135,7 @@ describe('getPqStatus 5051 over a mocked RPC', () => {
   const setup = (head: number, answers: { valid: string; tampered: string }) => {
     vi.stubEnv('XDC_QNET5051_RPC_URL', `http://rpc-${head}.test`);
     const calls: { method: string; ua: string | null; to?: string; len?: number }[] = [];
-    const block = (n: number) => ({ number: '0x' + n.toString(16), transactions: [], extraData: '0x02c0', validator: hexOf(3374), validators: n % 900 === 0 ? VALS : '0x' });
+    const block = (n: number) => ({ number: '0x' + n.toString(16), transactions: [], extraData: v2Extra(n - 900, n - 901, n - 1, 3374), validator: hexOf(3374), validators: n % 900 === 0 ? VALS : '0x' });
     const fn = vi.fn(async (_url: string, init: any) => {
       const ua = new Headers(init.headers).get('user-agent');
       const body = JSON.parse(init.body);

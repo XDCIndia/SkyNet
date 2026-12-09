@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { decodeHeader, parseValidators, recordSlot, summarizeRegistry, validIn } from '@/lib/pq-key-registry';
 import { PQ_DECLARATIONS } from '@/lib/pq-declarations';
 import { buildPqStatus, getPqStatus } from '@/lib/pq-status';
+import { v2Extra } from '../helpers/xdpos-v2-extra';
 
 const KR = PQ_DECLARATIONS[5051]!.keyRegistry!;
 const V = ['0xd3d9bb00acea28df04634a5dfe3bf22b7daee928', '0x4a69c0b6907d7c55bdef72b534a185152eab06cf', '0xb6ce445e55423cf39f7434a5a2035d3880928bed', '0xe212c5f178dbb510e2cdf41335e3e4ae7f3da00e'];
@@ -74,11 +75,10 @@ describe('validator_keys row', () => {
 
 describe('getPqStatus over a mocked RPC (5051)', () => {
   afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
-  const rlpExtra = '0x02c0'; // no QC: parser returns null
   it('reads latest block, epoch-switch header, registry words and tx window', async () => {
     vi.stubEnv('XDC_QNET5051_RPC_URL', 'http://rpc.test');
     const slotsAsked: string[] = [];
-    const block = (n: number, extra: Record<string, unknown> = {}) => ({ number: '0x' + n.toString(16), transactions: [], extraData: rlpExtra, validator: '0x' + 'ab'.repeat(3374), validators: '0x', ...extra });
+    const block = (n: number, extra: Record<string, unknown> = {}) => ({ number: '0x' + n.toString(16), transactions: [], extraData: v2Extra(n - 900, n - 901, n - 1), validator: '0x' + 'ab'.repeat(3374), validators: '0x', ...extra });
     const headFn = vi.fn(async (_url: string, init: any) => {
       const body = JSON.parse(init.body);
       const one = (m: any) => {
