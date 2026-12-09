@@ -241,3 +241,4 @@
 .cellSub, .reviewTag, .neutralTag, .reviewRow small, .reviewScope, .contextBar,
 .metric small, .table td, .facts, .resultLine, .coverage>div, .cardHeading p:not(.sectionLabel),
 .detailIntro p, .note, .checklist label, .commandResults small { font-size: 12px; }
+.chartLine { stroke: var(--nw-blue); }
