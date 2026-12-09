@@ -79,14 +79,16 @@ export function notCoveredOf(rows: PqRow[], level: PqcLevel, consensusCrypto = f
   const out: string[] = [];
   const names: Record<string, string> = {
     block_signature: 'Block seals', validator_keys: 'Validator keys', attestation_aggregation: 'Consensus votes / QCs',
-    execution_transactions: 'Transactions / accounts', contract_verifiers: 'PQ verify precompiles', p2p_handshake: 'P2P key exchange', rpc_tls: 'RPC TLS',
+    execution_transactions: 'Transactions / accounts', contract_verifiers: 'PQ verify precompiles', p2p_handshake: 'P2P key exchange', rpc_tls: 'Public RPC TLS (proxy-terminated)',
   };
   for (const r of rows) {
-    const n = names[r.layer] ?? r.layer;
+    // 'proxy-terminated' only where SkyNet probes the endpoint (declared or measured), not on every chain.
+    const n = r.layer === 'rpc_tls' && r.evidence.source !== 'measured' && !/proxy-terminated/.test(r.declared?.note ?? '') ? 'RPC TLS' : names[r.layer] ?? r.layer;
     if (r.layer === 'execution_transactions' && r.status === 'Classical') out.push(`${n}: classical${r.declared?.note ? ` (${r.declared.note})` : ''}; PQ transactions are not tested`);
     else if (r.evidence.source === 'reported') out.push(`${n}: reported by the nodes, not measured by SkyNet${r.status === 'Unknown' ? '' : ` (${r.status})`}`);
     else if (r.evidence.source !== 'measured') out.push(`${n}: not measured${r.declared ? ` (declared ${r.declared.label})` : ''}`);
   }
+  if (rows.some((r) => r.layer === 'rpc_tls' && r.evidence.source === 'measured')) out.push('Public RPC TLS (proxy-terminated): only the key exchange at the public endpoint is probed; the node-to-proxy hop and any CDN-to-origin leg are not covered, and certificate authentication is classical');
   if (!consensusCrypto && ['full', 'hybrid'].includes(level)) out.push('QC signatures and block seals: size-checked, not cryptographically verified (the ML-DSA half needs the validators\' keys and the exact signed message)');
   out.push('Hashing: Keccak-256, classical, not assessed');
   out.push('NIST ACVP vectors cover ML-DSA-65 and SLH-DSA-SHA2-128s verification only (no ML-KEM or other parameter sets)');

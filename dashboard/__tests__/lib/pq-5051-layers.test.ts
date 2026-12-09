@@ -6,6 +6,9 @@ import { buildPqProgress } from '@/lib/pq-progress';
 import { v2Extra } from '../helpers/xdpos-v2-extra';
 import { PQ_FETCH_USER_AGENT, buildPqStatus, getPqStatus, parseElBlock, precompileInput, type PqStatusResult, type PrecompileMeasure } from '@/lib/pq-status';
 
+// rpc_tls is read from the probe store, not the RPC: no database in these tests, so no stored probe.
+vi.mock('@/lib/pq-layer-store', () => ({ latestProbes: vi.fn(async () => []) }));
+
 const DECL = PQ_DECLARATIONS[5051]!;
 const row = (r: PqStatusResult, l: string) => r.rows.find((x) => x.layer === l)!;
 const ML = '0x0000000000000000000000000000000000000113';
