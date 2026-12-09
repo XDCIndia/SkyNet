@@ -78,12 +78,12 @@ describe('no endpoint / declared-only', () => {
     expect(r.rows.every(x => x.status === 'Unknown')).toBe(true);
     expect(r.rows[0]!.evidence.origin).toBe('no endpoint configured');
   });
-  it('5051 shows declared scheduled layers, still Unknown', () => {
+  it('5051 shows declared scheduled layers, still Unknown (no measurement)', () => {
     const r = buildPqStatus({ chainId: 5051, decl: PQ_DECLARATIONS[5051]!, beacon: null, el: null });
     const e = row(r, 'execution_transactions');
     expect(e.status).toBe('Unknown');
     expect(e.evidence.source).toBe('declared');
-    expect(e.evidence.value).toContain('1,800');
+    expect(e.evidence.value).toContain('1,801');
     expect(row(r, 'block_signature').evidence.value).toContain('2,700');
   });
   it('chip: full / Classical', () => {

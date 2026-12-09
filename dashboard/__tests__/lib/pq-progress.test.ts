@@ -63,7 +63,7 @@ describe('pq-progress', () => {
   it('chain 5051: schedule (#1269) gives Draft spec before the block and Devnet once the tip passes it', () => {
     const noTip = chain(buildPqProgress({ now: NOW }), 5051);
     expect(noTip.cells.accounts).toMatchObject({ stage: 'Draft spec', source: { kind: 'schedule', issue: 1269, href: '/network/upgrades?net=5051' } });
-    expect(noTip.cells.accounts.detail).toMatch(/1,800/);
+    expect(noTip.cells.accounts.detail).toMatch(/1,801/);
     expect(noTip.cells.consensus).toMatchObject({ stage: 'Draft spec' });
     expect(noTip.cells.consensus.detail).toMatch(/2,700/);
 
@@ -91,7 +91,7 @@ describe('pq-progress', () => {
     expect(buildPqProgress({ now: NOW, tips: { 5051: tip(2_000) } }).milestones.find((x) => x.chainId === 5051 && x.block === 2_700)!.etaSeconds).toBe(1_400);
     const unknown = buildPqProgress({ now: NOW }).milestones.find((x) => x.chainId === 5051 && x.block === 2_700)!;
     expect(unknown).toMatchObject({ status: 'tip-unknown', etaAt: null, etaSeconds: null });
-    const reached = buildPqProgress({ now: NOW, tips: { 5051: tip(2_000) } }).milestones.find((x) => x.chainId === 5051 && x.block === 1_800)!;
+    const reached = buildPqProgress({ now: NOW, tips: { 5051: tip(2_000) } }).milestones.find((x) => x.chainId === 5051 && x.block === 1_801)!;
     expect(reached).toMatchObject({ status: 'reached', etaAt: null });
   });
 

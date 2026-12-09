@@ -1,0 +1,62 @@
+/**
+ * XDPoS V2 quorum certificate read from a header's extraData (no RPC beyond
+ * eth_getBlockByNumber). Layout: byte 0 = version (2), then
+ * rlp([round, [ [hash, round, number], [sig, ...], gapNumber ]]).
+ * The QC in block N certifies block N-1. Dependency-free (client + server safe).
+ */
+export interface QcInfo {
+  /** Block the QC certifies (the parent). */
+  certifies: number;
+  signatures: number;
+  /** Byte length of each signature, in order. */
+  sigLens: number[];
+  /** 65 B = classical ECDSA; 3,374 B = ECDSA 65 B + ML-DSA-65 3,309 B (hybrid). */
+  kind: 'ecdsa' | 'hybrid' | 'mixed' | 'unknown';
+}
+
+export const ECDSA_SIG = 65;
+export const MLDSA65_SIG = 3309;
+export const HYBRID_SIG = ECDSA_SIG + MLDSA65_SIG; // 3,374
+
+type Rlp = Uint8Array | Rlp[];
+
+function dec(b: Uint8Array, i: number, depth = 0): [Rlp, number] {
+  if (depth > 6 || i >= b.length) throw new Error('rlp');
+  const c = b[i]!;
+  const span = (start: number, n: number): number => { if (start + n > b.length) throw new Error('rlp'); return start + n; };
+  const len = (at: number, l: number): number => { let n = 0; for (let k = 0; k < l; k++) n = n * 256 + b[at + k]!; return n; };
+  if (c < 0x80) return [b.subarray(i, i + 1), i + 1];
+  if (c < 0xb8) { const n = c - 0x80; return [b.subarray(i + 1, span(i + 1, n)), i + 1 + n]; }
+  if (c < 0xc0) { const l = c - 0xb7; const n = len(i + 1, l); return [b.subarray(i + 1 + l, span(i + 1 + l, n)), i + 1 + l + n]; }
+  let s: number; let n: number;
+  if (c < 0xf8) { n = c - 0xc0; s = i + 1; } else { const l = c - 0xf7; n = len(i + 1, l); s = i + 1 + l; }
+  const end = span(s, n);
+  const out: Rlp[] = [];
+  while (s < end) { const [x, nx] = dec(b, s, depth + 1); out.push(x); s = nx; }
+  return [out, end];
+}
+
+const toNum = (x: Rlp | undefined): number | null =>
+  x instanceof Uint8Array && x.length <= 6 ? x.reduce((a, v) => a * 256 + v, 0) : null;
+
+/** Parse the V2 QC from extraData hex. Returns null for anything else (V1, genesis, malformed). */
+export function parseQcFromExtraData(hex: string | null | undefined): QcInfo | null {
+  if (!hex || !/^0x([0-9a-fA-F]{2})+$/.test(hex)) return null;
+  try {
+    const b = Uint8Array.from(hex.slice(2).match(/../g)!.map((h) => parseInt(h, 16)));
+    if (b[0] !== 2) return null;
+    const [top] = dec(b, 1);
+    if (!Array.isArray(top) || top.length < 2 || !Array.isArray(top[1])) return null;
+    const qc = top[1] as Rlp[];
+    const info = qc[0];
+    const sigs = qc[1];
+    if (!Array.isArray(info) || !Array.isArray(sigs)) return null;
+    const certifies = toNum(info[2]);
+    if (certifies === null) return null;
+    const sigLens = sigs.map((s) => (s instanceof Uint8Array ? s.length : -1));
+    const all = (n: number) => sigLens.length > 0 && sigLens.every((l) => l === n);
+    const kind: QcInfo['kind'] = all(HYBRID_SIG) ? 'hybrid' : all(ECDSA_SIG) ? 'ecdsa'
+      : sigLens.length > 0 && sigLens.every((l) => l === HYBRID_SIG || l === ECDSA_SIG) ? 'mixed' : 'unknown';
+    return { certifies, signatures: sigs.length, sigLens, kind };
+  } catch { return null; }
+}

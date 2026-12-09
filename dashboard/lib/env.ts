@@ -61,6 +61,8 @@ const envSchema = z.object({
   PQ_DEVNET2_RPC_URL: urlList.optional(),
   PQ_DEVNET2_BEACON_URL: z.string().url().optional(),
   PQ_DEVNET1_RPC_URL: urlList.optional(),
+  // XDC QNet (chain 5051, XDPoS PQ devnet): public eth/net/web3-only RPC.
+  XDC_QNET5051_RPC_URL: urlList.optional(),
   PQ_DEVNET1_BEACON_URL: z.string().url().optional(),
   RPC_URL: z.string().optional(),
   ERIGON_RPC_URL: z.string().optional(),

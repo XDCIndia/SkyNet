@@ -22,6 +22,8 @@ interface BlockRow {
   slot: number | null;
   elSizeBytes: number | null;
   clSizeBytes: number | null;
+  extraDataBytes?: number | null;
+  qc?: { certifies: number; signatures: number; sigBytes: number | null; kind: 'ecdsa' | 'hybrid' | 'mixed' | 'unknown' } | null;
 }
 
 interface BlocksData {
@@ -109,7 +111,7 @@ export default function BlocksContent({ initialChainId }: { initialChainId: numb
         <table className="w-full text-left text-xs">
           <thead className="bg-[var(--bg-card)] text-[var(--text-tertiary)]">
             <tr>
-              {['Number', 'Slot', 'Time', 'Miner', 'Txs / Blobs', 'Gas Usage', 'Gas Limit', 'EL size', 'CL size', 'Extra Data'].map((h) => (
+              {['Number', 'Slot', 'Time', 'Miner', 'Txs / Blobs', 'Gas Usage', 'Gas Limit', 'EL size', 'CL size', 'QC (certifies parent)', 'Extra Data'].map((h) => (
                 <th key={h} className="px-3 py-2 font-medium">{h}</th>
               ))}
             </tr>
@@ -133,6 +135,11 @@ export default function BlocksContent({ initialChainId }: { initialChainId: numb
                   <td className="px-3 py-2 font-mono">{b.gasLimit ? Number(b.gasLimit).toLocaleString() : NA('not measured')}</td>
                   <td className="px-3 py-2">{b.elSizeBytes !== null ? fmtKiB(b.elSizeBytes) : NA('not measured')}</td>
                   <td className="px-3 py-2">{b.clSizeBytes !== null ? fmtKiB(b.clSizeBytes) : NA(clTip)}</td>
+                  <td className="px-3 py-2" title={b.qc ? `QC for block ${b.qc.certifies.toLocaleString()}` : undefined}>
+                    {b.qc
+                      ? `${b.qc.signatures} × ${b.qc.sigBytes?.toLocaleString() ?? '?'} B ${b.qc.kind === 'hybrid' ? 'hybrid (ECDSA + ML-DSA-65)' : b.qc.kind === 'ecdsa' ? 'ECDSA' : b.qc.kind}`
+                      : NA('no XDPoS V2 QC in extraData')}
+                  </td>
                   <td className="px-3 py-2 font-mono" title={b.extraData ?? undefined}>
                     {extra ?? (b.extraData && b.extraData !== '0x' ? `${b.extraData.slice(0, 12)}…` : NA('not measured'))}
                   </td>
@@ -140,7 +147,7 @@ export default function BlocksContent({ initialChainId }: { initialChainId: numb
               );
             })}
             {data && blocks.length === 0 && (
-              <tr><td colSpan={10} className="px-3 py-6 text-center text-[var(--text-muted)]">No indexed blocks for this chain yet.</td></tr>
+              <tr><td colSpan={11} className="px-3 py-6 text-center text-[var(--text-muted)]">No indexed blocks for this chain yet.</td></tr>
             )}
           </tbody>
         </table>

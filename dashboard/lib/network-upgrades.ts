@@ -213,7 +213,8 @@ export const NETWORK_UPGRADES: NetworkSchedule[] = [
       eth('Amsterdam', 50_400, 'Glamsterdam', 'EIP-7928 block-level access lists on (go-ethereum#1653)'),
     ],
   },
-  { chainId: 5051, label: 'Network 5051 (PQ devnet, latest private)', upgrades: LATEST_PRIVATE },
+  // 5051 genesis sets pqBlock 1801 (the shared profile says 1,800), so only that row differs.
+  { chainId: 5051, label: 'XDC QNet 5051 (PQ devnet, latest private)', upgrades: LATEST_PRIVATE.map((u) => (u.pq && u.block === 1_800 ? { ...u, block: 1_801 } : u)) },
 ];
 
 export type UpgradeStatus = 'active' | 'scheduled' | 'not-scheduled' | 'unknown';

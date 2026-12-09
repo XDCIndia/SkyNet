@@ -217,6 +217,22 @@ const REGISTRY: Record<number, ChainConfig> = {
     masternodeSnapshotRpc: true,
     favourite: false,
   },
+  // XDC QNet devnet 5051 (XDPoS V2, PQ hybrid QC from block 2700). 4 genesis
+  // masternodes, epoch 900 (genesis config). Needs a registry entry so that
+  // /api/v1/chain/blocks and /block accept the id and the indexer follows it.
+  5051: {
+    chainId: 5051,
+    network: 'chain-5051',
+    name: 'XDC QNet (PQ devnet)',
+    symbol: 'XDC',
+    rpcEnvKey: 'XDC_QNET5051_RPC_URL',
+    epochLength: 900,
+    quorum: 3,
+    masternodeCount: 4,
+    explorerBaseUrl: null,
+    features: { xdpos: true, masternodes: true, explorer: false },
+    favourite: true,
+  },
   // #1267: ethPandaOps pq-devnet-2 (post-quantum devnet, Lighthouse CL + Reth EL).
   // Not XDPoS: epoch/quorum/masternode numbers below are placeholders from the
   // fallback defaults, never verified (constantsVerified absent).

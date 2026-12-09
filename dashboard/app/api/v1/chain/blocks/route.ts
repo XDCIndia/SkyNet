@@ -4,6 +4,10 @@ export const dynamic = 'force-dynamic';
 import { getChainConfig, hasRegistryEntry } from '@/lib/chains';
 import { queryChainBlocks } from '@/lib/chain-indexer';
 import { beaconUrlForChain } from '@/lib/beacon-size';
+import { parseQcFromExtraData } from '@/lib/qc-extra-data';
+
+/** Keep the first 33 bytes of extraData: enough for vanity text; the QC is parsed server-side (XDPoS V2 extraData is ~10 KB on PQ chains). */
+const EXTRA_PREVIEW_CHARS = 66;
 
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 500;
@@ -40,7 +44,9 @@ export async function GET(request: NextRequest) {
         storageReady,
         beaconConfigured: beaconUrlForChain(chainId) !== null,
         count: rows.length,
-        blocks: rows.map((r) => ({
+        blocks: rows.map((r) => {
+          const qc = parseQcFromExtraData(r.extra_data);
+          return {
           number: Number(r.number),
           hash: r.hash,
           timestamp: r.timestamp instanceof Date ? r.timestamp.toISOString() : r.timestamp ?? null,
@@ -49,11 +55,14 @@ export async function GET(request: NextRequest) {
           gasUsed: r.gas_used ?? null,
           gasLimit: r.gas_limit ?? null,
           blobCount: num(r.blob_count),
-          extraData: r.extra_data ?? null,
+          extraData: typeof r.extra_data === 'string' ? r.extra_data.slice(0, EXTRA_PREVIEW_CHARS) : null,
+          extraDataBytes: typeof r.extra_data === 'string' ? Math.max(0, (r.extra_data.length - 2) / 2) : null,
+          qc: qc && { certifies: qc.certifies, signatures: qc.signatures, sigBytes: qc.sigLens[0] ?? null, kind: qc.kind },
           slot: num(r.slot),
           elSizeBytes: num(r.size_bytes),
           clSizeBytes: num(r.cl_size_bytes),
-        })),
+          };
+        }),
         timestamp: new Date().toISOString(),
       },
     });
