@@ -125,12 +125,26 @@ describe('measureRegistry finds the epoch switch by round', () => {
     await expect(measureRegistry('http://f.test', KR, 15_640)).rejects.toThrow('no XDPoS V2 round');
   });
 
-  it('key validity uses the consensus epoch (round / 900), not block / 900', async () => {
-    // Keys valid until epoch 17 (exclusive). At head 15,640 the round epoch is 16, the block epoch would be 17.
-    mockChain({ key: word(0n, 17n) });
-    const m = await measureRegistry('http://g.test', KR, 15_640);
-    expect(m.epoch).toBe(16);
-    expect(m.covered).toBe(4);
+  it('key validity epoch is the switch block number / 900 (15,274 -> 16, 16,174 -> 17)', async () => {
+    mockChain();
+    expect((await measureRegistry('http://g1.test', KR, 15_640)).epoch).toBe(16);
+    expect((await measureRegistry('http://g2.test', KR, 16_200)).epoch).toBe(17);
+  });
+
+  it('validity uses the block-based epoch where it differs from the round-based one (switch 12,600 = round 11,700: 14, not 13)', async () => {
+    // Before the timeouts block - round was exactly 900, so the switch block's index runs one ahead of round / 900.
+    const opened = mockChain({ key: word(14n, 0n) }); // keys valid from epoch 14
+    const m = await measureRegistry('http://g3.test', KR, 12_700);
+    expect(m.validatorsFromBlock).toBe(12_600);
+    expect(m.epochStartRound).toBe(11_700); // round-based epoch would be 13
+    expect(m.epoch).toBe(14);
+    expect(m.covered).toBe(4); // round-based (13) would read every key as not yet valid
+    expect(opened.length).toBeGreaterThan(0);
+    vi.unstubAllGlobals();
+    mockChain({ key: word(0n, 14n) }); // keys valid until epoch 14 (exclusive): expired by the block-based index
+    const e = await measureRegistry('http://g4.test', KR, 12_700);
+    expect(e.epoch).toBe(14);
+    expect(e.covered).toBe(0);
   });
 });
 
@@ -152,6 +166,7 @@ describe('getPqStatus 5051: validator_keys evidence', () => {
     expect(v.evidence.source).toBe('measured');
     expect(v.evidence.value).toContain('validator list from epoch-switch block 15,274 (epoch switch found by round, start round 14,400)');
     expect(v.evidence.value).not.toMatch(/carry no list/);
+    expect(v.evidence.origin).toContain('key epoch 16 = switch block 15,274 / 900');
   });
 });
 

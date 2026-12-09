@@ -74,7 +74,7 @@ export interface RegistryMeasure {
 /** records[v][role][k] -> header record (or null). */
 export function summarizeRegistry(
   decl: KeyRegistryDecl, blockNumber: number, validators: number, records: (RoleRecord | null)[][][],
-  /** XDPoS V2 epoch number (round / epochLength). Defaults to blockNumber / epochLength, which drifts once rounds time out. */
+  /** Registry epoch index: the current epoch-switch block number / epochLength. Defaults to blockNumber / epochLength. */
   epochNumber?: number,
 ): RegistryMeasure {
   const epoch = epochNumber ?? Math.floor(blockNumber / decl.epochLength);

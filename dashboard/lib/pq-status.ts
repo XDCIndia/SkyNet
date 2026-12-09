@@ -168,7 +168,7 @@ export function buildPqStatus(args: {
           const roleTxt = kr.roles.map((r) => `${r} ${m.perRole[r] ?? 0}`).join(', ');
           const ev: PqRow['evidence'] = {
             value: `${n(m.total)} registered PQ keys for ${n(m.validators)} validators (${roleTxt}); ${n(m.covered)}/${n(m.validators)} hold ${m.required.join(' + ')}${m.validatorsFromBlock != null ? `; validator list from epoch-switch block ${n(m.validatorsFromBlock)}${m.epochStartRound != null ? ` (epoch switch found by round, start round ${n(m.epochStartRound)})` : ''}` : ''}`,
-            source: 'measured', origin: `eth_getStorageAt registry ${kr.address} (block ${n(m.blockNumber)}, epoch ${n(m.epoch)})`, measuredAt: at,
+            source: 'measured', origin: `eth_getStorageAt registry ${kr.address} (block ${n(m.blockNumber)}, ${m.validatorsFromBlock != null ? `key epoch ${n(m.epoch)} = switch block ${n(m.validatorsFromBlock)} / ${kr.epochLength}` : `epoch ${n(m.epoch)}`})`, measuredAt: at,
           };
           const d = ld ? SCHEMES[ld.scheme] : undefined;
           if (m.total === 0) return mkRow(layer, ld, { status: 'Classical', scheme: SCHEMES.ecdsa?.label ?? 'ECDSA', evidence: ev, mismatch: !!d && !d.classical && (ld!.scheduledAtBlock ?? 0) <= m.blockNumber });
@@ -349,7 +349,9 @@ export async function measureRegistry(url: string, kr: NonNullable<ChainPqDecl['
   const words = await rpcBatch(url, calls);
   let i = 0;
   const records: (RoleRecord | null)[][][] = validators.map(() => kr.roles.map(() => Array.from({ length: REGISTRY_RECORDS }, () => decodeHeader(words[i++]))));
-  const m = summarizeRegistry(kr, at, validators.length, records, Math.floor(startRound / kr.epochLength));
+  // Key validity counts epochs by the switch block number (the registry's epoch_index = switchBlock / epochLength),
+  // while the switch itself is found by round.
+  const m = summarizeRegistry(kr, at, validators.length, records, Math.floor(from / kr.epochLength));
   m.validatorsFromBlock = from;
   m.epochStartRound = startRound;
   return m;
