@@ -1618,6 +1618,10 @@ paths:
       description: >-
         Returns block header facts (number, hash, timestamp, gap, gasUsed,
         miner, derivedTps) plus a paged slice of transaction hashes.
+        XDPoS V2 blocks also carry qc (certifies, signatures, sigBytes, kind:
+        the quorum certificate in extraData, which certifies the parent) and
+        sealBytes / sealKind (ecdsa, hybrid or unknown); all three are null
+        when the block has none.
         Fetches live from the chain's configured RPC endpoint.
         limit is capped at 500.
       parameters:

@@ -3,6 +3,11 @@ export const dynamic = 'force-dynamic';
 
 import { hasRegistryEntry } from '@/lib/chains';
 import { rpcCallForChain } from '@/lib/rpc';
+import { parseQcFromExtraData, ECDSA_SIG, HYBRID_SIG } from '@/lib/qc-extra-data';
+
+/** Byte length of a 0x-hex string, or null when it is absent or not whole-byte hex. */
+const hexLen = (h: unknown): number | null =>
+  typeof h === 'string' && /^0x([0-9a-fA-F]{2})*$/.test(h) && h.length > 2 ? (h.length - 2) / 2 : null;
 
 const DEFAULT_LIMIT = 100;
 const MAX_LIMIT = 500;
@@ -14,6 +19,10 @@ const MAX_LIMIT = 500;
  * - 400 on unknown chainId or missing/invalid block number.
  * - limit is capped at 500; default 100.
  * - Derived TPS = txCount / gap (seconds between this block and parent).
+ *
+ * XDPoS V2 chains also get `qc` (the quorum certificate in extraData; it certifies
+ * the parent block) and `sealBytes` / `sealKind` (the header seal: 65 B ECDSA, or
+ * 3,374 B ECDSA + ML-DSA-65). Both are null on chains that carry neither.
  *
  * Issue #1217.
  */
@@ -69,6 +78,12 @@ export async function GET(request: NextRequest) {
 
     const derivedTps = gap != null && gap > 0 ? txCount / gap : null;
 
+    // Same qc object as /api/v1/chain/blocks, plus the seal size.
+    const qcInfo = parseQcFromExtraData(block.extraData);
+    const qc = qcInfo && { certifies: qcInfo.certifies, signatures: qcInfo.signatures, sigBytes: qcInfo.sigLens[0] ?? null, kind: qcInfo.kind };
+    const sealBytes = hexLen(block.validator);
+    const sealKind = sealBytes === null ? null : sealBytes === ECDSA_SIG ? 'ecdsa' : sealBytes === HYBRID_SIG ? 'hybrid' : 'unknown';
+
     // Page the tx hash list.
     const pageHashes = txHashes.slice(offset, offset + limit);
 
@@ -85,6 +100,9 @@ export async function GET(request: NextRequest) {
         gasUsed: block.gasUsed ? Number(block.gasUsed) : null,
         gasLimit: block.gasLimit ? Number(block.gasLimit) : null,
         miner: block.miner ?? null,
+        qc,
+        sealBytes,
+        sealKind,
         derivedTps,
         txHashes: pageHashes,
         txTotal: txCount,
