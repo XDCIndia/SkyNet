@@ -143,7 +143,8 @@ export interface ClientBuild {
 export function parseClientBuild(clientVersion: string | null | undefined): ClientBuild | null {
   const token = parseClient(clientVersion, null).version;
   if (!token) return null;
-  const m = /^(v\d+\.\d+\.\d+(?:-[^/]+?)?)-([0-9a-f]{7,40})$/.exec(token);
+  // GP5 builds from build/ci.go append the build date: v1.17.10-xdc.28-ca253365-20261125 (#1298).
+  const m = /^(v\d+\.\d+\.\d+(?:-[^/]+?)?)-([0-9a-f]{7,40})(?:-\d{8})?$/.exec(token);
   return m ? { tag: m[1]!, commit: m[2]!, label: token } : { tag: token, commit: null, label: token };
 }
 
