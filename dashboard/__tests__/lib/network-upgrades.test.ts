@@ -59,7 +59,8 @@ describe('network upgrades', () => {
     it('explicit entries win over the default; 5051 uses the profile as its own entry', () => {
       expect(getNetworkSchedule(2040)?.isDefault).toBeUndefined();
       expect(getNetworkSchedule(2030)!.upgrades).not.toBe(LATEST_PRIVATE);
-      expect(getNetworkSchedule(5051)).toMatchObject({ upgrades: LATEST_PRIVATE });
+      expect(getNetworkSchedule(5051)!.upgrades.filter((u) => u.pq).map((u) => u.block)).toEqual([1_801, 2_700]); // genesis pqBlock 1801; rest of the profile unchanged
+      expect(getNetworkSchedule(5051)!.upgrades).toHaveLength(LATEST_PRIVATE.length);
       expect(getNetworkSchedule(5051)?.isDefault).toBeUndefined();
     });
   });

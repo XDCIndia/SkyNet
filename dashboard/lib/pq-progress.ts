@@ -175,7 +175,7 @@ function planItems(chainId: number): PlanItem[] {
     });
   }
   for (const [layer, d] of decl) {
-    if (d.scheduledAtBlock == null || items.some((i) => i.block === d.scheduledAtBlock)) continue;
+    if (d.scheduledAtBlock == null || d.scheduledAtBlock === 0 /* genesis-registered keys are not a fork milestone */ || items.some((i) => i.block === d.scheduledAtBlock)) continue;
     items.push({
       level: LAYER_LEVEL[layer] ?? null, title: d.note ?? d.scheme, note: '', block: d.scheduledAtBlock, pq: true,
       source: { kind: 'declared', label: 'PQ declaration (#1268)', issue: 1268 },

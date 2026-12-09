@@ -3,6 +3,7 @@
  * then a small fetch layer with a 60 s in-memory cache. Nothing is persisted.
  */
 import { CLASSICAL_PK_BYTES, CLASSICAL_SIG_BYTES, SCHEMES, conformanceOf, sigMatches, type Conformance, type Standard } from './pq-standards';
+import { parseQcFromExtraData, ECDSA_SIG, MLDSA65_SIG, type QcInfo } from './qc-extra-data';
 import { PQ_DECLARATIONS, PQ_LAYERS, type ChainPqDecl, type LayerDecl, type PqLayer } from './pq-declarations';
 
 export type PqStatus = 'PQ' | 'PQ – non-standard params' | 'Classical' | 'Unknown';
@@ -30,7 +31,7 @@ export interface BeaconMeasure {
   attSigBytes: number | null;
   spec: Record<string, string>;
 }
-export interface ElMeasure { blockNumber: number; txTypes: string[] }
+export interface ElMeasure { blockNumber: number; txTypes: string[]; /** XDPoS V2 QC from extraData; null when absent/unparseable. */ qc?: QcInfo | null }
 
 export interface PqStatusResult {
   chainId: number;
@@ -69,7 +70,7 @@ export function parseElBlock(block: any): ElMeasure | null {
   if (!block || !Array.isArray(block.transactions)) return null;
   const types = new Set<string>();
   for (const t of block.transactions) types.add(typeof t?.type === 'string' ? t.type : '0x0');
-  return { blockNumber: Number(block.number), txTypes: [...types].sort() };
+  return { blockNumber: Number(block.number), txTypes: [...types].sort(), qc: parseQcFromExtraData(block.extraData) };
 }
 
 const EL_CLASSICAL_TYPES = new Set(['0x0', '0x1', '0x2', '0x3', '0x4']);
@@ -128,7 +129,22 @@ export function buildPqStatus(args: {
     switch (layer) {
       case 'block_signature':
         if (beacon?.sigBytes != null) return classifyLen(layer, beacon.sigBytes, 'sig', ld, bm(`${beacon.sigBytes.toLocaleString('en-US')} B`, '/eth/v2/beacon/blocks/head data.signature'));
-        return mkRow(layer, ld, { evidence: declaredEv(beacon ? 'signature missing from beacon response' : bWhy) });
+        if (el?.qc && el.qc.signatures > 0) {
+          const qc = el.qc;
+          const n = (v: number) => v.toLocaleString('en-US');
+          const ev: PqRow['evidence'] = {
+            value: `QC in block ${n(el.blockNumber)} (certifies ${n(qc.certifies)}): ${qc.signatures} × ${n(qc.sigLens[0]!)} B`
+              + (qc.kind === 'hybrid' ? ` (${ECDSA_SIG} B ECDSA + ${n(MLDSA65_SIG)} B ML-DSA-65)` : ''),
+            source: 'measured', origin: `eth_getBlockByNumber latest extraData (block ${n(el.blockNumber)})`, measuredAt: at,
+          };
+          if (qc.kind === 'hybrid') return classifyLen(layer, MLDSA65_SIG, 'sig', ld, ev);
+          if (qc.kind === 'ecdsa') {
+            if (ld?.scheduledAtBlock != null && el.blockNumber < ld.scheduledAtBlock) return mkRow(layer, ld, { evidence: { ...ev, source: 'declared', measuredAt: null, origin: ev.origin + ' · classical until the scheduled block' } });
+            return classifyLen(layer, ECDSA_SIG, 'sig', ld, ev);
+          }
+          return mkRow(layer, ld, { evidence: { ...ev, value: ev.value + ' (unrecognised signature size)' } });
+        }
+        return mkRow(layer, ld, { evidence: declaredEv(beacon ? 'signature missing from beacon response' : el ? 'no V2 QC in latest block extraData' : (args.elWhy ?? bWhy)) });
       case 'validator_keys':
         if (beacon?.pkBytes != null) return classifyLen(layer, beacon.pkBytes, 'pk', ld, bm(`${beacon.pkBytes} B`, '/eth/v1/beacon/states/head/validators/0 pubkey'));
         return mkRow(layer, ld, { evidence: declaredEv(beacon ? 'pubkey missing from beacon response' : bWhy) });

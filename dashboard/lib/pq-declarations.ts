@@ -58,12 +58,15 @@ export const PQ_DECLARATIONS: Record<number, ChainPqDecl> = {
   5053: { chainId: 5053, kind: 'xdpos', layers: {} },
   585: { chainId: 585, kind: 'xdpos', layers: {} },
   20210: { chainId: 20210, kind: 'xdpos', layers: {} },
-  // Per #1269: declared, scheduled; not measured.
+  // Per #1269: pqBlock 1801, pqConsensusBlock 2700 (genesis config), 4 genesis
+  // validators with ML-DSA-65 role keys. Measured over the public eth RPC.
   5051: {
     chainId: 5051, kind: 'xdpos',
+    rpcEnvKey: 'XDC_QNET5051_RPC_URL',
     layers: {
-      execution_transactions: { scheme: 'ml-dsa-65', scheduledAtBlock: 1800, note: 'ML-DSA-65 precompiles (FIPS 204)' },
-      block_signature: { scheme: 'ml-dsa-65', scheduledAtBlock: 2700, note: 'hybrid ECDSA + ML-DSA-65 consensus' },
+      validator_keys: { scheme: 'ml-dsa-65', scheduledAtBlock: 0, note: 'ML-DSA-65 role keys registered at genesis' },
+      execution_transactions: { scheme: 'ml-dsa-65', scheduledAtBlock: 1801, note: 'ML-DSA-65 precompiles (FIPS 204)' },
+      block_signature: { scheme: 'ml-dsa-65', scheduledAtBlock: 2700, note: 'hybrid ECDSA + ML-DSA-65 consensus (QC in extraData)' },
     },
   },
 };
