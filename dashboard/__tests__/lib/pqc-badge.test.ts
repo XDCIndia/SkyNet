@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { badgeOf, levelOf } from '@/lib/pqc-badge';
+import { badgeOf, levelOf, notCoveredOf } from '@/lib/pqc-badge';
 import type { PqRow } from '@/lib/pq-status';
 import { PQ_LAYERS, type PqLayer } from '@/lib/pq-declarations';
 
@@ -24,6 +24,27 @@ describe('levelOf', () => {
   });
   it('unmeasured P2P is not Full', () => {
     expect(levelOf(chain({ ...consensus, execution_transactions: nist('execution_transactions') }))).toBe('hybrid');
+  });
+  it('a reported P2P row can show PQ but does not count toward Full (D5)', () => {
+    const reportedP2p = nist('p2p_handshake', 'ML-KEM');
+    reportedP2p.evidence = { ...reportedP2p.evidence, source: 'reported' };
+    const rows = chain({ ...consensus, execution_transactions: nist('execution_transactions'), p2p_handshake: reportedP2p });
+    expect(rows.find((r) => r.layer === 'p2p_handshake')!.status).toBe('PQ');
+    expect(levelOf(rows)).toBe('hybrid');
+    const b = badgeOf({ rows, acvp: ACVP, consensusCrypto: true });
+    expect(b.level).toBe('hybrid');
+    // Hybrid consensus is judged on the consensus layers only, so the reported P2P row neither lifts nor lowers it.
+    expect(b.reasons.join()).not.toContain('p2p_handshake');
+    expect(notCoveredOf(rows, b.level).join('\n')).toContain('P2P key exchange: reported by the nodes, not measured by SkyNet');
+  });
+  it('a measured P2P row still reaches Full', () => {
+    const rows = chain({ ...consensus, execution_transactions: nist('execution_transactions'), p2p_handshake: nist('p2p_handshake', 'ML-KEM') });
+    expect(levelOf(rows)).toBe('full');
+  });
+  it('only P2P is measured-only: a reported non-P2P layer still counts as before', () => {
+    const rep = (l: PqLayer) => mk(l, { status: 'PQ', scheme: 'ML-DSA-65', standard: 'FIPS 204', evidence: { value: 'x', source: 'reported', origin: 't', measuredAt: null } });
+    const rows = chain({ ...consensus, execution_transactions: rep('execution_transactions'), p2p_handshake: nist('p2p_handshake', 'ML-KEM') });
+    expect(levelOf(rows)).toBe('full');
   });
   it('Verify-only: precompiles PQ, consensus classical', () => {
     expect(levelOf(chain({ block_signature: classical('block_signature'), contract_verifiers: nist('contract_verifiers') }))).toBe('verify-only');

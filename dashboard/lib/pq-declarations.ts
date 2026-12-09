@@ -43,6 +43,8 @@ export interface ChainPqDecl {
   keyRegistry?: KeyRegistryDecl;
   /** Verify precompiles: contract_verifiers is measured by eth_call of a valid and a tampered vector. */
   verifyPrecompiles?: VerifyPrecompileDecl[];
+  /** rpc_tls is measured by the active TLS probe (pq-probe-worker.ts); pq-status reads its latest stored result. */
+  tlsProbe?: boolean;
   /** Declared activation heights shown as the panel's "Fork spec" on chains with no beacon spec (checked against `layers` in tests). */
   forkSpec?: Record<string, string>;
   layers: Partial<Record<PqLayer, LayerDecl>>;
@@ -82,6 +84,7 @@ export const PQ_DECLARATIONS: Record<number, ChainPqDecl> = {
   5051: {
     chainId: 5051, kind: 'xdpos',
     rpcEnvKey: 'XDC_QNET5051_RPC_URL',
+    tlsProbe: true,
     keyRegistry: {
       address: '0x0000000000000000000000000000000000005051', epochLength: 900,
       roles: ['Seal', 'Vote', 'Timeout', 'SignTx'], requiredRoles: ['Seal', 'Vote', 'Timeout'],
@@ -98,9 +101,11 @@ export const PQ_DECLARATIONS: Record<number, ChainPqDecl> = {
       attestation_aggregation: { scheme: 'ml-dsa-65', scheduledAtBlock: 2701, note: 'hybrid ECDSA + ML-DSA-65 QC signatures (QC in extraData); first hybrid QC in block 2701' },
       execution_transactions: { scheme: 'ecdsa', note: 'user transactions are ECDSA only; the PQ transaction type is not enabled' },
       contract_verifiers: { scheme: 'ml-dsa-65', scheduledAtBlock: 1801, note: 'ML-DSA-65 / SLH-DSA verify precompiles (FIPS 204 / 205)' },
-      // Declared from the network configuration and the nodes' own metrics (operator-reported). A PQ handshake cannot be observed over the public RPC.
-      p2p_handshake: { scheme: 'ml-kem', note: 'every node starts with --rlpx.pq strict: hybrid X25519MLKEM768 RLPx handshake only, no classical fallback (node start flags, checked 9 Dec 2026); SkyNet cannot observe the peer handshake' },
-      rpc_tls: { scheme: 'ml-kem', note: 'hybrid key exchange (group X25519MLKEM768) with classical certificates' },
+      // Declared from the network configuration (node start flags). A PQ handshake cannot be observed over the public RPC.
+      // The validators are strict; the public RPC node runs `on` (hybrid preferred, classical peers still accepted).
+      p2p_handshake: { scheme: 'ml-kem', note: 'the validators start with --rlpx.pq strict (hybrid X25519MLKEM768 RLPx handshake only, no classical fallback); the public RPC node starts with --rlpx.pq on (hybrid preferred, classical fallback allowed) (node start flags, checked 9 Dec 2026); SkyNet cannot observe the peer handshake' },
+      // The public RPC endpoint's TLS is terminated by a reverse proxy; the node itself serves plain HTTP on its loopback interface. Measured by the rpc_tls probe.
+      rpc_tls: { scheme: 'ml-kem', note: 'public RPC endpoint: hybrid key exchange (group X25519MLKEM768) with classical certificates; TLS is terminated by a reverse proxy (proxy-terminated), the node serves plain HTTP on loopback and the CDN-to-origin leg is not observable' },
     },
   },
 };

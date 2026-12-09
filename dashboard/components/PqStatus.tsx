@@ -115,7 +115,7 @@ export function PqPanel({ chainId }: { chainId: number }) {
               <dt>Conformance</dt><dd>{r.conformance}</dd>
               <dt>Evidence</dt><dd>{r.mismatch && <strong role="alert">Declared and measured disagree. </strong>}{r.evidence.value}</dd>
             </dl>
-            <p>{r.evidence.source} · {r.evidence.origin}</p>
+            <p>{r.evidence.source} · {r.evidence.origin}{r.evidence.scope ? ` · scope: ${r.evidence.scope}` : ''}{r.evidence.vantage ? ` · vantage: ${r.evidence.vantage}` : ''}</p>
           </div>;
         })}</div>
         {pqc && <PqcDetails data={pqc} />}

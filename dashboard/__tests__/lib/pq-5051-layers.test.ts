@@ -6,6 +6,9 @@ import { buildPqProgress } from '@/lib/pq-progress';
 import { v2Extra } from '../helpers/xdpos-v2-extra';
 import { PQ_FETCH_USER_AGENT, buildPqStatus, getPqStatus, parseElBlock, precompileInput, type PqStatusResult, type PrecompileMeasure } from '@/lib/pq-status';
 
+// rpc_tls is read from the probe store, not the RPC: no database in these tests, so no stored probe.
+vi.mock('@/lib/pq-layer-store', () => ({ latestProbes: vi.fn(async () => []) }));
+
 const DECL = PQ_DECLARATIONS[5051]!;
 const row = (r: PqStatusResult, l: string) => r.rows.find((x) => x.layer === l)!;
 const ML = '0x0000000000000000000000000000000000000113';
@@ -100,11 +103,13 @@ describe('5051 contract_verifiers (precompiles)', () => {
 
 describe('5051 declared-only layers', () => {
   const r = run(probe(true, false));
-  it('p2p_handshake is declared from the node start flags (strict hybrid), never measured, and not counted as measured PQ', () => {
+  it('p2p_handshake is declared from the node start flags (validators strict, public RPC node on), never measured, and not counted as measured PQ', () => {
     const p = row(r, 'p2p_handshake');
     expect(p.status).toBe('Unknown');
     expect(p.evidence.source).toBe('declared');
-    expect(p.evidence.value).toContain('--rlpx.pq strict');
+    expect(p.evidence.value).toContain('the validators start with --rlpx.pq strict');
+    expect(p.evidence.value).toContain('the public RPC node starts with --rlpx.pq on');
+    expect(p.evidence.value).not.toMatch(/every node/);
     expect(p.evidence.value).toContain('node start flags');
     expect(p.evidence.value).not.toMatch(/measured on/);
     expect(p.evidence.value).not.toMatch(/partial|compat/);

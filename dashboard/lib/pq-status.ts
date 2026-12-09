@@ -7,6 +7,8 @@ import { parseQcFromExtraData, parseV2Rounds, isEpochSwitchByRound, ECDSA_SIG, M
 import { recordSlot, decodeHeader, parseValidators, summarizeRegistry, REGISTRY_RECORDS, type RegistryMeasure, type RoleRecord } from './pq-key-registry';
 import { PQ_DECLARATIONS, PQ_LAYERS, type ChainPqDecl, type LayerDecl, type PqLayer } from './pq-declarations';
 import { PRECOMPILE_VECTORS } from './pq-precompile-vectors';
+import { TLS_PROXY_LABEL, HYBRID_GROUP, isFreshProbe, probeAgeMs, TLS_PROBE_STALE_AFTER_MS, type StoredProbe } from './pq-probe/classify';
+import { latestProbes } from './pq-layer-store';
 
 export type PqStatus = 'PQ' | 'PQ – non-standard params' | 'Classical' | 'Unknown';
 export type PqChip = 'PQ: consensus' | 'PQ: full' | 'Classical' | 'Unknown';
@@ -17,7 +19,12 @@ export interface PqRow {
   scheme: string | null;
   standard: Standard;
   conformance: Conformance;
-  evidence: { value: string; source: 'measured' | 'spec' | 'declared' | 'none'; origin: string; measuredAt: string | null };
+  evidence: { value: string; /** 'measured' = SkyNet observed it; 'reported' = the node said so (not independently observed). */
+    source: 'measured' | 'reported' | 'spec' | 'declared' | 'none'; origin: string; measuredAt: string | null;
+    /** Which hop a measurement speaks for (rpc_tls: 'cdn-edge' or 'edge-proxy'; never 'node', a client cannot prove it). */
+    scope?: 'edge-proxy' | 'cdn-edge' | 'node' | 'consensus-set' | 'unknown';
+    /** Where the measurement was taken from (for example the probe's region). */
+    vantage?: string };
   declared: { scheme: string; label: string; note?: string; scheduledAtBlock?: number } | null;
   /** Declared and measured disagree (render red). */
   mismatch: boolean;
@@ -130,6 +137,9 @@ export function buildPqStatus(args: {
   registryWhy?: string;
   precompiles?: PrecompileMeasure | null;
   precompilesWhy?: string;
+  /** Latest stored rpc_tls probe results (one per target and region); null/undefined = none read. */
+  tls?: StoredProbe[] | null;
+  tlsWhy?: string;
   now?: Date;
   errors?: string[];
 }): PqStatusResult {
@@ -237,14 +247,63 @@ export function buildPqStatus(args: {
         }
         return mkRow(layer, ld, { evidence: declaredEv(args.precompilesWhy ?? (decl?.verifyPrecompiles ? (el ? 'precompile probe not run' : (args.elWhy ?? 'no endpoint configured')) : 'no probe configured')) });
       }
+      case 'rpc_tls':
+        // Only chains with a configured TLS probe read the probe store; the others keep the declared-only row.
+        if (decl?.tlsProbe) return tlsRow(ld, args.tls ?? null, args.now ?? new Date(), args.tlsWhy, declaredEv);
+        return mkRow(layer, ld, { evidence: declaredEv('not measurable over the public RPC · from the network configuration') });
       default:
-        // p2p_handshake and rpc_tls: nothing to read from the public RPC. The row shows the declaration and says so.
+        // p2p_handshake: nothing to read from the public RPC. The row shows the declaration and says so.
         return mkRow(layer, ld, { evidence: declaredEv('not measurable over the public RPC · from the network configuration') });
     }
   });
   return {
     chainId, chip: chipOf(rows), rows, forkSpec: beacon?.spec ?? decl?.forkSpec ?? {}, forkSpecSource: beacon ? 'beacon' : decl?.forkSpec ? 'declared' : null, measuredAt: at, headBlock: el?.blockNumber ?? null, errors: args.errors ?? [],
   };
+}
+
+const certIsPq = (k: string | null) => !!k && /ml-dsa|slh-dsa|dilithium/i.test(k);
+const minutes = (ms: number) => Math.max(0, Math.round(ms / 60_000));
+
+/**
+ * rpc_tls row from the stored active probes. Never reads the network.
+ *   PQ        every target's last probe is fresh (15 min) and negotiated a hybrid group
+ *   Classical any fresh probe completed with a non-hybrid group (a successful measurement showing classical)
+ *   Unknown   anything else: no result, a failed probe, a stale probe, or a runtime that could not offer the group
+ * The label says what was seen: the public endpoint, whose TLS a proxy terminates.
+ */
+export function tlsRow(ld: LayerDecl | undefined, probes: StoredProbe[] | null, now: Date, why: string | undefined, declaredEv: (why: string) => PqRow['evidence']): PqRow {
+  const layer: PqLayer = 'rpc_tls';
+  if (!probes || !probes.length) return mkRow(layer, ld, { evidence: declaredEv(why ?? 'no TLS probe result in the last hour (the probe is not running or not configured)') });
+  const decisive = (p: StoredProbe) => isFreshProbe(p, now) && p.ok && p.result.status !== 'Unknown';
+  const good = probes.filter(decisive);
+  const bad = probes.filter((p) => !decisive(p));
+  const classical = good.filter((p) => p.result.status === 'Classical');
+  const oldest = probes.reduce((a, p) => (Date.parse(p.probedAt) < Date.parse(a.probedAt) ? p : a));
+  const measuredAt = new Date(oldest.probedAt).toISOString();
+  const vantage = [...new Set(probes.map((p) => p.region))].sort().join(', ');
+  const scope: NonNullable<PqRow['evidence']['scope']> = probes.some((p) => p.result.scope === 'cdn-edge') ? 'cdn-edge' : probes.some((p) => p.result.scope === 'edge-proxy') ? 'edge-proxy' : 'unknown';
+  const d = ld ? SCHEMES[ld.scheme] : undefined;
+  const declaredPq = !!d && !d.classical;
+  if (!classical.length && bad.length) {
+    const reasons = bad.map((p) => `${p.targetLabel}: ${!isFreshProbe(p, now) ? `last probe ${minutes(probeAgeMs(p, now))} min old (limit ${minutes(TLS_PROBE_STALE_AFTER_MS)} min)` : p.result.reason ?? 'probe did not complete'}`);
+    return mkRow(layer, ld, { evidence: declaredEv(`TLS probe not usable (${reasons.join('; ')})`) });
+  }
+  const shown = classical.length ? classical : good;
+  const certPq = shown.every((p) => certIsPq(p.result.certKey));
+  const label = classical.length ? 'Public RPC endpoint negotiated a classical key exchange (no PQ group)'
+    : scope === 'unknown' ? `PQ key exchange at the public endpoint (terminator not identified), ${certPq ? 'PQ' : 'classical'} certificate`
+    : certPq ? TLS_PROXY_LABEL.replace('classical certificate', 'PQ certificate') : TLS_PROXY_LABEL;
+  const parts = shown.map((p) => {
+    const r = p.result;
+    const acc = r.classicalAccepted === true ? 'classical clients also accepted' : r.classicalAccepted === false ? 'classical-only clients refused' : 'classical-only clients not tested';
+    return `${p.targetLabel}: ${r.group} over ${r.protocol === 'TLSv1.3' ? 'TLS 1.3' : r.protocol ?? 'TLS'}, ${r.certKey ?? 'unknown key type'} certificate; ${acc}`;
+  });
+  const ev: PqRow['evidence'] = {
+    value: `${label}. ${parts.join('; ')}. The node's own leg and any CDN-to-origin leg are not observable by this probe.`,
+    source: 'measured', origin: `TLS probe of the configured public RPC endpoint · ${label}`, measuredAt, scope, vantage,
+  };
+  if (classical.length) return mkRow(layer, ld, { status: 'Classical', scheme: classical[0]!.result.group, evidence: ev, mismatch: declaredPq });
+  return mkRow(layer, ld, { status: 'PQ', scheme: d?.label ?? HYBRID_GROUP, standard: d?.standard ?? null, conformance: ld ? conformanceOf(ld.scheme, !!ld.paramCheckPassed) : 'unverified', evidence: ev });
 }
 
 const isPq = (s: PqStatus) => s === 'PQ' || s === 'PQ – non-standard params';
@@ -438,7 +497,13 @@ export async function getPqStatus(chainId: number, now = new Date()): Promise<Pq
       catch (e: any) { precompilesWhy = `precompile probe failed: ${e.message}`; errors.push(precompilesWhy); }
     }
   }
-  const value = buildPqStatus({ chainId, decl, beacon, el, beaconWhy, elWhy, registry, registryWhy, precompiles, precompilesWhy, now, errors });
+  let tls: StoredProbe[] | null = null;
+  let tlsWhy: string | undefined;
+  if (decl?.tlsProbe) {
+    try { tls = await latestProbes(chainId, 'rpc_tls'); }
+    catch { tlsWhy = 'TLS probe results could not be read'; errors.push(tlsWhy); }
+  }
+  const value = buildPqStatus({ chainId, decl, beacon, el, beaconWhy, elWhy, registry, registryWhy, precompiles, precompilesWhy, tls, tlsWhy, now, errors });
   cache.set(chainId, { at: now.getTime(), value });
   return value;
 }
