@@ -89,6 +89,7 @@ describe('getPqStatus over a mocked RPC (5051)', () => {
           return { id: m.id, result: block(n, n === 12_600 + 1 ? { transactions: [{ type: '0x0' }] } : {}) };
         }
         if (m.method === 'eth_getStorageAt') { slotsAsked.push(m.params[1]); return { id: m.id, result: m.params[1] === recordSlot(V[0]!, 0, 0) ? HDR : ZERO }; }
+        if (m.method === 'eth_call') return { id: m.id, result: '0x' + '0'.repeat(64) }; // precompile probe: rejects everything
         return { id: m.id, error: 'x' };
       };
       const out = Array.isArray(body) ? body.map(one) : one(body);
