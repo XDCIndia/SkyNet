@@ -41,29 +41,63 @@ describe('5051 registry + PQ status', () => {
     expect(getChainConfig(5051).rpcEnvKey).toBe('XDC_QNET5051_RPC_URL');
     expect(PQ_DECLARATIONS[5051]!.rpcEnvKey).toBe('XDC_QNET5051_RPC_URL');
   });
-  const run = (blockNumber: number, sigLen: number) => buildPqStatus({
+  const hexN = (n: number) => '0x' + 'ab'.repeat(n);
+  const run = (blockNumber: number, sigLen: number, sealLen = sigLen) => buildPqStatus({
     chainId: 5051, decl: PQ_DECLARATIONS[5051]!, beacon: null,
-    el: parseElBlock({ number: '0x' + blockNumber.toString(16), transactions: [], extraData: extra(blockNumber - 1, sigLen) }),
+    el: parseElBlock({ number: '0x' + blockNumber.toString(16), transactions: [], extraData: extra(blockNumber - 1, sigLen), validator: hexN(sealLen) }),
     now: new Date('2026-12-09T00:00:00Z'),
   });
-  it('hybrid QC at tip 11,473 → block_signature PQ, measured, chip PQ: consensus', () => {
+  const get = (r: ReturnType<typeof run>, l: string) => r.rows.find((x) => x.layer === l)!;
+  it('hybrid seal and QC at tip 11,473 → both rows PQ, measured, chip PQ: consensus', () => {
     const r = run(11473, 3374);
-    const b = r.rows.find((x) => x.layer === 'block_signature')!;
+    const b = get(r, 'block_signature');
     expect(b.status).toBe('PQ');
-    expect(b.evidence.source).toBe('measured');
-    expect(b.evidence.value).toContain('3 × 3,374 B');
+    expect(b.evidence.value).toBe('seal in block 11,473: 3,374 B (65 B ECDSA + 3,309 B ML-DSA-65)');
+    const a = get(r, 'attestation_aggregation');
+    expect(a.status).toBe('PQ');
+    expect(a.evidence.source).toBe('measured');
+    expect(a.evidence.value).toContain('3 × 3,374 B');
     expect(r.chip).toBe('PQ: consensus');
-    expect(PQ_DECLARATIONS[5051]!.layers.contract_verifiers!.scheduledAtBlock).toBe(1801);
-    expect(PQ_DECLARATIONS[5051]!.layers.validator_keys!.scheme).toBe('ml-dsa-65');
   });
-  it('classical QC before block 2700 is not flagged as a mismatch', () => {
-    const b = run(2000, 65).rows.find((x) => x.layer === 'block_signature')!;
-    expect(b.status).toBe('Unknown');
-    expect(b.mismatch).toBe(false);
+  it('block 2700 shape: hybrid seal, classical QC (QC turns hybrid at 2701)', () => {
+    const r = run(2700, 65, 3374);
+    expect(get(r, 'block_signature').status).toBe('PQ');
+    const a = get(r, 'attestation_aggregation');
+    expect(a.status).toBe('Unknown');
+    expect(a.mismatch).toBe(false);
+    expect(a.evidence.source).toBe('declared');
   });
-  it('classical QC after block 2700 IS a mismatch', () => {
-    const b = run(3000, 65).rows.find((x) => x.layer === 'block_signature')!;
-    expect(b.status).toBe('Classical');
-    expect(b.mismatch).toBe(true);
+  it('classical seal before 2700 is not a mismatch; after 2700 it is', () => {
+    const before = get(run(2000, 65), 'block_signature');
+    expect(before.status).toBe('Unknown');
+    expect(before.mismatch).toBe(false);
+    const after = get(run(3000, 65), 'block_signature');
+    expect(after.status).toBe('Classical');
+    expect(after.mismatch).toBe(true);
+    expect(get(run(3000, 65), 'attestation_aggregation').mismatch).toBe(true);
+  });
+  it('declares the remaining 5051 layers', () => {
+    const L = PQ_DECLARATIONS[5051]!.layers;
+    expect(L.attestation_aggregation).toMatchObject({ scheme: 'ml-dsa-65', scheduledAtBlock: 2701 });
+    expect(L.contract_verifiers!.scheduledAtBlock).toBe(1801);
+    expect(L.rpc_tls).toMatchObject({ scheme: 'ml-kem' });
+    expect(L.rpc_tls!.note).toMatch(/X25519MLKEM768.*classical/);
+    const r = run(11473, 3374);
+    expect(get(r, 'rpc_tls')).toMatchObject({ status: 'Unknown', evidence: { source: 'declared' } });
+  });
+});
+
+describe('5051 execution_transactions', () => {
+  const run = (txs: any[]) => buildPqStatus({ chainId: 5051, decl: PQ_DECLARATIONS[5051]!, beacon: null, el: parseElBlock({ number: '0x2f4d', transactions: txs, extraData: '0x02c0' }), now: new Date('2026-12-09T00:00:00Z') });
+  it('ECDSA-only transactions read Classical, no mismatch (the PQ tx type is not enabled)', () => {
+    const r = run([{ type: '0x0' }, { type: '0x2' }]).rows.find((x) => x.layer === 'execution_transactions')!;
+    expect(r).toMatchObject({ status: 'Classical', mismatch: false, evidence: { source: 'measured' } });
+  });
+  it('an empty window shows the declared classical scheme, not a measurement', () => {
+    const r = run([]).rows.find((x) => x.layer === 'execution_transactions')!;
+    expect(r.status).toBe('Unknown');
+    expect(r.evidence.source).toBe('declared');
+    expect(r.evidence.value).toContain('ECDSA');
+    expect(r.evidence.origin).toContain('no transactions in latest block');
   });
 });

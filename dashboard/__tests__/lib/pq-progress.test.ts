@@ -79,7 +79,9 @@ describe('pq-progress', () => {
     expect(c.cells.apps).toMatchObject({ stage: 'Devnet', basis: 'Block 1,801 passed' });
     expect(c.cells.apps.detail).toMatch(/precompile/i);
     expect(c.cells.accounts).toMatchObject({ stage: 'Not tracked', source: { kind: 'none' } });
-    expect(PQ_DECLARATIONS[5051]!.layers.execution_transactions).toBeUndefined();
+    // execution_transactions is declared classical (ECDSA only): nothing scheduled, so no PQ plan item and Accounts stays untracked.
+    expect(PQ_DECLARATIONS[5051]!.layers.execution_transactions).toMatchObject({ scheme: 'ecdsa' });
+    expect(PQ_DECLARATIONS[5051]!.layers.execution_transactions!.scheduledAtBlock).toBeUndefined();
   });
 
   it('chain 20199: stage and milestones come from issue #1266', () => {

@@ -4,6 +4,7 @@
  */
 import { CLASSICAL_PK_BYTES, CLASSICAL_SIG_BYTES, SCHEMES, conformanceOf, sigMatches, type Conformance, type Standard } from './pq-standards';
 import { parseQcFromExtraData, ECDSA_SIG, MLDSA65_SIG, type QcInfo } from './qc-extra-data';
+import { recordSlot, decodeHeader, parseValidators, summarizeRegistry, REGISTRY_RECORDS, type RegistryMeasure, type RoleRecord } from './pq-key-registry';
 import { PQ_DECLARATIONS, PQ_LAYERS, type ChainPqDecl, type LayerDecl, type PqLayer } from './pq-declarations';
 
 export type PqStatus = 'PQ' | 'PQ – non-standard params' | 'Classical' | 'Unknown';
@@ -31,7 +32,9 @@ export interface BeaconMeasure {
   attSigBytes: number | null;
   spec: Record<string, string>;
 }
-export interface ElMeasure { blockNumber: number; txTypes: string[]; /** XDPoS V2 QC from extraData; null when absent/unparseable. */ qc?: QcInfo | null }
+export interface ElMeasure { blockNumber: number; txTypes: string[]; /** XDPoS V2 QC from extraData; null when absent/unparseable. */ qc?: QcInfo | null;
+  /** Byte length of the header seal (`validator` field): 65 = ECDSA, 3,374 = ECDSA + ML-DSA-65. */ sealBytes?: number | null;
+  /** Set when txTypes were gathered over recent blocks because the latest had none. */ txFrom?: number }
 
 export interface PqStatusResult {
   chainId: number;
@@ -70,7 +73,7 @@ export function parseElBlock(block: any): ElMeasure | null {
   if (!block || !Array.isArray(block.transactions)) return null;
   const types = new Set<string>();
   for (const t of block.transactions) types.add(typeof t?.type === 'string' ? t.type : '0x0');
-  return { blockNumber: Number(block.number), txTypes: [...types].sort(), qc: parseQcFromExtraData(block.extraData) };
+  return { blockNumber: Number(block.number), txTypes: [...types].sort(), qc: parseQcFromExtraData(block.extraData), sealBytes: hexBytes(block.validator) };
 }
 
 const EL_CLASSICAL_TYPES = new Set(['0x0', '0x1', '0x2', '0x3', '0x4']);
@@ -114,6 +117,8 @@ export function buildPqStatus(args: {
   /** Why a measurement is missing: 'no endpoint configured' or an error message. */
   beaconWhy?: string;
   elWhy?: string;
+  registry?: RegistryMeasure | null;
+  registryWhy?: string;
   now?: Date;
   errors?: string[];
 }): PqStatusResult {
@@ -129,25 +134,42 @@ export function buildPqStatus(args: {
     switch (layer) {
       case 'block_signature':
         if (beacon?.sigBytes != null) return classifyLen(layer, beacon.sigBytes, 'sig', ld, bm(`${beacon.sigBytes.toLocaleString('en-US')} B`, '/eth/v2/beacon/blocks/head data.signature'));
-        if (el?.qc && el.qc.signatures > 0) {
-          const qc = el.qc;
+        if (el?.sealBytes != null && el.sealBytes > 0) {
           const n = (v: number) => v.toLocaleString('en-US');
+          const hybrid = el.sealBytes === ECDSA_SIG + MLDSA65_SIG;
           const ev: PqRow['evidence'] = {
-            value: `QC in block ${n(el.blockNumber)} (certifies ${n(qc.certifies)}): ${qc.signatures} × ${n(qc.sigLens[0]!)} B`
-              + (qc.kind === 'hybrid' ? ` (${ECDSA_SIG} B ECDSA + ${n(MLDSA65_SIG)} B ML-DSA-65)` : ''),
-            source: 'measured', origin: `eth_getBlockByNumber latest extraData (block ${n(el.blockNumber)})`, measuredAt: at,
+            value: `seal in block ${n(el.blockNumber)}: ${n(el.sealBytes)} B` + (hybrid ? ` (${ECDSA_SIG} B ECDSA + ${n(MLDSA65_SIG)} B ML-DSA-65)` : ''),
+            source: 'measured', origin: `eth_getBlockByNumber latest validator field (block ${n(el.blockNumber)})`, measuredAt: at,
           };
-          if (qc.kind === 'hybrid') return classifyLen(layer, MLDSA65_SIG, 'sig', ld, ev);
-          if (qc.kind === 'ecdsa') {
+          if (hybrid) return classifyLen(layer, MLDSA65_SIG, 'sig', ld, ev);
+          if (el.sealBytes === ECDSA_SIG) {
             if (ld?.scheduledAtBlock != null && el.blockNumber < ld.scheduledAtBlock) return mkRow(layer, ld, { evidence: { ...ev, source: 'declared', measuredAt: null, origin: ev.origin + ' · classical until the scheduled block' } });
             return classifyLen(layer, ECDSA_SIG, 'sig', ld, ev);
           }
-          return mkRow(layer, ld, { evidence: { ...ev, value: ev.value + ' (unrecognised signature size)' } });
+          return mkRow(layer, ld, { evidence: { ...ev, value: ev.value + ' (unrecognised seal size)' } });
         }
-        return mkRow(layer, ld, { evidence: declaredEv(beacon ? 'signature missing from beacon response' : el ? 'no V2 QC in latest block extraData' : (args.elWhy ?? bWhy)) });
+        return mkRow(layer, ld, { evidence: declaredEv(beacon ? 'signature missing from beacon response' : el ? 'no seal in latest block' : (args.elWhy ?? bWhy)) });
       case 'validator_keys':
         if (beacon?.pkBytes != null) return classifyLen(layer, beacon.pkBytes, 'pk', ld, bm(`${beacon.pkBytes} B`, '/eth/v1/beacon/states/head/validators/0 pubkey'));
-        return mkRow(layer, ld, { evidence: declaredEv(beacon ? 'pubkey missing from beacon response' : bWhy) });
+        if (args.registry && decl?.keyRegistry) {
+          const m = args.registry; const kr = decl.keyRegistry;
+          const known = (id: number) => kr.algs[id] !== undefined;
+          const schemeIds = Object.keys(m.byAlg).map(Number);
+          const n = (v: number) => v.toLocaleString('en-US');
+          const roleTxt = kr.roles.map((r) => `${r} ${m.perRole[r] ?? 0}`).join(', ');
+          const ev: PqRow['evidence'] = {
+            value: `${n(m.total)} registered PQ keys for ${n(m.validators)} validators (${roleTxt}); ${n(m.covered)}/${n(m.validators)} hold ${m.required.join(' + ')}`,
+            source: 'measured', origin: `eth_getStorageAt registry ${kr.address} (block ${n(m.blockNumber)}, epoch ${n(m.epoch)})`, measuredAt: at,
+          };
+          const d = ld ? SCHEMES[ld.scheme] : undefined;
+          if (m.total === 0) return mkRow(layer, ld, { status: 'Classical', scheme: SCHEMES.ecdsa?.label ?? 'ECDSA', evidence: ev, mismatch: !!d && !d.classical && (ld!.scheduledAtBlock ?? 0) <= m.blockNumber });
+          if (!schemeIds.every(known) || (ld && schemeIds.some((id) => kr.algs[id] !== ld.scheme))) return mkRow(layer, ld, { evidence: ev, mismatch: true });
+          if (m.validators > 0 && m.covered === m.validators && d) {
+            return mkRow(layer, ld, { status: ld!.nonStandard ? 'PQ – non-standard params' : 'PQ', scheme: d.label, standard: d.standard, conformance: ld!.nonStandard ? 'non-standard' : conformanceOf(ld!.scheme, !!ld!.paramCheckPassed), evidence: ev });
+          }
+          return mkRow(layer, ld, { evidence: ev });
+        }
+        return mkRow(layer, ld, { evidence: declaredEv(beacon ? 'pubkey missing from beacon response' : args.registryWhy ?? bWhy) });
       case 'attestation_aggregation': {
         const s = ld ? SCHEMES[ld.scheme] : undefined;
         if (beacon && beacon.proofBytes && beacon.attestationsWithSig === 0) {
@@ -160,15 +182,31 @@ export function buildPqStatus(args: {
         if (beacon && beacon.attSigBytes != null) {
           return classifyLen(layer, beacon.attSigBytes, 'sig', ld, bm(`attestation signature ${beacon.attSigBytes} B`, '/eth/v2/beacon/blocks/head'));
         }
-        return mkRow(layer, ld, { evidence: beacon ? bm('no attestation signature or proof observed', '/eth/v2/beacon/blocks/head') : declaredEv(bWhy) });
+        if (!beacon && el?.qc && el.qc.signatures > 0) {
+          const qc = el.qc;
+          const n = (v: number) => v.toLocaleString('en-US');
+          const ev: PqRow['evidence'] = {
+            value: `QC in block ${n(el.blockNumber)} (certifies ${n(qc.certifies)}): ${qc.signatures} × ${n(qc.sigLens[0]!)} B`
+              + (qc.kind === 'hybrid' ? ` (${ECDSA_SIG} B ECDSA + ${n(MLDSA65_SIG)} B ML-DSA-65)` : ''),
+            source: 'measured', origin: `eth_getBlockByNumber latest extraData (block ${n(el.blockNumber)})`, measuredAt: at,
+          };
+          if (qc.kind === 'hybrid') return classifyLen(layer, MLDSA65_SIG, 'sig', ld, ev);
+          if (qc.kind === 'ecdsa') {
+            if (ld?.scheduledAtBlock != null && el.blockNumber <= ld.scheduledAtBlock) return mkRow(layer, ld, { evidence: { ...ev, source: 'declared', measuredAt: null, origin: ev.origin + ' · classical until the scheduled block' } });
+            return classifyLen(layer, ECDSA_SIG, 'sig', ld, ev);
+          }
+          return mkRow(layer, ld, { evidence: { ...ev, value: ev.value + ' (unrecognised signature size)' } });
+        }
+        return mkRow(layer, ld, { evidence: beacon ? bm('no attestation signature or proof observed', '/eth/v2/beacon/blocks/head') : declaredEv(el ? 'no V2 QC in latest block extraData' : (args.elWhy ?? bWhy)) });
       }
       case 'execution_transactions': {
-        const ev = (v: string): PqRow['evidence'] => ({ value: v, source: 'measured', origin: `eth_getBlockByNumber latest (block ${el?.blockNumber})`, measuredAt: at });
+        const ev = (v: string): PqRow['evidence'] => ({ value: v, source: 'measured', origin: el?.txFrom != null ? `eth_getBlockByNumber blocks ${el.txFrom}–${el.blockNumber}` : `eth_getBlockByNumber latest (block ${el?.blockNumber})`, measuredAt: at });
         if (el && el.txTypes.length && el.txTypes.every(t => EL_CLASSICAL_TYPES.has(t))) {
           const d = ld ? SCHEMES[ld.scheme] : undefined;
           return mkRow(layer, ld, { status: 'Classical', scheme: SCHEMES.ecdsa?.label ?? 'ECDSA', evidence: ev(`tx types ${el.txTypes.join(', ')}`), mismatch: !!d && !d.classical && ld!.scheduledAtBlock == null });
         }
-        if (el) return mkRow(layer, ld, { evidence: ev(el.txTypes.length ? `unrecognised tx types ${el.txTypes.join(', ')}` : 'no transactions in latest block') });
+        if (el && !el.txTypes.length && ld) return mkRow(layer, ld, { evidence: declaredEv(el.txFrom != null ? `no transactions in blocks ${el.txFrom}–${el.blockNumber}` : 'no transactions in latest block') });
+        if (el) return mkRow(layer, ld, { evidence: ev(el.txTypes.length ? `unrecognised tx types ${el.txTypes.join(', ')}` : el.txFrom != null ? 'no transactions in the recent blocks checked' : 'no transactions in latest block') });
         return mkRow(layer, ld, { evidence: declaredEv(args.elWhy ?? 'no endpoint configured') });
       }
       default:
@@ -203,6 +241,39 @@ async function getJson(url: string, init?: RequestInit): Promise<any> {
   return res.json();
 }
 
+const rpcBatch = (url: string, calls: [string, unknown[]][]): Promise<any[]> =>
+  getJson(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(calls.map(([method, params], id) => ({ jsonrpc: '2.0', id, method, params }))) })
+    .then((out) => { if (!Array.isArray(out) || out.length !== calls.length) throw new Error('bad batch response'); return [...out].sort((a, b) => a.id - b.id).map((x) => x.result); });
+
+const TX_WINDOW = 10;
+
+/** The latest block often has no transactions; look at up to TX_WINDOW earlier blocks so the tx-type row has evidence. */
+async function widenTxWindow(url: string, el: ElMeasure): Promise<void> {
+  const from = Math.max(0, el.blockNumber - TX_WINDOW);
+  const nums = Array.from({ length: el.blockNumber - from }, (_, i) => from + i);
+  if (!nums.length) return;
+  const blocks = await rpcBatch(url, nums.map((n) => ['eth_getBlockByNumber', ['0x' + n.toString(16), true]]));
+  const types = new Set<string>(el.txTypes);
+  for (const b of blocks) for (const t of parseElBlock(b)?.txTypes ?? []) types.add(t);
+  el.txTypes = [...types].sort();
+  el.txFrom = from;
+}
+
+/** Read the role-key registry at (head - 2): validators from the latest epoch-switch header, then one batch of header words. */
+export async function measureRegistry(url: string, kr: NonNullable<ChainPqDecl['keyRegistry']>, head: number): Promise<RegistryMeasure> {
+  const at = Math.max(0, head - 2);
+  const cp = at - (at % kr.epochLength);
+  const heads = await rpcBatch(url, [cp, Math.max(0, cp - kr.epochLength)].map((n) => ['eth_getBlockByNumber', ['0x' + n.toString(16), false]] as [string, unknown[]]));
+  const validators = parseValidators(heads[0]?.validators).length ? parseValidators(heads[0]?.validators) : parseValidators(heads[1]?.validators);
+  if (!validators.length) throw new Error('no validator set in the epoch-switch headers');
+  const calls: [string, unknown[]][] = [];
+  for (const v of validators) for (let r = 0; r < kr.roles.length; r++) for (let k = 0; k < REGISTRY_RECORDS; k++) calls.push(['eth_getStorageAt', [kr.address, recordSlot(v, r, k), '0x' + at.toString(16)]]);
+  const words = await rpcBatch(url, calls);
+  let i = 0;
+  const records: (RoleRecord | null)[][][] = validators.map(() => kr.roles.map(() => Array.from({ length: REGISTRY_RECORDS }, () => decodeHeader(words[i++]))));
+  return summarizeRegistry(kr, at, validators.length, records);
+}
+
 export async function getPqStatus(chainId: number, now = new Date()): Promise<PqStatusResult> {
   const hit = cache.get(chainId);
   if (hit && now.getTime() - hit.at < TTL_MS) return hit.value;
@@ -229,9 +300,16 @@ export async function getPqStatus(chainId: number, now = new Date()): Promise<Pq
       const j = await getJson(rpcUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_getBlockByNumber', params: ['latest', true] }) });
       el = parseElBlock(j?.result);
       if (!el) elWhy = 'RPC returned no block';
+      else if (!el.txTypes.length && decl?.layers.execution_transactions) await widenTxWindow(rpcUrl, el).catch((e: Error) => errors.push(`tx window: ${e.message}`));
     } catch (e: any) { elWhy = `RPC measurement failed: ${e.message}`; errors.push(elWhy); }
   }
-  const value = buildPqStatus({ chainId, decl, beacon, el, beaconWhy, elWhy, now, errors });
+  let registry: RegistryMeasure | null = null;
+  let registryWhy: string | undefined;
+  if (rpcUrl && el && decl?.keyRegistry) {
+    try { registry = await measureRegistry(rpcUrl, decl.keyRegistry, el.blockNumber); }
+    catch (e: any) { registryWhy = `registry read failed: ${e.message}`; errors.push(registryWhy); }
+  }
+  const value = buildPqStatus({ chainId, decl, beacon, el, beaconWhy, elWhy, registry, registryWhy, now, errors });
   cache.set(chainId, { at: now.getTime(), value });
   return value;
 }
