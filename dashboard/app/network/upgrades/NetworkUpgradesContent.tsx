@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { GitBranch } from 'lucide-react';
 import DashboardLayout from '@/components/DashboardLayout';
 import { fetchJson } from '@/lib/api-client';
+import { PqChip } from '@/components/PqStatus';
+import { PQ_CHAIN_IDS } from '@/lib/pq-declarations';
 import { ICON_CARD } from '@/lib/design-tokens';
 import {
   NETWORK_UPGRADES,
@@ -155,6 +157,7 @@ export default function NetworkUpgradesContent({ initialChainId }: { initialChai
                     {u.name}
                     {u.alias && <span className="ml-1 text-[var(--text-muted)]">({u.alias})</span>}
                     {u.pq && <span className="ml-2 px-1.5 py-0.5 rounded-xl border border-[var(--accent-blue)] text-[var(--accent-blue)]">PQ</span>}
+                    {u.pq && PQ_CHAIN_IDS.includes(chainId) && <span className="ml-2"><PqChip chainId={chainId} /></span>}
                   </td>
                   <td className="py-2 pr-4 text-[var(--text-muted)]">
                     {u.kind === 'ethereum' ? 'Ethereum' : 'XDC'}

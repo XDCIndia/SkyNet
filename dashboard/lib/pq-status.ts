@@ -49,6 +49,8 @@ export interface PqStatusResult {
   /** Where forkSpec came from: read from the beacon API, or declared for the chain. */
   forkSpecSource: 'beacon' | 'declared' | null;
   measuredAt: string;
+  /** Execution head block read for this measurement (null when no RPC answered). */
+  headBlock?: number | null;
   errors: string[];
 }
 
@@ -241,7 +243,7 @@ export function buildPqStatus(args: {
     }
   });
   return {
-    chainId, chip: chipOf(rows), rows, forkSpec: beacon?.spec ?? decl?.forkSpec ?? {}, forkSpecSource: beacon ? 'beacon' : decl?.forkSpec ? 'declared' : null, measuredAt: at, errors: args.errors ?? [],
+    chainId, chip: chipOf(rows), rows, forkSpec: beacon?.spec ?? decl?.forkSpec ?? {}, forkSpecSource: beacon ? 'beacon' : decl?.forkSpec ? 'declared' : null, measuredAt: at, headBlock: el?.blockNumber ?? null, errors: args.errors ?? [],
   };
 }
 
