@@ -256,10 +256,15 @@ export function buildPqProgress(args: {
     const untracked = (detail: string) => cell('Not tracked', 'No evidence', detail, NONE);
     const generic = untracked('SkyNet has no measurement, declaration or schedule for this dimension.');
     const apps = firstItem(items, 'apps');
+    // A measured verifier probe (known-answer eth_call) beats the schedule alone.
+    const verifier = status?.rows.find((r) => r.layer === 'contract_verifiers');
+    const appsMeasured = verifier?.evidence.source === 'measured' && verifier.status.startsWith('PQ')
+      ? cell(TIER_STAGE[tier], 'Measured', `Verify precompiles: ${verifier.evidence.value}. Scheme: ${verifier.scheme ?? 'not identified'}.`, { kind: 'measured', label: `Measured ${verifier.evidence.measuredAt?.slice(0, 16).replace('T', ' ')} UTC, ${verifier.evidence.origin}`, href: `/?net=${chainId}` })
+      : null;
     const cells: Record<DimKey, StageCell> = {
       accounts: levelCell('accounts', chainId, tier, tip, items, status),
       consensus: levelCell('consensus', chainId, tier, tip, items, status),
-      oldKeys: generic, apps: apps ? plannedCell(apps, tier, tip) : generic, data: generic, proofs: generic, bridges: generic,
+      oldKeys: generic, apps: appsMeasured ?? (apps ? plannedCell(apps, tier, tip) : generic), data: generic, proofs: generic, bridges: generic,
       network: chainId in PQ_DECLARATIONS ? untracked('P2P handshake and RPC TLS are not measurable from SkyNet.') : generic,
     };
 

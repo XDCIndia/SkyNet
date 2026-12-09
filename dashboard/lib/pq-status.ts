@@ -6,6 +6,7 @@ import { CLASSICAL_PK_BYTES, CLASSICAL_SIG_BYTES, SCHEMES, conformanceOf, sigMat
 import { parseQcFromExtraData, ECDSA_SIG, MLDSA65_SIG, type QcInfo } from './qc-extra-data';
 import { recordSlot, decodeHeader, parseValidators, summarizeRegistry, REGISTRY_RECORDS, type RegistryMeasure, type RoleRecord } from './pq-key-registry';
 import { PQ_DECLARATIONS, PQ_LAYERS, type ChainPqDecl, type LayerDecl, type PqLayer } from './pq-declarations';
+import { PRECOMPILE_VECTORS } from './pq-precompile-vectors';
 
 export type PqStatus = 'PQ' | 'PQ – non-standard params' | 'Classical' | 'Unknown';
 export type PqChip = 'PQ: consensus' | 'PQ: full' | 'Classical' | 'Unknown';
@@ -35,6 +36,10 @@ export interface BeaconMeasure {
 export interface ElMeasure { blockNumber: number; txTypes: string[]; /** XDPoS V2 QC from extraData; null when absent/unparseable. */ qc?: QcInfo | null;
   /** Byte length of the header seal (`validator` field): 65 = ECDSA, 3,374 = ECDSA + ML-DSA-65. */ sealBytes?: number | null;
   /** Set when txTypes were gathered over recent blocks because the latest had none. */ txFrom?: number }
+
+/** Outcome of one eth_call probe of a verify precompile: the 32-byte answer to a valid and to a tampered vector (true = 1, false = 0, null = anything else). */
+export interface PrecompileProbe { address: string; label: string; valid: boolean | null; tampered: boolean | null }
+export interface PrecompileMeasure { blockNumber: number; probes: PrecompileProbe[] }
 
 export interface PqStatusResult {
   chainId: number;
@@ -119,6 +124,8 @@ export function buildPqStatus(args: {
   elWhy?: string;
   registry?: RegistryMeasure | null;
   registryWhy?: string;
+  precompiles?: PrecompileMeasure | null;
+  precompilesWhy?: string;
   now?: Date;
   errors?: string[];
 }): PqStatusResult {
@@ -129,7 +136,7 @@ export function buildPqStatus(args: {
   const rows: PqRow[] = PQ_LAYERS.map((layer): PqRow => {
     const ld = decl?.layers[layer];
     const declaredEv = (why: string): PqRow['evidence'] =>
-      ld ? { value: `declared ${SCHEMES[ld.scheme]?.label ?? ld.scheme}${ld.scheduledAtBlock != null ? ` from block ${ld.scheduledAtBlock.toLocaleString('en-US')}` : ''}${ld.note ? ` (${ld.note})` : ''}`, source: 'declared', origin: `${why} · declared, scheduled`, measuredAt: null } : none(why);
+      ld ? { value: `declared ${SCHEMES[ld.scheme]?.label ?? ld.scheme}${ld.scheduledAtBlock != null ? ` from block ${ld.scheduledAtBlock.toLocaleString('en-US')}` : ''}${ld.note ? ` (${ld.note})` : ''}`, source: 'declared', origin: `${why} · declared`, measuredAt: null } : none(why);
     const bm = (v: string, origin: string): PqRow['evidence'] => ({ value: v, source: 'measured', origin: `beacon API ${origin}`, measuredAt: at });
     switch (layer) {
       case 'block_signature':
@@ -209,8 +216,26 @@ export function buildPqStatus(args: {
         if (el) return mkRow(layer, ld, { evidence: ev(el.txTypes.length ? `unrecognised tx types ${el.txTypes.join(', ')}` : el.txFrom != null ? 'no transactions in the recent blocks checked' : 'no transactions in latest block') });
         return mkRow(layer, ld, { evidence: declaredEv(args.elWhy ?? 'no endpoint configured') });
       }
+      case 'contract_verifiers': {
+        const pm = args.precompiles;
+        if (pm && pm.probes.length) {
+          const n = (v: number) => v.toLocaleString('en-US');
+          const word = (b: boolean | null) => (b === true ? 'accepted' : b === false ? 'rejected' : 'unexpected answer');
+          const ev: PqRow['evidence'] = {
+            value: pm.probes.map((p) => `${p.label} (${p.address.slice(0, 2)}…${p.address.slice(-3)}): valid vector ${word(p.valid)}, tampered vector ${word(p.tampered)}`).join('; '),
+            source: 'measured', origin: `eth_call at latest (block ${n(pm.blockNumber)}), known-answer vectors`, measuredAt: at,
+          };
+          const sound = pm.probes.every((p) => p.valid === true && p.tampered === false);
+          const d = ld ? SCHEMES[ld.scheme] : undefined;
+          if (sound && d) return mkRow(layer, ld, { status: ld!.nonStandard ? 'PQ – non-standard params' : 'PQ', scheme: d.label, standard: d.standard, conformance: ld!.nonStandard ? 'non-standard' : conformanceOf(ld!.scheme, !!ld!.paramCheckPassed), evidence: ev });
+          // A verifier that rejects a good signature, accepts a bad one or answers oddly is wrong once its block has passed.
+          return mkRow(layer, ld, { evidence: ev, mismatch: true });
+        }
+        return mkRow(layer, ld, { evidence: declaredEv(args.precompilesWhy ?? (decl?.verifyPrecompiles ? (el ? 'precompile probe not run' : (args.elWhy ?? 'no endpoint configured')) : 'no probe configured')) });
+      }
       default:
-        return mkRow(layer, ld, { evidence: declaredEv('not measurable from SkyNet') });
+        // p2p_handshake and rpc_tls: nothing to read from the public RPC. The row shows the declaration and says so.
+        return mkRow(layer, ld, { evidence: declaredEv('not measurable over the public RPC · from the network configuration') });
     }
   });
   return {
@@ -235,8 +260,16 @@ export function chipOf(rows: PqRow[]): PqChip {
 const TTL_MS = 60_000;
 const cache = new Map<number, { at: number; value: PqStatusResult }>();
 
+/**
+ * Sent on every measurement request. Some RPC hosts sit behind a proxy that refuses
+ * generic library user agents (HTTP 403), so SkyNet identifies itself instead of relying on the runtime default.
+ */
+export const PQ_FETCH_USER_AGENT = 'SkyNet-PQ-status/1.0 (+https://skynet.xdcindia.com)';
+
 async function getJson(url: string, init?: RequestInit): Promise<any> {
-  const res = await fetch(url, { ...init, signal: AbortSignal.timeout(8000), cache: 'no-store' });
+  const headers = new Headers(init?.headers);
+  if (!headers.has('User-Agent')) headers.set('User-Agent', PQ_FETCH_USER_AGENT);
+  const res = await fetch(url, { ...init, headers, signal: AbortSignal.timeout(8000), cache: 'no-store' });
   if (!res.ok) throw new Error(`${new URL(url).pathname} -> HTTP ${res.status}`);
   return res.json();
 }
@@ -274,6 +307,40 @@ export async function measureRegistry(url: string, kr: NonNullable<ChainPqDecl['
   return summarizeRegistry(kr, at, validators.length, records);
 }
 
+const PROBE_TTL_MS = 10 * 60_000;
+const probeCache = new Map<string, { at: number; value: PrecompileMeasure }>();
+
+const flipBit = (hex: string, byte: number): string => {
+  const at = byte * 2;
+  return hex.slice(0, at) + (parseInt(hex.slice(at, at + 2), 16) ^ 1).toString(16).padStart(2, '0') + hex.slice(at + 2);
+};
+const answer = (w: unknown): boolean | null =>
+  typeof w !== 'string' || !/^0x[0-9a-f]{64}$/i.test(w) ? null : /^0x0{63}1$/i.test(w) ? true : /^0x0{64}$/i.test(w) ? false : null;
+
+/** eth_call input for a precompile: pk ‖ sig ‖ msg. `tampered` flips one bit of signature byte 10. */
+export function precompileInput(vector: string, tampered: boolean): string {
+  const v = PRECOMPILE_VECTORS[vector];
+  if (!v) throw new Error(`no precompile vector ${vector}`);
+  return '0x' + v.pk + (tampered ? flipBit(v.sig, 10) : v.sig) + v.msg;
+}
+
+/**
+ * Call each declared verify precompile with a known-valid and a tampered vector, at `latest`.
+ * Cached 10 min per endpoint: the answer only changes with a client upgrade, and the payloads are large.
+ */
+export async function measurePrecompiles(url: string, probes: NonNullable<ChainPqDecl['verifyPrecompiles']>, head: number, now = Date.now()): Promise<PrecompileMeasure> {
+  const hit = probeCache.get(url);
+  if (hit && now - hit.at < PROBE_TTL_MS) return hit.value;
+  const calls: [string, unknown[]][] = [];
+  for (const p of probes) for (const bad of [false, true]) calls.push(['eth_call', [{ to: p.address, data: precompileInput(p.vector, bad) }, 'latest']]);
+  const out = await rpcBatch(url, calls);
+  // An RPC error (undefined result) is not a verifier answer: fail the probe instead of reading it as one.
+  if (out.some((w) => w === undefined)) throw new Error('eth_call returned an error');
+  const value: PrecompileMeasure = { blockNumber: head, probes: probes.map((p, i) => ({ address: p.address, label: p.label, valid: answer(out[2 * i]), tampered: answer(out[2 * i + 1]) })) };
+  probeCache.set(url, { at: now, value });
+  return value;
+}
+
 export async function getPqStatus(chainId: number, now = new Date()): Promise<PqStatusResult> {
   const hit = cache.get(chainId);
   if (hit && now.getTime() - hit.at < TTL_MS) return hit.value;
@@ -309,7 +376,17 @@ export async function getPqStatus(chainId: number, now = new Date()): Promise<Pq
     try { registry = await measureRegistry(rpcUrl, decl.keyRegistry, el.blockNumber); }
     catch (e: any) { registryWhy = `registry read failed: ${e.message}`; errors.push(registryWhy); }
   }
-  const value = buildPqStatus({ chainId, decl, beacon, el, beaconWhy, elWhy, registry, registryWhy, now, errors });
+  let precompiles: PrecompileMeasure | null = null;
+  let precompilesWhy: string | undefined;
+  const pcDecl = decl?.layers.contract_verifiers;
+  if (rpcUrl && el && decl?.verifyPrecompiles) {
+    if (pcDecl?.scheduledAtBlock != null && el.blockNumber < pcDecl.scheduledAtBlock) precompilesWhy = `head ${el.blockNumber.toLocaleString('en-US')} is before the precompile block ${pcDecl.scheduledAtBlock.toLocaleString('en-US')}`;
+    else {
+      try { precompiles = await measurePrecompiles(rpcUrl, decl.verifyPrecompiles, el.blockNumber, now.getTime()); }
+      catch (e: any) { precompilesWhy = `precompile probe failed: ${e.message}`; errors.push(precompilesWhy); }
+    }
+  }
+  const value = buildPqStatus({ chainId, decl, beacon, el, beaconWhy, elWhy, registry, registryWhy, precompiles, precompilesWhy, now, errors });
   cache.set(chainId, { at: now.getTime(), value });
   return value;
 }

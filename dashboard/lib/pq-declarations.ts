@@ -24,6 +24,15 @@ export interface LayerDecl {
 
 import type { KeyRegistryDecl } from './pq-key-registry';
 
+/** A verify precompile SkyNet can probe with eth_call: a known-answer vector (valid, then tampered). */
+export interface VerifyPrecompileDecl {
+  /** 20-byte precompile address. */
+  address: string;
+  /** Key into PRECOMPILE_VECTORS (lib/pq-precompile-vectors.ts). */
+  vector: string;
+  label: string;
+}
+
 export interface ChainPqDecl {
   chainId: number;
   /** 'beacon' chains are measured over the beacon API; 'xdpos' have no measurer yet. */
@@ -32,6 +41,8 @@ export interface ChainPqDecl {
   beaconEnvKey?: string;
   /** XDPoS chains with an on-chain PQ role-key registry: validator_keys is measured over eth_getStorageAt. */
   keyRegistry?: KeyRegistryDecl;
+  /** Verify precompiles: contract_verifiers is measured by eth_call of a valid and a tampered vector. */
+  verifyPrecompiles?: VerifyPrecompileDecl[];
   layers: Partial<Record<PqLayer, LayerDecl>>;
 }
 
@@ -74,13 +85,19 @@ export const PQ_DECLARATIONS: Record<number, ChainPqDecl> = {
       roles: ['Seal', 'Vote', 'Timeout', 'SignTx'], requiredRoles: ['Seal', 'Vote', 'Timeout'],
       algs: { 2: 'ml-dsa-65' },
     },
+    verifyPrecompiles: [
+      { address: '0x0000000000000000000000000000000000000113', vector: 'ml-dsa-65', label: 'ML-DSA-65' },
+      { address: '0x0000000000000000000000000000000000000115', vector: 'slh-dsa-sha2-128s', label: 'SLH-DSA-SHA2-128s' },
+    ],
     layers: {
       validator_keys: { scheme: 'ml-dsa-65', scheduledAtBlock: 0, note: 'ML-DSA-65 role keys (Seal, Vote, Timeout) registered at genesis, enforced as hybrid from block 2700' },
       block_signature: { scheme: 'ml-dsa-65', scheduledAtBlock: 2700, note: 'hybrid ECDSA + ML-DSA-65 block seal' },
       attestation_aggregation: { scheme: 'ml-dsa-65', scheduledAtBlock: 2701, note: 'hybrid ECDSA + ML-DSA-65 QC signatures (QC in extraData); first hybrid QC in block 2701' },
       execution_transactions: { scheme: 'ecdsa', note: 'user transactions are ECDSA only; the PQ transaction type is not enabled' },
       contract_verifiers: { scheme: 'ml-dsa-65', scheduledAtBlock: 1801, note: 'ML-DSA-65 / SLH-DSA verify precompiles (FIPS 204 / 205)' },
-      rpc_tls: { scheme: 'ml-kem', note: 'X25519MLKEM768 hybrid key exchange; certificates are classical' },
+      // Declared from the network configuration and the nodes' own metrics (operator-reported). A PQ handshake cannot be observed over the public RPC.
+      p2p_handshake: { scheme: 'ml-kem', note: 'active: hybrid X25519MLKEM768 handshake on every node, peers connect over it with no classical fallback (operator-reported node metrics)' },
+      rpc_tls: { scheme: 'ml-kem', note: 'hybrid key exchange (group X25519MLKEM768) with classical certificates' },
     },
   },
 };
