@@ -65,6 +65,8 @@ export interface RegistryMeasure {
   /** Validators holding an active key in every required role. */
   covered: number;
   required: readonly string[];
+  /** Set when the validator list came from an older epoch-switch header because the newer ones carry none. */
+  validatorsFromBlock?: number;
 }
 
 /** records[v][role][k] -> header record (or null). */

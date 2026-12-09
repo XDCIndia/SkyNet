@@ -46,6 +46,8 @@ export interface PqStatusResult {
   chip: PqChip;
   rows: PqRow[];
   forkSpec: Record<string, string>;
+  /** Where forkSpec came from: read from the beacon API, or declared for the chain. */
+  forkSpecSource: 'beacon' | 'declared' | null;
   measuredAt: string;
   errors: string[];
 }
@@ -165,7 +167,7 @@ export function buildPqStatus(args: {
           const n = (v: number) => v.toLocaleString('en-US');
           const roleTxt = kr.roles.map((r) => `${r} ${m.perRole[r] ?? 0}`).join(', ');
           const ev: PqRow['evidence'] = {
-            value: `${n(m.total)} registered PQ keys for ${n(m.validators)} validators (${roleTxt}); ${n(m.covered)}/${n(m.validators)} hold ${m.required.join(' + ')}`,
+            value: `${n(m.total)} registered PQ keys for ${n(m.validators)} validators (${roleTxt}); ${n(m.covered)}/${n(m.validators)} hold ${m.required.join(' + ')}${m.validatorsFromBlock != null ? `; validator list from epoch-switch block ${n(m.validatorsFromBlock)} (newer epoch-switch headers carry no list)` : ''}`,
             source: 'measured', origin: `eth_getStorageAt registry ${kr.address} (block ${n(m.blockNumber)}, epoch ${n(m.epoch)})`, measuredAt: at,
           };
           const d = ld ? SCHEMES[ld.scheme] : undefined;
@@ -239,7 +241,7 @@ export function buildPqStatus(args: {
     }
   });
   return {
-    chainId, chip: chipOf(rows), rows, forkSpec: beacon?.spec ?? {}, measuredAt: at, errors: args.errors ?? [],
+    chainId, chip: chipOf(rows), rows, forkSpec: beacon?.spec ?? decl?.forkSpec ?? {}, forkSpecSource: beacon ? 'beacon' : decl?.forkSpec ? 'declared' : null, measuredAt: at, errors: args.errors ?? [],
   };
 }
 
@@ -292,19 +294,45 @@ async function widenTxWindow(url: string, el: ElMeasure): Promise<void> {
   el.txFrom = from;
 }
 
-/** Read the role-key registry at (head - 2): validators from the latest epoch-switch header, then one batch of header words. */
+/** Validator list per endpoint and epoch: it cannot change inside an epoch, and a look-back is ten large headers. */
+const validatorMemo = new Map<string, { cp: number; validators: string[]; from: number }>();
+
+/** Older epochs to search for a validator list when the newest epoch-switch headers carry none. */
+const EPOCH_LOOKBACK = 8;
+
+/**
+ * Read the role-key registry at (head - 2): validators from the latest epoch-switch header that lists any,
+ * then one batch of header words. The two newest epoch-switch headers are fetched first; only when both are
+ * empty (a client that stopped writing the list into them) does it search back up to EPOCH_LOOKBACK more epochs,
+ * and the result then says which block the list came from.
+ */
 export async function measureRegistry(url: string, kr: NonNullable<ChainPqDecl['keyRegistry']>, head: number): Promise<RegistryMeasure> {
   const at = Math.max(0, head - 2);
   const cp = at - (at % kr.epochLength);
-  const heads = await rpcBatch(url, [cp, Math.max(0, cp - kr.epochLength)].map((n) => ['eth_getBlockByNumber', ['0x' + n.toString(16), false]] as [string, unknown[]]));
-  const validators = parseValidators(heads[0]?.validators).length ? parseValidators(heads[0]?.validators) : parseValidators(heads[1]?.validators);
-  if (!validators.length) throw new Error('no validator set in the epoch-switch headers');
+  const memo = validatorMemo.get(url);
+  const header = (n: number) => ['eth_getBlockByNumber', ['0x' + n.toString(16), false]] as [string, unknown[]];
+  const first = [cp, cp - kr.epochLength].filter((n) => n >= 0);
+  let validators: string[] = memo?.cp === cp ? memo.validators : [];
+  let from = memo?.cp === cp ? memo.from : cp;
+  if (!validators.length) {
+    const heads = await rpcBatch(url, first.map(header));
+    for (let i = 0; i < first.length && !validators.length; i++) { validators = parseValidators(heads[i]?.validators); from = first[i]!; }
+  }
+  if (!validators.length) {
+    const older = Array.from({ length: EPOCH_LOOKBACK }, (_, i) => cp - (i + 2) * kr.epochLength).filter((n) => n >= 0);
+    const more = older.length ? await rpcBatch(url, older.map(header)) : [];
+    for (let i = 0; i < older.length && !validators.length; i++) { validators = parseValidators(more[i]?.validators); from = older[i]!; }
+  }
+  if (!validators.length) throw new Error('no validator set in the epoch-switch headers checked');
+  validatorMemo.set(url, { cp, validators, from });
   const calls: [string, unknown[]][] = [];
   for (const v of validators) for (let r = 0; r < kr.roles.length; r++) for (let k = 0; k < REGISTRY_RECORDS; k++) calls.push(['eth_getStorageAt', [kr.address, recordSlot(v, r, k), '0x' + at.toString(16)]]);
   const words = await rpcBatch(url, calls);
   let i = 0;
   const records: (RoleRecord | null)[][][] = validators.map(() => kr.roles.map(() => Array.from({ length: REGISTRY_RECORDS }, () => decodeHeader(words[i++]))));
-  return summarizeRegistry(kr, at, validators.length, records);
+  const m = summarizeRegistry(kr, at, validators.length, records);
+  if (from !== cp) m.validatorsFromBlock = from;
+  return m;
 }
 
 const PROBE_TTL_MS = 10 * 60_000;

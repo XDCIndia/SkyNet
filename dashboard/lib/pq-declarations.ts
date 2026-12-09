@@ -43,6 +43,8 @@ export interface ChainPqDecl {
   keyRegistry?: KeyRegistryDecl;
   /** Verify precompiles: contract_verifiers is measured by eth_call of a valid and a tampered vector. */
   verifyPrecompiles?: VerifyPrecompileDecl[];
+  /** Declared activation heights shown as the panel's "Fork spec" on chains with no beacon spec (checked against `layers` in tests). */
+  forkSpec?: Record<string, string>;
   layers: Partial<Record<PqLayer, LayerDecl>>;
 }
 
@@ -85,6 +87,7 @@ export const PQ_DECLARATIONS: Record<number, ChainPqDecl> = {
       roles: ['Seal', 'Vote', 'Timeout', 'SignTx'], requiredRoles: ['Seal', 'Vote', 'Timeout'],
       algs: { 2: 'ml-dsa-65' },
     },
+    forkSpec: { PQ_PRECOMPILE_BLOCK: '1801', PQ_SEAL_HYBRID_BLOCK: '2700', PQ_QC_HYBRID_BLOCK: '2701', EPOCH_LENGTH: '900' },
     verifyPrecompiles: [
       { address: '0x0000000000000000000000000000000000000113', vector: 'ml-dsa-65', label: 'ML-DSA-65' },
       { address: '0x0000000000000000000000000000000000000115', vector: 'slh-dsa-sha2-128s', label: 'SLH-DSA-SHA2-128s' },
