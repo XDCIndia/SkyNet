@@ -34,4 +34,16 @@ describe('sortWithPins', () => {
     const r = sortWithPins(nodes, new Set(['c']), (x) => x.name, 'block', 'desc', rank);
     expect(r.map((x) => x.name)).toEqual(['c', 'd', 'b', 'a']);
   });
+  it('keeps at-tip rows in a stable name order across block advances', () => {
+    const tipA = [n('zeta', 1000), n('alpha', 999), n('mid', 1001), n('lag', 900)];
+    const tipB = [n('alpha', 1003), n('mid', 1002), n('zeta', 1004), n('lag', 901)];
+    const order = (xs: typeof tipA) => sortWithPins(xs, new Set(), (x) => x.name, 'block', 'desc').map((x) => x.name);
+    expect(order(tipA)).toEqual(['alpha', 'mid', 'zeta', 'lag']);
+    expect(order(tipB)).toEqual(['alpha', 'mid', 'zeta', 'lag']);
+  });
+  it('computes the tip per chain', () => {
+    const c = (name: string, blockNumber: number, chainId: number) => ({ ...n(name, blockNumber), chainId });
+    const r = sortWithPins([c('b51', 85_000_000, 51), c('a2040', 600_000, 2040), c('c51', 84_999_999, 51)], new Set(), (x) => x.name, 'block', 'desc');
+    expect(r.map((x) => x.name)).toEqual(['b51', 'c51', 'a2040']);
+  });
 });

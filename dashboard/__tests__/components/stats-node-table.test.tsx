@@ -624,6 +624,19 @@ describe('block + behind merged column (#913)', () => {
     const html = renderToString(<StatsNodeTable nodes={nodes} bestBlocks={{ 50: 100 }} pageSize={25} />);
     expect(html).toContain('10<!-- --> behind');
   });
+
+  it('keeps the Block cell at a fixed line count across pushes: lag within the at-tip band is not shown', () => {
+    const lines = (blockNumber: number) => {
+      const html = renderToString(
+        <StatsNodeTable nodes={[makeNode({ name: 'n', chainId: 50, blockNumber })]} bestBlocks={{ 50: 100 }} pageSize={25} />
+      );
+      const cell = html.slice(html.indexOf('data-label="Block"'));
+      return { behind: html.includes('behind'), spans: (cell.slice(0, cell.indexOf('</td>')).match(/class="block/g) ?? []).length };
+    };
+    expect(lines(98).behind).toBe(false); // 2 behind = at tip
+    expect(lines(98).spans).toBe(lines(100).spans);
+    expect(lines(90).spans).toBe(lines(100).spans); // a real lag shares the age line
+  });
 });
 
 // ===========================================================================

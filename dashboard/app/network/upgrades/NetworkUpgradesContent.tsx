@@ -20,7 +20,7 @@ interface ChainTip {
   historicalPeriodMs: number | null;
 }
 
-function formatEta(ms: number): string {
+export function formatEta(ms: number): string {
   const min = Math.round(ms / 60_000);
   if (min < 60) return `~${min} min`;
   const h = Math.round(min / 60);
@@ -51,6 +51,7 @@ export default function NetworkUpgradesContent({ initialChainId }: { initialChai
   const [chainId, setChainId] = useState<number>(
     initialChainId && getNetworkSchedule(initialChainId) ? initialChainId : 50
   );
+  const schedule = getNetworkSchedule(chainId)!;
   const [tip, setTip] = useState<ChainTip | null>(null);
 
   useEffect(() => {
@@ -72,7 +73,6 @@ export default function NetworkUpgradesContent({ initialChainId }: { initialChai
     window.dispatchEvent(new Event('skynet:network-change'));
   };
 
-  const schedule = getNetworkSchedule(chainId)!;
   const tipBlock = tip?.lastBlockNumber ?? null;
   const blockMs = tip?.historicalPeriodMs ?? DEFAULT_BLOCK_MS;
   const rows = [...schedule.upgrades].sort(
@@ -94,7 +94,7 @@ export default function NetworkUpgradesContent({ initialChainId }: { initialChai
       </div>
 
       <div className="flex flex-wrap gap-2 mb-6" role="tablist" aria-label="Network">
-        {NETWORK_UPGRADES.map((n) => (
+        {[...NETWORK_UPGRADES, ...(schedule.isDefault ? [schedule] : [])].map((n) => (
           <button
             key={n.chainId}
             role="tab"
@@ -114,6 +114,11 @@ export default function NetworkUpgradesContent({ initialChainId }: { initialChai
       <div className="card-xdc overflow-hidden mb-6">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-4 text-xs text-[var(--text-muted)]">
           <span>
+            {schedule.isDefault && (
+              <span className="mr-2 px-2 py-0.5 rounded-full border border-[var(--border-input)]" title="No hand-checked schedule for this chain; the genesis file decides the real heights">
+                default profile
+              </span>
+            )}
             Chain tip:{' '}
             <span className="text-[var(--text-primary)]">
               {tipBlock !== null ? tipBlock.toLocaleString() : 'unknown'}
@@ -149,6 +154,7 @@ export default function NetworkUpgradesContent({ initialChainId }: { initialChai
                   <td className="py-2 pr-4 text-[var(--text-primary)]">
                     {u.name}
                     {u.alias && <span className="ml-1 text-[var(--text-muted)]">({u.alias})</span>}
+                    {u.pq && <span className="ml-2 px-1.5 py-0.5 rounded-xl border border-[var(--accent-blue)] text-[var(--accent-blue)]">PQ</span>}
                   </td>
                   <td className="py-2 pr-4 text-[var(--text-muted)]">
                     {u.kind === 'ethereum' ? 'Ethereum' : 'XDC'}

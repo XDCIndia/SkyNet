@@ -66,6 +66,7 @@ export function parseNodeTablePrefs(raw: string | null | undefined): NodeTablePr
 
 interface Sortable {
   name: string;
+  chainId?: number | null;
   blockNumber: number | null;
   peers: number | null;
   pending?: number | null;
@@ -75,10 +76,20 @@ interface Sortable {
   lastSeen?: string | null;
 }
 
-function sortValue(n: Sortable, key: NodeSortKey): number | string | null {
+/**
+ * Nodes this many blocks or fewer behind their chain's tip sort as "at tip"
+ * (equal), so in-sync rows stop leapfrogging each other on every 2 s block
+ * and keep a stable, name-ordered position a viewer can track.
+ */
+export const AT_TIP_LAG = 3;
+
+function sortValue(n: Sortable, key: NodeSortKey, tips: Map<string, number>): number | string | null {
   switch (key) {
-    case 'block':
-      return n.blockNumber;
+    case 'block': {
+      if (n.blockNumber == null) return null;
+      const tip = tips.get(String(n.chainId ?? '')) ?? n.blockNumber;
+      return tip - n.blockNumber <= AT_TIP_LAG ? tip : n.blockNumber;
+    }
     case 'name':
       return n.name.toLowerCase();
     case 'peers':
@@ -111,6 +122,24 @@ export function sortWithPins<T extends Sortable>(
   rankOf?: (n: T) => number
 ): T[] {
   const dir = sortDir === 'asc' ? 1 : -1;
+  const tips = new Map<string, number>();
+  if (sortKey === 'block') {
+    for (const n of nodes) {
+      if (n.blockNumber == null) continue;
+      const c = String(n.chainId ?? '');
+      if (n.blockNumber > (tips.get(c) ?? -Infinity)) tips.set(c, n.blockNumber);
+    }
+  }
+  // Ties (incl. every at-tip row) fall back to name, then row key, never to the
+  // push order of the latest payload, which reshuffled rows on every broadcast.
+  const tieBreak = (a: T, b: T): number => {
+    const na = a.name.toLowerCase();
+    const nb = b.name.toLowerCase();
+    if (na !== nb) return na < nb ? -1 : 1;
+    const ka = keyOf(a);
+    const kb = keyOf(b);
+    return ka < kb ? -1 : ka > kb ? 1 : 0;
+  };
   return [...nodes].sort((a, b) => {
     const pa = pinned.has(keyOf(a));
     const pb = pinned.has(keyOf(b));
@@ -120,13 +149,13 @@ export function sortWithPins<T extends Sortable>(
       const rb = rankOf(b);
       if (ra !== rb) return ra - rb;
     }
-    const va = sortValue(a, sortKey);
-    const vb = sortValue(b, sortKey);
-    if (va == null && vb == null) return 0;
+    const va = sortValue(a, sortKey, tips);
+    const vb = sortValue(b, sortKey, tips);
+    if (va == null && vb == null) return tieBreak(a, b);
     if (va == null) return 1;
     if (vb == null) return -1;
     if (va < vb) return -dir;
     if (va > vb) return dir;
-    return 0;
+    return tieBreak(a, b);
   });
 }

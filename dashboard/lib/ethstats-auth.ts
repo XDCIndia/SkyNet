@@ -24,7 +24,15 @@ export interface Queryable {
   ): Promise<{ rows: Array<Record<string, unknown>> }>;
 }
 
-export type HelloAuthMode = 'shared' | 'keyed';
+export type HelloAuthMode = 'shared' | 'keyed' | 'public';
+
+/**
+ * The public-tier login word. It is not a credential: the xone.sh installer
+ * (xOne.Sh#323) sends it by default so new nodes can report without a shared
+ * secret. A session using it can only report names that hold no active
+ * per-node key, so it can never take over a keyed node.
+ */
+export const PUBLIC_LOGIN = 'public';
 
 export interface HelloAuthDecision {
   ok: boolean;
@@ -42,7 +50,12 @@ export interface HelloAuthDecision {
    * availability) — see the decision table below.
    */
   keyStateError?: boolean;
-  reason?: 'invalid-secret' | 'name-registered' | 'shared-secret-disabled' | 'denylisted';
+  reason?:
+    | 'invalid-secret'
+    | 'name-registered'
+    | 'shared-secret-disabled'
+    | 'denylisted'
+    | 'key-state-unavailable';
 }
 
 export interface HelloAuthOptions {
@@ -58,6 +71,13 @@ export interface HelloAuthOptions {
    * every reporter (incl. the community fleet, #479) has a per-node key.
    */
   sharedSecretDisabled?: boolean;
+  /**
+   * Accept the public-tier login `public` (see PUBLIC_LOGIN) for names that
+   * hold no active per-node key. Default ON; the server turns it off with
+   * ETHSTATS_PUBLIC_LOGIN=0. Independent of sharedSecretDisabled, because the
+   * public tier is not the shared secret.
+   */
+  publicLogin?: boolean;
 }
 
 export interface HelloAuthInput {
@@ -95,6 +115,11 @@ SELECT
  * Decision table (options from #586):
  *  - presented secret matches the node's own active key for (name, chain)
  *      → keyed (works even when the shared secret is disabled/unset)
+ *  - presented secret is the public-tier login and publicLogin is on
+ *      → public if the name holds no active key; rejected 'name-registered'
+ *        if it does (always, whatever enforceKeyedNames says); rejected
+ *        'key-state-unavailable' if the lookup failed (fail CLOSED here,
+ *        unlike the shared secret, because `public` is not a secret)
  *  - presented secret matches the shared secret, but sharedSecretDisabled
  *      → rejected 'shared-secret-disabled'
  *  - presented secret matches the shared secret, enforceKeyedNames is on and
@@ -154,6 +179,15 @@ export async function resolveHelloAuth(
 
   if (keyMatch) {
     return { ok: true, mode: 'keyed', keyStateError };
+  }
+  if (options.publicLogin !== false && validateSecret(input.secret, PUBLIC_LOGIN)) {
+    if (keyStateError) {
+      return { ok: false, reason: 'key-state-unavailable', keyStateError };
+    }
+    if (hasKey) {
+      return { ok: false, reason: 'name-registered', keyStateError };
+    }
+    return { ok: true, mode: 'public', sharedOnKeyedName: false, keyStateError };
   }
   const sharedOk =
     Boolean(input.sharedSecretsRaw) &&

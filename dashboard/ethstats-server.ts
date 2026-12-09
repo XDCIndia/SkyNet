@@ -83,6 +83,11 @@ const ENFORCE_KEYED_NAMES = process.env.ETHSTATS_ENFORCE_KEYED_NAMES !== '0';
 // #586: full cutover switch — refuse the shared secret for ALL names once
 // every reporter (incl. the community fleet, blocked on #479) has a key.
 const SHARED_SECRET_DISABLED = process.env.ETHSTATS_DISABLE_SHARED_SECRET === '1';
+// Public-tier login: the xone.sh installer sends the word `public` so new
+// nodes can report without a shared secret. Default ON; set
+// ETHSTATS_PUBLIC_LOGIN=0 to refuse it. A `public` session can only report
+// names that hold no per-node key (lib/ethstats-auth.ts).
+const PUBLIC_LOGIN_ENABLED = process.env.ETHSTATS_PUBLIC_LOGIN !== '0';
 // Per-connection message token bucket (#550): one authed connection used to be
 // able to drive unbounded concurrent DB writes against a pool of max:5.
 // Legit nodes send a block every ~2s + stats/latency every few seconds, so
@@ -109,7 +114,9 @@ if (!SECRETS_RAW) {
   process.stderr.write(JSON.stringify({
     timestamp: new Date().toISOString(), level: 'warn',
     service: 'skynet-ethstats',
-    message: 'ETHSTATS_WS_SECRET is not set — ALL connections will be REJECTED (fail-closed)',
+    message: PUBLIC_LOGIN_ENABLED
+      ? 'ETHSTATS_WS_SECRET is not set — shared-secret connections will be REJECTED; only the public login and per-node keys are accepted'
+      : 'ETHSTATS_WS_SECRET is not set — ALL connections will be REJECTED (fail-closed)',
   }) + '\n');
 }
 
@@ -134,9 +141,20 @@ function jsonLog(level: LogLevel, message: string, context?: Record<string, unkn
 // Database pool
 // =============================================================================
 
+// ~150 reporters' ingest writes share this pool. At max:5 the writes queued
+// inside the process faster than they drained: 3.5 GB RSS and node/tip data
+// 79 min behind after 8 h (2026-11-14). 20 keeps up; Postgres allows 100.
 const pool = new Pool({
   connectionString: DATABASE_URL as string,
-  max: 5,
+  max: parseInt(process.env.ETHSTATS_DB_POOL_MAX || '20'),
+  idleTimeoutMillis: 30_000,
+});
+// Hello auth gets its own pool: on the shared max:5 pool every hello queued
+// behind ~110 nodes' ingest writes (8.5 s to 'ready' measured), and clients
+// with a 10 s login deadline (xOneTS) never got in.
+const authPool = new Pool({
+  connectionString: DATABASE_URL as string,
+  max: 2,
   idleTimeoutMillis: 30_000,
 });
 
@@ -290,7 +308,7 @@ async function handleMessage(ws: EthstatsSocket, raw: string): Promise<void> {
     // impersonation. A node may instead hello with its own api_keys key,
     // bound to (name, chain); auth_mode is logged for the #586 cutover.
     const auth = await resolveHelloAuth(
-      pool,
+      authPool,
       {
         secret: String(hp.secret ?? ''),
         name: rec.name,
@@ -301,6 +319,7 @@ async function handleMessage(ws: EthstatsSocket, raw: string): Promise<void> {
       {
         enforceKeyedNames: ENFORCE_KEYED_NAMES,
         sharedSecretDisabled: SHARED_SECRET_DISABLED,
+        publicLogin: PUBLIC_LOGIN_ENABLED,
       },
     );
     if (!auth.ok) {
@@ -316,7 +335,9 @@ async function handleMessage(ws: EthstatsSocket, raw: string): Promise<void> {
             ? 'shared secret disabled — node key required'
             : auth.reason === 'denylisted'
               ? 'denied'
-              : 'invalid secret';
+              : auth.reason === 'key-state-unavailable'
+                ? 'try again later'
+                : 'invalid secret';
       ws.close(1008, closeReason);
       return;
     }
@@ -588,6 +609,7 @@ function main(): void {
     primusPingDisabled: true, // primus pings are no longer sent (reth flapping fix)
     deprecatedPrimusPingMs: PRIMUS_PING_MS,
     secretsConfigured: SECRETS_RAW.split('|').filter(Boolean).length,
+    publicLogin: PUBLIC_LOGIN_ENABLED,
     db: (DATABASE_URL as string).replace(/:[^:@]+@/, ':***@'),
   });
 
@@ -598,7 +620,7 @@ function main(): void {
       s.close(1001, 'server shutting down');
     });
     wss.close(() => {
-      pool.end().then(() => process.exit(0)).catch(() => process.exit(1));
+      Promise.all([pool.end(), authPool.end()]).then(() => process.exit(0)).catch(() => process.exit(1));
     });
   };
 

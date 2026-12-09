@@ -5,6 +5,7 @@ import {
   computeClientCoverage,
   findSuperminorityRisk,
   KNOWN_CLIENT_KEYS,
+  parseClient,
   SUPERMINORITY_THRESHOLD_PCT,
   type ClientDiversityEntry,
 } from '@/lib/clients';
@@ -451,5 +452,74 @@ describe('computeClientCoverage', () => {
   it('xOne is a known client key with a stable, non-hardcoded accent color', () => {
     expect(KNOWN_CLIENT_KEYS).toContain('xone');
     expect(clientAccentColor('xone')).toMatch(/^var\(--[a-z0-9-]+\)$/);
+  });
+});
+
+describe('xone-rs (Rust xOne) vs xone (xOneGo) identity', () => {
+  const rust = 'xOne/v0.1.0-46e87696-12112026/linux-x86_64/rustc1.94.0';
+  const go = 'xOne/v1.4.2-c131cc8f-10112026/linux-amd64/go1.25.0';
+
+  it('splits the shared "xOne/" version prefix on the runtime token', () => {
+    expect(parseClient(rust).key).toBe('xone-rs');
+    expect(parseClient(rust, 'geth').key).toBe('xone-rs'); // ethstats catch-all yields
+    expect(parseClient(go).key).toBe('xone');
+    expect(parseClient(go, 'geth').key).toBe('xone');
+    expect(parseClient(rust).version).toBe('v0.1.0-46e87696-12112026');
+  });
+
+  it('accepts an explicit client_type and keeps xone unchanged', () => {
+    expect(parseClient(null, 'xone-rs').key).toBe('xone-rs');
+    expect(parseClient(null, 'xone').key).toBe('xone');
+    expect(parseClient(null, 'xone').name).toBe('xOne');
+  });
+
+  it('is a known client with its own accent', () => {
+    expect(KNOWN_CLIENT_KEYS).toContain('xone-rs');
+    expect(clientAccentColor('xone-rs')).not.toBe(clientAccentColor('xone'));
+  });
+});
+
+describe('xone-ts (TypeScript xOne) identity', () => {
+  const ts = 'xOneTS/v0.1.0-7769e7ec-12112026/linux-x86_64/bun1.4.0';
+
+  it('maps the xOneTS version prefix and client_type to xone-ts', () => {
+    expect(parseClient(ts).key).toBe('xone-ts');
+    expect(parseClient(ts, 'geth').key).toBe('xone-ts'); // ethstats catch-all yields
+    expect(parseClient(ts).version).toBe('v0.1.0-7769e7ec-12112026');
+    expect(parseClient(null, 'xone-ts').key).toBe('xone-ts');
+    expect(parseClient(ts).name).toBe('xOne (TS)');
+  });
+
+  it('is a known client with its own accent', () => {
+    expect(KNOWN_CLIENT_KEYS).toContain('xone-ts');
+    expect(clientAccentColor('xone-ts')).not.toBe(clientAccentColor('xone-rs'));
+  });
+});
+
+describe('xone-c (C++ xOne) and xone-py (Python xOne) identity', () => {
+  const c = 'xOneC/v0.1.0-3331a4fb-13112026/linux-x86_64/clang22.1.8';
+  const py = 'xOnePy/v0.1.0-c9507642-13112026/linux-x86_64/cpython3.13.12';
+
+  it('maps the version prefix and client_type to xone-c', () => {
+    expect(parseClient(c).key).toBe('xone-c');
+    expect(parseClient(c, 'geth').key).toBe('xone-c'); // ethstats catch-all yields
+    expect(parseClient(c).version).toBe('v0.1.0-3331a4fb-13112026');
+    expect(parseClient(null, 'xone-c').key).toBe('xone-c');
+    expect(parseClient(c).name).toBe('xOne (C++)');
+  });
+
+  it('maps the version prefix and client_type to xone-py', () => {
+    expect(parseClient(py).key).toBe('xone-py');
+    expect(parseClient(py, 'geth').key).toBe('xone-py');
+    expect(parseClient(py).version).toBe('v0.1.0-c9507642-13112026');
+    expect(parseClient(null, 'xone-py').key).toBe('xone-py');
+    expect(parseClient(py).name).toBe('xOne (Py)');
+  });
+
+  it('are known clients with distinct accents', () => {
+    expect(KNOWN_CLIENT_KEYS).toContain('xone-c');
+    expect(KNOWN_CLIENT_KEYS).toContain('xone-py');
+    const accents = ['xone', 'xone-rs', 'xone-ts', 'xone-c', 'xone-py'].map(clientAccentColor);
+    expect(new Set(accents).size).toBe(5);
   });
 });

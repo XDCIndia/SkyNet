@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { useI18n } from '@/components/I18nProvider';
 import DashboardLayout from '@/components/DashboardLayout';
@@ -574,6 +575,18 @@ export default function StatsPageContent({
             <p>{chartChainId != null ? `Chain ${chartChainId} · Live node and consensus data` : 'A live view of every reporting chain'}</p>
           </div>
           <div className="flex flex-col gap-3">
+            <Link
+              href={`/stats/observatory${selected === 'all' ? '' : `?net=${selected}`}`}
+              className="text-sm font-medium text-[var(--accent-blue)] underline-offset-4 hover:underline"
+            >
+              Open XDC Observatory →
+            </Link>
+            <Link
+              href={`/network/blocks${selected === 'all' ? '' : `?net=${selected}`}`}
+              className="text-sm font-medium text-[var(--accent-blue)] underline-offset-4 hover:underline"
+            >
+              Blocks and block size →
+            </Link>
             <label className="stats-network-control">
               Network
               <select aria-label="Network" value={selected} onChange={event => handleNetworkChange(parseNetParam(event.target.value))}>
@@ -802,4 +815,5 @@ export default function StatsPageContent({
     </DashboardLayout>
   );
 }
+
 

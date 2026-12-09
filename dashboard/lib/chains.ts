@@ -36,6 +36,8 @@ export interface ChainConfig {
    * ('' when no env-configured endpoint is known — callers fall back).
    */
   rpcEnvKey: string;
+  /** #1267: env var holding the beacon (CL) API base URL; absent = no CL size. */
+  beaconEnvKey?: string;
   /** Blocks per XDPoS epoch (gap-block / checkpoint cadence). */
   epochLength: number;
   /** Minimum QC signatures for a valid quorum (2/3 of masternodeCount + 1). */
@@ -214,6 +216,54 @@ const REGISTRY: Record<number, ChainConfig> = {
     features: { xdpos: true, masternodes: true, explorer: false },
     masternodeSnapshotRpc: true,
     favourite: false,
+  },
+  // XDC QNet devnet 5051 (XDPoS V2, PQ hybrid QC from block 2700). 4 genesis
+  // masternodes, epoch 900 (genesis config). Needs a registry entry so that
+  // /api/v1/chain/blocks and /block accept the id and the indexer follows it.
+  5051: {
+    chainId: 5051,
+    network: 'chain-5051',
+    name: 'XDC QNet (PQ devnet)',
+    symbol: 'XDC',
+    rpcEnvKey: 'XDC_QNET5051_RPC_URL',
+    epochLength: 900,
+    quorum: 3,
+    masternodeCount: 4,
+    explorerBaseUrl: null,
+    features: { xdpos: true, masternodes: true, explorer: false },
+    favourite: true,
+  },
+  // #1267: ethPandaOps pq-devnet-2 (post-quantum devnet, Lighthouse CL + Reth EL).
+  // Not XDPoS: epoch/quorum/masternode numbers below are placeholders from the
+  // fallback defaults, never verified (constantsVerified absent).
+  708091750: {
+    chainId: 708091750,
+    network: 'chain-708091750',
+    name: 'PQ Devnet 2',
+    symbol: 'ETH',
+    rpcEnvKey: 'PQ_DEVNET2_RPC_URL',
+    beaconEnvKey: 'PQ_DEVNET2_BEACON_URL',
+    epochLength: 900,
+    quorum: 73,
+    masternodeCount: 108,
+    explorerBaseUrl: null,
+    features: { xdpos: false, masternodes: false, explorer: false },
+    favourite: true,
+  },
+  // ethPandaOps pq-devnet-1. Not XDPoS: same placeholder caveat as 708091750.
+  701522068: {
+    chainId: 701522068,
+    network: 'chain-701522068',
+    name: 'PQ Devnet 1',
+    symbol: 'ETH',
+    rpcEnvKey: 'PQ_DEVNET1_RPC_URL',
+    beaconEnvKey: 'PQ_DEVNET1_BEACON_URL',
+    epochLength: 900,
+    quorum: 73,
+    masternodeCount: 108,
+    explorerBaseUrl: null,
+    features: { xdpos: false, masternodes: false, explorer: false },
+    favourite: true,
   },
 };
 

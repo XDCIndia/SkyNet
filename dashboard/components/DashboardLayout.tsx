@@ -10,6 +10,7 @@ import ConnectionIndicator from './ui/ConnectionIndicator';
 import WorkspaceHeader from './WorkspaceHeader';
 import LegacyDashboardLayout from './legacy/LegacyDashboardLayout';
 import { isNewPath } from '@/lib/new-workspace';
+import ExperienceSwitcher from './ExperienceSwitcher';
 
 interface DashboardLayoutProps {
   children: React.ReactNode;
@@ -31,11 +32,21 @@ export default function DashboardLayout({
   if (isNewPath(pathname)) return (
     <WorkspaceContext.Provider value={true}>{children}</WorkspaceContext.Provider>
   );
+  // The latest public monitor has its own compact header. Retained versions
+  // continue to use their existing shells and operator navigation.
+  if (pathname === '/' || pathname === '/stats/observatory') return (
+    <WorkspaceContext.Provider value={true}>
+      <div className="min-h-screen bg-[var(--bg-body)]">
+        <SkipLink />
+        <main id="main-content" tabIndex={-1} className="focus:outline-none">{children}</main>
+      </div>
+    </WorkspaceContext.Provider>
+  );
   // /old/* serves the pre-#1240 UI (old shell + theme). The context flag stops
   // any nested DashboardLayout from re-wrapping it.
   if (pathname.startsWith('/old')) return (
     <WorkspaceContext.Provider value={true}>
-      <LegacyDashboardLayout>{children}</LegacyDashboardLayout>
+      <LegacyDashboardLayout><div className="mb-5"><ExperienceSwitcher current="v1" /></div>{children}</LegacyDashboardLayout>
     </WorkspaceContext.Provider>
   );
   // Shared reports and public status pages keep their own main landmark and

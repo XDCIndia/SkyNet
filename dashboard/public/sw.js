@@ -1,7 +1,12 @@
 // XDC SkyNet Service Worker
 // Provides offline support and background sync for PWA
 
-const CACHE_NAME = 'xdc-skynet-v2';
+// Cache name is versioned per build: the page registers this worker as
+// `/sw.js?v=<BUILD_SHA>`, so a new deploy = a new worker URL = a fresh install
+// whose activate() purges every cache that isn't this build's. Falls back to a
+// static tag when registered without ?v (e.g. direct hit).
+const BUILD = new URL(self.location.href).searchParams.get('v') || 'v2';
+const CACHE_NAME = `xdc-skynet-${BUILD}`;
 const STATIC_ASSETS = [
   '/',
   '/explorer',
