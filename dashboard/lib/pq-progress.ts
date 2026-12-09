@@ -136,7 +136,7 @@ const rankOf = (s: Stage) => (STAGES as readonly string[]).indexOf(s) + 1;
 /** Issue that introduced a chain's own fork schedule. */
 const SCHEDULE_ISSUE: Record<number, number> = { 5051: 1269 };
 
-interface PlanItem { level: Level | null; title: string; note: string; block: number; pq: boolean; source: Source }
+interface PlanItem { level: Level | 'apps' | null; title: string; note: string; block: number; pq: boolean; source: Source }
 
 /**
  * Schedules that exist only in an issue (no NETWORK_UPGRADES entry yet).
@@ -154,8 +154,9 @@ const ISSUE_PLANS: Record<number, { issue: number; items: Omit<PlanItem, 'source
   },
 };
 
-const LAYER_LEVEL: Partial<Record<PqLayer, Level>> = {
-  execution_transactions: 'accounts', block_signature: 'consensus', validator_keys: 'consensus', attestation_aggregation: 'consensus',
+// Accounts = a PQ account/tx type users can move funds to. A protocol verifier (precompile, opcode) is Apps (PQ Tracker method).
+const LAYER_LEVEL: Partial<Record<PqLayer, PlanItem['level']>> = {
+  execution_transactions: 'accounts', contract_verifiers: 'apps', block_signature: 'consensus', validator_keys: 'consensus', attestation_aggregation: 'consensus',
 };
 
 /** PQ plan items for a chain: own fork schedule, then declarations, then issue-only plans. */
@@ -168,8 +169,8 @@ function planItems(chainId: number): PlanItem[] {
     if (!u.pq || u.block === null) continue;
     const layer = decl.find(([, d]) => d.scheduledAtBlock === u.block)?.[0];
     items.push({
-      // ponytail: name regex only when no declaration ties the row to a layer; add a `level` field to NetworkUpgrade if a third PQ row kind appears.
-      level: (layer && LAYER_LEVEL[layer]) ?? (/consensus/i.test(u.name) ? 'consensus' : 'accounts'),
+      // ponytail: name regex only when no declaration ties the row to a layer; add a `level` field to NetworkUpgrade if more PQ row kinds appear.
+      level: (layer && LAYER_LEVEL[layer]) ?? (/consensus/i.test(u.name) ? 'consensus' : /precompile|opcode/i.test(u.name) ? 'apps' : null),
       title: u.name, note: u.note ?? '', block: u.block, pq: true,
       source: { kind: 'schedule', label: `Fork schedule, chain ${chainId}${issue ? ` (#${issue})` : ''}`, href: `/network/upgrades?net=${chainId}`, issue },
     });
@@ -199,6 +200,8 @@ function plannedCell(item: PlanItem, tier: Tier, tip: number | null): StageCell 
   return cell('Draft spec', `Block ${n(item.block)}`, `${where} ${tip === null ? 'SkyNet has no tip for this chain, so activation is not confirmed.' : `Observed tip ${n(tip)}; ${n(item.block - tip)} blocks to go.`}`, item.source);
 }
 
+const firstItem = (items: PlanItem[], level: PlanItem['level']) => items.filter((i) => i.level === level).sort((a, b) => a.block - b.block)[0];
+
 function levelCell(level: Level, chainId: number, tier: Tier, tip: number | null, items: PlanItem[], status: PqStatusResult | undefined): StageCell {
   const row = (l: PqLayer) => status?.rows.find((r) => r.layer === l);
   const main = row(level === 'consensus' ? 'block_signature' : 'execution_transactions');
@@ -212,7 +215,7 @@ function levelCell(level: Level, chainId: number, tier: Tier, tip: number | null
       : `Transactions: ${measured.evidence.value}`;
     return cell(TIER_STAGE[tier], 'Measured', `${what}. Scheme: ${measured.scheme ?? 'not identified'}${measured.status === 'PQ' ? '' : ' (non-standard parameters)'}.`, src(measured));
   }
-  const item = items.filter((i) => i.level === level).sort((a, b) => a.block - b.block)[0];
+  const item = firstItem(items, level);
   if (item) return plannedCell(item, tier, tip);
   if (measured?.status === 'Classical') {
     return cell('Classical', 'Measured', `${level === 'consensus' ? 'Block signature' : 'Transactions'}: ${measured.evidence.value} (${measured.scheme ?? 'classical'}). No schedule or declaration for a post-quantum route.`, src(measured));
@@ -252,10 +255,11 @@ export function buildPqProgress(args: {
 
     const untracked = (detail: string) => cell('Not tracked', 'No evidence', detail, NONE);
     const generic = untracked('SkyNet has no measurement, declaration or schedule for this dimension.');
+    const apps = firstItem(items, 'apps');
     const cells: Record<DimKey, StageCell> = {
       accounts: levelCell('accounts', chainId, tier, tip, items, status),
       consensus: levelCell('consensus', chainId, tier, tip, items, status),
-      oldKeys: generic, apps: generic, data: generic, proofs: generic, bridges: generic,
+      oldKeys: generic, apps: apps ? plannedCell(apps, tier, tip) : generic, data: generic, proofs: generic, bridges: generic,
       network: chainId in PQ_DECLARATIONS ? untracked('P2P handshake and RPC TLS are not measurable from SkyNet.') : generic,
     };
 

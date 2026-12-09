@@ -53,7 +53,7 @@ describe('5051 registry + PQ status', () => {
     expect(b.evidence.source).toBe('measured');
     expect(b.evidence.value).toContain('3 × 3,374 B');
     expect(r.chip).toBe('PQ: consensus');
-    expect(PQ_DECLARATIONS[5051]!.layers.execution_transactions!.scheduledAtBlock).toBe(1801);
+    expect(PQ_DECLARATIONS[5051]!.layers.contract_verifiers!.scheduledAtBlock).toBe(1801);
     expect(PQ_DECLARATIONS[5051]!.layers.validator_keys!.scheme).toBe('ml-dsa-65');
   });
   it('classical QC before block 2700 is not flagged as a mismatch', () => {

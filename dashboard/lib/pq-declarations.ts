@@ -5,11 +5,11 @@
  */
 export type PqLayer =
   | 'block_signature' | 'validator_keys' | 'attestation_aggregation'
-  | 'execution_transactions' | 'p2p_handshake' | 'rpc_tls';
+  | 'execution_transactions' | 'contract_verifiers' | 'p2p_handshake' | 'rpc_tls';
 
 export const PQ_LAYERS: readonly PqLayer[] = [
   'block_signature', 'validator_keys', 'attestation_aggregation',
-  'execution_transactions', 'p2p_handshake', 'rpc_tls',
+  'execution_transactions', 'contract_verifiers', 'p2p_handshake', 'rpc_tls',
 ];
 
 export interface LayerDecl {
@@ -60,12 +60,14 @@ export const PQ_DECLARATIONS: Record<number, ChainPqDecl> = {
   20210: { chainId: 20210, kind: 'xdpos', layers: {} },
   // Per #1269: pqBlock 1801, pqConsensusBlock 2700 (genesis config), 4 genesis
   // validators with ML-DSA-65 role keys. Measured over the public eth RPC.
+  // The 1801 precompiles are a protocol verifier for contracts (PQ Tracker "Apps"),
+  // not a PQ account/tx type: execution_transactions stays undeclared until one ships.
   5051: {
     chainId: 5051, kind: 'xdpos',
     rpcEnvKey: 'XDC_QNET5051_RPC_URL',
     layers: {
       validator_keys: { scheme: 'ml-dsa-65', scheduledAtBlock: 0, note: 'ML-DSA-65 role keys registered at genesis' },
-      execution_transactions: { scheme: 'ml-dsa-65', scheduledAtBlock: 1801, note: 'ML-DSA-65 precompiles (FIPS 204)' },
+      contract_verifiers: { scheme: 'ml-dsa-65', scheduledAtBlock: 1801, note: 'ML-DSA-65 / SLH-DSA verify precompiles (FIPS 204 / 205)' },
       block_signature: { scheme: 'ml-dsa-65', scheduledAtBlock: 2700, note: 'hybrid ECDSA + ML-DSA-65 consensus (QC in extraData)' },
     },
   },
