@@ -4,6 +4,9 @@ import { PQ_DECLARATIONS } from '@/lib/pq-declarations';
 import { buildPqStatus, getPqStatus } from '@/lib/pq-status';
 import { v2Extra } from '../helpers/xdpos-v2-extra';
 
+// rpc_tls is read from the probe store, not the RPC: no database in these tests, so no stored probe.
+vi.mock('@/lib/pq-layer-store', () => ({ latestProbes: vi.fn(async () => []) }));
+
 const KR = PQ_DECLARATIONS[5051]!.keyRegistry!;
 const V = ['0xd3d9bb00acea28df04634a5dfe3bf22b7daee928', '0x4a69c0b6907d7c55bdef72b534a185152eab06cf', '0xb6ce445e55423cf39f7434a5a2035d3880928bed', '0xe212c5f178dbb510e2cdf41335e3e4ae7f3da00e'];
 // header word: alg 2, valid_from_epoch 3, valid_to 0

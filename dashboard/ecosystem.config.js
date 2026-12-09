@@ -16,6 +16,12 @@
  * It seeds from XDC_BOOTNODES / the built-in XDC list and skynet.bootnodes and writes
  * skynet.p2p_peers. Verify rows afterwards; see docs/P2P-CRAWLER.md.
  *
+ * skynet-pqprobe is OPT-IN as well: only added to `apps` when PQ_PROBE_ENABLED=true. It is the rpc_tls active probe
+ * (pq-probe-worker.ts). It needs Node 24 or newer (OpenSSL 3.5 can offer X25519MLKEM768); set PQ_PROBE_NODE to that binary's
+ * absolute path (default: `node` on PATH, which must already be 24+). The other apps keep their own Node. Start it explicitly:
+ *   PQ_PROBE_ENABLED=true PQ_PROBE_NODE=/path/to/node24 npx pm2 start ecosystem.config.js --only skynet-pqprobe
+ * Targets come from XDC_QNET5051_RPC_URL plus PQ_TLS_TARGETS (chainId:label=https://host,...). See docs/PQ-RPC-TLS-PROBE.md.
+ *
  * Secrets are NEVER hardcoded here. This config LOADS them from the env files
  * itself (.env, then .env.local layered on top), so every process gets the same
  * configuration regardless of which shell pm2 was invoked from.
@@ -135,6 +141,34 @@ if (pick('P2P_CRAWLER_ENABLED', 'false') === 'true') {
     },
     out_file: path.join(cwd, 'logs', 'p2p-crawler.out.log'),
     error_file: path.join(cwd, 'logs', 'p2p-crawler.err.log'),
+    log_date_format: 'YYYY-MM-DD HH:mm:ss Z',
+    merge_logs: true,
+  });
+}
+
+if (pick('PQ_PROBE_ENABLED', 'false') === 'true') {
+  optInApps.push({
+    name: 'skynet-pqprobe',
+    // Runs under its own Node (>= 24): tsx is launched by that binary, so the probe's OpenSSL is 3.5. The other apps are untouched.
+    script: 'node_modules/tsx/dist/cli.mjs',
+    interpreter: pick('PQ_PROBE_NODE', 'node'),
+    args: ['pq-probe-worker.ts'],
+    cwd,
+    instances: 1,
+    exec_mode: 'fork',
+    autorestart: true,
+    max_restarts: 10,
+    min_uptime: '30s',
+    max_memory_restart: '256M',
+    kill_timeout: 5000,
+    env: {
+      ...baseEnv,
+      PQ_PROBE_INTERVAL_MS: pick('PQ_PROBE_INTERVAL_MS', '300000'),
+      PQ_PROBE_REGION: pick('PQ_PROBE_REGION', 'default'),
+      PQ_TLS_TARGETS: pick('PQ_TLS_TARGETS', ''),
+    },
+    out_file: path.join(cwd, 'logs', 'pqprobe.out.log'),
+    error_file: path.join(cwd, 'logs', 'pqprobe.err.log'),
     log_date_format: 'YYYY-MM-DD HH:mm:ss Z',
     merge_logs: true,
   });
