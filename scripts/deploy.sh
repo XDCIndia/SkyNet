@@ -32,6 +32,9 @@
 set -euo pipefail
 umask 077
 
+# Resolve before any cd: $0 is relative when run as `bash scripts/deploy.sh`.
+SCRIPT_DIR="$(dirname "$(realpath "$0")")"
+
 # ---------------------------------------------------------------------------
 # Configuration (all overridable via environment)
 # ---------------------------------------------------------------------------
@@ -221,7 +224,7 @@ run_smoke_test() {
   section "Stage 5: Smoke test"
 
   local smoke_script
-  smoke_script="$(dirname "$(realpath "$0")")/smoke-test.sh"
+  smoke_script="${SCRIPT_DIR}/smoke-test.sh"
 
   if [[ ! -f "${smoke_script}" ]]; then
     error "smoke-test.sh not found at ${smoke_script}"
