@@ -86,6 +86,21 @@ describe('scheduleFromGenesis (#1266)', () => {
     expect(r.schedule.upgrades.find((u) => u.name === 'Prague')).toMatchObject({ block: null, timestamp: 1_700_000_000, alias: 'Pectra' });
   });
 
+  it('labels the PQ accounts and QC-pruning forks of chain 20250', () => {
+    const r = ok({
+      ...CONFIG_20200,
+      chainId: 20250,
+      XDPoS: { ...XDPOS, pqTxBlock: 1, pqQCPruneBlock: 16200 },
+    });
+    expect(r.schedule.upgrades.find((u) => u.block === 1 && u.kind === 'xdc' && u.name.startsWith('PQ accounts')))
+      .toMatchObject({ name: 'PQ accounts (ML-DSA transactions + verify precompiles)' });
+    expect(r.schedule.upgrades.find((u) => u.name === 'PQ QC signature pruning'))
+      .toMatchObject({ kind: 'xdc', block: 16200 });
+    expect(blockOf(r, 'PQ consensus (ML-DSA votes / QC / TC)')).toBe(3150);
+    expect(forkStatusOf(r.schedule, 16200).active?.name).toBe('PQ QC signature pruning');
+    expect(forkStatusOf(r.schedule, 16199).next?.name).toBe('PQ QC signature pruning');
+  });
+
   it('accepts a bare config object and a full genesis file', () => {
     expect(extractGenesisConfig(CONFIG_20200)).toBe(CONFIG_20200);
     expect(extractGenesisConfig({ config: CONFIG_20200, alloc: {} })).toBe(CONFIG_20200);

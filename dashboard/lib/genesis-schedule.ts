@@ -16,6 +16,8 @@
  *  - A block >= 999,999,999 is the XDC "disabled" sentinel: not scheduled.
  *  - XDPoS: `v2.switchBlock` = XDPoS V2 switch; `pqConsensusBlock` = PQ consensus,
  *    and the PQ key registry is deployed 2 epochs earlier (node Finalize rule).
+ *    `pqTxBlock` (PQ accounts) and `pqQCPruneBlock` (prunable QC signatures)
+ *    are labelled through KNOWN.
  */
 import type { NetworkSchedule, NetworkUpgrade, UpgradeKind } from '@/lib/network-upgrades';
 
@@ -72,6 +74,15 @@ const KNOWN: Record<string, KnownFork> = {
   tipUpgradeReward: { name: 'TIPUpgradeReward', kind: 'xdc' },
   tipUpgradePenalty: { name: 'TIPUpgradePenalty', kind: 'xdc' },
   tipEpochHalving: { name: 'TIPEpochHalving', kind: 'xdc' },
+  // Post-quantum XDPoS forks (XDCIndia/XDC-PQ-devnet), read from config.XDPoS.
+  pqTx: {
+    name: 'PQ accounts (ML-DSA transactions + verify precompiles)', kind: 'xdc',
+    note: 'Transaction type 0x50 signed with ML-DSA-44 from PQ addresses; verify precompiles 0x…0120 (ML-DSA-44), 0x…0113 (ML-DSA-65), 0x…0115 (SLH-DSA)',
+  },
+  pqQCPrune: {
+    name: 'PQ QC signature pruning', kind: 'xdc',
+    note: 'QCs carry SigRoot and the block hash leaves out QC signatures, so nodes run with --pq.qcprune can drop them after the retain window',
+  },
 };
 
 /** Keys that end in Block/Time but are not forks. */
