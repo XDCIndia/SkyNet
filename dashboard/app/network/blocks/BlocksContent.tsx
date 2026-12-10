@@ -24,6 +24,8 @@ interface BlockRow {
   elSizeBytes: number | null;
   clSizeBytes: number | null;
   extraDataBytes?: number | null;
+  /** Server-side decode of XDPoS V2 extraData (the extraData field is only a 33-byte preview). */
+  extraDecoded?: string | null;
   qc?: { certifies: number; signatures: number; sigBytes: number | null; kind: 'ecdsa' | 'hybrid' | 'mixed' | 'unknown' } | null;
 }
 
@@ -119,7 +121,7 @@ export default function BlocksContent({ initialChainId }: { initialChainId: numb
           </thead>
           <tbody>
             {blocks.slice(0, TABLE_ROWS).map((b) => {
-              const extra = decodeExtraData(b.extraData) ?? describeV2ExtraData(b.extraData);
+              const extra = decodeExtraData(b.extraData) ?? b.extraDecoded ?? describeV2ExtraData(b.extraData);
               const pct = gasPct(b.gasUsed, b.gasLimit);
               return (
                 <tr key={b.number} className="border-t border-[var(--border-subtle)]">
