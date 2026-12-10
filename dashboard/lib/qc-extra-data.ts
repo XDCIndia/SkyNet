@@ -87,3 +87,36 @@ export function parseV2Rounds(hex: string | null | undefined): V2Rounds | null {
 export function isEpochSwitchByRound(r: V2Rounds, epochLength: number): boolean {
   return r.qcRound < r.round - (r.round % epochLength);
 }
+
+/**
+ * Human-readable XDPoS V2 extraData: version, header round, the QC (block, round, signature count,
+ * size and kind) and the gap number, plus the total size. Null for anything that is not V2.
+ * Example: "V2 · round 65,640 · QC block 65,490 (round 65,639) · 5 × 3,374 B hybrid · gap 63,450 · 16,943 B".
+ */
+export function describeV2ExtraData(hex: string | null | undefined): string | null {
+  if (!hex || !/^0x([0-9a-fA-F]{2})+$/.test(hex)) return null;
+  try {
+    const b = Uint8Array.from(hex.slice(2).match(/../g)!.map((h) => parseInt(h, 16)));
+    if (b[0] !== 2) return null;
+    const [top] = dec(b, 1);
+    if (!Array.isArray(top) || top.length < 2 || !Array.isArray(top[1])) return null;
+    const round = toNum(top[0]);
+    const qc = top[1] as Rlp[];
+    const info = qc[0];
+    const sigs = qc[1];
+    if (round === null || !Array.isArray(info) || !Array.isArray(sigs)) return null;
+    const qcBlock = toNum(info[2]);
+    const qcRound = toNum(info[1]);
+    const gap = toNum(qc[2]);
+    if (qcBlock === null || qcRound === null) return null;
+    const lens = sigs.map((s) => (s instanceof Uint8Array ? s.length : -1));
+    const uniq = [...new Set(lens)];
+    const kind = uniq.length === 1 && uniq[0] === HYBRID_SIG ? 'hybrid' : uniq.length === 1 && uniq[0] === ECDSA_SIG ? 'ECDSA' : 'mixed';
+    const sigPart = sigs.length === 0 ? 'no signatures'
+      : uniq.length === 1 ? `${sigs.length} × ${uniq[0]!.toLocaleString('en-US')} B ${kind}`
+      : `${sigs.length} signatures (${lens.map((l) => l.toLocaleString('en-US')).join(', ')} B) ${kind}`;
+    const n = (v: number) => v.toLocaleString('en-US');
+    return [`V2`, `round ${n(round)}`, `QC block ${n(qcBlock)} (round ${n(qcRound)})`, sigPart,
+      gap !== null ? `gap ${n(gap)}` : null, `${n(b.length)} B`].filter(Boolean).join(' · ');
+  } catch { return null; }
+}
