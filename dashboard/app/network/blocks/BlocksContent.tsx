@@ -8,6 +8,7 @@ import { fetchJson } from '@/lib/api-client';
 import { ICON_CARD } from '@/lib/design-tokens';
 import { chainLabel } from '@/lib/chains';
 import { decodeExtraData, fmtKiB, gasPct } from '@/lib/block-view';
+import { describeV2ExtraData } from '@/lib/qc-extra-data';
 
 interface BlockRow {
   number: number;
@@ -118,7 +119,7 @@ export default function BlocksContent({ initialChainId }: { initialChainId: numb
           </thead>
           <tbody>
             {blocks.slice(0, TABLE_ROWS).map((b) => {
-              const extra = decodeExtraData(b.extraData);
+              const extra = decodeExtraData(b.extraData) ?? describeV2ExtraData(b.extraData);
               const pct = gasPct(b.gasUsed, b.gasLimit);
               return (
                 <tr key={b.number} className="border-t border-[var(--border-subtle)]">
