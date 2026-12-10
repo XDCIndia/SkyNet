@@ -4,7 +4,7 @@ export const dynamic = 'force-dynamic';
 import { getChainConfig, hasRegistryEntry } from '@/lib/chains';
 import { queryChainBlocks } from '@/lib/chain-indexer';
 import { beaconUrlForChain } from '@/lib/beacon-size';
-import { parseQcFromExtraData } from '@/lib/qc-extra-data';
+import { parseQcFromExtraData, describeV2ExtraData } from '@/lib/qc-extra-data';
 
 /** Keep the first 33 bytes of extraData: enough for vanity text; the QC is parsed server-side (XDPoS V2 extraData is ~10 KB on PQ chains). */
 const EXTRA_PREVIEW_CHARS = 66;
@@ -57,6 +57,8 @@ export async function GET(request: NextRequest) {
           blobCount: num(r.blob_count),
           extraData: typeof r.extra_data === 'string' ? r.extra_data.slice(0, EXTRA_PREVIEW_CHARS) : null,
           extraDataBytes: typeof r.extra_data === 'string' ? Math.max(0, (r.extra_data.length - 2) / 2) : null,
+          // The preview above is cut to 33 bytes, so decode V2 extraData here, from the full value.
+          extraDecoded: typeof r.extra_data === 'string' ? describeV2ExtraData(r.extra_data) : null,
           qc: qc && { certifies: qc.certifies, signatures: qc.signatures, sigBytes: qc.sigLens[0] ?? null, kind: qc.kind },
           slot: num(r.slot),
           elSizeBytes: num(r.size_bytes),
