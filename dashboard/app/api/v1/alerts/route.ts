@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { queryAll } from '@/lib/db';
-import { authenticateRequest, unauthorizedResponse, hasPermission, requirePermission } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, authFailureResponse, hasPermission, requirePermission } from '@/lib/auth';
 import { withErrorHandling, NotFoundError, ValidationError as ApiValidationError } from '@/lib/errors';
 import { validateBody, AlertSchema, AlertNotifySchema } from '@/lib/validation';
 import { logger } from '@/lib/logger';
@@ -26,7 +26,7 @@ async function getHandler(request: NextRequest) {
   // Security: Authenticate request to protect sensitive alert/incident data
   const auth = await authenticateRequest(request);
   if (!auth.valid) {
-    return unauthorizedResponse(auth.error);
+    return authFailureResponse(auth);
   }
 
   const { searchParams } = new URL(request.url);
@@ -113,7 +113,7 @@ async function getHandler(request: NextRequest) {
 async function postHandler(request: NextRequest) {
   const auth = await authenticateRequest(request);
   if (!auth.valid) {
-    return unauthorizedResponse(auth.error);
+    return authFailureResponse(auth);
   }
   const denied = requirePermission(auth, 'admin');
   if (denied) return denied;

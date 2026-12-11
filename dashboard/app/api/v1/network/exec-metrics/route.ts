@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
-import { authenticateRequest, unauthorizedResponse, isDashboardReadRequest } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, authFailureResponse, isDashboardReadRequest } from '@/lib/auth';
 import { execMetricsPercentiles, type QueryFn } from '@/lib/db/queries/node-exec-metrics';
 
 const MAX_HOURS = 168;
@@ -15,7 +15,7 @@ export async function GET(request: NextRequest) {
   try {
     if (!isDashboardReadRequest(request)) {
       const auth = await authenticateRequest(request);
-      if (!auth.valid) return unauthorizedResponse(auth.error);
+      if (!auth.valid) return authFailureResponse(auth);
     }
     const h = Number.parseInt(new URL(request.url).searchParams.get('hours') ?? '', 10);
     const hours = Number.isFinite(h) ? Math.min(MAX_HOURS, Math.max(1, h)) : 24;

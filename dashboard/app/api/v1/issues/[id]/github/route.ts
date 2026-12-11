@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { queryAll } from '@/lib/db';
 import { withErrorHandling } from '@/lib/errors';
-import { authenticateRequest, unauthorizedResponse, requirePermission } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, authFailureResponse, requirePermission } from '@/lib/auth';
 import { logger } from '@/lib/logger';
 import { z } from 'zod';
 import { createGitHubIssue, ISSUES_REPO } from '@/lib/github';
@@ -92,7 +92,7 @@ ${issue.description || 'No description provided.'}
 async function postHandler(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const auth = await authenticateRequest(request);
   if (!auth.valid) {
-    return unauthorizedResponse(auth.error);
+    return authFailureResponse(auth);
   }
   const denied = requirePermission(auth, 'admin');
   if (denied) return denied;

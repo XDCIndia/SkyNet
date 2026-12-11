@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 export const dynamic = 'force-dynamic';
 
 import { queryAll } from '@/lib/db';
-import { authenticateRequest, unauthorizedResponse, isDashboardReadRequest } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, authFailureResponse, isDashboardReadRequest } from '@/lib/auth';
 import {
   buildClientAdoption,
   firstSeenKey,
@@ -28,7 +28,7 @@ export async function GET(request: NextRequest) {
     if (!isDashboardReadRequest(request)) {
       const auth = await authenticateRequest(request);
       if (!auth.valid) {
-        return unauthorizedResponse(auth.error);
+        return authFailureResponse(auth);
       }
     }
 

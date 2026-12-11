@@ -12,7 +12,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import { authenticateRequest, unauthorizedResponse, forbiddenResponse } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, authFailureResponse, forbiddenResponse } from '@/lib/auth';
 import { query } from '@/lib/db';
 import { insertLogBatch, isMissingLogTable, logBatchSchema } from '@/lib/log-store';
 import { logger } from '@/lib/logger';
@@ -20,7 +20,7 @@ import { logger } from '@/lib/logger';
 export async function POST(request: NextRequest): Promise<NextResponse> {
   const auth = await authenticateRequest(request);
   if (!auth.valid) {
-    return unauthorizedResponse(auth.error);
+    return authFailureResponse(auth);
   }
 
   let rawBody: unknown;

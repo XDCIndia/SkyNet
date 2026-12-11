@@ -8,7 +8,7 @@
  */
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { authenticateRequest, unauthorizedResponse, requirePermission } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, authFailureResponse, requirePermission } from '@/lib/auth';
 import { ValidationError, withErrorHandling } from '@/lib/errors';
 import {
   escapeKindForChannel,
@@ -40,7 +40,7 @@ const PreviewSchema = z.object({
 
 async function postHandler(request: NextRequest, ctx: Ctx) {
   const auth = await authenticateRequest(request);
-  if (!auth.valid) return unauthorizedResponse(auth.error);
+  if (!auth.valid) return authFailureResponse(auth);
   const denied = requirePermission(auth, 'admin');
   if (denied) return denied;
 

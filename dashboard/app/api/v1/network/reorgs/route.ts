@@ -6,7 +6,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import { authenticateRequest, unauthorizedResponse, isDashboardReadRequest } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, authFailureResponse, isDashboardReadRequest } from '@/lib/auth';
 import { listReorgs } from '@/lib/reorg-events';
 import { logger } from '@/lib/logger';
 
@@ -22,7 +22,7 @@ function intParam(sp: URLSearchParams, key: string): number | undefined | null {
 export async function GET(request: NextRequest): Promise<NextResponse> {
   if (!isDashboardReadRequest(request)) {
     const auth = await authenticateRequest(request);
-    if (!auth.valid) return unauthorizedResponse(auth.error);
+    if (!auth.valid) return authFailureResponse(auth);
   }
 
   const sp = request.nextUrl.searchParams;

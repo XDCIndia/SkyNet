@@ -6,7 +6,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import { authenticateRequest, unauthorizedResponse, isDashboardReadRequest, notFoundResponse } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, authFailureResponse, isDashboardReadRequest, notFoundResponse } from '@/lib/auth';
 import { getMarketplaceListing } from '@/lib/marketplace';
 
 export const dynamic = 'force-dynamic';
@@ -16,7 +16,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     if (!isDashboardReadRequest(request)) {
       const auth = await authenticateRequest(request);
       if (!auth.valid) {
-        return unauthorizedResponse(auth.error);
+        return authFailureResponse(auth);
       }
     }
 

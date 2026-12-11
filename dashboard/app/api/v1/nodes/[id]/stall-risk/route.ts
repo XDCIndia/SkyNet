@@ -1,7 +1,7 @@
 import { V1_STALL_RISK_RECENT_SQL, V1_STALL_RISK_SAMPLES_SQL } from '@/lib/db/queries/node-metrics';
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
-import { authenticateRequest, unauthorizedResponse, isDashboardReadRequest, notFoundResponse } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, authFailureResponse, isDashboardReadRequest, notFoundResponse } from '@/lib/auth';
 import { assessStallRisk, median, type MetricSample } from '@/lib/stall-predictor';
 
 // UUID regex validator per RFC 4122
@@ -31,7 +31,7 @@ export async function GET(
     if (!isAnon) {
       auth = await authenticateRequest(request);
       if (!auth.valid) {
-        return unauthorizedResponse(auth.error);
+        return authFailureResponse(auth);
       }
     }
 

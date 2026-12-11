@@ -1,7 +1,7 @@
 import { V1_NODE_RECENT_METRIC_SQL } from '@/lib/db/queries/node-metrics';
 import { NextRequest, NextResponse } from 'next/server';
 import { query, withTransaction } from '@/lib/db';
-import { authenticateRequest, hasPermission, unauthorizedResponse, forbiddenResponse } from '@/lib/auth';
+import { authenticateRequest, hasPermission, unauthorizedResponse, authFailureResponse, forbiddenResponse } from '@/lib/auth';
 import { auditLog, extractRequestMeta } from '@/services/audit-log';
 
 // DELETE /api/v1/nodes/[id] - Remove a node (deactivate/delete)
@@ -16,7 +16,7 @@ export async function DELETE(
     // Authenticate request
     const auth = await authenticateRequest(request);
     if (!auth.valid) {
-      return unauthorizedResponse(auth.error);
+      return authFailureResponse(auth);
     }
     if (!hasPermission(auth, 'admin')) {
       return forbiddenResponse('Admin access required');

@@ -1,29 +1,24 @@
 -- dashboard/lib/db/schema.sql
 --
--- #795: regenerated via `npm run schema:dump` against a database built
--- FROM SCRATCH by `npm run db:migrate` (migrations 001-223, no gaps skipped
--- except the intentionally-unused id 222). Covers every table/view/function/
--- index the current migration set produces — the previous copy of this file
--- (committed 2026-05-29) only covered migrations 001-015 and had drifted
--- for 200+ migrations without anyone noticing, because CI's schema-drift
--- gate (.github/workflows/ci.yml, job migration-smoke) diffs exactly this
--- file against a fresh migration run and would have caught it, but CI has
--- been dead repo-wide on a billing block.
+-- Regenerated from a migration-built local SkyNet database (skynet schema)
+-- using the canonical pg_dump flags:
+--   pg_dump -U skynet -d skynet --schema-only --no-owner --no-privileges --schema=skynet
 --
--- db:init:legacy loads this file directly for emergency recovery — it is
--- deprecated in favor of `npm run db:migrate` and should only be used when
--- migrations themselves cannot run.
+-- Migration status at regeneration (read-only check): 207 applied, 0 pending;
+-- latest applied migration: 303_stats_nodes_fresh_head.
+-- Regenerate after any schema-changing migration:
+--   1. Build/apply migrations on a clean DB: npm run db:migrate
+--   2. Dump: npm run schema:dump (or equivalent pg_dump with the flags above)
+--   3. Keep this header accurate; remove pg_dump 16+ \restrict/\unrestrict lines if present.
 --
--- Regenerate this file the same way after any migration that changes shape:
---   1. createdb <throwaway>, npm run db:migrate against it
---   2. pg_dump --schema-only --no-owner --no-privileges --schema=skynet
---   3. drop the \restrict/\unrestrict lines pg_dump 16+ emits (version-
---      specific, breaks older psql clients) and this header comment.
+-- db:init:legacy loads this file directly for emergency recovery only; the
+-- canonical migration path is `npm run db:migrate`.
 --
-
 --
 -- PostgreSQL database dump
 --
+
+\restrict 3Qto6fj5j1wPUacrEHw6HxqvJkSkqbvs2BgsgoQw8Ewbg07hhoP4HV9XkqNPoXa
 
 -- Dumped from database version 16.14
 -- Dumped by pg_dump version 16.14
@@ -113,7 +108,26 @@ CREATE FUNCTION skynet.rollup_node_metrics_1h(p_older_than interval DEFAULT '24:
     AS $$
 DECLARE
   v_rows BIGINT;
+  v_since TIMESTAMPTZ;
 BEGIN
+  -- Lower bound: only re-aggregate buckets at or after the newest one already
+  -- rolled up (minus one hour of overlap, so a partially-filled boundary bucket
+  -- is recomputed and the ON CONFLICT upsert corrects it).
+  --
+  -- Without this the GROUP BY scanned every row older than p_older_than on
+  -- EVERY hourly run — 34.4M rows and growing ~6.5M/day. It crossed
+  -- DB_STATEMENT_TIMEOUT (30s) and then could not recover: each failure let
+  -- the backlog grow, making the next attempt more expensive. Observed stalled
+  -- from 2026-07-31 to 2026-08-03 with 'canceling statement due to statement
+  -- timeout' every hour.
+  --
+  -- COALESCE to the table minimum on an empty warm tier so a fresh install
+  -- still performs its initial full rollup.
+  SELECT COALESCE(MAX(bucket) - INTERVAL '1 hour',
+                  (SELECT MIN(collected_at) FROM skynet.node_metrics))
+    INTO v_since
+    FROM skynet.node_metrics_hourly;
+
   INSERT INTO skynet.node_metrics_hourly (
     node_id, bucket, sample_count,
     avg_block_height, max_block_height,
@@ -184,6 +198,7 @@ BEGIN
       MAX(collected_at) AS last_sample_at
     FROM skynet.node_metrics
     WHERE collected_at < date_trunc('hour', NOW()) - p_older_than
+      AND collected_at >= v_since
     GROUP BY node_id, date_trunc('hour', collected_at)
   ) s
   LEFT JOIN skynet.node_metrics_hourly h
@@ -250,7 +265,7 @@ SET default_table_access_method = heap;
 -- Name: admin_audit_log; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.admin_audit_log (
+CREATE TABLE skynet.admin_audit_log (
     id bigint NOT NULL,
     org_id uuid,
     actor text NOT NULL,
@@ -293,7 +308,7 @@ ALTER SEQUENCE skynet.admin_audit_log_id_seq OWNED BY skynet.admin_audit_log.id;
 -- Name: alert_channels; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.alert_channels (
+CREATE TABLE skynet.alert_channels (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     name character varying(100) NOT NULL,
     channel_type character varying(20) NOT NULL,
@@ -302,7 +317,11 @@ CREATE TABLE IF NOT EXISTS skynet.alert_channels (
     created_at timestamp with time zone DEFAULT now(),
     updated_at timestamp with time zone DEFAULT now(),
     min_severity character varying(10) DEFAULT 'info'::character varying NOT NULL,
-    CONSTRAINT alert_channels_channel_type_check CHECK (((channel_type)::text = ANY ((ARRAY['telegram'::character varying, 'email'::character varying, 'webhook'::character varying, 'slack'::character varying, 'discord'::character varying, 'pagerduty'::character varying, 'opsgenie'::character varying])::text[]))),
+    consecutive_failures integer DEFAULT 0 NOT NULL,
+    last_error text,
+    last_failure_at timestamp with time zone,
+    paused_at timestamp with time zone,
+    CONSTRAINT alert_channels_channel_type_check CHECK (((channel_type)::text = ANY ((ARRAY['telegram'::character varying, 'email'::character varying, 'webhook'::character varying, 'slack'::character varying, 'discord'::character varying, 'pagerduty'::character varying, 'opsgenie'::character varying, 'oncall_schedule'::character varying, 'push'::character varying])::text[]))),
     CONSTRAINT alert_channels_min_severity_check CHECK (((min_severity)::text = ANY ((ARRAY['critical'::character varying, 'warning'::character varying, 'info'::character varying])::text[])))
 );
 
@@ -311,7 +330,7 @@ CREATE TABLE IF NOT EXISTS skynet.alert_channels (
 -- Name: alert_cluster_members; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.alert_cluster_members (
+CREATE TABLE skynet.alert_cluster_members (
     id bigint NOT NULL,
     cluster_id bigint NOT NULL,
     alert_id bigint NOT NULL,
@@ -348,7 +367,7 @@ ALTER SEQUENCE skynet.alert_cluster_members_id_seq OWNED BY skynet.alert_cluster
 -- Name: alert_clusters; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.alert_clusters (
+CREATE TABLE skynet.alert_clusters (
     id bigint NOT NULL,
     cluster_key character varying(300) NOT NULL,
     title character varying(300) NOT NULL,
@@ -393,7 +412,7 @@ ALTER SEQUENCE skynet.alert_clusters_id_seq OWNED BY skynet.alert_clusters.id;
 -- Name: alert_condition_states; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.alert_condition_states (
+CREATE TABLE skynet.alert_condition_states (
     fingerprint text NOT NULL,
     rule_id text NOT NULL,
     condition_type text NOT NULL,
@@ -421,7 +440,7 @@ COMMENT ON TABLE skynet.alert_condition_states IS '#668 per-fingerprint alert co
 -- Name: alert_escalations; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.alert_escalations (
+CREATE TABLE skynet.alert_escalations (
     id integer NOT NULL,
     severity character varying(10) NOT NULL,
     channel_types text[] DEFAULT '{}'::text[] NOT NULL,
@@ -459,7 +478,7 @@ ALTER SEQUENCE skynet.alert_escalations_id_seq OWNED BY skynet.alert_escalations
 -- Name: alert_history; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.alert_history (
+CREATE TABLE skynet.alert_history (
     id bigint NOT NULL,
     rule_id integer,
     node_id uuid,
@@ -493,7 +512,7 @@ ALTER SEQUENCE skynet.alert_history_id_seq OWNED BY skynet.alert_history.id;
 -- Name: alert_investigations; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.alert_investigations (
+CREATE TABLE skynet.alert_investigations (
     id bigint NOT NULL,
     alert_id bigint NOT NULL,
     status character varying(12) DEFAULT 'completed'::character varying NOT NULL,
@@ -531,10 +550,20 @@ ALTER SEQUENCE skynet.alert_investigations_id_seq OWNED BY skynet.alert_investig
 
 
 --
+-- Name: alert_rule_channels; Type: TABLE; Schema: skynet; Owner: -
+--
+
+CREATE TABLE skynet.alert_rule_channels (
+    rule_id integer NOT NULL,
+    channel_id uuid NOT NULL
+);
+
+
+--
 -- Name: alert_rules; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.alert_rules (
+CREATE TABLE skynet.alert_rules (
     id integer NOT NULL,
     node_id uuid,
     type character varying(50),
@@ -558,7 +587,8 @@ CREATE TABLE IF NOT EXISTS skynet.alert_rules (
     for_duration_minutes integer DEFAULT 0 NOT NULL,
     config_slug text,
     config_version text,
-    CONSTRAINT alert_rules_condition_type_check CHECK (((condition_type)::text = ANY (ARRAY['node_offline'::text, 'sync_behind'::text, 'disk_usage'::text, 'peer_count'::text, 'cpu_usage'::text, 'memory_usage'::text, 'stale_client_version'::text, 'sync_stall'::text, 'block_divergence'::text, 'composite'::text, 'penalty_applied'::text, 'round_timeout_rate'::text, 'quorum_margin'::text, 'gap_block_streak'::text, 'chain_tip_stale'::text, 'missed_seal_rate'::text, 'missed_seal_streak'::text, 'clock_skew'::text, 'client_outdated'::text])))
+    runbook_url text,
+    CONSTRAINT alert_rules_condition_type_check CHECK (((condition_type)::text = ANY ((ARRAY['block_divergence'::character varying, 'bridge_invariant'::character varying, 'chain_tip_stale'::character varying, 'client_outdated'::character varying, 'clock_skew'::character varying, 'composite'::character varying, 'contract_event'::character varying, 'cpu_usage'::character varying, 'disk_usage'::character varying, 'dormancy_wake'::character varying, 'exchange_reserve'::character varying, 'gap_block_streak'::character varying, 'memory_usage'::character varying, 'missed_seal_rate'::character varying, 'missed_seal_streak'::character varying, 'multisig_stale_tx'::character varying, 'node_offline'::character varying, 'peer_count'::character varying, 'penalty_applied'::character varying, 'privileged_op'::character varying, 'quorum_margin'::character varying, 'reorg_depth'::character varying, 'reward_shortfall'::character varying, 'round_timeout_rate'::character varying, 'signer_inactive'::character varying, 'slashing_risk'::character varying, 'stale_client_version'::character varying, 'stall_risk'::character varying, 'sync_behind'::character varying, 'sync_stall'::character varying, 'treasury_config_drift'::character varying, 'treasury_outflow'::character varying, 'upgrade_countdown'::character varying, 'watchlist_event'::character varying, 'whale_flow'::character varying])::text[])))
 );
 
 
@@ -635,7 +665,7 @@ ALTER SEQUENCE skynet.alert_rules_id_seq OWNED BY skynet.alert_rules.id;
 -- Name: alert_silences; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.alert_silences (
+CREATE TABLE skynet.alert_silences (
     id bigint NOT NULL,
     matchers jsonb NOT NULL,
     starts_at timestamp with time zone NOT NULL,
@@ -667,10 +697,26 @@ ALTER SEQUENCE skynet.alert_silences_id_seq OWNED BY skynet.alert_silences.id;
 
 
 --
+-- Name: alert_templates; Type: TABLE; Schema: skynet; Owner: -
+--
+
+CREATE TABLE skynet.alert_templates (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    channel_id uuid NOT NULL,
+    rule_id integer,
+    firing_body text NOT NULL,
+    resolved_body text NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT alert_templates_firing_body_check CHECK ((char_length(firing_body) <= 2000)),
+    CONSTRAINT alert_templates_resolved_body_check CHECK ((char_length(resolved_body) <= 2000))
+);
+
+
+--
 -- Name: alert_tx_simulations; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.alert_tx_simulations (
+CREATE TABLE skynet.alert_tx_simulations (
     id bigint NOT NULL,
     alert_id bigint NOT NULL,
     tx_hash character varying(66) NOT NULL,
@@ -711,7 +757,7 @@ ALTER SEQUENCE skynet.alert_tx_simulations_id_seq OWNED BY skynet.alert_tx_simul
 -- Name: alerts; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.alerts (
+CREATE TABLE skynet.alerts (
     id bigint NOT NULL,
     rule_id integer,
     node_id uuid,
@@ -757,7 +803,7 @@ ALTER SEQUENCE skynet.alerts_id_seq OWNED BY skynet.alerts.id;
 -- Name: api_keys; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.api_keys (
+CREATE TABLE skynet.api_keys (
     id integer NOT NULL,
     key character varying(72),
     node_id uuid,
@@ -770,7 +816,9 @@ CREATE TABLE IF NOT EXISTS skynet.api_keys (
     requests_this_min integer DEFAULT 0,
     rate_window_start timestamp with time zone DEFAULT now(),
     ws_channels text[],
-    key_hash character varying(64)
+    key_hash character varying(64),
+    signing_secret text,
+    require_signature boolean DEFAULT false NOT NULL
 );
 
 
@@ -805,7 +853,7 @@ ALTER SEQUENCE skynet.api_keys_id_seq OWNED BY skynet.api_keys.id;
 -- Name: api_usage_events; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.api_usage_events (
+CREATE TABLE skynet.api_usage_events (
     id bigint NOT NULL,
     ts timestamp with time zone DEFAULT now() NOT NULL,
     key_label text NOT NULL,
@@ -844,10 +892,47 @@ ALTER SEQUENCE skynet.api_usage_events_id_seq OWNED BY skynet.api_usage_events.i
 
 
 --
+-- Name: audit_log; Type: TABLE; Schema: skynet; Owner: -
+--
+
+CREATE TABLE skynet.audit_log (
+    id bigint NOT NULL,
+    actor text NOT NULL,
+    action text NOT NULL,
+    target_type text,
+    target_id text,
+    target_name text,
+    metadata jsonb,
+    ip_address text,
+    user_agent text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: audit_log_id_seq; Type: SEQUENCE; Schema: skynet; Owner: -
+--
+
+CREATE SEQUENCE skynet.audit_log_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: audit_log_id_seq; Type: SEQUENCE OWNED BY; Schema: skynet; Owner: -
+--
+
+ALTER SEQUENCE skynet.audit_log_id_seq OWNED BY skynet.audit_log.id;
+
+
+--
 -- Name: banned_peers; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.banned_peers (
+CREATE TABLE skynet.banned_peers (
     id integer NOT NULL,
     enode text NOT NULL,
     remote_ip character varying(45),
@@ -878,10 +963,23 @@ ALTER SEQUENCE skynet.banned_peers_id_seq OWNED BY skynet.banned_peers.id;
 
 
 --
+-- Name: block_bal_presence; Type: TABLE; Schema: skynet; Owner: -
+--
+
+CREATE TABLE skynet.block_bal_presence (
+    chain_id integer NOT NULL,
+    block_number bigint NOT NULL,
+    has_bal boolean NOT NULL,
+    bal_hash text,
+    observed_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
 -- Name: block_divergence_events; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.block_divergence_events (
+CREATE TABLE skynet.block_divergence_events (
     id bigint NOT NULL,
     block_height bigint NOT NULL,
     node_a_id uuid NOT NULL,
@@ -913,24 +1011,10 @@ ALTER SEQUENCE skynet.block_divergence_events_id_seq OWNED BY skynet.block_diver
 
 
 --
--- Name: block_bal_presence; Type: TABLE; Schema: skynet; Owner: -
---
-
-CREATE TABLE IF NOT EXISTS skynet.block_bal_presence (
-    chain_id integer NOT NULL,
-    block_number bigint NOT NULL,
-    has_bal boolean NOT NULL,
-    bal_hash text,
-    observed_at timestamp with time zone DEFAULT now() NOT NULL,
-    PRIMARY KEY (chain_id, block_number)
-);
-
-
---
 -- Name: block_propagation; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.block_propagation (
+CREATE TABLE skynet.block_propagation (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     node_id uuid NOT NULL,
     chain_id integer NOT NULL,
@@ -980,10 +1064,54 @@ COMMENT ON COLUMN skynet.block_propagation.propagation_ms IS 'received_at - seal
 
 
 --
+-- Name: bootnodes; Type: TABLE; Schema: skynet; Owner: -
+--
+
+CREATE TABLE skynet.bootnodes (
+    id bigint NOT NULL,
+    enode text NOT NULL,
+    network character varying(50) DEFAULT 'mainnet'::character varying NOT NULL,
+    client_type character varying(50),
+    ip text,
+    port integer,
+    source_node_id uuid,
+    is_active boolean DEFAULT true NOT NULL,
+    last_seen timestamp with time zone DEFAULT now() NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: TABLE bootnodes; Type: COMMENT; Schema: skynet; Owner: -
+--
+
+COMMENT ON TABLE skynet.bootnodes IS 'Bootnode enodes reported by SkyOne fleet agents, upserted on (enode, network). Freshness enforced at read time via last_seen.';
+
+
+--
+-- Name: bootnodes_id_seq; Type: SEQUENCE; Schema: skynet; Owner: -
+--
+
+CREATE SEQUENCE skynet.bootnodes_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: bootnodes_id_seq; Type: SEQUENCE OWNED BY; Schema: skynet; Owner: -
+--
+
+ALTER SEQUENCE skynet.bootnodes_id_seq OWNED BY skynet.bootnodes.id;
+
+
+--
 -- Name: bridge_watches; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.bridge_watches (
+CREATE TABLE skynet.bridge_watches (
     id bigint NOT NULL,
     label character varying(120) NOT NULL,
     asset character varying(40) NOT NULL,
@@ -1036,7 +1164,7 @@ ALTER SEQUENCE skynet.bridge_watches_id_seq OWNED BY skynet.bridge_watches.id;
 -- Name: broadcast_deliveries; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.broadcast_deliveries (
+CREATE TABLE skynet.broadcast_deliveries (
     id bigint NOT NULL,
     broadcast_id integer NOT NULL,
     node_id uuid NOT NULL,
@@ -1073,7 +1201,7 @@ ALTER SEQUENCE skynet.broadcast_deliveries_id_seq OWNED BY skynet.broadcast_deli
 -- Name: broadcasts; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.broadcasts (
+CREATE TABLE skynet.broadcasts (
     id integer NOT NULL,
     title character varying(200) NOT NULL,
     body text NOT NULL,
@@ -1113,7 +1241,7 @@ ALTER SEQUENCE skynet.broadcasts_id_seq OWNED BY skynet.broadcasts.id;
 -- Name: censorship_events; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.censorship_events (
+CREATE TABLE skynet.censorship_events (
     id bigint NOT NULL,
     masternode character varying(42) NOT NULL,
     block_number bigint NOT NULL,
@@ -1185,7 +1313,7 @@ ALTER SEQUENCE skynet.censorship_events_id_seq OWNED BY skynet.censorship_events
 -- Name: chain_blocks; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.chain_blocks (
+CREATE TABLE skynet.chain_blocks (
     chain_id integer NOT NULL,
     number bigint NOT NULL,
     hash text NOT NULL,
@@ -1194,7 +1322,8 @@ CREATE TABLE IF NOT EXISTS skynet.chain_blocks (
     miner text,
     tx_count integer DEFAULT 0 NOT NULL,
     gas_used numeric(78,0),
-    indexed_at timestamp with time zone DEFAULT now() NOT NULL
+    indexed_at timestamp with time zone DEFAULT now() NOT NULL,
+    size_bytes integer
 );
 
 
@@ -1209,7 +1338,7 @@ COMMENT ON TABLE skynet.chain_blocks IS 'Canonical XDC blocks indexed by the Cha
 -- Name: chain_indexer_contracts; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.chain_indexer_contracts (
+CREATE TABLE skynet.chain_indexer_contracts (
     id integer NOT NULL,
     chain_id integer NOT NULL,
     address text NOT NULL,
@@ -1252,7 +1381,7 @@ ALTER SEQUENCE skynet.chain_indexer_contracts_id_seq OWNED BY skynet.chain_index
 -- Name: chain_indexer_state; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.chain_indexer_state (
+CREATE TABLE skynet.chain_indexer_state (
     chain_id integer NOT NULL,
     last_indexed_block bigint DEFAULT '-1'::integer NOT NULL,
     last_indexed_hash text,
@@ -1276,7 +1405,7 @@ COMMENT ON TABLE skynet.chain_indexer_state IS 'Per-chain indexer cursor, chain 
 -- Name: chain_logs; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.chain_logs (
+CREATE TABLE skynet.chain_logs (
     chain_id integer NOT NULL,
     tx_hash text NOT NULL,
     log_index integer NOT NULL,
@@ -1301,10 +1430,70 @@ COMMENT ON TABLE skynet.chain_logs IS 'Logs emitted by registered contracts; eve
 
 
 --
+-- Name: chain_reorg_events; Type: TABLE; Schema: skynet; Owner: -
+--
+
+CREATE TABLE skynet.chain_reorg_events (
+    id bigint NOT NULL,
+    chain_id integer NOT NULL,
+    detected_at timestamp with time zone DEFAULT now() NOT NULL,
+    depth integer NOT NULL,
+    fork_block bigint NOT NULL,
+    old_head_hash text,
+    new_head_hash text,
+    dropped_hashes jsonb DEFAULT '[]'::jsonb NOT NULL,
+    node_ids jsonb DEFAULT '[]'::jsonb NOT NULL,
+    source text NOT NULL,
+    CONSTRAINT chain_reorg_events_depth_check CHECK ((depth >= 1)),
+    CONSTRAINT chain_reorg_events_source_check CHECK ((source = ANY (ARRAY['indexer'::text, 'divergence'::text])))
+);
+
+
+--
+-- Name: chain_reorg_events_id_seq; Type: SEQUENCE; Schema: skynet; Owner: -
+--
+
+CREATE SEQUENCE skynet.chain_reorg_events_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: chain_reorg_events_id_seq; Type: SEQUENCE OWNED BY; Schema: skynet; Owner: -
+--
+
+ALTER SEQUENCE skynet.chain_reorg_events_id_seq OWNED BY skynet.chain_reorg_events.id;
+
+
+--
+-- Name: chain_tip; Type: TABLE; Schema: skynet; Owner: -
+--
+
+CREATE TABLE skynet.chain_tip (
+    chain_id integer NOT NULL,
+    number bigint NOT NULL,
+    hash text,
+    block_ts timestamp with time zone,
+    block_period_ms double precision,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: TABLE chain_tip; Type: COMMENT; Schema: skynet; Owner: -
+--
+
+COMMENT ON TABLE skynet.chain_tip IS 'One advance-only row per chain: latest observed block tip for chains that do not persist per-block stats_blocks rows (lib/chains.ts persistBlocks=false). Feeds v_stats_network.blocks_fresh/avg_block_time_ms and the chain-tip route so liveness/tip-age stay correct. Upserted by upsertEthstatsNode; bounded to one row per chain.';
+
+
+--
 -- Name: chain_transactions; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.chain_transactions (
+CREATE TABLE skynet.chain_transactions (
     chain_id integer NOT NULL,
     hash text NOT NULL,
     block_number bigint NOT NULL,
@@ -1325,31 +1514,10 @@ COMMENT ON TABLE skynet.chain_transactions IS 'Transactions of indexed canonical
 
 
 --
--- Name: chain_tip; Type: TABLE; Schema: skynet; Owner: -
---
-
-CREATE TABLE IF NOT EXISTS skynet.chain_tip (
-    chain_id integer NOT NULL,
-    number bigint NOT NULL,
-    hash text,
-    block_ts timestamp with time zone,
-    block_period_ms double precision,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL
-);
-
-
---
--- Name: TABLE chain_tip; Type: COMMENT; Schema: skynet; Owner: -
---
-
-COMMENT ON TABLE skynet.chain_tip IS 'One advance-only row per chain: latest observed block tip for chains that do not persist per-block stats_blocks rows (lib/chains.ts persistBlocks=false). Feeds v_stats_network.blocks_fresh/avg_block_time_ms and the chain-tip route so liveness/tip-age stay correct. Upserted by upsertEthstatsNode; bounded to one row per chain (299).';
-
-
---
 -- Name: chain_usage_rollups; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.chain_usage_rollups (
+CREATE TABLE skynet.chain_usage_rollups (
     chain_id integer NOT NULL,
     period text NOT NULL,
     period_start date NOT NULL,
@@ -1372,7 +1540,7 @@ COMMENT ON TABLE skynet.chain_usage_rollups IS 'Daily/weekly/monthly active- and
 -- Name: client_diversity_snapshots; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.client_diversity_snapshots (
+CREATE TABLE skynet.client_diversity_snapshots (
     snapshot_date date NOT NULL,
     chain_id integer DEFAULT '-1'::integer NOT NULL,
     client_key text NOT NULL,
@@ -1387,10 +1555,26 @@ CREATE TABLE IF NOT EXISTS skynet.client_diversity_snapshots (
 
 
 --
+-- Name: client_releases; Type: TABLE; Schema: skynet; Owner: -
+--
+
+CREATE TABLE skynet.client_releases (
+    client text NOT NULL,
+    repo text NOT NULL,
+    latest_tag text NOT NULL,
+    published_at timestamp with time zone,
+    prerelease boolean DEFAULT false NOT NULL,
+    etag text,
+    notified_tag text,
+    checked_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
 -- Name: client_version_snapshots; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.client_version_snapshots (
+CREATE TABLE skynet.client_version_snapshots (
     id bigint NOT NULL,
     snapshot_day date DEFAULT CURRENT_DATE NOT NULL,
     snapshot_at timestamp with time zone DEFAULT now() NOT NULL,
@@ -1426,7 +1610,7 @@ ALTER SEQUENCE skynet.client_version_snapshots_id_seq OWNED BY skynet.client_ver
 -- Name: cold_tier_exports; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.cold_tier_exports (
+CREATE TABLE skynet.cold_tier_exports (
     id bigint NOT NULL,
     tier character varying(20) DEFAULT 's3'::character varying NOT NULL,
     bucket_name character varying(255) NOT NULL,
@@ -1472,7 +1656,7 @@ ALTER SEQUENCE skynet.cold_tier_exports_id_seq OWNED BY skynet.cold_tier_exports
 -- Name: command_queue; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.command_queue (
+CREATE TABLE skynet.command_queue (
     id integer NOT NULL,
     node_id uuid,
     command character varying(50) NOT NULL,
@@ -1514,7 +1698,7 @@ ALTER SEQUENCE skynet.command_queue_id_seq OWNED BY skynet.command_queue.id;
 -- Name: community_nodes; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.community_nodes (
+CREATE TABLE skynet.community_nodes (
     id integer NOT NULL,
     ip character varying(45) NOT NULL,
     node_name character varying(128),
@@ -1548,10 +1732,46 @@ ALTER SEQUENCE skynet.community_nodes_id_seq OWNED BY skynet.community_nodes.id;
 
 
 --
+-- Name: compliance_log; Type: TABLE; Schema: skynet; Owner: -
+--
+
+CREATE TABLE skynet.compliance_log (
+    id bigint NOT NULL,
+    actor text NOT NULL,
+    action text NOT NULL,
+    resource_type text,
+    resource_id text,
+    details jsonb,
+    ip_address text,
+    user_agent text,
+    logged_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: compliance_log_id_seq; Type: SEQUENCE; Schema: skynet; Owner: -
+--
+
+CREATE SEQUENCE skynet.compliance_log_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: compliance_log_id_seq; Type: SEQUENCE OWNED BY; Schema: skynet; Owner: -
+--
+
+ALTER SEQUENCE skynet.compliance_log_id_seq OWNED BY skynet.compliance_log.id;
+
+
+--
 -- Name: consensus_health; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.consensus_health (
+CREATE TABLE skynet.consensus_health (
     id bigint NOT NULL,
     health_score integer NOT NULL,
     participation_percent real,
@@ -1590,7 +1810,7 @@ ALTER SEQUENCE skynet.consensus_health_id_seq OWNED BY skynet.consensus_health.i
 -- Name: consensus_health_scores; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.consensus_health_scores (
+CREATE TABLE skynet.consensus_health_scores (
     id integer NOT NULL,
     network_id character varying(50) NOT NULL,
     overall_score integer NOT NULL,
@@ -1635,7 +1855,7 @@ ALTER SEQUENCE skynet.consensus_health_scores_id_seq OWNED BY skynet.consensus_h
 -- Name: consensus_metrics; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.consensus_metrics (
+CREATE TABLE skynet.consensus_metrics (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     network_id character varying(50) DEFAULT 'mainnet'::character varying NOT NULL,
     epoch integer NOT NULL,
@@ -1656,7 +1876,7 @@ COMMENT ON TABLE skynet.consensus_metrics IS 'Stores consensus-level metrics for
 -- Name: container_health; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.container_health (
+CREATE TABLE skynet.container_health (
     node_id uuid NOT NULL,
     container_name character varying(120) DEFAULT 'xdc-node'::character varying NOT NULL,
     health_status character varying(20) DEFAULT 'unknown'::character varying NOT NULL,
@@ -1678,7 +1898,7 @@ COMMENT ON TABLE skynet.container_health IS 'Latest container health state per n
 -- Name: contract_watches; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.contract_watches (
+CREATE TABLE skynet.contract_watches (
     id bigint NOT NULL,
     address character varying(42) NOT NULL,
     topic0 character varying(66) NOT NULL,
@@ -1722,7 +1942,7 @@ ALTER SEQUENCE skynet.contract_watches_id_seq OWNED BY skynet.contract_watches.i
 -- Name: db_size_history; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.db_size_history (
+CREATE TABLE skynet.db_size_history (
     id bigint NOT NULL,
     node_id uuid NOT NULL,
     total_size bigint,
@@ -1755,7 +1975,7 @@ ALTER SEQUENCE skynet.db_size_history_id_seq OWNED BY skynet.db_size_history.id;
 -- Name: decentralization_snapshots; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.decentralization_snapshots (
+CREATE TABLE skynet.decentralization_snapshots (
     id bigint NOT NULL,
     snapshot_day date NOT NULL,
     snapshot_at timestamp with time zone DEFAULT now() NOT NULL,
@@ -1802,7 +2022,7 @@ ALTER SEQUENCE skynet.decentralization_snapshots_id_seq OWNED BY skynet.decentra
 -- Name: developer_activity_snapshots; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.developer_activity_snapshots (
+CREATE TABLE skynet.developer_activity_snapshots (
     id bigint NOT NULL,
     snapshot_day date NOT NULL,
     snapshot_at timestamp with time zone DEFAULT now() NOT NULL,
@@ -1837,7 +2057,7 @@ ALTER SEQUENCE skynet.developer_activity_snapshots_id_seq OWNED BY skynet.develo
 -- Name: divergence_events; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.divergence_events (
+CREATE TABLE skynet.divergence_events (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     block_number bigint NOT NULL,
     severity character varying(20) NOT NULL,
@@ -1891,7 +2111,7 @@ COMMENT ON COLUMN skynet.divergence_events.divergent_hashes IS 'JSON map of hash
 -- Name: dormancy_watches; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.dormancy_watches (
+CREATE TABLE skynet.dormancy_watches (
     id bigint NOT NULL,
     address character varying(42) NOT NULL,
     label character varying(120) NOT NULL,
@@ -1941,7 +2161,7 @@ ALTER SEQUENCE skynet.dormancy_watches_id_seq OWNED BY skynet.dormancy_watches.i
 -- Name: equivocation_events; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.equivocation_events (
+CREATE TABLE skynet.equivocation_events (
     id bigint NOT NULL,
     masternode character varying(42) NOT NULL,
     block_number bigint NOT NULL,
@@ -2005,7 +2225,7 @@ ALTER SEQUENCE skynet.equivocation_events_id_seq OWNED BY skynet.equivocation_ev
 -- Name: error_events; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.error_events (
+CREATE TABLE skynet.error_events (
     id bigint NOT NULL,
     group_id bigint NOT NULL,
     fingerprint text NOT NULL,
@@ -2051,7 +2271,7 @@ ALTER SEQUENCE skynet.error_events_id_seq OWNED BY skynet.error_events.id;
 -- Name: error_groups; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.error_groups (
+CREATE TABLE skynet.error_groups (
     id bigint NOT NULL,
     fingerprint text NOT NULL,
     title text NOT NULL,
@@ -2101,7 +2321,7 @@ ALTER SEQUENCE skynet.error_groups_id_seq OWNED BY skynet.error_groups.id;
 -- Name: event_annotations; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.event_annotations (
+CREATE TABLE skynet.event_annotations (
     id integer NOT NULL,
     network character varying(20) DEFAULT 'mainnet'::character varying NOT NULL,
     annotation_type character varying(30) NOT NULL,
@@ -2140,7 +2360,7 @@ ALTER SEQUENCE skynet.event_annotations_id_seq OWNED BY skynet.event_annotations
 -- Name: event_subscriptions; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.event_subscriptions (
+CREATE TABLE skynet.event_subscriptions (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     name character varying(100) NOT NULL,
     url text NOT NULL,
@@ -2150,7 +2370,11 @@ CREATE TABLE IF NOT EXISTS skynet.event_subscriptions (
     is_active boolean DEFAULT true NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    last_matched_at timestamp with time zone
+    last_matched_at timestamp with time zone,
+    consecutive_failures integer DEFAULT 0 NOT NULL,
+    last_error text,
+    last_failure_at timestamp with time zone,
+    paused_at timestamp with time zone
 );
 
 
@@ -2158,7 +2382,7 @@ CREATE TABLE IF NOT EXISTS skynet.event_subscriptions (
 -- Name: exchange_flow_state; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.exchange_flow_state (
+CREATE TABLE skynet.exchange_flow_state (
     chain_id integer NOT NULL,
     last_scanned_block bigint,
     updated_at timestamp with time zone DEFAULT now() NOT NULL
@@ -2176,7 +2400,7 @@ COMMENT ON TABLE skynet.exchange_flow_state IS 'Per-chain block-scan cursor shar
 -- Name: exchange_reserve_snapshots; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.exchange_reserve_snapshots (
+CREATE TABLE skynet.exchange_reserve_snapshots (
     id bigint NOT NULL,
     wallet_id bigint NOT NULL,
     chain_id integer NOT NULL,
@@ -2216,7 +2440,7 @@ ALTER SEQUENCE skynet.exchange_reserve_snapshots_id_seq OWNED BY skynet.exchange
 -- Name: exchange_wallets; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.exchange_wallets (
+CREATE TABLE skynet.exchange_wallets (
     id bigint NOT NULL,
     address character varying(42) NOT NULL,
     label character varying(120) NOT NULL,
@@ -2270,7 +2494,7 @@ ALTER SEQUENCE skynet.exchange_wallets_id_seq OWNED BY skynet.exchange_wallets.i
 -- Name: expiry_monitors; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.expiry_monitors (
+CREATE TABLE skynet.expiry_monitors (
     id bigint NOT NULL,
     kind text NOT NULL,
     target text NOT NULL,
@@ -2320,7 +2544,7 @@ ALTER SEQUENCE skynet.expiry_monitors_id_seq OWNED BY skynet.expiry_monitors.id;
 -- Name: exploit_bot_findings; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.exploit_bot_findings (
+CREATE TABLE skynet.exploit_bot_findings (
     id bigint NOT NULL,
     bot_id character varying(64) NOT NULL,
     subject character varying(96) NOT NULL,
@@ -2387,7 +2611,7 @@ ALTER SEQUENCE skynet.exploit_bot_findings_id_seq OWNED BY skynet.exploit_bot_fi
 -- Name: exploit_bot_states; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.exploit_bot_states (
+CREATE TABLE skynet.exploit_bot_states (
     bot_id character varying(64) NOT NULL,
     subject character varying(96) NOT NULL,
     state jsonb DEFAULT '{}'::jsonb NOT NULL,
@@ -2429,7 +2653,7 @@ COMMENT ON COLUMN skynet.exploit_bot_states.state IS 'Serializable BotSubjectSta
 -- Name: explorer_head_checks; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.explorer_head_checks (
+CREATE TABLE skynet.explorer_head_checks (
     explorer text NOT NULL,
     reference_height bigint,
     explorer_hash text,
@@ -2453,7 +2677,7 @@ COMMENT ON TABLE skynet.explorer_head_checks IS 'Canonical-head cross-validation
 -- Name: explorer_integrity_runs; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.explorer_integrity_runs (
+CREATE TABLE skynet.explorer_integrity_runs (
     id bigint NOT NULL,
     explorer text NOT NULL,
     window_from bigint,
@@ -2496,7 +2720,7 @@ ALTER SEQUENCE skynet.explorer_integrity_runs_id_seq OWNED BY skynet.explorer_in
 -- Name: explorer_watchdog; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.explorer_watchdog (
+CREATE TABLE skynet.explorer_watchdog (
     explorer text NOT NULL,
     url text NOT NULL,
     reachable boolean,
@@ -2522,7 +2746,7 @@ COMMENT ON TABLE skynet.explorer_watchdog IS 'Freshness/lag state of public XDC 
 -- Name: explorer_watchdog_history; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.explorer_watchdog_history (
+CREATE TABLE skynet.explorer_watchdog_history (
     id bigint NOT NULL,
     explorer text NOT NULL,
     reachable boolean,
@@ -2564,7 +2788,7 @@ ALTER SEQUENCE skynet.explorer_watchdog_history_id_seq OWNED BY skynet.explorer_
 -- Name: export_snapshots; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.export_snapshots (
+CREATE TABLE skynet.export_snapshots (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     dataset character varying(50) NOT NULL,
     snapshot_date date NOT NULL,
@@ -2589,7 +2813,7 @@ COMMENT ON TABLE skynet.export_snapshots IS 'Issue #697: metadata index of gener
 -- Name: failover_events; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.failover_events (
+CREATE TABLE skynet.failover_events (
     id bigint NOT NULL,
     pair_id bigint NOT NULL,
     masternode character varying(42) NOT NULL,
@@ -2642,7 +2866,7 @@ ALTER SEQUENCE skynet.failover_events_id_seq OWNED BY skynet.failover_events.id;
 -- Name: failover_pairs; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.failover_pairs (
+CREATE TABLE skynet.failover_pairs (
     id bigint NOT NULL,
     masternode character varying(42) NOT NULL,
     primary_node text NOT NULL,
@@ -2692,10 +2916,24 @@ ALTER SEQUENCE skynet.failover_pairs_id_seq OWNED BY skynet.failover_pairs.id;
 
 
 --
+-- Name: fleet_archive_settings; Type: TABLE; Schema: skynet; Owner: -
+--
+
+CREATE TABLE skynet.fleet_archive_settings (
+    id smallint DEFAULT 1 NOT NULL,
+    archive_enabled boolean DEFAULT true NOT NULL,
+    archive_after_days integer DEFAULT 14 NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT fleet_archive_settings_archive_after_days_check CHECK (((archive_after_days >= 1) AND (archive_after_days <= 3650))),
+    CONSTRAINT fleet_archive_settings_id_check CHECK ((id = 1))
+);
+
+
+--
 -- Name: frontend_integrity_monitors; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.frontend_integrity_monitors (
+CREATE TABLE skynet.frontend_integrity_monitors (
     id bigint NOT NULL,
     name text NOT NULL,
     url text NOT NULL,
@@ -2747,7 +2985,7 @@ ALTER SEQUENCE skynet.frontend_integrity_monitors_id_seq OWNED BY skynet.fronten
 -- Name: gap_blocks; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.gap_blocks (
+CREATE TABLE skynet.gap_blocks (
     id bigint NOT NULL,
     block_number bigint NOT NULL,
     epoch_number integer NOT NULL,
@@ -2784,7 +3022,7 @@ ALTER SEQUENCE skynet.gap_blocks_id_seq OWNED BY skynet.gap_blocks.id;
 -- Name: health_probe; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.health_probe (
+CREATE TABLE skynet.health_probe (
     id smallint NOT NULL,
     checked_at timestamp with time zone DEFAULT now() NOT NULL,
     probe_count bigint DEFAULT 0 NOT NULL
@@ -2802,7 +3040,7 @@ COMMENT ON TABLE skynet.health_probe IS 'Single-row table (id=1) updated in plac
 -- Name: heartbeat_monitors; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.heartbeat_monitors (
+CREATE TABLE skynet.heartbeat_monitors (
     id bigint NOT NULL,
     name text NOT NULL,
     token_hash character varying(64) NOT NULL,
@@ -2848,7 +3086,7 @@ ALTER SEQUENCE skynet.heartbeat_monitors_id_seq OWNED BY skynet.heartbeat_monito
 -- Name: incident_knowledge; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.incident_knowledge (
+CREATE TABLE skynet.incident_knowledge (
     id bigint NOT NULL,
     incident_id bigint,
     incident_type character varying(50) NOT NULL,
@@ -2893,7 +3131,7 @@ ALTER SEQUENCE skynet.incident_knowledge_id_seq OWNED BY skynet.incident_knowled
 -- Name: incident_summaries; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.incident_summaries (
+CREATE TABLE skynet.incident_summaries (
     id bigint NOT NULL,
     incident_id bigint NOT NULL,
     tone character varying(20) DEFAULT 'public'::character varying NOT NULL,
@@ -2935,7 +3173,7 @@ ALTER SEQUENCE skynet.incident_summaries_id_seq OWNED BY skynet.incident_summari
 -- Name: incident_timeline; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.incident_timeline (
+CREATE TABLE skynet.incident_timeline (
     id bigint NOT NULL,
     incident_id bigint NOT NULL,
     event_type character varying(30) NOT NULL,
@@ -2970,7 +3208,7 @@ ALTER SEQUENCE skynet.incident_timeline_id_seq OWNED BY skynet.incident_timeline
 -- Name: incidents; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.incidents (
+CREATE TABLE skynet.incidents (
     id bigint NOT NULL,
     node_id uuid,
     type character varying(50) NOT NULL,
@@ -3025,10 +3263,50 @@ ALTER SEQUENCE skynet.incidents_id_seq OWNED BY skynet.incidents.id;
 
 
 --
+-- Name: indexer_backfill_jobs; Type: TABLE; Schema: skynet; Owner: -
+--
+
+CREATE TABLE skynet.indexer_backfill_jobs (
+    id bigint NOT NULL,
+    chain_id integer NOT NULL,
+    from_block bigint NOT NULL,
+    to_block bigint NOT NULL,
+    cursor bigint NOT NULL,
+    status text DEFAULT 'queued'::text NOT NULL,
+    attempts integer DEFAULT 0 NOT NULL,
+    error text,
+    created_by text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT indexer_backfill_jobs_check CHECK (((from_block >= 0) AND (from_block <= to_block))),
+    CONSTRAINT indexer_backfill_jobs_status_check CHECK ((status = ANY (ARRAY['queued'::text, 'running'::text, 'done'::text, 'failed'::text, 'cancelled'::text])))
+);
+
+
+--
+-- Name: indexer_backfill_jobs_id_seq; Type: SEQUENCE; Schema: skynet; Owner: -
+--
+
+CREATE SEQUENCE skynet.indexer_backfill_jobs_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: indexer_backfill_jobs_id_seq; Type: SEQUENCE OWNED BY; Schema: skynet; Owner: -
+--
+
+ALTER SEQUENCE skynet.indexer_backfill_jobs_id_seq OWNED BY skynet.indexer_backfill_jobs.id;
+
+
+--
 -- Name: ingest_audit_findings; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.ingest_audit_findings (
+CREATE TABLE skynet.ingest_audit_findings (
     id bigint NOT NULL,
     kind character varying(20) NOT NULL,
     severity character varying(10) NOT NULL,
@@ -3038,7 +3316,7 @@ CREATE TABLE IF NOT EXISTS skynet.ingest_audit_findings (
     detail text,
     meta jsonb DEFAULT '{}'::jsonb NOT NULL,
     detected_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT ingest_audit_findings_kind_check CHECK (((kind)::text = ANY ((ARRAY['silent_node'::character varying, 'metric_gap'::character varying, 'out_of_order'::character varying, 'cardinality'::character varying])::text[]))),
+    CONSTRAINT ingest_audit_findings_kind_check CHECK (((kind)::text = ANY ((ARRAY['silent_node'::character varying, 'metric_gap'::character varying, 'out_of_order'::character varying, 'cardinality'::character varying, 'denylist_reject'::character varying, 'signature_reject'::character varying])::text[]))),
     CONSTRAINT ingest_audit_findings_severity_check CHECK (((severity)::text = ANY ((ARRAY['info'::character varying, 'warning'::character varying, 'critical'::character varying])::text[])))
 );
 
@@ -3070,10 +3348,45 @@ ALTER SEQUENCE skynet.ingest_audit_findings_id_seq OWNED BY skynet.ingest_audit_
 
 
 --
+-- Name: ingest_denylist; Type: TABLE; Schema: skynet; Owner: -
+--
+
+CREATE TABLE skynet.ingest_denylist (
+    id bigint NOT NULL,
+    kind character varying(20) NOT NULL,
+    value text NOT NULL,
+    reason text,
+    created_by text,
+    expires_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ingest_denylist_kind_check CHECK (((kind)::text = ANY ((ARRAY['ip'::character varying, 'cidr'::character varying, 'node_id'::character varying, 'chain_pattern'::character varying])::text[])))
+);
+
+
+--
+-- Name: ingest_denylist_id_seq; Type: SEQUENCE; Schema: skynet; Owner: -
+--
+
+CREATE SEQUENCE skynet.ingest_denylist_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: ingest_denylist_id_seq; Type: SEQUENCE OWNED BY; Schema: skynet; Owner: -
+--
+
+ALTER SEQUENCE skynet.ingest_denylist_id_seq OWNED BY skynet.ingest_denylist.id;
+
+
+--
 -- Name: ingest_traces; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.ingest_traces (
+CREATE TABLE skynet.ingest_traces (
     id bigint NOT NULL,
     trace_id text NOT NULL,
     event character varying(40) NOT NULL,
@@ -3119,7 +3432,7 @@ ALTER SEQUENCE skynet.ingest_traces_id_seq OWNED BY skynet.ingest_traces.id;
 -- Name: ingestion_idempotency; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.ingestion_idempotency (
+CREATE TABLE skynet.ingestion_idempotency (
     idempotency_key text NOT NULL,
     key_fingerprint text NOT NULL,
     node_id text NOT NULL,
@@ -3140,7 +3453,7 @@ COMMENT ON TABLE skynet.ingestion_idempotency IS 'Idempotency keys seen by telem
 -- Name: issues; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.issues (
+CREATE TABLE skynet.issues (
     id bigint NOT NULL,
     node_id uuid,
     node_name character varying(255),
@@ -3190,7 +3503,7 @@ ALTER SEQUENCE skynet.issues_id_seq OWNED BY skynet.issues.id;
 -- Name: maintenance_log; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.maintenance_log (
+CREATE TABLE skynet.maintenance_log (
     id integer NOT NULL,
     operation character varying(50) NOT NULL,
     metrics_deleted bigint,
@@ -3225,7 +3538,7 @@ ALTER SEQUENCE skynet.maintenance_log_id_seq OWNED BY skynet.maintenance_log.id;
 -- Name: marketplace_listings; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.marketplace_listings (
+CREATE TABLE skynet.marketplace_listings (
     id bigint NOT NULL,
     slug character varying(80) NOT NULL,
     name character varying(120) NOT NULL,
@@ -3267,10 +3580,37 @@ ALTER SEQUENCE skynet.marketplace_listings_id_seq OWNED BY skynet.marketplace_li
 
 
 --
+-- Name: masternode_claim_challenges; Type: TABLE; Schema: skynet; Owner: -
+--
+
+CREATE TABLE skynet.masternode_claim_challenges (
+    nonce text NOT NULL,
+    address text NOT NULL,
+    operator_id text,
+    expires_at timestamp with time zone NOT NULL,
+    used_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: masternode_claims; Type: TABLE; Schema: skynet; Owner: -
+--
+
+CREATE TABLE skynet.masternode_claims (
+    address text NOT NULL,
+    operator_id text,
+    signer text NOT NULL,
+    nonce text NOT NULL,
+    verified_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
 -- Name: masternode_history; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.masternode_history (
+CREATE TABLE skynet.masternode_history (
     id integer NOT NULL,
     network_id character varying(50) DEFAULT 'mainnet'::character varying NOT NULL,
     epoch integer NOT NULL,
@@ -3310,7 +3650,7 @@ ALTER SEQUENCE skynet.masternode_history_id_seq OWNED BY skynet.masternode_histo
 -- Name: masternode_identities; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.masternode_identities (
+CREATE TABLE skynet.masternode_identities (
     address text NOT NULL,
     moniker text NOT NULL,
     avatar_url text,
@@ -3333,7 +3673,7 @@ COMMENT ON TABLE skynet.masternode_identities IS 'Operator-registered masternode
 -- Name: masternode_lifecycle; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.masternode_lifecycle (
+CREATE TABLE skynet.masternode_lifecycle (
     id bigint NOT NULL,
     address text NOT NULL,
     owner text,
@@ -3379,7 +3719,7 @@ ALTER SEQUENCE skynet.masternode_lifecycle_id_seq OWNED BY skynet.masternode_lif
 -- Name: masternode_metrics; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.masternode_metrics (
+CREATE TABLE skynet.masternode_metrics (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     address character varying(42) NOT NULL,
     epoch integer NOT NULL,
@@ -3405,7 +3745,7 @@ COMMENT ON TABLE skynet.masternode_metrics IS 'Stores detailed masternode perfor
 -- Name: masternode_scores; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.masternode_scores (
+CREATE TABLE skynet.masternode_scores (
     id integer NOT NULL,
     address character varying(42) NOT NULL,
     epoch integer NOT NULL,
@@ -3453,7 +3793,7 @@ ALTER SEQUENCE skynet.masternode_scores_id_seq OWNED BY skynet.masternode_scores
 -- Name: masternode_snapshots; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.masternode_snapshots (
+CREATE TABLE skynet.masternode_snapshots (
     id bigint NOT NULL,
     address character varying(42) NOT NULL,
     status character varying(20) NOT NULL,
@@ -3492,7 +3832,7 @@ ALTER SEQUENCE skynet.masternode_snapshots_id_seq OWNED BY skynet.masternode_sna
 -- Name: masternode_stake_history; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.masternode_stake_history (
+CREATE TABLE skynet.masternode_stake_history (
     id bigint NOT NULL,
     address text NOT NULL,
     epoch integer NOT NULL,
@@ -3534,7 +3874,7 @@ ALTER SEQUENCE skynet.masternode_stake_history_id_seq OWNED BY skynet.masternode
 -- Name: mempool_txs; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.mempool_txs (
+CREATE TABLE skynet.mempool_txs (
     id bigint NOT NULL,
     tx_hash text NOT NULL,
     chain_id integer DEFAULT 50 NOT NULL,
@@ -3583,7 +3923,7 @@ ALTER SEQUENCE skynet.mempool_txs_id_seq OWNED BY skynet.mempool_txs.id;
 -- Name: metrics_history; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.metrics_history (
+CREATE TABLE skynet.metrics_history (
     id bigint NOT NULL,
     node_id uuid,
     block_height bigint,
@@ -3626,7 +3966,7 @@ ALTER SEQUENCE skynet.metrics_history_id_seq OWNED BY skynet.metrics_history.id;
 -- Name: monitoring_checks; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.monitoring_checks (
+CREATE TABLE skynet.monitoring_checks (
     id bigint NOT NULL,
     config_slug text NOT NULL,
     name text NOT NULL,
@@ -3676,7 +4016,7 @@ ALTER SEQUENCE skynet.monitoring_checks_id_seq OWNED BY skynet.monitoring_checks
 -- Name: multisig_queued_txs; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.multisig_queued_txs (
+CREATE TABLE skynet.multisig_queued_txs (
     id bigint NOT NULL,
     watch_id bigint NOT NULL,
     safe_tx_hash character varying(66) NOT NULL,
@@ -3713,7 +4053,7 @@ ALTER SEQUENCE skynet.multisig_queued_txs_id_seq OWNED BY skynet.multisig_queued
 -- Name: multisig_signers; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.multisig_signers (
+CREATE TABLE skynet.multisig_signers (
     id bigint NOT NULL,
     watch_id bigint NOT NULL,
     signer_address character varying(42) NOT NULL,
@@ -3749,7 +4089,7 @@ ALTER SEQUENCE skynet.multisig_signers_id_seq OWNED BY skynet.multisig_signers.i
 -- Name: multisig_watches; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.multisig_watches (
+CREATE TABLE skynet.multisig_watches (
     id bigint NOT NULL,
     safe_address character varying(42) NOT NULL,
     label character varying(120) NOT NULL,
@@ -3793,7 +4133,7 @@ ALTER SEQUENCE skynet.multisig_watches_id_seq OWNED BY skynet.multisig_watches.i
 -- Name: network_economics_daily; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.network_economics_daily (
+CREATE TABLE skynet.network_economics_daily (
     id bigint NOT NULL,
     day date NOT NULL,
     epoch_start integer,
@@ -3844,7 +4184,7 @@ ALTER SEQUENCE skynet.network_economics_daily_id_seq OWNED BY skynet.network_eco
 -- Name: network_health; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.network_health (
+CREATE TABLE skynet.network_health (
     id bigint NOT NULL,
     health_score integer,
     total_nodes integer,
@@ -3884,7 +4224,7 @@ ALTER SEQUENCE skynet.network_health_id_seq OWNED BY skynet.network_health.id;
 -- Name: network_security_posture; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.network_security_posture (
+CREATE TABLE skynet.network_security_posture (
     id bigint NOT NULL,
     score smallint,
     tier character varying(16) NOT NULL,
@@ -3924,10 +4264,43 @@ ALTER SEQUENCE skynet.network_security_posture_id_seq OWNED BY skynet.network_se
 
 
 --
+-- Name: node_actions; Type: TABLE; Schema: skynet; Owner: -
+--
+
+CREATE TABLE skynet.node_actions (
+    id bigint NOT NULL,
+    node_id uuid NOT NULL,
+    action character varying(20) NOT NULL,
+    payload jsonb,
+    performed_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT node_actions_action_check CHECK (((action)::text = ANY ((ARRAY['restart'::character varying, 'rollback'::character varying, 'resync'::character varying, 'add-peer'::character varying])::text[])))
+);
+
+
+--
+-- Name: node_actions_id_seq; Type: SEQUENCE; Schema: skynet; Owner: -
+--
+
+CREATE SEQUENCE skynet.node_actions_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: node_actions_id_seq; Type: SEQUENCE OWNED BY; Schema: skynet; Owner: -
+--
+
+ALTER SEQUENCE skynet.node_actions_id_seq OWNED BY skynet.node_actions.id;
+
+
+--
 -- Name: node_client_heads; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.node_client_heads (
+CREATE TABLE skynet.node_client_heads (
     node_id uuid NOT NULL,
     client_type character varying(50) NOT NULL,
     client_version character varying(200),
@@ -3949,7 +4322,7 @@ COMMENT ON TABLE skynet.node_client_heads IS 'Latest reported chain head per (no
 -- Name: node_config_drift; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.node_config_drift (
+CREATE TABLE skynet.node_config_drift (
     node_id uuid NOT NULL,
     baseline_version integer NOT NULL,
     role text,
@@ -3971,7 +4344,7 @@ COMMENT ON TABLE skynet.node_config_drift IS 'Issue #730: latest effective-vs-ba
 -- Name: node_config_drift_history; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.node_config_drift_history (
+CREATE TABLE skynet.node_config_drift_history (
     id bigint NOT NULL,
     node_id uuid NOT NULL,
     baseline_version integer NOT NULL,
@@ -4012,7 +4385,7 @@ ALTER SEQUENCE skynet.node_config_drift_history_id_seq OWNED BY skynet.node_conf
 -- Name: node_cve_status; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.node_cve_status (
+CREATE TABLE skynet.node_cve_status (
     node_id uuid NOT NULL,
     cve_id text NOT NULL,
     severity text DEFAULT 'warning'::text NOT NULL,
@@ -4032,10 +4405,113 @@ COMMENT ON TABLE skynet.node_cve_status IS 'Per-node flags for client builds mat
 
 
 --
+-- Name: node_errors; Type: TABLE; Schema: skynet; Owner: -
+--
+
+CREATE TABLE skynet.node_errors (
+    id bigint NOT NULL,
+    node_id uuid NOT NULL,
+    error_type character varying(50) NOT NULL,
+    block_number bigint,
+    error_message text,
+    details jsonb,
+    github_issue_url text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT node_errors_error_type_check CHECK (((error_type)::text = ANY ((ARRAY['bad_block'::character varying, 'crash'::character varying, 'sync_stall'::character varying, 'peer_crisis'::character varying])::text[])))
+);
+
+
+--
+-- Name: node_errors_id_seq; Type: SEQUENCE; Schema: skynet; Owner: -
+--
+
+CREATE SEQUENCE skynet.node_errors_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: node_errors_id_seq; Type: SEQUENCE OWNED BY; Schema: skynet; Owner: -
+--
+
+ALTER SEQUENCE skynet.node_errors_id_seq OWNED BY skynet.node_errors.id;
+
+
+--
+-- Name: node_exec_metrics; Type: TABLE; Schema: skynet; Owner: -
+--
+
+CREATE TABLE skynet.node_exec_metrics (
+    id bigint NOT NULL,
+    node_id uuid NOT NULL,
+    ts timestamp with time zone DEFAULT now() NOT NULL,
+    client text NOT NULL,
+    block_number bigint,
+    exec_ms double precision,
+    mgas_per_sec double precision
+);
+
+
+--
+-- Name: node_exec_metrics_id_seq; Type: SEQUENCE; Schema: skynet; Owner: -
+--
+
+CREATE SEQUENCE skynet.node_exec_metrics_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: node_exec_metrics_id_seq; Type: SEQUENCE OWNED BY; Schema: skynet; Owner: -
+--
+
+ALTER SEQUENCE skynet.node_exec_metrics_id_seq OWNED BY skynet.node_exec_metrics.id;
+
+
+--
+-- Name: node_host_health; Type: TABLE; Schema: skynet; Owner: -
+--
+
+CREATE TABLE skynet.node_host_health (
+    id bigint NOT NULL,
+    node_id uuid NOT NULL,
+    collected_at timestamp with time zone DEFAULT now() NOT NULL,
+    boot_time timestamp with time zone,
+    planned_maintenance boolean DEFAULT false NOT NULL,
+    data jsonb NOT NULL
+);
+
+
+--
+-- Name: node_host_health_id_seq; Type: SEQUENCE; Schema: skynet; Owner: -
+--
+
+CREATE SEQUENCE skynet.node_host_health_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: node_host_health_id_seq; Type: SEQUENCE OWNED BY; Schema: skynet; Owner: -
+--
+
+ALTER SEQUENCE skynet.node_host_health_id_seq OWNED BY skynet.node_host_health.id;
+
+
+--
 -- Name: node_logs; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.node_logs (
+CREATE TABLE skynet.node_logs (
     id bigint NOT NULL,
     node_id uuid NOT NULL,
     log_line text NOT NULL,
@@ -4069,7 +4545,7 @@ ALTER SEQUENCE skynet.node_logs_id_seq OWNED BY skynet.node_logs.id;
 -- Name: node_metrics; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.node_metrics (
+CREATE TABLE skynet.node_metrics (
     id bigint NOT NULL,
     node_id uuid,
     block_height bigint,
@@ -4206,7 +4682,7 @@ COMMENT ON COLUMN skynet.node_metrics.net_tx_bps IS 'Issue #699: outbound networ
 -- Name: node_metrics_hourly; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.node_metrics_hourly (
+CREATE TABLE skynet.node_metrics_hourly (
     node_id uuid NOT NULL,
     bucket timestamp with time zone NOT NULL,
     sample_count integer NOT NULL,
@@ -4266,7 +4742,7 @@ ALTER SEQUENCE skynet.node_metrics_id_seq OWNED BY skynet.node_metrics.id;
 -- Name: nodes; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.nodes (
+CREATE TABLE skynet.nodes (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     name character varying(160) NOT NULL,
     host character varying(255) NOT NULL,
@@ -4353,6 +4829,13 @@ CREATE TABLE IF NOT EXISTS skynet.nodes (
     asn integer,
     asn_name character varying(255),
     hosting_provider character varying(100),
+    registration_status character varying(10) DEFAULT 'approved'::character varying NOT NULL,
+    archived_at timestamp with time zone,
+    is_virtual boolean,
+    gc_mode character varying(20),
+    datadir_bytes bigint,
+    datadir_measured_at timestamp with time zone,
+    CONSTRAINT nodes_registration_status_check CHECK (((registration_status)::text = ANY ((ARRAY['pending'::character varying, 'approved'::character varying, 'rejected'::character varying])::text[]))),
     CONSTRAINT nodes_role_check CHECK (((role)::text = ANY ((ARRAY['masternode'::character varying, 'fullnode'::character varying, 'archive'::character varying, 'rpc'::character varying])::text[])))
 );
 
@@ -4361,7 +4844,7 @@ CREATE TABLE IF NOT EXISTS skynet.nodes (
 -- Name: notifications; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.notifications (
+CREATE TABLE skynet.notifications (
     id bigint NOT NULL,
     type character varying(50) NOT NULL,
     title character varying(255) NOT NULL,
@@ -4398,7 +4881,7 @@ ALTER SEQUENCE skynet.notifications_id_seq OWNED BY skynet.notifications.id;
 -- Name: oncall_layers; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.oncall_layers (
+CREATE TABLE skynet.oncall_layers (
     id bigint NOT NULL,
     schedule_id bigint NOT NULL,
     layer_index integer DEFAULT 0 NOT NULL,
@@ -4444,7 +4927,7 @@ ALTER SEQUENCE skynet.oncall_layers_id_seq OWNED BY skynet.oncall_layers.id;
 -- Name: oncall_overrides; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.oncall_overrides (
+CREATE TABLE skynet.oncall_overrides (
     id bigint NOT NULL,
     schedule_id bigint NOT NULL,
     user_ref character varying(120) NOT NULL,
@@ -4486,7 +4969,7 @@ ALTER SEQUENCE skynet.oncall_overrides_id_seq OWNED BY skynet.oncall_overrides.i
 -- Name: oncall_schedules; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.oncall_schedules (
+CREATE TABLE skynet.oncall_schedules (
     id bigint NOT NULL,
     name character varying(120) NOT NULL,
     description text,
@@ -4527,7 +5010,7 @@ ALTER SEQUENCE skynet.oncall_schedules_id_seq OWNED BY skynet.oncall_schedules.i
 -- Name: operator_attributions; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.operator_attributions (
+CREATE TABLE skynet.operator_attributions (
     node_key text NOT NULL,
     operator_id bigint NOT NULL,
     source text DEFAULT 'manual'::text NOT NULL,
@@ -4551,7 +5034,7 @@ COMMENT ON TABLE skynet.operator_attributions IS 'Node→operator attributions w
 -- Name: operator_report_subscriptions; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.operator_report_subscriptions (
+CREATE TABLE skynet.operator_report_subscriptions (
     id bigint NOT NULL,
     operator_id bigint NOT NULL,
     email text NOT NULL,
@@ -4597,7 +5080,7 @@ ALTER SEQUENCE skynet.operator_report_subscriptions_id_seq OWNED BY skynet.opera
 -- Name: operator_reports; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.operator_reports (
+CREATE TABLE skynet.operator_reports (
     id bigint NOT NULL,
     subscription_id bigint NOT NULL,
     period_start timestamp with time zone NOT NULL,
@@ -4643,7 +5126,7 @@ ALTER SEQUENCE skynet.operator_reports_id_seq OWNED BY skynet.operator_reports.i
 -- Name: operator_security_assessments; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.operator_security_assessments (
+CREATE TABLE skynet.operator_security_assessments (
     id bigint NOT NULL,
     operator character varying(120) DEFAULT 'anonymous'::character varying NOT NULL,
     node_id character varying(120),
@@ -4689,7 +5172,7 @@ ALTER SEQUENCE skynet.operator_security_assessments_id_seq OWNED BY skynet.opera
 -- Name: operators; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.operators (
+CREATE TABLE skynet.operators (
     id bigint NOT NULL,
     slug text NOT NULL,
     name text NOT NULL,
@@ -4731,7 +5214,7 @@ ALTER SEQUENCE skynet.operators_id_seq OWNED BY skynet.operators.id;
 -- Name: optimization_history; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.optimization_history (
+CREATE TABLE skynet.optimization_history (
     id integer NOT NULL,
     node_id character varying(64) NOT NULL,
     config_hash character varying(64),
@@ -4768,7 +5251,7 @@ ALTER SEQUENCE skynet.optimization_history_id_seq OWNED BY skynet.optimization_h
 -- Name: organizations; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.organizations (
+CREATE TABLE skynet.organizations (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     slug character varying(64) NOT NULL,
     name text NOT NULL,
@@ -4789,7 +5272,7 @@ COMMENT ON TABLE skynet.organizations IS 'Issue #680: RBAC tenants — users, ro
 -- Name: p2p_peers; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.p2p_peers (
+CREATE TABLE skynet.p2p_peers (
     id bigint NOT NULL,
     node_id character varying(128) DEFAULT ''::character varying NOT NULL,
     enode text,
@@ -4832,7 +5315,7 @@ ALTER SEQUENCE skynet.p2p_peers_id_seq OWNED BY skynet.p2p_peers.id;
 -- Name: peer_chain_fundamentals; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.peer_chain_fundamentals (
+CREATE TABLE skynet.peer_chain_fundamentals (
     id bigint NOT NULL,
     snapshot_day date NOT NULL,
     snapshot_at timestamp with time zone DEFAULT now() NOT NULL,
@@ -4864,10 +5347,50 @@ ALTER SEQUENCE skynet.peer_chain_fundamentals_id_seq OWNED BY skynet.peer_chain_
 
 
 --
+-- Name: peer_injection_log; Type: TABLE; Schema: skynet; Owner: -
+--
+
+CREATE TABLE skynet.peer_injection_log (
+    id bigint NOT NULL,
+    node_id uuid NOT NULL,
+    injected_count integer DEFAULT 0 NOT NULL,
+    failed_count integer DEFAULT 0 NOT NULL,
+    source text DEFAULT 'manual'::text NOT NULL,
+    injected_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: TABLE peer_injection_log; Type: COMMENT; Schema: skynet; Owner: -
+--
+
+COMMENT ON TABLE skynet.peer_injection_log IS 'Append-only log of peer injection events. Each row records how many peers were injected into a node and from which source.';
+
+
+--
+-- Name: peer_injection_log_id_seq; Type: SEQUENCE; Schema: skynet; Owner: -
+--
+
+CREATE SEQUENCE skynet.peer_injection_log_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: peer_injection_log_id_seq; Type: SEQUENCE OWNED BY; Schema: skynet; Owner: -
+--
+
+ALTER SEQUENCE skynet.peer_injection_log_id_seq OWNED BY skynet.peer_injection_log.id;
+
+
+--
 -- Name: peer_snapshots; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.peer_snapshots (
+CREATE TABLE skynet.peer_snapshots (
     id bigint NOT NULL,
     node_id uuid,
     peer_enode text NOT NULL,
@@ -4910,7 +5433,7 @@ ALTER SEQUENCE skynet.peer_snapshots_id_seq OWNED BY skynet.peer_snapshots.id;
 -- Name: peers; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.peers (
+CREATE TABLE skynet.peers (
     id bigint NOT NULL,
     node_id uuid NOT NULL,
     peer_id text NOT NULL,
@@ -4952,7 +5475,7 @@ ALTER SEQUENCE skynet.peers_id_seq OWNED BY skynet.peers.id;
 -- Name: penalty_events; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.penalty_events (
+CREATE TABLE skynet.penalty_events (
     id bigint NOT NULL,
     address text NOT NULL,
     epoch integer NOT NULL,
@@ -4987,7 +5510,7 @@ ALTER SEQUENCE skynet.penalty_events_id_seq OWNED BY skynet.penalty_events.id;
 -- Name: price_deviation_history; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.price_deviation_history (
+CREATE TABLE skynet.price_deviation_history (
     id bigint NOT NULL,
     asset text NOT NULL,
     reference_price numeric(30,10),
@@ -5029,7 +5552,7 @@ ALTER SEQUENCE skynet.price_deviation_history_id_seq OWNED BY skynet.price_devia
 -- Name: price_feed_sources; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.price_feed_sources (
+CREATE TABLE skynet.price_feed_sources (
     asset text NOT NULL,
     source text NOT NULL,
     kind text DEFAULT 'cex'::text NOT NULL,
@@ -5054,7 +5577,7 @@ COMMENT ON TABLE skynet.price_feed_sources IS 'Latest price per watched asset/so
 -- Name: privileged_op_watches; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.privileged_op_watches (
+CREATE TABLE skynet.privileged_op_watches (
     id bigint NOT NULL,
     address character varying(42) NOT NULL,
     op_type character varying(30) NOT NULL,
@@ -5101,7 +5624,7 @@ ALTER SEQUENCE skynet.privileged_op_watches_id_seq OWNED BY skynet.privileged_op
 -- Name: protocol_upgrades; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.protocol_upgrades (
+CREATE TABLE skynet.protocol_upgrades (
     id integer NOT NULL,
     name character varying(200) NOT NULL,
     network character varying(20) DEFAULT 'mainnet'::character varying NOT NULL,
@@ -5137,10 +5660,54 @@ ALTER SEQUENCE skynet.protocol_upgrades_id_seq OWNED BY skynet.protocol_upgrades
 
 
 --
+-- Name: push_devices; Type: TABLE; Schema: skynet; Owner: -
+--
+
+CREATE TABLE skynet.push_devices (
+    id bigint NOT NULL,
+    owner text NOT NULL,
+    token text NOT NULL,
+    platform text DEFAULT 'unknown'::text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    last_seen_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: push_devices_id_seq; Type: SEQUENCE; Schema: skynet; Owner: -
+--
+
+CREATE SEQUENCE skynet.push_devices_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: push_devices_id_seq; Type: SEQUENCE OWNED BY; Schema: skynet; Owner: -
+--
+
+ALTER SEQUENCE skynet.push_devices_id_seq OWNED BY skynet.push_devices.id;
+
+
+--
+-- Name: push_tickets; Type: TABLE; Schema: skynet; Owner: -
+--
+
+CREATE TABLE skynet.push_tickets (
+    ticket_id text NOT NULL,
+    token text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
 -- Name: qc_metrics; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.qc_metrics (
+CREATE TABLE skynet.qc_metrics (
     id bigint NOT NULL,
     block_number bigint NOT NULL,
     block_hash character varying(66),
@@ -5180,7 +5747,7 @@ ALTER SEQUENCE skynet.qc_metrics_id_seq OWNED BY skynet.qc_metrics.id;
 -- Name: rbac_roles; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.rbac_roles (
+CREATE TABLE skynet.rbac_roles (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     org_id uuid NOT NULL,
     name character varying(64) NOT NULL,
@@ -5202,7 +5769,7 @@ COMMENT ON TABLE skynet.rbac_roles IS 'Issue #680: named permission sets per org
 -- Name: rbac_user_roles; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.rbac_user_roles (
+CREATE TABLE skynet.rbac_user_roles (
     user_id uuid NOT NULL,
     role_id uuid NOT NULL,
     assigned_by text DEFAULT ''::text NOT NULL,
@@ -5221,7 +5788,7 @@ COMMENT ON TABLE skynet.rbac_user_roles IS 'Issue #680: user-to-role assignments
 -- Name: rbac_users; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.rbac_users (
+CREATE TABLE skynet.rbac_users (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     org_id uuid NOT NULL,
     email text NOT NULL,
@@ -5241,10 +5808,41 @@ COMMENT ON TABLE skynet.rbac_users IS 'Issue #680: organization members; access 
 
 
 --
+-- Name: registration_attempts; Type: TABLE; Schema: skynet; Owner: -
+--
+
+CREATE TABLE skynet.registration_attempts (
+    id bigint NOT NULL,
+    ip text NOT NULL,
+    email text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: registration_attempts_id_seq; Type: SEQUENCE; Schema: skynet; Owner: -
+--
+
+CREATE SEQUENCE skynet.registration_attempts_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: registration_attempts_id_seq; Type: SEQUENCE OWNED BY; Schema: skynet; Owner: -
+--
+
+ALTER SEQUENCE skynet.registration_attempts_id_seq OWNED BY skynet.registration_attempts.id;
+
+
+--
 -- Name: relayer_workflow_executions; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.relayer_workflow_executions (
+CREATE TABLE skynet.relayer_workflow_executions (
     id bigint NOT NULL,
     workflow_id bigint NOT NULL,
     alert_id bigint,
@@ -5289,7 +5887,7 @@ ALTER SEQUENCE skynet.relayer_workflow_executions_id_seq OWNED BY skynet.relayer
 -- Name: relayer_workflows; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.relayer_workflows (
+CREATE TABLE skynet.relayer_workflows (
     id bigint NOT NULL,
     name character varying(120) NOT NULL,
     enabled boolean DEFAULT false NOT NULL,
@@ -5345,7 +5943,7 @@ ALTER SEQUENCE skynet.relayer_workflows_id_seq OWNED BY skynet.relayer_workflows
 -- Name: replication_sinks; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.replication_sinks (
+CREATE TABLE skynet.replication_sinks (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     name character varying(100) NOT NULL,
     type character varying(20) NOT NULL,
@@ -5373,7 +5971,7 @@ COMMENT ON TABLE skynet.replication_sinks IS 'Issue #697: external replication t
 -- Name: restart_history; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.restart_history (
+CREATE TABLE skynet.restart_history (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     node_id uuid NOT NULL,
     restarted_at timestamp with time zone DEFAULT now() NOT NULL,
@@ -5390,7 +5988,7 @@ CREATE TABLE IF NOT EXISTS skynet.restart_history (
 -- Name: reward_ledger; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.reward_ledger (
+CREATE TABLE skynet.reward_ledger (
     id bigint NOT NULL,
     address text NOT NULL,
     epoch integer NOT NULL,
@@ -5426,7 +6024,7 @@ ALTER SEQUENCE skynet.reward_ledger_id_seq OWNED BY skynet.reward_ledger.id;
 -- Name: reward_payout_audits; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.reward_payout_audits (
+CREATE TABLE skynet.reward_payout_audits (
     id bigint NOT NULL,
     address text NOT NULL,
     epoch integer NOT NULL,
@@ -5480,7 +6078,7 @@ ALTER SEQUENCE skynet.reward_payout_audits_id_seq OWNED BY skynet.reward_payout_
 -- Name: reward_shortfalls; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.reward_shortfalls (
+CREATE TABLE skynet.reward_shortfalls (
     id bigint NOT NULL,
     address text NOT NULL,
     epoch integer NOT NULL,
@@ -5516,7 +6114,7 @@ ALTER SEQUENCE skynet.reward_shortfalls_id_seq OWNED BY skynet.reward_shortfalls
 -- Name: rollout_health_gates; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.rollout_health_gates (
+CREATE TABLE skynet.rollout_health_gates (
     id bigint NOT NULL,
     plan_id integer NOT NULL,
     cohort character varying(16) DEFAULT 'canary'::character varying NOT NULL,
@@ -5559,7 +6157,7 @@ ALTER SEQUENCE skynet.rollout_health_gates_id_seq OWNED BY skynet.rollout_health
 -- Name: rpc_loadtest_runs; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.rpc_loadtest_runs (
+CREATE TABLE skynet.rpc_loadtest_runs (
     id bigint NOT NULL,
     scenario_id text NOT NULL,
     scenario_version integer NOT NULL,
@@ -5617,7 +6215,7 @@ ALTER SEQUENCE skynet.rpc_loadtest_runs_id_seq OWNED BY skynet.rpc_loadtest_runs
 -- Name: rpc_meter_events; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.rpc_meter_events (
+CREATE TABLE skynet.rpc_meter_events (
     id bigint NOT NULL,
     ts timestamp with time zone DEFAULT now() NOT NULL,
     consumer text NOT NULL,
@@ -5659,7 +6257,7 @@ ALTER SEQUENCE skynet.rpc_meter_events_id_seq OWNED BY skynet.rpc_meter_events.i
 -- Name: rpc_probe_results; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.rpc_probe_results (
+CREATE TABLE skynet.rpc_probe_results (
     id bigint NOT NULL,
     ts timestamp with time zone DEFAULT now() NOT NULL,
     region text NOT NULL,
@@ -5695,7 +6293,7 @@ ALTER SEQUENCE skynet.rpc_probe_results_id_seq OWNED BY skynet.rpc_probe_results
 -- Name: rum_events; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.rum_events (
+CREATE TABLE skynet.rum_events (
     id bigint NOT NULL,
     page text DEFAULT '/'::text NOT NULL,
     metric text NOT NULL,
@@ -5741,7 +6339,7 @@ ALTER SEQUENCE skynet.rum_events_id_seq OWNED BY skynet.rum_events.id;
 -- Name: runbook_runs; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.runbook_runs (
+CREATE TABLE skynet.runbook_runs (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     runbook_id uuid NOT NULL,
     node_id uuid,
@@ -5770,7 +6368,7 @@ CREATE TABLE IF NOT EXISTS skynet.runbook_runs (
 -- Name: runbooks; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.runbooks (
+CREATE TABLE skynet.runbooks (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     slug character varying(50) NOT NULL,
     name character varying(150) NOT NULL,
@@ -5793,7 +6391,7 @@ CREATE TABLE IF NOT EXISTS skynet.runbooks (
 -- Name: sanctions_screening_matches; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.sanctions_screening_matches (
+CREATE TABLE skynet.sanctions_screening_matches (
     id bigint NOT NULL,
     address text NOT NULL,
     observation_kind character varying(32) NOT NULL,
@@ -5840,7 +6438,7 @@ ALTER SEQUENCE skynet.sanctions_screening_matches_id_seq OWNED BY skynet.sanctio
 -- Name: sanctions_screening_runs; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.sanctions_screening_runs (
+CREATE TABLE skynet.sanctions_screening_runs (
     id bigint NOT NULL,
     screened_at timestamp with time zone DEFAULT now() NOT NULL,
     duration_ms integer,
@@ -5885,7 +6483,7 @@ ALTER SEQUENCE skynet.sanctions_screening_runs_id_seq OWNED BY skynet.sanctions_
 -- Name: sandwich_attacks; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.sandwich_attacks (
+CREATE TABLE skynet.sandwich_attacks (
     id bigint NOT NULL,
     attacker character varying(42) NOT NULL,
     victim character varying(42) DEFAULT ''::character varying NOT NULL,
@@ -5968,7 +6566,7 @@ ALTER SEQUENCE skynet.sandwich_attacks_id_seq OWNED BY skynet.sandwich_attacks.i
 -- Name: saved_queries; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.saved_queries (
+CREATE TABLE skynet.saved_queries (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     name character varying(120) NOT NULL,
     description text,
@@ -5998,7 +6596,7 @@ COMMENT ON COLUMN skynet.saved_queries.share_token IS '192-bit base64url capabil
 -- Name: schema_migrations; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.schema_migrations (
+CREATE TABLE skynet.schema_migrations (
     id integer NOT NULL,
     name character varying(255) NOT NULL,
     applied_at timestamp with time zone DEFAULT now()
@@ -6029,7 +6627,7 @@ ALTER SEQUENCE skynet.schema_migrations_id_seq OWNED BY skynet.schema_migrations
 -- Name: sealing_stats; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.sealing_stats (
+CREATE TABLE skynet.sealing_stats (
     epoch integer NOT NULL,
     masternode character varying(66) NOT NULL,
     assigned_slots integer DEFAULT 0 NOT NULL,
@@ -6045,7 +6643,7 @@ CREATE TABLE IF NOT EXISTS skynet.sealing_stats (
 -- Name: security_audits; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.security_audits (
+CREATE TABLE skynet.security_audits (
     id bigint NOT NULL,
     audit_id text NOT NULL,
     firm text NOT NULL,
@@ -6096,7 +6694,7 @@ ALTER SEQUENCE skynet.security_audits_id_seq OWNED BY skynet.security_audits.id;
 -- Name: security_disclosures; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.security_disclosures (
+CREATE TABLE skynet.security_disclosures (
     id bigint NOT NULL,
     advisory_id text NOT NULL,
     title text NOT NULL,
@@ -6140,7 +6738,7 @@ ALTER SEQUENCE skynet.security_disclosures_id_seq OWNED BY skynet.security_discl
 -- Name: security_response_drills; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.security_response_drills (
+CREATE TABLE skynet.security_response_drills (
     id bigint NOT NULL,
     name character varying(120) NOT NULL,
     action character varying(20) NOT NULL,
@@ -6194,7 +6792,7 @@ ALTER SEQUENCE skynet.security_response_drills_id_seq OWNED BY skynet.security_r
 -- Name: self_metrics; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.self_metrics (
+CREATE TABLE skynet.self_metrics (
     metric text NOT NULL,
     value double precision NOT NULL,
     detail jsonb DEFAULT '{}'::jsonb NOT NULL,
@@ -6213,7 +6811,7 @@ COMMENT ON TABLE skynet.self_metrics IS 'SkyNet self-monitoring samples (ingesto
 -- Name: share_links; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.share_links (
+CREATE TABLE skynet.share_links (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     token text NOT NULL,
     label text,
@@ -6228,7 +6826,7 @@ CREATE TABLE IF NOT EXISTS skynet.share_links (
 -- Name: sla_breaches; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.sla_breaches (
+CREATE TABLE skynet.sla_breaches (
     id bigint NOT NULL,
     sla_id bigint NOT NULL,
     window_start timestamp with time zone NOT NULL,
@@ -6274,7 +6872,7 @@ ALTER SEQUENCE skynet.sla_breaches_id_seq OWNED BY skynet.sla_breaches.id;
 -- Name: sla_definitions; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.sla_definitions (
+CREATE TABLE skynet.sla_definitions (
     id bigint NOT NULL,
     name text NOT NULL,
     description text,
@@ -6326,7 +6924,7 @@ ALTER SEQUENCE skynet.sla_definitions_id_seq OWNED BY skynet.sla_definitions.id;
 -- Name: sla_reports; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.sla_reports (
+CREATE TABLE skynet.sla_reports (
     id bigint NOT NULL,
     sla_id bigint,
     schedule text DEFAULT 'ad_hoc'::text NOT NULL,
@@ -6370,7 +6968,7 @@ ALTER SEQUENCE skynet.sla_reports_id_seq OWNED BY skynet.sla_reports.id;
 -- Name: snapshot_watchdog; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.snapshot_watchdog (
+CREATE TABLE skynet.snapshot_watchdog (
     endpoint text NOT NULL,
     url text NOT NULL,
     reachable boolean,
@@ -6395,7 +6993,7 @@ COMMENT ON TABLE skynet.snapshot_watchdog IS 'Freshness state of official XDC sn
 -- Name: sso_providers; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.sso_providers (
+CREATE TABLE skynet.sso_providers (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     org_id uuid NOT NULL,
     name character varying(64) NOT NULL,
@@ -6421,7 +7019,7 @@ COMMENT ON TABLE skynet.sso_providers IS 'Issue #680: per-org SSO provider confi
 -- Name: stall_predictions; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.stall_predictions (
+CREATE TABLE skynet.stall_predictions (
     id bigint NOT NULL,
     node_id uuid NOT NULL,
     episode_id uuid NOT NULL,
@@ -6462,7 +7060,7 @@ ALTER SEQUENCE skynet.stall_predictions_id_seq OWNED BY skynet.stall_predictions
 -- Name: stats_blocks; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.stats_blocks (
+CREATE TABLE skynet.stats_blocks (
     chain_id integer NOT NULL,
     number bigint NOT NULL,
     hash character varying(66) NOT NULL,
@@ -6480,7 +7078,7 @@ CREATE TABLE IF NOT EXISTS skynet.stats_blocks (
 -- Name: status_page_updates; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.status_page_updates (
+CREATE TABLE skynet.status_page_updates (
     id bigint NOT NULL,
     incident_id bigint,
     summary_id bigint,
@@ -6514,7 +7112,7 @@ ALTER SEQUENCE skynet.status_page_updates_id_seq OWNED BY skynet.status_page_upd
 -- Name: status_subscribers; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.status_subscribers (
+CREATE TABLE skynet.status_subscribers (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     channel character varying(10) NOT NULL,
     target text NOT NULL,
@@ -6536,7 +7134,7 @@ CREATE TABLE IF NOT EXISTS skynet.status_subscribers (
 -- Name: threat_intel_matches; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.threat_intel_matches (
+CREATE TABLE skynet.threat_intel_matches (
     id bigint NOT NULL,
     ioc_type character varying(16) NOT NULL,
     ioc_value text NOT NULL,
@@ -6585,7 +7183,7 @@ ALTER SEQUENCE skynet.threat_intel_matches_id_seq OWNED BY skynet.threat_intel_m
 -- Name: token_vesting_schedules; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.token_vesting_schedules (
+CREATE TABLE skynet.token_vesting_schedules (
     id bigint NOT NULL,
     token_symbol character varying(20) NOT NULL,
     label character varying(120) NOT NULL,
@@ -6636,10 +7234,28 @@ ALTER SEQUENCE skynet.token_vesting_schedules_id_seq OWNED BY skynet.token_vesti
 
 
 --
+-- Name: tps_records; Type: TABLE; Schema: skynet; Owner: -
+--
+
+CREATE TABLE skynet.tps_records (
+    chain_id integer NOT NULL,
+    kind text NOT NULL,
+    tps double precision NOT NULL,
+    block_from bigint NOT NULL,
+    block_to bigint NOT NULL,
+    tx_count bigint NOT NULL,
+    seconds double precision NOT NULL,
+    block_ts timestamp with time zone,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT tps_records_kind_check CHECK ((kind = ANY (ARRAY['block'::text, 'window30'::text, 'window150'::text])))
+);
+
+
+--
 -- Name: treasury_wallets; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.treasury_wallets (
+CREATE TABLE skynet.treasury_wallets (
     id bigint NOT NULL,
     address character varying(42) NOT NULL,
     label character varying(120) NOT NULL,
@@ -6689,10 +7305,22 @@ ALTER SEQUENCE skynet.treasury_wallets_id_seq OWNED BY skynet.treasury_wallets.i
 
 
 --
+-- Name: upgrade_alert_sent; Type: TABLE; Schema: skynet; Owner: -
+--
+
+CREATE TABLE skynet.upgrade_alert_sent (
+    chain_id integer NOT NULL,
+    upgrade_id text NOT NULL,
+    offset_hours integer NOT NULL,
+    sent_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
 -- Name: upgrade_plan_audit_log; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.upgrade_plan_audit_log (
+CREATE TABLE skynet.upgrade_plan_audit_log (
     id bigint NOT NULL,
     plan_id integer NOT NULL,
     action character varying(50) NOT NULL,
@@ -6725,7 +7353,7 @@ ALTER SEQUENCE skynet.upgrade_plan_audit_log_id_seq OWNED BY skynet.upgrade_plan
 -- Name: upgrade_plan_node_progress; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.upgrade_plan_node_progress (
+CREATE TABLE skynet.upgrade_plan_node_progress (
     id bigint NOT NULL,
     plan_id integer NOT NULL,
     node_id uuid NOT NULL,
@@ -6763,7 +7391,7 @@ ALTER SEQUENCE skynet.upgrade_plan_node_progress_id_seq OWNED BY skynet.upgrade_
 -- Name: upgrade_plans; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.upgrade_plans (
+CREATE TABLE skynet.upgrade_plans (
     id integer NOT NULL,
     name character varying(200) NOT NULL,
     target_version character varying(50),
@@ -6892,7 +7520,17 @@ CREATE VIEW skynet.v_stats_nodes AS
     location_lng,
     location_country,
     last_seen,
-    tx_pool_queued
+    tx_pool_queued,
+    sync_mode,
+    gc_mode,
+    state_scheme,
+    datadir_bytes,
+    datadir_measured_at,
+    db_chaindata_size,
+    last_heartbeat,
+    sync_percent,
+    sync_start_block,
+    sync_target_block
    FROM ( SELECT n.name,
             n.chain_id,
             n.network,
@@ -6900,8 +7538,15 @@ CREATE VIEW skynet.v_stats_nodes AS
             n.coinbase,
             n.client_type,
             n.client_version,
-            NULLIF(COALESCE(lm.block_height, n.block_height), 0) AS block_height,
-            COALESCE(lm.block_hash, n.block_hash) AS block_hash,
+            NULLIF(
+                CASE
+                    WHEN ((lm.block_height IS NULL) OR (n.block_height >= lm.block_height)) THEN n.block_height
+                    ELSE lm.block_height
+                END, 0) AS block_height,
+                CASE
+                    WHEN ((lm.block_height IS NULL) OR (n.block_height >= lm.block_height)) THEN COALESCE(n.block_hash, lm.block_hash)
+                    ELSE lm.block_hash
+                END AS block_hash,
             COALESCE(lm.peer_count, n.peer_count) AS peer_count,
             COALESCE(lm.tx_pool_pending, n.pending_tx) AS pending_tx,
             lm.gas_price,
@@ -6923,7 +7568,17 @@ CREATE VIEW skynet.v_stats_nodes AS
             n.location_lng,
             n.location_country,
             n.last_seen,
-            lm.tx_pool_queued
+            lm.tx_pool_queued,
+            n.sync_mode,
+            n.gc_mode,
+            n.state_scheme,
+            n.datadir_bytes,
+            n.datadir_measured_at,
+            n.db_chaindata_size,
+            n.last_heartbeat,
+            n.sync_percent,
+            n.sync_start_block,
+            n.sync_target_block
            FROM ((skynet.nodes n
              LEFT JOIN LATERAL ( SELECT m.block_height,
                     m.block_hash,
@@ -6988,7 +7643,7 @@ CREATE VIEW skynet.v_stats_network AS
     count(*) FILTER (WHERE ((v.last_seen IS NULL) OR (v.last_seen < (now() - '00:05:00'::interval)))) AS offline_count,
     max(v.block_height) FILTER (WHERE (v.last_seen >= (now() - '00:05:00'::interval))) AS best_block,
     (array_agg(v.block_hash ORDER BY v.block_height DESC NULLS LAST) FILTER (WHERE (v.last_seen >= (now() - '00:05:00'::interval))))[1] AS best_block_hash,
-    COALESCE(bt.avg_block_time_ms, ct.block_period_ms::numeric) AS avg_block_time_ms,
+    COALESCE(bt.avg_block_time_ms, (ct.block_period_ms)::numeric) AS avg_block_time_ms,
     avg(v.propagation_ms) FILTER (WHERE ((v.propagation_ms >= (0)::numeric) AND (v.propagation_ms <= (60000)::numeric))) AS avg_propagation_ms,
     mc.top_miners,
     ((fc.chain_id IS NOT NULL) OR (ct.updated_at >= (now() - '01:00:00'::interval))) AS blocks_fresh
@@ -7005,7 +7660,7 @@ CREATE VIEW skynet.v_stats_network AS
 -- Name: validator_performance; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.validator_performance (
+CREATE TABLE skynet.validator_performance (
     id bigint NOT NULL,
     address character varying(42) NOT NULL,
     epoch_number integer NOT NULL,
@@ -7049,7 +7704,7 @@ ALTER SEQUENCE skynet.validator_performance_id_seq OWNED BY skynet.validator_per
 -- Name: validator_slo_configs; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.validator_slo_configs (
+CREATE TABLE skynet.validator_slo_configs (
     scope text NOT NULL,
     target_pct numeric(5,2) DEFAULT 99.50 NOT NULL,
     window_days integer DEFAULT 30 NOT NULL,
@@ -7068,7 +7723,7 @@ CREATE TABLE IF NOT EXISTS skynet.validator_slo_configs (
 -- Name: watchdog_jobs; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.watchdog_jobs (
+CREATE TABLE skynet.watchdog_jobs (
     id bigint NOT NULL,
     name text NOT NULL,
     description text,
@@ -7104,10 +7759,46 @@ ALTER SEQUENCE skynet.watchdog_jobs_id_seq OWNED BY skynet.watchdog_jobs.id;
 
 
 --
+-- Name: watchlist; Type: TABLE; Schema: skynet; Owner: -
+--
+
+CREATE TABLE skynet.watchlist (
+    id bigint NOT NULL,
+    operator_id bigint NOT NULL,
+    address text NOT NULL,
+    on_penalty boolean DEFAULT true NOT NULL,
+    on_resign boolean DEFAULT true NOT NULL,
+    on_reward_shortfall boolean DEFAULT true NOT NULL,
+    on_missed_seal boolean DEFAULT true NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT watchlist_address_check CHECK ((address ~ '^0x[0-9a-f]{40}$'::text))
+);
+
+
+--
+-- Name: watchlist_id_seq; Type: SEQUENCE; Schema: skynet; Owner: -
+--
+
+CREATE SEQUENCE skynet.watchlist_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: watchlist_id_seq; Type: SEQUENCE OWNED BY; Schema: skynet; Owner: -
+--
+
+ALTER SEQUENCE skynet.watchlist_id_seq OWNED BY skynet.watchlist.id;
+
+
+--
 -- Name: webhook_deliveries; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.webhook_deliveries (
+CREATE TABLE skynet.webhook_deliveries (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     channel_id uuid,
     url text NOT NULL,
@@ -7124,6 +7815,7 @@ CREATE TABLE IF NOT EXISTS skynet.webhook_deliveries (
     duration_ms integer,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     delivered_at timestamp with time zone,
+    subscription_id uuid,
     CONSTRAINT webhook_deliveries_status_check CHECK (((status)::text = ANY ((ARRAY['pending'::character varying, 'delivered'::character varying, 'failed'::character varying])::text[])))
 );
 
@@ -7132,7 +7824,7 @@ CREATE TABLE IF NOT EXISTS skynet.webhook_deliveries (
 -- Name: whale_flow_events; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.whale_flow_events (
+CREATE TABLE skynet.whale_flow_events (
     id bigint NOT NULL,
     chain_id integer NOT NULL,
     tx_hash character varying(66) NOT NULL,
@@ -7179,7 +7871,7 @@ ALTER SEQUENCE skynet.whale_flow_events_id_seq OWNED BY skynet.whale_flow_events
 -- Name: xdc_price_daily; Type: TABLE; Schema: skynet; Owner: -
 --
 
-CREATE TABLE IF NOT EXISTS skynet.xdc_price_daily (
+CREATE TABLE skynet.xdc_price_daily (
     id bigint NOT NULL,
     price_day date NOT NULL,
     price_usd numeric(20,8) NOT NULL,
@@ -7301,6 +7993,13 @@ ALTER TABLE ONLY skynet.api_usage_events ALTER COLUMN id SET DEFAULT nextval('sk
 
 
 --
+-- Name: audit_log id; Type: DEFAULT; Schema: skynet; Owner: -
+--
+
+ALTER TABLE ONLY skynet.audit_log ALTER COLUMN id SET DEFAULT nextval('skynet.audit_log_id_seq'::regclass);
+
+
+--
 -- Name: banned_peers id; Type: DEFAULT; Schema: skynet; Owner: -
 --
 
@@ -7312,6 +8011,13 @@ ALTER TABLE ONLY skynet.banned_peers ALTER COLUMN id SET DEFAULT nextval('skynet
 --
 
 ALTER TABLE ONLY skynet.block_divergence_events ALTER COLUMN id SET DEFAULT nextval('skynet.block_divergence_events_id_seq'::regclass);
+
+
+--
+-- Name: bootnodes id; Type: DEFAULT; Schema: skynet; Owner: -
+--
+
+ALTER TABLE ONLY skynet.bootnodes ALTER COLUMN id SET DEFAULT nextval('skynet.bootnodes_id_seq'::regclass);
 
 
 --
@@ -7350,6 +8056,13 @@ ALTER TABLE ONLY skynet.chain_indexer_contracts ALTER COLUMN id SET DEFAULT next
 
 
 --
+-- Name: chain_reorg_events id; Type: DEFAULT; Schema: skynet; Owner: -
+--
+
+ALTER TABLE ONLY skynet.chain_reorg_events ALTER COLUMN id SET DEFAULT nextval('skynet.chain_reorg_events_id_seq'::regclass);
+
+
+--
 -- Name: client_version_snapshots id; Type: DEFAULT; Schema: skynet; Owner: -
 --
 
@@ -7375,6 +8088,13 @@ ALTER TABLE ONLY skynet.command_queue ALTER COLUMN id SET DEFAULT nextval('skyne
 --
 
 ALTER TABLE ONLY skynet.community_nodes ALTER COLUMN id SET DEFAULT nextval('skynet.community_nodes_id_seq'::regclass);
+
+
+--
+-- Name: compliance_log id; Type: DEFAULT; Schema: skynet; Owner: -
+--
+
+ALTER TABLE ONLY skynet.compliance_log ALTER COLUMN id SET DEFAULT nextval('skynet.compliance_log_id_seq'::regclass);
 
 
 --
@@ -7560,10 +8280,24 @@ ALTER TABLE ONLY skynet.incidents ALTER COLUMN id SET DEFAULT nextval('skynet.in
 
 
 --
+-- Name: indexer_backfill_jobs id; Type: DEFAULT; Schema: skynet; Owner: -
+--
+
+ALTER TABLE ONLY skynet.indexer_backfill_jobs ALTER COLUMN id SET DEFAULT nextval('skynet.indexer_backfill_jobs_id_seq'::regclass);
+
+
+--
 -- Name: ingest_audit_findings id; Type: DEFAULT; Schema: skynet; Owner: -
 --
 
 ALTER TABLE ONLY skynet.ingest_audit_findings ALTER COLUMN id SET DEFAULT nextval('skynet.ingest_audit_findings_id_seq'::regclass);
+
+
+--
+-- Name: ingest_denylist id; Type: DEFAULT; Schema: skynet; Owner: -
+--
+
+ALTER TABLE ONLY skynet.ingest_denylist ALTER COLUMN id SET DEFAULT nextval('skynet.ingest_denylist_id_seq'::regclass);
 
 
 --
@@ -7693,10 +8427,38 @@ ALTER TABLE ONLY skynet.network_security_posture ALTER COLUMN id SET DEFAULT nex
 
 
 --
+-- Name: node_actions id; Type: DEFAULT; Schema: skynet; Owner: -
+--
+
+ALTER TABLE ONLY skynet.node_actions ALTER COLUMN id SET DEFAULT nextval('skynet.node_actions_id_seq'::regclass);
+
+
+--
 -- Name: node_config_drift_history id; Type: DEFAULT; Schema: skynet; Owner: -
 --
 
 ALTER TABLE ONLY skynet.node_config_drift_history ALTER COLUMN id SET DEFAULT nextval('skynet.node_config_drift_history_id_seq'::regclass);
+
+
+--
+-- Name: node_errors id; Type: DEFAULT; Schema: skynet; Owner: -
+--
+
+ALTER TABLE ONLY skynet.node_errors ALTER COLUMN id SET DEFAULT nextval('skynet.node_errors_id_seq'::regclass);
+
+
+--
+-- Name: node_exec_metrics id; Type: DEFAULT; Schema: skynet; Owner: -
+--
+
+ALTER TABLE ONLY skynet.node_exec_metrics ALTER COLUMN id SET DEFAULT nextval('skynet.node_exec_metrics_id_seq'::regclass);
+
+
+--
+-- Name: node_host_health id; Type: DEFAULT; Schema: skynet; Owner: -
+--
+
+ALTER TABLE ONLY skynet.node_host_health ALTER COLUMN id SET DEFAULT nextval('skynet.node_host_health_id_seq'::regclass);
 
 
 --
@@ -7791,6 +8553,13 @@ ALTER TABLE ONLY skynet.peer_chain_fundamentals ALTER COLUMN id SET DEFAULT next
 
 
 --
+-- Name: peer_injection_log id; Type: DEFAULT; Schema: skynet; Owner: -
+--
+
+ALTER TABLE ONLY skynet.peer_injection_log ALTER COLUMN id SET DEFAULT nextval('skynet.peer_injection_log_id_seq'::regclass);
+
+
+--
 -- Name: peer_snapshots id; Type: DEFAULT; Schema: skynet; Owner: -
 --
 
@@ -7833,10 +8602,24 @@ ALTER TABLE ONLY skynet.protocol_upgrades ALTER COLUMN id SET DEFAULT nextval('s
 
 
 --
+-- Name: push_devices id; Type: DEFAULT; Schema: skynet; Owner: -
+--
+
+ALTER TABLE ONLY skynet.push_devices ALTER COLUMN id SET DEFAULT nextval('skynet.push_devices_id_seq'::regclass);
+
+
+--
 -- Name: qc_metrics id; Type: DEFAULT; Schema: skynet; Owner: -
 --
 
 ALTER TABLE ONLY skynet.qc_metrics ALTER COLUMN id SET DEFAULT nextval('skynet.qc_metrics_id_seq'::regclass);
+
+
+--
+-- Name: registration_attempts id; Type: DEFAULT; Schema: skynet; Owner: -
+--
+
+ALTER TABLE ONLY skynet.registration_attempts ALTER COLUMN id SET DEFAULT nextval('skynet.registration_attempts_id_seq'::regclass);
 
 
 --
@@ -8050,6 +8833,13 @@ ALTER TABLE ONLY skynet.watchdog_jobs ALTER COLUMN id SET DEFAULT nextval('skyne
 
 
 --
+-- Name: watchlist id; Type: DEFAULT; Schema: skynet; Owner: -
+--
+
+ALTER TABLE ONLY skynet.watchlist ALTER COLUMN id SET DEFAULT nextval('skynet.watchlist_id_seq'::regclass);
+
+
+--
 -- Name: whale_flow_events id; Type: DEFAULT; Schema: skynet; Owner: -
 --
 
@@ -8144,6 +8934,14 @@ ALTER TABLE ONLY skynet.alert_investigations
 
 
 --
+-- Name: alert_rule_channels alert_rule_channels_pkey; Type: CONSTRAINT; Schema: skynet; Owner: -
+--
+
+ALTER TABLE ONLY skynet.alert_rule_channels
+    ADD CONSTRAINT alert_rule_channels_pkey PRIMARY KEY (rule_id, channel_id);
+
+
+--
 -- Name: alert_rules alert_rules_pkey; Type: CONSTRAINT; Schema: skynet; Owner: -
 --
 
@@ -8157,6 +8955,14 @@ ALTER TABLE ONLY skynet.alert_rules
 
 ALTER TABLE ONLY skynet.alert_silences
     ADD CONSTRAINT alert_silences_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: alert_templates alert_templates_pkey; Type: CONSTRAINT; Schema: skynet; Owner: -
+--
+
+ALTER TABLE ONLY skynet.alert_templates
+    ADD CONSTRAINT alert_templates_pkey PRIMARY KEY (id);
 
 
 --
@@ -8200,6 +9006,14 @@ ALTER TABLE ONLY skynet.api_usage_events
 
 
 --
+-- Name: audit_log audit_log_pkey; Type: CONSTRAINT; Schema: skynet; Owner: -
+--
+
+ALTER TABLE ONLY skynet.audit_log
+    ADD CONSTRAINT audit_log_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: banned_peers banned_peers_enode_key; Type: CONSTRAINT; Schema: skynet; Owner: -
 --
 
@@ -8213,6 +9027,14 @@ ALTER TABLE ONLY skynet.banned_peers
 
 ALTER TABLE ONLY skynet.banned_peers
     ADD CONSTRAINT banned_peers_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: block_bal_presence block_bal_presence_pkey; Type: CONSTRAINT; Schema: skynet; Owner: -
+--
+
+ALTER TABLE ONLY skynet.block_bal_presence
+    ADD CONSTRAINT block_bal_presence_pkey PRIMARY KEY (chain_id, block_number);
 
 
 --
@@ -8237,6 +9059,14 @@ ALTER TABLE ONLY skynet.block_propagation
 
 ALTER TABLE ONLY skynet.block_propagation
     ADD CONSTRAINT block_propagation_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: bootnodes bootnodes_pkey; Type: CONSTRAINT; Schema: skynet; Owner: -
+--
+
+ALTER TABLE ONLY skynet.bootnodes
+    ADD CONSTRAINT bootnodes_pkey PRIMARY KEY (id);
 
 
 --
@@ -8328,11 +9158,11 @@ ALTER TABLE ONLY skynet.chain_logs
 
 
 --
--- Name: chain_transactions chain_transactions_pkey; Type: CONSTRAINT; Schema: skynet; Owner: -
+-- Name: chain_reorg_events chain_reorg_events_pkey; Type: CONSTRAINT; Schema: skynet; Owner: -
 --
 
-ALTER TABLE ONLY skynet.chain_transactions
-    ADD CONSTRAINT chain_transactions_pkey PRIMARY KEY (chain_id, hash);
+ALTER TABLE ONLY skynet.chain_reorg_events
+    ADD CONSTRAINT chain_reorg_events_pkey PRIMARY KEY (id);
 
 
 --
@@ -8341,6 +9171,14 @@ ALTER TABLE ONLY skynet.chain_transactions
 
 ALTER TABLE ONLY skynet.chain_tip
     ADD CONSTRAINT chain_tip_pkey PRIMARY KEY (chain_id);
+
+
+--
+-- Name: chain_transactions chain_transactions_pkey; Type: CONSTRAINT; Schema: skynet; Owner: -
+--
+
+ALTER TABLE ONLY skynet.chain_transactions
+    ADD CONSTRAINT chain_transactions_pkey PRIMARY KEY (chain_id, hash);
 
 
 --
@@ -8357,6 +9195,14 @@ ALTER TABLE ONLY skynet.chain_usage_rollups
 
 ALTER TABLE ONLY skynet.client_diversity_snapshots
     ADD CONSTRAINT client_diversity_snapshots_pkey PRIMARY KEY (snapshot_date, chain_id, client_key);
+
+
+--
+-- Name: client_releases client_releases_pkey; Type: CONSTRAINT; Schema: skynet; Owner: -
+--
+
+ALTER TABLE ONLY skynet.client_releases
+    ADD CONSTRAINT client_releases_pkey PRIMARY KEY (client);
 
 
 --
@@ -8413,6 +9259,14 @@ ALTER TABLE ONLY skynet.community_nodes
 
 ALTER TABLE ONLY skynet.community_nodes
     ADD CONSTRAINT community_nodes_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: compliance_log compliance_log_pkey; Type: CONSTRAINT; Schema: skynet; Owner: -
+--
+
+ALTER TABLE ONLY skynet.compliance_log
+    ADD CONSTRAINT compliance_log_pkey PRIMARY KEY (id);
 
 
 --
@@ -8704,6 +9558,14 @@ ALTER TABLE ONLY skynet.failover_pairs
 
 
 --
+-- Name: fleet_archive_settings fleet_archive_settings_pkey; Type: CONSTRAINT; Schema: skynet; Owner: -
+--
+
+ALTER TABLE ONLY skynet.fleet_archive_settings
+    ADD CONSTRAINT fleet_archive_settings_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: frontend_integrity_monitors frontend_integrity_monitors_pkey; Type: CONSTRAINT; Schema: skynet; Owner: -
 --
 
@@ -8768,11 +9630,35 @@ ALTER TABLE ONLY skynet.incidents
 
 
 --
+-- Name: indexer_backfill_jobs indexer_backfill_jobs_pkey; Type: CONSTRAINT; Schema: skynet; Owner: -
+--
+
+ALTER TABLE ONLY skynet.indexer_backfill_jobs
+    ADD CONSTRAINT indexer_backfill_jobs_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: ingest_audit_findings ingest_audit_findings_pkey; Type: CONSTRAINT; Schema: skynet; Owner: -
 --
 
 ALTER TABLE ONLY skynet.ingest_audit_findings
     ADD CONSTRAINT ingest_audit_findings_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: ingest_denylist ingest_denylist_kind_value_key; Type: CONSTRAINT; Schema: skynet; Owner: -
+--
+
+ALTER TABLE ONLY skynet.ingest_denylist
+    ADD CONSTRAINT ingest_denylist_kind_value_key UNIQUE (kind, value);
+
+
+--
+-- Name: ingest_denylist ingest_denylist_pkey; Type: CONSTRAINT; Schema: skynet; Owner: -
+--
+
+ALTER TABLE ONLY skynet.ingest_denylist
+    ADD CONSTRAINT ingest_denylist_pkey PRIMARY KEY (id);
 
 
 --
@@ -8821,6 +9707,22 @@ ALTER TABLE ONLY skynet.marketplace_listings
 
 ALTER TABLE ONLY skynet.marketplace_listings
     ADD CONSTRAINT marketplace_listings_slug_unique UNIQUE (slug);
+
+
+--
+-- Name: masternode_claim_challenges masternode_claim_challenges_pkey; Type: CONSTRAINT; Schema: skynet; Owner: -
+--
+
+ALTER TABLE ONLY skynet.masternode_claim_challenges
+    ADD CONSTRAINT masternode_claim_challenges_pkey PRIMARY KEY (nonce);
+
+
+--
+-- Name: masternode_claims masternode_claims_pkey; Type: CONSTRAINT; Schema: skynet; Owner: -
+--
+
+ALTER TABLE ONLY skynet.masternode_claims
+    ADD CONSTRAINT masternode_claims_pkey PRIMARY KEY (address);
 
 
 --
@@ -9008,6 +9910,14 @@ ALTER TABLE ONLY skynet.network_security_posture
 
 
 --
+-- Name: node_actions node_actions_pkey; Type: CONSTRAINT; Schema: skynet; Owner: -
+--
+
+ALTER TABLE ONLY skynet.node_actions
+    ADD CONSTRAINT node_actions_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: node_client_heads node_client_heads_pkey; Type: CONSTRAINT; Schema: skynet; Owner: -
 --
 
@@ -9037,6 +9947,30 @@ ALTER TABLE ONLY skynet.node_config_drift
 
 ALTER TABLE ONLY skynet.node_cve_status
     ADD CONSTRAINT node_cve_status_pkey PRIMARY KEY (node_id, cve_id);
+
+
+--
+-- Name: node_errors node_errors_pkey; Type: CONSTRAINT; Schema: skynet; Owner: -
+--
+
+ALTER TABLE ONLY skynet.node_errors
+    ADD CONSTRAINT node_errors_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: node_exec_metrics node_exec_metrics_pkey; Type: CONSTRAINT; Schema: skynet; Owner: -
+--
+
+ALTER TABLE ONLY skynet.node_exec_metrics
+    ADD CONSTRAINT node_exec_metrics_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: node_host_health node_host_health_pkey; Type: CONSTRAINT; Schema: skynet; Owner: -
+--
+
+ALTER TABLE ONLY skynet.node_host_health
+    ADD CONSTRAINT node_host_health_pkey PRIMARY KEY (id);
 
 
 --
@@ -9224,6 +10158,14 @@ ALTER TABLE ONLY skynet.peer_chain_fundamentals
 
 
 --
+-- Name: peer_injection_log peer_injection_log_pkey; Type: CONSTRAINT; Schema: skynet; Owner: -
+--
+
+ALTER TABLE ONLY skynet.peer_injection_log
+    ADD CONSTRAINT peer_injection_log_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: peer_snapshots peer_snapshots_pkey; Type: CONSTRAINT; Schema: skynet; Owner: -
 --
 
@@ -9296,6 +10238,30 @@ ALTER TABLE ONLY skynet.protocol_upgrades
 
 
 --
+-- Name: push_devices push_devices_pkey; Type: CONSTRAINT; Schema: skynet; Owner: -
+--
+
+ALTER TABLE ONLY skynet.push_devices
+    ADD CONSTRAINT push_devices_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: push_devices push_devices_token_key; Type: CONSTRAINT; Schema: skynet; Owner: -
+--
+
+ALTER TABLE ONLY skynet.push_devices
+    ADD CONSTRAINT push_devices_token_key UNIQUE (token);
+
+
+--
+-- Name: push_tickets push_tickets_pkey; Type: CONSTRAINT; Schema: skynet; Owner: -
+--
+
+ALTER TABLE ONLY skynet.push_tickets
+    ADD CONSTRAINT push_tickets_pkey PRIMARY KEY (ticket_id);
+
+
+--
 -- Name: qc_metrics qc_metrics_pkey; Type: CONSTRAINT; Schema: skynet; Owner: -
 --
 
@@ -9341,6 +10307,14 @@ ALTER TABLE ONLY skynet.rbac_users
 
 ALTER TABLE ONLY skynet.rbac_users
     ADD CONSTRAINT rbac_users_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: registration_attempts registration_attempts_pkey; Type: CONSTRAINT; Schema: skynet; Owner: -
+--
+
+ALTER TABLE ONLY skynet.registration_attempts
+    ADD CONSTRAINT registration_attempts_pkey PRIMARY KEY (id);
 
 
 --
@@ -9744,11 +10718,27 @@ ALTER TABLE ONLY skynet.token_vesting_schedules
 
 
 --
+-- Name: tps_records tps_records_pkey; Type: CONSTRAINT; Schema: skynet; Owner: -
+--
+
+ALTER TABLE ONLY skynet.tps_records
+    ADD CONSTRAINT tps_records_pkey PRIMARY KEY (chain_id, kind);
+
+
+--
 -- Name: treasury_wallets treasury_wallets_pkey; Type: CONSTRAINT; Schema: skynet; Owner: -
 --
 
 ALTER TABLE ONLY skynet.treasury_wallets
     ADD CONSTRAINT treasury_wallets_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: upgrade_alert_sent upgrade_alert_sent_pkey; Type: CONSTRAINT; Schema: skynet; Owner: -
+--
+
+ALTER TABLE ONLY skynet.upgrade_alert_sent
+    ADD CONSTRAINT upgrade_alert_sent_pkey PRIMARY KEY (chain_id, upgrade_id, offset_hours);
 
 
 --
@@ -9784,6 +10774,14 @@ ALTER TABLE ONLY skynet.upgrade_plans
 
 
 --
+-- Name: bootnodes uq_bootnodes_enode_network; Type: CONSTRAINT; Schema: skynet; Owner: -
+--
+
+ALTER TABLE ONLY skynet.bootnodes
+    ADD CONSTRAINT uq_bootnodes_enode_network UNIQUE (enode, network);
+
+
+--
 -- Name: validator_performance validator_performance_pkey; Type: CONSTRAINT; Schema: skynet; Owner: -
 --
 
@@ -9805,6 +10803,22 @@ ALTER TABLE ONLY skynet.validator_slo_configs
 
 ALTER TABLE ONLY skynet.watchdog_jobs
     ADD CONSTRAINT watchdog_jobs_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: watchlist watchlist_operator_id_address_key; Type: CONSTRAINT; Schema: skynet; Owner: -
+--
+
+ALTER TABLE ONLY skynet.watchlist
+    ADD CONSTRAINT watchlist_operator_id_address_key UNIQUE (operator_id, address);
+
+
+--
+-- Name: watchlist watchlist_pkey; Type: CONSTRAINT; Schema: skynet; Owner: -
+--
+
+ALTER TABLE ONLY skynet.watchlist
+    ADD CONSTRAINT watchlist_pkey PRIMARY KEY (id);
 
 
 --
@@ -9843,1939 +10857,2142 @@ ALTER TABLE ONLY skynet.xdc_price_daily
 -- Name: failover_events_concurrent_unique; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE UNIQUE INDEX IF NOT EXISTS failover_events_concurrent_unique ON skynet.failover_events USING btree (pair_id, overlap_started_at) WHERE ((event_type)::text = 'concurrent_signing'::text);
+CREATE UNIQUE INDEX failover_events_concurrent_unique ON skynet.failover_events USING btree (pair_id, overlap_started_at) WHERE ((event_type)::text = 'concurrent_signing'::text);
 
 
 --
 -- Name: failover_events_failover_unique; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE UNIQUE INDEX IF NOT EXISTS failover_events_failover_unique ON skynet.failover_events USING btree (pair_id, from_node, to_node, to_first_signed_at) WHERE ((event_type)::text = 'failover'::text);
+CREATE UNIQUE INDEX failover_events_failover_unique ON skynet.failover_events USING btree (pair_id, from_node, to_node, to_first_signed_at) WHERE ((event_type)::text = 'failover'::text);
 
 
 --
 -- Name: idx_admin_audit_log_created; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_admin_audit_log_created ON skynet.admin_audit_log USING btree (created_at DESC);
+CREATE INDEX idx_admin_audit_log_created ON skynet.admin_audit_log USING btree (created_at DESC);
 
 
 --
 -- Name: idx_admin_audit_log_org_created; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_admin_audit_log_org_created ON skynet.admin_audit_log USING btree (org_id, created_at DESC);
+CREATE INDEX idx_admin_audit_log_org_created ON skynet.admin_audit_log USING btree (org_id, created_at DESC);
 
 
 --
 -- Name: idx_alert_cluster_members_cluster; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_alert_cluster_members_cluster ON skynet.alert_cluster_members USING btree (cluster_id, origin_score DESC NULLS LAST);
+CREATE INDEX idx_alert_cluster_members_cluster ON skynet.alert_cluster_members USING btree (cluster_id, origin_score DESC NULLS LAST);
 
 
 --
 -- Name: idx_alert_clusters_active; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_alert_clusters_active ON skynet.alert_clusters USING btree (status, last_alert_at DESC);
+CREATE INDEX idx_alert_clusters_active ON skynet.alert_clusters USING btree (status, last_alert_at DESC);
 
 
 --
 -- Name: idx_alert_clusters_key; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE UNIQUE INDEX IF NOT EXISTS idx_alert_clusters_key ON skynet.alert_clusters USING btree (cluster_key);
+CREATE UNIQUE INDEX idx_alert_clusters_key ON skynet.alert_clusters USING btree (cluster_key);
 
 
 --
 -- Name: idx_alert_condition_states_rule; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_alert_condition_states_rule ON skynet.alert_condition_states USING btree (rule_id);
+CREATE INDEX idx_alert_condition_states_rule ON skynet.alert_condition_states USING btree (rule_id);
 
 
 --
 -- Name: idx_alert_history_node_id; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_alert_history_node_id ON skynet.alert_history USING btree (node_id);
+CREATE INDEX idx_alert_history_node_id ON skynet.alert_history USING btree (node_id);
 
 
 --
 -- Name: idx_alert_history_rule_id; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_alert_history_rule_id ON skynet.alert_history USING btree (rule_id);
+CREATE INDEX idx_alert_history_rule_id ON skynet.alert_history USING btree (rule_id);
 
 
 --
 -- Name: idx_alert_history_sent_at; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_alert_history_sent_at ON skynet.alert_history USING btree (sent_at DESC);
+CREATE INDEX idx_alert_history_sent_at ON skynet.alert_history USING btree (sent_at DESC);
 
 
 --
 -- Name: idx_alert_investigations_alert; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_alert_investigations_alert ON skynet.alert_investigations USING btree (alert_id, created_at DESC);
+CREATE INDEX idx_alert_investigations_alert ON skynet.alert_investigations USING btree (alert_id, created_at DESC);
 
 
 --
 -- Name: idx_alert_investigations_created; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_alert_investigations_created ON skynet.alert_investigations USING btree (created_at DESC);
+CREATE INDEX idx_alert_investigations_created ON skynet.alert_investigations USING btree (created_at DESC);
+
+
+--
+-- Name: idx_alert_rule_channels_channel; Type: INDEX; Schema: skynet; Owner: -
+--
+
+CREATE INDEX idx_alert_rule_channels_channel ON skynet.alert_rule_channels USING btree (channel_id);
 
 
 --
 -- Name: idx_alert_rules_active; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_alert_rules_active ON skynet.alert_rules USING btree (is_active);
+CREATE INDEX idx_alert_rules_active ON skynet.alert_rules USING btree (is_active);
 
 
 --
 -- Name: idx_alert_rules_config_slug; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE UNIQUE INDEX IF NOT EXISTS idx_alert_rules_config_slug ON skynet.alert_rules USING btree (config_slug);
+CREATE UNIQUE INDEX idx_alert_rules_config_slug ON skynet.alert_rules USING btree (config_slug);
 
 
 --
 -- Name: idx_alert_rules_node_id; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_alert_rules_node_id ON skynet.alert_rules USING btree (node_id);
+CREATE INDEX idx_alert_rules_node_id ON skynet.alert_rules USING btree (node_id);
 
 
 --
 -- Name: idx_alert_rules_type; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_alert_rules_type ON skynet.alert_rules USING btree (type);
+CREATE INDEX idx_alert_rules_type ON skynet.alert_rules USING btree (type);
 
 
 --
 -- Name: idx_alert_silences_ends_at; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_alert_silences_ends_at ON skynet.alert_silences USING btree (ends_at);
+CREATE INDEX idx_alert_silences_ends_at ON skynet.alert_silences USING btree (ends_at);
 
 
 --
 -- Name: idx_alert_silences_starts_at; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_alert_silences_starts_at ON skynet.alert_silences USING btree (starts_at);
+CREATE INDEX idx_alert_silences_starts_at ON skynet.alert_silences USING btree (starts_at);
 
 
 --
 -- Name: idx_alert_tx_simulations_alert; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_alert_tx_simulations_alert ON skynet.alert_tx_simulations USING btree (alert_id, created_at DESC);
+CREATE INDEX idx_alert_tx_simulations_alert ON skynet.alert_tx_simulations USING btree (alert_id, created_at DESC);
 
 
 --
 -- Name: idx_alert_tx_simulations_tx; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_alert_tx_simulations_tx ON skynet.alert_tx_simulations USING btree (tx_hash);
+CREATE INDEX idx_alert_tx_simulations_tx ON skynet.alert_tx_simulations USING btree (tx_hash);
 
 
 --
 -- Name: idx_alerts_created_at; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_alerts_created_at ON skynet.alerts USING btree (created_at DESC);
+CREATE INDEX idx_alerts_created_at ON skynet.alerts USING btree (created_at DESC);
 
 
 --
 -- Name: idx_alerts_fingerprint_active; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE UNIQUE INDEX IF NOT EXISTS idx_alerts_fingerprint_active ON skynet.alerts USING btree (fingerprint) WHERE (((status)::text = 'active'::text) AND (fingerprint IS NOT NULL));
+CREATE UNIQUE INDEX idx_alerts_fingerprint_active ON skynet.alerts USING btree (fingerprint) WHERE (((status)::text = 'active'::text) AND (fingerprint IS NOT NULL));
 
 
 --
 -- Name: idx_alerts_node_created; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_alerts_node_created ON skynet.alerts USING btree (node_id, created_at DESC);
+CREATE INDEX idx_alerts_node_created ON skynet.alerts USING btree (node_id, created_at DESC);
 
 
 --
 -- Name: idx_alerts_rule_type_node; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_alerts_rule_type_node ON skynet.alerts USING btree (rule_type, node_id, triggered_at DESC) WHERE (rule_type IS NOT NULL);
+CREATE INDEX idx_alerts_rule_type_node ON skynet.alerts USING btree (rule_type, node_id, triggered_at DESC) WHERE (rule_type IS NOT NULL);
 
 
 --
 -- Name: idx_alerts_unacked_escalation; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_alerts_unacked_escalation ON skynet.alerts USING btree (severity, triggered_at) WHERE (((status)::text = 'active'::text) AND (acknowledged_at IS NULL));
+CREATE INDEX idx_alerts_unacked_escalation ON skynet.alerts USING btree (severity, triggered_at) WHERE (((status)::text = 'active'::text) AND (acknowledged_at IS NULL));
 
 
 --
 -- Name: idx_api_keys_key; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_api_keys_key ON skynet.api_keys USING btree (key);
+CREATE INDEX idx_api_keys_key ON skynet.api_keys USING btree (key);
 
 
 --
 -- Name: idx_api_keys_key_hash; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE UNIQUE INDEX IF NOT EXISTS idx_api_keys_key_hash ON skynet.api_keys USING btree (key_hash);
+CREATE UNIQUE INDEX idx_api_keys_key_hash ON skynet.api_keys USING btree (key_hash);
 
 
 --
 -- Name: idx_api_keys_node; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_api_keys_node ON skynet.api_keys USING btree (node_id);
+CREATE INDEX idx_api_keys_node ON skynet.api_keys USING btree (node_id);
 
 
 --
 -- Name: idx_api_usage_events_key_ts; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_api_usage_events_key_ts ON skynet.api_usage_events USING btree (key_label, ts DESC);
+CREATE INDEX idx_api_usage_events_key_ts ON skynet.api_usage_events USING btree (key_label, ts DESC);
 
 
 --
 -- Name: idx_api_usage_events_ts; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_api_usage_events_ts ON skynet.api_usage_events USING btree (ts DESC);
+CREATE INDEX idx_api_usage_events_ts ON skynet.api_usage_events USING btree (ts DESC);
+
+
+--
+-- Name: idx_audit_log_action; Type: INDEX; Schema: skynet; Owner: -
+--
+
+CREATE INDEX idx_audit_log_action ON skynet.audit_log USING btree (action, created_at DESC);
+
+
+--
+-- Name: idx_audit_log_actor; Type: INDEX; Schema: skynet; Owner: -
+--
+
+CREATE INDEX idx_audit_log_actor ON skynet.audit_log USING btree (actor, created_at DESC);
+
+
+--
+-- Name: idx_audit_log_created_at; Type: INDEX; Schema: skynet; Owner: -
+--
+
+CREATE INDEX idx_audit_log_created_at ON skynet.audit_log USING btree (created_at DESC);
+
+
+--
+-- Name: idx_audit_log_target; Type: INDEX; Schema: skynet; Owner: -
+--
+
+CREATE INDEX idx_audit_log_target ON skynet.audit_log USING btree (target_type, target_id, created_at DESC);
 
 
 --
 -- Name: idx_block_propagation_chain_block; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_block_propagation_chain_block ON skynet.block_propagation USING btree (chain_id, block_number DESC);
+CREATE INDEX idx_block_propagation_chain_block ON skynet.block_propagation USING btree (chain_id, block_number DESC);
 
 
 --
 -- Name: idx_block_propagation_received; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_block_propagation_received ON skynet.block_propagation USING btree (received_at DESC);
+CREATE INDEX idx_block_propagation_received ON skynet.block_propagation USING btree (received_at DESC);
+
+
+--
+-- Name: idx_bootnodes_network_active_seen; Type: INDEX; Schema: skynet; Owner: -
+--
+
+CREATE INDEX idx_bootnodes_network_active_seen ON skynet.bootnodes USING btree (network, is_active, last_seen DESC);
+
+
+--
+-- Name: idx_bootnodes_network_client_active_seen; Type: INDEX; Schema: skynet; Owner: -
+--
+
+CREATE INDEX idx_bootnodes_network_client_active_seen ON skynet.bootnodes USING btree (network, client_type, is_active, last_seen DESC);
 
 
 --
 -- Name: idx_bridge_watches_active; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_bridge_watches_active ON skynet.bridge_watches USING btree (is_active) WHERE is_active;
+CREATE INDEX idx_bridge_watches_active ON skynet.bridge_watches USING btree (is_active) WHERE is_active;
 
 
 --
 -- Name: idx_bridge_watches_dedup; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE UNIQUE INDEX IF NOT EXISTS idx_bridge_watches_dedup ON skynet.bridge_watches USING btree (lock_chain_id, lower((lock_address)::text), mint_chain_id, lower((mint_address)::text));
+CREATE UNIQUE INDEX idx_bridge_watches_dedup ON skynet.bridge_watches USING btree (lock_chain_id, lower((lock_address)::text), mint_chain_id, lower((mint_address)::text));
 
 
 --
 -- Name: idx_broadcast_deliveries_broadcast; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_broadcast_deliveries_broadcast ON skynet.broadcast_deliveries USING btree (broadcast_id, status);
+CREATE INDEX idx_broadcast_deliveries_broadcast ON skynet.broadcast_deliveries USING btree (broadcast_id, status);
 
 
 --
 -- Name: idx_broadcast_deliveries_retry; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_broadcast_deliveries_retry ON skynet.broadcast_deliveries USING btree (status, updated_at) WHERE ((status)::text = 'failed'::text);
+CREATE INDEX idx_broadcast_deliveries_retry ON skynet.broadcast_deliveries USING btree (status, updated_at) WHERE ((status)::text = 'failed'::text);
 
 
 --
 -- Name: idx_broadcasts_window; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_broadcasts_window ON skynet.broadcasts USING btree (starts_at, ends_at);
+CREATE INDEX idx_broadcasts_window ON skynet.broadcasts USING btree (starts_at, ends_at);
 
 
 --
 -- Name: idx_censorship_events_block; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_censorship_events_block ON skynet.censorship_events USING btree (block_number);
+CREATE INDEX idx_censorship_events_block ON skynet.censorship_events USING btree (block_number);
 
 
 --
 -- Name: idx_censorship_events_detected; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_censorship_events_detected ON skynet.censorship_events USING btree (detected_at DESC);
+CREATE INDEX idx_censorship_events_detected ON skynet.censorship_events USING btree (detected_at DESC);
 
 
 --
 -- Name: idx_censorship_events_masternode; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_censorship_events_masternode ON skynet.censorship_events USING btree (masternode, detected_at DESC);
+CREATE INDEX idx_censorship_events_masternode ON skynet.censorship_events USING btree (masternode, detected_at DESC);
 
 
 --
 -- Name: idx_chain_blocks_hash; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_chain_blocks_hash ON skynet.chain_blocks USING btree (chain_id, hash);
+CREATE INDEX idx_chain_blocks_hash ON skynet.chain_blocks USING btree (chain_id, hash);
 
 
 --
 -- Name: idx_chain_logs_address_block; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_chain_logs_address_block ON skynet.chain_logs USING btree (chain_id, address, block_number DESC);
+CREATE INDEX idx_chain_logs_address_block ON skynet.chain_logs USING btree (chain_id, address, block_number DESC);
 
 
 --
 -- Name: idx_chain_logs_event; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_chain_logs_event ON skynet.chain_logs USING btree (chain_id, event_name, block_number DESC);
+CREATE INDEX idx_chain_logs_event ON skynet.chain_logs USING btree (chain_id, event_name, block_number DESC);
+
+
+--
+-- Name: idx_chain_reorg_events_chain_time; Type: INDEX; Schema: skynet; Owner: -
+--
+
+CREATE INDEX idx_chain_reorg_events_chain_time ON skynet.chain_reorg_events USING btree (chain_id, detected_at DESC);
 
 
 --
 -- Name: idx_chain_transactions_block; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_chain_transactions_block ON skynet.chain_transactions USING btree (chain_id, block_number);
+CREATE INDEX idx_chain_transactions_block ON skynet.chain_transactions USING btree (chain_id, block_number);
 
 
 --
 -- Name: idx_chain_usage_rollups_period; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_chain_usage_rollups_period ON skynet.chain_usage_rollups USING btree (period, period_start DESC);
+CREATE INDEX idx_chain_usage_rollups_period ON skynet.chain_usage_rollups USING btree (period, period_start DESC);
 
 
 --
 -- Name: idx_client_diversity_snapshots_lookup; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_client_diversity_snapshots_lookup ON skynet.client_diversity_snapshots USING btree (chain_id, snapshot_date);
+CREATE INDEX idx_client_diversity_snapshots_lookup ON skynet.client_diversity_snapshots USING btree (chain_id, snapshot_date);
 
 
 --
 -- Name: idx_client_version_snapshots_trend; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_client_version_snapshots_trend ON skynet.client_version_snapshots USING btree (chain_id, client_key, snapshot_day);
+CREATE INDEX idx_client_version_snapshots_trend ON skynet.client_version_snapshots USING btree (chain_id, client_key, snapshot_day);
 
 
 --
 -- Name: idx_cold_tier_exports_range; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_cold_tier_exports_range ON skynet.cold_tier_exports USING btree (range_start, range_end);
+CREATE INDEX idx_cold_tier_exports_range ON skynet.cold_tier_exports USING btree (range_start, range_end);
 
 
 --
 -- Name: idx_command_queue_created_at; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_command_queue_created_at ON skynet.command_queue USING btree (created_at DESC);
+CREATE INDEX idx_command_queue_created_at ON skynet.command_queue USING btree (created_at DESC);
 
 
 --
 -- Name: idx_command_queue_node_created; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_command_queue_node_created ON skynet.command_queue USING btree (node_id, created_at DESC);
+CREATE INDEX idx_command_queue_node_created ON skynet.command_queue USING btree (node_id, created_at DESC);
 
 
 --
 -- Name: idx_command_queue_upgrade_plan; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_command_queue_upgrade_plan ON skynet.command_queue USING btree (upgrade_plan_id);
+CREATE INDEX idx_command_queue_upgrade_plan ON skynet.command_queue USING btree (upgrade_plan_id);
 
 
 --
 -- Name: idx_commands_node_status; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_commands_node_status ON skynet.command_queue USING btree (node_id, status);
+CREATE INDEX idx_commands_node_status ON skynet.command_queue USING btree (node_id, status);
 
 
 --
 -- Name: idx_commands_pending; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_commands_pending ON skynet.command_queue USING btree (status, created_at) WHERE ((status)::text = 'pending'::text);
+CREATE INDEX idx_commands_pending ON skynet.command_queue USING btree (status, created_at) WHERE ((status)::text = 'pending'::text);
 
 
 --
 -- Name: idx_community_chain; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_community_chain ON skynet.community_nodes USING btree (chain_id, last_report DESC);
+CREATE INDEX idx_community_chain ON skynet.community_nodes USING btree (chain_id, last_report DESC);
+
+
+--
+-- Name: idx_compliance_log_action_time; Type: INDEX; Schema: skynet; Owner: -
+--
+
+CREATE INDEX idx_compliance_log_action_time ON skynet.compliance_log USING btree (action, logged_at DESC);
+
+
+--
+-- Name: idx_compliance_log_actor_time; Type: INDEX; Schema: skynet; Owner: -
+--
+
+CREATE INDEX idx_compliance_log_actor_time ON skynet.compliance_log USING btree (actor, logged_at DESC);
 
 
 --
 -- Name: idx_config_drift_history_node; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_config_drift_history_node ON skynet.node_config_drift_history USING btree (node_id, recorded_at DESC);
+CREATE INDEX idx_config_drift_history_node ON skynet.node_config_drift_history USING btree (node_id, recorded_at DESC);
 
 
 --
 -- Name: idx_config_drift_not_ok; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_config_drift_not_ok ON skynet.node_config_drift USING btree (node_id) WHERE (ok = false);
+CREATE INDEX idx_config_drift_not_ok ON skynet.node_config_drift USING btree (node_id) WHERE (ok = false);
 
 
 --
 -- Name: idx_consensus_health_epoch; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_consensus_health_epoch ON skynet.consensus_health USING btree (epoch_number);
+CREATE INDEX idx_consensus_health_epoch ON skynet.consensus_health USING btree (epoch_number);
 
 
 --
 -- Name: idx_consensus_health_network_time; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_consensus_health_network_time ON skynet.consensus_health_scores USING btree (network_id, recorded_at DESC);
+CREATE INDEX idx_consensus_health_network_time ON skynet.consensus_health_scores USING btree (network_id, recorded_at DESC);
 
 
 --
 -- Name: idx_consensus_health_time; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_consensus_health_time ON skynet.consensus_health USING btree (calculated_at DESC);
+CREATE INDEX idx_consensus_health_time ON skynet.consensus_health USING btree (calculated_at DESC);
 
 
 --
 -- Name: idx_consensus_metrics_network_epoch; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_consensus_metrics_network_epoch ON skynet.consensus_metrics USING btree (network_id, epoch);
+CREATE INDEX idx_consensus_metrics_network_epoch ON skynet.consensus_metrics USING btree (network_id, epoch);
 
 
 --
 -- Name: idx_container_health_status; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_container_health_status ON skynet.container_health USING btree (health_status) WHERE ((health_status)::text <> 'healthy'::text);
+CREATE INDEX idx_container_health_status ON skynet.container_health USING btree (health_status) WHERE ((health_status)::text <> 'healthy'::text);
 
 
 --
 -- Name: idx_contract_watches_active; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_contract_watches_active ON skynet.contract_watches USING btree (is_active) WHERE is_active;
+CREATE INDEX idx_contract_watches_active ON skynet.contract_watches USING btree (is_active) WHERE is_active;
 
 
 --
 -- Name: idx_contract_watches_dedup; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE UNIQUE INDEX IF NOT EXISTS idx_contract_watches_dedup ON skynet.contract_watches USING btree (chain_id, lower((address)::text), lower((topic0)::text));
+CREATE UNIQUE INDEX idx_contract_watches_dedup ON skynet.contract_watches USING btree (chain_id, lower((address)::text), lower((topic0)::text));
 
 
 --
 -- Name: idx_db_size_history_node_time; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_db_size_history_node_time ON skynet.db_size_history USING btree (node_id, recorded_at DESC);
+CREATE INDEX idx_db_size_history_node_time ON skynet.db_size_history USING btree (node_id, recorded_at DESC);
 
 
 --
 -- Name: idx_decentralization_snapshots_day; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_decentralization_snapshots_day ON skynet.decentralization_snapshots USING btree (snapshot_day DESC);
+CREATE INDEX idx_decentralization_snapshots_day ON skynet.decentralization_snapshots USING btree (snapshot_day DESC);
 
 
 --
 -- Name: idx_developer_activity_snapshots_day; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_developer_activity_snapshots_day ON skynet.developer_activity_snapshots USING btree (snapshot_day DESC);
+CREATE INDEX idx_developer_activity_snapshots_day ON skynet.developer_activity_snapshots USING btree (snapshot_day DESC);
 
 
 --
 -- Name: idx_divergence_block_height; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_divergence_block_height ON skynet.block_divergence_events USING btree (block_height DESC);
+CREATE INDEX idx_divergence_block_height ON skynet.block_divergence_events USING btree (block_height DESC);
 
 
 --
 -- Name: idx_divergence_detected_at; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_divergence_detected_at ON skynet.block_divergence_events USING btree (detected_at DESC);
+CREATE INDEX idx_divergence_detected_at ON skynet.block_divergence_events USING btree (detected_at DESC);
 
 
 --
 -- Name: idx_divergence_events_block; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_divergence_events_block ON skynet.divergence_events USING btree (block_number);
+CREATE INDEX idx_divergence_events_block ON skynet.divergence_events USING btree (block_number);
 
 
 --
 -- Name: idx_divergence_events_detected; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_divergence_events_detected ON skynet.divergence_events USING btree (detected_at DESC);
+CREATE INDEX idx_divergence_events_detected ON skynet.divergence_events USING btree (detected_at DESC);
 
 
 --
 -- Name: idx_divergence_events_severity; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_divergence_events_severity ON skynet.divergence_events USING btree (severity);
+CREATE INDEX idx_divergence_events_severity ON skynet.divergence_events USING btree (severity);
 
 
 --
 -- Name: idx_divergence_events_unresolved; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_divergence_events_unresolved ON skynet.divergence_events USING btree (resolved_at) WHERE (resolved_at IS NULL);
+CREATE INDEX idx_divergence_events_unresolved ON skynet.divergence_events USING btree (resolved_at) WHERE (resolved_at IS NULL);
 
 
 --
 -- Name: idx_divergence_unresolved; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_divergence_unresolved ON skynet.block_divergence_events USING btree (detected_at DESC) WHERE (resolved_at IS NULL);
+CREATE INDEX idx_divergence_unresolved ON skynet.block_divergence_events USING btree (detected_at DESC) WHERE (resolved_at IS NULL);
 
 
 --
 -- Name: idx_dormancy_watches_active; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_dormancy_watches_active ON skynet.dormancy_watches USING btree (is_active) WHERE is_active;
+CREATE INDEX idx_dormancy_watches_active ON skynet.dormancy_watches USING btree (is_active) WHERE is_active;
 
 
 --
 -- Name: idx_dormancy_watches_dedup; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE UNIQUE INDEX IF NOT EXISTS idx_dormancy_watches_dedup ON skynet.dormancy_watches USING btree (chain_id, lower((address)::text));
+CREATE UNIQUE INDEX idx_dormancy_watches_dedup ON skynet.dormancy_watches USING btree (chain_id, lower((address)::text));
 
 
 --
 -- Name: idx_equivocation_events_block; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_equivocation_events_block ON skynet.equivocation_events USING btree (block_number);
+CREATE INDEX idx_equivocation_events_block ON skynet.equivocation_events USING btree (block_number);
 
 
 --
 -- Name: idx_equivocation_events_detected; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_equivocation_events_detected ON skynet.equivocation_events USING btree (detected_at DESC);
+CREATE INDEX idx_equivocation_events_detected ON skynet.equivocation_events USING btree (detected_at DESC);
 
 
 --
 -- Name: idx_equivocation_events_masternode; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_equivocation_events_masternode ON skynet.equivocation_events USING btree (masternode, detected_at DESC);
+CREATE INDEX idx_equivocation_events_masternode ON skynet.equivocation_events USING btree (masternode, detected_at DESC);
 
 
 --
 -- Name: idx_error_events_group; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_error_events_group ON skynet.error_events USING btree (group_id, occurred_at DESC);
+CREATE INDEX idx_error_events_group ON skynet.error_events USING btree (group_id, occurred_at DESC);
 
 
 --
 -- Name: idx_error_groups_fingerprint; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE UNIQUE INDEX IF NOT EXISTS idx_error_groups_fingerprint ON skynet.error_groups USING btree (fingerprint);
+CREATE UNIQUE INDEX idx_error_groups_fingerprint ON skynet.error_groups USING btree (fingerprint);
 
 
 --
 -- Name: idx_error_groups_status_seen; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_error_groups_status_seen ON skynet.error_groups USING btree (status, last_seen_at DESC);
+CREATE INDEX idx_error_groups_status_seen ON skynet.error_groups USING btree (status, last_seen_at DESC);
 
 
 --
 -- Name: idx_event_annotations_time; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_event_annotations_time ON skynet.event_annotations USING btree (network, occurred_at);
+CREATE INDEX idx_event_annotations_time ON skynet.event_annotations USING btree (network, occurred_at);
 
 
 --
 -- Name: idx_event_subscriptions_active; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_event_subscriptions_active ON skynet.event_subscriptions USING btree (is_active) WHERE is_active;
+CREATE INDEX idx_event_subscriptions_active ON skynet.event_subscriptions USING btree (is_active) WHERE is_active;
 
 
 --
 -- Name: idx_exchange_reserve_snapshots_wallet_time; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_exchange_reserve_snapshots_wallet_time ON skynet.exchange_reserve_snapshots USING btree (wallet_id, taken_at DESC);
+CREATE INDEX idx_exchange_reserve_snapshots_wallet_time ON skynet.exchange_reserve_snapshots USING btree (wallet_id, taken_at DESC);
 
 
 --
 -- Name: idx_exchange_wallets_active; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_exchange_wallets_active ON skynet.exchange_wallets USING btree (is_active) WHERE is_active;
+CREATE INDEX idx_exchange_wallets_active ON skynet.exchange_wallets USING btree (is_active) WHERE is_active;
 
 
 --
 -- Name: idx_exchange_wallets_dedup; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE UNIQUE INDEX IF NOT EXISTS idx_exchange_wallets_dedup ON skynet.exchange_wallets USING btree (chain_id, lower((address)::text));
+CREATE UNIQUE INDEX idx_exchange_wallets_dedup ON skynet.exchange_wallets USING btree (chain_id, lower((address)::text));
 
 
 --
 -- Name: idx_expiry_monitors_active; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_expiry_monitors_active ON skynet.expiry_monitors USING btree (kind, id) WHERE (is_active = true);
+CREATE INDEX idx_expiry_monitors_active ON skynet.expiry_monitors USING btree (kind, id) WHERE (is_active = true);
 
 
 --
 -- Name: idx_expiry_monitors_target; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE UNIQUE INDEX IF NOT EXISTS idx_expiry_monitors_target ON skynet.expiry_monitors USING btree (kind, lower(target), port);
+CREATE UNIQUE INDEX idx_expiry_monitors_target ON skynet.expiry_monitors USING btree (kind, lower(target), port);
 
 
 --
 -- Name: idx_exploit_bot_findings_bot; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_exploit_bot_findings_bot ON skynet.exploit_bot_findings USING btree (bot_id, detected_at DESC);
+CREATE INDEX idx_exploit_bot_findings_bot ON skynet.exploit_bot_findings USING btree (bot_id, detected_at DESC);
 
 
 --
 -- Name: idx_exploit_bot_findings_detected; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_exploit_bot_findings_detected ON skynet.exploit_bot_findings USING btree (detected_at DESC);
+CREATE INDEX idx_exploit_bot_findings_detected ON skynet.exploit_bot_findings USING btree (detected_at DESC);
 
 
 --
 -- Name: idx_exploit_bot_findings_subject; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_exploit_bot_findings_subject ON skynet.exploit_bot_findings USING btree (subject, detected_at DESC);
+CREATE INDEX idx_exploit_bot_findings_subject ON skynet.exploit_bot_findings USING btree (subject, detected_at DESC);
 
 
 --
 -- Name: idx_exploit_bot_states_updated; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_exploit_bot_states_updated ON skynet.exploit_bot_states USING btree (updated_at DESC);
+CREATE INDEX idx_exploit_bot_states_updated ON skynet.exploit_bot_states USING btree (updated_at DESC);
 
 
 --
 -- Name: idx_explorer_integrity_runs_explorer_time; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_explorer_integrity_runs_explorer_time ON skynet.explorer_integrity_runs USING btree (explorer, checked_at DESC);
+CREATE INDEX idx_explorer_integrity_runs_explorer_time ON skynet.explorer_integrity_runs USING btree (explorer, checked_at DESC);
 
 
 --
 -- Name: idx_explorer_watchdog_history_explorer_time; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_explorer_watchdog_history_explorer_time ON skynet.explorer_watchdog_history USING btree (explorer, checked_at DESC);
+CREATE INDEX idx_explorer_watchdog_history_explorer_time ON skynet.explorer_watchdog_history USING btree (explorer, checked_at DESC);
 
 
 --
 -- Name: idx_failover_events_masternode; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_failover_events_masternode ON skynet.failover_events USING btree (masternode, detected_at DESC);
+CREATE INDEX idx_failover_events_masternode ON skynet.failover_events USING btree (masternode, detected_at DESC);
 
 
 --
 -- Name: idx_failover_events_pair; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_failover_events_pair ON skynet.failover_events USING btree (pair_id, detected_at DESC);
+CREATE INDEX idx_failover_events_pair ON skynet.failover_events USING btree (pair_id, detected_at DESC);
 
 
 --
 -- Name: idx_frontend_integrity_active; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_frontend_integrity_active ON skynet.frontend_integrity_monitors USING btree (id) WHERE (is_active = true);
+CREATE INDEX idx_frontend_integrity_active ON skynet.frontend_integrity_monitors USING btree (id) WHERE (is_active = true);
 
 
 --
 -- Name: idx_frontend_integrity_url; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE UNIQUE INDEX IF NOT EXISTS idx_frontend_integrity_url ON skynet.frontend_integrity_monitors USING btree (lower(url));
+CREATE UNIQUE INDEX idx_frontend_integrity_url ON skynet.frontend_integrity_monitors USING btree (lower(url));
 
 
 --
 -- Name: idx_gap_blocks_block; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_gap_blocks_block ON skynet.gap_blocks USING btree (block_number);
+CREATE INDEX idx_gap_blocks_block ON skynet.gap_blocks USING btree (block_number);
 
 
 --
 -- Name: idx_gap_blocks_detected; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_gap_blocks_detected ON skynet.gap_blocks USING btree (detected_at DESC);
+CREATE INDEX idx_gap_blocks_detected ON skynet.gap_blocks USING btree (detected_at DESC);
 
 
 --
 -- Name: idx_gap_blocks_epoch; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_gap_blocks_epoch ON skynet.gap_blocks USING btree (epoch_number);
+CREATE INDEX idx_gap_blocks_epoch ON skynet.gap_blocks USING btree (epoch_number);
 
 
 --
 -- Name: idx_gap_blocks_producer; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_gap_blocks_producer ON skynet.gap_blocks USING btree (expected_producer);
+CREATE INDEX idx_gap_blocks_producer ON skynet.gap_blocks USING btree (expected_producer);
 
 
 --
 -- Name: idx_health_time; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_health_time ON skynet.network_health USING btree (collected_at DESC);
+CREATE INDEX idx_health_time ON skynet.network_health USING btree (collected_at DESC);
 
 
 --
 -- Name: idx_heartbeat_monitors_name; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE UNIQUE INDEX IF NOT EXISTS idx_heartbeat_monitors_name ON skynet.heartbeat_monitors USING btree (name);
+CREATE UNIQUE INDEX idx_heartbeat_monitors_name ON skynet.heartbeat_monitors USING btree (name);
 
 
 --
 -- Name: idx_heartbeat_monitors_token_hash; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE UNIQUE INDEX IF NOT EXISTS idx_heartbeat_monitors_token_hash ON skynet.heartbeat_monitors USING btree (token_hash);
+CREATE UNIQUE INDEX idx_heartbeat_monitors_token_hash ON skynet.heartbeat_monitors USING btree (token_hash);
 
 
 --
 -- Name: idx_incident_knowledge_incident; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE UNIQUE INDEX IF NOT EXISTS idx_incident_knowledge_incident ON skynet.incident_knowledge USING btree (incident_id) WHERE (incident_id IS NOT NULL);
+CREATE UNIQUE INDEX idx_incident_knowledge_incident ON skynet.incident_knowledge USING btree (incident_id) WHERE (incident_id IS NOT NULL);
 
 
 --
 -- Name: idx_incident_knowledge_search; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_incident_knowledge_search ON skynet.incident_knowledge USING gin (search);
+CREATE INDEX idx_incident_knowledge_search ON skynet.incident_knowledge USING gin (search);
 
 
 --
 -- Name: idx_incident_knowledge_tags; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_incident_knowledge_tags ON skynet.incident_knowledge USING gin (tags);
+CREATE INDEX idx_incident_knowledge_tags ON skynet.incident_knowledge USING gin (tags);
 
 
 --
 -- Name: idx_incident_knowledge_type; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_incident_knowledge_type ON skynet.incident_knowledge USING btree (incident_type, updated_at DESC);
+CREATE INDEX idx_incident_knowledge_type ON skynet.incident_knowledge USING btree (incident_type, updated_at DESC);
 
 
 --
 -- Name: idx_incident_summaries_incident; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_incident_summaries_incident ON skynet.incident_summaries USING btree (incident_id, created_at DESC);
+CREATE INDEX idx_incident_summaries_incident ON skynet.incident_summaries USING btree (incident_id, created_at DESC);
 
 
 --
 -- Name: idx_incident_timeline_alert_dedup; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE UNIQUE INDEX IF NOT EXISTS idx_incident_timeline_alert_dedup ON skynet.incident_timeline USING btree (incident_id, ((metadata ->> 'alert_id'::text))) WHERE (metadata ? 'alert_id'::text);
+CREATE UNIQUE INDEX idx_incident_timeline_alert_dedup ON skynet.incident_timeline USING btree (incident_id, ((metadata ->> 'alert_id'::text))) WHERE (metadata ? 'alert_id'::text);
 
 
 --
 -- Name: idx_incident_timeline_incident_time; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_incident_timeline_incident_time ON skynet.incident_timeline USING btree (incident_id, occurred_at);
+CREATE INDEX idx_incident_timeline_incident_time ON skynet.incident_timeline USING btree (incident_id, occurred_at);
 
 
 --
 -- Name: idx_incidents_detected_at; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_incidents_detected_at ON skynet.incidents USING btree (detected_at DESC);
+CREATE INDEX idx_incidents_detected_at ON skynet.incidents USING btree (detected_at DESC);
 
 
 --
 -- Name: idx_incidents_fingerprint_unique; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE UNIQUE INDEX IF NOT EXISTS idx_incidents_fingerprint_unique ON skynet.incidents USING btree (fingerprint) WHERE (fingerprint IS NOT NULL);
+CREATE UNIQUE INDEX idx_incidents_fingerprint_unique ON skynet.incidents USING btree (fingerprint) WHERE (fingerprint IS NOT NULL);
 
 
 --
 -- Name: idx_incidents_node; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_incidents_node ON skynet.incidents USING btree (node_id);
+CREATE INDEX idx_incidents_node ON skynet.incidents USING btree (node_id);
 
 
 --
 -- Name: idx_incidents_node_detected; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_incidents_node_detected ON skynet.incidents USING btree (node_id, detected_at DESC);
+CREATE INDEX idx_incidents_node_detected ON skynet.incidents USING btree (node_id, detected_at DESC);
 
 
 --
 -- Name: idx_incidents_node_status_time; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_incidents_node_status_time ON skynet.incidents USING btree (node_id, status, detected_at DESC);
+CREATE INDEX idx_incidents_node_status_time ON skynet.incidents USING btree (node_id, status, detected_at DESC);
 
 
 --
 -- Name: idx_incidents_status; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_incidents_status ON skynet.incidents USING btree (status, detected_at DESC);
+CREATE INDEX idx_incidents_status ON skynet.incidents USING btree (status, detected_at DESC);
 
 
 --
 -- Name: idx_incidents_type; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_incidents_type ON skynet.incidents USING btree (type);
+CREATE INDEX idx_incidents_type ON skynet.incidents USING btree (type);
 
 
 --
 -- Name: idx_incidents_type_detected; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_incidents_type_detected ON skynet.incidents USING btree (type, detected_at DESC);
+CREATE INDEX idx_incidents_type_detected ON skynet.incidents USING btree (type, detected_at DESC);
+
+
+--
+-- Name: idx_indexer_backfill_jobs_status; Type: INDEX; Schema: skynet; Owner: -
+--
+
+CREATE INDEX idx_indexer_backfill_jobs_status ON skynet.indexer_backfill_jobs USING btree (status, id);
 
 
 --
 -- Name: idx_ingest_audit_findings_detected; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_ingest_audit_findings_detected ON skynet.ingest_audit_findings USING btree (detected_at DESC);
+CREATE INDEX idx_ingest_audit_findings_detected ON skynet.ingest_audit_findings USING btree (detected_at DESC);
 
 
 --
 -- Name: idx_ingest_audit_findings_kind_detected; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_ingest_audit_findings_kind_detected ON skynet.ingest_audit_findings USING btree (kind, detected_at DESC);
+CREATE INDEX idx_ingest_audit_findings_kind_detected ON skynet.ingest_audit_findings USING btree (kind, detected_at DESC);
 
 
 --
 -- Name: idx_ingest_traces_node_started; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_ingest_traces_node_started ON skynet.ingest_traces USING btree (node_name, started_at DESC);
+CREATE INDEX idx_ingest_traces_node_started ON skynet.ingest_traces USING btree (node_name, started_at DESC);
 
 
 --
 -- Name: idx_ingest_traces_started; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_ingest_traces_started ON skynet.ingest_traces USING btree (started_at DESC);
+CREATE INDEX idx_ingest_traces_started ON skynet.ingest_traces USING btree (started_at DESC);
 
 
 --
 -- Name: idx_ingestion_idempotency_first_seen; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_ingestion_idempotency_first_seen ON skynet.ingestion_idempotency USING btree (first_seen);
+CREATE INDEX idx_ingestion_idempotency_first_seen ON skynet.ingestion_idempotency USING btree (first_seen);
 
 
 --
 -- Name: idx_ingestion_idempotency_key_fingerprint; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_ingestion_idempotency_key_fingerprint ON skynet.ingestion_idempotency USING btree (key_fingerprint);
+CREATE INDEX idx_ingestion_idempotency_key_fingerprint ON skynet.ingestion_idempotency USING btree (key_fingerprint);
 
 
 --
 -- Name: idx_issues_duplicate_of; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_issues_duplicate_of ON skynet.issues USING btree (duplicate_of) WHERE (duplicate_of IS NOT NULL);
+CREATE INDEX idx_issues_duplicate_of ON skynet.issues USING btree (duplicate_of) WHERE (duplicate_of IS NOT NULL);
 
 
 --
 -- Name: idx_issues_last_seen; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_issues_last_seen ON skynet.issues USING btree (last_seen DESC);
+CREATE INDEX idx_issues_last_seen ON skynet.issues USING btree (last_seen DESC);
 
 
 --
 -- Name: idx_issues_node_id; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_issues_node_id ON skynet.issues USING btree (node_id);
+CREATE INDEX idx_issues_node_id ON skynet.issues USING btree (node_id);
 
 
 --
 -- Name: idx_issues_severity; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_issues_severity ON skynet.issues USING btree (severity);
+CREATE INDEX idx_issues_severity ON skynet.issues USING btree (severity);
 
 
 --
 -- Name: idx_issues_status; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_issues_status ON skynet.issues USING btree (status, last_seen DESC);
+CREATE INDEX idx_issues_status ON skynet.issues USING btree (status, last_seen DESC);
 
 
 --
 -- Name: idx_issues_type; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_issues_type ON skynet.issues USING btree (type);
+CREATE INDEX idx_issues_type ON skynet.issues USING btree (type);
 
 
 --
 -- Name: idx_marketplace_listings_category; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_marketplace_listings_category ON skynet.marketplace_listings USING btree (status, category, created_at DESC);
+CREATE INDEX idx_marketplace_listings_category ON skynet.marketplace_listings USING btree (status, category, created_at DESC);
 
 
 --
--- Name: idx_masternode_snapshots_chain_epoch; Type: INDEX; Schema: skynet; Owner: -
+-- Name: idx_masternode_claim_challenges_address; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_masternode_snapshots_chain_epoch ON skynet.masternode_snapshots USING btree (chain_id, epoch DESC);
+CREATE INDEX idx_masternode_claim_challenges_address ON skynet.masternode_claim_challenges USING btree (address, created_at DESC);
 
 
 --
 -- Name: idx_masternode_history_network_epoch; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_masternode_history_network_epoch ON skynet.masternode_history USING btree (network_id, epoch);
+CREATE INDEX idx_masternode_history_network_epoch ON skynet.masternode_history USING btree (network_id, epoch);
 
 
 --
 -- Name: idx_masternode_identities_moniker; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_masternode_identities_moniker ON skynet.masternode_identities USING btree (moniker);
+CREATE INDEX idx_masternode_identities_moniker ON skynet.masternode_identities USING btree (moniker);
 
 
 --
 -- Name: idx_masternode_lifecycle_operator; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_masternode_lifecycle_operator ON skynet.masternode_lifecycle USING btree (operator_slug) WHERE (operator_slug IS NOT NULL);
+CREATE INDEX idx_masternode_lifecycle_operator ON skynet.masternode_lifecycle USING btree (operator_slug) WHERE (operator_slug IS NOT NULL);
 
 
 --
 -- Name: idx_masternode_lifecycle_status_unlock; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_masternode_lifecycle_status_unlock ON skynet.masternode_lifecycle USING btree (status, unlock_at);
+CREATE INDEX idx_masternode_lifecycle_status_unlock ON skynet.masternode_lifecycle USING btree (status, unlock_at);
 
 
 --
 -- Name: idx_masternode_metrics_address_epoch; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_masternode_metrics_address_epoch ON skynet.masternode_metrics USING btree (address, epoch);
+CREATE INDEX idx_masternode_metrics_address_epoch ON skynet.masternode_metrics USING btree (address, epoch);
 
 
 --
 -- Name: idx_masternode_scores_address; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_masternode_scores_address ON skynet.masternode_scores USING btree (address);
+CREATE INDEX idx_masternode_scores_address ON skynet.masternode_scores USING btree (address);
 
 
 --
 -- Name: idx_masternode_scores_epoch; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_masternode_scores_epoch ON skynet.masternode_scores USING btree (epoch);
+CREATE INDEX idx_masternode_scores_epoch ON skynet.masternode_scores USING btree (epoch);
 
 
 --
 -- Name: idx_masternode_scores_tier; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_masternode_scores_tier ON skynet.masternode_scores USING btree (tier);
+CREATE INDEX idx_masternode_scores_tier ON skynet.masternode_scores USING btree (tier);
+
+
+--
+-- Name: idx_masternode_snapshots_chain_epoch; Type: INDEX; Schema: skynet; Owner: -
+--
+
+CREATE INDEX idx_masternode_snapshots_chain_epoch ON skynet.masternode_snapshots USING btree (chain_id, epoch DESC);
 
 
 --
 -- Name: idx_masternode_stake_history_address_epoch; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_masternode_stake_history_address_epoch ON skynet.masternode_stake_history USING btree (address, epoch DESC);
+CREATE INDEX idx_masternode_stake_history_address_epoch ON skynet.masternode_stake_history USING btree (address, epoch DESC);
 
 
 --
 -- Name: idx_masternode_stake_history_epoch; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_masternode_stake_history_epoch ON skynet.masternode_stake_history USING btree (epoch DESC);
+CREATE INDEX idx_masternode_stake_history_epoch ON skynet.masternode_stake_history USING btree (epoch DESC);
 
 
 --
 -- Name: idx_mempool_txs_open; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_mempool_txs_open ON skynet.mempool_txs USING btree (chain_id, status);
+CREATE INDEX idx_mempool_txs_open ON skynet.mempool_txs USING btree (chain_id, status);
 
 
 --
 -- Name: idx_mempool_txs_status_updated; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_mempool_txs_status_updated ON skynet.mempool_txs USING btree (status_updated_at);
+CREATE INDEX idx_mempool_txs_status_updated ON skynet.mempool_txs USING btree (status_updated_at);
 
 
 --
 -- Name: idx_metrics_block_hash; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_metrics_block_hash ON skynet.node_metrics USING btree (block_hash) WHERE (block_hash IS NOT NULL);
+CREATE INDEX idx_metrics_block_hash ON skynet.node_metrics USING btree (block_hash) WHERE (block_hash IS NOT NULL);
 
 
 --
 -- Name: idx_metrics_client_time; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_metrics_client_time ON skynet.node_metrics USING btree (client_type, collected_at DESC);
+CREATE INDEX idx_metrics_client_time ON skynet.node_metrics USING btree (client_type, collected_at DESC);
 
 
 --
 -- Name: idx_metrics_collected_at; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_metrics_collected_at ON skynet.node_metrics USING btree (collected_at DESC);
+CREATE INDEX idx_metrics_collected_at ON skynet.node_metrics USING btree (collected_at DESC);
 
 
 --
 -- Name: idx_metrics_height_hash; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_metrics_height_hash ON skynet.node_metrics USING btree (block_height, block_hash) WHERE (block_hash IS NOT NULL);
+CREATE INDEX idx_metrics_height_hash ON skynet.node_metrics USING btree (block_height, block_hash) WHERE (block_hash IS NOT NULL);
 
 
 --
 -- Name: idx_metrics_history_node_recorded; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_metrics_history_node_recorded ON skynet.metrics_history USING btree (node_id, recorded_at DESC);
+CREATE INDEX idx_metrics_history_node_recorded ON skynet.metrics_history USING btree (node_id, recorded_at DESC);
 
 
 --
 -- Name: idx_metrics_history_recorded; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_metrics_history_recorded ON skynet.metrics_history USING btree (recorded_at DESC);
+CREATE INDEX idx_metrics_history_recorded ON skynet.metrics_history USING btree (recorded_at DESC);
 
 
 --
 -- Name: idx_metrics_node_time; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_metrics_node_time ON skynet.node_metrics USING btree (node_id, collected_at DESC);
+CREATE INDEX idx_metrics_node_time ON skynet.node_metrics USING btree (node_id, collected_at DESC);
 
 
 --
 -- Name: idx_metrics_stall; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_metrics_stall ON skynet.node_metrics USING btree (node_id, stall_hours DESC) WHERE (stall_hours > (0)::double precision);
+CREATE INDEX idx_metrics_stall ON skynet.node_metrics USING btree (node_id, stall_hours DESC) WHERE (stall_hours > (0)::double precision);
 
 
 --
 -- Name: idx_mn_addr_time; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_mn_addr_time ON skynet.masternode_snapshots USING btree (address, collected_at DESC);
+CREATE INDEX idx_mn_addr_time ON skynet.masternode_snapshots USING btree (address, collected_at DESC);
 
 
 --
 -- Name: idx_mn_epoch; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_mn_epoch ON skynet.masternode_snapshots USING btree (epoch);
+CREATE INDEX idx_mn_epoch ON skynet.masternode_snapshots USING btree (epoch);
 
 
 --
 -- Name: idx_monitoring_checks_enabled; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_monitoring_checks_enabled ON skynet.monitoring_checks USING btree (enabled);
+CREATE INDEX idx_monitoring_checks_enabled ON skynet.monitoring_checks USING btree (enabled);
 
 
 --
 -- Name: idx_multisig_queued_txs_dedup; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE UNIQUE INDEX IF NOT EXISTS idx_multisig_queued_txs_dedup ON skynet.multisig_queued_txs USING btree (watch_id, lower((safe_tx_hash)::text));
+CREATE UNIQUE INDEX idx_multisig_queued_txs_dedup ON skynet.multisig_queued_txs USING btree (watch_id, lower((safe_tx_hash)::text));
 
 
 --
 -- Name: idx_multisig_queued_txs_open; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_multisig_queued_txs_open ON skynet.multisig_queued_txs USING btree (watch_id, first_seen_at) WHERE (executed_at IS NULL);
+CREATE INDEX idx_multisig_queued_txs_open ON skynet.multisig_queued_txs USING btree (watch_id, first_seen_at) WHERE (executed_at IS NULL);
 
 
 --
 -- Name: idx_multisig_signers_dedup; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE UNIQUE INDEX IF NOT EXISTS idx_multisig_signers_dedup ON skynet.multisig_signers USING btree (watch_id, lower((signer_address)::text));
+CREATE UNIQUE INDEX idx_multisig_signers_dedup ON skynet.multisig_signers USING btree (watch_id, lower((signer_address)::text));
 
 
 --
 -- Name: idx_multisig_watches_active; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_multisig_watches_active ON skynet.multisig_watches USING btree (is_active) WHERE is_active;
+CREATE INDEX idx_multisig_watches_active ON skynet.multisig_watches USING btree (is_active) WHERE is_active;
 
 
 --
 -- Name: idx_multisig_watches_dedup; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE UNIQUE INDEX IF NOT EXISTS idx_multisig_watches_dedup ON skynet.multisig_watches USING btree (chain_id, lower((safe_address)::text));
+CREATE UNIQUE INDEX idx_multisig_watches_dedup ON skynet.multisig_watches USING btree (chain_id, lower((safe_address)::text));
 
 
 --
 -- Name: idx_network_economics_daily_day; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_network_economics_daily_day ON skynet.network_economics_daily USING btree (day DESC);
+CREATE INDEX idx_network_economics_daily_day ON skynet.network_economics_daily USING btree (day DESC);
 
 
 --
 -- Name: idx_network_security_posture_computed; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_network_security_posture_computed ON skynet.network_security_posture USING btree (computed_at DESC);
+CREATE INDEX idx_network_security_posture_computed ON skynet.network_security_posture USING btree (computed_at DESC);
+
+
+--
+-- Name: idx_node_actions_node_time; Type: INDEX; Schema: skynet; Owner: -
+--
+
+CREATE INDEX idx_node_actions_node_time ON skynet.node_actions USING btree (node_id, performed_at DESC);
 
 
 --
 -- Name: idx_node_client_heads_height; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_node_client_heads_height ON skynet.node_client_heads USING btree (block_height DESC);
+CREATE INDEX idx_node_client_heads_height ON skynet.node_client_heads USING btree (block_height DESC);
 
 
 --
 -- Name: idx_node_client_heads_reported; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_node_client_heads_reported ON skynet.node_client_heads USING btree (reported_at DESC);
+CREATE INDEX idx_node_client_heads_reported ON skynet.node_client_heads USING btree (reported_at DESC);
+
+
+--
+-- Name: idx_node_errors_node_time; Type: INDEX; Schema: skynet; Owner: -
+--
+
+CREATE INDEX idx_node_errors_node_time ON skynet.node_errors USING btree (node_id, created_at DESC);
+
+
+--
+-- Name: idx_node_errors_node_type_time; Type: INDEX; Schema: skynet; Owner: -
+--
+
+CREATE INDEX idx_node_errors_node_type_time ON skynet.node_errors USING btree (node_id, error_type, created_at DESC);
+
+
+--
+-- Name: idx_node_exec_metrics_node_ts; Type: INDEX; Schema: skynet; Owner: -
+--
+
+CREATE INDEX idx_node_exec_metrics_node_ts ON skynet.node_exec_metrics USING btree (node_id, ts DESC);
+
+
+--
+-- Name: idx_node_exec_metrics_ts; Type: INDEX; Schema: skynet; Owner: -
+--
+
+CREATE INDEX idx_node_exec_metrics_ts ON skynet.node_exec_metrics USING btree (ts DESC);
+
+
+--
+-- Name: idx_node_host_health_node_time; Type: INDEX; Schema: skynet; Owner: -
+--
+
+CREATE INDEX idx_node_host_health_node_time ON skynet.node_host_health USING btree (node_id, collected_at DESC);
+
+
+--
+-- Name: idx_node_host_health_time; Type: INDEX; Schema: skynet; Owner: -
+--
+
+CREATE INDEX idx_node_host_health_time ON skynet.node_host_health USING btree (collected_at DESC);
 
 
 --
 -- Name: idx_node_logs_collected_at; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_node_logs_collected_at ON skynet.node_logs USING btree (collected_at DESC);
+CREATE INDEX idx_node_logs_collected_at ON skynet.node_logs USING btree (collected_at DESC);
 
 
 --
 -- Name: idx_node_logs_level_collected; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_node_logs_level_collected ON skynet.node_logs USING btree (level, collected_at DESC);
+CREATE INDEX idx_node_logs_level_collected ON skynet.node_logs USING btree (level, collected_at DESC);
 
 
 --
 -- Name: idx_node_logs_node_collected; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_node_logs_node_collected ON skynet.node_logs USING btree (node_id, collected_at DESC);
+CREATE INDEX idx_node_logs_node_collected ON skynet.node_logs USING btree (node_id, collected_at DESC);
 
 
 --
 -- Name: idx_node_metrics_hourly_bucket; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_node_metrics_hourly_bucket ON skynet.node_metrics_hourly USING btree (bucket);
+CREATE INDEX idx_node_metrics_hourly_bucket ON skynet.node_metrics_hourly USING btree (bucket);
 
 
 --
 -- Name: idx_nodes_active; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_nodes_active ON skynet.nodes USING btree (is_active);
+CREATE INDEX idx_nodes_active ON skynet.nodes USING btree (is_active);
+
+
+--
+-- Name: idx_nodes_archived_at; Type: INDEX; Schema: skynet; Owner: -
+--
+
+CREATE INDEX idx_nodes_archived_at ON skynet.nodes USING btree (archived_at) WHERE (archived_at IS NOT NULL);
 
 
 --
 -- Name: idx_nodes_block_hash; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_nodes_block_hash ON skynet.nodes USING btree (block_hash) WHERE (block_hash IS NOT NULL);
+CREATE INDEX idx_nodes_block_hash ON skynet.nodes USING btree (block_hash) WHERE (block_hash IS NOT NULL);
 
 
 --
 -- Name: idx_nodes_hosting_provider; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_nodes_hosting_provider ON skynet.nodes USING btree (hosting_provider) WHERE (hosting_provider IS NOT NULL);
+CREATE INDEX idx_nodes_hosting_provider ON skynet.nodes USING btree (hosting_provider) WHERE (hosting_provider IS NOT NULL);
+
+
+--
+-- Name: idx_nodes_registration_pending; Type: INDEX; Schema: skynet; Owner: -
+--
+
+CREATE INDEX idx_nodes_registration_pending ON skynet.nodes USING btree (created_at) WHERE ((registration_status)::text = 'pending'::text);
 
 
 --
 -- Name: idx_nodes_role; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_nodes_role ON skynet.nodes USING btree (role);
+CREATE INDEX idx_nodes_role ON skynet.nodes USING btree (role);
 
 
 --
 -- Name: idx_notifications_created; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_notifications_created ON skynet.notifications USING btree (created_at);
+CREATE INDEX idx_notifications_created ON skynet.notifications USING btree (created_at);
 
 
 --
 -- Name: idx_notifications_reference; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_notifications_reference ON skynet.notifications USING btree (reference_type, reference_id);
+CREATE INDEX idx_notifications_reference ON skynet.notifications USING btree (reference_type, reference_id);
 
 
 --
 -- Name: idx_notifications_status; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_notifications_status ON skynet.notifications USING btree (status);
+CREATE INDEX idx_notifications_status ON skynet.notifications USING btree (status);
 
 
 --
 -- Name: idx_oncall_layers_schedule_index; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE UNIQUE INDEX IF NOT EXISTS idx_oncall_layers_schedule_index ON skynet.oncall_layers USING btree (schedule_id, layer_index);
+CREATE UNIQUE INDEX idx_oncall_layers_schedule_index ON skynet.oncall_layers USING btree (schedule_id, layer_index);
 
 
 --
 -- Name: idx_oncall_overrides_schedule_window; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_oncall_overrides_schedule_window ON skynet.oncall_overrides USING btree (schedule_id, ends_at DESC);
+CREATE INDEX idx_oncall_overrides_schedule_window ON skynet.oncall_overrides USING btree (schedule_id, ends_at DESC);
 
 
 --
 -- Name: idx_oncall_schedules_active; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_oncall_schedules_active ON skynet.oncall_schedules USING btree (is_active) WHERE is_active;
+CREATE INDEX idx_oncall_schedules_active ON skynet.oncall_schedules USING btree (is_active) WHERE is_active;
 
 
 --
 -- Name: idx_oncall_schedules_name; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE UNIQUE INDEX IF NOT EXISTS idx_oncall_schedules_name ON skynet.oncall_schedules USING btree (lower((name)::text));
+CREATE UNIQUE INDEX idx_oncall_schedules_name ON skynet.oncall_schedules USING btree (lower((name)::text));
 
 
 --
 -- Name: idx_operator_attributions_operator; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_operator_attributions_operator ON skynet.operator_attributions USING btree (operator_id);
+CREATE INDEX idx_operator_attributions_operator ON skynet.operator_attributions USING btree (operator_id);
 
 
 --
 -- Name: idx_operator_report_subscriptions_operator; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_operator_report_subscriptions_operator ON skynet.operator_report_subscriptions USING btree (operator_id);
+CREATE INDEX idx_operator_report_subscriptions_operator ON skynet.operator_report_subscriptions USING btree (operator_id);
 
 
 --
 -- Name: idx_operator_reports_retry; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_operator_reports_retry ON skynet.operator_reports USING btree (status, attempts);
+CREATE INDEX idx_operator_reports_retry ON skynet.operator_reports USING btree (status, attempts);
 
 
 --
 -- Name: idx_operator_reports_subscription; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_operator_reports_subscription ON skynet.operator_reports USING btree (subscription_id, period_start DESC);
+CREATE INDEX idx_operator_reports_subscription ON skynet.operator_reports USING btree (subscription_id, period_start DESC);
 
 
 --
 -- Name: idx_operator_security_assessments_submitted; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_operator_security_assessments_submitted ON skynet.operator_security_assessments USING btree (submitted_at DESC);
+CREATE INDEX idx_operator_security_assessments_submitted ON skynet.operator_security_assessments USING btree (submitted_at DESC);
 
 
 --
 -- Name: idx_operators_name; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_operators_name ON skynet.operators USING btree (name);
+CREATE INDEX idx_operators_name ON skynet.operators USING btree (name);
 
 
 --
 -- Name: idx_opt_node; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_opt_node ON skynet.optimization_history USING btree (node_id, created_at DESC);
+CREATE INDEX idx_opt_node ON skynet.optimization_history USING btree (node_id, created_at DESC);
 
 
 --
 -- Name: idx_p2p_peers_alive_seen; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_p2p_peers_alive_seen ON skynet.p2p_peers USING btree (alive, last_seen DESC);
+CREATE INDEX idx_p2p_peers_alive_seen ON skynet.p2p_peers USING btree (alive, last_seen DESC);
 
 
 --
 -- Name: idx_p2p_peers_identity; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE UNIQUE INDEX IF NOT EXISTS idx_p2p_peers_identity ON skynet.p2p_peers USING btree (node_id, ip, udp_port);
+CREATE UNIQUE INDEX idx_p2p_peers_identity ON skynet.p2p_peers USING btree (node_id, ip, udp_port);
 
 
 --
 -- Name: idx_p2p_peers_probed; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_p2p_peers_probed ON skynet.p2p_peers USING btree (last_probed NULLS FIRST);
+CREATE INDEX idx_p2p_peers_probed ON skynet.p2p_peers USING btree (last_probed NULLS FIRST);
 
 
 --
 -- Name: idx_peer_chain_fundamentals_day; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_peer_chain_fundamentals_day ON skynet.peer_chain_fundamentals USING btree (snapshot_day DESC);
+CREATE INDEX idx_peer_chain_fundamentals_day ON skynet.peer_chain_fundamentals USING btree (snapshot_day DESC);
+
+
+--
+-- Name: idx_peer_injection_log_node_time; Type: INDEX; Schema: skynet; Owner: -
+--
+
+CREATE INDEX idx_peer_injection_log_node_time ON skynet.peer_injection_log USING btree (node_id, injected_at DESC);
 
 
 --
 -- Name: idx_peers_node_active; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_peers_node_active ON skynet.peers USING btree (node_id, is_active);
+CREATE INDEX idx_peers_node_active ON skynet.peers USING btree (node_id, is_active);
 
 
 --
 -- Name: idx_peers_node_last_seen; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_peers_node_last_seen ON skynet.peers USING btree (node_id, last_seen);
+CREATE INDEX idx_peers_node_last_seen ON skynet.peers USING btree (node_id, last_seen);
 
 
 --
 -- Name: idx_peers_node_time; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_peers_node_time ON skynet.peer_snapshots USING btree (node_id, collected_at DESC);
+CREATE INDEX idx_peers_node_time ON skynet.peer_snapshots USING btree (node_id, collected_at DESC);
 
 
 --
 -- Name: idx_penalty_events_address_epoch; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_penalty_events_address_epoch ON skynet.penalty_events USING btree (address, epoch DESC);
+CREATE INDEX idx_penalty_events_address_epoch ON skynet.penalty_events USING btree (address, epoch DESC);
 
 
 --
 -- Name: idx_penalty_events_detected_at; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_penalty_events_detected_at ON skynet.penalty_events USING btree (detected_at DESC);
+CREATE INDEX idx_penalty_events_detected_at ON skynet.penalty_events USING btree (detected_at DESC);
 
 
 --
 -- Name: idx_penalty_events_type; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_penalty_events_type ON skynet.penalty_events USING btree (event_type, detected_at DESC);
+CREATE INDEX idx_penalty_events_type ON skynet.penalty_events USING btree (event_type, detected_at DESC);
 
 
 --
 -- Name: idx_price_deviation_history_asset_time; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_price_deviation_history_asset_time ON skynet.price_deviation_history USING btree (asset, checked_at DESC);
+CREATE INDEX idx_price_deviation_history_asset_time ON skynet.price_deviation_history USING btree (asset, checked_at DESC);
 
 
 --
 -- Name: idx_privileged_op_watches_active; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_privileged_op_watches_active ON skynet.privileged_op_watches USING btree (is_active) WHERE is_active;
+CREATE INDEX idx_privileged_op_watches_active ON skynet.privileged_op_watches USING btree (is_active) WHERE is_active;
 
 
 --
 -- Name: idx_privileged_op_watches_dedup; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE UNIQUE INDEX IF NOT EXISTS idx_privileged_op_watches_dedup ON skynet.privileged_op_watches USING btree (chain_id, lower((address)::text), op_type, COALESCE(lower((topic0)::text), ''::text));
+CREATE UNIQUE INDEX idx_privileged_op_watches_dedup ON skynet.privileged_op_watches USING btree (chain_id, lower((address)::text), op_type, COALESCE(lower((topic0)::text), ''::text));
 
 
 --
 -- Name: idx_protocol_upgrades_status; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_protocol_upgrades_status ON skynet.protocol_upgrades USING btree (status, target_block);
+CREATE INDEX idx_protocol_upgrades_status ON skynet.protocol_upgrades USING btree (status, target_block);
+
+
+--
+-- Name: idx_push_devices_owner; Type: INDEX; Schema: skynet; Owner: -
+--
+
+CREATE INDEX idx_push_devices_owner ON skynet.push_devices USING btree (owner);
+
+
+--
+-- Name: idx_push_tickets_created; Type: INDEX; Schema: skynet; Owner: -
+--
+
+CREATE INDEX idx_push_tickets_created ON skynet.push_tickets USING btree (created_at);
 
 
 --
 -- Name: idx_qc_metrics_block; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_qc_metrics_block ON skynet.qc_metrics USING btree (block_number);
+CREATE INDEX idx_qc_metrics_block ON skynet.qc_metrics USING btree (block_number);
 
 
 --
 -- Name: idx_qc_metrics_block_valid; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_qc_metrics_block_valid ON skynet.qc_metrics USING btree (block_number DESC, qc_valid);
+CREATE INDEX idx_qc_metrics_block_valid ON skynet.qc_metrics USING btree (block_number DESC, qc_valid);
 
 
 --
 -- Name: idx_qc_metrics_collected; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_qc_metrics_collected ON skynet.qc_metrics USING btree (collected_at DESC);
+CREATE INDEX idx_qc_metrics_collected ON skynet.qc_metrics USING btree (collected_at DESC);
 
 
 --
 -- Name: idx_qc_metrics_epoch; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_qc_metrics_epoch ON skynet.qc_metrics USING btree (epoch_number);
+CREATE INDEX idx_qc_metrics_epoch ON skynet.qc_metrics USING btree (epoch_number);
 
 
 --
 -- Name: idx_rb_active_run; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE UNIQUE INDEX IF NOT EXISTS idx_rb_active_run ON skynet.runbook_runs USING btree (node_id, trigger_type) WHERE ((status)::text = ANY ((ARRAY['running'::character varying, 'awaiting_approval'::character varying])::text[]));
+CREATE UNIQUE INDEX idx_rb_active_run ON skynet.runbook_runs USING btree (node_id, trigger_type) WHERE ((status)::text = ANY ((ARRAY['running'::character varying, 'awaiting_approval'::character varying])::text[]));
 
 
 --
 -- Name: idx_rb_runs_node; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_rb_runs_node ON skynet.runbook_runs USING btree (node_id, started_at DESC);
+CREATE INDEX idx_rb_runs_node ON skynet.runbook_runs USING btree (node_id, started_at DESC);
 
 
 --
 -- Name: idx_rb_runs_status; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_rb_runs_status ON skynet.runbook_runs USING btree (status, started_at DESC);
+CREATE INDEX idx_rb_runs_status ON skynet.runbook_runs USING btree (status, started_at DESC);
 
 
 --
 -- Name: idx_rb_runs_wake; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_rb_runs_wake ON skynet.runbook_runs USING btree (next_wake_at) WHERE (((status)::text = 'running'::text) AND (next_wake_at IS NOT NULL));
+CREATE INDEX idx_rb_runs_wake ON skynet.runbook_runs USING btree (next_wake_at) WHERE (((status)::text = 'running'::text) AND (next_wake_at IS NOT NULL));
 
 
 --
 -- Name: idx_rbac_user_roles_role; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_rbac_user_roles_role ON skynet.rbac_user_roles USING btree (role_id);
+CREATE INDEX idx_rbac_user_roles_role ON skynet.rbac_user_roles USING btree (role_id);
+
+
+--
+-- Name: idx_registration_attempts_email; Type: INDEX; Schema: skynet; Owner: -
+--
+
+CREATE INDEX idx_registration_attempts_email ON skynet.registration_attempts USING btree (email, created_at DESC) WHERE (email IS NOT NULL);
+
+
+--
+-- Name: idx_registration_attempts_ip; Type: INDEX; Schema: skynet; Owner: -
+--
+
+CREATE INDEX idx_registration_attempts_ip ON skynet.registration_attempts USING btree (ip, created_at DESC);
 
 
 --
 -- Name: idx_relayer_workflow_executions_alert; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_relayer_workflow_executions_alert ON skynet.relayer_workflow_executions USING btree (alert_id);
+CREATE INDEX idx_relayer_workflow_executions_alert ON skynet.relayer_workflow_executions USING btree (alert_id);
 
 
 --
 -- Name: idx_relayer_workflow_executions_workflow; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_relayer_workflow_executions_workflow ON skynet.relayer_workflow_executions USING btree (workflow_id, created_at DESC);
+CREATE INDEX idx_relayer_workflow_executions_workflow ON skynet.relayer_workflow_executions USING btree (workflow_id, created_at DESC);
 
 
 --
 -- Name: idx_relayer_workflows_enabled; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_relayer_workflows_enabled ON skynet.relayer_workflows USING btree (enabled) WHERE enabled;
+CREATE INDEX idx_relayer_workflows_enabled ON skynet.relayer_workflows USING btree (enabled) WHERE enabled;
 
 
 --
 -- Name: idx_replication_sinks_active; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_replication_sinks_active ON skynet.replication_sinks USING btree (is_active) WHERE is_active;
+CREATE INDEX idx_replication_sinks_active ON skynet.replication_sinks USING btree (is_active) WHERE is_active;
 
 
 --
 -- Name: idx_restart_history_node_time; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_restart_history_node_time ON skynet.restart_history USING btree (node_id, restarted_at DESC);
+CREATE INDEX idx_restart_history_node_time ON skynet.restart_history USING btree (node_id, restarted_at DESC);
 
 
 --
 -- Name: idx_reward_ledger_address_epoch; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_reward_ledger_address_epoch ON skynet.reward_ledger USING btree (address, epoch DESC);
+CREATE INDEX idx_reward_ledger_address_epoch ON skynet.reward_ledger USING btree (address, epoch DESC);
 
 
 --
 -- Name: idx_reward_ledger_epoch; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_reward_ledger_epoch ON skynet.reward_ledger USING btree (epoch DESC);
+CREATE INDEX idx_reward_ledger_epoch ON skynet.reward_ledger USING btree (epoch DESC);
 
 
 --
 -- Name: idx_reward_ledger_recorded_at; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_reward_ledger_recorded_at ON skynet.reward_ledger USING btree (recorded_at DESC);
+CREATE INDEX idx_reward_ledger_recorded_at ON skynet.reward_ledger USING btree (recorded_at DESC);
 
 
 --
 -- Name: idx_reward_payout_audits_address_epoch; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_reward_payout_audits_address_epoch ON skynet.reward_payout_audits USING btree (address, epoch DESC);
+CREATE INDEX idx_reward_payout_audits_address_epoch ON skynet.reward_payout_audits USING btree (address, epoch DESC);
 
 
 --
 -- Name: idx_reward_payout_audits_audited_at; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_reward_payout_audits_audited_at ON skynet.reward_payout_audits USING btree (audited_at DESC);
+CREATE INDEX idx_reward_payout_audits_audited_at ON skynet.reward_payout_audits USING btree (audited_at DESC);
 
 
 --
 -- Name: idx_reward_payout_audits_status; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_reward_payout_audits_status ON skynet.reward_payout_audits USING btree (status) WHERE (status <> 'matched'::text);
+CREATE INDEX idx_reward_payout_audits_status ON skynet.reward_payout_audits USING btree (status) WHERE (status <> 'matched'::text);
 
 
 --
 -- Name: idx_reward_shortfalls_address_epoch; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_reward_shortfalls_address_epoch ON skynet.reward_shortfalls USING btree (address, epoch DESC);
+CREATE INDEX idx_reward_shortfalls_address_epoch ON skynet.reward_shortfalls USING btree (address, epoch DESC);
 
 
 --
 -- Name: idx_reward_shortfalls_detected_at; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_reward_shortfalls_detected_at ON skynet.reward_shortfalls USING btree (detected_at DESC);
+CREATE INDEX idx_reward_shortfalls_detected_at ON skynet.reward_shortfalls USING btree (detected_at DESC);
 
 
 --
 -- Name: idx_rollout_health_gates_plan; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_rollout_health_gates_plan ON skynet.rollout_health_gates USING btree (plan_id, created_at DESC);
+CREATE INDEX idx_rollout_health_gates_plan ON skynet.rollout_health_gates USING btree (plan_id, created_at DESC);
 
 
 --
 -- Name: idx_rollout_health_gates_status; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_rollout_health_gates_status ON skynet.rollout_health_gates USING btree (status);
+CREATE INDEX idx_rollout_health_gates_status ON skynet.rollout_health_gates USING btree (status);
 
 
 --
 -- Name: idx_rpc_loadtest_runs_endpoint; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_rpc_loadtest_runs_endpoint ON skynet.rpc_loadtest_runs USING btree (endpoint_url, started_at DESC);
+CREATE INDEX idx_rpc_loadtest_runs_endpoint ON skynet.rpc_loadtest_runs USING btree (endpoint_url, started_at DESC);
 
 
 --
 -- Name: idx_rpc_loadtest_runs_scenario; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_rpc_loadtest_runs_scenario ON skynet.rpc_loadtest_runs USING btree (scenario_id, scenario_version, started_at DESC);
+CREATE INDEX idx_rpc_loadtest_runs_scenario ON skynet.rpc_loadtest_runs USING btree (scenario_id, scenario_version, started_at DESC);
 
 
 --
 -- Name: idx_rpc_meter_events_consumer_ts; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_rpc_meter_events_consumer_ts ON skynet.rpc_meter_events USING btree (consumer, ts DESC);
+CREATE INDEX idx_rpc_meter_events_consumer_ts ON skynet.rpc_meter_events USING btree (consumer, ts DESC);
 
 
 --
 -- Name: idx_rpc_meter_events_ts; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_rpc_meter_events_ts ON skynet.rpc_meter_events USING btree (ts DESC);
+CREATE INDEX idx_rpc_meter_events_ts ON skynet.rpc_meter_events USING btree (ts DESC);
 
 
 --
 -- Name: idx_rpc_probe_results_endpoint_ts; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_rpc_probe_results_endpoint_ts ON skynet.rpc_probe_results USING btree (endpoint_url, ts DESC);
+CREATE INDEX idx_rpc_probe_results_endpoint_ts ON skynet.rpc_probe_results USING btree (endpoint_url, ts DESC);
 
 
 --
 -- Name: idx_rpc_probe_results_ts; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_rpc_probe_results_ts ON skynet.rpc_probe_results USING btree (ts DESC);
+CREATE INDEX idx_rpc_probe_results_ts ON skynet.rpc_probe_results USING btree (ts DESC);
 
 
 --
 -- Name: idx_rum_events_page_metric; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_rum_events_page_metric ON skynet.rum_events USING btree (page, metric, occurred_at DESC);
+CREATE INDEX idx_rum_events_page_metric ON skynet.rum_events USING btree (page, metric, occurred_at DESC);
 
 
 --
 -- Name: idx_sanctions_screening_matches_active; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_sanctions_screening_matches_active ON skynet.sanctions_screening_matches USING btree (last_seen_at DESC) WHERE (resolved_at IS NULL);
+CREATE INDEX idx_sanctions_screening_matches_active ON skynet.sanctions_screening_matches USING btree (last_seen_at DESC) WHERE (resolved_at IS NULL);
 
 
 --
 -- Name: idx_sanctions_screening_runs_recent; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_sanctions_screening_runs_recent ON skynet.sanctions_screening_runs USING btree (screened_at DESC);
+CREATE INDEX idx_sanctions_screening_runs_recent ON skynet.sanctions_screening_runs USING btree (screened_at DESC);
 
 
 --
 -- Name: idx_sandwich_attacks_attacker; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_sandwich_attacks_attacker ON skynet.sandwich_attacks USING btree (attacker, detected_at DESC);
+CREATE INDEX idx_sandwich_attacks_attacker ON skynet.sandwich_attacks USING btree (attacker, detected_at DESC);
 
 
 --
 -- Name: idx_sandwich_attacks_block; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_sandwich_attacks_block ON skynet.sandwich_attacks USING btree (block_number);
+CREATE INDEX idx_sandwich_attacks_block ON skynet.sandwich_attacks USING btree (block_number);
 
 
 --
 -- Name: idx_sandwich_attacks_detected; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_sandwich_attacks_detected ON skynet.sandwich_attacks USING btree (detected_at DESC);
+CREATE INDEX idx_sandwich_attacks_detected ON skynet.sandwich_attacks USING btree (detected_at DESC);
 
 
 --
 -- Name: idx_saved_queries_name; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE UNIQUE INDEX IF NOT EXISTS idx_saved_queries_name ON skynet.saved_queries USING btree (lower((name)::text));
+CREATE UNIQUE INDEX idx_saved_queries_name ON skynet.saved_queries USING btree (lower((name)::text));
 
 
 --
 -- Name: idx_sealing_stats_epoch; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_sealing_stats_epoch ON skynet.sealing_stats USING btree (epoch DESC);
+CREATE INDEX idx_sealing_stats_epoch ON skynet.sealing_stats USING btree (epoch DESC);
 
 
 --
 -- Name: idx_sealing_stats_masternode; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_sealing_stats_masternode ON skynet.sealing_stats USING btree (masternode, epoch DESC);
+CREATE INDEX idx_sealing_stats_masternode ON skynet.sealing_stats USING btree (masternode, epoch DESC);
 
 
 --
 -- Name: idx_security_audits_date; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_security_audits_date ON skynet.security_audits USING btree (audit_date DESC NULLS LAST);
+CREATE INDEX idx_security_audits_date ON skynet.security_audits USING btree (audit_date DESC NULLS LAST);
 
 
 --
 -- Name: idx_security_disclosures_seen; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_security_disclosures_seen ON skynet.security_disclosures USING btree (last_seen_at DESC);
+CREATE INDEX idx_security_disclosures_seen ON skynet.security_disclosures USING btree (last_seen_at DESC);
 
 
 --
 -- Name: idx_security_disclosures_severity; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_security_disclosures_severity ON skynet.security_disclosures USING btree (severity, last_seen_at DESC);
+CREATE INDEX idx_security_disclosures_severity ON skynet.security_disclosures USING btree (severity, last_seen_at DESC);
 
 
 --
 -- Name: idx_security_response_drills_status; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_security_response_drills_status ON skynet.security_response_drills USING btree (status);
+CREATE INDEX idx_security_response_drills_status ON skynet.security_response_drills USING btree (status);
 
 
 --
 -- Name: idx_share_links_created_at; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_share_links_created_at ON skynet.share_links USING btree (created_at);
+CREATE INDEX idx_share_links_created_at ON skynet.share_links USING btree (created_at);
 
 
 --
 -- Name: idx_share_links_token; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE UNIQUE INDEX IF NOT EXISTS idx_share_links_token ON skynet.share_links USING btree (token);
+CREATE UNIQUE INDEX idx_share_links_token ON skynet.share_links USING btree (token);
 
 
 --
 -- Name: idx_sla_breaches_sla_status; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_sla_breaches_sla_status ON skynet.sla_breaches USING btree (sla_id, status);
+CREATE INDEX idx_sla_breaches_sla_status ON skynet.sla_breaches USING btree (sla_id, status);
 
 
 --
 -- Name: idx_sla_definitions_name; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE UNIQUE INDEX IF NOT EXISTS idx_sla_definitions_name ON skynet.sla_definitions USING btree (name);
+CREATE UNIQUE INDEX idx_sla_definitions_name ON skynet.sla_definitions USING btree (name);
 
 
 --
 -- Name: idx_sla_reports_sla_period; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_sla_reports_sla_period ON skynet.sla_reports USING btree (sla_id, period_end DESC);
+CREATE INDEX idx_sla_reports_sla_period ON skynet.sla_reports USING btree (sla_id, period_end DESC);
 
 
 --
 -- Name: idx_stall_predictions_node_time; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_stall_predictions_node_time ON skynet.stall_predictions USING btree (node_id, predicted_at DESC);
+CREATE INDEX idx_stall_predictions_node_time ON skynet.stall_predictions USING btree (node_id, predicted_at DESC);
 
 
 --
 -- Name: idx_stall_predictions_open; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_stall_predictions_open ON skynet.stall_predictions USING btree (node_id, predicted_at DESC) WHERE (outcome_recorded_at IS NULL);
+CREATE INDEX idx_stall_predictions_open ON skynet.stall_predictions USING btree (node_id, predicted_at DESC) WHERE (outcome_recorded_at IS NULL);
 
 
 --
 -- Name: idx_stats_blocks_chain_number; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_stats_blocks_chain_number ON skynet.stats_blocks USING btree (chain_id, number DESC);
+CREATE INDEX idx_stats_blocks_chain_number ON skynet.stats_blocks USING btree (chain_id, number DESC);
 
 
 --
 -- Name: idx_stats_blocks_first_seen; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_stats_blocks_first_seen ON skynet.stats_blocks USING btree (first_seen_at DESC);
+CREATE INDEX idx_stats_blocks_first_seen ON skynet.stats_blocks USING btree (first_seen_at DESC);
 
 
 --
 -- Name: idx_status_page_updates_published_at; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_status_page_updates_published_at ON skynet.status_page_updates USING btree (published_at DESC);
+CREATE INDEX idx_status_page_updates_published_at ON skynet.status_page_updates USING btree (published_at DESC);
 
 
 --
 -- Name: idx_status_subscribers_active; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_status_subscribers_active ON skynet.status_subscribers USING btree (status) WHERE ((status)::text = 'active'::text);
+CREATE INDEX idx_status_subscribers_active ON skynet.status_subscribers USING btree (status) WHERE ((status)::text = 'active'::text);
 
 
 --
 -- Name: idx_status_subscribers_pending_expiry; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_status_subscribers_pending_expiry ON skynet.status_subscribers USING btree (expires_at) WHERE ((status)::text = 'pending'::text);
+CREATE INDEX idx_status_subscribers_pending_expiry ON skynet.status_subscribers USING btree (expires_at) WHERE ((status)::text = 'pending'::text);
 
 
 --
 -- Name: idx_threat_intel_matches_active; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_threat_intel_matches_active ON skynet.threat_intel_matches USING btree (last_seen_at DESC) WHERE (resolved_at IS NULL);
+CREATE INDEX idx_threat_intel_matches_active ON skynet.threat_intel_matches USING btree (last_seen_at DESC) WHERE (resolved_at IS NULL);
 
 
 --
 -- Name: idx_token_vesting_schedules_active; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_token_vesting_schedules_active ON skynet.token_vesting_schedules USING btree (is_active) WHERE is_active;
+CREATE INDEX idx_token_vesting_schedules_active ON skynet.token_vesting_schedules USING btree (is_active) WHERE is_active;
 
 
 --
 -- Name: idx_treasury_wallets_active; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_treasury_wallets_active ON skynet.treasury_wallets USING btree (is_active) WHERE is_active;
+CREATE INDEX idx_treasury_wallets_active ON skynet.treasury_wallets USING btree (is_active) WHERE is_active;
 
 
 --
 -- Name: idx_treasury_wallets_dedup; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE UNIQUE INDEX IF NOT EXISTS idx_treasury_wallets_dedup ON skynet.treasury_wallets USING btree (chain_id, lower((address)::text));
+CREATE UNIQUE INDEX idx_treasury_wallets_dedup ON skynet.treasury_wallets USING btree (chain_id, lower((address)::text));
 
 
 --
 -- Name: idx_upgrade_audit_created; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_upgrade_audit_created ON skynet.upgrade_plan_audit_log USING btree (created_at);
+CREATE INDEX idx_upgrade_audit_created ON skynet.upgrade_plan_audit_log USING btree (created_at);
 
 
 --
 -- Name: idx_upgrade_audit_plan; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_upgrade_audit_plan ON skynet.upgrade_plan_audit_log USING btree (plan_id);
+CREATE INDEX idx_upgrade_audit_plan ON skynet.upgrade_plan_audit_log USING btree (plan_id);
 
 
 --
 -- Name: idx_upgrade_progress_node; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_upgrade_progress_node ON skynet.upgrade_plan_node_progress USING btree (node_id);
+CREATE INDEX idx_upgrade_progress_node ON skynet.upgrade_plan_node_progress USING btree (node_id);
 
 
 --
 -- Name: idx_upgrade_progress_plan; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_upgrade_progress_plan ON skynet.upgrade_plan_node_progress USING btree (plan_id);
+CREATE INDEX idx_upgrade_progress_plan ON skynet.upgrade_plan_node_progress USING btree (plan_id);
 
 
 --
 -- Name: idx_validator_perf_addr; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_validator_perf_addr ON skynet.validator_performance USING btree (address, calculated_at DESC);
+CREATE INDEX idx_validator_perf_addr ON skynet.validator_performance USING btree (address, calculated_at DESC);
 
 
 --
 -- Name: idx_validator_perf_addr_epoch; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_validator_perf_addr_epoch ON skynet.validator_performance USING btree (address, epoch_number);
+CREATE INDEX idx_validator_perf_addr_epoch ON skynet.validator_performance USING btree (address, epoch_number);
 
 
 --
 -- Name: idx_validator_perf_epoch; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_validator_perf_epoch ON skynet.validator_performance USING btree (epoch_number);
+CREATE INDEX idx_validator_perf_epoch ON skynet.validator_performance USING btree (epoch_number);
 
 
 --
 -- Name: idx_validator_perf_epoch_score; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_validator_perf_epoch_score ON skynet.validator_performance USING btree (epoch_number, overall_score DESC);
+CREATE INDEX idx_validator_perf_epoch_score ON skynet.validator_performance USING btree (epoch_number, overall_score DESC);
 
 
 --
 -- Name: idx_watchdog_jobs_name; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE UNIQUE INDEX IF NOT EXISTS idx_watchdog_jobs_name ON skynet.watchdog_jobs USING btree (name);
+CREATE UNIQUE INDEX idx_watchdog_jobs_name ON skynet.watchdog_jobs USING btree (name);
+
+
+--
+-- Name: idx_watchlist_address; Type: INDEX; Schema: skynet; Owner: -
+--
+
+CREATE INDEX idx_watchlist_address ON skynet.watchlist USING btree (address);
 
 
 --
 -- Name: idx_webhook_deliveries_created; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_webhook_deliveries_created ON skynet.webhook_deliveries USING btree (created_at DESC);
+CREATE INDEX idx_webhook_deliveries_created ON skynet.webhook_deliveries USING btree (created_at DESC);
 
 
 --
 -- Name: idx_webhook_deliveries_due; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_webhook_deliveries_due ON skynet.webhook_deliveries USING btree (next_attempt_at) WHERE ((status)::text = 'pending'::text);
+CREATE INDEX idx_webhook_deliveries_due ON skynet.webhook_deliveries USING btree (next_attempt_at) WHERE ((status)::text = 'pending'::text);
 
 
 --
 -- Name: idx_whale_flow_events_block; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_whale_flow_events_block ON skynet.whale_flow_events USING btree (chain_id, block_number DESC);
+CREATE INDEX idx_whale_flow_events_block ON skynet.whale_flow_events USING btree (chain_id, block_number DESC);
 
 
 --
 -- Name: idx_whale_flow_events_dedup; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE UNIQUE INDEX IF NOT EXISTS idx_whale_flow_events_dedup ON skynet.whale_flow_events USING btree (chain_id, tx_hash, flow_type);
+CREATE UNIQUE INDEX idx_whale_flow_events_dedup ON skynet.whale_flow_events USING btree (chain_id, tx_hash, flow_type);
 
 
 --
 -- Name: idx_xdc_price_daily_day; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE INDEX IF NOT EXISTS idx_xdc_price_daily_day ON skynet.xdc_price_daily USING btree (price_day DESC);
+CREATE INDEX idx_xdc_price_daily_day ON skynet.xdc_price_daily USING btree (price_day DESC);
 
 
 --
 -- Name: nodes_name_nullchain_key; Type: INDEX; Schema: skynet; Owner: -
 --
 
-CREATE UNIQUE INDEX IF NOT EXISTS nodes_name_nullchain_key ON skynet.nodes USING btree (name) WHERE (chain_id IS NULL);
+CREATE UNIQUE INDEX nodes_name_nullchain_key ON skynet.nodes USING btree (name) WHERE (chain_id IS NULL);
+
+
+--
+-- Name: uq_alert_templates_channel; Type: INDEX; Schema: skynet; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_alert_templates_channel ON skynet.alert_templates USING btree (channel_id) WHERE (rule_id IS NULL);
+
+
+--
+-- Name: uq_alert_templates_channel_rule; Type: INDEX; Schema: skynet; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_alert_templates_channel_rule ON skynet.alert_templates USING btree (channel_id, rule_id) WHERE (rule_id IS NOT NULL);
 
 
 --
@@ -11849,11 +13066,43 @@ ALTER TABLE ONLY skynet.alert_investigations
 
 
 --
+-- Name: alert_rule_channels alert_rule_channels_channel_id_fkey; Type: FK CONSTRAINT; Schema: skynet; Owner: -
+--
+
+ALTER TABLE ONLY skynet.alert_rule_channels
+    ADD CONSTRAINT alert_rule_channels_channel_id_fkey FOREIGN KEY (channel_id) REFERENCES skynet.alert_channels(id) ON DELETE CASCADE;
+
+
+--
+-- Name: alert_rule_channels alert_rule_channels_rule_id_fkey; Type: FK CONSTRAINT; Schema: skynet; Owner: -
+--
+
+ALTER TABLE ONLY skynet.alert_rule_channels
+    ADD CONSTRAINT alert_rule_channels_rule_id_fkey FOREIGN KEY (rule_id) REFERENCES skynet.alert_rules(id) ON DELETE CASCADE;
+
+
+--
 -- Name: alert_rules alert_rules_node_id_fkey; Type: FK CONSTRAINT; Schema: skynet; Owner: -
 --
 
 ALTER TABLE ONLY skynet.alert_rules
     ADD CONSTRAINT alert_rules_node_id_fkey FOREIGN KEY (node_id) REFERENCES skynet.nodes(id) ON DELETE CASCADE;
+
+
+--
+-- Name: alert_templates alert_templates_channel_id_fkey; Type: FK CONSTRAINT; Schema: skynet; Owner: -
+--
+
+ALTER TABLE ONLY skynet.alert_templates
+    ADD CONSTRAINT alert_templates_channel_id_fkey FOREIGN KEY (channel_id) REFERENCES skynet.alert_channels(id) ON DELETE CASCADE;
+
+
+--
+-- Name: alert_templates alert_templates_rule_id_fkey; Type: FK CONSTRAINT; Schema: skynet; Owner: -
+--
+
+ALTER TABLE ONLY skynet.alert_templates
+    ADD CONSTRAINT alert_templates_rule_id_fkey FOREIGN KEY (rule_id) REFERENCES skynet.alert_rules(id) ON DELETE CASCADE;
 
 
 --
@@ -11894,6 +13143,14 @@ ALTER TABLE ONLY skynet.block_divergence_events
 
 ALTER TABLE ONLY skynet.block_propagation
     ADD CONSTRAINT block_propagation_node_id_fkey FOREIGN KEY (node_id) REFERENCES skynet.nodes(id) ON DELETE CASCADE;
+
+
+--
+-- Name: bootnodes bootnodes_source_node_id_fkey; Type: FK CONSTRAINT; Schema: skynet; Owner: -
+--
+
+ALTER TABLE ONLY skynet.bootnodes
+    ADD CONSTRAINT bootnodes_source_node_id_fkey FOREIGN KEY (source_node_id) REFERENCES skynet.nodes(id) ON DELETE SET NULL;
 
 
 --
@@ -12041,6 +13298,14 @@ ALTER TABLE ONLY skynet.multisig_signers
 
 
 --
+-- Name: node_actions node_actions_node_id_fkey; Type: FK CONSTRAINT; Schema: skynet; Owner: -
+--
+
+ALTER TABLE ONLY skynet.node_actions
+    ADD CONSTRAINT node_actions_node_id_fkey FOREIGN KEY (node_id) REFERENCES skynet.nodes(id) ON DELETE CASCADE;
+
+
+--
 -- Name: node_client_heads node_client_heads_node_id_fkey; Type: FK CONSTRAINT; Schema: skynet; Owner: -
 --
 
@@ -12070,6 +13335,30 @@ ALTER TABLE ONLY skynet.node_config_drift
 
 ALTER TABLE ONLY skynet.node_cve_status
     ADD CONSTRAINT node_cve_status_node_id_fkey FOREIGN KEY (node_id) REFERENCES skynet.nodes(id) ON DELETE CASCADE;
+
+
+--
+-- Name: node_errors node_errors_node_id_fkey; Type: FK CONSTRAINT; Schema: skynet; Owner: -
+--
+
+ALTER TABLE ONLY skynet.node_errors
+    ADD CONSTRAINT node_errors_node_id_fkey FOREIGN KEY (node_id) REFERENCES skynet.nodes(id) ON DELETE CASCADE;
+
+
+--
+-- Name: node_exec_metrics node_exec_metrics_node_id_fkey; Type: FK CONSTRAINT; Schema: skynet; Owner: -
+--
+
+ALTER TABLE ONLY skynet.node_exec_metrics
+    ADD CONSTRAINT node_exec_metrics_node_id_fkey FOREIGN KEY (node_id) REFERENCES skynet.nodes(id) ON DELETE CASCADE;
+
+
+--
+-- Name: node_host_health node_host_health_node_id_fkey; Type: FK CONSTRAINT; Schema: skynet; Owner: -
+--
+
+ALTER TABLE ONLY skynet.node_host_health
+    ADD CONSTRAINT node_host_health_node_id_fkey FOREIGN KEY (node_id) REFERENCES skynet.nodes(id) ON DELETE CASCADE;
 
 
 --
@@ -12134,6 +13423,14 @@ ALTER TABLE ONLY skynet.operator_report_subscriptions
 
 ALTER TABLE ONLY skynet.operator_reports
     ADD CONSTRAINT operator_reports_subscription_id_fkey FOREIGN KEY (subscription_id) REFERENCES skynet.operator_report_subscriptions(id) ON DELETE CASCADE;
+
+
+--
+-- Name: peer_injection_log peer_injection_log_node_id_fkey; Type: FK CONSTRAINT; Schema: skynet; Owner: -
+--
+
+ALTER TABLE ONLY skynet.peer_injection_log
+    ADD CONSTRAINT peer_injection_log_node_id_fkey FOREIGN KEY (node_id) REFERENCES skynet.nodes(id) ON DELETE CASCADE;
 
 
 --
@@ -12305,6 +13602,14 @@ ALTER TABLE ONLY skynet.upgrade_plan_node_progress
 
 
 --
+-- Name: watchlist watchlist_operator_id_fkey; Type: FK CONSTRAINT; Schema: skynet; Owner: -
+--
+
+ALTER TABLE ONLY skynet.watchlist
+    ADD CONSTRAINT watchlist_operator_id_fkey FOREIGN KEY (operator_id) REFERENCES skynet.operators(id) ON DELETE CASCADE;
+
+
+--
 -- Name: whale_flow_events whale_flow_events_exchange_wallet_id_fkey; Type: FK CONSTRAINT; Schema: skynet; Owner: -
 --
 
@@ -12315,4 +13620,6 @@ ALTER TABLE ONLY skynet.whale_flow_events
 --
 -- PostgreSQL database dump complete
 --
+
+\unrestrict 3Qto6fj5j1wPUacrEHw6HxqvJkSkqbvs2BgsgoQw8Ewbg07hhoP4HV9XkqNPoXa
 

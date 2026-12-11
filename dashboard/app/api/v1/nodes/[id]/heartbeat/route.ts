@@ -2,7 +2,7 @@ import { V1_INSERT_HEARTBEAT_ID_SQL, V1_NODE_HEARTBEAT_BLOCK_HASH_JOIN_SQL, V1_N
 import { NextRequest, NextResponse } from 'next/server';
 import { query, withTransaction } from '@/lib/db';
 import { queryWithResilience } from '@/lib/db/resilient-client';
-import { authenticateRequest, unauthorizedResponse, forbiddenResponse } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, authFailureResponse, forbiddenResponse } from '@/lib/auth';
 import { chainIdForNetwork } from '@/lib/chain-id';
 import { safeForLog, logger } from '@/lib/logger';
 import { normalizeHeartbeatBody } from '@/lib/heartbeat-normalize';
@@ -69,7 +69,7 @@ export async function POST(
   const auth = await authenticateRequest(request);
   if (!auth.valid) {
     console.warn('[heartbeat:%s] Auth fail: %s | ip: %s', nodeId, auth.error, request.headers.get('x-forwarded-for') ?? 'unknown');
-    return unauthorizedResponse(auth.error);
+    return authFailureResponse(auth);
   }
   // Master keys (permissions=['*']) may write to any node (background jobs / ops tooling).
   if (auth.nodeId && !auth.permissions?.includes('*') && auth.nodeId !== nodeId) {

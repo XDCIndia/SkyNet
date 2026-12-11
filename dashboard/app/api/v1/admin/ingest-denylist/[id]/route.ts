@@ -1,7 +1,7 @@
 /** DELETE /api/v1/admin/ingest-denylist/[id] — remove an entry (#1141). */
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
-import { authenticateRequest, requirePermission, unauthorizedResponse } from '@/lib/auth';
+import { authenticateRequest, requirePermission, unauthorizedResponse, authFailureResponse } from '@/lib/auth';
 import { resetDenylistCache } from '@/lib/ingest/denylist';
 import { auditLog, extractRequestMeta } from '@/services/audit-log';
 
@@ -12,7 +12,7 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> },
 ) {
   const auth = await authenticateRequest(request);
-  if (!auth.valid) return unauthorizedResponse(auth.error);
+  if (!auth.valid) return authFailureResponse(auth);
   const denied = requirePermission(auth, 'admin');
   if (denied) return denied;
 

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
-import { authenticateRequest, unauthorizedResponse, isDashboardReadRequest } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, authFailureResponse, isDashboardReadRequest } from '@/lib/auth';
 import { hostHealthSeries, latestHostHealth, type QueryFn } from '@/lib/db/queries/host-health';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -19,7 +19,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     let auth: { valid: boolean; nodeId?: string; error?: string } = { valid: true };
     if (!isDashboardReadRequest(request)) {
       auth = await authenticateRequest(request);
-      if (!auth.valid) return unauthorizedResponse(auth.error);
+      if (!auth.valid) return authFailureResponse(auth);
     }
     const { id } = await params;
     if (!id || !UUID_REGEX.test(id)) return NextResponse.json({ error: 'invalid node id' }, { status: 400 });

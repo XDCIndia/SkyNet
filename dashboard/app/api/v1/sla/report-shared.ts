@@ -11,7 +11,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import { authenticateRequest, unauthorizedResponse, isDashboardReadRequest } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, authFailureResponse, isDashboardReadRequest } from '@/lib/auth';
 import {
   generateReport,
   buildReportCsv,
@@ -39,7 +39,7 @@ export async function handleReportRequest(
   let actor = 'dashboard';
   if (!isDashboardReadRequest(request)) {
     const auth = await authenticateRequest(request);
-    if (!auth.valid) return unauthorizedResponse(auth.error);
+    if (!auth.valid) return authFailureResponse(auth);
     actor = auth.nodeId ?? 'api-key';
   }
 

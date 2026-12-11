@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { queryWithResilience, queryAll, queryOne } from '@/lib/db';
-import { authenticateRequest, unauthorizedResponse, forbiddenResponse } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, authFailureResponse, forbiddenResponse } from '@/lib/auth';
 
 // UUID regex validator per RFC 4122
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -13,7 +13,7 @@ const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 async function requireNodeWriteAuth(req: NextRequest, nodeId: string) {
   const auth = await authenticateRequest(req);
   if (!auth.valid) {
-    return unauthorizedResponse(auth.error);
+    return authFailureResponse(auth);
   }
   if (auth.nodeId && !auth.permissions?.includes('*') && auth.nodeId !== nodeId) {
     return forbiddenResponse('API key does not belong to this node');

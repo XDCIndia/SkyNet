@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { withTransaction, query } from '@/lib/db';
 import { createErrorResponse, withErrorHandling } from '@/lib/errors';
 import { logger } from '@/lib/logger';
-import { authenticateRequest, unauthorizedResponse, forbiddenResponse } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, authFailureResponse, forbiddenResponse } from '@/lib/auth';
 import { z } from 'zod';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
@@ -148,7 +148,7 @@ async function postHandler(
   // shell-injection payload in errorMessage.
   const auth = await authenticateRequest(request);
   if (!auth.valid) {
-    return unauthorizedResponse(auth.error);
+    return authFailureResponse(auth);
   }
   // Master keys (permissions=['*']) may report errors for any node.
   if (auth.nodeId && !auth.permissions?.includes('*') && auth.nodeId !== nodeId) {

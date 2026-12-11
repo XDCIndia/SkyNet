@@ -13,13 +13,13 @@
  * correlate — same posture as /alerts/rules (#186).
  */
 import { NextRequest, NextResponse } from 'next/server';
-import { authenticateRequest, unauthorizedResponse } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, authFailureResponse } from '@/lib/auth';
 import { listClusters } from '@/lib/alert-clustering';
 
 export async function GET(request: NextRequest) {
   const auth = await authenticateRequest(request);
   if (!auth.valid) {
-    return unauthorizedResponse(auth.error);
+    return authFailureResponse(auth);
   }
 
   const { searchParams } = new URL(request.url);

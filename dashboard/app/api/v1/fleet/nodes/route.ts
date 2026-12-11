@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query, Node } from '@/lib/db';
-import { authenticateRequest, hasPermission, unauthorizedResponse, forbiddenResponse } from '@/lib/auth';
+import { authenticateRequest, hasPermission, unauthorizedResponse, authFailureResponse, forbiddenResponse } from '@/lib/auth';
 import { z } from 'zod';
 import { getLatestReleaseTags, nodeReleasesBehind } from '@/lib/client-releases';
 import { NODES_LIST_LATEST_SQL } from '@/lib/db/queries/node-metrics';
@@ -22,7 +22,7 @@ export async function GET(request: NextRequest) {
     // Authenticate request - Issue #175 fix
     const auth = await authenticateRequest(request);
     if (!auth.valid) {
-      return unauthorizedResponse(auth.error);
+      return authFailureResponse(auth);
     }
     // Use CTE with DISTINCT ON to batch-fetch latest metrics for all nodes
     // instead of per-node LATERAL join (fixes N+1 query pattern - Issue #26)
@@ -72,7 +72,7 @@ export async function POST(request: NextRequest) {
     // Authenticate request
     const auth = await authenticateRequest(request);
     if (!auth.valid) {
-      return unauthorizedResponse(auth.error);
+      return authFailureResponse(auth);
     }
     if (!hasPermission(auth, 'admin')) {
       return forbiddenResponse('Admin access required');
@@ -135,7 +135,7 @@ export async function DELETE(request: NextRequest) {
     // Authenticate request
     const auth = await authenticateRequest(request);
     if (!auth.valid) {
-      return unauthorizedResponse(auth.error);
+      return authFailureResponse(auth);
     }
     if (!hasPermission(auth, 'admin')) {
       return forbiddenResponse('Admin access required');

@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { getPool } from '@/lib/db/pool';
 import { withTransaction } from '@/lib/db';
 import { broadcastNewBlock, broadcastNodeStatus } from '@/lib/websocket';
-import { authenticateRequest, unauthorizedResponse, forbiddenResponse } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, authFailureResponse, forbiddenResponse } from '@/lib/auth';
 import { denylistRejection, signatureRejection } from '@/lib/ingest/request-guard';
 import { safeForLog } from '@/lib/logger';
 import { parseClient } from '@/lib/clients';
@@ -177,7 +177,7 @@ async function handleHeartbeat(request: NextRequest) {
   const auth = await authenticateRequest(request);
   if (!auth.valid) {
     console.warn('[heartbeat] Auth fail:', auth.error, '| ip:', request.headers.get('x-forwarded-for') ?? 'unknown');
-    return unauthorizedResponse(auth.error);
+    return authFailureResponse(auth);
   }
   // #1141 node-id rule + #1152 opt-in HMAC signature, both before the body is parsed.
   const deniedNode = auth.nodeId ? await denylistRejection(request, auth.nodeId) : null;

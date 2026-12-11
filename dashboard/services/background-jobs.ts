@@ -87,6 +87,7 @@ import {
   stopAllManagedJobs,
 } from '@/lib/job-monitor';
 import { latestBlockHashPerActiveNode, activeNodesReportingAtHeight, stallRiskFleetHistory, stallOutcomeCheck, diskPercentFleetHistory } from '@/lib/db/queries/node-metrics-internal';
+import { recordSelfMetric, SELF_METRIC } from '@/lib/self-monitor';
 
 interface JobConfig {
   name: string;
@@ -1821,6 +1822,41 @@ const jobs: JobConfig[] = [
   ...cronTwinJobs,
 ];
 
+const WORKER_HEARTBEAT_INTERVAL_MS = 30_000;
+let workerHeartbeatTimer: NodeJS.Timeout | null = null;
+
+function getRunningJobCount(): number {
+  return getJobStatus().filter((j) => j.running).length;
+}
+
+async function recordWorkerHeartbeat(state: 'running' | 'stopped'): Promise<void> {
+  try {
+    await recordSelfMetric(SELF_METRIC.WORKER_HEARTBEAT, getRunningJobCount(), {
+      state,
+      pid: process.pid,
+      timestamp: new Date().toISOString(),
+    });
+  } catch {
+    // self-monitoring must never break jobs
+  }
+}
+
+function startWorkerHeartbeat(): void {
+  if (workerHeartbeatTimer) return;
+  void recordWorkerHeartbeat('running');
+  workerHeartbeatTimer = setInterval(() => {
+    void recordWorkerHeartbeat('running');
+  }, WORKER_HEARTBEAT_INTERVAL_MS);
+  workerHeartbeatTimer.unref?.();
+}
+
+function stopWorkerHeartbeat(): void {
+  if (workerHeartbeatTimer) {
+    clearInterval(workerHeartbeatTimer);
+    workerHeartbeatTimer = null;
+  }
+}
+
 /**
  * Initialize and start all enabled background jobs
  */
@@ -1847,6 +1883,7 @@ export function startBackgroundJobs(): void {
     }
   }
 
+  startWorkerHeartbeat();
   logger.info('Background jobs initialization complete');
 }
 
@@ -1874,6 +1911,8 @@ export function stopBackgroundJobs(): void {
   }
 
   stopAllManagedJobs();
+  stopWorkerHeartbeat();
+  void recordWorkerHeartbeat('stopped');
   logger.info('Background jobs stopped');
 }
 

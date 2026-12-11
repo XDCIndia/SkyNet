@@ -13,7 +13,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query, queryAll, queryOne } from '@/lib/db';
 import { withErrorHandling, validateBody } from '@/lib/errors';
-import { authenticateRequest, unauthorizedResponse, requirePermission } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, authFailureResponse, requirePermission } from '@/lib/auth';
 import { RELAYER_WORKFLOW_COLUMNS } from '@/lib/relayer-workflows';
 import { z } from 'zod';
 
@@ -46,7 +46,7 @@ async function loadId(context: RouteContext): Promise<number | null> {
 async function getHandler(request: NextRequest, context: RouteContext) {
   const auth = await authenticateRequest(request);
   if (!auth.valid) {
-    return unauthorizedResponse(auth.error);
+    return authFailureResponse(auth);
   }
 
   const id = await loadId(context);
@@ -87,7 +87,7 @@ async function getHandler(request: NextRequest, context: RouteContext) {
 async function patchHandler(request: NextRequest, context: RouteContext) {
   const auth = await authenticateRequest(request);
   if (!auth.valid) {
-    return unauthorizedResponse(auth.error);
+    return authFailureResponse(auth);
   }
   const denied = requirePermission(auth, 'admin');
   if (denied) return denied;

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
-import { authenticateRequest, isDashboardReadRequest, unauthorizedResponse } from '@/lib/auth';
+import { authenticateRequest, isDashboardReadRequest, unauthorizedResponse, authFailureResponse } from '@/lib/auth';
 import { INCIDENT_REPLAY_NODES_SQL } from '@/lib/db/queries/node-metrics';
 
 export const dynamic = 'force-dynamic';
@@ -14,7 +14,7 @@ export async function GET(request: NextRequest) {
     if (!isDashboardReadRequest(request)) {
       const auth = await authenticateRequest(request);
       if (!auth.valid) {
-        return unauthorizedResponse(auth.error);
+        return authFailureResponse(auth);
       }
     }
 

@@ -7,13 +7,13 @@
  */
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuditLog, AuditLogFilter } from '@/services/audit-log';
-import { authenticateRequest, unauthorizedResponse } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, authFailureResponse } from '@/lib/auth';
 
 // Auth required (#511): the audit log is internal operator data.
 export async function GET(req: NextRequest): Promise<NextResponse> {
   const auth = await authenticateRequest(req);
   if (!auth.valid) {
-    return unauthorizedResponse(auth.error);
+    return authFailureResponse(auth);
   }
 
   const p = req.nextUrl.searchParams;
