@@ -6,7 +6,7 @@
  */
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { authenticateRequest, unauthorizedResponse, requirePermission } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, authFailureResponse, requirePermission } from '@/lib/auth';
 import { withErrorHandling } from '@/lib/errors';
 import { resumeChannel } from '@/lib/db/queries/alert-channel-ops';
 
@@ -19,7 +19,7 @@ async function postHandler(
   { params }: { params: Promise<{ id: string }> }
 ) {
   const auth = await authenticateRequest(request);
-  if (!auth.valid) return unauthorizedResponse(auth.error);
+  if (!auth.valid) return authFailureResponse(auth);
   const denied = requirePermission(auth, 'admin');
   if (denied) return denied;
 

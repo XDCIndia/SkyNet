@@ -13,12 +13,15 @@ import { logger } from './logger';
 import {
   computeIngestorLag,
   getSelfMetricRows,
+  getWorkerHealth,
   freshnessStatus,
   SELF_METRIC,
   INGESTOR_LAG_WARN_SECONDS,
   INGESTOR_LAG_CRIT_SECONDS,
   COLLECTOR_STALE_WARN_SECONDS,
   COLLECTOR_STALE_CRIT_SECONDS,
+  WORKER_STALE_WARN_SECONDS,
+  WORKER_STALE_CRIT_SECONDS,
   type ComponentStatus,
 } from './self-monitor';
 import * as net from 'net';
@@ -43,7 +46,10 @@ export interface HealthPayload {
     /** #809/D-02: write-path probe — see checkDatabaseWrite(). */
     db_write: CheckResult;
     ws: CheckResult;
+    /** Background worker/scheduler liveness (actual worker heartbeat). */
     jobs: CheckResult;
+    /** Metrics ingestion freshness (recent node_metrics writes). */
+    ingestion: CheckResult;
   };
   /** #690: ingest pipeline freshness — what external probes key on. */
   chain: {
@@ -61,6 +67,7 @@ export interface HealthPayload {
     websocket: ComponentStatus;
     collector: ComponentStatus;
     ingestor: ComponentStatus;
+    worker: ComponentStatus;
   };
   version: string;
   uptime: number;
@@ -217,12 +224,12 @@ export async function checkWebSocket(): Promise<CheckResult> {
 }
 
 /**
- * Returns the timestamp of the most recent successful background-job
- * heartbeat, sourced from `skynet.node_metrics` (the collector inserts
- * a row there every collection cycle — if nothing has landed in the last
- * 5 minutes we call it degraded).
+ * Metrics ingestion freshness, sourced from `skynet.node_metrics` (agent
+ * heartbeats, ethstats, collector, OTLP/remote-write all insert rows).
+ * "No metrics collected yet" means no ingestion has arrived, not that the
+ * background worker is unhealthy.
  */
-export async function checkBackgroundJobs(): Promise<CheckResult> {
+export async function checkMetricsIngestion(): Promise<CheckResult> {
   const start = Date.now();
   try {
     const result = await maxCollectedAt((s) => query<{ last_heartbeat: string | null }>(s));
@@ -238,11 +245,55 @@ export async function checkBackgroundJobs(): Promise<CheckResult> {
       detail: { last_heartbeat: ts, age_seconds: Math.round(ageMs / 1000) },
     };
   } catch (err) {
-    logger.warn('Health: jobs check failed', { error: String(err) });
+    logger.warn('Health: ingestion freshness check failed', { error: String(err) });
     return {
       status: 'degraded',
       latency_ms: Date.now() - start,
       detail: String(err),
+    };
+  }
+}
+
+/**
+ * Background worker/scheduler liveness. Uses the worker heartbeat recorded in
+ * skynet.self_metrics by the background-jobs scheduler. This reflects actual
+ * worker activity, not incoming node metrics.
+ */
+export async function checkBackgroundJobs(workerHealth?: Awaited<ReturnType<typeof getWorkerHealth>>): Promise<CheckResult> {
+  const start = Date.now();
+  try {
+    const worker = workerHealth ?? await getWorkerHealth();
+    if (worker.readError) {
+      return {
+        status: 'degraded',
+        latency_ms: Date.now() - start,
+        detail: 'failed to read worker heartbeat status',
+      };
+    }
+    if (!worker.lastHeartbeatAt) {
+      return {
+        status: 'degraded',
+        latency_ms: Date.now() - start,
+        detail: 'no worker heartbeat yet',
+      };
+    }
+    const status: CheckStatus = worker.status === 'up' ? 'ok' : 'degraded';
+    return {
+      status,
+      latency_ms: Date.now() - start,
+      detail: {
+        last_heartbeat: worker.lastHeartbeatAt,
+        age_seconds: worker.ageSeconds,
+        running_jobs: worker.runningJobs,
+        state: worker.state,
+      },
+    };
+  } catch (err) {
+    logger.warn('Health: worker check failed', { error: String(err) });
+    return {
+      status: 'degraded',
+      latency_ms: Date.now() - start,
+      detail: 'failed to evaluate worker heartbeat status',
     };
   }
 }
@@ -253,19 +304,21 @@ export async function checkBackgroundJobs(): Promise<CheckResult> {
 
 /** Rolls up individual checks into the canonical HealthPayload. */
 export async function buildHealthPayload(): Promise<HealthPayload> {
-  const [db, dbWrite, ws, jobs, lag, selfMetrics] = await Promise.all([
+  const [db, dbWrite, ws, workerHealth, ingestion, lag, selfMetrics] = await Promise.all([
     checkDatabase(),
     // #809/D-02: the write probe runs alongside (not instead of) the read
     // check so a broken write path can never hide behind a healthy read.
     checkDatabaseWrite(),
     checkWebSocket(),
-    checkBackgroundJobs(),
+    getWorkerHealth(),
+    checkMetricsIngestion(),
     // #690: ingestor lag (last block ingested, lag seconds) and collector
     // self-samples. Both degrade to nulls when the DB is down or migration
     // 140 is missing — they never fail the beacon by themselves.
     computeIngestorLag(),
     getSelfMetricRows(),
   ]);
+  const jobs = await checkBackgroundJobs(workerHealth);
 
   // #690: component up/down roll-up.
   const components: HealthPayload['components'] = {
@@ -283,6 +336,7 @@ export async function buildHealthPayload(): Promise<HealthPayload> {
         : null;
       return freshnessStatus(age, COLLECTOR_STALE_WARN_SECONDS, COLLECTOR_STALE_CRIT_SECONDS);
     })(),
+    worker: workerHealth.status,
   };
 
   // Overall status: any 'fail' → down; any 'degraded' → degraded; else ok.
@@ -302,15 +356,17 @@ export async function buildHealthPayload(): Promise<HealthPayload> {
     dbWrite.status === 'degraded' ||
     ws.status === 'degraded' ||
     jobs.status === 'degraded' ||
+    ingestion.status === 'degraded' ||
     components.ingestor === 'down' ||
-    components.collector === 'down'
+    components.collector === 'down' ||
+    components.worker === 'down'
   ) {
     status = 'degraded';
   }
 
   return {
     status,
-    checks: { db, db_write: dbWrite, ws, jobs },
+    checks: { db, db_write: dbWrite, ws, jobs, ingestion },
     chain: {
       last_block_ingested: lag.lastBlockIngested,
       last_ingest_at: lag.lastIngestAt,

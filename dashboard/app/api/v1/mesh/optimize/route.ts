@@ -8,12 +8,12 @@
  */
 import { NextRequest, NextResponse } from 'next/server';
 import { optimisePeerMesh } from '@/services/peer-mesh';
-import { authenticateRequest, hasPermission, unauthorizedResponse, forbiddenResponse } from '@/lib/auth';
+import { authenticateRequest, hasPermission, unauthorizedResponse, authFailureResponse, forbiddenResponse } from '@/lib/auth';
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
   const auth = await authenticateRequest(req);
   if (!auth.valid) {
-    return unauthorizedResponse(auth.error);
+    return authFailureResponse(auth);
   }
   if (!hasPermission(auth, '*')) {
     return forbiddenResponse('master key required');

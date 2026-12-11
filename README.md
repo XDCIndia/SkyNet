@@ -557,8 +557,8 @@ curl -X GET http://localhost:3000/api/v1/nodes/{nodeId}/status \
 Each node displays its client type and sync mode:
 
 - **Client Badges**: 🔷 Geth / 🔶 Erigon / 🟢 Geth PR5 / ⚡ XDC
-- **Node Types**: Full Node / Archive / Fast Sync / Snap Sync / Masternode / Standby
-- **Sync Mode**: full, fast, snap, archive
+- **Node Types**: Full Node / Archive / Fast Sync / Snap Sync / Minimal Sync / Masternode / Standby
+- **Sync Mode**: full, fast, snap, minimal, archive
 
 ### Real-Time Storage Metrics
 

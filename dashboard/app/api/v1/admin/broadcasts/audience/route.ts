@@ -8,7 +8,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
   authenticateRequest,
-  unauthorizedResponse,
+  unauthorizedResponse, authFailureResponse,
   forbiddenResponse,
   serverErrorResponse,
   hasPermission,
@@ -22,7 +22,7 @@ export async function GET(request: NextRequest) {
   try {
     const auth = await authenticateRequest(request);
     if (!auth.valid) {
-      return unauthorizedResponse(auth.error);
+      return authFailureResponse(auth);
     }
     if (!hasPermission(auth, 'admin')) {
       return forbiddenResponse('Admin permission required');

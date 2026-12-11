@@ -33,19 +33,24 @@ describe('GET /api/v1/stats/chain-tip', () => {
   });
 
   it('queries skynet.stats_blocks with no first_seen_at guard, scoped to the single chainId', async () => {
-    mockQuery.mockResolvedValueOnce([
-      { last_block_number: '329306', last_block_ts: '2026-07-29T10:58:45.241Z', historical_period_ms: '2000.5' },
-    ]);
+    mockQuery
+      .mockResolvedValueOnce([
+        { last_block_number: '329306', last_block_ts: '2026-07-29T10:58:45.241Z', historical_period_ms: '2000.5' },
+      ])
+      .mockResolvedValueOnce([]); // chain_tip fallback (memory-only chains)
     const req = createMockRequest('GET', '/api/v1/stats/chain-tip?chainId=5151');
     const res = await GET(req);
     const json = await res.json();
 
     expect(res.status).toBe(200);
-    expect(mockQuery).toHaveBeenCalledTimes(1);
+    expect(mockQuery).toHaveBeenCalledTimes(2);
     const [sql, params] = mockQuery.mock.calls[0];
     expect(sql).toContain('FROM skynet.stats_blocks');
     expect(sql).not.toMatch(/first_seen_at/);
     expect(params).toEqual([5151]);
+    const [tipSql, tipParams] = mockQuery.mock.calls[1];
+    expect(tipSql).toContain('FROM skynet.chain_tip');
+    expect(tipParams).toEqual([5151]);
 
     expect(json.success).toBe(true);
     expect(json.data).toEqual({
@@ -57,7 +62,9 @@ describe('GET /api/v1/stats/chain-tip', () => {
   });
 
   it('reports nulls (not an error) for a chain with zero stats_blocks rows', async () => {
-    mockQuery.mockResolvedValueOnce([{ last_block_number: null, last_block_ts: null, historical_period_ms: null }]);
+    mockQuery
+      .mockResolvedValueOnce([{ last_block_number: null, last_block_ts: null, historical_period_ms: null }])
+      .mockResolvedValueOnce([]);
     const req = createMockRequest('GET', '/api/v1/stats/chain-tip?chainId=999999');
     const res = await GET(req);
     const json = await res.json();
@@ -71,7 +78,7 @@ describe('GET /api/v1/stats/chain-tip', () => {
   });
 
   it('reports nulls when the query returns zero rows at all', async () => {
-    mockQuery.mockResolvedValueOnce([]);
+    mockQuery.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
     const req = createMockRequest('GET', '/api/v1/stats/chain-tip?chainId=999999');
     const res = await GET(req);
     const json = await res.json();

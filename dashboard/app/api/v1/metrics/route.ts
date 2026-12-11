@@ -26,14 +26,14 @@ import { NextRequest, NextResponse } from 'next/server';
 import { metricsRegistry } from '@/lib/metrics';
 import { refreshMasternodeMetrics } from '@/lib/masternode-metrics';
 import { refreshEmptyBlockGauge } from '@/lib/proposer-empty-blocks';
-import { authenticateRequest, unauthorizedResponse } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, authFailureResponse } from '@/lib/auth';
 
 export const runtime = 'nodejs'; // prom-client requires Node.js runtime
 
 export async function GET(request: NextRequest): Promise<NextResponse> {
   const auth = await authenticateRequest(request);
   if (!auth.valid) {
-    return unauthorizedResponse(auth.error);
+    return authFailureResponse(auth);
   }
 
   try {

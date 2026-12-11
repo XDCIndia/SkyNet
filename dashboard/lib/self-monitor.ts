@@ -47,6 +47,8 @@ export const SELF_METRIC = {
   WS_QUEUE_DEPTH: 'ws.queue_depth_bytes',
   /** Connected dashboard WebSocket clients. */
   WS_CLIENTS: 'ws.clients',
+  /** Background worker/scheduler heartbeat; value = running job count. */
+  WORKER_HEARTBEAT: 'worker.heartbeat',
 } as const;
 
 export type SelfMetricName = (typeof SELF_METRIC)[keyof typeof SELF_METRIC];
@@ -62,6 +64,10 @@ export const INGESTOR_LAG_CRIT_SECONDS = parseInt(process.env.SELFMON_INGESTOR_L
 /** Collector liveness: no cycle within this window ⇒ degraded / down. */
 export const COLLECTOR_STALE_WARN_SECONDS = parseInt(process.env.SELFMON_COLLECTOR_STALE_WARN_SECONDS ?? '120', 10);
 export const COLLECTOR_STALE_CRIT_SECONDS = parseInt(process.env.SELFMON_COLLECTOR_STALE_CRIT_SECONDS ?? '300', 10);
+
+/** Background worker/scheduler heartbeat: stale => degraded / down. */
+export const WORKER_STALE_WARN_SECONDS = parseInt(process.env.SELFMON_WORKER_STALE_WARN_SECONDS ?? '120', 10);
+export const WORKER_STALE_CRIT_SECONDS = parseInt(process.env.SELFMON_WORKER_STALE_CRIT_SECONDS ?? '300', 10);
 
 /** Aggregate WS queue depth (all sockets) ⇒ degraded / down. */
 export const WS_QUEUE_WARN_BYTES = parseInt(process.env.SELFMON_WS_QUEUE_WARN_BYTES ?? String(4 * 1024 * 1024), 10);
@@ -164,6 +170,57 @@ export async function getP2pCrawlerHealth(): Promise<P2pCrawlerHealth> {
   } catch {
     // Table missing / DB error: enabled but unverifiable.
     return { enabled, measured: false, lastSuccessAt: null, peersAlive: null, status: 'unknown' };
+  }
+}
+
+export interface WorkerHealth {
+  lastHeartbeatAt: string | null;
+  ageSeconds: number | null;
+  runningJobs: number | null;
+  status: ComponentStatus;
+  state: string | null;
+  /** True when the heartbeat could not be read (DB/error), not when it is merely missing. */
+  readError?: boolean;
+}
+
+/** Background worker/scheduler liveness from self_metrics heartbeat. */
+export async function getWorkerHealth(): Promise<WorkerHealth> {
+  try {
+    const res = await query<{ value: number; detail: Record<string, unknown>; updated_at: string }>(
+      `SELECT value, detail, updated_at
+         FROM skynet.self_metrics
+        WHERE metric = $1
+        LIMIT 1`,
+      [SELF_METRIC.WORKER_HEARTBEAT]
+    );
+    const row = res.rows[0];
+    if (!row) {
+      return { lastHeartbeatAt: null, ageSeconds: null, runningJobs: null, status: 'unknown', state: null, readError: false };
+    }
+    const lastHeartbeatAt = row.updated_at ? new Date(row.updated_at).toISOString() : null;
+    const age = ageSeconds(lastHeartbeatAt);
+    const detail = row.detail ?? {};
+    const state = typeof detail.state === 'string' ? detail.state : null;
+    const runningJobs = Number.isFinite(Number(row.value)) ? Number(row.value) : null;
+    if (state === 'stopped') {
+      // Explicit shutdown: not "unknown", but not actively healthy.
+      return { lastHeartbeatAt, ageSeconds: age, runningJobs, status: 'degraded', state, readError: false };
+    }
+    return {
+      lastHeartbeatAt,
+      ageSeconds: age,
+      runningJobs,
+      status: freshnessStatus(age, WORKER_STALE_WARN_SECONDS, WORKER_STALE_CRIT_SECONDS),
+      state,
+      readError: false,
+    };
+  } catch (err) {
+    // Missing table / DB failure: report unknown (health route already reports DB separately).
+    if (isMissingTableError(err)) {
+      storageMissing = true;
+    }
+    logger.warn('Self-monitor: failed to read worker heartbeat', { error: String(err) });
+    return { lastHeartbeatAt: null, ageSeconds: null, runningJobs: null, status: 'unknown', state: null, readError: true };
   }
 }
 

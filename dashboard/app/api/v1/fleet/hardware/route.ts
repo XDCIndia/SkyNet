@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { queryAll } from '@/lib/db';
-import { authenticateRequest, unauthorizedResponse, isDashboardReadRequest } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, authFailureResponse, isDashboardReadRequest } from '@/lib/auth';
 import { FLEET_HARDWARE_ROWS_NO_VM_SQL, FLEET_HARDWARE_ROWS_SQL } from '@/lib/db/queries/fleet-hardware';
 import { buildHardwareDistribution, type HardwareRow } from '@/lib/fleet-hardware';
 
@@ -14,7 +14,7 @@ export const dynamic = 'force-dynamic';
 export async function GET(request: NextRequest) {
   if (!isDashboardReadRequest(request)) {
     const auth = await authenticateRequest(request);
-    if (!auth.valid) return unauthorizedResponse(auth.error);
+    if (!auth.valid) return authFailureResponse(auth);
   }
 
   let rows: HardwareRow[];

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { authenticateRequest, unauthorizedResponse, isDashboardReadRequest, requirePermission } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, authFailureResponse, isDashboardReadRequest, requirePermission } from '@/lib/auth';
 import { getClaim } from '@/lib/masternode-claims';
 import {
   getIdentity,
@@ -40,7 +40,7 @@ export async function GET(
     if (!isDashboardReadRequest(request)) {
       const auth = await authenticateRequest(request);
       if (!auth.valid) {
-        return unauthorizedResponse(auth.error);
+        return authFailureResponse(auth);
       }
     }
 
@@ -79,7 +79,7 @@ export async function POST(
   try {
     const auth = await authenticateRequest(request);
     if (!auth.valid) {
-      return unauthorizedResponse(auth.error);
+      return authFailureResponse(auth);
     }
     const denied = requirePermission(auth, 'admin');
     if (denied) return denied;

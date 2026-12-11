@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query, queryAll } from '@/lib/db';
 import { withErrorHandling, validateBody } from '@/lib/errors';
-import { authenticateRequest, unauthorizedResponse, requirePermission } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, authFailureResponse, requirePermission } from '@/lib/auth';
 import { BRIDGE_COLUMNS, TOTAL_SUPPLY_SELECTOR } from '@/lib/bridge-invariants';
 import { z } from 'zod';
 
@@ -64,7 +64,7 @@ function parseId(request: NextRequest): string | null {
 async function getHandler(request: NextRequest) {
   const auth = await authenticateRequest(request);
   if (!auth.valid) {
-    return unauthorizedResponse(auth.error);
+    return authFailureResponse(auth);
   }
 
   const rows = await queryAll(
@@ -83,7 +83,7 @@ async function getHandler(request: NextRequest) {
 async function postHandler(request: NextRequest) {
   const auth = await authenticateRequest(request);
   if (!auth.valid) {
-    return unauthorizedResponse(auth.error);
+    return authFailureResponse(auth);
   }
   const denied = requirePermission(auth, 'admin');
   if (denied) return denied;
@@ -130,7 +130,7 @@ async function postHandler(request: NextRequest) {
 async function patchHandler(request: NextRequest) {
   const auth = await authenticateRequest(request);
   if (!auth.valid) {
-    return unauthorizedResponse(auth.error);
+    return authFailureResponse(auth);
   }
   const denied = requirePermission(auth, 'admin');
   if (denied) return denied;
@@ -182,7 +182,7 @@ async function patchHandler(request: NextRequest) {
 async function deleteHandler(request: NextRequest) {
   const auth = await authenticateRequest(request);
   if (!auth.valid) {
-    return unauthorizedResponse(auth.error);
+    return authFailureResponse(auth);
   }
   const denied = requirePermission(auth, 'admin');
   if (denied) return denied;

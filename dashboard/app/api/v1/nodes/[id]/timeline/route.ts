@@ -1,7 +1,7 @@
 import { V1_NODE_TIMELINE_SQL } from '@/lib/db/queries/node-metrics';
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
-import { authenticateRequest, unauthorizedResponse, isDashboardReadRequest, notFoundResponse } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, authFailureResponse, isDashboardReadRequest, notFoundResponse } from '@/lib/auth';
 import {
   buildTimeline,
   ALL_KINDS,
@@ -43,7 +43,7 @@ export async function GET(
     if (!isAnon) {
       auth = await authenticateRequest(request);
       if (!auth.valid) {
-        return unauthorizedResponse(auth.error);
+        return authFailureResponse(auth);
       }
     }
 

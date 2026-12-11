@@ -64,9 +64,9 @@ describe('StatsCharts', () => {
         stale
       />
     );
-    const occurrences = (html.match(/No fresh blocks reported on/g) ?? []).length;
+    const occurrences = (html.match(/No fresh blocks reported in the last hour/g) ?? []).length;
     expect(occurrences).toBe(1);
-    expect(html).toContain('Network 747');
+    expect(html).toContain('Block Charts');
     expect(html).not.toContain('Block Time');
     expect(html).not.toContain('Transactions per Block');
   });

@@ -11,7 +11,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { withErrorHandling, validateBody } from '@/lib/errors';
-import { authenticateRequest, unauthorizedResponse, requirePermission } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, authFailureResponse, requirePermission } from '@/lib/auth';
 import {
   getSubscription,
   updateSubscription,
@@ -45,7 +45,7 @@ function storageUnavailable() {
 async function getHandler(request: NextRequest, { params }: RouteContext) {
   const auth = await authenticateRequest(request);
   if (!auth.valid) {
-    return unauthorizedResponse(auth.error);
+    return authFailureResponse(auth);
   }
 
   const { id } = await params;
@@ -69,7 +69,7 @@ async function getHandler(request: NextRequest, { params }: RouteContext) {
 async function patchHandler(request: NextRequest, { params }: RouteContext) {
   const auth = await authenticateRequest(request);
   if (!auth.valid) {
-    return unauthorizedResponse(auth.error);
+    return authFailureResponse(auth);
   }
   const denied = requirePermission(auth, 'admin');
   if (denied) return denied;
@@ -121,7 +121,7 @@ async function patchHandler(request: NextRequest, { params }: RouteContext) {
 async function deleteHandler(request: NextRequest, { params }: RouteContext) {
   const auth = await authenticateRequest(request);
   if (!auth.valid) {
-    return unauthorizedResponse(auth.error);
+    return authFailureResponse(auth);
   }
   const denied = requirePermission(auth, 'admin');
   if (denied) return denied;

@@ -264,6 +264,7 @@ function NodeTypeBadge({ nodeType, syncMode }: { nodeType?: string; syncMode?: s
     if (nodeType === 'full' || nodeType === 'fullnode') {
       if (syncMode === 'fast') return 'Fast Sync';
       if (syncMode === 'snap') return 'Snap Sync';
+      if (syncMode === 'minimal') return 'Minimal Sync';
       return 'Full Node';
     }
     if (nodeType === 'masternode') return 'Masternode';

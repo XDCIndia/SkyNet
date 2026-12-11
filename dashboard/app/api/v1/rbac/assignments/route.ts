@@ -23,7 +23,7 @@ import {
   authenticateRequest,
   forbiddenResponse,
   hasPermission,
-  unauthorizedResponse,
+  unauthorizedResponse, authFailureResponse,
 } from '@/lib/auth';
 import { getClientIP } from '@/lib/rate-limiter';
 import { AUDIT_ACTIONS, assignRoleToUser, recordAuditEvent } from '@/lib/rbac';
@@ -35,7 +35,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export async function POST(request: NextRequest) {
   try {
     const auth = await authenticateRequest(request);
-    if (!auth.valid) return unauthorizedResponse(auth.error);
+    if (!auth.valid) return authFailureResponse(auth);
     if (!hasPermission(auth, '*')) return forbiddenResponse('Master API key required');
 
     const body = await request.json().catch(() => null);

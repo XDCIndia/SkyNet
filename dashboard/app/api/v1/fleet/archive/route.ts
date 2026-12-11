@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { authenticateRequest, hasPermission, unauthorizedResponse, forbiddenResponse } from '@/lib/auth';
+import { authenticateRequest, hasPermission, unauthorizedResponse, authFailureResponse, forbiddenResponse } from '@/lib/auth';
 import { getArchiveSettings, listArchivedNodes, updateArchiveSettings, MAX_ARCHIVE_AFTER_DAYS } from '@/lib/node-archive';
 
 export const dynamic = 'force-dynamic';
@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic';
 /** GET /api/v1/fleet/archive — archived nodes + archive settings (#1154). */
 export async function GET(request: NextRequest) {
   const auth = await authenticateRequest(request);
-  if (!auth.valid) return unauthorizedResponse(auth.error);
+  if (!auth.valid) return authFailureResponse(auth);
   try {
     const [settings, nodes] = await Promise.all([getArchiveSettings(), listArchivedNodes()]);
     return NextResponse.json({ success: true, data: { settings, nodes } });
@@ -29,7 +29,7 @@ const SettingsSchema = z.object({
 /** PUT /api/v1/fleet/archive — set the silence period or opt out. Admin only. */
 export async function PUT(request: NextRequest) {
   const auth = await authenticateRequest(request);
-  if (!auth.valid) return unauthorizedResponse(auth.error);
+  if (!auth.valid) return authFailureResponse(auth);
   if (!hasPermission(auth, 'admin')) return forbiddenResponse('Admin access required');
 
   const parsed = SettingsSchema.safeParse(await request.json().catch(() => null));

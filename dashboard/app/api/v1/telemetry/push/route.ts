@@ -16,7 +16,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { normaliseTelemetry, persistTelemetry } from '@/services/unified-telemetry';
-import { authenticateRequest, hasPermission, unauthorizedResponse, forbiddenResponse } from '@/lib/auth';
+import { authenticateRequest, hasPermission, unauthorizedResponse, authFailureResponse, forbiddenResponse } from '@/lib/auth';
 import { query } from '@/lib/db';
 import { logger } from '@/lib/logger';
 import {
@@ -37,7 +37,7 @@ import {
 export async function POST(req: NextRequest): Promise<NextResponse> {
   const auth = await authenticateRequest(req);
   if (!auth.valid) {
-    return unauthorizedResponse(auth.error);
+    return authFailureResponse(auth);
   }
   if (!hasPermission(auth, 'metrics')) {
     return forbiddenResponse('metrics permission required');

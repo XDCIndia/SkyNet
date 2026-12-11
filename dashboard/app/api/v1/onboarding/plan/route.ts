@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
   authenticateRequest,
-  unauthorizedResponse,
+  unauthorizedResponse, authFailureResponse,
   forbiddenResponse, requirePermission } from '@/lib/auth';
 import {
   buildOnboardingPlan,
@@ -27,7 +27,7 @@ export const dynamic = 'force-dynamic';
 export async function POST(request: NextRequest) {
   const auth = await authenticateRequest(request);
   if (!auth.valid) {
-    return unauthorizedResponse(auth.error);
+    return authFailureResponse(auth);
   }
   const denied = requirePermission(auth, 'admin');
   if (denied) return denied;

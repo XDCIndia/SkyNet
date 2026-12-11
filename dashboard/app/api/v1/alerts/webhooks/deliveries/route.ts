@@ -13,7 +13,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { withErrorHandling } from '@/lib/errors';
-import { authenticateRequest, unauthorizedResponse } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, authFailureResponse } from '@/lib/auth';
 import { query } from '@/lib/db';
 
 const DeliveriesQuerySchema = z.object({
@@ -35,7 +35,7 @@ function urlHost(raw: string): string {
 async function getHandler(request: NextRequest) {
   const auth = await authenticateRequest(request);
   if (!auth.valid) {
-    return unauthorizedResponse(auth.error);
+    return authFailureResponse(auth);
   }
 
   const { searchParams } = new URL(request.url);

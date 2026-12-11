@@ -18,7 +18,7 @@ import {
   getRateLimitStats,
   RATE_LIMIT_TIERS,
 } from '@/lib/rate-limiter';
-import { authenticateRequest, hasPermission, unauthorizedResponse, forbiddenResponse } from '@/lib/auth';
+import { authenticateRequest, hasPermission, unauthorizedResponse, authFailureResponse, forbiddenResponse } from '@/lib/auth';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -27,7 +27,7 @@ export const revalidate = 0;
 export async function GET(request: NextRequest) {
   const auth = await authenticateRequest(request);
   if (!auth.valid) {
-    return unauthorizedResponse(auth.error);
+    return authFailureResponse(auth);
   }
   if (!hasPermission(auth, 'admin')) {
     return forbiddenResponse('Admin access required');

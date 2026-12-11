@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { authenticateRequest, unauthorizedResponse, isDashboardReadRequest, requirePermission } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, authFailureResponse, isDashboardReadRequest, requirePermission } from '@/lib/auth';
 import {
   deleteAttribution,
   listAttributions,
@@ -37,7 +37,7 @@ export async function GET(request: NextRequest) {
     if (!isDashboardReadRequest(request)) {
       const auth = await authenticateRequest(request);
       if (!auth.valid) {
-        return unauthorizedResponse(auth.error);
+        return authFailureResponse(auth);
       }
     }
 
@@ -65,7 +65,7 @@ export async function POST(request: NextRequest) {
   try {
     const auth = await authenticateRequest(request);
     if (!auth.valid) {
-      return unauthorizedResponse(auth.error);
+      return authFailureResponse(auth);
     }
     const denied = requirePermission(auth, 'admin');
     if (denied) return denied;
@@ -126,7 +126,7 @@ export async function DELETE(request: NextRequest) {
   try {
     const auth = await authenticateRequest(request);
     if (!auth.valid) {
-      return unauthorizedResponse(auth.error);
+      return authFailureResponse(auth);
     }
     const denied = requirePermission(auth, 'admin');
     if (denied) return denied;

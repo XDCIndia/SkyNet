@@ -27,7 +27,7 @@ import {
   forbiddenResponse,
   hasPermission,
   notFoundResponse,
-  unauthorizedResponse,
+  unauthorizedResponse, authFailureResponse,
 } from '@/lib/auth';
 import { getClientIP } from '@/lib/rate-limiter';
 import {
@@ -46,7 +46,7 @@ export const dynamic = 'force-dynamic';
 export async function GET(request: NextRequest) {
   try {
     const auth = await authenticateRequest(request);
-    if (!auth.valid) return unauthorizedResponse(auth.error);
+    if (!auth.valid) return authFailureResponse(auth);
     if (!hasPermission(auth, '*')) return forbiddenResponse('Master API key required');
 
     const orgSlug = request.nextUrl.searchParams.get('org');
@@ -73,7 +73,7 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const auth = await authenticateRequest(request);
-    if (!auth.valid) return unauthorizedResponse(auth.error);
+    if (!auth.valid) return authFailureResponse(auth);
     if (!hasPermission(auth, '*')) return forbiddenResponse('Master API key required');
 
     const body = await request.json().catch(() => null);

@@ -544,7 +544,7 @@ export function syncFlagsOf(node: {
     reported || opts.find((o) => tokens.has(o)) || null;
   const gcMode = pick(node.gcMode, ['archive']);
   return {
-    syncMode: pick(node.syncMode, ['snap', 'fast', 'full']),
+    syncMode: pick(node.syncMode, ['minimal', 'snap', 'fast', 'full']),
     gcMode,
     stateScheme: pick(node.stateScheme, ['path', 'hash']),
   };
@@ -690,11 +690,11 @@ export function buildClientSyncMatrix(
     addSyncMember(cell, n.name ?? '—', cd ? cd.bytes : null);
   }
 
-  // Canonical column order: snap < fast < full, pruned < archive, path < hash;
+  // Canonical column order: minimal < snap < fast < full, pruned < archive, path < hash;
   // 'unreported' always last so the real combos read left→right.
   const rank = (k: string): number => {
     const f = colFlags.get(k)!;
-    const sm = ({ snap: 0, fast: 1, full: 2 } as Record<string, number>)[f.syncMode ?? ''] ?? 3;
+    const sm = ({ minimal: 0, snap: 1, fast: 2, full: 3 } as Record<string, number>)[f.syncMode ?? ''] ?? 4;
     const gc = f.gcMode === 'archive' ? 1 : 0;
     const ss = ({ path: 0, hash: 1 } as Record<string, number>)[f.stateScheme ?? ''] ?? 2;
     return sm * 100 + gc * 10 + ss;

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { useVisibilityPolling } from '@/lib/hooks/useVisibilityPolling';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense } from 'react';
 import dynamic from 'next/dynamic';
@@ -852,12 +853,8 @@ function HomeContent() {
     }
   }, []);
 
-  // Initial fetch + auto-refresh
-  useEffect(() => {
-    fetchData();
-    const intervalId = setInterval(fetchData, REFRESH_INTERVAL * 1000);
-    return () => clearInterval(intervalId);
-  }, [fetchData]);
+  // Initial fetch + auto-refresh (visibility-aware to avoid background polling)
+  useVisibilityPolling(fetchData, REFRESH_INTERVAL * 1000);
 
   // Countdown timer
   useEffect(() => {

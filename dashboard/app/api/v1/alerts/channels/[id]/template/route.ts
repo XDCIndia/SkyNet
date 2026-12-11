@@ -8,7 +8,7 @@
  */
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { authenticateRequest, unauthorizedResponse, requirePermission } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, authFailureResponse, requirePermission } from '@/lib/auth';
 import { ValidationError, withErrorHandling } from '@/lib/errors';
 import {
   TEMPLATE_MAX_LENGTH,
@@ -58,7 +58,7 @@ function parseRuleId(request: NextRequest): number | null {
 
 async function getHandler(request: NextRequest, ctx: Ctx) {
   const auth = await authenticateRequest(request);
-  if (!auth.valid) return unauthorizedResponse(auth.error);
+  if (!auth.valid) return authFailureResponse(auth);
 
   const { channel, error } = await resolveChannel(ctx);
   if (error) return error;
@@ -84,7 +84,7 @@ async function getHandler(request: NextRequest, ctx: Ctx) {
 
 async function putHandler(request: NextRequest, ctx: Ctx) {
   const auth = await authenticateRequest(request);
-  if (!auth.valid) return unauthorizedResponse(auth.error);
+  if (!auth.valid) return authFailureResponse(auth);
   const denied = requirePermission(auth, 'admin');
   if (denied) return denied;
 
@@ -122,7 +122,7 @@ async function putHandler(request: NextRequest, ctx: Ctx) {
 
 async function deleteHandler(request: NextRequest, ctx: Ctx) {
   const auth = await authenticateRequest(request);
-  if (!auth.valid) return unauthorizedResponse(auth.error);
+  if (!auth.valid) return authFailureResponse(auth);
   const denied = requirePermission(auth, 'admin');
   if (denied) return denied;
 

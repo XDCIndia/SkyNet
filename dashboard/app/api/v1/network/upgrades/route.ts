@@ -2,7 +2,7 @@ import { V1_UPGRADES_BLOCK_SAMPLES_SQL, V1_UPGRADES_LATEST_VERSIONS_SQL } from '
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { memGet, memSet } from '@/lib/cache';
-import { authenticateRequest, unauthorizedResponse, isDashboardReadRequest } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, authFailureResponse, isDashboardReadRequest } from '@/lib/auth';
 import {
   EPOCH_LENGTH,
   DEFAULT_BLOCK_TIME_SECONDS,
@@ -154,7 +154,7 @@ export async function GET(request: NextRequest) {
     if (!isDashboardReadRequest(request)) {
       const auth = await authenticateRequest(request);
       if (!auth.valid) {
-        return unauthorizedResponse(auth.error);
+        return authFailureResponse(auth);
       }
     }
 

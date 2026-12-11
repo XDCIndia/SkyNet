@@ -18,7 +18,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { logger } from '@/lib/logger';
-import { authenticateRequest, unauthorizedResponse } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, authFailureResponse } from '@/lib/auth';
 import { guardedFetch } from '@/lib/guarded-fetch';
 
 interface AdminPeer {
@@ -84,7 +84,7 @@ function enodeId(enode: string | null): string | null {
 export async function GET(req: NextRequest): Promise<NextResponse> {
   const auth = await authenticateRequest(req);
   if (!auth.valid) {
-    return unauthorizedResponse(auth.error);
+    return authFailureResponse(auth);
   }
 
   try {

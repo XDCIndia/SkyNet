@@ -1,7 +1,7 @@
 import { V1_NODE_DB_CURRENT_SQL } from '@/lib/db/queries/node-metrics';
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
-import { isDashboardReadRequest, authenticateRequest, unauthorizedResponse } from '@/lib/auth';
+import { isDashboardReadRequest, authenticateRequest, unauthorizedResponse, authFailureResponse } from '@/lib/auth';
 
 // UUID regex validator per RFC 4122
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -17,7 +17,7 @@ export async function GET(
   try {
     if (!isDashboardReadRequest(request)) {
       const auth = await authenticateRequest(request);
-      if (!auth.valid) return unauthorizedResponse(auth.error);
+      if (!auth.valid) return authFailureResponse(auth);
     }
 
     const { id } = await params;

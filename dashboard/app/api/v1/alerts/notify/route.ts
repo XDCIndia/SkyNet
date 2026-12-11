@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { queryAll, queryOne } from '@/lib/db';
-import { authenticateRequest, unauthorizedResponse, hasPermission } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, authFailureResponse, hasPermission } from '@/lib/auth';
 import { withErrorHandling, NotFoundError } from '@/lib/errors';
 import { validateBody, AlertNotifySchema } from '@/lib/validation';
 import { sendAlertNotification } from '@/lib/notifications';
@@ -13,7 +13,7 @@ import { logger } from '@/lib/logger';
 async function postHandler(request: NextRequest) {
   const auth = await authenticateRequest(request);
   if (!auth.valid) {
-    return unauthorizedResponse(auth.error);
+    return authFailureResponse(auth);
   }
 
   if (!hasPermission(auth, 'notifications') && !hasPermission(auth, '*')) {

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withTransaction } from '@/lib/db';
-import { authenticateRequest, hasPermission, unauthorizedResponse, forbiddenResponse } from '@/lib/auth';
+import { authenticateRequest, hasPermission, unauthorizedResponse, authFailureResponse, forbiddenResponse } from '@/lib/auth';
 import { auditLogTx, extractRequestMeta } from '@/services/audit-log';
 import { z } from 'zod';
 
@@ -24,7 +24,7 @@ export async function POST(request: NextRequest) {
     // Authenticate request
     const auth = await authenticateRequest(request);
     if (!auth.valid) {
-      return unauthorizedResponse(auth.error);
+      return authFailureResponse(auth);
     }
     if (!hasPermission(auth, 'admin')) {
       return forbiddenResponse('Admin access required');
@@ -128,7 +128,7 @@ export async function DELETE(request: NextRequest) {
     // Authenticate request
     const auth = await authenticateRequest(request);
     if (!auth.valid) {
-      return unauthorizedResponse(auth.error);
+      return authFailureResponse(auth);
     }
     if (!hasPermission(auth, 'admin')) {
       return forbiddenResponse('Admin access required');
