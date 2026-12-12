@@ -242,7 +242,7 @@ const REGISTRY: Record<number, ChainConfig> = {
   708091750: {
     chainId: 708091750,
     network: 'chain-708091750',
-    name: 'PQ Devnet 2',
+    name: 'Ethereum PQ DevNet 3',
     symbol: 'ETH',
     rpcEnvKey: 'PQ_DEVNET2_RPC_URL',
     beaconEnvKey: 'PQ_DEVNET2_BEACON_URL',
