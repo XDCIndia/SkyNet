@@ -332,7 +332,11 @@ export const PQ_FETCH_USER_AGENT = 'SkyNet-PQ-status/1.0 (+https://skynet.xdcind
 async function getJson(url: string, init?: RequestInit): Promise<any> {
   const headers = new Headers(init?.headers);
   if (!headers.has('User-Agent')) headers.set('User-Agent', PQ_FETCH_USER_AGENT);
-  const res = await fetch(url, { ...init, headers, signal: AbortSignal.timeout(8000), cache: 'no-store' });
+  const res = await fetch(url, { ...init, headers, signal: AbortSignal.timeout(8000), cache: 'no-store' }).catch((e: any) => {
+    // undici reports every network failure as "fetch failed"; the cause code (ENOTFOUND, ECONNREFUSED, ...) says which one. Never the host.
+    const code = e?.cause?.code ?? (e?.name === 'TimeoutError' ? 'timeout' : null);
+    throw new Error(code ? `${e.message} (${code})` : e.message);
+  });
   if (!res.ok) throw new Error(`${new URL(url).pathname} -> HTTP ${res.status}`);
   return res.json();
 }
