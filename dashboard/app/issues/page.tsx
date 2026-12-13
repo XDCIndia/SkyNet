@@ -1007,7 +1007,7 @@ export default function IssuesPage() {
                 <span className="text-sm text-[var(--text-muted)]">Filters:</span>
               </div>
               
-              <select
+              <select aria-label="Filter by status"
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value as IssueStatus | 'all')}
                 className="w-full sm:w-auto bg-[var(--bg-hover)] border border-[var(--border-input)] rounded-xl px-3 py-2 sm:py-1.5 text-sm focus:outline-none focus:border-[var(--accent-blue)] min-h-[44px]"
@@ -1019,7 +1019,7 @@ export default function IssuesPage() {
                 <option value="ignored">Ignored</option>
               </select>
 
-              <select
+              <select aria-label="Filter by severity"
                 value={severityFilter}
                 onChange={(e) => setSeverityFilter(e.target.value as IssueSeverity | 'all')}
                 className="w-full sm:w-auto bg-[var(--bg-hover)] border border-[var(--border-input)] rounded-xl px-3 py-2 sm:py-1.5 text-sm focus:outline-none focus:border-[var(--accent-blue)] min-h-[44px]"

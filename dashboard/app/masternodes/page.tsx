@@ -669,7 +669,7 @@ export default function MasternodesPage() {
                   }`}
                 >
                   {tab?.charAt(0).toUpperCase() + tab.slice(1)}
-                  <span className="ml-2 text-xs opacity-60">
+                  <span className="ml-2 text-xs">
                     {tab === 'active' ? stats?.totalActive : 
                      tab === 'standby' ? stats?.totalStandby : 
                      tab === 'penalized' ? stats?.totalPenalized :
@@ -787,7 +787,7 @@ export default function MasternodesPage() {
             </div>
 
             {/* Desktop table — hidden below md */}
-            <div className="hidden md:block overflow-x-auto">
+            <div tabIndex={0} role="region" aria-label="masternodes table" className="hidden md:block overflow-x-auto">
               <table className="w-full min-w-[800px]">
                 <thead>
                   <tr className="border-b border-[var(--border-input)]">

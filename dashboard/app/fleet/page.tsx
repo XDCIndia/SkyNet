@@ -983,7 +983,7 @@ export default function FleetPage() {
             </div>
 
             {/* Desktop table — hidden below md */}
-            <div className="hidden md:block overflow-x-auto">
+            <div tabIndex={0} role="region" aria-label="fleet table" className="hidden md:block overflow-x-auto">
               <table className="w-full min-w-[800px]">
                 <thead>
                   <tr className="border-b border-[var(--border-input)]">
@@ -1122,7 +1122,7 @@ export default function FleetPage() {
                     <p className="text-xs text-[var(--text-muted)]">{activeIncidents.length} requiring attention</p>
                   </div>
                 </div>
-                <button className="p-2 hover:bg-[var(--bg-hover)] rounded-xl transition-colors">
+                <button type="button" aria-label="Toggle active incidents" aria-expanded={!incidentsCollapsed} className="p-2 hover:bg-[var(--bg-hover)] rounded-xl transition-colors">
                   {incidentsCollapsed ? (
                     <ChevronDown className="w-5 h-5 text-[var(--text-muted)]" />
                   ) : (
