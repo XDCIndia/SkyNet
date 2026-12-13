@@ -32,6 +32,9 @@ jobs:
   migration-smoke:
     name: "REQUIRED | migration-smoke + schema-drift"
     runs-on: ubuntu-latest
+    env:
+      # Match the tests job. Use a non-production fixture for dashboard validation.
+      API_KEYS: test_api_key
     timeout-minutes: 8
 
     services:
@@ -241,7 +244,10 @@ jobs:
 # ─────────────────────────────────────────────────────────────────────────────
   a11y-axe:
     name: "REQUIRED | a11y-axe (#149)"
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    env:
+      # Match the tests job. Use a non-production fixture for dashboard validation.
+      API_KEYS: test_api_key
     timeout-minutes: 12
     # continue-on-error removed — this is now a REQUIRED gate
 
@@ -310,6 +316,9 @@ jobs:
   bundle-budget:
     name: "REQUIRED | bundle-budget (#142)"
     runs-on: ubuntu-latest
+    env:
+      # Match the tests job. Use a non-production fixture for dashboard validation.
+      API_KEYS: test_api_key
     timeout-minutes: 8
 
     steps:
@@ -362,6 +371,9 @@ jobs:
   lighthouse-ci:
     name: "ADVISORY | lighthouse-ci (#142)"
     runs-on: ubuntu-latest
+    env:
+      # Match the tests job. Use a non-production fixture for dashboard validation.
+      API_KEYS: test_api_key
     timeout-minutes: 8
     continue-on-error: true
     needs: [bundle-budget]
