@@ -1,3 +1,4 @@
+import Atlas from '@/components/atlas/Atlas';
 import { Metadata } from 'next';
 import NetworkUpgradesContent from './NetworkUpgradesContent';
 
@@ -13,9 +14,10 @@ export const metadata: Metadata = {
 export default async function NetworkUpgradesPage({
   searchParams,
 }: {
-  searchParams?: Promise<{ net?: string }>;
+  searchParams?: Promise<{ net?: string; classic?: string }>;
 }) {
   const params = searchParams ? await searchParams : undefined;
   const net = params?.net?.trim();
+  if (params?.classic !== '1' && net && /^\d+$/.test(net)) return <Atlas protocol />;
   return <NetworkUpgradesContent initialChainId={net && /^\d+$/.test(net) ? Number(net) : undefined} />;
 }

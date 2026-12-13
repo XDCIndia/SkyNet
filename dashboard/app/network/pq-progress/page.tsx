@@ -1,3 +1,4 @@
+import Atlas from '@/components/atlas/Atlas';
 import { Metadata } from 'next';
 import PqProgressContent from './PqProgressContent';
 import '@/app/stats/observatory/observatory.css';
@@ -12,9 +13,10 @@ export const metadata: Metadata = {
 export default async function PqProgressPage({
   searchParams,
 }: {
-  searchParams?: Promise<{ net?: string }>;
+  searchParams?: Promise<{ net?: string; classic?: string }>;
 }) {
   const params = searchParams ? await searchParams : undefined;
   const net = params?.net?.trim();
+  if (params?.classic !== '1' && net && /^\d+$/.test(net)) return <Atlas protocol />;
   return <PqProgressContent focusChainId={net && /^\d+$/.test(net) ? Number(net) : undefined} />;
 }
