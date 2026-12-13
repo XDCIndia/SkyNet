@@ -46,6 +46,8 @@ export interface ChainConfig {
   masternodeCount: number;
   /** Block explorer base URL, or null when none is known. */
   explorerBaseUrl: string | null;
+  /** External live-metrics dashboard (Grafana), shown as "Live metrics" on the chain page. */
+  metricsUrl?: string;
   /**
    * Whether epochLength/quorum/masternodeCount are confirmed canonical for
    * THIS chain — as opposed to a REGISTRY entry existing but its numbers
@@ -205,6 +207,7 @@ const REGISTRY: Record<number, ChainConfig> = {
     quorum: 3,
     masternodeCount: 4,
     explorerBaseUrl: null,
+    metricsUrl: 'https://live.xone.sh/5052',
     features: { xdpos: true, masternodes: true, explorer: false },
     favourite: true,
   },
