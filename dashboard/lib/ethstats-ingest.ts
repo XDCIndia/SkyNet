@@ -9,7 +9,7 @@
  */
 
 import { Pool } from 'pg';
-import { getChainConfig } from './chains';
+import { getChainConfig, isQnetChainId } from './chains';
 import { insertEthstatsRow } from '@/lib/db/queries/node-metrics-internal';
 
 // =============================================================================
@@ -529,6 +529,15 @@ export function isLoopbackIp(ip?: string): boolean {
  * Rejection only skips the stats_blocks insert; the skynet.nodes upsert and
  * node_metrics insert still run so the node's presence/height stay current.
  */
+/**
+ * Per-chain opt-in (persistBlocks) OR any QNet chain (5051-5099), so new QNet
+ * networks fill stats_blocks — the Node explorer's head-block columns read it
+ * for blocks the RPC indexer has not reached yet — with no registry change.
+ */
+export function shouldPersistBlocks(chainId: number): boolean {
+  return getChainConfig(chainId).persistBlocks === true || isQnetChainId(chainId);
+}
+
 export function shouldRecordStatsBlock(
   rec: Partial<EthstatsNodeRecord> & { name: string },
   nowMs: number = Date.now()
@@ -820,8 +829,7 @@ export async function upsertEthstatsNode(
   // the recent-blocks ticker/charts are served from the ws-server's in-memory
   // ring, fed by the stats_block_live NOTIFY below. On → the historical
   // analytics (forks, sealing, benchmarks, chain-tip-age) need the table.
-  const persistBlocks =
-    rec.chainId != null && getChainConfig(rec.chainId).persistBlocks === true;
+  const persistBlocks = rec.chainId != null && shouldPersistBlocks(rec.chainId);
 
   if (shouldRecordStatsBlock(rec, nowMs)) {
     if (persistBlocks) {

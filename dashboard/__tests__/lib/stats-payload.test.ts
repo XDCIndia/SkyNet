@@ -182,7 +182,7 @@ describe('fetchAnonStatsNodesPayload (SSR snapshot)', () => {
     expect(STATS_NODES_SNAPSHOT_SQL).toMatch(/LIMIT\s+\d+$/i);
     expect(STATS_NODES_SNAPSHOT_LIMIT).toBeGreaterThan(0);
     expect(STATS_NODES_SNAPSHOT_SQL).toContain(String(STATS_NODES_SNAPSHOT_LIMIT));
-    expect(STATS_NODES_SQL).not.toMatch(/LIMIT/i);
+    expect(STATS_NODES_SQL).not.toMatch(/\bLIMIT\s+\d+\s*$/i);
   });
 
   it('degrades to empty arrays (never throws) when a view query fails', async () => {

@@ -19,7 +19,8 @@ import { nodeSourceKey, fetchManagedNodeKeys } from './node-source';
 import { env } from './env';
 import { dedupeNodes } from './stats-dedupe';
 import { listGenesisChains } from './chains';
-import type { StatsNodesPayload } from './hooks/useWebSocket';
+import { decodeExtraData } from './block-view';
+import type { StatsHeadBlock, StatsNodesPayload } from './hooks/useWebSocket';
 
 export type StatsRow = Record<string, unknown>;
 
@@ -67,11 +68,39 @@ const STATS_NODES_GENESIS_FILTER = GENESIS_CHAIN_IDS.length
   ? `NOT (COALESCE(n.genesis_status, '') = 'mismatch' AND v.chain_id IN (${GENESIS_CHAIN_IDS.join(',')}))`
   : 'TRUE';
 
+// The indexer trails the tip, so a node's head hash is rarely in chain_blocks yet:
+// per-block details (size, builder, blobs, proposer) fall back to the newest indexed
+// block at most this many blocks behind the node's head, and the UI says so.
+export const HEAD_FALLBACK_MAX_BLOCKS = 64;
+
 // Same queries the WS broadcast uses — keep them here so SSR and WS can
 // never drift apart.
 export const STATS_NODES_SQL =
-  `SELECT v.*, n.genesis_status FROM skynet.v_stats_nodes v
+  `SELECT v.*, n.genesis_status,
+          COALESCE(cb.miner, sb.miner) AS hb_miner,
+          COALESCE(cb.tx_count, sb.tx_count) AS hb_tx_count,
+          cb.blob_count AS hb_blob_count,
+          COALESCE(cb.gas_used, sb.gas_used) AS hb_gas_used,
+          COALESCE(cb.gas_limit, sb.gas_limit) AS hb_gas_cap,
+          cb.size_bytes AS hb_size_bytes,
+          LEFT(cb.extra_data, 66) AS hb_extra_data,
+          COALESCE(cb.timestamp, sb.block_ts) AS hb_block_ts,
+          fb.number AS hb_fb_number,
+          fb.miner AS hb_fb_miner,
+          fb.blob_count AS hb_fb_blob_count,
+          fb.size_bytes AS hb_fb_size_bytes,
+          fb.extra AS hb_fb_extra_data
+     FROM skynet.v_stats_nodes v
      LEFT JOIN skynet.nodes n ON n.name = v.name AND n.chain_id = v.chain_id
+     LEFT JOIN skynet.chain_blocks cb ON cb.chain_id = v.chain_id AND cb.hash = v.block_hash
+     LEFT JOIN skynet.stats_blocks sb ON sb.chain_id = v.chain_id AND sb.hash = v.block_hash
+     LEFT JOIN LATERAL (
+       SELECT c.number, c.miner, c.blob_count, c.size_bytes, LEFT(c.extra_data, 66) AS extra
+         FROM skynet.chain_blocks c
+        WHERE cb.hash IS NULL AND c.chain_id = v.chain_id
+          AND c.number <= v.block_height AND c.number >= v.block_height - ${HEAD_FALLBACK_MAX_BLOCKS}
+        ORDER BY c.number DESC LIMIT 1
+     ) fb ON TRUE
     WHERE ${STATS_NODES_STALE_FILTER} AND ${STATS_NODES_GENESIS_FILTER}
     ORDER BY v.block_height DESC NULLS LAST, v.name ASC`;
 export const STATS_NETWORK_SQL = 'SELECT * FROM skynet.v_stats_network';
@@ -121,6 +150,42 @@ export function chainName(chainId: number): string {
     case 5151: return 'XDC Devnet';
     default:   return `Network ${chainId}`;
   }
+}
+
+/**
+ * Head-block details for the Node explorer. Block tables win (chain_blocks, else
+ * stats_blocks, via COALESCE in STATS_NODES_SQL); the node's own coinbase and
+ * gas report only fill proposer / gas used / gas limit. Unknown stays null.
+ */
+export function buildHeadBlock(row: StatsRow): StatsHeadBlock {
+  const head = toNumOrNull(row.block_height);
+  const fbNumber = toNumOrNull(row.hb_fb_number);
+  // Bound enforced here too (not only in SQL) so other row sources can't widen it.
+  const fbOk = fbNumber !== null && head !== null && fbNumber <= head && head - fbNumber <= HEAD_FALLBACK_MAX_BLOCKS;
+  const fields: Array<'proposer' | 'blobs' | 'size' | 'builder'> = [];
+  const pick = <T,>(exact: T | null, fb: T | null, field: 'proposer' | 'blobs' | 'size' | 'builder'): T | null => {
+    if (exact !== null) return exact;
+    if (fbOk && fb !== null) { fields.push(field); return fb; }
+    return null;
+  };
+  const proposer = pick((row.hb_miner as string | null) ?? null, (row.hb_fb_miner as string | null) ?? null, 'proposer');
+  const blobCount = pick(toNumOrNull(row.hb_blob_count), toNumOrNull(row.hb_fb_blob_count), 'blobs');
+  const sizeBytes = pick(toNumOrNull(row.hb_size_bytes), toNumOrNull(row.hb_fb_size_bytes), 'size');
+  const extra = pick((row.hb_extra_data as string | null) ?? null, (row.hb_fb_extra_data as string | null) ?? null, 'builder');
+  const builder = decodeExtraData(extra);
+  const bi = fields.indexOf('builder');
+  if (builder === null && bi >= 0) fields.splice(bi, 1);
+  return {
+    proposer: proposer ?? (row.coinbase as string | null) ?? null,
+    txCount: toNumOrNull(row.hb_tx_count),
+    blobCount,
+    gasUsed: toNumOrNull(row.hb_gas_used) ?? toNumOrNull(row.gas_used),
+    gasLimit: toNumOrNull(row.hb_gas_cap) ?? toNumOrNull(row.gas_limit),
+    sizeBytes,
+    builder,
+    blockTime: toIsoOrNull(row.hb_block_ts),
+    fromBlock: fields.length ? { number: fbNumber as number, head: head as number, fields } : null,
+  };
 }
 
 export function buildNodesMessageData(
@@ -199,6 +264,7 @@ export function buildNodesMessageData(
     lastHeartbeat: toIsoOrNull(row.last_heartbeat),
     syncPercent: toNumOrNull(row.sync_percent),
     syncTargetBlock: toNumOrNull(row.sync_target_block),
+    headBlock: buildHeadBlock(row),
   })));
 
   // #878: recompute the per-chain node/active/syncing counts from the SAME
