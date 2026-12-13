@@ -113,6 +113,22 @@ export interface IndexCycleSummary {
  */
 export const INDEXED_CHAIN_IDS: readonly number[] = FAVOURITE_CHAIN_IDS;
 
+/**
+ * Favourites plus every QNet chain (5051-5099) with a node reporting in the last hour. QNet chains
+ * resolve their RPC to https://<id>.xone.sh (lib/chains.ts dynamicRpcUrl), so a new QNet network is
+ * indexed as soon as its nodes report — no registry or env change.
+ */
+export async function defaultIndexedChainIds(queryFn: QueryFn): Promise<number[]> {
+  const ids = new Set<number>(INDEXED_CHAIN_IDS);
+  try {
+    const res: any = await queryFn(
+      `SELECT DISTINCT chain_id FROM skynet.nodes
+        WHERE chain_id BETWEEN 5051 AND 5099 AND last_seen > NOW() - INTERVAL '1 hour'`);
+    for (const r of res?.rows ?? []) ids.add(Number(r.chain_id));
+  } catch { /* discovery is best-effort; favourites still run */ }
+  return [...ids];
+}
+
 /** Confirmations before a block is indexed — protects against short reorgs. */
 export const INDEXER_CONFIRMATIONS = 4;
 /** Bound one indexing cycle so a long outage doesn't produce a huge run. */
@@ -459,7 +475,7 @@ export async function runChainIndexer(deps: IndexerDeps = {}): Promise<IndexCycl
   const queryFn: QueryFn = deps.queryFn ?? query;
   const fetchImpl = deps.fetchImpl ?? fetch;
   const urlForChain = deps.rpcUrlForChain ?? rpcUrlForChain;
-  const chainIds = deps.chainIds ?? INDEXED_CHAIN_IDS;
+  const chainIds = deps.chainIds ?? await defaultIndexedChainIds(queryFn);
 
   const summary: IndexCycleSummary = {
     chainsProcessed: 0,
