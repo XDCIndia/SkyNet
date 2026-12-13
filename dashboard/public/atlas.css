@@ -6,7 +6,7 @@ input,select,.btn{padding:9px 13px;border:1px solid var(--line);border-radius:9p
 select{appearance:none;padding-right:32px;max-width:100%;background-image:linear-gradient(45deg,transparent 50%,var(--sub) 50%),linear-gradient(135deg,var(--sub) 50%,transparent 50%);background-position:right 16px center,right 11px center;background-size:5px 5px;background-repeat:no-repeat}
 input{cursor:text;width:min(100%,300px)}
 svg{display:block;flex:none}
-.wrap{max-width:1580px;width:94%;margin:auto}
+.wrap{max-width:1760px;width:96%;margin:auto}
 .flex,.btn,.link,nav,.logo,.pill,.legend{display:flex;align-items:center;gap:9px}
 .between{justify-content:space-between;flex-wrap:wrap}
 header{background:var(--card);border-bottom:1px solid var(--line)}
@@ -43,11 +43,11 @@ nav a{white-space:nowrap;color:var(--sub);display:grid;align-items:center;font-w
 nav a.on{color:var(--mint);border-color:currentColor;position:relative;border:none;padding:0}
 nav a.on:after{content:'';height:3px;position:absolute;background:var(--mint);bottom:0;inset-inline:0;border-radius:4px 4px 0 0}
 #net{max-width:230px;font-weight:500}
-.title{margin:19px 0 17px}
+.title{margin:12px 0 14px}
 .title p{margin-top:6px;display:none}
 .title .flex{gap:13px}
-h1{font-size:clamp(28px,2.4vw,38px);letter-spacing:-.04em;line-height:1.25;font-weight:650}
-h2{font-size:19px;letter-spacing:-.6px;font-weight:600}
+h1{font-size:clamp(28px,2.4vw,38px);letter-spacing:-.04em;line-height:1.25;font-weight:500}
+h2{font-size:19px;letter-spacing:-.6px;font-weight:500}
 p{margin-top:6px}
 .btn,select,input{border-radius:10px;font-weight:500}
 .btn:hover{background:var(--tint)}
@@ -98,7 +98,7 @@ td,th{padding:15px 22px;border-top:1px solid var(--line);padding-inline:25px}
  header .wrap{flex-wrap:wrap;padding-top:13px;gap:0}nav{order:3;width:100%;height:51px;gap:26px}
  .grid{gap:14px;margin-bottom:14px}
  .split{grid-template-columns:minmax(0,1.3fr) minmax(340px,1fr)}
- .chart{height:192px}.title{margin:17px 0 14px}.title .flex{gap:8px}
+ .chart{height:192px}.title{margin:12px 0}.title .flex{gap:8px}
  .key span{font-size:13px}.key i{margin-right:4px}
 }
 @media(max-width:800px){
@@ -112,7 +112,7 @@ td,th{padding:15px 22px;border-top:1px solid var(--line);padding-inline:25px}
  nav a{height:35px;text-align:center;font-size:14px;padding:0;border:0}
  nav a.on{background:var(--tint);border-radius:9px}nav a.on:after{display:none}
  .btn{padding:8px;min-height:36px}.end{gap:5px}
- .title{margin:14px 0;gap:10px}.title .flex{flex-wrap:wrap}
+ .title{margin:10px 0;gap:10px}.title .flex{flex-wrap:wrap}
  h1{font-size:24px}.title .pill{font-size:12px;padding:4px 7px}
  .title>div:last-child{width:100%}.title #export{margin-left:auto;padding-inline:12px}
  .pad{padding:18px}.matrix{gap:4px}.matrix button{height:15px;border-radius:3px}.key{gap:4px}
@@ -133,7 +133,7 @@ dialog dl{margin:20px 0 0;display:grid;grid-template-columns:minmax(105px,1fr) 1
 dialog dd,dialog dt{padding:12px 0;border-top:1px solid var(--line);font-size:14px}
 dialog dd{font-weight:500;text-align:right}
 dialog h2{max-width:78%;overflow-wrap:anywhere}
-.fork .pad{background:linear-gradient(105deg,#14152f,#342f81);color:#fff}
+.fork .pad{background:linear-gradient(105deg,#14152fcc,#342f81cc),#14152f;color:#fff}
 .fork .pad p{color:#d4d4fa}
 .fork .pad h2{font-size:23px}
 .fork .pill:not(.neutral,.warn){color:#147858;background:#e0f7ee}
@@ -207,7 +207,7 @@ nav a:focus-visible,.legend:focus-visible{outline-offset:-3px}
 @media(max-width:880px){.telemetry{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:600px){.logo{gap:6px;font-size:18px}.logo img{width:76px}.picker .mark+select,#net{max-width:36vw}.end{gap:5px}.logo+.end{min-width:0}}
 @media(max-width:380px){.logo{font-size:0;gap:0}.picker .mark+select,#net{max-width:46vw}}
-.pulse{background:linear-gradient(118deg,#0c2040,#123669);color:white;display:flex;flex-direction:column;gap:11px;justify-content:space-between}
+.pulse{background:linear-gradient(118deg,#0c2040cc,#123669cc),#0c2040;color:white;display:flex;flex-direction:column;gap:11px;justify-content:space-between}
 .pulse span,.pulse .link{color:#c6e0ff;font-size:13px}
 .pulse .pulseNumber{color:white;font-size:31px;letter-spacing:-1px}
 .pulse .link:hover,.pulse a:hover{color:white;text-decoration:underline}
@@ -263,3 +263,6 @@ details[open] .pair strong:before{content:'−'}
  .ticks{gap:2px}
  .columns{height:64px}
 }
+.pager{padding:0 20px 14px;color:var(--sub);font-size:14px}
+.pager button:disabled{opacity:.55;cursor:default}
+@media(max-width:440px){.pager{padding:0 12px 12px}.pager button{padding-inline:9px}}

@@ -7,7 +7,8 @@ const paths={
 }
 const icon=k=>`<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[k]}"/></svg>`
 const esc=v=>String(v??'—').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';')
-const num=v=>v==null||!Number.isFinite(Number(v))?'—':Number(v).toLocaleString('en-US',{maximumFractionDigits:2})
+const formatter=new Intl.NumberFormat('en-US',{maximumFractionDigits:2})
+const num=v=>v==null||!Number.isFinite(Number(v))?'—':formatter.format(Number(v))
 const short=s=>!s?'—':esc(s.length>19?s.slice(0,9)+'…'+s.slice(-6):s)
 const time=s=>s&&Number.isFinite(Date.parse(s))?new Date(s).toISOString().slice(11,19):'—'
 const palette=['var(--mint)','#52b7ee','#2dc7a4','#f7b752','#f4879b','#57bdd0','#94ca78','#c597e0']
@@ -43,12 +44,40 @@ export function selectNodes(nodes,net,family){
  return nodes.filter(n=>(!net||n.chainId===net)&&(!family||n.family===family))
 }
 
-export function matches(item,term){
+function matcher(term){
  const q=term.trim().toLowerCase()
- if(!q)return false
- if(Object.hasOwn(item,'name'))return [item.name,item.family].some(v=>v?.toLowerCase().includes(q))
- return String(item.number)===q.replace(/^#/,'').replaceAll(',','')||
-  [item.hash,item.miner].some(v=>v?.toLowerCase().includes(q))
+ const height=/^#?(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)$/.test(q)?q.replace(/^#/,'').replaceAll(',',''):null
+ return item=>{
+  if(!q)return false
+  if(Object.hasOwn(item,'name'))return !q.startsWith('#')&&(!!item.name?.toLowerCase().includes(q)||!!item.family?.toLowerCase().includes(q))
+  if(height!==null)return String(item.number)===height
+  return !!item.hash?.toLowerCase().includes(q)||!!item.miner?.toLowerCase().includes(q)
+ }
+}
+export function matches(item,term){return matcher(term)(item)}
+const pageSize=50
+export function rowPage(rows,term,page){
+ const q=term.trim().toLowerCase()
+ const first=page*pageSize
+ const found=[]
+ if(!q){
+  for(let i=first;i<Math.min(rows.length,first+pageSize);i++)found.push(i)
+  return {found,total:rows.length}
+ }
+ const match=matcher(q)
+ const numeric=/^[#0-9,]+$/.test(q)
+ let total=0
+ for(let i=0;i<rows.length;i++){
+  const r=rows[i]
+  const node=Object.hasOwn(r,'name')
+  if(!match(r)){
+   if(!node&&numeric)continue
+   if(!(node&&status(r).toLowerCase().startsWith(q))&&!Object.values(r).join(' ').toLowerCase().includes(q))continue
+  }
+  if(total>=first&&found.length<pageSize)found.push(i)
+  total++
+ }
+ return {found,total}
 }
 export function stageTone(stage){
  if(stage==='Classical')return 'classical'
@@ -63,7 +92,7 @@ export function hasSource(cell){
 export function mount(root,source){
  const preview=!!source.sample
  const v3=location.pathname.replace(/\/$/,'')==='/v3'
- let compareId,layer,view,net,filter='',family='',metric='tx',limit=60,day=true,auto=false
+ let rowIndex=0,compareId,layer,view,net,filter='',family='',metric='tx',limit=60,day=true,auto=false
  let data,rows=[],values=[],windowBlocks=[],loading=false,disposed=false
  try{day=localStorage.getItem('sky-theme')!=='dark';auto=!preview&&(v3?sessionStorage.getItem('sky-refresh')!=='off':sessionStorage.getItem('sky-refresh')==='on')}catch{}
  const $=s=>root.querySelector(s)
@@ -107,6 +136,7 @@ export function mount(root,source){
  }
  async function load(){
   if(!preview&&loading)return
+  rowIndex=0
   loading=true
   if(preview){
    data=source.sample(chain())
@@ -125,9 +155,10 @@ export function mount(root,source){
      data.pqLoading=false
      if(disposed)return
      if(view==='overview'&&$('#quantum'))$('#quantum').innerHTML=quantum()
-     if(view==='pq-progress')render()
+     if(view==='pq-progress'){loading=false;render()}
     })
    }
+   if(view==='pq-progress'){render();return}
    if(!['nodes','clients'].includes(view))render()
    try{
     if(view==='upgrades')data.tip=(await api('stats/chain-tip?chainId='+chain())).lastBlockNumber
@@ -139,12 +170,13 @@ export function mount(root,source){
  }
  const table=(titles,body)=>`<div class="scroll" tabindex="0"><table><thead><tr>${titles.map(t=>'<th>'+t+'</th>').join('')}</tr></thead><tbody>${body||'<tr><td colspan="'+titles.length+'">'+(loading?'Loading observations…':'No matching observations.')+'</td></tr>'}</tbody></table></div>`
  function health(ns){
+  if(data.nodes==null)return '<section class="pad"><h2>Node health</h2><p>Node data unavailable.</p></section>'
   const counts={Active:0,Syncing:0,Inactive:0}
   for(const node of ns)counts[status(node)]++
   return `<section class="pad health"><div class="flex between"><h2>Node health</h2>${view==='nodes'?'<small>'+esc(family||source.names[net]||'All networks')+'</small>':link('nodes','View nodes')}</div>
-  <div class="total"><b>${data.nodes==null?'—':counts.Active+counts.Syncing}</b><span> / ${data.nodes==null?'—':ns.length} online</span></div>
-  <div class="matrix" tabindex="0" style="--cols:${Math.min(17,Math.max(8,Math.ceil(ns.length/4)))}">${ns.slice(0,136).map((n,i)=>`<button class="${status(n)}" data-node="${i}" title="${esc(n.name)} · ${status(n)}" aria-label="Inspect ${esc(n.name)}, ${status(n)}"></button>`).join('')||(data.nodes==null?'<p>Node data unavailable</p>':'<p>No reporting nodes</p>')}</div>
-  ${ns.length>136?link('nodes','See all '+ns.length+' nodes'):''}
+  <div class="total"><b>${counts.Active+counts.Syncing}</b><span> / ${ns.length} online</span></div>
+  <div class="matrix" tabindex="0" style="--cols:${Math.min(17,Math.max(8,Math.ceil(ns.length/4)))}">${ns.slice(0,136).map((n,i)=>`<button class="${status(n)}" data-node="${i}" title="${esc(n.name)} · ${status(n)}" aria-label="Inspect ${esc(n.name)}, ${status(n)}"></button>`).join('')||'<p>No reporting nodes</p>'}</div>
+  ${ns.length>136?'<small>Showing the first 136 nodes. Search the full table below.</small>':''}
   <div class="key flex between">${['Active','Syncing','Inactive'].map(s=>`<span><i class="${s}"></i>${s} <b>${counts[s]}</b></span>`).join('')}</div></section>`
  }
  function stats(ns,bs){
@@ -179,21 +211,25 @@ export function mount(root,source){
    <path id="cross" stroke="var(--sub)" stroke-dasharray="4 4"/></g></svg><div class="tip" hidden></div></div>`:`<p style="padding:65px 0">${loading?'Loading recent blocks…':'Insufficient block measurements for a trend.'}</p>`}</section>`
  }
  function distribution(ns){
+  if(data.nodes==null)return '<section class="pad"><h2>Client diversity</h2><p>Node data unavailable.</p></section>'
   const families=countBy(ns,'family')
   const full=view==='clients'
   return `<section class="pad clients ${full?'complete':''}"><div class="flex between"><h2>${full?'Reporting nodes by client':'Client diversity'}</h2>${full?link('nodes','View nodes'):link('clients','View all')}</div>
-  <div class="total"><b>${data.nodes==null?'—':families.length}</b> client families${full?' · Share of reporting nodes, independent of stake':''}</div>
+  <div class="total"><b>${families.length}</b> client families${full?' · Share of reporting nodes, independent of stake':''}</div>
   <div class="segments">${families.map(([f,n],i)=>`<i style="flex:${n};background:${palette[i%palette.length]}" title="${esc(f)} · ${n} ${n===1?'node':'nodes'}"></i>`).join('')}</div>
   <div class="familyList">${families.map(([f,n],i)=>`<a class="legend" href="${esc(url('nodes',net,f))}"><i class="dot" style="color:${palette[i%palette.length]}"></i>${client(f)}<span class="end muted" data-unit="${n===1?' node':' nodes'}">${n}</span><b>${num(Math.round(1000*n/ns.length)/10)}%</b></a>`).join('')||'<p>No reporting nodes</p>'}</div></section>`
  }
  function listing(){
   const nodes=view==='nodes'||view==='clients',wide=view==='detail',compact=view==='overview'
-  const query=filter.trim().toLowerCase()
-  const items=[]
-  rows.forEach((r,i)=>{
-   if(!query||Object.values(r).join(' ').toLowerCase().includes(query))items.push([r,i])
-  })
-  return table(nodes?['Node','Network','Status','Client','Block','Peers','Latency']:compact?['Block','UTC','Txs','Producer']:['Block','Time (UTC)','Transactions','Gas used','Producer','Block hash',...(wide?['EL bytes','CL bytes','Slot','QC']:[])],items.map(([r,i])=>{
+  if(nodes&&data.nodes==null)return '<p class="pad">Node data unavailable.</p>'
+  if(!nodes&&data.error)return '<p class="pad">Block data unavailable.</p>'
+  const {found,total}=rowPage(rows,filter,rowIndex)
+  const first=rowIndex*pageSize
+  const pager=total<=pageSize?'':`<div class="pager flex between"><span aria-live="polite">${num(first+1)}–${num(first+found.length)} of ${num(total)}</span>
+   <div class="flex"><button class="btn" data-page="-1" ${rowIndex?'':'disabled'}>Previous</button>
+   <button class="btn" data-page="1" ${first+found.length<total?'':'disabled'}>Next</button></div></div>`
+  return pager+table(nodes?['Node','Network','Status','Client','Block','Peers','Latency']:compact?['Block','UTC','Txs','Producer']:['Block','Time (UTC)','Transactions','Gas used','Producer','Block hash',...(wide?['EL bytes','CL bytes','Slot','QC']:[])],found.map(i=>{
+   const r=rows[i]
    const inspect=t=>`<button data-row="${i}">${t}</button>`
    const fields=nodes?[inspect(esc(r.name)),network(r.chainId),`<span class="pill ${r.active&&!r.syncing?'':'warn'}">${status(r)}</span>`,client(r.family),num(r.blockNumber),num(r.peers),num(r.latencyMs)+(r.latencyMs==null?'':' ms')]:
    compact?[inspect('#'+num(r.number)),time(r.timestamp),num(r.txCount),short(r.miner)]:
@@ -272,11 +308,11 @@ export function mount(root,source){
   root.innerHTML=`<div id="atlas" class="${day?'day':''}"><header><div class="wrap flex"><a class="logo" href="${url('overview')}"><img src="${esc(source.marks.wordmark)}" alt="XDC Network" width="100" height="32">SkyNet</a>
   <nav aria-label="Main navigation">${Object.keys(labels).slice(0,6).map(v=>`<a class="${page===v?'on':''}" ${page===v?'aria-current="page"':''} href="${url(v,['upgrades','pq-progress'].includes(v)?chain():net)}">${labels[v]}</a>`).join('')}</nav>
   <div class="flex end"><div class="picker">${net?mark(chainMark(source.symbols[net]),source.names[net]):''}<select id="net" aria-label="Network">${proto||view==='detail'?'':'<option value="0">All networks</option>'}${Object.entries(names).map(([id,n])=>`<option value="${Number(id)}" ${net===+id?'selected':''}>${esc(n)} · ${Number(id)}</option>`).join('')}</select></div><button class="btn" id="theme" aria-label="Switch color theme">${icon('theme')}</button></div></div></header>
-  <div class="wrap"><div class="flex between title"><div><div class="flex"><h1>${home&&net?name(net):home?'Network overview':view==='clients'?'Client diversity':view==='nodes'?'Node explorer':view==='pq-progress'?'Quantum readiness':view==='upgrades'?'Network upgrades':labels[view]}</h1><span class="pill ${preview||data.error||data.nodes==null?'warn':''}">${preview?'Sample data':loading?'Loading':data.error||data.nodes==null?'Partial data':'Snapshot'}</span></div>
+  <div class="wrap"><div class="flex between title"><div><div class="flex"><h1>${home&&net?name(net):home?'Network overview':view==='clients'?'Client diversity':view==='nodes'?'Node explorer':view==='pq-progress'?'Quantum readiness':view==='upgrades'?'Network upgrades':labels[view]}</h1><span class="pill ${preview||data.error||data.pqError||data.pqPartial||data.nodes==null?'warn':''}">${preview?'Sample data':loading?'Loading':data.error||data.pqError||data.pqPartial||data.nodes==null?'Partial data':'Snapshot'}</span></div>
   <p class="${preview?'':'stamp'}">${home&&net?'Chain '+chain():net?name(net):'All networks'} · ${nodes?'Reporting nodes by client family':proto?'Chain ID '+chain():home?'Network overview':name(chain())+' block activity'}${preview?'':' · '+esc(source.asOf)+' UTC'}</p></div>
   <div class="flex">${preview?'':'<button class="btn" id="auto" aria-pressed="'+auto+'">Auto · '+(auto?'30s':'Off')+'</button>'}<button class="btn" id="reload">${icon('reload')} Refresh</button><button class="btn" id="export">${icon('export')} Export</button></div></div>
   ${data.error||data.nodes==null?'<p class="pad">Some observations are unavailable. Refresh to retry.</p>':''}
-  ${home?stats(ns,bs):view==='nodes'?`<div class="grid split fleet"><section class="pad"><h2>Reporting networks</h2>${countBy(ns,'chainId').map(([id,count])=>`<a class="networkRow flex between" href="${esc(url('nodes',id,family))}">${network(id)}<b>${count} ${count===1?'node':'nodes'}</b></a>`).join('')||'<p>No nodes found</p>'}</section>${health(ns)}</div>`:''}
+  ${home?stats(ns,bs):view==='nodes'?`<div class="grid split fleet"><section class="pad"><h2>Reporting networks</h2>${countBy(ns,'chainId').map(([id,count])=>`<a class="networkRow flex between" href="${esc(url('nodes',id,family))}">${network(id)}<b>${count} ${count===1?'node':'nodes'}</b></a>`).join('')||(data.nodes==null?'<p>Node data unavailable.</p>':'<p>No nodes found</p>')}</section>${health(ns)}</div>`:''}
   ${home?'<div class="grid split recent">':view==='clients'?distribution(ns):view==='blocks'?chart(bs):''}
   ${proto?protocol():`<section><div class="flex between pad"><h2>${nodes?'Reporting nodes':'Latest blocks'}${family?' · '+esc(family):''}</h2>${home?link('blocks','View all blocks'):`<div class="flex between">${family?link('nodes','Clear client'):view==='blocks'?link('detail','Block details',chain()):view==='detail'?link('blocks','Activity'):''}<input type="search" aria-label="Filter rows" placeholder="Search ${nodes?'nodes':'blocks'}…" value="${esc(filter)}"></div>`}</div><div id="list">${listing()}</div></section>`}
   ${home?distribution(ns)+'</div>':''}
@@ -292,10 +328,10 @@ export function mount(root,source){
   }
   $('#reload').onclick=()=>preview?load():location.reload()
   $('#export').onclick=()=>{
-   const payload={sample:preview,network:net,view,nodes:ns,blocks:bs,pq:data.pq,checkedAt:data.checkedAt,comparison:view==='pq-progress'?data.chains?.find(c=>c.chainId===Number($('#peer')?.value)):undefined,tip:data.tip,schedule:source.schedules.find(s=>s.chainId===chain())}
+   const payload={sample:preview,network:net,blockChainId:chain(),view,nodes:data.nodes==null?null:ns,blocks:data.error?null:bs,pq:data.pq,checkedAt:data.checkedAt,comparison:view==='pq-progress'?data.chains?.find(c=>c.chainId===Number($('#peer')?.value)):undefined,tip:data.tip,schedule:source.schedules.find(s=>s.chainId===chain())}
    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)],{type:'application/json'}));a.download='skynet-'+view+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
   }
-  if(!home&&$('input'))$('input').oninput=e=>{filter=e.target.value;$('#list').innerHTML=listing()}
+  if(!home&&$('input'))$('input').oninput=e=>{rowIndex=0;filter=e.target.value;$('#list').innerHTML=listing()}
   $('#close').onclick=()=>$('dialog').close()
   function inspect(item){
    const isNode=Object.hasOwn(item,'name')
@@ -324,16 +360,21 @@ export function mount(root,source){
    const search=()=>{
     filter=input.value.trim()
     if(!filter){results.replaceChildren();return}
-    const hits=[...bs,...ns].filter(item=>matches(item,filter))
-    results.innerHTML='<p>'+(hits.length?hits.length+(hits.length===1?' match':' matches')+(hits.length>8?' · First 8 shown':''):'No matches in this snapshot.')+'</p>'+
-     hits.slice(0,8).map((item,i)=>`<button class="flex between" data-hit="${i}">${Object.hasOwn(item,'name')?esc(item.name)+' · '+name(item.chainId)+client(item.family):'Block #'+num(item.number)+'<small>'+short(item.hash)+'</small>'}</button>`).join('')
+    const match=matcher(filter),hits=[]
+    let total=0
+    for(const list of [bs,ns])for(const item of list)if(match(item)){
+     total++
+     if(hits.length<8)hits.push(item)
+    }
+    results.innerHTML='<p>'+(total?total+(total===1?' match':' matches')+(total>8?' · First 8 shown':''):'No matches in this snapshot.')+'</p>'+
+     hits.map((item,i)=>`<button class="flex between" data-hit="${i}">${Object.hasOwn(item,'name')?esc(item.name)+' · '+name(item.chainId)+client(item.family):'Block #'+num(item.number)+'<small>'+short(item.hash)+'</small>'}</button>`).join('')
     results.onclick=e=>{
      const hit=e.target.closest('[data-hit]')
      if(hit)inspect(hits[+hit.dataset.hit])
     }
    }
    input.oninput=search
-   form.onsubmit=e=>{e.preventDefault();search();(results.querySelector('button')||input).focus()}
+   form.onsubmit=e=>{e.preventDefault();(results.querySelector('button')||input).focus()}
   }
   if($('.columns'))$('.columns').onkeydown=e=>{
    if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return
@@ -359,6 +400,15 @@ export function mount(root,source){
    if(b)inspect(ns[+b.dataset.node])
   }
   if($('#list'))$('#list').onclick=e=>{
+   const step=e.target.closest('[data-page]')
+   if(step&&!step.disabled){
+    rowIndex+=Number(step.dataset.page)
+    $('#list').innerHTML=listing()
+    const next=$('[data-page="'+step.dataset.page+'"]')
+    const target=next?.disabled?$('[data-page]:not(:disabled)'):next
+    target?.focus()
+    return
+   }
    const btn=e.target.closest('[data-row]')
    if(btn)inspect(rows[+btn.dataset.row])
   }
@@ -395,7 +445,7 @@ export function mount(root,source){
  if(preview)window.addEventListener('hashchange',navigate)
  navigate()
  const timer=preview?null:setInterval(()=>{
-  if(auto&&!data.pqLoading&&!document.hidden&&!loading&&!filter&&!$('dialog')?.open&&!root.querySelector('button:focus,a:focus,input:focus,select:focus,details[open],.chart:focus,.chart:hover')&&window.scrollY<50)location.reload()
+  if(auto&&!rowIndex&&!data.pqLoading&&!document.hidden&&!loading&&!filter&&!$('dialog')?.open&&!root.querySelector('button:focus,a:focus,input:focus,select:focus,details[open],.chart:focus,.chart:hover')&&window.scrollY<50)location.reload()
  },30000)
  return ()=>{clearInterval(timer);disposed=true;window.removeEventListener('hashchange',navigate);root.replaceChildren()}
 }
