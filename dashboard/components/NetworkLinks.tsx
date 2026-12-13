@@ -17,11 +17,11 @@ function useLiveMetricsUrl(chainId: number) {
   return url;
 }
 
-// Same look as the Observatory Focus / Share / Pause buttons, but usable outside .xdc-observatory.
+// Same look as the Observatory Focus / Share / Pause buttons, using global tokens so it works on every page.
 const btn: React.CSSProperties = {
   display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 34, padding: '7px 11px', borderRadius: 7, fontSize: 12, fontWeight: 500,
-  whiteSpace: 'nowrap', textDecoration: 'none', border: '1px solid var(--obs-line, var(--border-subtle, rgba(127,127,127,.35)))',
-  background: 'var(--obs-surface, var(--bg-card, transparent))', color: 'var(--obs-text, var(--text-primary, inherit))',
+  whiteSpace: 'nowrap', textDecoration: 'none', border: '1px solid var(--border-subtle)',
+  background: 'var(--bg-card)', color: 'var(--text-primary)',
 };
 
 /** Per-chain navigation buttons: chain page, fork schedule, blocks, PQ progress, live metrics (Grafana). */
