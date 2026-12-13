@@ -96,7 +96,7 @@ export function chainSpecificRpcUrl(chainId: number): string | null {
   const cfg = getChainConfig(chainId);
   const url = cfg.rpcEnvKey ? (env as unknown as Record<string, string | undefined>)[cfg.rpcEnvKey] : undefined;
   // #1327: a chain that declares a referenceRpcUrl uses it when its env var is unset;
-  // QNet chains fall back to their public https://<id>.xone.sh RPC.
+  // QNet chains fall back to the gateway https://rpc.xone.sh/<id>.
   return (url && (parseUrlList(url)[0] ?? url)) || (cfg.rpcEnvKey ? cfg.referenceRpcUrl : undefined) || dynamicRpcUrl(chainId);
 }
 

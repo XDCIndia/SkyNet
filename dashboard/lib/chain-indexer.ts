@@ -115,7 +115,7 @@ export const INDEXED_CHAIN_IDS: readonly number[] = FAVOURITE_CHAIN_IDS;
 
 /**
  * Favourites plus every QNet chain (5051-5099) with a node reporting in the last hour. QNet chains
- * resolve their RPC to https://<id>.xone.sh (lib/chains.ts dynamicRpcUrl), so a new QNet network is
+ * resolve their RPC to https://rpc.xone.sh/<id> (lib/chains.ts dynamicRpcUrl), so a new QNet network is
  * indexed as soon as its nodes report — no registry or env change.
  */
 export async function defaultIndexedChainIds(queryFn: QueryFn): Promise<number[]> {
