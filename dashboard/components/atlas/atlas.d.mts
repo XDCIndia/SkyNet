@@ -20,3 +20,4 @@ export function interval(
 ): number | null;
 export function matches(item: {name: string; family: string} | {number: number; hash?: string; miner?: string}, term: string): boolean;
 export function hasSource(cell?: {source?: {kind?: string}} | null): boolean;
+export function stageTone(stage?: string): string;

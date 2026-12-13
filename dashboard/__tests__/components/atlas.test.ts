@@ -1,6 +1,6 @@
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
-import { hasSource, matches, clientMark, chainMark, interval, countBy, selectNodes, status } from '@/components/atlas/atlas.mjs'
+import { stageTone, hasSource, matches, clientMark, chainMark, interval, countBy, selectNodes, status } from '@/components/atlas/atlas.mjs'
 
 const names=['xOne','xOne (Rust)','xOne (C++)','xOne (TS)','xOne (Py)','XDC','Geth','Reth','Erigon','Nethermind','Besu','Unknown','Other']
 test('canonical brands only, including every current xOne language',()=>{
@@ -62,4 +62,12 @@ test('source coverage distinguishes attribution from protection',()=>{
  for(const kind of ['none','unknown','',undefined])assert.ok(!hasSource({source:{kind}}))
  assert.ok(!hasSource(null))
  assert.ok(!hasSource({}))
+})
+
+test('observations, proposals and classical signatures never imply default adoption',()=>{
+ for(const s of ['Classical','Devnet','Public testnet','Live on mainnet','Research','Draft spec','Not tracked','unknown',undefined]){
+  assert.notEqual(stageTone(s),'adopted')
+ }
+ assert.equal(stageTone('On by default'),'adopted')
+ assert.equal(stageTone('Already PQ'),'adopted')
 })

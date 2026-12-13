@@ -50,6 +50,13 @@ export function matches(item,term){
  return String(item.number)===q.replace(/^#/,'').replaceAll(',','')||
   [item.hash,item.miner].some(v=>v?.toLowerCase().includes(q))
 }
+export function stageTone(stage){
+ if(stage==='Classical')return 'classical'
+ if(['Devnet','Public testnet','Live on mainnet'].includes(stage))return 'observed'
+ if(['Already PQ','On by default'].includes(stage))return 'adopted'
+ if(['Research','Draft spec'].includes(stage))return 'reported'
+ return ''
+}
 export function hasSource(cell){
  return ['measured','declared','issue','schedule'].includes(cell?.source?.kind)
 }
@@ -202,7 +209,7 @@ export function mount(root,source){
   return `<section class="pulse pad">
    <div class="flex between"><h2>Block activity</h2>${link('blocks','Explore blocks →',chain())}</div>
    <div class="flex between"><span class="pulseNumber">${count?num(recent.reduce((n,b)=>n+(b.txCount??0),0)):'—'}</span><span>Transactions · ${count} of ${recent.length} blocks</span></div>
-   <div class="columns" role="group" aria-label="Recent blocks, oldest first">${recent.map((b,i)=>`<button data-block="${i}" style="--h:${b.txCount==null?0:Math.max(2,b.txCount/peak*100)}%" aria-label="Block ${num(b.number)}, ${num(b.txCount)} transactions" title="#${num(b.number)} · ${num(b.txCount)} tx"></button>`).join('')||'<span>No recent blocks</span>'}</div>
+   <div class="columns" role="group" aria-label="Recent blocks, oldest first. Use the left and right arrow keys.">${recent.map((b,i)=>`<button data-block="${i}" tabindex="${i===recent.length-1?0:-1}" style="--h:${b.txCount==null?0:Math.max(2,b.txCount/peak*100)}%" aria-label="Block ${num(b.number)}, ${num(b.txCount)} transactions" title="#${num(b.number)} · ${num(b.txCount)} tx"></button>`).join('')||'<span>No recent blocks</span>'}</div>
    <div class="flex between"><span>${time(recent[0]?.timestamp)} UTC</span><span>${time(recent.at(-1)?.timestamp)} UTC</span></div>
    <a class="online flex between" href="${url('nodes')}"><span>Nodes online${net?'':' · All networks'}</span><b>${data.nodes==null?'Unavailable':num(online)+' / '+num(ns.length)} →</b></a>
   </section>`
@@ -211,7 +218,7 @@ export function mount(root,source){
  const keys=Object.keys(dimensions)
  const stage=c=>c?.stage||(data.pqLoading?'Loading':data.pqError?'Unavailable':'No data')
  const kind=c=>({measured:'Measured',schedule:'Schedule',declared:'Declaration',issue:'Proposal'})[c?.source?.kind]||'No source'
- const badge=c=>`<span class="stage ${c?.source?.kind==='measured'?'observed':c?.source?.kind==='schedule'?'planned':c?.stage&&c.stage!=='Not tracked'?'reported':''}">${esc(stage(c))}</span>`
+ const badge=c=>`<span class="stage ${stageTone(c?.stage)}">${esc(stage(c))}</span>`
  const pqNotice=()=>data.pqError?'Evidence unavailable. Refresh to retry.':data.pqPartial?'Some inputs failed. Check each source before using these stages.':data.pqLoading?'Loading network evidence…':preview?'Illustrative stages · Sample data':data.checkedAt?'Checked '+esc(new Date(data.checkedAt).toUTCString()):'Check the source for each stage.'
  function quantum(){
   const pq=data.pq
@@ -241,7 +248,7 @@ export function mount(root,source){
     <div class="pad flex between"><div><h2>Compare networks</h2><p>${pqNotice()}</p></div>
     ${peer?`<label>Compare with <select id="peer">${candidates.map(row=>`<option value="${Number(row.chainId)}" ${row===peer?'selected':''}>${esc(row.label||source.names[row.chainId])} · ${Number(row.chainId)}</option>`).join('')}</select></label>`:''}</div>
     <div class="pair pairHead"><span>Dimension</span>${network(chain())}${peer?network(peer.chainId):'No comparison'}</div>
-    ${keys.map(k=>`<details ${layer===k?'open':''}><summary class="pair"><strong>${dimensions[k]}</strong>${cell(pq?.cells?.[k])}${cell(peer?.cells?.[k])}</summary>
+    ${keys.map(k=>`<details data-layer="${k}" ${layer===k?'open':''}><summary class="pair"><strong>${dimensions[k]}</strong>${cell(pq?.cells?.[k])}${cell(peer?.cells?.[k])}</summary>
       <div class="pair explain"><b>${questions[k]}</b>${evidence(pq?.cells?.[k],chain())}${peer?evidence(peer.cells?.[k],peer.chainId):''}</div></details>`).join('')}
     <div class="pad"><h2>How to read the evidence</h2><p>Measured shows what SkyNet observed. A schedule names an activation block. A declaration or proposal describes intent. A devnet result applies only to that network. Missing evidence leaves the status unknown.</p>
     ${next?link('upgrades','Next for '+(source.names[chain()]||chain())+' · '+next.title+' · #'+num(next.block),chain()):''}
@@ -328,12 +335,24 @@ export function mount(root,source){
    input.oninput=search
    form.onsubmit=e=>{e.preventDefault();search();(results.querySelector('button')||input).focus()}
   }
+  if($('.columns'))$('.columns').onkeydown=e=>{
+   if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return
+   e.preventDefault()
+   const bars=e.currentTarget.children
+   const i=Number(e.target.dataset.block)
+   const next=e.key==='Home'?0:e.key==='End'?bars.length-1:i+(e.key==='ArrowLeft'?-1:1)
+   if(!bars[next])return
+   e.target.tabIndex=-1
+   bars[next].tabIndex=0
+   bars[next].focus()
+  }
   if($('.columns'))$('.columns').onclick=e=>{
    const bar=e.target.closest('[data-block]')
    if(bar)inspect(bs[Math.min(48,bs.length)-1-Number(bar.dataset.block)])
   }
   if($('#peer'))$('#peer').onchange=e=>{
-   location.href=url('pq-progress',chain())+'&compare='+Number(e.target.value)
+   const open=$('.comparison details[open]')?.dataset.layer
+   location.href=url('pq-progress',chain())+'&compare='+Number(e.target.value)+(open?'&layer='+open:'')
   }
   if($('.matrix'))$('.matrix').onclick=e=>{
    const b=e.target.closest('[data-node]')
