@@ -52,6 +52,7 @@ export const en = {
 
   // nav items (key = nav.<item id>)
   'nav.dashboard': 'Dashboard',
+  'nav.observatory': 'Observatory',
   'nav.nodes': 'SkyNet Nodes',
   'nav.fleet': 'Fleet',
   'nav.network': 'Network overview',

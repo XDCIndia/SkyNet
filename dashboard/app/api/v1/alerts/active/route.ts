@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { query, queryOne, withTransaction } from '@/lib/db';
-import { authenticateRequest, unauthorizedResponse, forbiddenResponse } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, authFailureResponse, forbiddenResponse } from '@/lib/auth';
 import { auditLogTx, extractRequestMeta } from '@/services/audit-log';
 
 // #892: sentinel thrown inside the withTransaction() callback below when the
@@ -111,7 +111,7 @@ export async function PATCH(request: NextRequest) {
   // Previously unauthenticated: anyone could mass-resolve alerts and blind ops.
   const auth = await authenticateRequest(request);
   if (!auth.valid) {
-    return unauthorizedResponse(auth.error);
+    return authFailureResponse(auth);
   }
   if (!auth.permissions?.includes('*')) {
     return forbiddenResponse('Alert management requires an operator API key');

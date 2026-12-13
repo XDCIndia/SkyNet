@@ -5,7 +5,7 @@ import { fileURLToPath } from 'url';
 import { PoolClient } from 'pg';
 import { z } from 'zod';
 import { query, withTransaction } from '@/lib/db';
-import { authenticateRequest, unauthorizedResponse, requirePermission } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, authFailureResponse, requirePermission } from '@/lib/auth';
 import { env } from '@/lib/env';
 import { decodeCursor, buildPage, invalidCursorResponse } from '@/lib/pagination';
 
@@ -198,7 +198,7 @@ export async function POST(request: NextRequest) {
   // Authenticate request
   const auth = await authenticateRequest(request);
   if (!auth.valid) {
-    return unauthorizedResponse(auth.error);
+    return authFailureResponse(auth);
   }
   const denied = requirePermission(auth, 'admin');
   if (denied) return denied;
@@ -400,7 +400,7 @@ export async function PATCH(request: NextRequest) {
   try {
     const auth = await authenticateRequest(request);
     if (!auth.valid) {
-      return unauthorizedResponse(auth.error);
+      return authFailureResponse(auth);
     }
     const denied = requirePermission(auth, 'admin');
     if (denied) return denied;

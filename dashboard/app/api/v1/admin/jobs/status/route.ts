@@ -8,7 +8,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { getJobStatus } from '@/services/background-jobs';
-import { authenticateRequest, unauthorizedResponse } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, authFailureResponse } from '@/lib/auth';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -16,7 +16,7 @@ export const dynamic = 'force-dynamic';
 export async function GET(request: NextRequest): Promise<NextResponse> {
   const auth = await authenticateRequest(request);
   if (!auth.valid) {
-    return unauthorizedResponse(auth.error);
+    return authFailureResponse(auth);
   }
 
   try {

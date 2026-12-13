@@ -4,7 +4,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import { authenticateRequest, unauthorizedResponse, requirePermission } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, authFailureResponse, requirePermission } from '@/lib/auth';
 import { cancelBackfill } from '@/lib/indexer-backfill';
 import { logger } from '@/lib/logger';
 
@@ -14,7 +14,7 @@ type RouteContext = { params: Promise<{ id: string }> };
 
 export async function DELETE(request: NextRequest, context: RouteContext): Promise<NextResponse> {
   const auth = await authenticateRequest(request);
-  if (!auth.valid) return unauthorizedResponse(auth.error);
+  if (!auth.valid) return authFailureResponse(auth);
   const denied = requirePermission(auth, 'admin');
   if (denied) return denied;
 

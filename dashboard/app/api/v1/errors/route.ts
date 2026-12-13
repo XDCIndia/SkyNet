@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { withErrorHandling, validateBody } from '@/lib/errors';
-import { authenticateRequest, unauthorizedResponse, isDashboardReadRequest } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, authFailureResponse, isDashboardReadRequest } from '@/lib/auth';
 import { decodeCursor, invalidCursorResponse } from '@/lib/pagination';
 import { checkRateLimit, getClientIP } from '@/lib/rate-limiter';
 import {
@@ -59,7 +59,7 @@ async function getHandler(request: NextRequest) {
   if (!isDashboardReadRequest(request)) {
     const auth = await authenticateRequest(request);
     if (!auth.valid) {
-      return unauthorizedResponse(auth.error);
+      return authFailureResponse(auth);
     }
   }
 

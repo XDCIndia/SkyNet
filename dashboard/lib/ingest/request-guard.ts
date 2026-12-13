@@ -14,7 +14,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import {
   authenticateRequest,
   hasPermission,
-  unauthorizedResponse,
+  authFailureResponse,
   forbiddenResponse,
   type AuthResult,
 } from '@/lib/auth';
@@ -97,7 +97,7 @@ export async function authenticateIngest(
   const denied = await denylistRejection(req);
   if (denied) return { ok: false, res: denied };
   const auth = await authenticateRequest(req);
-  if (!auth.valid) return { ok: false, res: unauthorizedResponse(auth.error) };
+  if (!auth.valid) return { ok: false, res: authFailureResponse(auth) };
   const deniedNode = auth.nodeId ? await denylistRejection(req, auth.nodeId) : null;
   if (deniedNode) return { ok: false, res: deniedNode };
   const badSig = await signatureRejection(req);

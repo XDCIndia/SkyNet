@@ -19,7 +19,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
 import { withErrorHandling } from '@/lib/errors';
-import { authenticateRequest, unauthorizedResponse, isDashboardReadRequest } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, authFailureResponse, isDashboardReadRequest } from '@/lib/auth';
 import { ingestRumEvent, summarizeRum, RUM_METRICS, type RumMetricName } from '@/lib/error-inbox';
 
 interface WebVitalPayload {
@@ -82,7 +82,7 @@ async function getHandler(request: NextRequest): Promise<NextResponse> {
   if (!isDashboardReadRequest(request)) {
     const auth = await authenticateRequest(request);
     if (!auth.valid) {
-      return unauthorizedResponse(auth.error);
+      return authFailureResponse(auth);
     }
   }
 

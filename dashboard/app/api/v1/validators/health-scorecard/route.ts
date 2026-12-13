@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { queryAll } from '@/lib/db';
-import { authenticateRequest, unauthorizedResponse, isDashboardReadRequest } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, authFailureResponse, isDashboardReadRequest } from '@/lib/auth';
 import { normalizeAddress } from '@/lib/sealing-accountability';
 import { fetchMasternodeData, type MasternodeInfo } from '@/lib/masternode';
 import { EPOCHS_PER_DAY } from '@/lib/slo-budgets';
@@ -52,7 +52,7 @@ export async function GET(request: NextRequest) {
     if (!isDashboardReadRequest(request)) {
       const auth = await authenticateRequest(request);
       if (!auth.valid) {
-        return unauthorizedResponse(auth.error);
+        return authFailureResponse(auth);
       }
     }
 

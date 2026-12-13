@@ -16,7 +16,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import { authenticateRequest, unauthorizedResponse, requirePermission } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, authFailureResponse, requirePermission } from '@/lib/auth';
 import {
   handleMcpPayload,
   listTools,
@@ -51,7 +51,7 @@ export async function POST(request: NextRequest) {
   try {
     const auth = await authenticateRequest(request);
     if (!auth.valid) {
-      return unauthorizedResponse(auth.error);
+      return authFailureResponse(auth);
     }
     const denied = requirePermission(auth, 'admin');
     if (denied) return denied;

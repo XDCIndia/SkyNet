@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { withErrorHandling } from '@/lib/errors';
-import { authenticateRequest, unauthorizedResponse, requirePermission } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, authFailureResponse, requirePermission } from '@/lib/auth';
 import {
   diffManagedConfig,
   loadManagedRows,
@@ -22,7 +22,7 @@ import {
 async function getHandler(request: NextRequest) {
   const auth = await authenticateRequest(request);
   if (!auth.valid) {
-    return unauthorizedResponse(auth.error);
+    return authFailureResponse(auth);
   }
 
   const loaded = loadMonitoringConfig();
@@ -79,7 +79,7 @@ async function getHandler(request: NextRequest) {
 async function postHandler(request: NextRequest) {
   const auth = await authenticateRequest(request);
   if (!auth.valid) {
-    return unauthorizedResponse(auth.error);
+    return authFailureResponse(auth);
   }
   const denied = requirePermission(auth, 'admin');
   if (denied) return denied;

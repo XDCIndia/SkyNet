@@ -14,7 +14,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { withErrorHandling, validateBody, ValidationError } from '@/lib/errors';
-import { authenticateRequest, unauthorizedResponse, requirePermission } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, authFailureResponse, requirePermission } from '@/lib/auth';
 import {
   createSink,
   listSinks,
@@ -41,7 +41,7 @@ function storageUnavailable() {
 async function getHandler(request: NextRequest) {
   const auth = await authenticateRequest(request);
   if (!auth.valid) {
-    return unauthorizedResponse(auth.error);
+    return authFailureResponse(auth);
   }
 
   const { searchParams } = new URL(request.url);
@@ -64,7 +64,7 @@ async function getHandler(request: NextRequest) {
 async function postHandler(request: NextRequest) {
   const auth = await authenticateRequest(request);
   if (!auth.valid) {
-    return unauthorizedResponse(auth.error);
+    return authFailureResponse(auth);
   }
   const denied = requirePermission(auth, 'admin');
   if (denied) return denied;

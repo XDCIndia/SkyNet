@@ -16,7 +16,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { queryPrometheus, PROMETHEUS_QUERIES, masternodeQueries } from '@/lib/prometheus';
-import { authenticateRequest, unauthorizedResponse } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, authFailureResponse } from '@/lib/auth';
 import { LEGACY_METRICS_FLEET_MAX_HEIGHT_SQL } from '@/lib/db/queries/node-metrics';
 
 export const dynamic = 'force-dynamic';
@@ -56,7 +56,7 @@ async function rpcCall(method: string, params: unknown[] = []): Promise<RpcResul
 export async function GET(request: NextRequest) {
   const auth = await authenticateRequest(request);
   if (!auth.valid) {
-    return unauthorizedResponse(auth.error);
+    return authFailureResponse(auth);
   }
 
   try {

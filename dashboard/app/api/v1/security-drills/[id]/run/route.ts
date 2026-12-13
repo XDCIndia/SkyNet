@@ -17,7 +17,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { queryOne } from '@/lib/db';
 import { withErrorHandling, validateBody } from '@/lib/errors';
-import { authenticateRequest, hasPermission, unauthorizedResponse, forbiddenResponse } from '@/lib/auth';
+import { authenticateRequest, hasPermission, unauthorizedResponse, authFailureResponse, forbiddenResponse } from '@/lib/auth';
 import {
   SECURITY_DRILL_COLUMNS,
   runSecurityDrill,
@@ -33,7 +33,7 @@ type RunContext = { params: Promise<{ id: string }> };
 async function postHandler(request: NextRequest, context: RunContext) {
   const auth = await authenticateRequest(request);
   if (!auth.valid) {
-    return unauthorizedResponse(auth.error);
+    return authFailureResponse(auth);
   }
   if (!hasPermission(auth, 'admin')) {
     return forbiddenResponse('Admin access required');

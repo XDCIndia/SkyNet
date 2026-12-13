@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { queryAll } from '@/lib/db';
 import { isBucketDimension, propagationBuckets, type PropagationBucket } from '@/lib/db/queries/block-propagation-buckets';
-import { authenticateRequest, unauthorizedResponse, isDashboardReadRequest } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, authFailureResponse, isDashboardReadRequest } from '@/lib/auth';
 
 /**
  * GET /api/v1/network/propagation
@@ -49,7 +49,7 @@ export async function GET(request: NextRequest) {
     if (!isDashboardReadRequest(request)) {
       const auth = await authenticateRequest(request);
       if (!auth.valid) {
-        return unauthorizedResponse(auth.error);
+        return authFailureResponse(auth);
       }
     }
 

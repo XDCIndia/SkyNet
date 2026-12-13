@@ -13,7 +13,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { withErrorHandling } from '@/lib/errors';
-import { authenticateRequest, unauthorizedResponse, requirePermission } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, authFailureResponse, requirePermission } from '@/lib/auth';
 import { getSubscription } from '@/lib/event-subscriptions';
 import { enqueueWebhookDelivery, processDeliveryById } from '@/lib/webhook-queue';
 
@@ -22,7 +22,7 @@ type RouteContext = { params: Promise<{ id: string }> };
 async function postHandler(request: NextRequest, { params }: RouteContext) {
   const auth = await authenticateRequest(request);
   if (!auth.valid) {
-    return unauthorizedResponse(auth.error);
+    return authFailureResponse(auth);
   }
   const denied = requirePermission(auth, 'admin');
   if (denied) return denied;

@@ -12,7 +12,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { logger } from '@/lib/logger';
-import { authenticateRequest, unauthorizedResponse, requirePermission } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, authFailureResponse, requirePermission } from '@/lib/auth';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // GET — list watchdog status
@@ -23,7 +23,7 @@ import { authenticateRequest, unauthorizedResponse, requirePermission } from '@/
 export async function GET(req: NextRequest): Promise<NextResponse> {
   const auth = await authenticateRequest(req);
   if (!auth.valid) {
-    return unauthorizedResponse(auth.error);
+    return authFailureResponse(auth);
   }
 
   try {
@@ -90,7 +90,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   // callers could upsert arbitrary watchdog jobs and mask overdue alerts.
   const auth = await authenticateRequest(req);
   if (!auth.valid) {
-    return unauthorizedResponse(auth.error);
+    return authFailureResponse(auth);
   }
   const denied = requirePermission(auth, 'admin');
   if (denied) return denied;

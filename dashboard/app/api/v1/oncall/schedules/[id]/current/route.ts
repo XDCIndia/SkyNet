@@ -9,7 +9,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import { authenticateRequest, unauthorizedResponse, isDashboardReadRequest } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, authFailureResponse, isDashboardReadRequest } from '@/lib/auth';
 import { getCurrentOnCall } from '@/lib/oncall';
 import { logger } from '@/lib/logger';
 
@@ -24,7 +24,7 @@ export async function GET(
 ): Promise<NextResponse> {
   if (!isDashboardReadRequest(request)) {
     const auth = await authenticateRequest(request);
-    if (!auth.valid) return unauthorizedResponse(auth.error);
+    if (!auth.valid) return authFailureResponse(auth);
   }
 
   const id = parseId((await params).id);

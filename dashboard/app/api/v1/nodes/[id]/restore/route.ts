@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { authenticateRequest, hasPermission, unauthorizedResponse, forbiddenResponse } from '@/lib/auth';
+import { authenticateRequest, hasPermission, unauthorizedResponse, authFailureResponse, forbiddenResponse } from '@/lib/auth';
 import { extractRequestMeta } from '@/services/audit-log';
 import { restoreNode } from '@/lib/node-archive';
 
@@ -15,7 +15,7 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ) {
   const auth = await authenticateRequest(request);
-  if (!auth.valid) return unauthorizedResponse(auth.error);
+  if (!auth.valid) return authFailureResponse(auth);
   if (!hasPermission(auth, 'admin')) return forbiddenResponse('Admin access required');
 
   const { id } = await params;

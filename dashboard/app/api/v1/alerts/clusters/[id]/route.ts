@@ -7,7 +7,7 @@
  * cluster list (#186).
  */
 import { NextRequest, NextResponse } from 'next/server';
-import { authenticateRequest, unauthorizedResponse } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, authFailureResponse } from '@/lib/auth';
 import { getCluster } from '@/lib/alert-clustering';
 
 export async function GET(
@@ -16,7 +16,7 @@ export async function GET(
 ) {
   const auth = await authenticateRequest(request);
   if (!auth.valid) {
-    return unauthorizedResponse(auth.error);
+    return authFailureResponse(auth);
   }
 
   const clusterId = parseInt((await params).id, 10);

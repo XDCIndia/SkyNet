@@ -19,6 +19,10 @@ import {
   FOLLOWER_REASON,
   nodeRoleCopy,
   NO_ETHERBASE_UNKNOWN_REASON,
+  syncFlagsOf,
+  syncInfoLabel,
+  syncInfoTitle,
+  buildClientSyncMatrix,
 } from '@/lib/stats-row';
 
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
@@ -82,6 +86,44 @@ describe('committedLag', () => {
 
   it('is 0 when fully caught up', () => {
     expect(committedLag({ blockNumber: 100, lastCommitted: { number: 100, round: 1, hash: null } })).toBe(0);
+  });
+});
+
+describe('syncFlagsOf / syncInfoLabel (#1251 minimal sync mode)', () => {
+  it('reports minimal sync mode from explicit field', () => {
+    expect(syncFlagsOf({ syncMode: 'minimal', gcMode: 'full', stateScheme: 'path' })).toEqual({
+      syncMode: 'minimal',
+      gcMode: 'full',
+      stateScheme: 'path',
+    });
+    // syncInfoLabel hides gcMode 'full' (keeps output compact), but keeps the mode.
+    expect(syncInfoLabel({ syncMode: 'minimal', gcMode: 'full', stateScheme: 'path' })).toBe('minimal · path');
+    expect(syncInfoTitle({ syncMode: 'minimal', gcMode: 'full', stateScheme: 'path' })).toContain('sync mode: minimal');
+  });
+
+  it('falls back to minimal token in node name when field missing', () => {
+    expect(syncFlagsOf({ name: 'xdc-mainnet-minimal-node1' }).syncMode).toBe('minimal');
+  });
+
+  it('keeps existing modes working', () => {
+    expect(syncFlagsOf({ syncMode: 'full' }).syncMode).toBe('full');
+    expect(syncFlagsOf({ syncMode: 'snap' }).syncMode).toBe('snap');
+    expect(syncFlagsOf({ syncMode: 'fast' }).syncMode).toBe('fast');
+  });
+});
+
+describe('buildClientSyncMatrix (#1251 minimal)', () => {
+  it('includes minimal in canonical column order and groups nodes', () => {
+    const matrix = buildClientSyncMatrix([
+      { name: 'n-min', clientType: 'geth', clientVersion: 'XDC/v1.6.0', syncMode: 'minimal', stateScheme: 'path', dbChaindataSize: 10, lastHeartbeat: '2026-12-09T00:00:00Z' },
+      { name: 'n-snap', clientType: 'geth', clientVersion: 'XDC/v1.6.0', syncMode: 'snap', stateScheme: 'path', dbChaindataSize: 20, lastHeartbeat: '2026-12-09T00:00:00Z' },
+      { name: 'n-full', clientType: 'geth', clientVersion: 'XDC/v1.6.0', syncMode: 'full', stateScheme: 'hash', dbChaindataSize: 30, lastHeartbeat: '2026-12-09T00:00:00Z' },
+    ], Date.parse('2026-12-09T00:05:00Z'));
+    expect(matrix.columns.map((c) => c.key)).toEqual(['minimal · path', 'snap · path', 'full · hash']);
+    expect(matrix.rows).toHaveLength(1);
+    const row = matrix.rows[0]!;
+    expect(row.cells[0]!.count).toBe(1);
+    expect(row.cells[0]!.members[0]!.name).toBe('n-min');
   });
 });
 

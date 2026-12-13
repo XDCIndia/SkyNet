@@ -28,6 +28,12 @@ export interface AuthResult {
   permissions?: string[];
   error?: string;
   /**
+   * True when authentication could not be completed because the auth backend
+   * (e.g. DB lookup for node-scoped keys) was unavailable. Callers must map
+   * this to 503, not 401. Invalid/missing credentials remain 401.
+   */
+  backendError?: boolean;
+  /**
    * Issue #815: present only when the caller authenticated with an RBAC SSO
    * session token (lib/rbac.ts issueSessionToken), never for a master or
    * node-scoped API key. Carried through for audit-log attribution — see
@@ -173,7 +179,11 @@ export async function authenticateRequest(req: NextRequest): Promise<AuthResult>
     };
   } catch (error) {
     console.error('Auth DB error:', error);
-    return { valid: false, error: 'Authentication service error' };
+    return {
+      valid: false,
+      backendError: true,
+      error: 'Authentication service temporarily unavailable',
+    };
   }
 }
 
@@ -205,6 +215,28 @@ export function unauthorizedResponse(message = 'Unauthorized'): NextResponse {
     { error: message, code: 'UNAUTHORIZED' },
     { status: 401 }
   );
+}
+
+/**
+ * Create a standard 503 error response (no internal details).
+ */
+export function serviceUnavailableResponse(message = 'Service temporarily unavailable'): NextResponse {
+  return NextResponse.json(
+    { error: message, code: 'SERVICE_UNAVAILABLE' },
+    { status: 503 }
+  );
+}
+
+/**
+ * Map an AuthResult failure to the correct HTTP response.
+ * - backend unavailable -> 503
+ * - invalid/missing credentials -> 401
+ */
+export function authFailureResponse(auth: AuthResult): NextResponse {
+  if (auth.backendError) {
+    return serviceUnavailableResponse(auth.error ?? 'Authentication service temporarily unavailable');
+  }
+  return unauthorizedResponse(auth.error);
 }
 
 /**

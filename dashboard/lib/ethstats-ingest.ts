@@ -28,7 +28,7 @@ export interface HelloInfo {
   client?: string;
   canUpdateHistory?: boolean;
   coinbase?: string;
-  /** XDC GP5 ≥ v1.17.9: sync mode ("full"|"snap"|"fast"). Old clients omit this. */
+  /** XDC GP5 ≥ v1.17.9: sync mode ("full"|"snap"|"fast"|"minimal"). Old clients omit this. */
   syncMode?: string;
   /** XDC GP5 ≥ v1.17.9: garbage-collection mode ("full"|"archive"). Old clients omit this. */
   gcMode?: string;
@@ -145,7 +145,7 @@ export interface EthstatsNodeRecord {
   lastCommittedHash?: string;
   /** remote IP of the node's websocket connection */
   nodeIp?: string;
-  /** XDC GP5 ≥ v1.17.9: sync mode ("full"|"snap"|"fast"); null when not reported. */
+  /** XDC GP5 ≥ v1.17.9: sync mode ("full"|"snap"|"fast"|"minimal"); null when not reported. */
   syncMode?: string;
   /** XDC GP5 ≥ v1.17.9: gc mode ("full"|"archive"); null when not reported. */
   gcMode?: string;
@@ -258,7 +258,7 @@ function mapNetwork(net: string | undefined): { chainId?: number; network?: stri
   return { chainId: id, network: getChainConfig(id).network };
 }
 
-export const VALID_SYNC_MODES = new Set(['full', 'snap', 'fast']);
+export const VALID_SYNC_MODES = new Set(['full', 'snap', 'fast', 'minimal']);
 export const VALID_GC_MODES = new Set(['full', 'archive']);
 export const VALID_STATE_SCHEMES = new Set(['hash', 'path']);
 

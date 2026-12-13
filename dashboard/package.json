@@ -12,6 +12,7 @@
     "ws": "tsx ws-server.ts",
     "ethstats": "tsx ethstats-server.ts",
     "geo-enrich": "tsx geo-enrich-worker.ts",
+    "worker": "tsx worker.ts",
     "start:all": "bash start.sh",
     "start:dev": "bash start.sh dev",
     "db:init": "node -e \"console.error('\\nERROR: db:init is deprecated (PR #315) — it bypasses the migrations ledger and causes \\'trigger already exists\\' errors on the next db:migrate.\\n\\nUse instead:\\n  npm run db:migrate\\n\\nOn a fresh DB the runner replays all migrations from 001 onward.\\nFor emergency recovery of a db:init-poisoned DB run:\\n  npm run db:migrate:baseline <last-applied-id>\\n\\nIf you truly need the raw schema dump (emergency only):\\n  npm run db:init:legacy\\n'); process.exit(1)\"",

@@ -12,7 +12,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { withErrorHandling, ValidationError } from '@/lib/errors';
-import { authenticateRequest, unauthorizedResponse, requirePermission } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, authFailureResponse, requirePermission } from '@/lib/auth';
 import { queryOne } from '@/lib/db';
 import { sendTelegramAlert, sendWebhookAlert } from '@/lib/alert-delivery';
 import { deliverToOnCallChannel } from '@/lib/alert-drivers';
@@ -29,7 +29,7 @@ async function postHandler(request: NextRequest) {
   // Auth required
   const auth = await authenticateRequest(request);
   if (!auth.valid) {
-    return unauthorizedResponse(auth.error);
+    return authFailureResponse(auth);
   }
   const denied = requirePermission(auth, 'admin');
   if (denied) return denied;

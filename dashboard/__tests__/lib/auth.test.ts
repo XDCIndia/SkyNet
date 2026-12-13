@@ -5,6 +5,7 @@ import {
   authenticateRequest,
   isDashboardReadRequest,
   hasPermission,
+  authFailureResponse,
 } from '@/lib/auth';
 import { issueSessionToken, type RbacSession } from '@/lib/rbac';
 import { hashApiKey } from '@/lib/api-keys';
@@ -419,6 +420,41 @@ describe('authenticateRequest — DB API key path verifies against key_hash, not
     );
     expect(result.valid).toBe(true);
   });
+
+  it('rejects an unknown node key when DB lookup succeeds but no row matches', async () => {
+    process.env.API_KEYS = 'unrelated-master-key';
+    mockDbRow({
+      key: 'different-key',
+      key_hash: hashApiKey('different-key'),
+      is_active: true,
+      node_id: 'node-1',
+      permissions: ['heartbeat'],
+    });
+    const { authenticateRequest: freshAuthenticateRequest } = await import('@/lib/auth');
+    const result = await freshAuthenticateRequest(
+      req('POST', { authorization: 'Bearer wrong-node-key' })
+    );
+    expect(result.valid).toBe(false);
+    expect(result.backendError).not.toBe(true);
+    expect(result.error).toMatch(/Invalid API key/i);
+  });
+
+  it('returns a backend error (not invalid credentials) when node-key DB lookup fails', async () => {
+    process.env.API_KEYS = 'unrelated-master-key';
+    vi.doMock('@/lib/db', () => ({
+      getPool: () => ({
+        query: vi.fn(async () => { throw new Error('connect ECONNREFUSED 127.0.0.1:5432'); }),
+      }),
+    }));
+    const { authenticateRequest: freshAuthenticateRequest } = await import('@/lib/auth');
+    const result = await freshAuthenticateRequest(
+      req('POST', { authorization: 'Bearer some-node-key' })
+    );
+    expect(result.valid).toBe(false);
+    expect(result.backendError).toBe(true);
+    expect(result.error).toMatch(/temporarily unavailable/i);
+    expect(result.error).not.toMatch(/ECONNREFUSED|127\.0\.0\.1|postgres/i);
+  });
 });
 
 describe('hasPermission', () => {
@@ -437,5 +473,19 @@ describe('hasPermission', () => {
     expect(
       hasPermission({ valid: true, permissions: ['nodes:read'] }, 'nodes:write')
     ).toBe(false);
+  });
+});
+
+describe('authFailureResponse', () => {
+  it('returns 503 for backend auth failures', async () => {
+    const res = authFailureResponse({ valid: false, backendError: true, error: 'Authentication service temporarily unavailable' });
+    expect(res.status).toBe(503);
+    await expect(res.json()).resolves.toMatchObject({ code: 'SERVICE_UNAVAILABLE' });
+  });
+
+  it('returns 401 for invalid credentials', async () => {
+    const res = authFailureResponse({ valid: false, error: 'Invalid API key' });
+    expect(res.status).toBe(401);
+    await expect(res.json()).resolves.toMatchObject({ code: 'UNAUTHORIZED' });
   });
 });

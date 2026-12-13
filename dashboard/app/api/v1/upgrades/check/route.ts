@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 export const dynamic = 'force-dynamic';
-import { authenticateRequest, unauthorizedResponse } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, authFailureResponse } from '@/lib/auth';
 
 // Cache for Docker Hub version checks
 let cachedVersion: { version: string; timestamp: number } | null = null;
@@ -46,7 +46,7 @@ export async function GET(request: NextRequest) {
     // Authenticate request
     const auth = await authenticateRequest(request);
     if (!auth.valid) {
-      return unauthorizedResponse(auth.error);
+      return authFailureResponse(auth);
     }
 
     // Check cache

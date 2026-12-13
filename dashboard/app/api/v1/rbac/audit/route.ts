@@ -28,7 +28,7 @@ import {
   forbiddenResponse,
   hasPermission,
   notFoundResponse,
-  unauthorizedResponse,
+  unauthorizedResponse, authFailureResponse,
 } from '@/lib/auth';
 import { getAuditTrail, getOrganizationBySlug, isValidOrgSlug } from '@/lib/rbac';
 
@@ -37,7 +37,7 @@ export const dynamic = 'force-dynamic';
 export async function GET(request: NextRequest) {
   try {
     const auth = await authenticateRequest(request);
-    if (!auth.valid) return unauthorizedResponse(auth.error);
+    if (!auth.valid) return authFailureResponse(auth);
     if (!hasPermission(auth, '*')) return forbiddenResponse('Master API key required');
 
     const { searchParams } = request.nextUrl;

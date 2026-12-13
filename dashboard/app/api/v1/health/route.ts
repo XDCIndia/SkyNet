@@ -8,7 +8,7 @@
  *
  * Response shape:
  *   { "status": "ok"|"degraded"|"down",
- *     "checks": { "db":{...}, "db_write":{...}, "ws":{...}, "jobs":{...} },
+ *     "checks": { "db":{...}, "db_write":{...}, "ws":{...}, "jobs":{...}, "ingestion":{...} },
  *     "chain": {                       // #690 ingest pipeline freshness
  *       "last_block_ingested": 89234567,
  *       "last_ingest_at": "2026-07-26T16:00:00.000Z",
@@ -18,7 +18,8 @@
  *       "db_write":  "...",            // #809/D-02, see below
  *       "websocket": "...",
  *       "collector": "...",
- *       "ingestor":  "..." },
+ *       "ingestor":  "...",
+ *       "worker":    "..." },
  *     "version": "<git-sha>",
  *     "uptime": <seconds> }
  *
@@ -70,9 +71,10 @@ export async function GET() {
           db_write: { status: 'fail', detail: String(err) },
           ws: { status: 'fail' },
           jobs: { status: 'fail' },
+          ingestion: { status: 'fail' },
         },
         chain: { last_block_ingested: null, last_ingest_at: null, lag_seconds: null },
-        components: { database: 'down', db_write: 'down', websocket: 'unknown', collector: 'unknown', ingestor: 'unknown' },
+        components: { database: 'down', db_write: 'down', websocket: 'unknown', collector: 'unknown', ingestor: 'unknown', worker: 'unknown' },
         version: process.env.NEXT_PUBLIC_BUILD_SHA ?? 'unknown',
         uptime: Math.floor(process.uptime()),
       },

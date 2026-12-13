@@ -160,6 +160,7 @@ function getNodeTypeLabel(nodeType?: string, syncMode?: string): string {
   if (type.includes('archive')) return 'Archive Node';
   if (type.includes('fast') || syncMode === 'fast') return 'Fast Sync';
   if (type.includes('snap') || syncMode === 'snap') return 'Snap Sync';
+  if (type.includes('minimal') || syncMode === 'minimal') return 'Minimal Sync';
   if (type.includes('masternode')) return 'Masternode';
   return 'Full Node';
 }
@@ -339,6 +340,7 @@ export default function HeroSection({ node, status, metrics }: HeroSectionProps)
               <div className="text-base font-medium text-[var(--accent-blue)]">{formatSyncETA(estimatedMinutes)}</div>
               <div className="text-xs text-[var(--text-secondary)] mt-1">
                 {status.syncMode === 'archive' ? 'Archive sync — all historical states preserved' :
+                 status.syncMode === 'minimal' ? 'Minimal sync — anchored pruned follower' :
                  status.syncMode === 'fast' || status.syncMode === 'snap' ? 'Fast sync — downloading state' :
                  'Full sync — verifying all blocks'}
               </div>

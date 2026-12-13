@@ -18,7 +18,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { authenticateRequest, unauthorizedResponse, isDashboardReadRequest } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, authFailureResponse, isDashboardReadRequest } from '@/lib/auth';
 import { withErrorHandling } from '@/lib/errors';
 import { getRpcUrl } from '@/lib/rpc';
 import {
@@ -35,7 +35,7 @@ async function getHandler(request: NextRequest) {
   if (!isDashboardReadRequest(request)) {
     const auth = await authenticateRequest(request);
     if (!auth.valid) {
-      return unauthorizedResponse(auth.error);
+      return authFailureResponse(auth);
     }
   }
 

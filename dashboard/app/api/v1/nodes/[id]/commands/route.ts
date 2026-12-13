@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
-import { authenticateRequest, unauthorizedResponse, badRequestResponse, notFoundResponse, requirePermission } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, authFailureResponse, badRequestResponse, notFoundResponse, requirePermission } from '@/lib/auth';
 import { z } from 'zod';
 
 const VALID_COMMANDS = ['restart', 'update', 'add_peers', 'remove_peers', 'run_diagnostic'] as const;
@@ -24,7 +24,7 @@ export async function GET(
     // Authenticate request
     const auth = await authenticateRequest(request);
     if (!auth.valid) {
-      return unauthorizedResponse(auth.error);
+      return authFailureResponse(auth);
     }
 
     const { id } = await params;
@@ -75,7 +75,7 @@ export async function POST(
     // Authenticate request
     const auth = await authenticateRequest(request);
     if (!auth.valid) {
-      return unauthorizedResponse(auth.error);
+      return authFailureResponse(auth);
     }
     const denied = requirePermission(auth, 'admin');
     if (denied) return denied;

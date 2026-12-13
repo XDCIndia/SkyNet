@@ -1,7 +1,7 @@
 import { V1_INSERT_NODE_METRICS_SQL } from '@/lib/db/queries/node-metrics';
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
-import { authenticateRequest, unauthorizedResponse, badRequestResponse, hasPermission } from '@/lib/auth';
+import { authenticateRequest, unauthorizedResponse, authFailureResponse, badRequestResponse, hasPermission } from '@/lib/auth';
 import { z } from 'zod';
 
 const MetricSchema = z.object({
@@ -35,7 +35,7 @@ export async function POST(request: NextRequest) {
     // Authenticate request
     const auth = await authenticateRequest(request);
     if (!auth.valid) {
-      return unauthorizedResponse(auth.error);
+      return authFailureResponse(auth);
     }
 
     // Check permission

@@ -1,5 +1,5 @@
 // Standalone background-jobs worker for XDC SkyNet (issue #167).
-// Run with: npx tsx worker.ts   (or: npm run worker)
+// Run with: npm run worker   (or: npx tsx worker.ts)
 //
 // Moves all scheduled background work out of the Next.js web process so a
 // crash/OOM in either process no longer takes down the other:
@@ -78,7 +78,7 @@ async function main(): Promise<void> {
     db: (DATABASE_URL as string).replace(/:[^:@]+@/, ':***@'),
   });
 
-  const { startBackgroundJobs, getJobStatus } = await import('./services/background-jobs');
+  const { startBackgroundJobs, stopBackgroundJobs, getJobStatus } = await import('./services/background-jobs');
   const { startMetricsHttpServer } = await import('./lib/metrics-http');
 
   startBackgroundJobs();
@@ -90,7 +90,15 @@ async function main(): Promise<void> {
 
   const shutdown = (signal: string) => {
     jsonLog('info', 'worker_shutdown', { signal });
-    process.exit(0);
+    try {
+      stopBackgroundJobs();
+    } catch (err) {
+      jsonLog('error', 'worker_shutdown_error', {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+    // Give the best-effort heartbeat write a moment to flush.
+    setTimeout(() => process.exit(0), 250).unref?.();
   };
   process.on('SIGTERM', () => shutdown('SIGTERM'));
   process.on('SIGINT', () => shutdown('SIGINT'));
