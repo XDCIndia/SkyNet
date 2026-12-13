@@ -32,17 +32,23 @@ import ExperienceSwitcher from '@/components/ExperienceSwitcher';
 import { filterWorkspacePages, getWorkspacePage } from '@/lib/workspace-pages';
 
 describe('retained home experiences', () => {
-  it('runs the same Observatory loader at the default entry point and forwards investigation parameters', async () => {
-    expect(LatestHome).toBe(ObservatoryRoute);
-    const html = renderToStaticMarkup(await LatestHome({
-      searchParams: Promise.resolve({ net: '2040', client: 'Besu', country: 'India' }),
-    }));
+  it('uses the Observatory loader for country investigations and forwards all filters', async () => {
+    const searchParams = Promise.resolve({ net: '2040', client: 'Besu', country: 'India' });
+    const route = await LatestHome({ searchParams });
+    expect(route.type).toBe(ObservatoryRoute);
+    expect(route.props).toMatchObject({ searchParams });
+    const html = renderToStaticMarkup(await ObservatoryRoute({ searchParams }));
     expect(html).toContain('Latest Observatory');
     expect(html).toContain('data-net="2040"');
     expect(html).toContain('data-client="Besu"');
     expect(html).toContain('data-country="India"');
     expect(metadata.title).toContain('Network Observatory');
     expect(revalidate).toBe(10);
+  });
+
+  it.each([{ classic: '1' }, { view: 'attention' }])('retains the investigation loader for %o', async params => {
+    const route = await LatestHome({ searchParams: Promise.resolve(params) });
+    expect(route.type).toBe(ObservatoryRoute);
   });
 
   it.each([
