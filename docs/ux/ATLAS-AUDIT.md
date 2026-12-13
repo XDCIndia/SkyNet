@@ -6,6 +6,7 @@ Scope covers the seven public Atlas views in PR #1311. The production database, 
 
 | Finding | Change | Verification |
 | --- | --- | --- |
+| The Atlas page requested node, network rollup and managed-node data, then discarded the latter two. Either unrelated failure hid the node list. | Read the capped node view once and keep the shared anonymous mapper and field allowlist. | Assert one query, masked output, and distinct failed and empty states. |
 | The old badge tested only chain 701522068 and displayed X for every other chain. Ethereum chain 708091750 was a counterexample. | Read the symbol from the chain registry. Unknown symbols receive a neutral initial. | XDC, TXDC, ETH and missing symbol cases |
 | The client detail page counted every family twice and filtered all nodes for each family. | Remove the duplicate panel and group once. Reuse the same function for the network list. | Compare the counts with filtered node rows for each generated fleet. |
 | A real family called Other could be confused with the remainder group. | Remove the remainder bucket. Keep each family selectable, including unknown clients. | Generated fleets contain both Other and Unknown. |
