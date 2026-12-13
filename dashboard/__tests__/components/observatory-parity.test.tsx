@@ -8,10 +8,13 @@ vi.mock('@/lib/hooks/useWebSocket', () => ({
   useWebSocket: (initialData: unknown) => ({ nodes: initialData, blocks: null, lastNodesAt: null, connected: false, error: null, subscribe: vi.fn() }),
 }));
 
-const sample = { network: [], nodes: Array.from({ length: 13 }, (_, i) => ({
+const sample: StatsNodesPayload = { network: [], nodes: Array.from({ length: 13 }, (_, i) => ({
   name: `node-${i}`, chainId: 2040, active: true, blockNumber: 100, peers: 5,
   clientVersion: 'Geth/v1.17.0', clientType: 'geth', country: 'IN', latencyMs: i,
-})) } as StatsNodesPayload;
+  network: null, ip: null, coinbase: null, blockHash: null, pending: null,
+  gasPrice: null, syncing: false, mining: null, uptimePercent: null,
+  propagationMs: null, lastCommitted: null, lat: null, lng: null,
+})) };
 const render = (view: ObservatoryView) => renderToStaticMarkup(<Observatory initialData={sample} initialScope={2040} initialView={view} />);
 
 describe('published Observatory design parity', () => {
