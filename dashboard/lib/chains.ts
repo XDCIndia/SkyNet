@@ -461,3 +461,9 @@ export function chainLabel(chainId: number): string {
  * Node DB rows are intentionally kept.
  */
 export const HIDDEN_CHAIN_IDS: readonly number[] = [2030, 2040, 34093];
+
+/** "<name> · <id>", without repeating the id when the name already has it ("XDC QNet 5052"). */
+export function chainLabelWithId(chainId: number): string {
+  const label = chainLabel(chainId);
+  return new RegExp(`\\b${chainId}\\b`).test(label) ? label : `${label} · ${chainId}`;
+}
