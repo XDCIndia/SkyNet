@@ -6,6 +6,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { ArrowUpRight, ChevronDown } from 'lucide-react';
+import { NetworkLinks } from '@/components/NetworkLinks';
 import DashboardLayout from '@/components/DashboardLayout';
 import { fetchJson } from '@/lib/api-client';
 import { formatEta } from '@/app/network/upgrades/NetworkUpgradesContent';
@@ -128,8 +129,7 @@ export default function PqProgressContent({ focusChainId }: { focusChainId?: num
         {focus && (
           <p className="obs-network-kind">
             Highlighting {focus.label} · Chain {focus.chainId}
-            <Link href={`/?net=${focus.chainId}`}>Chain page <ArrowUpRight size={12} /></Link>
-            <Link href={`/network/upgrades?net=${focus.chainId}`}>Fork schedule <ArrowUpRight size={12} /></Link>
+            <NetworkLinks chainId={focus.chainId} omit={['pq']} />
             <Link href="/network/pq-progress">Clear highlight</Link>
           </p>
         )}

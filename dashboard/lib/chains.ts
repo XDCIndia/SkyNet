@@ -182,7 +182,7 @@ const REGISTRY: Record<number, ChainConfig> = {
   5051: {
     chainId: 5051,
     network: 'chain-5051',
-    name: 'XDC QNet',
+    name: 'XDC QNet 5051',
     symbol: 'XDC',
     rpcEnvKey: 'XDC_QNET5051_RPC_URL',
     epochLength: 900,
@@ -198,7 +198,7 @@ const REGISTRY: Record<number, ChainConfig> = {
   5052: {
     chainId: 5052,
     network: 'chain-5052',
-    name: 'XDC DevNet 5052',
+    name: 'XDC QNet 5052',
     symbol: 'XDC',
     rpcEnvKey: '',
     epochLength: 900,
@@ -211,7 +211,7 @@ const REGISTRY: Record<number, ChainConfig> = {
   5053: {
     chainId: 5053,
     network: 'chain-5053',
-    name: 'XDC DevNet 5053',
+    name: 'XDC QNet 5053',
     symbol: 'XDC',
     rpcEnvKey: '',
     epochLength: 900,
@@ -224,7 +224,7 @@ const REGISTRY: Record<number, ChainConfig> = {
   5054: {
     chainId: 5054,
     network: 'chain-5054',
-    name: 'XDC DevNet 5054',
+    name: 'XDC QNet 5054',
     symbol: 'XDC',
     rpcEnvKey: '',
     epochLength: 900,
@@ -237,7 +237,7 @@ const REGISTRY: Record<number, ChainConfig> = {
   5055: {
     chainId: 5055,
     network: 'chain-5055',
-    name: 'XDC DevNet 5055',
+    name: 'XDC QNet 5055',
     symbol: 'XDC',
     rpcEnvKey: '',
     epochLength: 900,

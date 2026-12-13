@@ -99,7 +99,7 @@ describe('chain registry (#495)', () => {
   it('5052 has a registry entry so it is no longer indistinguishable from an unknown chain', () => {
     const cfg = getChainConfig(5052);
     expect(cfg.chainId).toBe(5052);
-    expect(cfg.name).toBe('XDC DevNet 5052');
+    expect(cfg.name).toBe('XDC QNet 5052');
     expect(cfg.rpcEnvKey).toBe('');
     expect(cfg.constantsVerified).toBeUndefined();
     expect(cfg.favourite).toBe(true);
@@ -142,7 +142,7 @@ describe('retired chains', () => {
   it('devnets 5052-5055 are registered favourites without an RPC', () => {
     for (const id of [5052, 5053, 5054, 5055]) {
       const c = getChainConfig(id);
-      expect(c).toMatchObject({ name: `XDC DevNet ${id}`, network: `chain-${id}`, rpcEnvKey: '', favourite: true });
+      expect(c).toMatchObject({ name: `XDC QNet ${id}`, network: `chain-${id}`, rpcEnvKey: '', favourite: true });
     }
   });
 });

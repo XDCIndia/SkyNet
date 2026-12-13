@@ -54,7 +54,7 @@ export default async function NetworkPreview(props: Props) {
         <a href={`/v3?net=${chainId}&view=pq-progress`}>Quantum evidence</a>
         <a href={`/v3?net=${chainId}&view=upgrades`}>Activation schedule</a>
         <a href="/api/v1/chain/pq-progress">Source data (JSON)</a>
-        <a href="/v3?net=5051">XDC QNet</a>
+        <a href="/v3?net=5051">XDC QNet 5051</a>
         <a href="/v3?net=701522068">PQ Devnet 1</a>
       </nav>
     </article>
