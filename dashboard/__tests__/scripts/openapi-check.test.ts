@@ -106,7 +106,7 @@ describe('openapi-check.mjs (#504)', () => {
     const realAppDir = join(__dirname, '..', '..', 'app', 'api');
     const realSpec = join(__dirname, '..', '..', 'openapi.yaml');
     const res = runCheck(realAppDir, realSpec);
-    expect(res.status).toBe(0);
+    expect(res.status, res.output).toBe(0);
     expect(res.output).toContain('OK');
   });
 });

@@ -60,7 +60,7 @@ describe('migration 219 — issues.resolution_note', () => {
     // definition must include the new column so a fresh DB built from
     // schema.sql alone matches one built via migrations.
     const issuesTableMatch = schemaSql.match(
-      /CREATE TABLE IF NOT EXISTS skynet\.issues \(([\s\S]*?)\);/
+      /CREATE TABLE (?:IF NOT EXISTS )?skynet\.issues \(([\s\S]*?)\);/
     );
     expect(issuesTableMatch, 'skynet.issues table definition not found in schema.sql').toBeTruthy();
     expect(issuesTableMatch![1]).toMatch(/resolution_note\s+text/i);

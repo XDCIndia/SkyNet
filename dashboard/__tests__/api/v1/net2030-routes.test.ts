@@ -91,8 +91,17 @@ describe('G2 GET /api/v1/stats/forks', () => {
     expect(data.active).toBeNull();
   });
 
+  it('private chains without a dedicated schedule receive the latest private template', async () => {
+    mockQuery.mockResolvedValueOnce(undefined);
+    const { data } = await (await forksGet(createMockRequest('GET', '/api/v1/stats/forks?chainId=747'))).json();
+    expect(data.label).toBe('Default: latest private');
+    expect(data.schedule[0]).toMatchObject({ name: 'Homestead', block: 1 });
+    expect(data.active).toBeNull();
+    expect(mockQuery.mock.calls[0][1]).toEqual([747]);
+  });
+
   it('unscheduled chain -> schedule null, no DB read; bad chainId -> 400', async () => {
-    const res = await forksGet(createMockRequest('GET', '/api/v1/stats/forks?chainId=747'));
+    const res = await forksGet(createMockRequest('GET', '/api/v1/stats/forks?chainId=701522068'));
     expect((await res.json()).data.schedule).toBeNull();
     expect(mockQuery).not.toHaveBeenCalled();
     expect((await forksGet(createMockRequest('GET', '/api/v1/stats/forks'))).status).toBe(400);

@@ -118,14 +118,14 @@ describe('migration 223 — alerts/issues severity+status CHECK constraints', ()
 
   it('is reflected in the checked-in schema.sql snapshot', () => {
     const alertsTableMatch = schemaSql.match(
-      /CREATE TABLE IF NOT EXISTS skynet\.alerts \(([\s\S]*?)\n\);/
+      /CREATE TABLE (?:IF NOT EXISTS )?skynet\.alerts \(([\s\S]*?)\n\);/
     );
     expect(alertsTableMatch, 'skynet.alerts table definition not found in schema.sql').toBeTruthy();
     expect(alertsTableMatch![1]).toMatch(/CONSTRAINT alerts_severity_check CHECK/);
     expect(alertsTableMatch![1]).toMatch(/CONSTRAINT alerts_status_check CHECK/);
 
     const issuesTableMatch = schemaSql.match(
-      /CREATE TABLE IF NOT EXISTS skynet\.issues \(([\s\S]*?)\n\);/
+      /CREATE TABLE (?:IF NOT EXISTS )?skynet\.issues \(([\s\S]*?)\n\);/
     );
     expect(issuesTableMatch, 'skynet.issues table definition not found in schema.sql').toBeTruthy();
     expect(issuesTableMatch![1]).toMatch(/CONSTRAINT issues_severity_check CHECK/);
