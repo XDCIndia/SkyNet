@@ -46,8 +46,8 @@ export interface ChainConfig {
   masternodeCount: number;
   /** Block explorer base URL, or null when none is known. */
   explorerBaseUrl: string | null;
-  /** External live-metrics dashboard (Grafana), shown as "Live metrics" on the chain page. */
-  metricsUrl?: string;
+  /** Has a Grafana dashboard at `${LIVE_METRICS_BASE}/<chainId>`; shown as "Live metrics" on the chain page. */
+  liveMetrics?: boolean;
   /**
    * Whether epochLength/quorum/masternodeCount are confirmed canonical for
    * THIS chain — as opposed to a REGISTRY entry existing but its numbers
@@ -201,13 +201,13 @@ const REGISTRY: Record<number, ChainConfig> = {
     chainId: 5052,
     network: 'chain-5052',
     name: 'XDC DevNet 5052',
+    liveMetrics: true,
     symbol: 'XDC',
     rpcEnvKey: '',
     epochLength: 900,
     quorum: 3,
     masternodeCount: 4,
     explorerBaseUrl: null,
-    metricsUrl: 'https://live.xone.sh/5052',
     features: { xdpos: true, masternodes: true, explorer: false },
     favourite: true,
   },
@@ -215,6 +215,7 @@ const REGISTRY: Record<number, ChainConfig> = {
     chainId: 5053,
     network: 'chain-5053',
     name: 'XDC DevNet 5053',
+    liveMetrics: true,
     symbol: 'XDC',
     rpcEnvKey: '',
     epochLength: 900,
@@ -228,6 +229,7 @@ const REGISTRY: Record<number, ChainConfig> = {
     chainId: 5054,
     network: 'chain-5054',
     name: 'XDC DevNet 5054',
+    liveMetrics: true,
     symbol: 'XDC',
     rpcEnvKey: '',
     epochLength: 900,
@@ -241,6 +243,7 @@ const REGISTRY: Record<number, ChainConfig> = {
     chainId: 5055,
     network: 'chain-5055',
     name: 'XDC DevNet 5055',
+    liveMetrics: true,
     symbol: 'XDC',
     rpcEnvKey: '',
     epochLength: 900,
@@ -464,3 +467,8 @@ export function chainLabel(chainId: number): string {
  * Node DB rows are intentionally kept.
  */
 export const HIDDEN_CHAIN_IDS: readonly number[] = [2030, 2040, 34093];
+
+/** Grafana host for per-chain live metrics. New network: set `liveMetrics: true` on its entry. */
+export const LIVE_METRICS_BASE = 'https://live.xone.sh';
+export const liveMetricsUrl = (chainId: number): string | null =>
+  getChainConfig(chainId).liveMetrics ? `${LIVE_METRICS_BASE}/${chainId}` : null;
