@@ -65,6 +65,20 @@ export interface ChainConfig {
    * 'assumed_default'.
    */
   constantsVerified?: boolean;
+  /**
+   * #1327: declared genesis block hash. Chains that reuse a chain id across
+   * devnet generations (ethPandaOps pq-devnet-N) declare it so nodes/blocks
+   * from an older genesis can be told apart. Presence of this field (with
+   * `referenceRpcUrl`) turns on the genesis classifier and the indexer's
+   * genesis guard.
+   */
+  genesisHash?: string;
+  /** #1327: genesis timestamp (unix seconds). Rows older than this belong to a previous genesis. */
+  genesisTimestamp?: number;
+  /** #1327: public reference EL RPC; used to classify nodes and as the RPC when `rpcEnvKey`'s env var is unset. */
+  referenceRpcUrl?: string;
+  /** #1327: canonical spec / network notes link (declared, shown in the PQ panel). */
+  specUrl?: string;
   features: ChainFeatures;
   /**
    * #1192: poll XDPoS_getMasternodesByNumber("latest") over this chain's own
@@ -239,7 +253,7 @@ const REGISTRY: Record<number, ChainConfig> = {
   708091750: {
     chainId: 708091750,
     network: 'chain-708091750',
-    name: 'Ethereum PQ DevNet 3',
+    name: 'Ethereum PQ DevNet 4',
     symbol: 'ETH',
     rpcEnvKey: 'PQ_DEVNET2_RPC_URL',
     beaconEnvKey: 'PQ_DEVNET2_BEACON_URL',
@@ -247,6 +261,13 @@ const REGISTRY: Record<number, ChainConfig> = {
     quorum: 73,
     masternodeCount: 108,
     explorerBaseUrl: null,
+    // pq-devnet-4 reuses the chain id of devnet-2/3 with a new genesis (#1327).
+    // Verified against the reference RPC 2026-12-13 (eth_chainId 0x2a349f66,
+    // eth_getBlockByNumber(0).hash and .timestamp).
+    genesisHash: '0xe14f9e0b953854b4045eed01a363df9e5a6e5a90542d634be4c7f74abb019f86',
+    genesisTimestamp: 1797066000,
+    referenceRpcUrl: 'https://rpc.pq-devnet-4.ethpandaops.io',
+    specUrl: 'https://notes.ethereum.org/@ethpandaops/pq-devnet-4',
     features: { xdpos: false, masternodes: false, explorer: false },
     favourite: true,
   },
@@ -375,6 +396,11 @@ export function listChains(): ChainConfig[] {
 export const FAVOURITE_CHAIN_IDS: readonly number[] = Object.values(REGISTRY)
   .filter((cfg) => cfg.favourite)
   .map((cfg) => cfg.chainId);
+
+/** #1327: chains that declare a genesis hash (the genesis classifier / indexer guard apply to these only). */
+export function listGenesisChains(): ChainConfig[] {
+  return Object.values(REGISTRY).filter((c) => !!c.genesisHash);
+}
 
 /** All chain ids with an explicit registry entry — for jobs that iterate over known chains. */
 export function listRegisteredChainIds(): number[] {

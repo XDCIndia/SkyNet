@@ -18,6 +18,7 @@ import { maskEmbeddedIps, maskPublicIp } from './mask-ip';
 import { nodeSourceKey, fetchManagedNodeKeys } from './node-source';
 import { env } from './env';
 import { dedupeNodes } from './stats-dedupe';
+import { listGenesisChains } from './chains';
 import type { StatsNodesPayload } from './hooks/useWebSocket';
 
 export type StatsRow = Record<string, unknown>;
@@ -54,12 +55,25 @@ export type StatsQueryErrorLogger = (view: string, error: unknown) => void;
 // the next lever, but that's a migration and out of scope here.
 const STATS_STALE_NODE_MINUTES = env.STATS_STALE_NODE_MINUTES;
 const STATS_NODES_STALE_FILTER =
-  `last_seen IS NOT NULL AND last_seen >= NOW() - INTERVAL '${STATS_STALE_NODE_MINUTES} minutes'`;
+  `v.last_seen IS NOT NULL AND v.last_seen >= NOW() - INTERVAL '${STATS_STALE_NODE_MINUTES} minutes'`;
+
+// #1327: nodes the genesis classifier (lib/genesis-check.ts) marked 'mismatch' on a
+// chain that declares a genesis hash are on an older genesis that reuses the chain id.
+// Leaving them out HERE keeps them out of every consumer of this feed at once
+// (Observatory, /stats, Atlas, WS, counts, peers). NULL status = not checked yet: kept.
+// Chain ids come from the static registry (integers), so interpolating them is safe.
+const GENESIS_CHAIN_IDS = listGenesisChains().map((c) => c.chainId);
+const STATS_NODES_GENESIS_FILTER = GENESIS_CHAIN_IDS.length
+  ? `NOT (COALESCE(n.genesis_status, '') = 'mismatch' AND v.chain_id IN (${GENESIS_CHAIN_IDS.join(',')}))`
+  : 'TRUE';
 
 // Same queries the WS broadcast uses — keep them here so SSR and WS can
 // never drift apart.
 export const STATS_NODES_SQL =
-  `SELECT * FROM skynet.v_stats_nodes WHERE ${STATS_NODES_STALE_FILTER} ORDER BY block_height DESC NULLS LAST, name ASC`;
+  `SELECT v.*, n.genesis_status FROM skynet.v_stats_nodes v
+     LEFT JOIN skynet.nodes n ON n.name = v.name AND n.chain_id = v.chain_id
+    WHERE ${STATS_NODES_STALE_FILTER} AND ${STATS_NODES_GENESIS_FILTER}
+    ORDER BY v.block_height DESC NULLS LAST, v.name ASC`;
 export const STATS_NETWORK_SQL = 'SELECT * FROM skynet.v_stats_network';
 
 // #768/#771: the public SSR snapshot (app/stats/page.tsx) is fetched before
@@ -68,6 +82,25 @@ export const STATS_NETWORK_SQL = 'SELECT * FROM skynet.v_stats_network';
 export const STATS_NODES_SNAPSHOT_LIMIT = 500;
 export const STATS_NODES_SNAPSHOT_SQL =
   `${STATS_NODES_SQL} LIMIT ${STATS_NODES_SNAPSHOT_LIMIT}`;
+
+/**
+ * #1327: chain head for genesis-declaring chains. If any node is verified ('match'),
+ * head = max over those; unchecked (NULL) nodes may not override a verified head.
+ * With no verified node the remaining (non-mismatch) nodes decide. Overrides
+ * v_stats_network.best_block, which was computed over every node incl. mismatches.
+ */
+export function withGenesisHeads(networkRows: StatsRow[], nodeRows: StatsRow[]): StatsRow[] {
+  if (!GENESIS_CHAIN_IDS.length) return networkRows;
+  const heads = new Map<number, number | null>();
+  for (const id of GENESIS_CHAIN_IDS) {
+    const rows = nodeRows.filter((r) => Number(r.chain_id) === id && r.genesis_status !== 'mismatch');
+    const verified = rows.filter((r) => r.genesis_status === 'match');
+    const pool = verified.length ? verified : rows;
+    const hs = pool.map((r) => toNumOrNull(r.block_height)).filter((h): h is number => h !== null);
+    heads.set(id, hs.length ? Math.max(...hs) : null);
+  }
+  return networkRows.map((r) => (heads.has(Number(r.chain_id)) ? { ...r, best_block: heads.get(Number(r.chain_id)) } : r));
+}
 
 export function toNumOrNull(value: unknown): number | null {
   if (value === null || value === undefined) return null;
@@ -101,6 +134,11 @@ export function buildNodesMessageData(
    */
   managedNodeKeys: Set<string> = new Set(),
 ): StatsNodesPayload {
+  // #1327: same rule as STATS_NODES_GENESIS_FILTER, applied again so rows from any other
+  // source (fixtures, a view that predates the filter) cannot leak a mismatch node in.
+  const hidden = (r: StatsRow) => r.genesis_status === 'mismatch' && GENESIS_CHAIN_IDS.includes(Number(r.chain_id));
+  networkRows = withGenesisHeads(networkRows, nodeRows);
+  nodeRows = nodeRows.filter((r) => !hidden(r));
   // Dedupe renamed/moved nodes by (chain, coinbase) BEFORE the per-chain
   // counts below so tiles and table agree — see lib/stats-dedupe.ts.
   const nodes = dedupeNodes(nodeRows.map((row) => ({

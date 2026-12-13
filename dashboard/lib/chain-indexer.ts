@@ -31,7 +31,7 @@ import { reportJobRun } from './job-monitor';
 import { parseHexBlockNumber } from './rpc-probes';
 import { jsonRpcCall, rpcUrlForChain } from './contract-watches';
 import { eventTopic0 } from './keccak256';
-import { FAVOURITE_CHAIN_IDS } from './chains';
+import { FAVOURITE_CHAIN_IDS, getChainConfig } from './chains';
 import { beaconUrlForChain, fetchBeaconBlockSize } from './beacon-size';
 import { blockBlobCount } from './block-view';
 import { recordReorg } from './reorg-events';
@@ -289,7 +289,9 @@ export async function handleReorgIfNeeded(
   chainId: number,
   lastIndexedBlock: number,
   lastIndexedHash: string | null,
-  fetchImpl: typeof fetch
+  fetchImpl: typeof fetch,
+  /** #1327: genesis timestamp (unix s) of a genesis-declaring chain. Rows indexed before it belong to an older genesis that reused the chain id: the walk stops at them and deletes never touch them. */
+  genesisTimestampSec?: number
 ): Promise<{ cursor: number; rewound: boolean } | null> {
   if (lastIndexedBlock < 0 || lastIndexedHash == null) {
     return { cursor: lastIndexedBlock, rewound: false };
@@ -307,12 +309,19 @@ export async function handleReorgIfNeeded(
   let matched = false;
   const dropped: string[] = [lastIndexedHash.toLowerCase()];
   while (forkPoint > floor) {
-    const stored = await queryFn(
-      `SELECT hash FROM skynet.chain_blocks WHERE chain_id = $1 AND number = $2`,
-      [chainId, forkPoint]
-    );
+    const stored = genesisTimestampSec != null
+      ? await queryFn(
+          `SELECT hash, (timestamp < to_timestamp($3)) AS foreign_genesis
+             FROM skynet.chain_blocks WHERE chain_id = $1 AND number = $2`,
+          [chainId, forkPoint, genesisTimestampSec]
+        )
+      : await queryFn(
+          `SELECT hash FROM skynet.chain_blocks WHERE chain_id = $1 AND number = $2`,
+          [chainId, forkPoint]
+        );
     const storedHash = stored.rows[0]?.hash;
     if (storedHash == null) break; // gap in stored chain — fork point found
+    if (genesisTimestampSec != null && stored.rows[0]?.foreign_genesis === true) break; // older-genesis row: treat as a gap
     const canonical = await fetchBlockHash(rpcUrl, forkPoint, fetchImpl);
     if (canonical === null) return null; // RPC hiccup mid-rewind
     if (canonical === String(storedHash).toLowerCase()) {
@@ -335,9 +344,13 @@ export async function handleReorgIfNeeded(
   });
 
   for (const table of ['chain_logs', 'chain_transactions', 'chain_blocks']) {
+    // chain_blocks names its height column `number` (the other two: block_number).
+    const heightCol = table === 'chain_blocks' ? 'number' : 'block_number';
+    // #1327: on a genesis-declaring chain only rows indexed after the genesis are ours to delete
+    // (indexed_at is the wall clock of indexing; old-genesis rows were indexed before it).
     await queryFn(
-      `DELETE FROM skynet.${table} WHERE chain_id = $1 AND block_number > $2`,
-      [chainId, forkPoint]
+      `DELETE FROM skynet.${table} WHERE chain_id = $1 AND ${heightCol} > $2${genesisTimestampSec != null ? ' AND indexed_at >= to_timestamp($3)' : ''}`,
+      genesisTimestampSec != null ? [chainId, forkPoint, genesisTimestampSec] : [chainId, forkPoint]
     );
   }
   const newHash = forkPoint >= 0 ? await fetchBlockHash(rpcUrl, forkPoint, fetchImpl) : null;
@@ -494,6 +507,23 @@ async function indexChain(
     return;
   }
 
+  // #1327: a chain that declares a genesis hash is only indexed from an RPC whose block 0 matches it
+  // (the chain id was reused by newer devnets; the configured RPC may still be an old-genesis node).
+  const decl = getChainConfig(chainId);
+  if (decl.genesisHash) {
+    const rpcGenesis = await fetchBlockHash(rpcUrl, 0, fetchImpl);
+    if (rpcGenesis === null) {
+      summary.errored++;
+      await markChainErrored(queryFn, chainId, 'genesis check failed (RPC unreachable or block 0 missing)');
+      return;
+    }
+    if (rpcGenesis !== decl.genesisHash.toLowerCase()) {
+      summary.errored++;
+      await markChainErrored(queryFn, chainId, `genesis mismatch: RPC block 0 is ${rpcGenesis}, declared ${decl.genesisHash} — not indexing`);
+      return;
+    }
+  }
+
   // Registry for this chain (decode config lives in the DB, not code).
   const contractsRes = await queryFn(
     `SELECT id, chain_id, address, name, events, is_active
@@ -533,10 +563,30 @@ async function indexChain(
     [chainId, tip]
   );
   let cursor = Number(stateRes.rows[0]?.last_indexed_block ?? -1);
-  const cursorHash = stateRes.rows[0]?.last_indexed_hash ?? null;
+  let cursorHash = stateRes.rows[0]?.last_indexed_hash ?? null;
+
+  // #1327: a cursor that sits on a block from an older genesis is not a reorg: restart the cursor
+  // WITHOUT deleting anything (old rows stay, hidden from the blocks view; overlapping heights are
+  // overwritten in place as the new chain is indexed). Without this the reorg walk would rewind
+  // 32 blocks per cycle and delete every old row.
+  if (decl.genesisTimestamp != null && cursor >= 0) {
+    const cur = await queryFn(
+      `SELECT (timestamp < to_timestamp($3)) AS foreign_genesis FROM skynet.chain_blocks WHERE chain_id = $1 AND number = $2`,
+      [chainId, cursor, decl.genesisTimestamp]
+    );
+    if (cur.rows[0]?.foreign_genesis === true) {
+      logger.warn('[ChainIndexer] cursor is on a previous genesis, restarting cursor (no rows deleted)', { chainId, cursor });
+      cursor = -1;
+      cursorHash = null;
+      await queryFn(
+        `UPDATE skynet.chain_indexer_state SET last_indexed_block = -1, last_indexed_hash = NULL, updated_at = NOW() WHERE chain_id = $1`,
+        [chainId]
+      );
+    }
+  }
 
   // Reorg check before extending the chain.
-  const reorg = await handleReorgIfNeeded(queryFn, rpcUrl, chainId, cursor, cursorHash, fetchImpl);
+  const reorg = await handleReorgIfNeeded(queryFn, rpcUrl, chainId, cursor, cursorHash, fetchImpl, decl.genesisTimestamp);
   if (reorg === null) {
     summary.errored++;
     await markChainErrored(queryFn, chainId, 'reorg check failed (RPC unreachable)');
@@ -943,8 +993,9 @@ export async function queryChainBlocks(chainId: number, limit: number): Promise<
       `SELECT number, hash, timestamp, miner, tx_count, gas_used, gas_limit, blob_count,
               extra_data, slot, size_bytes, cl_size_bytes
          FROM skynet.chain_blocks WHERE chain_id = $1
+          AND ($3::bigint IS NULL OR timestamp >= to_timestamp($3))
         ORDER BY number DESC LIMIT $2`,
-      [chainId, limit]
+      [chainId, limit, getChainConfig(chainId).genesisTimestamp ?? null]
     );
     return { rows: res.rows, storageReady: true };
   } catch (err: any) {

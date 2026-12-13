@@ -27,6 +27,15 @@ const run = (decl: any = base, b: any = block, v: any = validator) =>
 const row = (r: ReturnType<typeof run>, l: string) => r.rows.find(x => x.layer === l)!;
 
 describe('pq-status 708091750', () => {
+  it('shows the declared devnet-4 transport and the registry spec link (declared, not measured)', () => {
+    const r = run();
+    expect(r.declared).toMatchObject({
+      Transport: 'WOOF announce-and-pull (PUSH_PHASE=0ms, REQUEST_DELAY=0ms)',
+      Signatures: 'two-layer leanXMSS',
+      Spec: 'https://notes.ethereum.org/@ethpandaops/pq-devnet-4',
+    });
+  });
+
   const r = run();
   it('block signature PQ, 2404 B', () => {
     expect(row(r, 'block_signature').status).toBe('PQ');

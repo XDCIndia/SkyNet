@@ -53,6 +53,7 @@ import { assessDiskFullEta, type DiskMetricSample } from '@/lib/disk-full-eta';
 import { backfillRecentEpochs } from '@/lib/sealing-accountability';
 import { startRpcProbeRunner, stopRpcProbeRunner } from './rpc-probe-runner';
 import { startChaindataCollector, stopChaindataCollector } from './chaindata-collector';
+import { startGenesisCheck, stopGenesisCheck } from './genesis-check';
 import { startContractWatchPoller, stopContractWatchPoller } from '@/lib/contract-watches';
 import { startChainIndexer, stopChainIndexer } from '@/lib/chain-indexer';
 import { recordReorg } from '@/lib/reorg-events';
@@ -1369,6 +1370,14 @@ const jobs: JobConfig[] = [
     intervalMs: parseInt(process.env.CHAINDATA_INTERVAL_MS || '600000', 10),
     startFunction: startChaindataCollector,
     stopFunction: stopChaindataCollector,
+  },
+  // #1327: classify nodes of genesis-declaring chains (pq-devnet-4) as match/mismatch vs the reference RPC (migration 307).
+  {
+    name: 'GenesisCheck',
+    enabled: process.env.ENABLE_GENESIS_CHECK !== 'false',
+    intervalMs: parseInt(process.env.GENESIS_CHECK_INTERVAL_MS || '300000', 10),
+    startFunction: startGenesisCheck,
+    stopFunction: stopGenesisCheck,
   },
   // Issue #505: Contract/event-level alerting — polls eth_getLogs for
   // configured watches (skynet.contract_watches, migration 119) every 60 s.

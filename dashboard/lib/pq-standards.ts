@@ -29,7 +29,8 @@ export const SCHEMES: Record<string, SchemeSpec> = {
   'fn-dsa-512': { label: 'FN-DSA-512', standard: 'FIPS 206', family: 'lattice signature', sigMax: 666, pk: [897], approvedParams: true },
   'fn-dsa-1024': { label: 'FN-DSA-1024', standard: 'FIPS 206', family: 'lattice signature', sigMax: 1280, pk: [1793], approvedParams: true },
   'xmss-lms': { label: 'XMSS / LMS', standard: 'SP 800-208 / RFC 8391 / RFC 8554', family: 'stateful hash-based signature', approvedParams: true },
-  // pq-devnet-2: active scheme unconfirmed (binary has LeanXmss + LeanSphincs). Not provably standard.
+  // pq-devnet-2..4: active scheme unconfirmed (binary has LeanXmss + LeanSphincs). Not provably standard.
+  // pq-devnet-4's spec declares two-layer leanXMSS; that is shown as a declared value (pq-declarations), the parameters are not independently verified.
   'hash-based-lean-unconfirmed': {
     label: 'hash-based (lean XMSS/SPHINCS family, unconfirmed)', standard: null, family: 'hash-based', pk: [32], approvedParams: false,
   },

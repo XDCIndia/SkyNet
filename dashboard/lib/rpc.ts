@@ -96,7 +96,8 @@ export function chainSpecificRpcUrl(chainId: number): string | null {
   const cfg = getChainConfig(chainId);
   if (!cfg.rpcEnvKey) return null;
   const url = (env as unknown as Record<string, string | undefined>)[cfg.rpcEnvKey];
-  return (url && (parseUrlList(url)[0] ?? url)) || null;
+  // #1327: a chain that declares a referenceRpcUrl uses it when its env var is unset.
+  return (url && (parseUrlList(url)[0] ?? url)) || cfg.referenceRpcUrl || null;
 }
 
 export function getRpcUrl(network?: string | null): string {

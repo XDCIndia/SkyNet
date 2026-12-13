@@ -28,6 +28,7 @@ import {
   chainName,
   toIsoOrNull,
   toNumOrNull,
+  withGenesisHeads,
   STATS_NODES_SQL,
   STATS_NETWORK_SQL,
 } from '@/lib/stats-payload';
@@ -90,6 +91,7 @@ beforeAll(() => {
     'toNumOrNull',
     'toIsoOrNull',
     'buildNodesMessageData',
+    'withGenesisHeads',
     'STATS_NODES_SQL',
     'STATS_NETWORK_SQL',
     `${js}\nreturn { getStatsNodes, getStatsNetwork, getStatsCharts, chainName, buildNodesMessageData, buildBlocksMessageData };`
@@ -102,6 +104,7 @@ beforeAll(() => {
     toNumOrNull,
     toIsoOrNull,
     buildNodesMessageData,
+    withGenesisHeads,
     STATS_NODES_SQL,
     STATS_NETWORK_SQL
   ) as WsHelpers;
@@ -536,7 +539,7 @@ describe('v_stats_* query helpers (mocked pool)', () => {
     const rows = await helpers.getStatsNodes();
     expect(rows).toEqual([{ name: 'n1' }]);
     const lastCall = dbQueryMock.mock.calls[dbQueryMock.mock.calls.length - 1];
-    expect(String(lastCall[0])).toContain('SELECT * FROM skynet.v_stats_nodes');
+    expect(String(lastCall[0])).toContain('FROM skynet.v_stats_nodes');
   });
 
   it('#878: getStatsNodes (WS) runs the literal STATS_NODES_SQL constant exported by lib/stats-payload, including the staleness filter — proving the WS broadcast cannot diverge from the SSR snapshot, which is built from the same constant', async () => {

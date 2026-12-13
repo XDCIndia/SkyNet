@@ -4839,6 +4839,8 @@ CREATE TABLE skynet.nodes (
     gc_mode character varying(20),
     datadir_bytes bigint,
     datadir_measured_at timestamp with time zone,
+    genesis_status text,
+    genesis_checked_at timestamp with time zone,
     CONSTRAINT nodes_registration_status_check CHECK (((registration_status)::text = ANY ((ARRAY['pending'::character varying, 'approved'::character varying, 'rejected'::character varying])::text[]))),
     CONSTRAINT nodes_role_check CHECK (((role)::text = ANY ((ARRAY['masternode'::character varying, 'fullnode'::character varying, 'archive'::character varying, 'rpc'::character varying])::text[])))
 );

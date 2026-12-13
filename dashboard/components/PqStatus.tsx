@@ -122,6 +122,7 @@ export function PqPanel({ chainId }: { chainId: number }) {
         <div className="obs-legend">{LEGEND.map(([c, text]) => <span key={c}><i className={`obs-status-${c}`} />{text}</span>)}
           <small>{spec.length ? `Fork spec${data.forkSpecSource === 'declared' ? ' (declared)' : ''}: ${spec.map(([k, v]) => `${k}=${v}`).join(' · ')}` : 'No beacon fork spec measured for this chain.'}{data.errors.length ? ` · Errors: ${data.errors.join('; ')}` : ''}</small>
         </div>
+        {data.declared && <div className="obs-legend"><small>Declared (not measured): {Object.entries(data.declared).map(([k, v], i) => <span key={k}>{i ? ' · ' : ''}{k}={/^https:\/\//.test(v) ? <a href={v} target="_blank" rel="noopener noreferrer">{v}</a> : v}</span>)}</small></div>}
       </>}
     </section>
   );
