@@ -165,12 +165,8 @@ test('a11y: keyboard tab order reaches the main navigation and the stats table',
   let reachedNavLink = false;
   for (let i = 0; i < 25 && !reachedNavLink; i++) {
     await page.keyboard.press('Tab');
-    reachedNavLink = await page.evaluate(() => {
-      const active = document.activeElement;
-      if (!active) return false;
-      const nav = document.querySelector('nav[aria-label="Main navigation"]');
-      return !!nav && nav.contains(active) && active.tagName === 'A';
-    });
+    // Scope to the landmark, including links inside Atlas's open shadow root.
+    reachedNavLink = await nav.locator('a:focus').count() > 0;
   }
 
   expect(reachedNavLink, 'Tab order never reached a focusable link inside the Main navigation landmark').toBe(true);
@@ -178,11 +174,5 @@ test('a11y: keyboard tab order reaches the main navigation and the stats table',
   // Whatever link currently has focus must be visibly focused (not an
   // invisible/zero-size focus target) — a common a11y regression when focus
   // rings get stripped by a global CSS reset.
-  const focusedIsVisible = await page.evaluate(() => {
-    const active = document.activeElement as HTMLElement | null;
-    if (!active) return false;
-    const rect = active.getBoundingClientRect();
-    return rect.width > 0 && rect.height > 0;
-  });
-  expect(focusedIsVisible).toBe(true);
+  await expect(nav.locator('a:focus')).toBeVisible();
 });

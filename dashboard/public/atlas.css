@@ -201,3 +201,6 @@ td .brand{white-space:nowrap}
 @media(max-width:990px){.picker .mark+select{max-width:210px}}
 @media(max-width:800px){.complete .familyList{grid-template-columns:1fr}.familyList{max-height:none}}
 @media(max-width:600px){.picker .mark+select{max-width:43vw}.legend .dot{height:18px}.brand{gap:7px}.legend .mark{width:22px;height:22px}.chain .mark{width:28px;height:28px}.legend{gap:7px}.legend b{width:54px}.title{gap:10px}.picker .mark{left:7px}.picker .mark+select{padding-left:33px}}
+:focus-visible{outline:3px solid var(--mint);outline-offset:2px}
+nav a:focus-visible,.legend:focus-visible{outline-offset:-3px}
+.hero a:focus-visible{outline-color:white}
