@@ -35,6 +35,11 @@ describe('classifyNodeGenesis', () => {
     expect(await classifyNodeGenesis(URL, 8850 + AHEAD_MARGIN, OLD_HASH, f as any, 8850)).toBeNull();
     expect(await classifyNodeGenesis(URL, 13434, OLD_HASH, f as any, null)).toBeNull();
   });
+  it('an RPC that reports a missing block as an error (eRPC -32014) counts as not found', async () => {
+    const f = rpc(() => ({ body: { jsonrpc: '2.0', id: 1, error: { code: -32014, message: 'block not found with number 0x347a' } } }));
+    expect(await classifyNodeGenesis(URL, 13434, OLD_HASH, f as any, 8850)).toBe('mismatch');
+    expect(await classifyNodeGenesis(URL, 8860, OLD_HASH, f as any, 8850)).toBeNull();
+  });
   it('RPC error / HTTP error / network failure: null', async () => {
     expect(await classifyNodeGenesis(URL, 1, OLD_HASH, rpc(() => ({ body: { error: { message: 'boom' } } })) as any)).toBeNull();
     expect(await classifyNodeGenesis(URL, 1, OLD_HASH, rpc(() => ({ status: 502 })) as any)).toBeNull();
