@@ -234,6 +234,7 @@ describe('buildNodesMessageData (nodes channel)', () => {
       'gasPrice',
       'gcMode',
       'hasApiKey',
+      'headBlock',
       'ip',
       'lastCommitted',
       'lastHeartbeat',
@@ -297,6 +298,7 @@ describe('buildNodesMessageData (nodes channel)', () => {
       lastHeartbeat: null,
       syncPercent: null,
       syncTargetBlock: null,
+      headBlock: { proposer: '0xabc', txCount: null, blobCount: null, gasUsed: null, gasLimit: null, sizeBytes: null, builder: null, blockTime: null },
     });
   });
 
@@ -340,6 +342,7 @@ describe('buildNodesMessageData (nodes channel)', () => {
       lastHeartbeat: null,
       syncPercent: null,
       syncTargetBlock: null,
+      headBlock: { proposer: null, txCount: null, blobCount: null, gasUsed: null, gasLimit: null, sizeBytes: null, builder: null, blockTime: null },
     });
   });
 

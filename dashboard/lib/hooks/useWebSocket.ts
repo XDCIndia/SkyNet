@@ -45,9 +45,25 @@ export interface StatsNetworkSummary {
   // for the removal's full reasoning before re-adding either field.
 }
 
+/** Head-block details of a node's current block (null = not reported for this chain). */
+export interface StatsHeadBlock {
+  proposer: string | null;
+  txCount: number | null;
+  blobCount: number | null;
+  gasUsed: number | null;
+  gasLimit: number | null;
+  sizeBytes: number | null;
+  /** Printable-ASCII decode of the block's extraData (builder / client tag). */
+  builder: string | null;
+  /** ISO block timestamp. */
+  blockTime: string | null;
+}
+
 export interface StatsNode {
   name: string;
   chainId: number | null;
+  /** Optional so pre-existing fixtures keep compiling. */
+  headBlock?: StatsHeadBlock;
   network: string | null;
   ip: string | null;
   coinbase: string | null;

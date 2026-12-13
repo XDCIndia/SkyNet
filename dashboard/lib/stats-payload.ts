@@ -19,7 +19,8 @@ import { nodeSourceKey, fetchManagedNodeKeys } from './node-source';
 import { env } from './env';
 import { dedupeNodes } from './stats-dedupe';
 import { listGenesisChains } from './chains';
-import type { StatsNodesPayload } from './hooks/useWebSocket';
+import { decodeExtraData } from './block-view';
+import type { StatsHeadBlock, StatsNodesPayload } from './hooks/useWebSocket';
 
 export type StatsRow = Record<string, unknown>;
 
@@ -70,8 +71,19 @@ const STATS_NODES_GENESIS_FILTER = GENESIS_CHAIN_IDS.length
 // Same queries the WS broadcast uses — keep them here so SSR and WS can
 // never drift apart.
 export const STATS_NODES_SQL =
-  `SELECT v.*, n.genesis_status FROM skynet.v_stats_nodes v
+  `SELECT v.*, n.genesis_status,
+          COALESCE(cb.miner, sb.miner) AS hb_miner,
+          COALESCE(cb.tx_count, sb.tx_count) AS hb_tx_count,
+          cb.blob_count AS hb_blob_count,
+          COALESCE(cb.gas_used, sb.gas_used) AS hb_gas_used,
+          COALESCE(cb.gas_limit, sb.gas_limit) AS hb_gas_cap,
+          cb.size_bytes AS hb_size_bytes,
+          LEFT(cb.extra_data, 66) AS hb_extra_data,
+          COALESCE(cb.timestamp, sb.block_ts) AS hb_block_ts
+     FROM skynet.v_stats_nodes v
      LEFT JOIN skynet.nodes n ON n.name = v.name AND n.chain_id = v.chain_id
+     LEFT JOIN skynet.chain_blocks cb ON cb.chain_id = v.chain_id AND cb.hash = v.block_hash
+     LEFT JOIN skynet.stats_blocks sb ON sb.chain_id = v.chain_id AND sb.hash = v.block_hash
     WHERE ${STATS_NODES_STALE_FILTER} AND ${STATS_NODES_GENESIS_FILTER}
     ORDER BY v.block_height DESC NULLS LAST, v.name ASC`;
 export const STATS_NETWORK_SQL = 'SELECT * FROM skynet.v_stats_network';
@@ -121,6 +133,24 @@ export function chainName(chainId: number): string {
     case 5151: return 'XDC Devnet';
     default:   return `Network ${chainId}`;
   }
+}
+
+/**
+ * Head-block details for the Node explorer. Block tables win (chain_blocks, else
+ * stats_blocks, via COALESCE in STATS_NODES_SQL); the node's own coinbase and
+ * gas report only fill proposer / gas used / gas limit. Unknown stays null.
+ */
+export function buildHeadBlock(row: StatsRow): StatsHeadBlock {
+  return {
+    proposer: (row.hb_miner as string | null) ?? (row.coinbase as string | null) ?? null,
+    txCount: toNumOrNull(row.hb_tx_count),
+    blobCount: toNumOrNull(row.hb_blob_count),
+    gasUsed: toNumOrNull(row.hb_gas_used) ?? toNumOrNull(row.gas_used),
+    gasLimit: toNumOrNull(row.hb_gas_cap) ?? toNumOrNull(row.gas_limit),
+    sizeBytes: toNumOrNull(row.hb_size_bytes),
+    builder: decodeExtraData(row.hb_extra_data as string | null),
+    blockTime: toIsoOrNull(row.hb_block_ts),
+  };
 }
 
 export function buildNodesMessageData(
@@ -199,6 +229,7 @@ export function buildNodesMessageData(
     lastHeartbeat: toIsoOrNull(row.last_heartbeat),
     syncPercent: toNumOrNull(row.sync_percent),
     syncTargetBlock: toNumOrNull(row.sync_target_block),
+    headBlock: buildHeadBlock(row),
   })));
 
   // #878: recompute the per-chain node/active/syncing counts from the SAME
