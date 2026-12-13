@@ -42,7 +42,7 @@ export function PqcBadgeView({ data, chainId }: { data: PqcBadgeResult | null; c
   const text = data ? data.badge : 'Unknown · Declared';
   const color = verified ? '#16a34a' : '#6b7280';
   return <Link href={`/?net=${chainId}#pqc`} prefetch={false}
-    onClick={e => { const el = document.getElementById('pqc'); if (el) { e.preventDefault(); el.scrollIntoView({ behavior: 'smooth' }); history.replaceState(null, '', `#pqc`); } }}
+    onClick={e => { const el = document.getElementById('pqc'); if (el) { e.preventDefault(); el.querySelector('details')?.setAttribute('open', ''); el.scrollIntoView({ behavior: 'smooth' }); history.replaceState(null, '', `#pqc`); } }}
     title="Post-quantum compliance: click for the evidence"
     style={{ border: `1px solid ${color}`, color, borderRadius: 999, padding: '0 7px', fontSize: 10, fontWeight: 600, whiteSpace: 'nowrap', textDecoration: 'none' }}>{text}</Link>;
 }
@@ -86,19 +86,21 @@ export function PqPanel({ chainId }: { chainId: number }) {
   const pqc = usePqc(chainId);
   const [lens, setLens] = useState<Lens>('all');
   // The panel mounts after the page loaded, so the browser's own #pqc jump has already missed it.
-  useEffect(() => { if (data && location.hash === '#pqc') document.getElementById('pqc')?.scrollIntoView(); }, [!!data]);
+  useEffect(() => { if (data && location.hash === '#pqc') { const el = document.getElementById('pqc'); el?.querySelector('details')?.setAttribute('open', ''); el?.scrollIntoView(); } }, [!!data]);
   const rows = data?.rows ?? [];
   const lenses: [Lens, string][] = [['all', 'All layers'], ['pq', 'Post-quantum'], ['classical', 'Classical'], ['unknown', 'Unknown'], ['mismatch', 'Mismatch']];
   const spec = data ? Object.entries(data.forkSpec).filter(([k]) => !k.endsWith('_SIZE_PQ')) : [];
   return (
     <section id="pqc" className="obs-canvas obs-pq" aria-label="Post-quantum status">
-      <div className="obs-canvas-heading">
+      <details>
+      <summary className="obs-canvas-heading" style={{ cursor: 'pointer' }}>
         <div>
           <p>{data ? `POST-QUANTUM STATUS · MEASURED ${data.measuredAt.slice(11, 19)} UTC` : 'POST-QUANTUM STATUS'}</p>
           <h2>Per-layer cryptography. <PqcBadgeView data={pqc} chainId={chainId} /></h2>
           <span>One card, one layer. Measured from the chain, mapped to its NIST standard. <Link href={`/network/pq-progress?net=${chainId}`}>PQ progress across chains ↗</Link></span>
         </div>
-      </div>
+        <small className="obs-pq-toggle" aria-hidden="true">Show / hide layers ▾</small>
+      </summary>
       {failed && <p className="obs-pq-note">PQ status unavailable.</p>}
       {!data && !failed && <p className="obs-pq-note">Measuring…</p>}
       {data && <>
@@ -124,6 +126,7 @@ export function PqPanel({ chainId }: { chainId: number }) {
         </div>
         {data.declared && <div className="obs-legend"><small>Declared (not measured): {Object.entries(data.declared).map(([k, v], i) => <span key={k}>{i ? ' · ' : ''}{k}={/^https:\/\//.test(v) ? <a href={v} target="_blank" rel="noopener noreferrer">{v}</a> : v}</span>)}</small></div>}
       </>}
+      </details>
     </section>
   );
 }
