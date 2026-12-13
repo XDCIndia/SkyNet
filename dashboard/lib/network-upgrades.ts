@@ -213,6 +213,38 @@ export const NETWORK_UPGRADES: NetworkSchedule[] = [
       eth('Amsterdam', 50_400, 'Glamsterdam', 'EIP-7928 block-level access lists on (go-ethereum#1653)'),
     ],
   },
+  // Chain 20250: the xpq local PQ devnet (XDCIndia/XDC-PQ-devnet networks/local). Blocks read
+  // from its genesis config; pqQCPruneBlock 16200 was added by re-running init on the live chain.
+  {
+    chainId: 20250,
+    label: 'PQ devnet 20250 (xpq local)',
+    upgrades: [
+      eth('Homestead', 1),
+      eth('EIP-150', 2),
+      eth('EIP-155 / EIP-158', 3),
+      eth('Byzantium', 4),
+      pq(xdc('PQ accounts (ML-DSA transactions + verify precompiles)', 1,
+        'Transaction type 0x50 signed with ML-DSA-44 from PQ addresses; verify precompiles 0x…0120 (ML-DSA-44), 0x…0113 (ML-DSA-65), 0x…0115 (SLH-DSA)')),
+      xdc('TIPSigning', 450),
+      xdc('TIPRandomize', 900),
+      xdc('TIPIncreaseMasternodes', 1_350),
+      xdc('Denylist / NoHalvingMNReward / XDCX / Lending / CancellationFee / TRC21Fee', 1_800),
+      eth('Constantinople / Petersburg / Istanbul', 1_800),
+      eth('Berlin / London / Paris / Shanghai', 2_250, undefined, 'Paris is a marker only'),
+      xdc('XDPoS V2 switch', 2_700),
+      xdc('Gas50x', 2_700),
+      xdc('TIPXDCXMinerDisable', 2_700),
+      xdc('TIPXDCXReceiverDisable', 2_925),
+      eth('EIP-1559 fee market', 3_150),
+      pq(xdc('PQ consensus (ML-DSA votes / QC / TC)', 3_150, 'ML-DSA-44 (FIPS 204) replaces ECDSA in votes, QCs and timeout certificates')),
+      eth('Cancun', 3_600, 'Dencun'),
+      pq(xdc('PQ QC signature pruning', 16_200,
+        'QCs carry SigRoot and the block hash leaves out QC signatures, so nodes run with --pq.qcprune can drop them after the retain window (1,800 blocks on 20250; n1 stays archive)')),
+      eth('Prague', null, 'Pectra'),
+      eth('Osaka', null, 'Fusaka'),
+      eth('Amsterdam', null, 'Glamsterdam'),
+    ],
+  },
   // 5051 genesis sets pqBlock 1801 (the shared profile says 1,800), so only that row differs.
   { chainId: 5051, label: 'XDC QNet 5051 (PQ devnet, latest private)', upgrades: LATEST_PRIVATE.map((u) => (u.pq && u.block === 1_800 ? { ...u, block: 1_801 } : u)) },
 ];

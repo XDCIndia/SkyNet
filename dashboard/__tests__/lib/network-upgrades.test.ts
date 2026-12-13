@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { LATEST_PRIVATE, NETWORK_UPGRADES, getNetworkSchedule, upgradeStatus } from '@/lib/network-upgrades';
+import { LATEST_PRIVATE, NETWORK_UPGRADES, forkStatus, getNetworkSchedule, upgradeStatus } from '@/lib/network-upgrades';
 
 describe('network upgrades', () => {
   it('derives status from the chain tip', () => {
@@ -12,6 +12,16 @@ describe('network upgrades', () => {
   it('lists Amsterdam (Glamsterdam) on net2030 at block 50,400', () => {
     const ams = getNetworkSchedule(2030)?.upgrades.find((u) => u.name === 'Amsterdam');
     expect(ams).toMatchObject({ alias: 'Glamsterdam', block: 50_400 });
+  });
+
+  it('lists PQ QC signature pruning on chain 20250 at block 16,200', () => {
+    const s = getNetworkSchedule(20250)!;
+    expect(s.isDefault).toBeUndefined();
+    expect(s.upgrades.find((u) => u.name === 'PQ QC signature pruning')).toMatchObject({ kind: 'xdc', block: 16_200, pq: true });
+    expect(s.upgrades.find((u) => u.name.startsWith('PQ consensus'))?.block).toBe(3_150);
+    expect(s.upgrades.find((u) => u.name.startsWith('PQ accounts'))?.block).toBe(1);
+    expect(forkStatus(20250, 16_199)?.next?.name).toBe('PQ QC signature pruning');
+    expect(forkStatus(20250, 16_200)?.active?.name).toBe('PQ QC signature pruning');
   });
 
   it('has unique upgrade names per network (they are React keys)', () => {
