@@ -215,3 +215,11 @@ describe('chainIdForNetworkName (#495)', () => {
     expect(chainIdForNetworkName(undefined)).toBeUndefined();
   });
 });
+
+describe('chainLabelWithId', () => {
+  it('does not repeat the id when the name already contains it', async () => {
+    const { chainLabelWithId, chainLabel } = await import('@/lib/chains');
+    expect(chainLabelWithId(5052)).toBe('XDC QNet 5052');
+    expect(chainLabelWithId(50)).toBe(`${chainLabel(50)} · 50`);
+  });
+});
