@@ -119,7 +119,7 @@ export function rowToWatch(r: any): ContractWatch {
 export function rpcUrlForChain(chainId: number): string | null {
   const { rpcEnvKey, referenceRpcUrl } = getChainConfig(chainId);
   // #1327: env var wins; a chain with a declared referenceRpcUrl falls back to it when unset;
-  // QNet chains fall back to https://<id>.xone.sh.
+  // QNet chains fall back to the gateway https://rpc.xone.sh/<id>.
   const configured = rpcEnvKey ? (env as unknown as Record<string, string | undefined>)[rpcEnvKey] || referenceRpcUrl : undefined;
   return configured || dynamicRpcUrl(chainId);
 }
