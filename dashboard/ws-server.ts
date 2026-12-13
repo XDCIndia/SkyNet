@@ -16,6 +16,7 @@ import { remoteIpFromRequest } from './lib/remote-ip';
 // buildNodesMessageData's maskIps variant in that module.)
 import {
   buildNodesMessageData,
+  withGenesisHeads,
   toIsoOrNull,
   toNumOrNull,
   STATS_NODES_SQL,
@@ -428,6 +429,8 @@ function buildBlocksMessageData(
   // outside that path omit this argument and always get a fresh computation.
   cachedTopMiners?: Record<string, Array<{ miner: string; blocks: number }>>,
 ) {
+  // #1327: genesis-declaring chains take their head from verified nodes only.
+  networkRows = withGenesisHeads(networkRows, nodeRows);
   // Group chart rows by chain (already ordered oldest -> newest by the query).
   const chartsByChain = new Map<string, StatsRow[]>();
   for (const row of chartRows) {

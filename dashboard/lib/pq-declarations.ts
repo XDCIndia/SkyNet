@@ -47,6 +47,8 @@ export interface ChainPqDecl {
   tlsProbe?: boolean;
   /** Declared activation heights shown as the panel's "Fork spec" on chains with no beacon spec (checked against `layers` in tests). */
   forkSpec?: Record<string, string>;
+  /** Declared network facts that are not a layer (transport, signature layout, validator count): shown verbatim, never measured. The spec link comes from the chain registry (`specUrl`). */
+  declared?: Record<string, string>;
   layers: Partial<Record<PqLayer, LayerDecl>>;
 }
 
@@ -54,6 +56,12 @@ export const PQ_DECLARATIONS: Record<number, ChainPqDecl> = {
   708091750: {
     chainId: 708091750, kind: 'beacon',
     rpcEnvKey: 'PQ_DEVNET2_RPC_URL', beaconEnvKey: 'PQ_DEVNET2_BEACON_URL',
+    // pq-devnet-4 (#1327), as published in the ethPandaOps spec.
+    declared: {
+      Transport: 'WOOF announce-and-pull (PUSH_PHASE=0ms, REQUEST_DELAY=0ms)',
+      Signatures: 'two-layer leanXMSS',
+      Validators: '65,536',
+    },
     layers: {
       block_signature: { scheme: 'hash-based-lean-unconfirmed' },
       validator_keys: { scheme: 'hash-based-lean-unconfirmed' },

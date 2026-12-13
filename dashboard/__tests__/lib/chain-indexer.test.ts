@@ -14,6 +14,7 @@ import {
   runChainIndexer,
   INDEXER_CONFIRMATIONS,
   INDEXED_CHAIN_IDS,
+  handleReorgIfNeeded,
   type AbiEventDef,
 } from '@/lib/chain-indexer';
 import { eventTopic0 } from '@/lib/keccak256';
@@ -379,5 +380,85 @@ describe('runChainIndexer', () => {
       (s) => s.sql.includes('last_indexed_block = $2') && s.sql.includes("status = 'ok'")
     );
     expect(cursorUpdate!.params[1]).toBe(SAFE_TIP - 100 + 25);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────
+// #1327: genesis-declaring chain (708091750 = pq-devnet-4)
+// ─────────────────────────────────────────────────────────────
+describe('genesis guard (#1327)', () => {
+  const CHAIN = 708091750;
+  const DECLARED = '0xe14f9e0b953854b4045eed01a363df9e5a6e5a90542d634be4c7f74abb019f86';
+  const rpcWithGenesis = (genesis: string | null) => (method: string, params: any[]) => {
+    if (method === 'eth_blockNumber') return { body: { result: `0x${TIP.toString(16)}` } };
+    if (method === 'eth_getBlockByNumber') {
+      const n = parseInt(params[0], 16);
+      return { body: { result: n === 0 ? (genesis ? { hash: genesis } : null) : makeBlock(n) } };
+    }
+    return { body: { result: [] } };
+  };
+  const run = (ctx: MockCtx) =>
+    runChainIndexer({ queryFn: ctx.queryFn, fetchImpl: ctx.fetchImpl, rpcUrlForChain: () => 'https://ref.example', chainIds: [CHAIN] });
+
+  it('skips indexing (and says why) when the RPC genesis is not the declared one', async () => {
+    const ctx = makeCtx({ rpcHandler: rpcWithGenesis(`0x${'1'.repeat(64)}`) });
+    const summary = await run(ctx);
+    expect(summary.errored).toBe(1);
+    expect(summary.blocksIndexed).toBe(0);
+    expect(ctx.statements.some((s) => s.sql.includes('INSERT INTO skynet.chain_blocks'))).toBe(false);
+    const err = ctx.statements.find((s) => s.sql.includes("status = 'errored'"));
+    expect(String(err!.params[1])).toContain('genesis mismatch');
+  });
+
+  it('is an errored retry (not a mismatch) when block 0 cannot be read', async () => {
+    const ctx = makeCtx({ rpcHandler: rpcWithGenesis(null) });
+    expect((await run(ctx)).errored).toBe(1);
+    expect(ctx.statements.some((s) => s.sql.includes('INSERT INTO skynet.chain_blocks'))).toBe(false);
+  });
+
+  it('indexes when block 0 matches; a cursor on an old-genesis block restarts without any DELETE', async () => {
+    const ctx = makeCtx({ cursorBlock: 13345, cursorHash: hashFor(13345), rpcHandler: rpcWithGenesis(DECLARED) });
+    const base = ctx.queryFn.getMockImplementation()!;
+    ctx.queryFn.mockImplementation(async (sql: string, params: unknown[] = []) => {
+      if (sql.includes('foreign_genesis') && sql.includes('chain_id = $1 AND number = $2')) return { rows: [{ foreign_genesis: true }] };
+      return base(sql, params);
+    });
+    const summary = await run(ctx);
+    expect(summary.errored).toBe(0);
+    expect(summary.reorgsHandled).toBe(0);
+    expect(summary.blocksIndexed).toBeGreaterThan(0);
+    expect(ctx.statements.some((s) => s.sql.includes('DELETE FROM'))).toBe(false);
+    expect(ctx.statements.some((s) => s.sql.includes('last_indexed_block = -1'))).toBe(true);
+  });
+
+  it('blocks view only reads rows at or after the declared genesis timestamp', async () => {
+    const { queryChainBlocks } = await import('@/lib/chain-indexer');
+    const db = await import('@/lib/db');
+    const spy = vi.spyOn(db, 'query').mockResolvedValue({ rows: [] } as any);
+    await queryChainBlocks(CHAIN, 10);
+    expect(String(spy.mock.calls[0]![0])).toContain('timestamp >= to_timestamp($3)');
+    expect(spy.mock.calls[0]![1]).toEqual([CHAIN, 10, 1797066000]);
+    await queryChainBlocks(50, 10);
+    expect(spy.mock.calls[1]![1]).toEqual([50, 10, null]);
+    spy.mockRestore();
+  });
+
+  it('a real reorg on a genesis chain stops at old-genesis rows and only deletes rows indexed after the genesis', async () => {
+    const stmts: Array<{ sql: string; params: unknown[] }> = [];
+    const queryFn = vi.fn(async (sql: string, params: unknown[] = []) => {
+      if (sql.includes('foreign_genesis')) return { rows: [{ hash: `0x${'9'.repeat(64)}`, foreign_genesis: true }] };
+      stmts.push({ sql, params });
+      return { rows: [] };
+    });
+    const fetchImpl = vi.fn(async () =>
+      new Response(JSON.stringify({ result: makeBlock(100) }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    const r = await handleReorgIfNeeded(queryFn as any, 'https://x', CHAIN, 100, `0x${'f'.repeat(64)}`, fetchImpl as any, 1797066000);
+    expect(r).toEqual({ cursor: 99, rewound: true });
+    const dels = stmts.filter((x) => x.sql.startsWith('DELETE'));
+    expect(dels).toHaveLength(3);
+    for (const d of dels) {
+      expect(d.sql).toContain('indexed_at >= to_timestamp($3)');
+      expect(d.params).toEqual([CHAIN, 99, 1797066000]);
+    }
   });
 });

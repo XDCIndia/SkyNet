@@ -117,9 +117,10 @@ export function rowToWatch(r: any): ContractWatch {
  * a new chain is a registry entry plus an env var, not a code change.
  */
 export function rpcUrlForChain(chainId: number): string | null {
-  const { rpcEnvKey } = getChainConfig(chainId);
+  const { rpcEnvKey, referenceRpcUrl } = getChainConfig(chainId);
   if (!rpcEnvKey) return null;
-  return (env as unknown as Record<string, string | undefined>)[rpcEnvKey] ?? null;
+  // #1327: env var wins; a chain with a declared referenceRpcUrl falls back to it when unset.
+  return (env as unknown as Record<string, string | undefined>)[rpcEnvKey] || referenceRpcUrl || null;
 }
 
 // ─────────────────────────────────────────────────────────────

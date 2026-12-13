@@ -9,6 +9,7 @@ import { PQ_DECLARATIONS, PQ_LAYERS, type ChainPqDecl, type LayerDecl, type PqLa
 import { PRECOMPILE_VECTORS } from './pq-precompile-vectors';
 import { TLS_PROXY_LABEL, HYBRID_GROUP, isFreshProbe, probeAgeMs, TLS_PROBE_STALE_AFTER_MS, type StoredProbe } from './pq-probe/classify';
 import { latestProbes } from './pq-layer-store';
+import { getChainConfig } from './chains';
 
 export type PqStatus = 'PQ' | 'PQ – non-standard params' | 'Classical' | 'Unknown';
 export type PqChip = 'PQ: consensus' | 'PQ: full' | 'Classical' | 'Unknown';
@@ -55,6 +56,8 @@ export interface PqStatusResult {
   forkSpec: Record<string, string>;
   /** Where forkSpec came from: read from the beacon API, or declared for the chain. */
   forkSpecSource: 'beacon' | 'declared' | null;
+  /** #1327: declared (never measured) network facts, e.g. transport, plus the spec link. */
+  declared?: Record<string, string>;
   measuredAt: string;
   /** Execution head block read for this measurement (null when no RPC answered). */
   headBlock?: number | null;
@@ -257,7 +260,7 @@ export function buildPqStatus(args: {
     }
   });
   return {
-    chainId, chip: chipOf(rows), rows, forkSpec: beacon?.spec ?? decl?.forkSpec ?? {}, forkSpecSource: beacon ? 'beacon' : decl?.forkSpec ? 'declared' : null, measuredAt: at, headBlock: el?.blockNumber ?? null, errors: args.errors ?? [],
+    chainId, chip: chipOf(rows), rows, forkSpec: beacon?.spec ?? decl?.forkSpec ?? {}, forkSpecSource: beacon ? 'beacon' : decl?.forkSpec ? 'declared' : null, declared: declaredFacts(chainId, decl), measuredAt: at, headBlock: el?.blockNumber ?? null, errors: args.errors ?? [],
   };
 }
 
@@ -456,13 +459,20 @@ export async function measurePrecompiles(url: string, probes: NonNullable<ChainP
   return value;
 }
 
+/** Declared facts for the panel: the declaration's own table plus the registry's spec link. */
+function declaredFacts(chainId: number, decl: ChainPqDecl | undefined): Record<string, string> | undefined {
+  const out = { ...(decl?.declared ?? {}), ...(getChainConfig(chainId).specUrl ? { Spec: getChainConfig(chainId).specUrl as string } : {}) };
+  return Object.keys(out).length ? out : undefined;
+}
+
 export async function getPqStatus(chainId: number, now = new Date()): Promise<PqStatusResult> {
   const hit = cache.get(chainId);
   if (hit && now.getTime() - hit.at < TTL_MS) return hit.value;
   const decl = PQ_DECLARATIONS[chainId];
   const errors: string[] = [];
   const beaconUrl = decl?.beaconEnvKey ? process.env[decl.beaconEnvKey]?.split(',')[0]?.trim().replace(/\/$/, '') : undefined;
-  const rpcUrl = decl?.rpcEnvKey ? process.env[decl.rpcEnvKey]?.split(',')[0]?.trim() : undefined;
+  // #1327: env var wins; a chain with a registry referenceRpcUrl falls back to it.
+  const rpcUrl = (decl?.rpcEnvKey ? process.env[decl.rpcEnvKey]?.split(',')[0]?.trim() : undefined) || getChainConfig(chainId).referenceRpcUrl || undefined;
   let beacon: BeaconMeasure | null = null;
   let el: ElMeasure | null = null;
   let beaconWhy: string | undefined;
