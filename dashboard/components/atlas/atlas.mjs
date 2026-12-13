@@ -28,9 +28,9 @@ function spark(a,color,id){
 }
 export function mount(root,source){
  const preview=!!source.sample
- let view,net,filter='',family='',metric='tx',limit=60,day=false
+ let view,net,filter='',family='',metric='tx',limit=60,day=false,auto=false
  let data,rows=[],values=[],windowBlocks=[],loading=false,disposed=false
- try{day=localStorage.getItem('sky-theme')==='light'}catch{}
+ try{day=localStorage.getItem('sky-theme')==='light';auto=!preview&&sessionStorage.getItem('sky-refresh')==='on'}catch{}
  const $=s=>root.querySelector(s)
  const url=(v,n=net,f='')=>{
   const path=['upgrades','pq-progress','detail'].includes(v)?'/network/'+(v==='detail'?'blocks':v):'/'
@@ -47,8 +47,9 @@ export function mount(root,source){
   const p=u.pathname.split('/').pop()
   const tab=p==='blocks'?'detail':p||u.searchParams.get('view')
   view=Object.hasOwn(labels,tab)?tab:'overview'
-  net=Number(u.searchParams.get('net'))||(['detail','upgrades','pq-progress'].includes(view)?50:0)
-  family=u.searchParams.get('client')||''
+  const id=Number(u.searchParams.get('net'))
+  net=Number.isSafeInteger(id)&&id>0?id:(['detail','upgrades','pq-progress'].includes(view)?50:0)
+  family=view==='nodes'?(u.searchParams.get('client')||''):''
   filter=''
   load()
   window.scrollTo(0,0)
@@ -147,13 +148,14 @@ export function mount(root,source){
   const page=view==='detail'?'blocks':view
   const classic=preview?'https://skynet.xdcindia.com'+url(view,net,family).slice(1):location.pathname+location.search+(location.search?'&':'?')+'classic=1'
   const names={...source.names}
+  if(!preview)for(const n of data.nodes||[])if(n.chainId&&!names[n.chainId])names[n.chainId]='Chain '+n.chainId
   if(net&&!names[net])names[net]='Chain '+net
   root.innerHTML=`<div id="atlas" class="${day?'day':''}"><header><div class="wrap flex"><a class="logo" href="${url('overview')}">${logo}SkyNet</a>
   <nav>${Object.keys(labels).slice(0,6).map(v=>`<a class="${page===v?'on':''}" ${page===v?'aria-current="page"':''} href="${url(v,['upgrades','pq-progress'].includes(v)?chain():net)}">${labels[v]}</a>`).join('')}</nav>
   <div class="flex end"><select id="net" aria-label="Network">${proto||view==='detail'?'':'<option value="0">All networks</option>'}${Object.entries(names).map(([id,n])=>`<option value="${Number(id)}" ${net===+id?'selected':''}>${esc(n)} · ${Number(id)}</option>`).join('')}</select><button class="btn" id="theme" aria-label="Switch color theme">${icon('theme')}</button></div></div></header>
   <div class="wrap"><div class="flex between title"><div><div class="flex"><h1>${home?'Network overview':view==='clients'?'Client diversity':labels[view]}</h1><span class="pill ${preview||data.error?'warn':''}">${preview?'Sample data':loading?'Loading':data.error?'Partial data':'Snapshot'}</span></div>
   <p>${net?name(net):'All networks'} · ${nodes?'Reporting nodes by client family':proto?'Chain ID '+chain():name(chain())+' block activity'}${preview?'':' · '+esc(source.asOf)+' UTC'}</p></div>
-  <div class="flex"><button class="btn" id="reload">${icon('reload')} Refresh</button><button class="btn" id="export">${icon('export')} Export</button></div></div>
+  <div class="flex">${preview?'':'<button class="btn" id="auto" aria-pressed="'+auto+'">Auto · '+(auto?'30s':'Off')+'</button>'}<button class="btn" id="reload">${icon('reload')} Refresh</button><button class="btn" id="export">${icon('export')} Export</button></div></div>
   ${data.error||data.nodes==null?'<p class="pad">Some observations are unavailable. Refresh to retry.</p>':''}
   ${home?stats(ns,bs):''}
   ${home||view==='clients'?`<div class="grid split">${home?chart(bs):`<section class="pad"><h2>Node share by client</h2><p>Shares represent reporting nodes, independent of stake or voting weight.</p>${[...new Set(ns.map(n=>n.family))].map(f=>{const count=ns.filter(n=>n.family===f).length;return '<div style="margin-top:15px">'+link('nodes',f+' · '+count,net,f)+'<div style="background:var(--soft);border-radius:6px"><div style="height:9px;margin-top:6px;border-radius:6px;background:var(--mint);width:'+100*count/ns.length+'%"></div></div></div>'}).join('')}</section>`}${donut(ns)}</div>`:view==='blocks'?chart(bs):''}
@@ -162,6 +164,12 @@ export function mount(root,source){
   <dialog><div class="flex between"><h2>Observation details</h2><button class="btn" aria-label="Close" id="close">${icon('close')}</button></div><dl></dl></dialog></div>`
   $('#theme').onclick=()=>{day=!day;$('#atlas').classList.toggle('day',day);try{localStorage.setItem('sky-theme',day?'light':'dark')}catch{}}
   $('#net').onchange=e=>location.href=url(view,+e.target.value)
+  if($('#auto'))$('#auto').onclick=()=>{
+   auto=!auto
+   try{sessionStorage.setItem('sky-refresh',auto?'on':'off')}catch{}
+   $('#auto').textContent='Auto · '+(auto?'30s':'Off')
+   $('#auto').setAttribute('aria-pressed',String(auto))
+  }
   $('#reload').onclick=()=>preview?load():location.reload()
   $('#export').onclick=()=>{
    const payload={sample:preview,network:net,view,nodes:ns,blocks:bs,pq:data.pq,tip:data.tip,schedule:source.schedules.find(s=>s.chainId===chain())}
@@ -193,5 +201,8 @@ export function mount(root,source){
  }
  if(preview)window.addEventListener('hashchange',navigate)
  navigate()
- return ()=>{disposed=true;window.removeEventListener('hashchange',navigate);root.replaceChildren()}
+ const timer=preview?null:setInterval(()=>{
+  if(auto&&!document.hidden&&!loading&&!filter&&!$('dialog')?.open&&!root.querySelector('input:focus,select:focus,details[open],.chart:focus,.chart:hover')&&window.scrollY<50)location.reload()
+ },30000)
+ return ()=>{clearInterval(timer);disposed=true;window.removeEventListener('hashchange',navigate);root.replaceChildren()}
 }
