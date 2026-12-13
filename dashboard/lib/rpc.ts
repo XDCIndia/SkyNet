@@ -3,7 +3,7 @@ import { parseUrlList, withFailover } from './rpc-endpoint-pool';
 import { getNodeRpcBreaker } from './outbound-breakers';
 import { CircuitState } from './circuit-breaker';
 import { guardedFetch } from './guarded-fetch';
-import { chainIdForNetworkName, getChainConfig, DEFAULT_CHAIN_ID } from './chains';
+import { chainIdForNetworkName, dynamicRpcUrl, getChainConfig, DEFAULT_CHAIN_ID } from './chains';
 
 export type XdcNetwork = 'mainnet' | 'apothem';
 
@@ -94,10 +94,10 @@ export async function rpcCallForChain(
  */
 export function chainSpecificRpcUrl(chainId: number): string | null {
   const cfg = getChainConfig(chainId);
-  if (!cfg.rpcEnvKey) return null;
-  const url = (env as unknown as Record<string, string | undefined>)[cfg.rpcEnvKey];
-  // #1327: a chain that declares a referenceRpcUrl uses it when its env var is unset.
-  return (url && (parseUrlList(url)[0] ?? url)) || cfg.referenceRpcUrl || null;
+  const url = cfg.rpcEnvKey ? (env as unknown as Record<string, string | undefined>)[cfg.rpcEnvKey] : undefined;
+  // #1327: a chain that declares a referenceRpcUrl uses it when its env var is unset;
+  // QNet chains fall back to their public https://<id>.xone.sh RPC.
+  return (url && (parseUrlList(url)[0] ?? url)) || (cfg.rpcEnvKey ? cfg.referenceRpcUrl : undefined) || dynamicRpcUrl(chainId);
 }
 
 export function getRpcUrl(network?: string | null): string {

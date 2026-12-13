@@ -19,7 +19,7 @@ import { query } from '@/lib/db';
 import { logger } from '@/lib/logger';
 import { reportJobRun } from './job-monitor';
 import { env } from './env';
-import { getChainConfig } from './chains';
+import { dynamicRpcUrl, getChainConfig } from './chains';
 import { parseHexBlockNumber } from './rpc-probes';
 /** Alert severity levels (duplicated from lib/alert-engine.ts to keep this module free of alert-engine runtime imports). */
 type AlertSeverity = 'critical' | 'warning' | 'info';
@@ -118,9 +118,10 @@ export function rowToWatch(r: any): ContractWatch {
  */
 export function rpcUrlForChain(chainId: number): string | null {
   const { rpcEnvKey, referenceRpcUrl } = getChainConfig(chainId);
-  if (!rpcEnvKey) return null;
-  // #1327: env var wins; a chain with a declared referenceRpcUrl falls back to it when unset.
-  return (env as unknown as Record<string, string | undefined>)[rpcEnvKey] || referenceRpcUrl || null;
+  // #1327: env var wins; a chain with a declared referenceRpcUrl falls back to it when unset;
+  // QNet chains fall back to https://<id>.xone.sh.
+  const configured = rpcEnvKey ? (env as unknown as Record<string, string | undefined>)[rpcEnvKey] || referenceRpcUrl : undefined;
+  return configured || dynamicRpcUrl(chainId);
 }
 
 // ─────────────────────────────────────────────────────────────

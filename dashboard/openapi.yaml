@@ -1699,6 +1699,33 @@ paths:
           description: Invalid, missing or unknown chain ID
         '502':
           description: The upstream status check failed
+  /api/v1/chain/live-metrics:
+    get:
+      summary: Get the chain's Grafana live-metrics page, if one exists
+      description: Probes https://live.xone.sh/<chainId>; url is null when no page exists. Cached 10 minutes.
+      tags: [v1]
+      security: []
+      parameters:
+        - name: chainId
+          in: query
+          required: true
+          schema: { type: integer, minimum: 1 }
+      responses:
+        '200':
+          description: Live-metrics link (url may be null)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: object
+                    properties:
+                      url: { type: string, nullable: true }
+        '400':
+          description: Missing or invalid chainId
   /api/v1/chain/pqc-badge:
     get:
       summary: Get the chain compliance badge and check history

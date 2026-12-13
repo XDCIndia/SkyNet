@@ -467,3 +467,12 @@ export function chainLabelWithId(chainId: number): string {
   const label = chainLabel(chainId);
   return new RegExp(`\\b${chainId}\\b`).test(label) ? label : `${label} · ${chainId}`;
 }
+
+/**
+ * XDC QNet networks (chain ids 5051-5099) each publish a public RPC at https://<chainId>.xone.sh.
+ * Used when a chain has no configured RPC, so new QNet networks need no registry or env change.
+ */
+export const isQnetChainId = (chainId: number): boolean => chainId >= 5051 && chainId <= 5099;
+export function dynamicRpcUrl(chainId: number): string | null {
+  return isQnetChainId(chainId) ? `https://${chainId}.xone.sh` : null;
+}
