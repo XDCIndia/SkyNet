@@ -57,6 +57,8 @@ export interface StatsHeadBlock {
   builder: string | null;
   /** ISO block timestamp. */
   blockTime: string | null;
+  /** Set when some fields come from the newest indexed block, not the exact head. */
+  fromBlock?: { number: number; head: number; fields: Array<'proposer' | 'blobs' | 'size' | 'builder'> } | null;
 }
 
 export interface StatsNode {

@@ -298,7 +298,7 @@ describe('buildNodesMessageData (nodes channel)', () => {
       lastHeartbeat: null,
       syncPercent: null,
       syncTargetBlock: null,
-      headBlock: { proposer: '0xabc', txCount: null, blobCount: null, gasUsed: null, gasLimit: null, sizeBytes: null, builder: null, blockTime: null },
+      headBlock: { proposer: '0xabc', txCount: null, blobCount: null, gasUsed: null, gasLimit: null, sizeBytes: null, builder: null, blockTime: null, fromBlock: null },
     });
   });
 
@@ -342,7 +342,7 @@ describe('buildNodesMessageData (nodes channel)', () => {
       lastHeartbeat: null,
       syncPercent: null,
       syncTargetBlock: null,
-      headBlock: { proposer: null, txCount: null, blobCount: null, gasUsed: null, gasLimit: null, sizeBytes: null, builder: null, blockTime: null },
+      headBlock: { proposer: null, txCount: null, blobCount: null, gasUsed: null, gasLimit: null, sizeBytes: null, builder: null, blockTime: null, fromBlock: null },
     });
   });
 

@@ -13,7 +13,7 @@ describe('buildHeadBlock fallback order', () => {
     });
     expect(h).toEqual({
       proposer: '0xminer', txCount: 12, blobCount: 3, gasUsed: 500, gasLimit: 1000,
-      sizeBytes: 2048, builder: 'geth/builder', blockTime: '2026-12-13T18:00:00.000Z',
+      sizeBytes: 2048, builder: 'geth/builder', blockTime: '2026-12-13T18:00:00.000Z', fromBlock: null,
     });
   });
 
@@ -21,12 +21,38 @@ describe('buildHeadBlock fallback order', () => {
     const h = buildHeadBlock({ coinbase: '0xnode', gas_used: '0', gas_limit: '14100000' });
     expect(h).toEqual({
       proposer: '0xnode', txCount: null, blobCount: null, gasUsed: 0, gasLimit: 14100000,
-      sizeBytes: null, builder: null, blockTime: null,
+      sizeBytes: null, builder: null, blockTime: null, fromBlock: null,
     });
   });
 
   it('all-null row yields all nulls', () => {
     expect(Object.values(buildHeadBlock({})).every((v) => v === null)).toBe(true);
+  });
+});
+
+describe('indexed-block fallback (head not indexed yet)', () => {
+  const base = { block_height: 1000, coinbase: '0xnode', hb_fb_miner: '0xfbminer', hb_fb_blob_count: 0, hb_fb_size_bytes: 8400, hb_fb_extra_data: hex('xone/1.0') };
+  it('uses the newest indexed block and records where it came from', () => {
+    const h = buildHeadBlock({ ...base, hb_fb_number: 997 });
+    expect(h.sizeBytes).toBe(8400);
+    expect(h.blobCount).toBe(0);
+    expect(h.builder).toBe('xone/1.0');
+    expect(h.proposer).toBe('0xfbminer');
+    expect(h.fromBlock).toEqual({ number: 997, head: 1000, fields: ['proposer', 'blobs', 'size', 'builder'] });
+    const c = headBlockCells({ ...h, txCount: 2 }, Date.now());
+    expect(c.size).toEqual({ text: '8.2 KiB', title: 'from block #997 (head #1000 not indexed yet)' });
+  });
+  it('accepts exactly 64 blocks behind, rejects 65 (falls back to coinbase / dashes)', () => {
+    expect(buildHeadBlock({ ...base, hb_fb_number: 936 }).sizeBytes).toBe(8400);
+    const far = buildHeadBlock({ ...base, hb_fb_number: 935 });
+    expect(far.sizeBytes).toBeNull();
+    expect(far.proposer).toBe('0xnode');
+    expect(far.fromBlock).toBeNull();
+  });
+  it('never uses a block newer than the head; exact head data wins and is untagged', () => {
+    expect(buildHeadBlock({ ...base, hb_fb_number: 1001 }).sizeBytes).toBeNull();
+    const h = buildHeadBlock({ ...base, hb_fb_number: 997, hb_miner: '0xexact', hb_size_bytes: 100, hb_blob_count: 1, hb_extra_data: hex('exact') });
+    expect(h).toMatchObject({ proposer: '0xexact', sizeBytes: 100, blobCount: 1, builder: 'exact', fromBlock: null });
   });
 });
 

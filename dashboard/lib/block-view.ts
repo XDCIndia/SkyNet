@@ -39,6 +39,7 @@ export interface HeadCell { text: string; title?: string }
 type HeadBlockLike = {
   proposer: string | null; txCount: number | null; blobCount: number | null; gasUsed: number | null;
   gasLimit: number | null; sizeBytes: number | null; builder: string | null; blockTime: string | null;
+  fromBlock?: { number: number; head: number; fields: string[] } | null;
 } | null | undefined;
 
 /**
@@ -57,16 +58,17 @@ export function headBlockCells(h: HeadBlockLike, nowMs: number): Record<'time' |
       title: new Date(t).toISOString().replace('T', ' ').replace(/\.\d+Z$/, ' UTC'),
     };
   }
+  const tip = (f: string) => h?.fromBlock?.fields.includes(f) ? `from block #${h.fromBlock.number} (head #${h.fromBlock.head} not indexed yet)` : undefined;
   const p = h?.proposer;
   const gu = h?.gasUsed ?? null;
   const gl = h?.gasLimit ?? null;
   return {
     time,
-    proposer: p ? { text: p.length > 14 ? `${p.slice(0, 8)}…${p.slice(-4)}` : p, title: p } : na,
-    txs: h?.txCount == null ? na : { text: `${int(h.txCount)} / ${h.blobCount == null ? '—' : int(h.blobCount)}` },
+    proposer: p ? { text: p.length > 14 ? `${p.slice(0, 8)}…${p.slice(-4)}` : p, title: tip('proposer') ? `${p} — ${tip('proposer')}` : p } : na,
+    txs: h?.txCount == null ? na : { text: `${int(h.txCount)} / ${h.blobCount == null ? '—' : int(h.blobCount)}`, title: tip('blobs') && h.blobCount != null ? `blobs ${tip('blobs')}` : undefined },
     gasUsage: gu == null ? na : { text: gl != null && gl > 0 ? `${int(gu)} (${((gu / gl) * 100).toFixed(1)}%)` : int(gu) },
-    builder: h?.builder ? { text: h.builder.trim().slice(0, 24) || '—', title: h.builder } : na,
+    builder: h?.builder ? { text: h.builder.trim().slice(0, 24) || '—', title: tip('builder') ?? h.builder } : na,
     gasLimit: gl == null ? na : { text: int(gl) },
-    size: h?.sizeBytes == null ? na : { text: `${(h.sizeBytes / 1024).toFixed(1)} KiB` },
+    size: h?.sizeBytes == null ? na : { text: `${(h.sizeBytes / 1024).toFixed(1)} KiB`, title: tip('size') },
   };
 }
