@@ -1,6 +1,6 @@
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
-import { matches, clientMark, chainMark, interval, countBy, selectNodes, status } from '@/components/atlas/atlas.mjs'
+import { hasSource, matches, clientMark, chainMark, interval, countBy, selectNodes, status } from '@/components/atlas/atlas.mjs'
 
 const names=['xOne','xOne (Rust)','xOne (C++)','xOne (TS)','xOne (Py)','XDC','Geth','Reth','Erigon','Nethermind','Besu','Unknown','Other']
 test('canonical brands only, including every current xOne language',()=>{
@@ -55,4 +55,11 @@ test('explorer search keeps heights exact and handles missing fields',()=>{
  assert.ok(matches(node,'mumbai'))
  assert.ok(matches(node,'XONE'))
  assert.ok(!matches(node,'<script>'))
+})
+
+test('source coverage distinguishes attribution from protection',()=>{
+ for(const kind of ['schedule','issue','declared','measured'])assert.ok(hasSource({source:{kind}}))
+ for(const kind of ['none','unknown','',undefined])assert.ok(!hasSource({source:{kind}}))
+ assert.ok(!hasSource(null))
+ assert.ok(!hasSource({}))
 })

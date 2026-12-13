@@ -50,10 +50,13 @@ export function matches(item,term){
  return String(item.number)===q.replace(/^#/,'').replaceAll(',','')||
   [item.hash,item.miner].some(v=>v?.toLowerCase().includes(q))
 }
+export function hasSource(cell){
+ return ['measured','declared','issue','schedule'].includes(cell?.source?.kind)
+}
 export function mount(root,source){
  const preview=!!source.sample
  const v3=location.pathname.replace(/\/$/,'')==='/v3'
- let view,net,filter='',family='',metric='tx',limit=60,day=true,auto=false
+ let compareId,layer,view,net,filter='',family='',metric='tx',limit=60,day=true,auto=false
  let data,rows=[],values=[],windowBlocks=[],loading=false,disposed=false
  try{day=localStorage.getItem('sky-theme')!=='dark';auto=!preview&&(v3?sessionStorage.getItem('sky-refresh')!=='off':sessionStorage.getItem('sky-refresh')==='on')}catch{}
  const $=s=>root.querySelector(s)
@@ -77,6 +80,8 @@ export function mount(root,source){
  function navigate(){
   const u=new URL(preview?location.hash.slice(1)||'/':location.pathname+location.search,'https://skynet.xdcindia.com')
   const p=v3?'':u.pathname.split('/').pop()
+  compareId=Number(u.searchParams.get('compare'))
+  layer=u.searchParams.get('layer')
   const tab=p==='blocks'?'detail':p||u.searchParams.get('view')
   view=Object.hasOwn(labels,tab)?tab:'overview'
   const raw=u.searchParams.get('net')??((v3||preview)?'50':'')
@@ -96,12 +101,17 @@ export function mount(root,source){
  async function load(){
   if(!preview&&loading)return
   loading=true
-  if(preview)data=source.sample(chain())
+  if(preview){
+   data=source.sample(chain())
+   data.chains=Object.keys(source.names).map(id=>({chainId:+id,label:source.names[id],...source.samplePq(+id)}))
+  }
   else{
    data={nodes:source.nodes,blocks:[],pq:null,tip:null}
    if(view==='overview'||view==='pq-progress'){
     data.pqLoading=true
     api('chain/pq-progress').then(result=>{
+     data.chains=result.chains
+     data.checkedAt=result.checkedAt
      data.pq=result.chains.find(c=>c.chainId===chain())
      data.pqPartial=!!result.errors?.length
     }).catch(()=>{data.pqError=true}).finally(()=>{
@@ -139,7 +149,7 @@ export function mount(root,source){
    <a href="${url('nodes',chain())}">Avg. RPC latency<b>${num(mean(latency))}${latency.length?' ms':''}</b></a>
    <a href="${url('nodes')}">Active nodes<b>${data.nodes==null?'—':num(ns.filter(n=>status(n)==='Active').length)}</b></a>
   </section>
-  <div class="grid telemetry">${health(ns)}<section id="quantum" class="pad" aria-live="polite">${quantum()}</section></div>
+  <div class="grid telemetry">${activity(ns,bs)}<section id="quantum" class="pad" aria-live="polite">${quantum()}</section></div>
   <form class="flex lookup" role="search">${icon('search')}<input type="search" maxlength="128" aria-label="Search blocks, producers, nodes or clients" placeholder="Block number, hash, producer, node or client" ${loading?'disabled':''}><button class="btn" ${loading?'disabled':''}>Search</button></form>
   <p class="scope">${network(chain())} · ${bs.length} recent blocks · ${net?'Selected network':'All networks'} · ${data.nodes==null?'Nodes unavailable':ns.length+' reporting nodes'}</p>
   <div id="results" aria-live="polite"></div>
@@ -184,26 +194,61 @@ export function mount(root,source){
    return '<tr>'+fields.map(v=>'<td>'+v+'</td>').join('')+'</tr>'
   }).join(''))
  }
+ function activity(ns,bs){
+  const recent=bs.slice(0,48).reverse()
+  const peak=Math.max(1,...recent.map(b=>b.txCount??0))
+  const online=ns.filter(n=>n.active).length
+  const count=recent.filter(b=>b.txCount!=null).length
+  return `<section class="pulse pad">
+   <div class="flex between"><h2>Block activity</h2>${link('blocks','Explore blocks →',chain())}</div>
+   <div class="flex between"><span class="pulseNumber">${count?num(recent.reduce((n,b)=>n+(b.txCount??0),0)):'—'}</span><span>Transactions · ${count} of ${recent.length} blocks</span></div>
+   <div class="columns" role="group" aria-label="Recent blocks, oldest first">${recent.map((b,i)=>`<button data-block="${i}" style="--h:${b.txCount==null?0:Math.max(2,b.txCount/peak*100)}%" aria-label="Block ${num(b.number)}, ${num(b.txCount)} transactions" title="#${num(b.number)} · ${num(b.txCount)} tx"></button>`).join('')||'<span>No recent blocks</span>'}</div>
+   <div class="flex between"><span>${time(recent[0]?.timestamp)} UTC</span><span>${time(recent.at(-1)?.timestamp)} UTC</span></div>
+   <a class="online flex between" href="${url('nodes')}"><span>Nodes online${net?'':' · All networks'}</span><b>${data.nodes==null?'Unavailable':num(online)+' / '+num(ns.length)} →</b></a>
+  </section>`
+ }
+ const questions={accounts:'How do users sign transactions?',consensus:'How do validators sign blocks and votes?',oldKeys:'Can users retire older keys?',apps:'Can wallets and contracts verify new signatures?',data:'How are data commitments protected?',proofs:'Which assumptions do proofs depend on?',bridges:'How are cross-chain messages verified?',network:'How are peer and RPC connections protected?'}
+ const keys=Object.keys(dimensions)
+ const stage=c=>c?.stage||(data.pqLoading?'Loading':data.pqError?'Unavailable':'No data')
+ const kind=c=>({measured:'Measured',schedule:'Schedule',declared:'Declaration',issue:'Proposal'})[c?.source?.kind]||'No source'
+ const badge=c=>`<span class="stage ${c?.source?.kind==='measured'?'observed':c?.source?.kind==='schedule'?'planned':c?.stage&&c.stage!=='Not tracked'?'reported':''}">${esc(stage(c))}</span>`
+ const pqNotice=()=>data.pqError?'Evidence unavailable. Refresh to retry.':data.pqPartial?'Some inputs failed. Check each source before using these stages.':data.pqLoading?'Loading network evidence…':preview?'Illustrative stages · Sample data':data.checkedAt?'Checked '+esc(new Date(data.checkedAt).toUTCString()):'Check the source for each stage.'
  function quantum(){
   const pq=data.pq
-  const state=data.pqLoading?'Loading':data.pqError?'Unavailable':'No evidence'
-  const next=pq?.next
-  return `<div class="flex between"><h2>Quantum readiness</h2>${link('pq-progress','All 8 dimensions →',chain())}</div>
-   <p>${name(chain())} · ${data.pqPartial?'Some measurements are unavailable. Check the source for each stage.':'A scheduled upgrade does not confirm activation.'}</p>
-   <div class="layers">${['accounts','consensus'].map(k=>{
+  return `<div class="flex between"><h2>Quantum readiness</h2>${link('pq-progress','Compare networks →',chain())}</div>
+   <p>${name(chain())} · ${pqNotice()}</p>
+   <div class="summaryRows">${['accounts','consensus','oldKeys'].map(k=>{
     const c=pq?.cells?.[k]
-    return `<div><div class="flex between"><b>${dimensions[k]}</b><span class="pill neutral">${esc(c?.stage||state)}</span></div>
-      <p>${esc(c?.detail||(k==='accounts'?'How users sign transactions.':'How validators sign blocks and votes.'))}</p>
-      <small>${esc(c?.basis||c?.source?.label||'')}</small></div>`
+    return `<a class="summaryRow" href="${esc(url('pq-progress',chain())+'&layer='+k)}"><span>${dimensions[k]}</span><small>${esc(kind(c))}</small>${badge(c)}</a>`
    }).join('')}</div>
-   ${next?link('upgrades',next.title+' · #'+num(next.block)+' · '+next.status,chain()):''}
-   <div class="flex compare">${link('overview','XDC Mainnet',50)}${link('overview','QNet',5051)}${link('overview','PQ Devnet 1',701522068)}</div>`
+   <div class="flex between coverage"><span>Sources available</span><div class="ticks">${keys.map(k=>`<i class="${hasSource(pq?.cells?.[k])?'filled':''}" title="${dimensions[k]} · ${esc(stage(pq?.cells?.[k]))}"></i>`).join('')}</div>
+   <b>${pq?keys.filter(k=>hasSource(pq.cells?.[k])).length+' / 8':'—'}</b></div>`
+ }
+ function evidence(cell,id){
+  const src=cell?.source
+  const issue=src?.issue
+  const target=Number.isSafeInteger(issue)?'https://github.com/XDCIndia/SkyNet/issues/'+issue:src?.kind==='schedule'?url('upgrades',id):src?.href?.startsWith('/network/')?src.href:''
+  return `<div><b>${name(id)}</b><p>${esc(cell?.detail||'No observation is available for this dimension.')}</p>
+   <small>${esc(cell?.basis||kind(cell))}</small> ${target?`<a class="link" href="${esc(target)}">${esc(src.label||'View source')} ↗</a>`:esc(src?.label||'')}</div>`
+ }
+ function comparison(){
+  const candidates=(data.chains||[]).filter(row=>row.chainId!==chain())
+  const peer=candidates.find(row=>row.chainId===compareId)||candidates.find(row=>row.chainId===(chain()===50?5051:50))||candidates[0]
+  const pq=data.pq
+  const next=pq?.next
+  const cell=c=>`<div>${badge(c)}<small>${esc(kind(c))}</small></div>`
+  return `<section class="comparison">
+    <div class="pad flex between"><div><h2>Compare networks</h2><p>${pqNotice()}</p></div>
+    ${peer?`<label>Compare with <select id="peer">${candidates.map(row=>`<option value="${Number(row.chainId)}" ${row===peer?'selected':''}>${esc(row.label||source.names[row.chainId])} · ${Number(row.chainId)}</option>`).join('')}</select></label>`:''}</div>
+    <div class="pair pairHead"><span>Dimension</span>${network(chain())}${peer?network(peer.chainId):'No comparison'}</div>
+    ${keys.map(k=>`<details ${layer===k?'open':''}><summary class="pair"><strong>${dimensions[k]}</strong>${cell(pq?.cells?.[k])}${cell(peer?.cells?.[k])}</summary>
+      <div class="pair explain"><b>${questions[k]}</b>${evidence(pq?.cells?.[k],chain())}${peer?evidence(peer.cells?.[k],peer.chainId):''}</div></details>`).join('')}
+    <div class="pad"><h2>How to read the evidence</h2><p>Measured shows what SkyNet observed. A schedule names an activation block. A declaration or proposal describes intent. A devnet result applies only to that network. Missing evidence leaves the status unknown.</p>
+    ${next?link('upgrades','Next for '+(source.names[chain()]||chain())+' · '+next.title+' · #'+num(next.block),chain()):''}
+    ${preview?'':'<a class="link" href="/api/v1/chain/pq-progress">Inspect source data ↗</a>'}</div></section>`
  }
  function protocol(){
-  if(view==='pq-progress')return '<section class="pq"><div class="pad"><h2>'+network(chain())+' · Post-quantum evidence</h2><p>Review account signatures, validator votes and key migration on '+name(chain())+'. Devnet results apply only to that chain.</p></div>'+Object.entries(dimensions).map(([k,title])=>{
-   const cell=data.pq?.cells?.[k]
-   return `<details><summary>${title} <span class="pill ${!cell||cell.stage==='Not tracked'?'neutral':''}">${esc(cell?.stage||(data.pqLoading?'Loading':data.pqError?'Unavailable':'No data'))}</span></summary><p>${esc(cell?.detail||'No evidence available in this snapshot.')}</p><small>${esc([cell?.basis,cell?.source?.label].filter(Boolean).join(' · '))}</small> ${Number.isSafeInteger(cell?.source?.issue)?'<a class="link" href="https://github.com/XDCIndia/SkyNet/issues/'+cell.source.issue+'">Source issue #'+cell.source.issue+'</a>':''}</details>`
-  }).join('')+'</section>'
+  if(view==='pq-progress')return comparison()
   const schedule=source.schedules.find(s=>s.chainId===chain())
   return '<section class="fork"><div class="pad"><h2>'+network(chain())+' · Fork schedule</h2><p>Observed tip · '+num(data.tip)+'</p></div>'+(schedule?table(['Upgrade','Activation block','Status','Notes'],schedule.upgrades.map(u=>'<tr><td>'+esc(u.name)+'</td><td>'+num(u.block)+'</td><td><span class="pill '+(u.block==null||data.tip==null?'neutral':u.block>data.tip?'warn':'')+'">'+(u.block==null?'Unscheduled':data.tip==null?'Tip unknown':u.block<=data.tip?'Reached':'Scheduled')+'</span></td><td>'+esc(u.note||u.alias)+'</td></tr>').join('')):'<p class="pad">No explicit schedule for this chain.</p>')+'</section>'
  }
@@ -220,8 +265,8 @@ export function mount(root,source){
   root.innerHTML=`<div id="atlas" class="${day?'day':''}"><header><div class="wrap flex"><a class="logo" href="${url('overview')}"><img src="${esc(source.marks.wordmark)}" alt="XDC Network" width="100" height="32">SkyNet</a>
   <nav aria-label="Main navigation">${Object.keys(labels).slice(0,6).map(v=>`<a class="${page===v?'on':''}" ${page===v?'aria-current="page"':''} href="${url(v,['upgrades','pq-progress'].includes(v)?chain():net)}">${labels[v]}</a>`).join('')}</nav>
   <div class="flex end"><div class="picker">${net?mark(chainMark(source.symbols[net]),source.names[net]):''}<select id="net" aria-label="Network">${proto||view==='detail'?'':'<option value="0">All networks</option>'}${Object.entries(names).map(([id,n])=>`<option value="${Number(id)}" ${net===+id?'selected':''}>${esc(n)} · ${Number(id)}</option>`).join('')}</select></div><button class="btn" id="theme" aria-label="Switch color theme">${icon('theme')}</button></div></div></header>
-  <div class="wrap"><div class="flex between title"><div><div class="flex"><h1>${home?'Network overview':view==='clients'?'Client diversity':view==='nodes'?'Node explorer':view==='pq-progress'?'Quantum readiness':view==='upgrades'?'Network upgrades':labels[view]}</h1><span class="pill ${preview||data.error||data.nodes==null?'warn':''}">${preview?'Sample data':loading?'Loading':data.error||data.nodes==null?'Partial data':'Snapshot'}</span></div>
-  <p class="${preview?'':'stamp'}">${net?name(net):'All networks'} · ${nodes?'Reporting nodes by client family':proto?'Chain ID '+chain():home?'Recent observations':name(chain())+' block activity'}${preview?'':' · '+esc(source.asOf)+' UTC'}</p></div>
+  <div class="wrap"><div class="flex between title"><div><div class="flex"><h1>${home&&net?name(net):home?'Network overview':view==='clients'?'Client diversity':view==='nodes'?'Node explorer':view==='pq-progress'?'Quantum readiness':view==='upgrades'?'Network upgrades':labels[view]}</h1><span class="pill ${preview||data.error||data.nodes==null?'warn':''}">${preview?'Sample data':loading?'Loading':data.error||data.nodes==null?'Partial data':'Snapshot'}</span></div>
+  <p class="${preview?'':'stamp'}">${home&&net?'Chain '+chain():net?name(net):'All networks'} · ${nodes?'Reporting nodes by client family':proto?'Chain ID '+chain():home?'Network overview':name(chain())+' block activity'}${preview?'':' · '+esc(source.asOf)+' UTC'}</p></div>
   <div class="flex">${preview?'':'<button class="btn" id="auto" aria-pressed="'+auto+'">Auto · '+(auto?'30s':'Off')+'</button>'}<button class="btn" id="reload">${icon('reload')} Refresh</button><button class="btn" id="export">${icon('export')} Export</button></div></div>
   ${data.error||data.nodes==null?'<p class="pad">Some observations are unavailable. Refresh to retry.</p>':''}
   ${home?stats(ns,bs):view==='nodes'?`<div class="grid split fleet"><section class="pad"><h2>Reporting networks</h2>${countBy(ns,'chainId').map(([id,count])=>`<a class="networkRow flex between" href="${esc(url('nodes',id,family))}">${network(id)}<b>${count} ${count===1?'node':'nodes'}</b></a>`).join('')||'<p>No nodes found</p>'}</section>${health(ns)}</div>`:''}
@@ -240,7 +285,7 @@ export function mount(root,source){
   }
   $('#reload').onclick=()=>preview?load():location.reload()
   $('#export').onclick=()=>{
-   const payload={sample:preview,network:net,view,nodes:ns,blocks:bs,pq:data.pq,tip:data.tip,schedule:source.schedules.find(s=>s.chainId===chain())}
+   const payload={sample:preview,network:net,view,nodes:ns,blocks:bs,pq:data.pq,checkedAt:data.checkedAt,comparison:view==='pq-progress'?data.chains?.find(c=>c.chainId===Number($('#peer')?.value)):undefined,tip:data.tip,schedule:source.schedules.find(s=>s.chainId===chain())}
    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)],{type:'application/json'}));a.download='skynet-'+view+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
   }
   if(!home&&$('input'))$('input').oninput=e=>{filter=e.target.value;$('#list').innerHTML=listing()}
@@ -283,6 +328,13 @@ export function mount(root,source){
    input.oninput=search
    form.onsubmit=e=>{e.preventDefault();search();(results.querySelector('button')||input).focus()}
   }
+  if($('.columns'))$('.columns').onclick=e=>{
+   const bar=e.target.closest('[data-block]')
+   if(bar)inspect(bs[Math.min(48,bs.length)-1-Number(bar.dataset.block)])
+  }
+  if($('#peer'))$('#peer').onchange=e=>{
+   location.href=url('pq-progress',chain())+'&compare='+Number(e.target.value)
+  }
   if($('.matrix'))$('.matrix').onclick=e=>{
    const b=e.target.closest('[data-node]')
    if(b)inspect(ns[+b.dataset.node])
@@ -324,7 +376,7 @@ export function mount(root,source){
  if(preview)window.addEventListener('hashchange',navigate)
  navigate()
  const timer=preview?null:setInterval(()=>{
-  if(auto&&!data.pqLoading&&!document.hidden&&!loading&&!filter&&!$('dialog')?.open&&!root.querySelector('input:focus,select:focus,details[open],.chart:focus,.chart:hover')&&window.scrollY<50)location.reload()
+  if(auto&&!data.pqLoading&&!document.hidden&&!loading&&!filter&&!$('dialog')?.open&&!root.querySelector('button:focus,a:focus,input:focus,select:focus,details[open],.chart:focus,.chart:hover')&&window.scrollY<50)location.reload()
  },30000)
  return ()=>{clearInterval(timer);disposed=true;window.removeEventListener('hashchange',navigate);root.replaceChildren()}
 }
