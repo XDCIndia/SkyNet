@@ -482,7 +482,7 @@ export default function PeersPage() {
             </button>
             <button
               onClick={() => router.push('/peers/intelligence')}
-              className="flex items-center gap-2 px-4 py-2 bg-[var(--purple)]/10 hover:bg-[var(--purple)]/20 text-[var(--purple)] rounded-xl text-sm transition-colors"
+              className="flex items-center gap-2 px-4 py-2 bg-[var(--purple)]/10 hover:bg-[var(--purple)]/20 text-[var(--text-primary)] rounded-xl text-sm transition-colors"
             >
               <GitFork className="w-4 h-4" />
               Intelligence

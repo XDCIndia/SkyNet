@@ -6,13 +6,12 @@ const paths={
  close:'M6 6l12 12M18 6 6 18'
 }
 const icon=k=>`<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[k]}"/></svg>`
-const logo='<svg width="38" height="38" viewBox="0 0 40 40" aria-hidden="true"><g transform="rotate(-32,20,20)" fill="var(--mint)"><path d="M4 17a16 16 0 0 1 31-3L4 20zM36 23A16 16 0 0 1 5 26l31-6z"/><path d="M0 23 40 15 36 18 2 25z"/></g></svg>'
 const esc=v=>String(v??'—').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';')
 const num=v=>v==null||!Number.isFinite(Number(v))?'—':Number(v).toLocaleString('en-US',{maximumFractionDigits:2})
 const short=s=>!s?'—':esc(s.length>19?s.slice(0,9)+'…'+s.slice(-6):s)
 const time=s=>s&&Number.isFinite(Date.parse(s))?new Date(s).toISOString().slice(11,19):'—'
 const palette=['var(--mint)','#52b7ee','#2dc7a4','#f7b752','#f4879b','#57bdd0','#94ca78','#c597e0']
-const labels={overview:'Explorer',nodes:'Nodes',blocks:'Blocks',clients:'Clients',upgrades:'Upgrades','pq-progress':'PQ progress',detail:'Block details'}
+const labels={overview:'Network',nodes:'Nodes',blocks:'Blocks',clients:'Clients',upgrades:'Upgrades','pq-progress':'Quantum',detail:'Block details'}
 const dimensions={accounts:'Accounts',consensus:'Consensus',oldKeys:'Old keys',apps:'Applications',data:'Data',proofs:'Proofs',bridges:'Bridges',network:'Network'}
 const mean=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:null
 // Only canonical labels from SkyNet's client parser can select an asset.
@@ -53,17 +52,18 @@ export function matches(item,term){
 }
 export function mount(root,source){
  const preview=!!source.sample
+ const v3=location.pathname.replace(/\/$/,'')==='/v3'
  let view,net,filter='',family='',metric='tx',limit=60,day=true,auto=false
  let data,rows=[],values=[],windowBlocks=[],loading=false,disposed=false
- try{day=localStorage.getItem('sky-theme')!=='dark';auto=!preview&&sessionStorage.getItem('sky-refresh')==='on'}catch{}
+ try{day=localStorage.getItem('sky-theme')!=='dark';auto=!preview&&(v3?sessionStorage.getItem('sky-refresh')!=='off':sessionStorage.getItem('sky-refresh')==='on')}catch{}
  const $=s=>root.querySelector(s)
  const url=(v,n=net,f='')=>{
   const path=['upgrades','pq-progress','detail'].includes(v)?'/network/'+(v==='detail'?'blocks':v):'/'
   const query=new URLSearchParams()
-  if(n)query.set('net',n)
-  if(path==='/'&&v!=='overview')query.set('view',v)
+  if(n||v3||preview)query.set('net',n)
+  if((v3||path==='/')&&v!=='overview')query.set('view',v)
   if(f)query.set('client',f)
-  return (preview?'#':'')+path+(query.size?'?'+query:'')
+  return (preview?'#':'')+(v3?'/v3':path)+(query.size?'?'+query:'')
  }
  const name=id=>esc(source.names[id]||(id==null?'Unknown network':'Chain '+id))
  const mark=(key,label)=>{
@@ -76,10 +76,10 @@ export function mount(root,source){
  const link=(v,t,n=net,f='')=>`<a class="link" href="${esc(url(v,n,f))}">${esc(t)}</a>`
  function navigate(){
   const u=new URL(preview?location.hash.slice(1)||'/':location.pathname+location.search,'https://skynet.xdcindia.com')
-  const p=u.pathname.split('/').pop()
+  const p=v3?'':u.pathname.split('/').pop()
   const tab=p==='blocks'?'detail':p||u.searchParams.get('view')
   view=Object.hasOwn(labels,tab)?tab:'overview'
-  const raw=u.searchParams.get('net')||''
+  const raw=u.searchParams.get('net')??((v3||preview)?'50':'')
   const id=/^\d+$/.test(raw)?Number(raw):0
   net=Number.isSafeInteger(id)&&id>0?id:(['detail','upgrades','pq-progress'].includes(view)?50:0)
   family=view==='nodes'?(u.searchParams.get('client')||''):''
@@ -99,10 +99,21 @@ export function mount(root,source){
   if(preview)data=source.sample(chain())
   else{
    data={nodes:source.nodes,blocks:[],pq:null,tip:null}
+   if(view==='overview'||view==='pq-progress'){
+    data.pqLoading=true
+    api('chain/pq-progress').then(result=>{
+     data.pq=result.chains.find(c=>c.chainId===chain())
+     data.pqPartial=!!result.errors?.length
+    }).catch(()=>{data.pqError=true}).finally(()=>{
+     data.pqLoading=false
+     if(disposed)return
+     if(view==='overview'&&$('#quantum'))$('#quantum').innerHTML=quantum()
+     if(view==='pq-progress')render()
+    })
+   }
    if(!['nodes','clients'].includes(view))render()
    try{
-    if(view==='pq-progress')data.pq=(await api('chain/pq-progress')).chains.find(c=>c.chainId===chain())
-    else if(view==='upgrades')data.tip=(await api('stats/chain-tip?chainId='+chain())).lastBlockNumber
+    if(view==='upgrades')data.tip=(await api('stats/chain-tip?chainId='+chain())).lastBlockNumber
     else if(['overview','blocks','detail'].includes(view))data.blocks=(await api('chain/blocks?chainId='+chain()+'&limit=150')).blocks||[]
    }catch{data.error=true}
   }
@@ -114,23 +125,25 @@ export function mount(root,source){
   const counts={Active:0,Syncing:0,Inactive:0}
   for(const node of ns)counts[status(node)]++
   return `<section class="pad health"><div class="flex between"><h2>Node health</h2>${view==='nodes'?'<small>'+esc(family||source.names[net]||'All networks')+'</small>':link('nodes','View nodes')}</div>
-  <div class="total"><b>${data.nodes==null?'—':counts.Active+counts.Syncing}</b><span> / ${ns.length} online</span></div>
-  <div class="matrix" style="--cols:${Math.min(17,Math.max(8,Math.ceil(ns.length/4)))}">${ns.slice(0,136).map((n,i)=>`<button class="${status(n)}" data-node="${i}" title="${esc(n.name)} · ${status(n)}" aria-label="Inspect ${esc(n.name)}, ${status(n)}"></button>`).join('')||'<p>No nodes in this sample</p>'}</div>
+  <div class="total"><b>${data.nodes==null?'—':counts.Active+counts.Syncing}</b><span> / ${data.nodes==null?'—':ns.length} online</span></div>
+  <div class="matrix" tabindex="0" style="--cols:${Math.min(17,Math.max(8,Math.ceil(ns.length/4)))}">${ns.slice(0,136).map((n,i)=>`<button class="${status(n)}" data-node="${i}" title="${esc(n.name)} · ${status(n)}" aria-label="Inspect ${esc(n.name)}, ${status(n)}"></button>`).join('')||(data.nodes==null?'<p>Node data unavailable</p>':'<p>No reporting nodes</p>')}</div>
   ${ns.length>136?link('nodes','See all '+ns.length+' nodes'):''}
   <div class="key flex between">${['Active','Syncing','Inactive'].map(s=>`<span><i class="${s}"></i>${s} <b>${counts[s]}</b></span>`).join('')}</div></section>`
  }
  function stats(ns,bs){
   const times=bs.slice(0,30).map((b,i)=>bs[i+1]?interval(b,bs[i+1]):null).filter(v=>v!=null)
   const latency=ns.filter(n=>n.active&&n.chainId===chain()&&n.latencyMs!=null).map(n=>n.latencyMs)
-  return `<form class="flex lookup" role="search">${icon('search')}<input type="search" maxlength="128" aria-label="Search blocks, producers, nodes or clients" placeholder="Block number, hash, producer, node or client" ${loading?'disabled':''}><button class="btn" ${loading?'disabled':''}>Search</button></form>
-  <p class="scope">${network(chain())} · ${bs.length} recent blocks · ${net?'Selected network':'All networks'} · ${data.nodes==null?'Nodes unavailable':ns.length+' reporting nodes'}</p>
-  <div id="results" aria-live="polite"></div>
-  <section class="readings">
+  return `  <section class="readings">
    <a href="${url('detail',chain())}">Latest block<b>${bs.length?'#':''}${num(bs[0]?.number)}</b></a>
    <a href="${url('blocks',chain())}">Avg. block time<b>${num(mean(times))}${times.length?' s':''}</b></a>
    <a href="${url('nodes',chain())}">Avg. RPC latency<b>${num(mean(latency))}${latency.length?' ms':''}</b></a>
    <a href="${url('nodes')}">Active nodes<b>${data.nodes==null?'—':num(ns.filter(n=>status(n)==='Active').length)}</b></a>
-  </section>`
+  </section>
+  <div class="grid telemetry">${health(ns)}<section id="quantum" class="pad" aria-live="polite">${quantum()}</section></div>
+  <form class="flex lookup" role="search">${icon('search')}<input type="search" maxlength="128" aria-label="Search blocks, producers, nodes or clients" placeholder="Block number, hash, producer, node or client" ${loading?'disabled':''}><button class="btn" ${loading?'disabled':''}>Search</button></form>
+  <p class="scope">${network(chain())} · ${bs.length} recent blocks · ${net?'Selected network':'All networks'} · ${data.nodes==null?'Nodes unavailable':ns.length+' reporting nodes'}</p>
+  <div id="results" aria-live="polite"></div>
+`
  }
  function chart(bs){
   windowBlocks=bs.slice(0,limit).reverse()
@@ -171,10 +184,25 @@ export function mount(root,source){
    return '<tr>'+fields.map(v=>'<td>'+v+'</td>').join('')+'</tr>'
   }).join(''))
  }
+ function quantum(){
+  const pq=data.pq
+  const state=data.pqLoading?'Loading':data.pqError?'Unavailable':'No evidence'
+  const next=pq?.next
+  return `<div class="flex between"><h2>Quantum readiness</h2>${link('pq-progress','All 8 dimensions →',chain())}</div>
+   <p>${name(chain())} · ${data.pqPartial?'Some measurements are unavailable. Check the source for each stage.':'A scheduled upgrade does not confirm activation.'}</p>
+   <div class="layers">${['accounts','consensus'].map(k=>{
+    const c=pq?.cells?.[k]
+    return `<div><div class="flex between"><b>${dimensions[k]}</b><span class="pill neutral">${esc(c?.stage||state)}</span></div>
+      <p>${esc(c?.detail||(k==='accounts'?'How users sign transactions.':'How validators sign blocks and votes.'))}</p>
+      <small>${esc(c?.basis||c?.source?.label||'')}</small></div>`
+   }).join('')}</div>
+   ${next?link('upgrades',next.title+' · #'+num(next.block)+' · '+next.status,chain()):''}
+   <div class="flex compare">${link('overview','XDC Mainnet',50)}${link('overview','QNet',5051)}${link('overview','PQ Devnet 1',701522068)}</div>`
+ }
  function protocol(){
-  if(view==='pq-progress')return '<section class="pq"><div class="pad"><h2>'+network(chain())+' · Post-quantum evidence</h2><p>Select a dimension to inspect the evidence for ' +name(chain())+'.</p></div>'+Object.entries(dimensions).map(([k,title])=>{
+  if(view==='pq-progress')return '<section class="pq"><div class="pad"><h2>'+network(chain())+' · Post-quantum evidence</h2><p>Review account signatures, validator votes and key migration on '+name(chain())+'. Devnet results apply only to that chain.</p></div>'+Object.entries(dimensions).map(([k,title])=>{
    const cell=data.pq?.cells?.[k]
-   return `<details><summary>${title} <span class="pill ${!cell||cell.stage==='Not tracked'?'neutral':''}">${esc(cell?.stage||(loading?'Loading':'No data'))}</span></summary><p>${esc(cell?.detail||'No evidence available in this snapshot.')}</p><small>${esc(cell?.source?.label||cell?.basis||'')}</small></details>`
+   return `<details><summary>${title} <span class="pill ${!cell||cell.stage==='Not tracked'?'neutral':''}">${esc(cell?.stage||(data.pqLoading?'Loading':data.pqError?'Unavailable':'No data'))}</span></summary><p>${esc(cell?.detail||'No evidence available in this snapshot.')}</p><small>${esc([cell?.basis,cell?.source?.label].filter(Boolean).join(' · '))}</small> ${Number.isSafeInteger(cell?.source?.issue)?'<a class="link" href="https://github.com/XDCIndia/SkyNet/issues/'+cell.source.issue+'">Source issue #'+cell.source.issue+'</a>':''}</details>`
   }).join('')+'</section>'
   const schedule=source.schedules.find(s=>s.chainId===chain())
   return '<section class="fork"><div class="pad"><h2>'+network(chain())+' · Fork schedule</h2><p>Observed tip · '+num(data.tip)+'</p></div>'+(schedule?table(['Upgrade','Activation block','Status','Notes'],schedule.upgrades.map(u=>'<tr><td>'+esc(u.name)+'</td><td>'+num(u.block)+'</td><td><span class="pill '+(u.block==null||data.tip==null?'neutral':u.block>data.tip?'warn':'')+'">'+(u.block==null?'Unscheduled':data.tip==null?'Tip unknown':u.block<=data.tip?'Reached':'Scheduled')+'</span></td><td>'+esc(u.note||u.alias)+'</td></tr>').join('')):'<p class="pad">No explicit schedule for this chain.</p>')+'</section>'
@@ -184,15 +212,15 @@ export function mount(root,source){
   const bs=data.blocks,home=view==='overview',nodes=['nodes','clients'].includes(view),proto=['pq-progress','upgrades'].includes(view)
   rows=nodes?ns:home?bs.slice(0,6):bs
   const page=view==='detail'?'blocks':view
-  document.title='SkyNet · '+labels[view]+' · '+(source.names[net]||'All networks')
-  const classic=preview?'https://skynet.xdcindia.com'+url(view,net,family).slice(1):location.pathname+location.search+(location.search?'&':'?')+'classic=1'
+  document.title=labels[view]+' · '+(source.names[net]||'All networks')+' | XDC SkyNet'
+  const classic=v3?('/?net='+chain()+'&classic=1'):preview?'https://skynet.xdcindia.com'+url(view,net,family).slice(1):location.pathname+location.search+(location.search?'&':'?')+'classic=1'
   const names={...source.names}
   for(const n of data.nodes||[])if(n.chainId&&!names[n.chainId])names[n.chainId]='Chain '+n.chainId
   if(net&&!names[net])names[net]='Chain '+net
-  root.innerHTML=`<div id="atlas" class="${day?'day':''}"><header><div class="wrap flex"><a class="logo" href="${url('overview')}">${logo}SkyNet</a>
+  root.innerHTML=`<div id="atlas" class="${day?'day':''}"><header><div class="wrap flex"><a class="logo" href="${url('overview')}"><img src="${esc(source.marks.wordmark)}" alt="XDC Network" width="100" height="32">SkyNet</a>
   <nav aria-label="Main navigation">${Object.keys(labels).slice(0,6).map(v=>`<a class="${page===v?'on':''}" ${page===v?'aria-current="page"':''} href="${url(v,['upgrades','pq-progress'].includes(v)?chain():net)}">${labels[v]}</a>`).join('')}</nav>
   <div class="flex end"><div class="picker">${net?mark(chainMark(source.symbols[net]),source.names[net]):''}<select id="net" aria-label="Network">${proto||view==='detail'?'':'<option value="0">All networks</option>'}${Object.entries(names).map(([id,n])=>`<option value="${Number(id)}" ${net===+id?'selected':''}>${esc(n)} · ${Number(id)}</option>`).join('')}</select></div><button class="btn" id="theme" aria-label="Switch color theme">${icon('theme')}</button></div></div></header>
-  <div class="wrap"><div class="flex between title"><div><div class="flex"><h1>${home?'Network explorer':view==='clients'?'Client diversity':view==='nodes'?'Node explorer':view==='pq-progress'?'Quantum readiness':view==='upgrades'?'Network upgrades':labels[view]}</h1><span class="pill ${preview||data.error||data.nodes==null?'warn':''}">${preview?'Sample data':loading?'Loading':data.error||data.nodes==null?'Partial data':'Snapshot'}</span></div>
+  <div class="wrap"><div class="flex between title"><div><div class="flex"><h1>${home?'Network overview':view==='clients'?'Client diversity':view==='nodes'?'Node explorer':view==='pq-progress'?'Quantum readiness':view==='upgrades'?'Network upgrades':labels[view]}</h1><span class="pill ${preview||data.error||data.nodes==null?'warn':''}">${preview?'Sample data':loading?'Loading':data.error||data.nodes==null?'Partial data':'Snapshot'}</span></div>
   <p class="${preview?'':'stamp'}">${net?name(net):'All networks'} · ${nodes?'Reporting nodes by client family':proto?'Chain ID '+chain():home?'Recent observations':name(chain())+' block activity'}${preview?'':' · '+esc(source.asOf)+' UTC'}</p></div>
   <div class="flex">${preview?'':'<button class="btn" id="auto" aria-pressed="'+auto+'">Auto · '+(auto?'30s':'Off')+'</button>'}<button class="btn" id="reload">${icon('reload')} Refresh</button><button class="btn" id="export">${icon('export')} Export</button></div></div>
   ${data.error||data.nodes==null?'<p class="pad">Some observations are unavailable. Refresh to retry.</p>':''}
@@ -296,7 +324,7 @@ export function mount(root,source){
  if(preview)window.addEventListener('hashchange',navigate)
  navigate()
  const timer=preview?null:setInterval(()=>{
-  if(auto&&!document.hidden&&!loading&&!filter&&!$('dialog')?.open&&!root.querySelector('input:focus,select:focus,details[open],.chart:focus,.chart:hover')&&window.scrollY<50)location.reload()
+  if(auto&&!data.pqLoading&&!document.hidden&&!loading&&!filter&&!$('dialog')?.open&&!root.querySelector('input:focus,select:focus,details[open],.chart:focus,.chart:hover')&&window.scrollY<50)location.reload()
  },30000)
  return ()=>{clearInterval(timer);disposed=true;window.removeEventListener('hashchange',navigate);root.replaceChildren()}
 }

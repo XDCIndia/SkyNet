@@ -4,8 +4,7 @@
 -- using the canonical pg_dump flags:
 --   pg_dump -U skynet -d skynet --schema-only --no-owner --no-privileges --schema=skynet
 --
--- Migration status at regeneration (read-only check): 207 applied, 0 pending;
--- latest applied migration: 303_stats_nodes_fresh_head.
+-- Updated from the PostgreSQL 16 migration-smoke diff in run 49102790076.
 -- Regenerate after any schema-changing migration:
 --   1. Build/apply migrations on a clean DB: npm run db:migrate
 --   2. Dump: npm run schema:dump (or equivalent pg_dump with the flags above)
@@ -1323,7 +1322,12 @@ CREATE TABLE skynet.chain_blocks (
     tx_count integer DEFAULT 0 NOT NULL,
     gas_used numeric(78,0),
     indexed_at timestamp with time zone DEFAULT now() NOT NULL,
-    size_bytes integer
+    size_bytes integer,
+    gas_limit bigint,
+    blob_count smallint,
+    extra_data text,
+    slot bigint,
+    cl_size_bytes integer
 );
 
 
@@ -5510,6 +5514,42 @@ ALTER SEQUENCE skynet.penalty_events_id_seq OWNED BY skynet.penalty_events.id;
 -- Name: price_deviation_history; Type: TABLE; Schema: skynet; Owner: -
 --
 
+CREATE TABLE skynet.pq_probe_results (
+    id bigint NOT NULL,
+    chain_id bigint NOT NULL,
+    layer text NOT NULL,
+    region text DEFAULT 'default'::text NOT NULL,
+    target_label text NOT NULL,
+    probed_at timestamp with time zone DEFAULT now() NOT NULL,
+    ok boolean NOT NULL,
+    result jsonb DEFAULT '{}'::jsonb NOT NULL,
+    CONSTRAINT pq_probe_results_layer_check CHECK ((layer = 'rpc_tls'::text))
+);
+CREATE SEQUENCE skynet.pq_probe_results_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+ALTER SEQUENCE skynet.pq_probe_results_id_seq OWNED BY skynet.pq_probe_results.id;
+CREATE TABLE skynet.pqc_badge_checks (
+    id bigint NOT NULL,
+    chain_id bigint NOT NULL,
+    checked_at timestamp with time zone DEFAULT now() NOT NULL,
+    block_from bigint,
+    block_to bigint,
+    badge text NOT NULL,
+    verification text NOT NULL,
+    results jsonb DEFAULT '{}'::jsonb NOT NULL,
+    CONSTRAINT pqc_badge_checks_verification_check CHECK ((verification = ANY (ARRAY['verified'::text, 'declared'::text])))
+);
+CREATE SEQUENCE skynet.pqc_badge_checks_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+ALTER SEQUENCE skynet.pqc_badge_checks_id_seq OWNED BY skynet.pqc_badge_checks.id;
 CREATE TABLE skynet.price_deviation_history (
     id bigint NOT NULL,
     asset text NOT NULL,
@@ -8584,6 +8624,8 @@ ALTER TABLE ONLY skynet.penalty_events ALTER COLUMN id SET DEFAULT nextval('skyn
 -- Name: price_deviation_history id; Type: DEFAULT; Schema: skynet; Owner: -
 --
 
+ALTER TABLE ONLY skynet.pq_probe_results ALTER COLUMN id SET DEFAULT nextval('skynet.pq_probe_results_id_seq'::regclass);
+ALTER TABLE ONLY skynet.pqc_badge_checks ALTER COLUMN id SET DEFAULT nextval('skynet.pqc_badge_checks_id_seq'::regclass);
 ALTER TABLE ONLY skynet.price_deviation_history ALTER COLUMN id SET DEFAULT nextval('skynet.price_deviation_history_id_seq'::regclass);
 
 
@@ -10209,6 +10251,10 @@ ALTER TABLE ONLY skynet.penalty_events
 -- Name: price_deviation_history price_deviation_history_pkey; Type: CONSTRAINT; Schema: skynet; Owner: -
 --
 
+ALTER TABLE ONLY skynet.pq_probe_results
+    ADD CONSTRAINT pq_probe_results_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY skynet.pqc_badge_checks
+    ADD CONSTRAINT pqc_badge_checks_pkey PRIMARY KEY (id);
 ALTER TABLE ONLY skynet.price_deviation_history
     ADD CONSTRAINT price_deviation_history_pkey PRIMARY KEY (id);
 
@@ -12404,6 +12450,8 @@ CREATE INDEX idx_penalty_events_type ON skynet.penalty_events USING btree (event
 -- Name: idx_price_deviation_history_asset_time; Type: INDEX; Schema: skynet; Owner: -
 --
 
+CREATE INDEX idx_pq_probe_results_chain_layer_time ON skynet.pq_probe_results USING btree (chain_id, layer, probed_at DESC);
+CREATE INDEX idx_pqc_badge_checks_chain_time ON skynet.pqc_badge_checks USING btree (chain_id, checked_at DESC);
 CREATE INDEX idx_price_deviation_history_asset_time ON skynet.price_deviation_history USING btree (asset, checked_at DESC);
 
 

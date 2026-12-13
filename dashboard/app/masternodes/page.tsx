@@ -669,7 +669,7 @@ export default function MasternodesPage() {
                   }`}
                 >
                   {tab?.charAt(0).toUpperCase() + tab.slice(1)}
-                  <span className="ml-2 text-xs opacity-60">
+                  <span className="ml-2 text-xs">
                     {tab === 'active' ? stats?.totalActive : 
                      tab === 'standby' ? stats?.totalStandby : 
                      tab === 'penalized' ? stats?.totalPenalized :
@@ -787,7 +787,7 @@ export default function MasternodesPage() {
             </div>
 
             {/* Desktop table — hidden below md */}
-            <div className="hidden md:block overflow-x-auto">
+            <div role="region" aria-label="Masternodes, scroll horizontally" ref={enableTableScroll} className="hidden md:block overflow-x-auto">
               <table className="w-full min-w-[800px]">
                 <thead>
                   <tr className="border-b border-[var(--border-input)]">
@@ -1261,4 +1261,15 @@ function toXdcAddress(address: string): string {
     return 'xdc' + address.slice(2);
   }
   return address;
+}
+
+// Focus only the overflow container. Arrow keys then scroll the native table.
+function enableTableScroll(element: HTMLDivElement | null) {
+  if (!element) return;
+  const check = () => { element.tabIndex = element.scrollWidth > element.clientWidth ? 0 : -1; };
+  const observer = new ResizeObserver(check);
+  observer.observe(element);
+  if (element.firstElementChild) observer.observe(element.firstElementChild);
+  check();
+  return () => observer.disconnect();
 }
