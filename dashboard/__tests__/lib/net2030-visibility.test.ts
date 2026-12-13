@@ -120,21 +120,8 @@ describe('G1 validator set', () => {
 });
 
 describe('G2 fork registry', () => {
-  it('2030 at head 102,953: active Amsterdam (50,400), nothing next', () => {
-    const s = forkStatus(2030, 103_977)!;
-    expect(s.active?.name).toBe('Amsterdam');
-    expect(s.active?.block).toBe(50_400);
-    expect(s.next).toBeNull();
-    expect(s.amsterdamBlock).toBe(50_400);
-  });
-  it('2030 at block 6,500: active Prague (6,300), next Osaka (6,750)', () => {
-    const s = forkStatus(2030, 6_500)!;
-    expect(s.active?.name).toBe('Prague');
-    expect(s.next?.name).toBe('Osaka');
-    expect(s.next?.block).toBe(6_750);
-  });
   it('unknown tip => no claim; unknown private chain => default profile (#1269); mainnet has no Amsterdam block', () => {
-    expect(forkStatus(2030, null)).toMatchObject({ active: null, next: null });
+    expect(forkStatus(999999, null)).toMatchObject({ active: null, next: null });
     expect(forkStatus(999999, 1)).toMatchObject({ label: 'Default: latest private', amsterdamBlock: null });
     expect(forkStatus(50, 1)!.amsterdamBlock).toBeNull();
   });

@@ -24,14 +24,11 @@ describe('XDC observatory server rendering', () => {
     expect(html).not.toContain('<iframe');
   });
 
-  it('labels Net2040 as a private test chain and never fabricates a healthy empty fleet', () => {
-    const html = renderToStaticMarkup(<Observatory initialData={null} initialScope={2040} />);
-    expect(html).toContain('XDC Net2040');
-    expect(html).toContain('Private test chain');
-    expect(html).toContain('not XDC Mainnet');
+  it('never fabricates a healthy empty fleet and hides retired chains from the selector', () => {
+    const html = renderToStaticMarkup(<Observatory initialData={null} initialScope={50} />);
     expect(html).toContain('Waiting for reporting nodes.');
     expect(html).toContain('Waiting for measured block samples.');
-    expect(html).toContain('href="/stats?net=2040"');
+    for (const id of [2030, 2040, 34093]) expect(html).not.toContain(`value="${id}"`);
   });
 
   it('keeps Mainnet and Apothem identity distinct', () => {

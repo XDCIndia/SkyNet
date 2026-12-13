@@ -162,64 +162,6 @@ const REGISTRY: Record<number, ChainConfig> = {
     features: { xdpos: true, masternodes: true, explorer: false },
     favourite: true,
   },
-  // #826: favourite per the repo owner's explicit list, but with no
-  // authoritative name/explorer/symbol source found in this repo or its
-  // docs. Rather than fabricate branding (a wrong explorer link is worse
-  // than none — see fallbackConfig()), this gets pinned ordering and a
-  // slightly friendlier label than a totally unknown chain, nothing more.
-  // Update this entry in place if/when real branding is confirmed.
-  34093: {
-    chainId: 34093,
-    network: 'chain-34093',
-    name: 'XDC Network 34093',
-    symbol: 'XDC',
-    rpcEnvKey: '',
-    epochLength: 900,
-    quorum: 73,
-    masternodeCount: 108,
-    explorerBaseUrl: null,
-    // Not verified — same reasoning as the 5151 entry above: no rpcEnvKey,
-    // no endpoint to check these against, so `constantsVerified` stays
-    // absent and these render as 'registry_unverified' (an inherited guess
-    // that happens to be written down), never 'registry_verified'.
-    features: { xdpos: true, masternodes: true, explorer: false },
-    favourite: true,
-  },
-  // #1192: net2030, the modern-geth XDC test chain (6 seated masternodes).
-  // masternodeCount/quorum are the live-seated set (XDPoS_getMasternodesByNumber
-  // on the public RPC, 2026-10-20); epochLength is NOT confirmed, so
-  // constantsVerified stays absent.
-  2030: {
-    chainId: 2030,
-    network: 'chain-2030',
-    name: 'XDC Net2030',
-    symbol: 'XDC',
-    rpcEnvKey: 'XDC_NET2030_RPC_URL',
-    epochLength: 900,
-    quorum: 4,
-    masternodeCount: 6,
-    explorerBaseUrl: null,
-    features: { xdpos: true, masternodes: true, explorer: false },
-    masternodeSnapshotRpc: true,
-    favourite: false,
-  },
-  // net2040, the modern-geth XDC private test chain that replaced net2030
-  // (11 seated masternodes, quorum 8). epochLength 900 matches the chain
-  // config; constantsVerified stays absent until checked over RPC.
-  2040: {
-    chainId: 2040,
-    network: 'chain-2040',
-    name: 'XDC Net2040',
-    symbol: 'XDC',
-    rpcEnvKey: 'XDC_NET2040_RPC_URL',
-    epochLength: 900,
-    quorum: 8,
-    masternodeCount: 11,
-    explorerBaseUrl: null,
-    features: { xdpos: true, masternodes: true, explorer: false },
-    masternodeSnapshotRpc: true,
-    favourite: false,
-  },
   // XDC QNet devnet 5051 (XDPoS V2, PQ hybrid QC from block 2700). 4 genesis
   // masternodes, epoch 900 (genesis config). Needs a registry entry so that
   // /api/v1/chain/blocks and /block accept the id and the indexer follows it.
@@ -229,6 +171,61 @@ const REGISTRY: Record<number, ChainConfig> = {
     name: 'XDC QNet',
     symbol: 'XDC',
     rpcEnvKey: 'XDC_QNET5051_RPC_URL',
+    epochLength: 900,
+    quorum: 3,
+    masternodeCount: 4,
+    explorerBaseUrl: null,
+    features: { xdpos: true, masternodes: true, explorer: false },
+    favourite: true,
+  },
+  // XDC xOne PQ devnets: 5052 = xone-rs pq-lab (95.217.56.168), 5053 = xone
+  // pq-devnet N1 nodes; 5054/5055 are reserved (no nodes yet). No RPC known
+  // (rpcEnvKey ''), constants not verified (constantsVerified absent).
+  5052: {
+    chainId: 5052,
+    network: 'chain-5052',
+    name: 'XDC DevNet 5052',
+    symbol: 'XDC',
+    rpcEnvKey: '',
+    epochLength: 900,
+    quorum: 3,
+    masternodeCount: 4,
+    explorerBaseUrl: null,
+    features: { xdpos: true, masternodes: true, explorer: false },
+    favourite: true,
+  },
+  5053: {
+    chainId: 5053,
+    network: 'chain-5053',
+    name: 'XDC DevNet 5053',
+    symbol: 'XDC',
+    rpcEnvKey: '',
+    epochLength: 900,
+    quorum: 3,
+    masternodeCount: 4,
+    explorerBaseUrl: null,
+    features: { xdpos: true, masternodes: true, explorer: false },
+    favourite: true,
+  },
+  5054: {
+    chainId: 5054,
+    network: 'chain-5054',
+    name: 'XDC DevNet 5054',
+    symbol: 'XDC',
+    rpcEnvKey: '',
+    epochLength: 900,
+    quorum: 3,
+    masternodeCount: 4,
+    explorerBaseUrl: null,
+    features: { xdpos: true, masternodes: true, explorer: false },
+    favourite: true,
+  },
+  5055: {
+    chainId: 5055,
+    network: 'chain-5055',
+    name: 'XDC DevNet 5055',
+    symbol: 'XDC',
+    rpcEnvKey: '',
     epochLength: 900,
     quorum: 3,
     masternodeCount: 4,
@@ -431,3 +428,10 @@ export function chainIdForNetworkName(
 export function chainLabel(chainId: number): string {
   return getChainConfig(chainId).name;
 }
+
+/**
+ * Chains retired from SkyNet's network lists. Registry entries are gone, but
+ * nodes may still report these ids; selectors/chip lists filter them out.
+ * Node DB rows are intentionally kept.
+ */
+export const HIDDEN_CHAIN_IDS: readonly number[] = [2030, 2040, 34093];

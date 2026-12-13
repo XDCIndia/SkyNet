@@ -4,8 +4,6 @@
  * XDC activates every fork by BLOCK NUMBER. Sources, read 2026-10-19:
  *   - Chains 50 / 51 / 551 / 5551: XDCIndia/go-ethereum `params/config.go`
  *     (XDC*ChainConfig) and `consensus/XDPoS/network_constants.go`.
- *   - Chain 2030 (net2030): its genesis, as tabulated in
- *     XDCIndia/go-ethereum#1656; Amsterdam per #1653.
  * Update this file when a fork block changes on go-ethereum main.
  */
 
@@ -132,34 +130,6 @@ export const NETWORK_UPGRADES: NetworkSchedule[] = [
     ],
   },
   {
-    chainId: 2040,
-    label: 'Network 2040',
-    upgrades: [
-      eth('Homestead', 1),
-      eth('EIP-150', 2),
-      eth('EIP-155 / EIP-158', 3),
-      eth('Byzantium / Constantinople / Petersburg / Istanbul', 4),
-      xdc('TIPSigning', 1_800),
-      xdc('TIPRandomize', 3_600),
-      xdc('TIPIncreaseMasternodes', 5_400),
-      xdc('Denylist / NoHalvingMNReward / XDCX / Lending / CancellationFee / TRC21Fee', 7_200),
-      eth('Berlin / London / Paris / Shanghai', 9_000, undefined, 'Paris is a marker only'),
-      xdc('XDPoS V2 switch', 10_800),
-      xdc('Gas50x', 10_800),
-      xdc('TIPXDCXMinerDisable', 10_800),
-      xdc('TIPXDCXReceiverDisable', 11_700),
-      eth('EIP-1559 fee market', 12_600),
-      xdc('Gas2500x', 12_600),
-      eth('Cancun', 14_400, 'Dencun'),
-      xdc('DynamicGasLimit', 16_200),
-      xdc('TIPUpgradeReward', 16_200),
-      xdc('TIPUpgradePenalty', 16_200),
-      eth('Prague', 18_000, 'Pectra'),
-      eth('Osaka', 19_800, 'Fusaka'),
-      eth('Amsterdam', 21_600, 'Glamsterdam'),
-    ],
-  },
-  {
     chainId: 551,
     label: 'XDC Devnet 551',
     upgrades: [
@@ -188,29 +158,6 @@ export const NETWORK_UPGRADES: NetworkSchedule[] = [
       xdc('TIPUpgradeReward / TIPUpgradePenalty', 50_000),
       eth('Osaka', null, 'Fusaka'),
       eth('Amsterdam', null, 'Glamsterdam', 'Sealers run the legacy dev-upgrade line; replace them first'),
-    ],
-  },
-  {
-    chainId: 2030,
-    label: 'Network 2030',
-    upgrades: [
-      eth('Frontier → Byzantium', 0),
-      xdc('TIPSigning / TIPRandomize / … / TIPNoHalvingMNReward', 450),
-      xdc('TIPXDCX / Lending / CancellationFee / TRC21Fee', 1_350),
-      xdc('XDPoS V2 switch', 2_700),
-      eth('Berlin / London / Shanghai', 3_150, undefined, 'Paris is a marker only'),
-      xdc('Gas50x', 3_150),
-      xdc('TIPXDCXMinerDisable', 3_300),
-      xdc('TIPXDCXReceiverDisable', 3_400),
-      eth('EIP-1559 fee market', 3_600),
-      xdc('Gas2500x', 3_600),
-      eth('Cancun', 4_050, 'Dencun'),
-      xdc('DynamicGasLimit', 4_500),
-      xdc('TIPUpgradeReward', 4_950),
-      xdc('TIPUpgradePenalty', 5_400),
-      eth('Prague', 6_300, 'Pectra'),
-      eth('Osaka', 6_750, 'Fusaka'),
-      eth('Amsterdam', 50_400, 'Glamsterdam', 'EIP-7928 block-level access lists on (go-ethereum#1653)'),
     ],
   },
   // Chain 20250: the xpq local PQ devnet (XDCIndia/XDC-PQ-devnet networks/local). Blocks read

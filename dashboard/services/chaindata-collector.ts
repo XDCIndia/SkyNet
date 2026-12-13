@@ -9,7 +9,8 @@ let _boot: NodeJS.Timeout | null = null;
 let _running = false;
 
 export async function collectOnce(): Promise<void> {
-  const chainIds = (process.env.CHAINDATA_CHAIN_IDS || '2040').split(',').map(Number).filter(Number.isFinite);
+  const chainIds = (process.env.CHAINDATA_CHAIN_IDS || '').split(',').filter(Boolean).map(Number).filter(Number.isFinite);
+  if (chainIds.length === 0) return; // opt-in: set CHAINDATA_CHAIN_IDS
   const { rows } = await query(
     `SELECT id::text AS id, name, COALESCE(NULLIF(node_ip::text,''), host(ipv4)) AS ip
        FROM skynet.nodes WHERE chain_id = ANY($1::bigint[]) AND last_seen > now() - interval '1 day'`,

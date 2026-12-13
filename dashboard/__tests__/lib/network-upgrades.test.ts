@@ -9,11 +9,6 @@ describe('network upgrades', () => {
     expect(upgradeStatus(51, 50)).toBe('scheduled');
   });
 
-  it('lists Amsterdam (Glamsterdam) on net2030 at block 50,400', () => {
-    const ams = getNetworkSchedule(2030)?.upgrades.find((u) => u.name === 'Amsterdam');
-    expect(ams).toMatchObject({ alias: 'Glamsterdam', block: 50_400 });
-  });
-
   it('lists PQ QC signature pruning on chain 20250 at block 16,200', () => {
     const s = getNetworkSchedule(20250)!;
     expect(s.isDefault).toBeUndefined();
@@ -67,8 +62,9 @@ describe('network upgrades', () => {
     });
 
     it('explicit entries win over the default; 5051 uses the profile as its own entry', () => {
-      expect(getNetworkSchedule(2040)?.isDefault).toBeUndefined();
-      expect(getNetworkSchedule(2030)!.upgrades).not.toBe(LATEST_PRIVATE);
+      expect(getNetworkSchedule(20250)?.isDefault).toBeUndefined();
+      expect(getNetworkSchedule(20250)!.upgrades).not.toBe(LATEST_PRIVATE);
+      for (const id of [2030, 2040]) expect(getNetworkSchedule(id)?.isDefault).toBe(true); // retired: no dedicated schedule
       expect(getNetworkSchedule(5051)!.upgrades.filter((u) => u.pq).map((u) => u.block)).toEqual([1_801, 2_700]); // genesis pqBlock 1801; rest of the profile unchanged
       expect(getNetworkSchedule(5051)!.upgrades).toHaveLength(LATEST_PRIVATE.length);
       expect(getNetworkSchedule(5051)?.isDefault).toBeUndefined();

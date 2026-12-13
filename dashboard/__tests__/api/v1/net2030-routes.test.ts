@@ -37,32 +37,6 @@ afterEach(() => {
 });
 
 describe('G1 GET /api/v1/stats/xdpos-panel?chainId=2030', () => {
-  it('returns a measured validator set (6) and liveQuorum 4 of 6, matching the RPC list', async () => {
-    const fetchMock = vi.fn(async (_url: string, init: { body: string }) => {
-      const { method } = JSON.parse(init.body);
-      const result = method === 'XDPoS_getMasternodesByNumber' ? NET2030_MASTERNODES : null;
-      return { ok: true, status: 200, json: async () => ({ result }) } as Response;
-    });
-    vi.stubGlobal('fetch', fetchMock);
-    mockQuery.mockResolvedValueOnce({
-      active: '6', standby: '0', penalized: '0', epoch: 114, as_of: '2026-10-20T00:00:00Z',
-      addresses: NET2030_MASTERNODES.masternodes,
-    });
-
-    const res = await panelGet(createMockRequest('GET', '/api/v1/stats/xdpos-panel?chainId=2030'));
-    const { data } = await res.json();
-
-    expect(data.validatorSet.measured).toBe(true);
-    expect(data.validatorSet.value.active).toBe(6);
-    expect(data.validatorSet.value.addresses).toEqual(NET2030_MASTERNODES.masternodes);
-    expect(data.liveQuorum.measured).toBe(true);
-    expect(data.liveQuorum.value).toMatchObject({ masternodeCount: 6, quorum: 4, blockNumber: 102953 });
-    // the snapshot read is scoped to chain 2030, never mainnet
-    expect(mockQuery.mock.calls[0][1]).toEqual([2030]);
-    // every RPC call went to chain 2030's own endpoint
-    expect(fetchMock.mock.calls.every((c) => c[0] === 'http://167.235.13.113:8530')).toBe(true);
-  });
-
   it('is unmeasured (with a reason) when no snapshot rows exist yet', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ result: null }) }) as Response));
     mockQuery.mockResolvedValueOnce({ active: '0', standby: '0', penalized: '0', epoch: null, as_of: null, addresses: null });
@@ -73,17 +47,6 @@ describe('G1 GET /api/v1/stats/xdpos-panel?chainId=2030', () => {
 });
 
 describe('G2 GET /api/v1/stats/forks', () => {
-  it('2030: Amsterdam active, Prague 6,300 and Osaka 6,750 in the schedule', async () => {
-    mockQuery.mockResolvedValueOnce({ tip: '102953' });
-    const { data } = await (await forksGet(createMockRequest('GET', '/api/v1/stats/forks?chainId=2030'))).json();
-    expect(data.active).toMatchObject({ name: 'Amsterdam', block: 50400 });
-    expect(data.next).toBeNull();
-    const by = Object.fromEntries(data.schedule.map((u: any) => [u.name, u]));
-    expect(by.Prague).toMatchObject({ block: 6300, status: 'active' });
-    expect(by.Osaka).toMatchObject({ block: 6750, status: 'active' });
-    expect(mockQuery.mock.calls[0][1]).toEqual([2030]);
-  });
-
   it('no stats_blocks rows -> no active fork claimed', async () => {
     mockQuery.mockResolvedValueOnce(undefined);
     const { data } = await (await forksGet(createMockRequest('GET', '/api/v1/stats/forks?chainId=2030'))).json();
@@ -109,36 +72,13 @@ describe('G2 GET /api/v1/stats/forks', () => {
 });
 
 describe('G3 GET /api/v1/stats/bal-presence', () => {
-  it('blocks >= 50,400 show BAL, blocks < 50,400 show pre-fork', async () => {
-    mockQuery.mockResolvedValueOnce([
-      { block_number: '102953', has_bal: true, bal_hash: '0xabc' },
-      { block_number: '50400', has_bal: true, bal_hash: '0xdef' },
-      { block_number: '50399', has_bal: false, bal_hash: null },
-      { block_number: '50336', has_bal: false, bal_hash: null },
-    ]);
-    const { data } = await (await balGet(createMockRequest('GET', '/api/v1/stats/bal-presence?chainId=2030&limit=200'))).json();
-    expect(data.amsterdamBlock).toBe(50400);
-    expect(data.blocks.map((b: any) => b.state)).toEqual(['present', 'present', 'pre-fork', 'pre-fork']);
-    expect(data.summary).toEqual({ present: 2, missing: 0, 'pre-fork': 2 });
-    expect(mockQuery.mock.calls[0][1]).toEqual([2030, 200]);
-  });
-
-  it('a post-fork header without the field is reported missing, never present', async () => {
-    mockQuery.mockResolvedValueOnce([{ block_number: '60000', has_bal: false, bal_hash: null }]);
-    const { data } = await (await balGet(createMockRequest('GET', '/api/v1/stats/bal-presence?chainId=2030'))).json();
-    expect(data.blocks[0].state).toBe('missing');
-  });
-
   it('chains without an Amsterdam block return null data and read nothing', async () => {
     const { data } = await (await balGet(createMockRequest('GET', '/api/v1/stats/bal-presence?chainId=50'))).json();
     expect(data).toBeNull();
     expect(mockQuery).not.toHaveBeenCalled();
   });
 
-  it('caps limit and rejects a bad chainId', async () => {
-    mockQuery.mockResolvedValueOnce([]);
-    await balGet(createMockRequest('GET', '/api/v1/stats/bal-presence?chainId=2030&limit=999999'));
-    expect(mockQuery.mock.calls[0][1]).toEqual([2030, 1000]);
+  it('rejects a bad chainId', async () => {
     expect((await balGet(createMockRequest('GET', '/api/v1/stats/bal-presence?chainId=x'))).status).toBe(400);
   });
 });

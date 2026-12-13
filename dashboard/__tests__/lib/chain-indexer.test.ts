@@ -27,7 +27,7 @@ describe('INDEXED_CHAIN_IDS default (#826)', () => {
     expect([...INDEXED_CHAIN_IDS].sort((a, b) => a - b)).toEqual(
       [...FAVOURITE_CHAIN_IDS].sort((a, b) => a - b)
     );
-    expect(INDEXED_CHAIN_IDS).toContain(34093);
+    expect(INDEXED_CHAIN_IDS).toContain(5052);
     expect(INDEXED_CHAIN_IDS).toContain(5151);
   });
 });

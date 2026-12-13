@@ -209,7 +209,7 @@ describe('networkConsistency', () => {
   it('is "consistent" when the reported network agrees with the registered chain id', () => {
     expect(networkConsistency(makeNode({ chainId: 50, network: 'mainnet' }))).toBe('consistent');
     expect(networkConsistency(makeNode({ chainId: 51, network: 'apothem' }))).toBe('consistent');
-    expect(networkConsistency(makeNode({ chainId: 34093, network: 'chain-34093' }))).toBe('consistent');
+    expect(networkConsistency(makeNode({ chainId: 5052, network: 'chain-5052' }))).toBe('consistent');
   });
 
   it('is "mismatched" when a registered chain id disagrees with the reported network', () => {
