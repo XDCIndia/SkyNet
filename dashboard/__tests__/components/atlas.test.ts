@@ -1,6 +1,6 @@
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
-import { stageTone, hasSource, matches, clientMark, chainMark, interval, countBy, selectNodes, status } from '@/components/atlas/atlas.mjs'
+import { rowPage, stageTone, hasSource, matches, clientMark, chainMark, interval, countBy, selectNodes, status } from '@/components/atlas/atlas.mjs'
 
 const names=['xOne','xOne (Rust)','xOne (C++)','xOne (TS)','xOne (Py)','XDC','Geth','Reth','Erigon','Nethermind','Besu','Unknown','Other']
 test('canonical brands only, including every current xOne language',()=>{
@@ -70,4 +70,33 @@ test('observations, proposals and classical signatures never imply default adopt
  }
  assert.equal(stageTone('On by default'),'adopted')
  assert.equal(stageTone('Already PQ'),'adopted')
+})
+
+test('a decimal height never selects a different block through its hash or producer',()=>{
+ for(let n=0;n<10000;n+=19){
+  const b={number:n,hash:'0xabc'+(n+1),miner:'0x'+(n+2)}
+  for(const term of [String(n+1),'#'+(n+2),String(n+2),'#,'+n]){
+   assert.equal(matches(b,term),false)
+   assert.equal(rowPage([b],term,0).total,0)
+  }
+  assert.equal(rowPage([b],'#'+n.toLocaleString('en-US'),0).total,1)
+  assert.ok(matches(b,'0xabc'))
+ }
+})
+
+test('every matching row occurs once in snapshot order across all pages',()=>{
+ for(const n of [...Array.from({length:204},(_,i)=>i),499,500,501,1000]){
+  const rows=Array.from({length:n},(_,i)=>({name:'node-'+i,family:i%3?'Geth':'xOne',active:i%4!==0,syncing:false}))
+  for(const query of ['','xOne','active','inactive','absent']){
+   const expected=rows.flatMap((r,i)=>!query||r.family===query||status(r).toLowerCase()===query?[i]:[])
+   const actual:number[]=[]
+   for(let page=0;page<=Math.ceil(expected.length/50);page++){
+    const {found,total}=rowPage(rows,query,page)
+    assert.equal(total,expected.length)
+    assert.ok(found.length<=50)
+    actual.push(...found)
+   }
+   assert.deepEqual(actual,expected)
+  }
+ }
 })

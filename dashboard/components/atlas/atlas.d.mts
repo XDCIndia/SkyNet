@@ -21,3 +21,4 @@ export function interval(
 export function matches(item: {name: string; family: string} | {number: number; hash?: string; miner?: string}, term: string): boolean;
 export function hasSource(cell?: {source?: {kind?: string}} | null): boolean;
 export function stageTone(stage?: string): string;
+export function rowPage(rows: readonly object[], term: string, page: number): { found: number[]; total: number };
