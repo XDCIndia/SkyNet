@@ -9,6 +9,7 @@ import { NETWORK_UPGRADES } from '@/lib/network-upgrades';
 const marks = {
   ...Object.fromEntries(['geth', 'erigon', 'reth', 'nethermind'].map(key => [key, clientMarkImage(key)?.src])),
   'xdc-logo': '/xdc-logo.png',
+  wordmark: '/client-marks/xdc-network.svg',
   xone: '/client-marks/xone.svg',
   besu: '/client-marks/besu.svg',
   ethereum: '/client-marks/ethereum.svg',

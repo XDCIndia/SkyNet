@@ -36,6 +36,7 @@ const BASE_URL = process.env.BASE_URL || 'http://localhost:3005';
 const SAMPLE_NODE_UUID = process.env.SAMPLE_NODE_UUID || '00000000-0000-0000-0000-000000000001';
 
 const ROUTES = [
+  { path: '/v3', name: 'network preview' },
   { path: '/', name: 'home' },
   { path: '/alerts', name: 'alerts' },
   { path: '/fleet', name: 'fleet' },

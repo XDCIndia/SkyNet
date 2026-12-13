@@ -983,7 +983,7 @@ export default function FleetPage() {
             </div>
 
             {/* Desktop table — hidden below md */}
-            <div tabIndex={0} role="region" aria-label="fleet table" className="hidden md:block overflow-x-auto">
+            <div className="hidden md:block overflow-x-auto">
               <table className="w-full min-w-[800px]">
                 <thead>
                   <tr className="border-b border-[var(--border-input)]">
