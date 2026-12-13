@@ -12,7 +12,7 @@ import {
 } from '@/lib/chain-board';
 import { measureChainTipAge, formatDurationHuman, type ChainTipAge } from '@/lib/chain-tip-age';
 import type { Measured } from '@/lib/measured-contract';
-import { getChainConfig } from '@/lib/chains';
+import { getChainConfig, HIDDEN_CHAIN_IDS } from '@/lib/chains';
 import { chainParamSource } from '@/lib/xdpos-panel';
 import { computeSeenLag, staleChainModeText } from '@/lib/recent-blocks';
 import ChainBlockTable from './ChainBlockTable';
@@ -307,7 +307,7 @@ export default function ChainBoard({
   const toggleUtc = () => setShowUtc((v) => !v);
 
   const liveChainIds = useMemo(
-    () => Array.from(new Set(network.filter((s) => s.nodeCount > 0).map((s) => s.chainId))).sort((a, b) => a - b),
+    () => Array.from(new Set(network.filter((s) => s.nodeCount > 0 && !HIDDEN_CHAIN_IDS.includes(s.chainId)).map((s) => s.chainId))).sort((a, b) => a - b),
     [network]
   );
   const liveChainIdsKey = liveChainIds.join(',');

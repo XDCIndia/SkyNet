@@ -20,12 +20,12 @@ describe('pq-progress', () => {
   it('lists every statically known chain once', () => {
     const p = buildPqProgress({ now: NOW });
     expect(p.chains.map((c) => c.chainId).sort()).toEqual([...PQ_PROGRESS_CHAIN_IDS].sort());
-    for (const id of [50, 51, 2040, 5051, 20199, 708091750, 701522068]) expect(PQ_PROGRESS_CHAIN_IDS).toContain(id);
+    for (const id of [50, 51, 5051, 20199, 708091750, 701522068]) expect(PQ_PROGRESS_CHAIN_IDS).toContain(id);
   });
 
   it('says "Not tracked" with no source when there is no evidence (no invented mainnet roadmap)', () => {
     const p = buildPqProgress({ now: NOW, tips: { 50: tip(99_000_000), 51: tip(84_000_000) } });
-    for (const id of [50, 51, 2040, 20200]) {
+    for (const id of [50, 51, 20200]) {
       const c = chain(p, id);
       for (const cell of Object.values(c.cells)) {
         expect(cell).toMatchObject({ stage: 'Not tracked', rank: 0, source: { kind: 'none' } });
@@ -106,15 +106,15 @@ describe('pq-progress', () => {
   });
 
   it('orders milestones: dated by ETA, then undated by block, then reached', () => {
-    const p = buildPqProgress({ now: NOW, tips: { 5051: tip(2_000), 2030: tip(50_000), 20199: tip(5_000) } });
+    const p = buildPqProgress({ now: NOW, tips: { 5051: tip(2_000), 20199: tip(5_000) } });
     const rank = { upcoming: 0, 'tip-unknown': 1, reached: 2 } as const;
     const ranks = p.milestones.map((m) => rank[m.status]);
     expect(ranks).toEqual([...ranks].sort());
     const etas = p.milestones.filter((m) => m.status === 'upcoming').map((m) => m.etaSeconds as number);
     expect(etas).toEqual([...etas].sort((a, b) => a - b));
     expect(etas.length).toBeGreaterThanOrEqual(2);
-    // Amsterdam on 2030 (400 blocks) lands before hybrid consensus on 5051 (700 blocks); it is not a PQ item.
-    expect(p.milestones[0]).toMatchObject({ chainId: 2030, title: 'Amsterdam (Glamsterdam)', pq: false, blocksRemaining: 400 });
+    // The nearest dated milestone is hybrid consensus on 5051 (700 blocks away).
+    expect(p.milestones[0]).toMatchObject({ chainId: 5051, pq: true, blocksRemaining: 700 });
     expect(p.milestones.every((m) => m.source.kind !== 'none')).toBe(true);
   });
 

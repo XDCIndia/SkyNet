@@ -8,7 +8,7 @@ import { VIEW_META, parseObservatoryView, type ObservatoryView } from '@/lib/obs
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Activity, ArrowRight, ArrowUpRight, Check, Download, Focus, GitCompare, Pause, Play, Search, Settings2, Star, X } from 'lucide-react';
 import { useWebSocket, type StatsNode, type StatsNodesPayload, type StatsBlocksPayload, type StatsRecentBlock } from '@/lib/hooks/useWebSocket';
-import { chainLabel, getChainConfig, listChains, NETWORK_TAB_CHAIN_IDS } from '@/lib/chains';
+import { chainLabel, getChainConfig, HIDDEN_CHAIN_IDS, listChains, NETWORK_TAB_CHAIN_IDS } from '@/lib/chains';
 import { parseClient } from '@/lib/clients';
 import { appendObservation, captureContext, captureObservations, chainReference, chartWindow, DEFAULT_OBSERVATORY_RULES, isFrameFresh, median, needsAttention, observationKey, parseNetworkScope, signedLagForNode, statusForNode,
   type NodeObservation, type ObservatoryContext, type ObservatoryRules, type ObservatoryStatus } from '@/lib/observatory';
@@ -23,7 +23,7 @@ const PRIORITY: Record<ObservatoryStatus, number> = { attention: 0, offline: 1, 
 const COLORS = ['#5789e9', '#9c8bda', '#6ab6b5', '#a1bf93', '#e2b775', '#c994ab', '#8c9ebd'];
 const number = (v: number | null | undefined) => v == null || !Number.isFinite(v) ? '—' : v.toLocaleString('en-US', { maximumFractionDigits: 0 });
 const clientName = (n: StatsNode) => parseClient(n.clientVersion, n.clientType).name;
-const networkKind = (id: number) => id === 50 ? 'XDC public mainnet' : id === 51 ? 'Apothem public testnet · TXDC' : id === 2040 ? 'Private test chain · not XDC Mainnet' : 'Reporting chain';
+const networkKind = (id: number) => id === 50 ? 'XDC public mainnet' : id === 51 ? 'Apothem public testnet · TXDC' : 'Reporting chain';
 const mean = (xs: readonly (number | null)[]) => { const values = xs.filter((v): v is number => v != null && Number.isFinite(v)); return values.length ? values.reduce((a, b) => a + b, 0) / values.length : null; };
 function ago(time: string | null | undefined, now: number) { const age = time ? (now - Date.parse(time)) / 1000 : NaN; return !Number.isFinite(age) ? 'Unreported' : age < 60 ? `${Math.max(0, Math.floor(age))}s ago` : age < 3600 ? `${Math.floor(age / 60)}m ago` : `${Math.floor(age / 3600)}h ago`; }
 function readPreference(key: string): unknown { try { return JSON.parse(localStorage.getItem(`skynet.observatory.${key}`) || 'null') as unknown; } catch { return null; } }
@@ -46,7 +46,7 @@ export default function Observatory({ initialData, initialScope, initialClient =
   const [display, setDisplay] = useState<Display>({ nodes: initialData, blocks: null, at: null });
   const [rules, setRules] = useState<ObservatoryRules>({ ...DEFAULT_OBSERVATORY_RULES });
   const [pins, setPins] = useState<string[]>([]), [compare, setCompare] = useState<string[]>([]);
-  const [metric, setMetric] = useState<'blockTime' | 'txCount'>('blockTime'), [pulseChain, setPulseChain] = useState(2040);
+  const [metric, setMetric] = useState<'blockTime' | 'txCount'>('blockTime'), [pulseChain, setPulseChain] = useState(50);
   const [focus, setFocus] = useState(false), [notice, setNotice] = useState('');
   const [inspector, setInspector] = useState<Inspector | null>(null), [block, setBlock] = useState<{ value: StatsRecentBlock; chain: number } | null>(null);
   const [comparison, setComparison] = useState<{ nodes: StatsNode[]; context: ObservatoryContext; at: number | null } | null>(null);
@@ -100,8 +100,8 @@ export default function Observatory({ initialData, initialScope, initialClient =
   const measured = scoped.length - unmeasured.length - scoped.filter(n => getStatus(n) === 'offline').length;
   const shown = scoped.filter(n => lens === 'all' || (lens === 'attention' ? needsAttention(getStatus(n), rules) : lens === 'unmeasured' ? ['unmeasured', 'ahead'].includes(getStatus(n)) : lens === 'pinned' ? pins.includes(observationKey(n)) : getStatus(n) === lens));
   const groups = new Map<string, StatsNode[]>(); for (const n of scoped) { const key = group === 'network' ? String(n.chainId ?? 'Unknown') : group === 'client' ? clientName(n) : n.country || 'Unknown'; groups.set(key, [...(groups.get(key) || []), n]); }
-  const options = [...new Set([...listChains().map(c => c.chainId), ...data.flatMap(n => n.chainId == null ? [] : [n.chainId]), ...(scope === 'all' ? [] : [scope])])].sort((a, b) => a - b);
-  const chain = scope !== 'all' ? scope : data.some(n => n.chainId === pulseChain) ? pulseChain : data.find(n => n.chainId != null)?.chainId ?? 2040;
+  const options = [...new Set([...listChains().map(c => c.chainId), ...data.flatMap(n => n.chainId == null ? [] : [n.chainId]), ...(scope === 'all' ? [] : [scope])])].filter(id => !HIDDEN_CHAIN_IDS.includes(id)).sort((a, b) => a - b);
+  const chain = scope !== 'all' ? scope : data.some(n => n.chainId === pulseChain) ? pulseChain : data.find(n => n.chainId != null)?.chainId ?? 50;
   const series = chartWindow(display.blocks, chain, metric, 40), average = mean(series.values);
   const measuredSeries = series.values.filter((value): value is number => value != null && Number.isFinite(value));
   const maximum = measuredSeries.length ? Math.max(...measuredSeries) : null;

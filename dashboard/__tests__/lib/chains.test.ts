@@ -11,6 +11,7 @@ import {
   sortChainIdsByFavourite,
   hasRegistryEntry,
   hasVerifiedConstants,
+  HIDDEN_CHAIN_IDS,
 } from '@/lib/chains';
 
 describe('chain registry (#495)', () => {
@@ -83,7 +84,8 @@ describe('chain registry (#495)', () => {
     expect(hasRegistryEntry(50)).toBe(true);
     expect(hasRegistryEntry(51)).toBe(true);
     expect(hasRegistryEntry(5151)).toBe(true);
-    expect(hasRegistryEntry(34093)).toBe(true);
+    expect(hasRegistryEntry(5052)).toBe(true);
+    expect(hasRegistryEntry(34093)).toBe(false); // retired from the registry
   });
 
   it('hasRegistryEntry is false for chain 20931 and any other unlisted chain', () => {
@@ -94,9 +96,12 @@ describe('chain registry (#495)', () => {
     expect(hasRegistryEntry(999999)).toBe(false);
   });
 
-  it('34093 has a registry entry so it is no longer indistinguishable from an unknown chain', () => {
-    const cfg = getChainConfig(34093);
-    expect(cfg.chainId).toBe(34093);
+  it('5052 has a registry entry so it is no longer indistinguishable from an unknown chain', () => {
+    const cfg = getChainConfig(5052);
+    expect(cfg.chainId).toBe(5052);
+    expect(cfg.name).toBe('XDC DevNet 5052');
+    expect(cfg.rpcEnvKey).toBe('');
+    expect(cfg.constantsVerified).toBeUndefined();
     expect(cfg.favourite).toBe(true);
     // No fabricated branding — honest fallback-style name/explorer rather
     // than a guess that could be wrong.
@@ -129,16 +134,29 @@ describe('chain registry (#495)', () => {
   });
 });
 
+describe('retired chains', () => {
+  it('2030, 2040 and 34093 have no registry entry and are listed as hidden', () => {
+    for (const id of HIDDEN_CHAIN_IDS) expect(hasRegistryEntry(id)).toBe(false);
+    expect([...HIDDEN_CHAIN_IDS]).toEqual([2030, 2040, 34093]);
+  });
+  it('devnets 5052-5055 are registered favourites without an RPC', () => {
+    for (const id of [5052, 5053, 5054, 5055]) {
+      const c = getChainConfig(id);
+      expect(c).toMatchObject({ name: `XDC DevNet ${id}`, network: `chain-${id}`, rpcEnvKey: '', favourite: true });
+    }
+  });
+});
+
 describe('favourites are presentation-only (#826)', () => {
-  it('the favourites are exactly 50, 51, 5051, 5151, 34093, 701522068, 708091750', () => {
-    expect([...FAVOURITE_CHAIN_IDS].sort((a, b) => a - b)).toEqual([50, 51, 5051, 5151, 34093, 701522068, 708091750].sort((a, b) => a - b));
+  it('the favourites are exactly 50, 51, 5051-5055, 5151, 701522068, 708091750', () => {
+    expect([...FAVOURITE_CHAIN_IDS].sort((a, b) => a - b)).toEqual([50, 51, 5051, 5052, 5053, 5054, 5055, 5151, 701522068, 708091750].sort((a, b) => a - b));
   });
 
   it('isFavouriteChain is true only for the pinned set', () => {
     expect(isFavouriteChain(50)).toBe(true);
     expect(isFavouriteChain(51)).toBe(true);
     expect(isFavouriteChain(5151)).toBe(true);
-    expect(isFavouriteChain(34093)).toBe(true);
+    expect(isFavouriteChain(5052)).toBe(true);
     expect(isFavouriteChain(123414)).toBe(false);
     expect(isFavouriteChain(9999999)).toBe(false);
   });
@@ -155,13 +173,13 @@ describe('favourites are presentation-only (#826)', () => {
   });
 
   it('byFavouriteThenId sorts favourites first, then ascending id — never drops a chain', () => {
-    const ids = [123414, 51, 20118, 50, 9999999, 34093, 20250, 5151];
+    const ids = [123414, 51, 20118, 50, 9999999, 5052, 20250, 5151];
     const sorted = sortChainIdsByFavourite(ids);
     // All input ids survive the sort — favourites never exclude anything.
     expect(sorted).toHaveLength(ids.length);
     expect(new Set(sorted)).toEqual(new Set(ids));
     // Favourites (in ascending id order) come first...
-    expect(sorted.slice(0, 4)).toEqual([50, 51, 5151, 34093]);
+    expect(sorted.slice(0, 4)).toEqual([50, 51, 5052, 5151]);
     // ...then every non-favourite chain, also ascending.
     expect(sorted.slice(4)).toEqual([20118, 20250, 123414, 9999999]);
   });

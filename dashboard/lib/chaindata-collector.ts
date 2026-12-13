@@ -2,7 +2,7 @@
  * Chaindata (datadir) size collector.
  *
  * Ethstats carries no disk usage, so SkyNet measures it: for each recently
- * seen node on CHAINDATA_CHAIN_IDS (default 2040) it finds the node's datadir
+ * seen node on CHAINDATA_CHAIN_IDS (opt-in, default none) it finds the node's datadir
  * on its host over SSH and runs a niced `du -sb`, then stores bytes + time on
  * skynet.nodes (migration 300). Node -> datadir comes from the running process
  * (`--ethstats NAME:` == node name, `--datadir`), else config/chaindata-map.json.

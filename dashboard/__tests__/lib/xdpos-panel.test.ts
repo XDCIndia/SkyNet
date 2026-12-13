@@ -45,15 +45,15 @@ describe('chainParamSource (#913 phase 2)', () => {
     expect(chainParamSource(50)).toBe('registry_verified');
   });
 
-  it('labels 51, 5151 and 34093 registry_unverified — a REGISTRY entry exists but its constants were never confirmed for that chain', () => {
+  it('labels 51, 5151 and 5052 registry_unverified — a REGISTRY entry exists but its constants were never confirmed for that chain', () => {
     expect(chainParamSource(51)).toBe('registry_unverified');
     expect(chainParamSource(5151)).toBe('registry_unverified');
-    expect(chainParamSource(34093)).toBe('registry_unverified');
+    expect(chainParamSource(5052)).toBe('registry_unverified');
   });
 
-  it('34093 does NOT report as registry_verified — the adversarial-pass finding this change fixes', () => {
-    expect(chainParamSource(34093)).not.toBe('registry_verified');
-    expect(chainParamSource(34093)).toBe('registry_unverified');
+  it('5052 does NOT report as registry_verified — the adversarial-pass finding this change fixes', () => {
+    expect(chainParamSource(5052)).not.toBe('registry_verified');
+    expect(chainParamSource(5052)).toBe('registry_unverified');
   });
 
   it('labels chain 20931 (no registry entry) as assumed_default', () => {
@@ -134,8 +134,8 @@ describe('quorumPanelInfo — labelled constant, never a measurement', () => {
     expect(info.source).toBe('registry_unverified');
   });
 
-  it('labels chain 34093 registry_unverified, never registry_verified', () => {
-    const info = quorumPanelInfo(34093);
+  it('labels chain 5052 registry_unverified, never registry_verified', () => {
+    const info = quorumPanelInfo(5052);
     expect(info.source).toBe('registry_unverified');
     expect(info.source).not.toBe('registry_verified');
   });
@@ -149,7 +149,7 @@ describe('quorumPanelInfo — labelled constant, never a measurement', () => {
   });
 
   it('observed QC signatures are always unmeasured, with a reason naming the actual cause', () => {
-    for (const chainId of [50, 51, 20931, 34093]) {
+    for (const chainId of [50, 51, 20931, 5052]) {
       const info = quorumPanelInfo(chainId);
       expect(info.observedQuorum.measured).toBe(false);
       if (!info.observedQuorum.measured) {
@@ -185,8 +185,8 @@ describe('validatorSetForChain — real on mainnet, unmeasured everywhere else',
     }
   });
 
-  it('is unmeasured for chain 34093 (has a registry entry, but is still not the masternode-snapshot chain)', () => {
-    const result = validatorSetForChain(34093, null);
+  it('is unmeasured for chain 5052 (has a registry entry, but is still not the masternode-snapshot chain)', () => {
+    const result = validatorSetForChain(5052, null);
     expect(result.measured).toBe(false);
   });
 });

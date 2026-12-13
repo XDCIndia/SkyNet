@@ -21,7 +21,7 @@ import { LoadingState } from '@/components/ui/LoadingState';
 import { useWebSocket } from '@/lib/hooks/useWebSocket';
 import type { StatsNodesPayload } from '@/lib/hooks/useWebSocket';
 import { formatAgo, nodeRowKey } from '@/lib/stats-freshness';
-import { chainLabel, getChainConfig } from '@/lib/chains';
+import { chainLabel, getChainConfig, HIDDEN_CHAIN_IDS } from '@/lib/chains';
 import { latestProducerByChain, coinbaseShareCountsByChain } from '@/lib/stats-row';
 import {
   buildChainVerdictContext,
@@ -119,7 +119,7 @@ export default function StatsPageContent({
         if (n.chainId != null) ids.add(n.chainId);
       }
     }
-    return Array.from(ids).sort((a, b) => a - b);
+    return Array.from(ids).filter(id => !HIDDEN_CHAIN_IDS.includes(id)).sort((a, b) => a - b);
   }, [nodes, initialData]);
 
   const filteredNodes = useMemo(() => {
