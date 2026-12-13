@@ -30,8 +30,10 @@ export async function classifyNodeGenesis(
   const mine = hash.toLowerCase();
   if (!HASH.test(mine) || !Number.isSafeInteger(height) || height <= 0) return null;
   const res = await jsonRpcCall(referenceRpcUrl, 'eth_getBlockByNumber', [`0x${height.toString(16)}`, false], fetchImpl);
-  if (!res.ok) return null;
-  if (!res.result || typeof res.result !== 'object') {
+  // Some RPCs (eRPC, used by ethPandaOps) answer a missing block with an error, not `result: null`.
+  const notFound = !res.ok && /block not found/i.test(res.error ?? '');
+  if (!res.ok && !notFound) return null;
+  if (notFound || !res.result || typeof res.result !== 'object') {
     // Block not found: the node is ahead of the reference. Far ahead = not on this genesis.
     return referenceTip !== null && height > referenceTip + AHEAD_MARGIN ? 'mismatch' : null;
   }
