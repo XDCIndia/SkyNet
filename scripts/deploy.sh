@@ -23,6 +23,7 @@
 #   WORKSPACE_DIR   Root of the repo on the server (default: /root/workspace/SkyNet)
 #   DASHBOARD_DIR   Subdir with Next.js app       (default: $WORKSPACE_DIR/dashboard)
 #   PM2_APP_NAME    pm2 process name               (default: skynet-dashboard)
+#   PM2_WORKER_NAME background-jobs worker, restarted with the app (default: skynet-worker; empty = skip)
 #   APP_URL         Base URL for smoke test        (default: http://127.0.0.1:3005)
 #   LOG_DIR         Directory for telemetry logs   (default: /var/log/skynet-deploys)
 #   HEALTH_TIMEOUT  Seconds to wait for health     (default: 60)
@@ -41,6 +42,7 @@ SCRIPT_DIR="$(dirname "$(realpath "$0")")"
 WORKSPACE_DIR="${WORKSPACE_DIR:-/root/workspace/SkyNet}"
 DASHBOARD_DIR="${DASHBOARD_DIR:-${WORKSPACE_DIR}/dashboard}"
 PM2_APP_NAME="${PM2_APP_NAME:-skynet-dashboard}"
+PM2_WORKER_NAME="${PM2_WORKER_NAME-skynet-worker}"
 APP_URL="${APP_URL:-http://127.0.0.1:3005}"
 LOG_DIR="${LOG_DIR:-/var/log/skynet-deploys}"
 HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-60}"
@@ -197,6 +199,15 @@ build_app() {
   ok "Build complete"
 }
 
+# The worker runs the same checkout via tsx, so it must restart with the app:
+# /api/v1/health stays 'degraded' until the worker writes worker.heartbeat.
+pm2_restart_apps() {
+  npx pm2 restart "${PM2_APP_NAME}" --update-env
+  if [[ -n "${PM2_WORKER_NAME}" ]] && npx pm2 describe "${PM2_WORKER_NAME}" >/dev/null 2>&1; then
+    npx pm2 restart "${PM2_WORKER_NAME}" --update-env
+  fi
+}
+
 # ---------------------------------------------------------------------------
 # Stage 4 — Restart pm2
 # ---------------------------------------------------------------------------
@@ -213,8 +224,8 @@ restart_pm2() {
   build_sha=$(git -C "${WORKSPACE_DIR}" rev-parse --short HEAD 2>/dev/null || echo "unknown")
   export NEXT_PUBLIC_BUILD_SHA="${build_sha}"
 
-  npx pm2 restart "${PM2_APP_NAME}" --update-env
-  ok "pm2 restarted: ${PM2_APP_NAME}"
+  pm2_restart_apps
+  ok "pm2 restarted: ${PM2_APP_NAME} ${PM2_WORKER_NAME}"
 }
 
 # ---------------------------------------------------------------------------
@@ -288,7 +299,7 @@ perform_rollback() {
   fi
 
   if [[ "${DRY_RUN}" != "1" ]]; then
-    npx pm2 restart "${PM2_APP_NAME}" --update-env
+    pm2_restart_apps
     log "pm2 restarted with rolled-back build"
   fi
 
