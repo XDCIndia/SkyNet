@@ -1612,6 +1612,120 @@ paths:
       responses:
         '200':
           description: Active broadcasts (may be an empty list)
+  /api/v1/chain/blocks:
+    get:
+      summary: List recent blocks on a registered chain
+      description: Returns recent observations and storage availability. The limit is clamped to 1 through 500.
+      tags: [v1]
+      security: []
+      parameters:
+        - name: chainId
+          in: query
+          required: true
+          schema: { type: integer, minimum: 1 }
+        - name: limit
+          in: query
+          schema: { type: integer, default: 50, minimum: 1, maximum: 500 }
+      responses:
+        '200':
+          description: Recent chain block observations
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: object
+                    properties:
+                      chainId: { type: integer }
+                      count: { type: integer }
+                      storageReady: { type: boolean }
+                      beaconConfigured: { type: boolean }
+                      blocks: { type: array, items: { type: object } }
+        '400':
+          description: Invalid, missing or unknown chain ID
+        '500':
+          description: The block query failed
+  /api/v1/chain/pq-progress:
+    get:
+      summary: Compare post-quantum stages and milestones across networks
+      description: The response can include failed measurements. Inspect errors and each cell source before interpreting the stage.
+      tags: [v1]
+      security: []
+      responses:
+        '200':
+          description: Network stage matrix and evidence
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: object
+                    properties:
+                      checkedAt: { type: string, format: date-time }
+                      chains: { type: array, items: { type: object } }
+                      levels: { type: array, items: { type: object } }
+                      milestones: { type: array, items: { type: object } }
+                      errors: { type: array, items: { type: string } }
+  /api/v1/chain/pq-status:
+    get:
+      summary: Inspect cryptographic measurements by network layer
+      description: Returns measurements and declarations for one chain. Results may be cached for 60 seconds.
+      tags: [v1]
+      security: []
+      parameters:
+        - name: chainId
+          in: query
+          required: true
+          schema: { type: integer, minimum: 1 }
+      responses:
+        '200':
+          description: Layer status and evidence
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: object
+        '400':
+          description: Invalid, missing or unknown chain ID
+        '502':
+          description: The upstream status check failed
+  /api/v1/chain/pqc-badge:
+    get:
+      summary: Get the chain compliance badge and check history
+      description: Returns per-layer checks and verification history. Results may be cached for 60 seconds.
+      tags: [v1]
+      security: []
+      parameters:
+        - name: chainId
+          in: query
+          required: true
+          schema: { type: integer, minimum: 1 }
+      responses:
+        '200':
+          description: Badge and check history
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: object
+        '400':
+          description: Invalid, missing or unknown chain ID
+        '502':
+          description: The upstream status check failed
   /api/v1/chain/block:
     get:
       summary: Block header and paginated tx list (issue #1217)

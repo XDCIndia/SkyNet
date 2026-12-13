@@ -208,7 +208,8 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: ${{ env.NODE_VERSION }}
+          # Verify ML-DSA and SLH-DSA known answers with OpenSSL 3.5.
+          node-version: '24'
           cache: 'npm'
           cache-dependency-path: dashboard/package-lock.json
 

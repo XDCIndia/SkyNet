@@ -56,7 +56,7 @@ describe('5051 precompile vectors', () => {
   for (const name of ['ml-dsa-65', 'slh-dsa-sha2-128s']) {
     it(`${name}: valid vector verifies and tampered vector does not (independent implementation)`, (ctx) => {
       const ok = verifies(name, false);
-      if (ok === 'unsupported') return ctx.skip();
+      if (ok === 'unsupported' && !process.env.CI) return ctx.skip();
       expect(ok).toBe(true);
       expect(verifies(name, true)).toBe(false);
     });
