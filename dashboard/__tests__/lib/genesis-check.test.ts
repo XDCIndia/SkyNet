@@ -1,6 +1,6 @@
 /** #1327: genesis classifier (mocked reference RPC) + stats feed/head rules for genesis-declaring chains. */
 import { describe, it, expect, vi } from 'vitest';
-import { classifyNodeGenesis, runGenesisCheck } from '@/lib/genesis-check';
+import { classifyNodeGenesis, runGenesisCheck, AHEAD_MARGIN } from '@/lib/genesis-check';
 import { buildNodesMessageData, withGenesisHeads, STATS_NODES_SQL } from '@/lib/stats-payload';
 import { getChainConfig, listGenesisChains } from '@/lib/chains';
 
@@ -28,6 +28,12 @@ describe('classifyNodeGenesis', () => {
   });
   it('not found (node ahead of reference): null', async () => {
     expect(await classifyNodeGenesis(URL, 100, OLD_HASH, rpc(() => ({ body: { jsonrpc: '2.0', id: 1, result: null } })) as any)).toBeNull();
+  });
+  it('not found and far past the reference tip: mismatch (older genesis at a greater height)', async () => {
+    const f = rpc(() => ({ body: { jsonrpc: '2.0', id: 1, result: null } }));
+    expect(await classifyNodeGenesis(URL, 13434, OLD_HASH, f as any, 8850)).toBe('mismatch');
+    expect(await classifyNodeGenesis(URL, 8850 + AHEAD_MARGIN, OLD_HASH, f as any, 8850)).toBeNull();
+    expect(await classifyNodeGenesis(URL, 13434, OLD_HASH, f as any, null)).toBeNull();
   });
   it('RPC error / HTTP error / network failure: null', async () => {
     expect(await classifyNodeGenesis(URL, 1, OLD_HASH, rpc(() => ({ body: { error: { message: 'boom' } } })) as any)).toBeNull();
@@ -64,6 +70,28 @@ describe('runGenesisCheck', () => {
     expect(changed).toBe(2);
     expect(updates).toEqual([['n-match', 'match'], ['n-mismatch', 'mismatch']]);
     expect(queryFn.mock.calls.every((c) => (c[0] as string).includes('SELECT') ? (c[1] as number[])[0] === CHAIN : true)).toBe(true);
+  });
+});
+
+describe('runGenesisCheck with a reference tip', () => {
+  it('marks a node far past the tip as mismatch, keeps one just ahead unknown', async () => {
+    const nodes = [
+      { id: 'stale-old', block_height: '13434', block_hash: OLD_HASH },
+      { id: 'just-ahead', block_height: '8860', block_hash: NEW_HASH },
+    ];
+    const updates: unknown[][] = [];
+    const queryFn = vi.fn(async (sql: string, params?: unknown[]) => {
+      if (sql.includes('SELECT')) return { rows: nodes };
+      updates.push(params!);
+      return { rows: [{}] };
+    });
+    const f = vi.fn(async (_u: string, init: any) => {
+      const { method } = JSON.parse(init.body);
+      const result = method === 'eth_blockNumber' ? '0x2292' /* 8850 */ : null;
+      return { ok: true, status: 200, json: async () => ({ result }) } as Response;
+    });
+    expect(await runGenesisCheck(queryFn as any, f as any)).toBe(1);
+    expect(updates).toEqual([['stale-old', 'mismatch']]);
   });
 });
 
