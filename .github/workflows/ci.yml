@@ -32,6 +32,9 @@ jobs:
   migration-smoke:
     name: "REQUIRED | migration-smoke + schema-drift"
     runs-on: ubuntu-latest
+    env:
+      # Match the tests job. Use a non-production fixture for dashboard validation.
+      API_KEYS: test_api_key
     timeout-minutes: 8
 
     services:
@@ -241,9 +244,27 @@ jobs:
 # ─────────────────────────────────────────────────────────────────────────────
   a11y-axe:
     name: "REQUIRED | a11y-axe (#149)"
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    env:
+      # Match the tests job. Use a non-production fixture for dashboard validation.
+      API_KEYS: test_api_key
     timeout-minutes: 12
     # continue-on-error removed — this is now a REQUIRED gate
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: skynet
+          POSTGRES_PASSWORD: skynet
+          POSTGRES_DB: skynet
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
 
     steps:
       - uses: actions/checkout@v4
@@ -263,43 +284,19 @@ jobs:
         working-directory: dashboard
         run: npx playwright install chromium --with-deps
 
-      - name: Build dashboard
+      - name: Run axe against a disposable migrated database
         working-directory: dashboard
         env:
-          NODE_ENV: production
-          # Provide stub env vars so build doesn't fail on missing secrets
-          NEXT_PUBLIC_WS_URL: ws://localhost:3005
-          DATABASE_URL: postgresql://skynet:skynet@localhost:5432/skynet
+          ITEST_PG_HOST: 127.0.0.1
+          ITEST_PG_PORT: '5432'
+          ITEST_PG_USER: skynet
+          ITEST_PG_PASSWORD: skynet
+          NEXT_PUBLIC_WS_URL: ws://localhost:3010
+          NEXTAUTH_URL: http://localhost:3010
           NEXTAUTH_SECRET: ci-placeholder-secret
-          NEXTAUTH_URL: http://localhost:3005
-        run: npm run build
-
-      - name: Start dashboard (background)
-        working-directory: dashboard
-        env:
-          PORT: 3005
-          NODE_ENV: production
-          DATABASE_URL: postgresql://skynet:skynet@localhost:5432/skynet
-          NEXTAUTH_SECRET: ci-placeholder-secret
-          NEXTAUTH_URL: http://localhost:3005
-        run: npm start &
-
-      - name: Wait for dashboard to be ready
-        run: |
-          for i in $(seq 1 30); do
-            if curl -sf http://localhost:3005/ > /dev/null 2>&1; then
-              echo "Dashboard is up."
-              break
-            fi
-            echo "Waiting for dashboard... ($i/30)"
-            sleep 2
-          done
-
-      - name: Run axe a11y tests
-        working-directory: dashboard
-        env:
-          BASE_URL: http://localhost:3005
-        run: npx playwright test tests/a11y.spec.ts --reporter=list
+        # The repository's E2E runner provisions and cleans up its own database.
+        # Playwright owns the build and server lifecycle on the dedicated port.
+        run: npm run e2e -- tests/a11y.spec.ts --reporter=list
 
 # ─────────────────────────────────────────────────────────────────────────────
 # REQUIRED GATE 3 — bundle-budget (#142)
@@ -310,6 +307,9 @@ jobs:
   bundle-budget:
     name: "REQUIRED | bundle-budget (#142)"
     runs-on: ubuntu-latest
+    env:
+      # Match the tests job. Use a non-production fixture for dashboard validation.
+      API_KEYS: test_api_key
     timeout-minutes: 8
 
     steps:
@@ -362,6 +362,9 @@ jobs:
   lighthouse-ci:
     name: "ADVISORY | lighthouse-ci (#142)"
     runs-on: ubuntu-latest
+    env:
+      # Match the tests job. Use a non-production fixture for dashboard validation.
+      API_KEYS: test_api_key
     timeout-minutes: 8
     continue-on-error: true
     needs: [bundle-budget]
