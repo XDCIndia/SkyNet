@@ -44,7 +44,7 @@ describe('XDC observatory server rendering', () => {
     const html = renderToStaticMarkup(<Observatory initialData={null} initialScope="all" />);
     const tabs = html.match(/aria-label="Network shortcuts">(.*?)<\/div>/)![1]!;
     const labels = [...tabs.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map(m => m[1]);
-    expect(labels).toEqual(['All reporting networks', 'XDC Mainnet', 'XDC Apothem', 'XDC QNet<small>PQ devnet</small>']);
+    expect(labels).toEqual(['All reporting networks', 'XDC Mainnet', 'XDC Apothem', 'XDC QNet 5051<small>PQ devnet</small>']);
     expect(html).not.toMatch(/quantum-(safe|resistant)/i);
   });
 

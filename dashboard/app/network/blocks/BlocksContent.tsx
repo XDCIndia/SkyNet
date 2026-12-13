@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { Boxes } from 'lucide-react';
+import { NetworkLinks } from '@/components/NetworkLinks';
 import DashboardLayout from '@/components/DashboardLayout';
 import { LineChart } from '@/components/charts/LineChart';
 import { fetchJson } from '@/lib/api-client';
@@ -76,6 +77,7 @@ export default function BlocksContent({ initialChainId }: { initialChainId: numb
         <p className="text-sm text-[var(--text-muted)] mt-1">
           EL size is the execution block. CL size is the SSZ-encoded signed beacon block (Dora&apos;s Block Size).
         </p>
+        <div className="mt-3"><NetworkLinks chainId={chainId} omit={['blocks']} /></div>
       </div>
 
       {error && <p className="text-sm text-[var(--warning)] mb-4">{error}</p>}
