@@ -1,4 +1,5 @@
 const paths={
+ search:'M17 17l5 5M19 11a8 8 0 1 1-16 0 8 8 0 1 1 16 0',
  export:'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5',
  theme:'M21 13A9 9 0 0 1 11 3 9 9 0 1 0 21 13Z',
  reload:'M20 11a8 8 0 1 0-2 7M20 4v7h-7',
@@ -11,74 +12,9 @@ const num=v=>v==null||!Number.isFinite(Number(v))?'—':Number(v).toLocaleString
 const short=s=>!s?'—':esc(s.length>19?s.slice(0,9)+'…'+s.slice(-6):s)
 const time=s=>s&&Number.isFinite(Date.parse(s))?new Date(s).toISOString().slice(11,19):'—'
 const palette=['var(--mint)','#52b7ee','#2dc7a4','#f7b752','#f4879b','#57bdd0','#94ca78','#c597e0']
-const labels={overview:'Overview',nodes:'Nodes',blocks:'Blocks',clients:'Clients',upgrades:'Upgrades','pq-progress':'PQ progress',detail:'Block details'}
+const labels={overview:'Explorer',nodes:'Nodes',blocks:'Blocks',clients:'Clients',upgrades:'Upgrades','pq-progress':'PQ progress',detail:'Block details'}
 const dimensions={accounts:'Accounts',consensus:'Consensus',oldKeys:'Old keys',apps:'Applications',data:'Data',proofs:'Proofs',bridges:'Bridges',network:'Network'}
 const mean=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:null
-// Decorative projection. The links illustrate connectivity, not measured locations.
-function drawGlobe(canvas){
- if(!canvas)return
- const ctx=canvas.getContext('2d')
- if(!ctx)return
- const c=ctx,rad=Math.PI/180
- c.scale(2,2)
- c.translate(294,233)
- const R=199,tilt=22*rad
- const project=(lon,lat)=>{
-  const a=(lon-46)*rad,b=lat*rad,x=Math.cos(b)*Math.sin(a),y=Math.sin(b),z=Math.cos(a)*Math.cos(b)
-  return [R*x,R*(Math.sin(tilt)*z-Math.cos(tilt)*y),Math.sin(tilt)*y+Math.cos(tilt)*z]
- }
- const dot=(x,y,r,color)=>{
-  c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fillStyle=color;c.fill()
- }
- const glow=(x,y,r,color)=>{
-  const g=c.createRadialGradient(x,y,0,x,y,r)
-  g.addColorStop(0,color);g.addColorStop(1,'#534fff00');dot(x,y,r,g)
- }
- const land=[
-  '-17,14 -16,23 -9,31 -5,36 10,37 12,33 22,32 32,31 43,11 52,12 49,4 42,-3 40,-14 35,-20 33,-28 26,-34 18,-35 12,-20 14,-10 9,4 -6,5',
-  '-10,36 -9,44 -2,44 -5,49 8,54 12,56 14,54 23,55 31,60 23,60 29,67 19,62 18,56 6,58 5,62 16,69 28,72 39,67 41,64 57,69 74,72 83,73 98,77 119,73 145,72 164,68 180,67 178,62 160,60 155,51 137,55 134,48 128,41 127,35 122,39 118,37 123,31 118,24 108,21 106,16 109,11 105,9 102,14 99,10 104,2 101,2 97,14 92,20 88,22 80,15 77,8 72,18 68,24 60,25 53,27 49,30 56,23 58,24 60,21 50,15 43,12 38,22 34,29 36,34 27,36 27,41 35,42 40,42 39,45 30,46 27,42 23,40 23,36 17,43 13,46 17,40 16,38 11,43 7,44 1,41 -1,38',
-  '-6,50 -5,56 -6,59 -2,58 2,52','-11,51 -10,55 -6,55 -6,52','-24,64 -20,67 -14,66 -14,63',
-  '44,-25 43,-18 50,-12 49,-21','79,10 82,7 80,5','95,6 105,0 106,-6 100,-3','109,2 117,7 119,0 115,-4 110,-3','114,-22 122,-15 134,-12 140,-16 144,-11 151,-24 153,-32 146,-39 131,-32 115,-35',
-  '-80,9 -72,12 -61,10 -49,1 -35,-6 -40,-19 -53,-28 -66,-54 -72,-49 -74,-24 -81,-5',
-  '-55,61 -60,68 -68,78 -40,84 -18,78 -24,69 -42,60'
- ].map(s=>s.split(' ').map(p=>p.split(',').map(Number)))
- function inside(poly,x,y){
-  let hit=false
-  for(let i=0,j=poly.length-1;i<poly.length;j=i++){
-   const [a,b]=poly[i],[d,e]=poly[j]
-   if((b>y)!==(e>y)&&x<(d-a)*(y-b)/(e-b)+a)hit=!hit
-  }
-  return hit
- }
- let seed=33
- const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
- for(let i=0;i<295;i++)dot(rand()*560-310,rand()*310-240,rand()*.9,'#b4c7ff88')
- glow(12,-50,276,'#7267ff')
- glow(-82,-121,132,'#666dff')
- const sea=c.createRadialGradient(8,36,18,0,0,R)
- sea.addColorStop(0,'#100e38');sea.addColorStop(.7,'#242065');sea.addColorStop(.94,'#3933a0');sea.addColorStop(1,'#8887ff')
- dot(0,0,R,sea)
- c.strokeStyle='#bdcfff';c.lineWidth=1.4;c.stroke()
- for(let lat=-65;lat<87;lat+=1.24){
-  const step=1.24/Math.cos(lat*rad)
-  for(let lon=-95;lon<181;lon+=step){
-   const [x,y,z]=project(lon,lat)
-   if(z<=0||y>83)continue
-   const earth=land.some(poly=>inside(poly,lon,lat))
-   dot(x,y,earth?1.3:.7,earth?'rgba(192,207,255,'+(.47+rand()*.53)+')':'#938fff55')
-  }
- }
- const hubs=[[-3,41],[13,52],[29,41],[55,25],[73,19],[104,1],[117,31],[78,32],[37,-1],[2,7],[91,53],[18,60]]
- for(const [a,b,h] of [[0,4,104],[1,5,132],[1,3,62],[2,6,90],[3,4,26],[3,8,42],[4,5,34],[7,10,31],[4,6,84],[0,9,22],[11,10,80],[1,8,40],[1,7,93],[2,4,38]]){
-  const [x,y]=project(...hubs[a]),[u,v]=project(...hubs[b])
-  c.beginPath();c.moveTo(x,y);c.quadraticCurveTo((x+u)/2,(y+v)/2-h,u,v)
-  c.strokeStyle=h>70?'#dddfffab':'#afbfff88';c.lineWidth=.9;c.stroke()
- }
- for(const hub of hubs){
-  const [x,y]=project(...hub)
-  glow(x,y,19,'#97bdff');dot(x,y,6,'#cddaff4d');dot(x,y,2.8,'#fff')
- }
-}
 // Only canonical labels from SkyNet's client parser can select an asset.
 // Custom clients get a neutral initial, never an inferred brand or external URL.
 const brands=new Map([
@@ -108,10 +44,17 @@ export function selectNodes(nodes,net,family){
  return nodes.filter(n=>(!net||n.chainId===net)&&(!family||n.family===family))
 }
 
+export function matches(item,term){
+ const q=term.trim().toLowerCase()
+ if(!q)return false
+ if(Object.hasOwn(item,'name'))return [item.name,item.family].some(v=>v?.toLowerCase().includes(q))
+ return String(item.number)===q.replace(/^#/,'').replaceAll(',','')||
+  [item.hash,item.miner].some(v=>v?.toLowerCase().includes(q))
+}
 export function mount(root,source){
  const preview=!!source.sample
  let view,net,filter='',family='',metric='tx',limit=60,day=true,auto=false
- let globe,data,rows=[],values=[],windowBlocks=[],loading=false,disposed=false
+ let data,rows=[],values=[],windowBlocks=[],loading=false,disposed=false
  try{day=localStorage.getItem('sky-theme')!=='dark';auto=!preview&&sessionStorage.getItem('sky-refresh')==='on'}catch{}
  const $=s=>root.querySelector(s)
  const url=(v,n=net,f='')=>{
@@ -179,10 +122,15 @@ export function mount(root,source){
  function stats(ns,bs){
   const times=bs.slice(0,30).map((b,i)=>bs[i+1]?interval(b,bs[i+1]):null).filter(v=>v!=null)
   const latency=ns.filter(n=>n.active&&n.chainId===chain()&&n.latencyMs!=null).map(n=>n.latencyMs)
-  return `<div class="grid split lead"><section class="hero"><canvas width="1120" height="640" aria-hidden="true"></canvas>
-  <div class="heroContent"><div class="flex chain">${network(chain())}<span class="id">Chain ${chain()}</span></div>
-  <a href="${url('detail',chain())}" class="height"><span>Latest block</span><strong>${bs.length?'<em>#</em>':''}${num(bs[0]?.number)}</strong></a>
-  <div class="readings"><a href="${url('blocks',chain())}">Avg. block time<b>${num(mean(times))}${times.length?' s':''}</b></a><a href="${url('nodes',chain())}">Avg. RPC latency<b>${num(mean(latency))}${latency.length?' ms':''}</b></a></div></div></section>${health(ns)}</div>`
+  return `<form class="flex lookup" role="search">${icon('search')}<input type="search" maxlength="128" aria-label="Search blocks, producers, nodes or clients" placeholder="Block number, hash, producer, node or client" ${loading?'disabled':''}><button class="btn" ${loading?'disabled':''}>Search</button></form>
+  <p class="scope">${network(chain())} · ${bs.length} recent blocks · ${net?'Selected network':'All networks'} · ${data.nodes==null?'Nodes unavailable':ns.length+' reporting nodes'}</p>
+  <div id="results" aria-live="polite"></div>
+  <section class="readings">
+   <a href="${url('detail',chain())}">Latest block<b>${bs.length?'#':''}${num(bs[0]?.number)}</b></a>
+   <a href="${url('blocks',chain())}">Avg. block time<b>${num(mean(times))}${times.length?' s':''}</b></a>
+   <a href="${url('nodes',chain())}">Avg. RPC latency<b>${num(mean(latency))}${latency.length?' ms':''}</b></a>
+   <a href="${url('nodes')}">Active nodes<b>${data.nodes==null?'—':num(ns.filter(n=>status(n)==='Active').length)}</b></a>
+  </section>`
  }
  function chart(bs){
   windowBlocks=bs.slice(0,limit).reverse()
@@ -209,15 +157,16 @@ export function mount(root,source){
   <div class="familyList">${families.map(([f,n],i)=>`<a class="legend" href="${esc(url('nodes',net,f))}"><i class="dot" style="color:${palette[i%palette.length]}"></i>${client(f)}<span class="end muted" data-unit="${n===1?' node':' nodes'}">${n}</span><b>${num(Math.round(1000*n/ns.length)/10)}%</b></a>`).join('')||'<p>No reporting nodes</p>'}</div></section>`
  }
  function listing(){
-  const nodes=view==='nodes'||view==='clients',wide=view==='detail'
+  const nodes=view==='nodes'||view==='clients',wide=view==='detail',compact=view==='overview'
   const query=filter.trim().toLowerCase()
   const items=[]
   rows.forEach((r,i)=>{
    if(!query||Object.values(r).join(' ').toLowerCase().includes(query))items.push([r,i])
   })
-  return table(nodes?['Node','Network','Status','Client','Block','Peers','Latency']:['Block','Time (UTC)','Transactions','Gas used','Producer','Block hash',...(wide?['EL bytes','CL bytes','Slot','QC']:[])],items.map(([r,i])=>{
+  return table(nodes?['Node','Network','Status','Client','Block','Peers','Latency']:compact?['Block','UTC','Txs','Producer']:['Block','Time (UTC)','Transactions','Gas used','Producer','Block hash',...(wide?['EL bytes','CL bytes','Slot','QC']:[])],items.map(([r,i])=>{
    const inspect=t=>`<button data-row="${i}">${t}</button>`
    const fields=nodes?[inspect(esc(r.name)),network(r.chainId),`<span class="pill ${r.active&&!r.syncing?'':'warn'}">${status(r)}</span>`,client(r.family),num(r.blockNumber),num(r.peers),num(r.latencyMs)+(r.latencyMs==null?'':' ms')]:
+   compact?[inspect('#'+num(r.number)),time(r.timestamp),num(r.txCount),short(r.miner)]:
    [inspect('#'+num(r.number)),time(r.timestamp),num(r.txCount),num(r.gasUsed),short(r.miner),'<span class="mono">'+short(r.hash)+'</span>',...(wide?[num(r.elSizeBytes),num(r.clSizeBytes),num(r.slot),esc(r.qc?.kind)]:[])]
    return '<tr>'+fields.map(v=>'<td>'+v+'</td>').join('')+'</tr>'
   }).join(''))
@@ -243,13 +192,14 @@ export function mount(root,source){
   root.innerHTML=`<div id="atlas" class="${day?'day':''}"><header><div class="wrap flex"><a class="logo" href="${url('overview')}">${logo}SkyNet</a>
   <nav aria-label="Main navigation">${Object.keys(labels).slice(0,6).map(v=>`<a class="${page===v?'on':''}" ${page===v?'aria-current="page"':''} href="${url(v,['upgrades','pq-progress'].includes(v)?chain():net)}">${labels[v]}</a>`).join('')}</nav>
   <div class="flex end"><div class="picker">${net?mark(chainMark(source.symbols[net]),source.names[net]):''}<select id="net" aria-label="Network">${proto||view==='detail'?'':'<option value="0">All networks</option>'}${Object.entries(names).map(([id,n])=>`<option value="${Number(id)}" ${net===+id?'selected':''}>${esc(n)} · ${Number(id)}</option>`).join('')}</select></div><button class="btn" id="theme" aria-label="Switch color theme">${icon('theme')}</button></div></div></header>
-  <div class="wrap"><div class="flex between title"><div><div class="flex"><h1>${home?'Network overview':view==='clients'?'Client diversity':view==='nodes'?'Node explorer':view==='pq-progress'?'Quantum readiness':view==='upgrades'?'Network upgrades':labels[view]}</h1><span class="pill ${preview||data.error||data.nodes==null?'warn':''}">${preview?'Sample data':loading?'Loading':data.error||data.nodes==null?'Partial data':'Snapshot'}</span></div>
-  <p class="${preview?'':'stamp'}">${net?name(net):'All networks'} · ${nodes?'Reporting nodes by client family':proto?'Chain ID '+chain():home?'Block and node telemetry':name(chain())+' block activity'}${preview?'':' · '+esc(source.asOf)+' UTC'}</p></div>
+  <div class="wrap"><div class="flex between title"><div><div class="flex"><h1>${home?'Network explorer':view==='clients'?'Client diversity':view==='nodes'?'Node explorer':view==='pq-progress'?'Quantum readiness':view==='upgrades'?'Network upgrades':labels[view]}</h1><span class="pill ${preview||data.error||data.nodes==null?'warn':''}">${preview?'Sample data':loading?'Loading':data.error||data.nodes==null?'Partial data':'Snapshot'}</span></div>
+  <p class="${preview?'':'stamp'}">${net?name(net):'All networks'} · ${nodes?'Reporting nodes by client family':proto?'Chain ID '+chain():home?'Recent observations':name(chain())+' block activity'}${preview?'':' · '+esc(source.asOf)+' UTC'}</p></div>
   <div class="flex">${preview?'':'<button class="btn" id="auto" aria-pressed="'+auto+'">Auto · '+(auto?'30s':'Off')+'</button>'}<button class="btn" id="reload">${icon('reload')} Refresh</button><button class="btn" id="export">${icon('export')} Export</button></div></div>
   ${data.error||data.nodes==null?'<p class="pad">Some observations are unavailable. Refresh to retry.</p>':''}
   ${home?stats(ns,bs):view==='nodes'?`<div class="grid split fleet"><section class="pad"><h2>Reporting networks</h2>${countBy(ns,'chainId').map(([id,count])=>`<a class="networkRow flex between" href="${esc(url('nodes',id,family))}">${network(id)}<b>${count} ${count===1?'node':'nodes'}</b></a>`).join('')||'<p>No nodes found</p>'}</section>${health(ns)}</div>`:''}
-  ${home?`<div class="grid split">${chart(bs)}${distribution(ns)}</div>`:view==='clients'?distribution(ns):view==='blocks'?chart(bs):''}
+  ${home?'<div class="grid split recent">':view==='clients'?distribution(ns):view==='blocks'?chart(bs):''}
   ${proto?protocol():`<section><div class="flex between pad"><h2>${nodes?'Reporting nodes':'Latest blocks'}${family?' · '+esc(family):''}</h2>${home?link('blocks','View all blocks'):`<div class="flex between">${family?link('nodes','Clear client'):view==='blocks'?link('detail','Block details',chain()):view==='detail'?link('blocks','Activity'):''}<input type="search" aria-label="Filter rows" placeholder="Search ${nodes?'nodes':'blocks'}…" value="${esc(filter)}"></div>`}</div><div id="list">${listing()}</div></section>`}
+  ${home?distribution(ns)+'</div>':''}
   <footer class="flex between"><span class="brand">${mark('xdc-logo','XDC')}XDC Network · SkyNet</span><div class="flex"><a href="${esc(classic)}">${preview?'Open production':'Classic view'}</a> · <a href="${preview?'https://skynet.xdcindia.com':''}/pages">All pages</a></div></footer></div>
   <dialog><div class="flex between"><h2>Observation details</h2><button class="btn" aria-label="Close" id="close">${icon('close')}</button></div><dl></dl></dialog></div>`
   $('#theme').onclick=()=>{day=!day;$('#atlas').classList.toggle('day',day);try{localStorage.setItem('sky-theme',day?'light':'dark')}catch{}}
@@ -265,7 +215,7 @@ export function mount(root,source){
    const payload={sample:preview,network:net,view,nodes:ns,blocks:bs,pq:data.pq,tip:data.tip,schedule:source.schedules.find(s=>s.chainId===chain())}
    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)],{type:'application/json'}));a.download='skynet-'+view+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
   }
-  if($('input'))$('input').oninput=e=>{filter=e.target.value;$('#list').innerHTML=listing()}
+  if(!home&&$('input'))$('input').oninput=e=>{filter=e.target.value;$('#list').innerHTML=listing()}
   $('#close').onclick=()=>$('dialog').close()
   function inspect(item){
    const isNode=Object.hasOwn(item,'name')
@@ -290,8 +240,20 @@ export function mount(root,source){
    $('dialog').showModal()
   }
   if(home){
-   if(globe)$('canvas').replaceWith(globe)
-   else {globe=$('canvas');drawGlobe(globe)}
+   const form=$('.lookup'),input=$('.lookup input'),results=$('#results')
+   const search=()=>{
+    filter=input.value.trim()
+    if(!filter){results.replaceChildren();return}
+    const hits=[...bs,...ns].filter(item=>matches(item,filter))
+    results.innerHTML='<p>'+(hits.length?hits.length+(hits.length===1?' match':' matches')+(hits.length>8?' · First 8 shown':''):'No matches in this snapshot.')+'</p>'+
+     hits.slice(0,8).map((item,i)=>`<button class="flex between" data-hit="${i}">${Object.hasOwn(item,'name')?esc(item.name)+' · '+name(item.chainId)+client(item.family):'Block #'+num(item.number)+'<small>'+short(item.hash)+'</small>'}</button>`).join('')
+    results.onclick=e=>{
+     const hit=e.target.closest('[data-hit]')
+     if(hit)inspect(hits[+hit.dataset.hit])
+    }
+   }
+   input.oninput=search
+   form.onsubmit=e=>{e.preventDefault();search();(results.querySelector('button')||input).focus()}
   }
   if($('.matrix'))$('.matrix').onclick=e=>{
    const b=e.target.closest('[data-node]')
@@ -303,7 +265,7 @@ export function mount(root,source){
   }
   if($('.activity'))bindChart()
  }
- // Replacing only the chart preserves the globe, scroll positions and table state.
+ // Replacing only the chart preserves scroll positions and table state.
  function bindChart(){
   function redraw(focus){
    $('.activity').outerHTML=chart(data.blocks)

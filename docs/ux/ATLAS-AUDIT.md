@@ -11,7 +11,7 @@ Scope covers the seven public Atlas views in PR #1311. The production database, 
 | The client detail page counted every family twice and filtered all nodes for each family. | Remove the duplicate panel and group once. Reuse the same function for the network list. | Compare the counts with filtered node rows for each generated fleet. |
 | A real family called Other could be confused with the remainder group. | Remove the remainder bucket. Keep each family selectable, including unknown clients. | Generated fleets contain both Other and Unknown. |
 | Changing network discarded the client selection. | Carry the client parameter to the new scope. | 29 xOne Rust nodes across the preview and 5 in PQ Devnet 1. |
-| Chart changes recreated the table and globe. | Replace the chart only. Reuse the projection during a second snapshot render. | Switch metric, then change block window in the preview. |
+| Chart changes recreated the table and globe. | Replace the chart only. Remove the decorative globe. Put the chart on Blocks and recent search on the home page. | Switch metric, then change block window in the preview. |
 | An empty search lowercased every field on every row. | Skip field serialization for an empty query and normalize the query once. | Exercise unfiltered and filtered node tables. |
 | A route test assumed the home page and Observatory were the same function even after adding Atlas. | Assert that investigation links still use the original loader and preserve parameters. Cover classic and attention links. | Run the repository home-experiences suite in CI. |
 
@@ -39,8 +39,8 @@ No browser, API or database speedup is inferred. The next performance decision n
 - Besu uses the path and teal fill from dashboard/components/clients/BesuMark.tsx, originally from Hyperledger Besu. The static shadow DOM uses an SVG asset without a React mount per cell.
 - xOne variants use [the xOne site favicon](https://github.com/xOneSH/xOne.Sh/blob/main/public/favicon.svg) and retain the client language in text.
 - Ethereum uses the [Simple Icons Ethereum mark](https://github.com/simple-icons/simple-icons/blob/develop/icons/ethereum.svg).
-- Icons are decorative. Adjacent text identifies every client. The globe does not represent measured geography.
+- Icons are decorative. Adjacent text identifies every client.
 
 ## Release gates
 
-Keep the PR in draft until the production build, database smoke test, accessibility checks, and repository suites pass. Check anonymous snapshots and scoped block, upgrade and PQ endpoints in staging. Preserve Classic view for comparisons, live monitoring and deeper investigations.
+Hold production rollout until the production build, database smoke test, accessibility checks, and repository suites pass. Check anonymous snapshots and scoped block, upgrade and PQ endpoints in staging. Preserve Classic view for comparisons, live monitoring and deeper investigations.

@@ -1,6 +1,6 @@
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
-import { clientMark, chainMark, interval, countBy, selectNodes, status } from '@/components/atlas/atlas.mjs'
+import { matches, clientMark, chainMark, interval, countBy, selectNodes, status } from '@/components/atlas/atlas.mjs'
 
 const names=['xOne','xOne (Rust)','xOne (C++)','xOne (TS)','xOne (Py)','XDC','Geth','Reth','Erigon','Nethermind','Besu','Unknown','Other']
 test('canonical brands only, including every current xOne language',()=>{
@@ -41,4 +41,18 @@ test('gaps, repeated heights, reversed clocks and missing timestamps remain unme
   }
  }
  for(const timestamp of ['bad',null,undefined,''])assert.equal(interval({number:101,timestamp},older),null)
+})
+
+test('explorer search keeps heights exact and handles missing fields',()=>{
+ for(let i=0;i<10000;i+=17){
+  const b={number:i,hash:'0xDeadBeef'}
+  assert.ok(matches(b,' #'+i.toLocaleString('en-US')+' '))
+  assert.ok(!matches(b,String(i+1)))
+  assert.ok(matches(b,'0xDEAD'))
+  assert.ok(!matches(b,'  '))
+ }
+ const node={name:'Mumbai-1',family:'xOne (Rust)'}
+ assert.ok(matches(node,'mumbai'))
+ assert.ok(matches(node,'XONE'))
+ assert.ok(!matches(node,'<script>'))
 })

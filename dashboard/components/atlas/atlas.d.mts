@@ -18,3 +18,4 @@ export function interval(
   block: { number: number; timestamp?: string | null },
   older: { number: number; timestamp?: string | null }
 ): number | null;
+export function matches(item: {name: string; family: string} | {number: number; hash?: string; miner?: string}, term: string): boolean;
