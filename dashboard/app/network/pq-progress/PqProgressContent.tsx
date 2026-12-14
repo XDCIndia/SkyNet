@@ -120,6 +120,8 @@ export default function PqProgressContent({ focusChainId }: { focusChainId?: num
           <p className={`pqp-state${live ? ' is-live' : ''}`} role="status"><i aria-hidden="true" />{state}</p>
         </header>
 
+        <p className="obs-network-kind"><Link href="/network/pq-signatures">PQ signature networks 5052 to 5059, side by side <ArrowUpRight size={12} aria-hidden="true" /></Link></p>
+
         {!live && (
           <p className="pqp-note" role="status">
             {failed ? 'Live chain tips and measurements could not be loaded.' : 'Loading live chain tips and measurements.'} Stages below use fork schedules, declarations and issues only, so dates are not set and nothing is marked as measured.
