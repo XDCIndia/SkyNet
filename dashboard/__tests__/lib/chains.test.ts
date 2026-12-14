@@ -150,6 +150,14 @@ describe('retired chains', () => {
     expect(isFavouriteChain(705632405)).toBe(false);
   });
 
+  it('5060 is registered under the QNet name pattern, not a favourite', () => {
+    const cfg = getChainConfig(5060);
+    expect(cfg.chainId).toBe(5060);
+    expect(cfg.name).toBe('XDC QNet 5060');
+    expect(hasRegistryEntry(5060)).toBe(true);
+    expect(isFavouriteChain(5060)).toBe(false);
+  });
+
   it('5061 is registered under the QNet name pattern, not a favourite', () => {
     const cfg = getChainConfig(5061);
     expect(cfg.chainId).toBe(5061);

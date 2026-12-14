@@ -263,6 +263,23 @@ const REGISTRY: Record<number, ChainConfig> = {
     features: { xdpos: true, masternodes: true, explorer: false },
     favourite: false,
   },
+  // XDC QNet 5060: XDPoS (V1, V2 switch block 900, epoch 900) with leanXMSS hybrid seals/votes/timeouts
+  // and the hegota-devnet-0 execution fork set (Prague 1500, Osaka 1650, Amsterdam 1750, Bogota by
+  // time), 4 genesis validators. No RPC env (public RPC not published), constants not verified
+  // (constantsVerified absent). Not a favourite: sorts after the favourites.
+  5060: {
+    chainId: 5060,
+    network: 'chain-5060',
+    name: 'XDC QNet 5060',
+    symbol: 'XDC',
+    rpcEnvKey: '',
+    epochLength: 900,
+    quorum: 3,
+    masternodeCount: 4,
+    explorerBaseUrl: null,
+    features: { xdpos: true, masternodes: true, explorer: false },
+    favourite: false,
+  },
   // #1267: ethPandaOps pq-devnet-2 (post-quantum devnet, Lighthouse CL + Reth EL).
   // Not XDPoS: epoch/quorum/masternode numbers below are placeholders from the
   // fallback defaults, never verified (constantsVerified absent).
