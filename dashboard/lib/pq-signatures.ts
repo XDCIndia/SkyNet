@@ -54,6 +54,10 @@ export const PQ_SIGNATURE_ROWS: PqSignatureRow[] = [
   { id: 5059, name: 'slhdsa', scheme: 'SLH-DSA matrix accounts on ECDSA + ML-DSA-65 consensus', signs: 'Seals, votes, timeouts: ECDSA + ML-DSA-65. Accounts: type 0x50, SLH-DSA 0x0004 and 0x000b to 0x0015 (12 sets)',
     activeFrom: 'Consensus from first epoch switch at or after block 2,700; accounts from block 1,802', sigBytes: 'Consensus 3,309 / 1,952; SLH-DSA-128s 7,856 / 32 (others vary)', item: 3377,
     standard: 'FIPS 204 and FIPS 205 final; SLH-DSA categories 1 to 5 by set', measured: { avgBlockBytes: 14136, blockTimeS: 2 } },
+  { id: 5061, name: 'falcon1024', scheme: 'ECDSA + Falcon-1024 hybrid (lattice, stateless)', signs: 'Seals, votes, timeouts (accounts stay ECDSA)',
+    activeFrom: 'XDPoS V2 from block 901 (switch block 900)', sigBytes: '1,280 / 1,793', item: 1348,
+    standard: 'NIST category 5; FIPS 206 draft, not final',
+    measured: { avgBlockBytes: 6020, blockTimeS: 2.04, note: 'sampled 14 Dec 2026 14:22 UTC, 40 blocks' } },
   { id: null, name: 'ECDSA baseline', scheme: 'ECDSA only (classical XDPoS V2)', signs: 'Seals, votes, timeouts, accounts',
     activeFrom: 'Always', sigBytes: '65 / 33', item: 67, standard: 'Not post-quantum' },
 ];

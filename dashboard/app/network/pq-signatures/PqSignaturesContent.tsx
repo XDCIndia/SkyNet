@@ -54,7 +54,7 @@ export default function PqSignaturesContent() {
           <div>
             <p>POST-QUANTUM SIGNATURES</p>
             <h1>PQ signature networks</h1>
-            <span>One XDPoS devnet per signature scheme, chains 5052 to 5059, against classical ECDSA. Sizes and storage are shown at {SIGNERS} validators, the production committee. Head and nodes are live from SkyNet&apos;s own node reports.</span>
+            <span>One XDPoS devnet per signature scheme, chains 5052 to 5059 and 5061, against classical ECDSA. Sizes and storage are shown at {SIGNERS} validators, the production committee. Head and nodes are live from SkyNet&apos;s own node reports.</span>
           </div>
           <p className={`pqp-state${checked && !failed ? ' is-live' : ''}`} role="status"><i aria-hidden="true" />{state}</p>
         </header>
