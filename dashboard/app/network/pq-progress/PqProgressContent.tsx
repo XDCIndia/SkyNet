@@ -120,7 +120,7 @@ export default function PqProgressContent({ focusChainId }: { focusChainId?: num
           <p className={`pqp-state${live ? ' is-live' : ''}`} role="status"><i aria-hidden="true" />{state}</p>
         </header>
 
-        <p className="obs-network-kind"><Link href="/network/pq-signatures">PQ signature networks 5052 to 5059, side by side <ArrowUpRight size={12} aria-hidden="true" /></Link></p>
+        <p className="obs-network-kind"><Link href="/network/pq-signatures">PQ signature networks 5052 to 5059 and 5061, side by side <ArrowUpRight size={12} aria-hidden="true" /></Link></p>
 
         {!live && (
           <p className="pqp-note" role="status">

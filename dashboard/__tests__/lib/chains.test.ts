@@ -139,6 +139,14 @@ describe('retired chains', () => {
     for (const id of HIDDEN_CHAIN_IDS) expect(hasRegistryEntry(id)).toBe(false);
     expect([...HIDDEN_CHAIN_IDS]).toEqual([2030, 2040, 34093]);
   });
+  it('5061 is registered under the QNet name pattern, not a favourite', () => {
+    const cfg = getChainConfig(5061);
+    expect(cfg.chainId).toBe(5061);
+    expect(cfg.name).toBe('XDC QNet 5061');
+    expect(hasRegistryEntry(5061)).toBe(true);
+    expect(isFavouriteChain(5061)).toBe(false);
+  });
+
   it('devnets 5052-5055 are registered favourites without an RPC', () => {
     for (const id of [5052, 5053, 5054, 5055]) {
       const c = getChainConfig(id);

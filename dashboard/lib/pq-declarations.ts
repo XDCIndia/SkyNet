@@ -83,6 +83,21 @@ export const PQ_DECLARATIONS: Record<number, ChainPqDecl> = {
   20200: { chainId: 20200, kind: 'xdpos', layers: {} },
   5052: { chainId: 5052, kind: 'xdpos', layers: {} },
   5053: { chainId: 5053, kind: 'xdpos', layers: {} },
+  // QNet 5061: ECDSA + Falcon-1024 hybrid (FN-DSA-1024, FIPS 206 draft). Declared from the genesis profile
+  // (xonePqProfileLab pair ecdsa+falcon1024); no endpoint is configured, so nothing here is measured.
+  5061: {
+    chainId: 5061, kind: 'xdpos',
+    declared: {
+      Signatures: 'ECDSA + Falcon-1024 hybrid (lattice, stateless); signature 1,280 B, public key 1,793 B',
+      Validators: '4',
+    },
+    layers: {
+      validator_keys: { scheme: 'fn-dsa-1024', scheduledAtBlock: 0, note: 'Falcon-1024 keys with proof of possession in the genesis profile' },
+      block_signature: { scheme: 'fn-dsa-1024', scheduledAtBlock: 901, note: 'hybrid ECDSA + Falcon-1024 seals from XDPoS V2 block 901 (switch block 900)' },
+      attestation_aggregation: { scheme: 'fn-dsa-1024', scheduledAtBlock: 901, note: 'hybrid ECDSA + Falcon-1024 votes and timeouts; QC carried in the header extra' },
+      execution_transactions: { scheme: 'ecdsa', note: 'accounts stay ECDSA' },
+    },
+  },
   585: { chainId: 585, kind: 'xdpos', layers: {} },
   20210: { chainId: 20210, kind: 'xdpos', layers: {} },
   // Per #1269: pqBlock 1801, pqConsensusBlock 2700 (genesis config), 4 genesis

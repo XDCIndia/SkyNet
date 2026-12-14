@@ -247,6 +247,22 @@ const REGISTRY: Record<number, ChainConfig> = {
     features: { xdpos: true, masternodes: true, explorer: false },
     favourite: true,
   },
+  // XDC QNet 5061: Falcon-1024 PQ lab (ECDSA + Falcon-1024 hybrid seals/votes/timeouts), 4 genesis
+  // validators, epoch 900, XDPoS V2 switch block 900. No RPC env (public RPC not published), constants
+  // not verified (constantsVerified absent). Not a favourite: sorts after the favourites.
+  5061: {
+    chainId: 5061,
+    network: 'chain-5061',
+    name: 'XDC QNet 5061',
+    symbol: 'XDC',
+    rpcEnvKey: '',
+    epochLength: 900,
+    quorum: 3,
+    masternodeCount: 4,
+    explorerBaseUrl: null,
+    features: { xdpos: true, masternodes: true, explorer: false },
+    favourite: false,
+  },
   // #1267: ethPandaOps pq-devnet-2 (post-quantum devnet, Lighthouse CL + Reth EL).
   // Not XDPoS: epoch/quorum/masternode numbers below are placeholders from the
   // fallback defaults, never verified (constantsVerified absent).
