@@ -280,6 +280,25 @@ const REGISTRY: Record<number, ChainConfig> = {
     features: { xdpos: true, masternodes: true, explorer: false },
     favourite: false,
   },
+  // XDC PQ mixed-client devnet 20200 (ML-DSA-44 votes/QC/TC from the gap
+  // block 3150; XDC + oldxdc + geth masternodes). 6 masternodes, QC threshold
+  // 5 of 6, epoch 900, 1 s blocks. persistBlocks so per-block TPS and
+  // block_propagation (avg propagation) are recorded for this chain. No
+  // public RPC (rpcEnvKey ''), constants not verified.
+  20200: {
+    chainId: 20200,
+    network: 'chain-20200',
+    name: 'XDC PQ Devnet 20200',
+    symbol: 'XDC',
+    rpcEnvKey: '',
+    epochLength: 900,
+    quorum: 5,
+    masternodeCount: 6,
+    explorerBaseUrl: null,
+    features: { xdpos: true, masternodes: true, explorer: false },
+    persistBlocks: true,
+    favourite: false,
+  },
   // #1267: ethPandaOps pq-devnet-2 (post-quantum devnet, Lighthouse CL + Reth EL).
   // Not XDPoS: epoch/quorum/masternode numbers below are placeholders from the
   // fallback defaults, never verified (constantsVerified absent).
