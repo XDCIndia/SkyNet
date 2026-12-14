@@ -53,6 +53,7 @@ export default async function NetworkPreview(props: Props) {
       <nav aria-label="Network evidence" className="mt-3 flex flex-wrap gap-4 underline">
         <a href={`/v3?net=${chainId}&view=pq-progress`}>Quantum evidence</a>
         <a href={`/v3?net=${chainId}&view=upgrades`}>Activation schedule</a>
+        <a href="/network/pq-signatures">PQ signature networks</a>
         <a href="/api/v1/chain/pq-progress">Source data (JSON)</a>
         <a href="/v3?net=5051">XDC QNet 5051</a>
         <a href="/v3?net=701522068">PQ Devnet 1</a>

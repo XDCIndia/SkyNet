@@ -35,7 +35,7 @@ export default function DashboardLayout({
   // The latest public monitor has its own compact header. Retained versions
   // continue to use their existing shells and operator navigation.
   if (pathname === '/' || pathname === '/v3' || pathname === '/stats/observatory' ||
-      ['/network/blocks', '/network/upgrades', '/network/pq-progress'].includes(pathname)) return (
+      ['/network/blocks', '/network/upgrades', '/network/pq-progress', '/network/pq-signatures'].includes(pathname)) return (
     <WorkspaceContext.Provider value={true}>
       <div className="min-h-screen bg-[var(--bg-body)]">
         <SkipLink />
