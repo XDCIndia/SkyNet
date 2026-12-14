@@ -302,6 +302,27 @@ const REGISTRY: Record<number, ChainConfig> = {
     features: { xdpos: false, masternodes: false, explorer: false },
     favourite: true,
   },
+  // ethPandaOps hegota-devnet-0 (Bogota EL + Heze CL, PQ readiness: EIP-8141 leanSPHINCS frame
+  // transactions, EIP-7851, EIP-8151, EIP-8483). Not XDPoS: same placeholder caveat as 708091750.
+  // Verified against the reference RPC 2026-12-14 (eth_chainId 0x2a0f1895,
+  // eth_getBlockByNumber(0).hash and .timestamp 0x6b1fd0a4).
+  705632405: {
+    chainId: 705632405,
+    network: 'chain-705632405',
+    name: 'Ethereum Hegota Devnet 0',
+    symbol: 'ETH',
+    rpcEnvKey: '',
+    epochLength: 900,
+    quorum: 73,
+    masternodeCount: 108,
+    explorerBaseUrl: null,
+    // Genesis 0x5007c225d6a8656c8d3e01ec3cfa9823490b8df1f5e3835999162d7bfc48a758 at 1797247140, reference
+    // RPC https://rpc.hegota-devnet-0.ethpandaops.io. Not declared as genesisHash/referenceRpcUrl: the
+    // chain id is not reused, so the genesis classifier stays on 708091750 only.
+    specUrl: 'https://notes.ethereum.org/@ethpandaops/hegota-devnet-0',
+    features: { xdpos: false, masternodes: false, explorer: false },
+    favourite: false,
+  },
 };
 
 /**

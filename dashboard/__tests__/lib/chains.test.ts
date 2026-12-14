@@ -139,6 +139,17 @@ describe('retired chains', () => {
     for (const id of HIDDEN_CHAIN_IDS) expect(hasRegistryEntry(id)).toBe(false);
     expect([...HIDDEN_CHAIN_IDS]).toEqual([2030, 2040, 34093]);
   });
+  it('hegota-devnet-0 (705632405) is registered as a non-XDPoS Ethereum devnet, not a favourite', () => {
+    const cfg = getChainConfig(705632405);
+    expect(cfg.chainId).toBe(705632405);
+    expect(cfg.name).toBe('Ethereum Hegota Devnet 0');
+    expect(cfg.symbol).toBe('ETH');
+    expect(cfg.features.xdpos).toBe(false);
+    expect(cfg.specUrl).toBe('https://notes.ethereum.org/@ethpandaops/hegota-devnet-0');
+    expect(hasRegistryEntry(705632405)).toBe(true);
+    expect(isFavouriteChain(705632405)).toBe(false);
+  });
+
   it('5061 is registered under the QNet name pattern, not a favourite', () => {
     const cfg = getChainConfig(5061);
     expect(cfg.chainId).toBe(5061);
