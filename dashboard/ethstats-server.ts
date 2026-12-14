@@ -29,6 +29,8 @@ import {
   type EthstatsNodeRecord,
   metricsSignature,
   isChainAllowed,
+  shouldPersistBlocks,
+  shouldRecordStatsBlock,
 } from './lib/ethstats-ingest';
 import { resolveHelloAuth } from './lib/ethstats-auth';
 import { TokenBucket } from './lib/token-bucket';
@@ -54,7 +56,8 @@ const PRIMUS_PING_MS  = parseInt(process.env.ETHSTATS_PING_MS || '20000');
 // the biggest); the previous 15 MB let one connection burn the event loop on
 // JSON.parse. DoS resistance comes from the per-connection bucket below.
 const MAX_MSG_BYTES   = parseInt(process.env.ETHSTATS_MAX_MSG_BYTES || String(1024 * 1024));
-const MAX_CONNECTIONS = parseInt(process.env.ETHSTATS_MAX_CONN || '200');
+// 2026-12-14: the fleet sat at 200/200 with nodes refused all day; 400 leaves headroom.
+const MAX_CONNECTIONS = parseInt(process.env.ETHSTATS_MAX_CONN || '400');
 // R9: an unauthenticated socket used to live forever (no ping/pong, no idle
 // sweep) — 200 silent TCP connections exhausted the global cap and blacked
 // out the whole fleet ('1013 server at capacity'), and the per-connection
@@ -148,6 +151,8 @@ const pool = new Pool({
   connectionString: DATABASE_URL as string,
   max: parseInt(process.env.ETHSTATS_DB_POOL_MAX || '20'),
   idleTimeoutMillis: 30_000,
+  // A hung query must not hold a pool slot forever (see the block-stall watchdog below).
+  query_timeout: 15_000,
 });
 // Hello auth gets its own pool: on the shared max:5 pool every hello queued
 // behind ~110 nodes' ingest writes (8.5 s to 'ready' measured), and clients
@@ -403,6 +408,7 @@ async function handleMessage(ws: EthstatsSocket, raw: string): Promise<void> {
       const blockRec = mapBlock(payload as BlockPayload);
       // Merge: newer block data overwrites existing fields
       Object.assign(ws.nodeRecord, blockRec);
+      if (ws.nodeRecord.chainId != null && shouldPersistBlocks(ws.nodeRecord.chainId) && shouldRecordStatsBlock(ws.nodeRecord)) blockEventsSinceCheck++;
       ws.nodeRecord.isActive = true;
       // #750: live block report — record per-node seal→import latency.
       await persistNodeRecord(ws, event, { recordPropagation: true });
@@ -475,7 +481,39 @@ async function handleMessage(ws: EthstatsSocket, raw: string): Promise<void> {
 // Main
 // =============================================================================
 
+// Block-stall watchdog (2026-12-14): the process once kept upserting nodes but
+// stopped writing stats_blocks for every chain; with the reference head frozen,
+// every node showed "ahead of reference" until a restart. If block events keep
+// arriving (live, storable blocks only) but no new stats_blocks row lands for STALL_MS, exit and let pm2
+// restart us. ponytail: a restart, not a root-cause fix; it logs the stall so the next one can be traced.
+const STALL_MS = parseInt(process.env.ETHSTATS_BLOCK_STALL_MS || String(3 * 60_000));
+let blockEventsSinceCheck = 0;
+function startBlockStallWatchdog(): void {
+  let stalledSince: number | null = null;
+  setInterval(async () => {
+    const events = blockEventsSinceCheck;
+    blockEventsSinceCheck = 0;
+    try {
+      const r = await pool.query(
+        "SELECT EXTRACT(EPOCH FROM now() - max(first_seen_at)) * 1000 AS age_ms FROM skynet.stats_blocks WHERE first_seen_at > now() - interval '1 hour'");
+      const ageMs = r.rows[0]?.age_ms == null ? Infinity : Number(r.rows[0].age_ms);
+      if (events === 0 || ageMs < STALL_MS) { stalledSince = null; return; }
+      stalledSince ??= Date.now();
+      jsonLog('error', 'ethstats_block_stall', { blockEvents: events, newestRowAgeMs: Math.round(ageMs), totalCount: pool.totalCount, idleCount: pool.idleCount, waitingCount: pool.waitingCount });
+    } catch (err) {
+      if (events === 0) return;
+      stalledSince ??= Date.now();
+      jsonLog('error', 'ethstats_block_stall', { blockEvents: events, error: err instanceof Error ? err.message : String(err), waitingCount: pool.waitingCount });
+    }
+    if (stalledSince != null && Date.now() - stalledSince >= 60_000) {
+      jsonLog('error', 'ethstats_block_stall_restart', { stalledForMs: Date.now() - stalledSince });
+      process.exit(1);
+    }
+  }, 60_000).unref();
+}
+
 function main(): void {
+  startBlockStallWatchdog();
   // #501: expose this process's prom-client registry for Prometheus scrapes.
   startMetricsHttpServer({ port: METRICS_PORT, service: 'skynet-ethstats', log: jsonLog });
 
