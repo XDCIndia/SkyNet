@@ -34,9 +34,8 @@ import { filterWorkspacePages, getWorkspacePage } from '@/lib/workspace-pages';
 describe('retained home experiences', () => {
   it('uses the Observatory loader for country investigations and forwards all filters', async () => {
     const searchParams = Promise.resolve({ net: '2040', client: 'Besu', country: 'India' });
-    const route = await LatestHome({ searchParams });
-    expect(route.type).toBe(ObservatoryRoute);
-    expect(route.props).toMatchObject({ searchParams });
+    // #1326: / re-exports the Observatory page itself.
+    expect(LatestHome).toBe(ObservatoryRoute);
     const html = renderToStaticMarkup(await ObservatoryRoute({ searchParams }));
     expect(html).toContain('Latest Observatory');
     expect(html).toContain('data-net="2040"');
@@ -47,8 +46,8 @@ describe('retained home experiences', () => {
   });
 
   it.each([{ classic: '1' }, { view: 'attention' }])('retains the investigation loader for %o', async params => {
-    const route = await LatestHome({ searchParams: Promise.resolve(params) });
-    expect(route.type).toBe(ObservatoryRoute);
+    const html = renderToStaticMarkup(await LatestHome({ searchParams: Promise.resolve(params) }));
+    expect(html).toContain('Latest Observatory');
   });
 
   it.each([
