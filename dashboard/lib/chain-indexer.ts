@@ -972,20 +972,29 @@ export async function queryChainLogs(filters: ChainLogFilters): Promise<{
  * So past the keep window, cut extra_data to that prefix. Block rows are never deleted.
  */
 export const EXTRA_DATA_KEEP_HOURS = Number(process.env.CHAIN_BLOCKS_EXTRA_KEEP_HOURS || 24);
-export async function trimOldExtraData(queryFn: QueryFn = query, keepHours = EXTRA_DATA_KEEP_HOURS, batch = 20_000): Promise<number> {
+// Each chain's last `windowBlocks` below the indexer cursor, in PK ranges of `chunk` (index scans,
+// no full-table scan: the first version hit statement_timeout every hour). 100k blocks is ~55 h at 2 s,
+// so every block is visited while it ages past the keep window. octet_length reads the TOAST
+// header instead of detoasting 50 KB values; extraData is hex, so octets == chars.
+// ponytail: fixed window; a chain stalled >55 h and resumed would leave a gap untrimmed until a manual pass.
+export async function trimOldExtraData(
+  queryFn: QueryFn = query, keepHours = EXTRA_DATA_KEEP_HOURS, windowBlocks = 100_000, chunk = 2_000,
+): Promise<number> {
+  const { rows } = await queryFn(`SELECT chain_id, last_indexed_block FROM skynet.chain_indexer_state WHERE last_indexed_block >= 0`);
   let total = 0;
-  for (;;) {
-    const res: any = await queryFn(
-      `UPDATE skynet.chain_blocks SET extra_data = LEFT(extra_data, 66)
-        WHERE ctid IN (SELECT ctid FROM skynet.chain_blocks
-                        WHERE timestamp < now() - make_interval(hours => $1)
-                          AND length(extra_data) > 66 LIMIT $2)`,
-      [keepHours, batch]
-    );
-    const n = Number(res.rowCount ?? 0);
-    total += n;
-    if (n < batch) return total;
+  for (const r of rows) {
+    const hi = Number(r.last_indexed_block);
+    for (let a = Math.max(0, hi - windowBlocks); a <= hi; a += chunk) {
+      const res: any = await queryFn(
+        `UPDATE skynet.chain_blocks SET extra_data = LEFT(extra_data, 66)
+          WHERE chain_id = $1 AND number BETWEEN $2 AND $3
+            AND timestamp < now() - make_interval(hours => $4) AND octet_length(extra_data) > 66`,
+        [r.chain_id, a, a + chunk - 1, keepHours]
+      );
+      total += Number(res.rowCount ?? 0);
+    }
   }
+  return total;
 }
 
 let _indexerInterval: NodeJS.Timeout | null = null;
@@ -1000,8 +1009,13 @@ export function startChainIndexer(intervalMs = 30_000): void {
       .then(async () => {
         if (Date.now() - _lastTrimAt < 3_600_000) return; // hourly
         _lastTrimAt = Date.now();
-        const n = await trimOldExtraData();
-        if (n) logger.info('[ChainIndexer] trimmed old extra_data', { rows: n });
+        // Housekeeping: a trim failure must not mark the indexer cycle failed.
+        try {
+          const n = await trimOldExtraData();
+          if (n) logger.info('[ChainIndexer] trimmed old extra_data', { rows: n });
+        } catch (err) {
+          logger.warn('[ChainIndexer] extra_data trim failed', { error: String((err as Error)?.message ?? err).slice(0, 200) });
+        }
       })
       .then(() => reportJobRun('ChainIndexer', true))
       .catch((err) => {
