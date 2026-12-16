@@ -965,14 +965,44 @@ export async function queryChainLogs(filters: ChainLogFilters): Promise<{
 // Scheduler — background job (services/background-jobs.ts)
 // ─────────────────────────────────────────────────────────────
 
+/**
+ * XDPoS V2 extraData holds the full QC (every signature): 10-60 KB per block on PQ chains,
+ * which filled the 55 GB DB volume in 10 days. Only the newest <=500 blocks are ever decoded
+ * (/api/v1/chain/blocks); older rows are read for the 66-char prefix only (stats-payload).
+ * So past the keep window, cut extra_data to that prefix. Block rows are never deleted.
+ */
+export const EXTRA_DATA_KEEP_HOURS = Number(process.env.CHAIN_BLOCKS_EXTRA_KEEP_HOURS || 24);
+export async function trimOldExtraData(queryFn: QueryFn = query, keepHours = EXTRA_DATA_KEEP_HOURS, batch = 20_000): Promise<number> {
+  let total = 0;
+  for (;;) {
+    const res: any = await queryFn(
+      `UPDATE skynet.chain_blocks SET extra_data = LEFT(extra_data, 66)
+        WHERE ctid IN (SELECT ctid FROM skynet.chain_blocks
+                        WHERE timestamp < now() - make_interval(hours => $1)
+                          AND length(extra_data) > 66 LIMIT $2)`,
+      [keepHours, batch]
+    );
+    const n = Number(res.rowCount ?? 0);
+    total += n;
+    if (n < batch) return total;
+  }
+}
+
 let _indexerInterval: NodeJS.Timeout | null = null;
 let _bootTimeout: NodeJS.Timeout | null = null;
+let _lastTrimAt = 0;
 
 export function startChainIndexer(intervalMs = 30_000): void {
   if (_indexerInterval || _bootTimeout) return; // already running
   // #375 — report every cycle to the job monitor (state, heartbeat, failure alert)
   const run = () =>
     runChainIndexer()
+      .then(async () => {
+        if (Date.now() - _lastTrimAt < 3_600_000) return; // hourly
+        _lastTrimAt = Date.now();
+        const n = await trimOldExtraData();
+        if (n) logger.info('[ChainIndexer] trimmed old extra_data', { rows: n });
+      })
       .then(() => reportJobRun('ChainIndexer', true))
       .catch((err) => {
         reportJobRun('ChainIndexer', false, err);
