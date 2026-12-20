@@ -204,7 +204,7 @@ describe('getPqStatus 5051 over a mocked RPC', () => {
     expect(calls.some((x) => x.method === 'eth_call')).toBe(false);
     const c = row(r, 'contract_verifiers');
     expect(c.evidence.source).toBe('declared');
-    expect(c.evidence.origin).toContain('before the precompile block 1,801');
+    expect(c.evidence.origin).toContain('before the precompile block 5,400');
   });
 
   it('an RPC error on eth_call is reported as unmeasured, not as a verifier answer', async () => {
