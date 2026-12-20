@@ -92,8 +92,8 @@ describe('no endpoint / declared-only', () => {
     const e = row(r, 'contract_verifiers');
     expect(e.status).toBe('Unknown');
     expect(e.evidence.source).toBe('declared');
-    expect(e.evidence.value).toContain('1,801');
-    expect(row(r, 'block_signature').evidence.value).toContain('2,700');
+    expect(e.evidence.value).toContain('5,400');
+    expect(row(r, 'block_signature').evidence.value).toContain('6,300');
   });
   it('chip: full / Classical', () => {
     const mk = (l: string, status: any) => ({ layer: l, status } as any);

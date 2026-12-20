@@ -39,7 +39,7 @@ describe('pq-progress', () => {
   });
 
   it('every staged cell carries a source and a detail', () => {
-    const p = buildPqProgress({ now: NOW, statuses: { 708091750: devnet2 }, tips: { 5051: tip(2_000), 20199: tip(5_000) } });
+    const p = buildPqProgress({ now: NOW, statuses: { 708091750: devnet2 }, tips: { 5051: tip(5_800), 20199: tip(5_000) } });
     const staged = p.chains.flatMap((c) => Object.values(c.cells)).filter((c) => c.stage !== 'Not tracked');
     expect(staged.length).toBeGreaterThan(0);
     for (const c of staged) {
@@ -63,20 +63,20 @@ describe('pq-progress', () => {
   it('chain 5051: schedule (#1269) gives Draft spec before the block and Devnet once the tip passes it', () => {
     const noTip = chain(buildPqProgress({ now: NOW }), 5051);
     expect(noTip.cells.apps).toMatchObject({ stage: 'Draft spec', source: { kind: 'schedule', issue: 1269, href: '/network/upgrades?net=5051' } });
-    expect(noTip.cells.apps.detail).toMatch(/1,801/);
+    expect(noTip.cells.apps.detail).toMatch(/5,400/);
     expect(noTip.cells.consensus).toMatchObject({ stage: 'Draft spec' });
-    expect(noTip.cells.consensus.detail).toMatch(/2,700/);
+    expect(noTip.cells.consensus.detail).toMatch(/6,300/);
 
-    const mid = chain(buildPqProgress({ now: NOW, tips: { 5051: tip(2_000) } }), 5051);
+    const mid = chain(buildPqProgress({ now: NOW, tips: { 5051: tip(5_800) } }), 5051);
     expect(mid.cells.apps.stage).toBe('Devnet');
     expect(mid.cells.apps.detail).toMatch(/not measured/);
     expect(mid.cells.consensus.stage).toBe('Draft spec');
-    expect(mid.next).toMatchObject({ title: 'Hybrid PQ consensus (ECDSA + ML-DSA-65)', block: 2_700, status: 'upcoming' });
+    expect(mid.next).toMatchObject({ title: 'Hybrid PQ consensus + WP v0.5 Stage 2', block: 6_300, status: 'upcoming' });
   });
 
   it('chain 5051: PQ verify precompiles are Apps, never Accounts (PQ Tracker method: Accounts needs a PQ account/tx type)', () => {
     const c = chain(buildPqProgress({ now: NOW, tips: { 5051: tip(12_599) } }), 5051);
-    expect(c.cells.apps).toMatchObject({ stage: 'Devnet', basis: 'Block 1,801 passed' });
+    expect(c.cells.apps).toMatchObject({ stage: 'Devnet', basis: 'Block 5,400 passed' });
     expect(c.cells.apps.detail).toMatch(/precompile/i);
     expect(c.cells.accounts).toMatchObject({ stage: 'Not tracked', source: { kind: 'none' } });
     // execution_transactions is declared classical (ECDSA only): nothing scheduled, so no PQ plan item and Accounts stays untracked.
@@ -94,27 +94,27 @@ describe('pq-progress', () => {
   });
 
   it('computes the ETA from the tip and the observed block period; no tip = date not set', () => {
-    // 700 blocks at 1 s -> 700 s after NOW.
-    const m = buildPqProgress({ now: NOW, tips: { 5051: tip(2_000, 1_000) } }).milestones.find((x) => x.chainId === 5051 && x.block === 2_700)!;
-    expect(m).toMatchObject({ status: 'upcoming', blocksRemaining: 700, etaSeconds: 700, etaAt: '2026-12-08T12:11:40.000Z', pq: true, type: 'Devnet target' });
+    // 500 blocks at 1 s -> 500 s after NOW.
+    const m = buildPqProgress({ now: NOW, tips: { 5051: tip(5_800, 1_000) } }).milestones.find((x) => x.chainId === 5051 && x.block === 6_300)!;
+    expect(m).toMatchObject({ status: 'upcoming', blocksRemaining: 500, etaSeconds: 500, etaAt: '2026-12-08T12:08:20.000Z', pq: true, type: 'Devnet target' });
     // Default 2 s period when the chain's own period is not measured.
-    expect(buildPqProgress({ now: NOW, tips: { 5051: tip(2_000) } }).milestones.find((x) => x.chainId === 5051 && x.block === 2_700)!.etaSeconds).toBe(1_400);
-    const unknown = buildPqProgress({ now: NOW }).milestones.find((x) => x.chainId === 5051 && x.block === 2_700)!;
+    expect(buildPqProgress({ now: NOW, tips: { 5051: tip(5_800) } }).milestones.find((x) => x.chainId === 5051 && x.block === 6_300)!.etaSeconds).toBe(1_000);
+    const unknown = buildPqProgress({ now: NOW }).milestones.find((x) => x.chainId === 5051 && x.block === 6_300)!;
     expect(unknown).toMatchObject({ status: 'tip-unknown', etaAt: null, etaSeconds: null });
-    const reached = buildPqProgress({ now: NOW, tips: { 5051: tip(2_000) } }).milestones.find((x) => x.chainId === 5051 && x.block === 1_801)!;
+    const reached = buildPqProgress({ now: NOW, tips: { 5051: tip(5_800) } }).milestones.find((x) => x.chainId === 5051 && x.block === 5_400)!;
     expect(reached).toMatchObject({ status: 'reached', etaAt: null });
   });
 
   it('orders milestones: dated by ETA, then undated by block, then reached', () => {
-    const p = buildPqProgress({ now: NOW, tips: { 5051: tip(2_000), 20199: tip(5_000) } });
+    const p = buildPqProgress({ now: NOW, tips: { 5051: tip(5_800), 20199: tip(5_000) } });
     const rank = { upcoming: 0, 'tip-unknown': 1, reached: 2 } as const;
     const ranks = p.milestones.map((m) => rank[m.status]);
     expect(ranks).toEqual([...ranks].sort());
     const etas = p.milestones.filter((m) => m.status === 'upcoming').map((m) => m.etaSeconds as number);
     expect(etas).toEqual([...etas].sort((a, b) => a - b));
     expect(etas.length).toBeGreaterThanOrEqual(2);
-    // The nearest dated milestone is hybrid consensus on 5051 (700 blocks away).
-    expect(p.milestones[0]).toMatchObject({ chainId: 5051, pq: true, blocksRemaining: 700 });
+    // The nearest dated milestone is hybrid consensus on 5051 (500 blocks away).
+    expect(p.milestones[0]).toMatchObject({ chainId: 5051, pq: true, blocksRemaining: 500 });
     expect(p.milestones.every((m) => m.source.kind !== 'none')).toBe(true);
   });
 

@@ -177,7 +177,7 @@ describe('forkSpec for a chain with no beacon', () => {
   it('5051 shows its declared activation blocks, labelled declared', () => {
     const r = buildPqStatus({ chainId: 5051, decl: DECL, beacon: null, el: null });
     expect(r.forkSpecSource).toBe('declared');
-    expect(r.forkSpec).toEqual(expect.objectContaining({ PQ_PRECOMPILE_BLOCK: '1801', PQ_SEAL_HYBRID_BLOCK: '2700', PQ_QC_HYBRID_BLOCK: '2701' }));
+    expect(r.forkSpec).toEqual(expect.objectContaining({ PQ_PRECOMPILE_BLOCK: '5400', PQ_SEAL_HYBRID_BLOCK: '6300', PQ_QC_HYBRID_BLOCK: '6301' }));
   });
   it('agrees with the scheduled blocks of the layer declarations (drift guard)', () => {
     const f = DECL.forkSpec!;

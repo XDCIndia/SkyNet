@@ -100,9 +100,9 @@ export const PQ_DECLARATIONS: Record<number, ChainPqDecl> = {
   },
   585: { chainId: 585, kind: 'xdpos', layers: {} },
   20210: { chainId: 20210, kind: 'xdpos', layers: {} },
-  // Per #1269: pqBlock 1801, pqConsensusBlock 2700 (genesis config), 4 genesis
+  // 20 Dec 2026 reset (xOneSH/xOneRS#6423): pqBlock 5400, pqConsensusBlock 6300 (genesis config). Before the reset (#1269): 1801 / 2700. 4 genesis
   // validators with ML-DSA-65 role keys in the registry at 0x…5051. Measured over the public eth RPC.
-  // The 1801 precompiles are a protocol verifier for contracts (PQ Tracker "Apps"),
+  // The 5400 precompiles are a protocol verifier for contracts (PQ Tracker "Apps"),
   // not a PQ account/tx type: execution_transactions stays classical (the PQ tx type is not enabled).
   5051: {
     chainId: 5051, kind: 'xdpos',
@@ -113,17 +113,17 @@ export const PQ_DECLARATIONS: Record<number, ChainPqDecl> = {
       roles: ['Seal', 'Vote', 'Timeout', 'SignTx'], requiredRoles: ['Seal', 'Vote', 'Timeout'],
       algs: { 2: 'ml-dsa-65' },
     },
-    forkSpec: { PQ_PRECOMPILE_BLOCK: '1801', PQ_SEAL_HYBRID_BLOCK: '2700', PQ_QC_HYBRID_BLOCK: '2701', EPOCH_LENGTH: '900' },
+    forkSpec: { PQ_PRECOMPILE_BLOCK: '5400', PQ_SEAL_HYBRID_BLOCK: '6300', PQ_QC_HYBRID_BLOCK: '6301', EPOCH_LENGTH: '900' },
     verifyPrecompiles: [
       { address: '0x0000000000000000000000000000000000000113', vector: 'ml-dsa-65', label: 'ML-DSA-65' },
       { address: '0x0000000000000000000000000000000000000115', vector: 'slh-dsa-sha2-128s', label: 'SLH-DSA-SHA2-128s' },
     ],
     layers: {
-      validator_keys: { scheme: 'ml-dsa-65', scheduledAtBlock: 0, note: 'ML-DSA-65 role keys (Seal, Vote, Timeout) registered at genesis, enforced as hybrid from block 2700' },
-      block_signature: { scheme: 'ml-dsa-65', scheduledAtBlock: 2700, note: 'hybrid ECDSA + ML-DSA-65 block seal' },
-      attestation_aggregation: { scheme: 'ml-dsa-65', scheduledAtBlock: 2701, note: 'hybrid ECDSA + ML-DSA-65 QC signatures (QC in extraData); first hybrid QC in block 2701' },
+      validator_keys: { scheme: 'ml-dsa-65', scheduledAtBlock: 0, note: 'ML-DSA-65 role keys (Seal, Vote, Timeout) registered at genesis, enforced as hybrid from block 6300' },
+      block_signature: { scheme: 'ml-dsa-65', scheduledAtBlock: 6300, note: 'hybrid ECDSA + ML-DSA-65 block seal' },
+      attestation_aggregation: { scheme: 'ml-dsa-65', scheduledAtBlock: 6301, note: 'hybrid ECDSA + ML-DSA-65 QC signatures (QC in extraData); first hybrid QC in block 6301' },
       execution_transactions: { scheme: 'ecdsa', note: 'user transactions are ECDSA only; the PQ transaction type is not enabled' },
-      contract_verifiers: { scheme: 'ml-dsa-65', scheduledAtBlock: 1801, note: 'ML-DSA-65 / SLH-DSA verify precompiles (FIPS 204 / 205)' },
+      contract_verifiers: { scheme: 'ml-dsa-65', scheduledAtBlock: 5400, note: 'ML-DSA-65 / SLH-DSA verify precompiles (FIPS 204 / 205)' },
       // Declared from the network configuration (node start flags). A PQ handshake cannot be observed over the public RPC.
       // The validators are strict; the public RPC node runs `on` (hybrid preferred, classical peers still accepted).
       p2p_handshake: { scheme: 'ml-kem', note: 'the validators start with --rlpx.pq strict (hybrid X25519MLKEM768 RLPx handshake only, no classical fallback); the public RPC node starts with --rlpx.pq on (hybrid preferred, classical fallback allowed) (node start flags, checked 9 Dec 2026); SkyNet cannot observe the peer handshake' },

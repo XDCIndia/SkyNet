@@ -59,27 +59,27 @@ describe('5051 registry + PQ status', () => {
     expect(a.evidence.value).toContain('3 × 3,374 B');
     expect(r.chip).toBe('PQ: consensus');
   });
-  it('block 2700 shape: hybrid seal, classical QC (QC turns hybrid at 2701)', () => {
-    const r = run(2700, 65, 3374);
+  it('block 6300 shape: hybrid seal, classical QC (QC turns hybrid at 6301)', () => {
+    const r = run(6300, 65, 3374);
     expect(get(r, 'block_signature').status).toBe('PQ');
     const a = get(r, 'attestation_aggregation');
     expect(a.status).toBe('Unknown');
     expect(a.mismatch).toBe(false);
     expect(a.evidence.source).toBe('declared');
   });
-  it('classical seal before 2700 is not a mismatch; after 2700 it is', () => {
-    const before = get(run(2000, 65), 'block_signature');
+  it('classical seal before 6300 is not a mismatch; after 6300 it is', () => {
+    const before = get(run(5000, 65), 'block_signature');
     expect(before.status).toBe('Unknown');
     expect(before.mismatch).toBe(false);
-    const after = get(run(3000, 65), 'block_signature');
+    const after = get(run(7000, 65), 'block_signature');
     expect(after.status).toBe('Classical');
     expect(after.mismatch).toBe(true);
-    expect(get(run(3000, 65), 'attestation_aggregation').mismatch).toBe(true);
+    expect(get(run(7000, 65), 'attestation_aggregation').mismatch).toBe(true);
   });
   it('declares the remaining 5051 layers', () => {
     const L = PQ_DECLARATIONS[5051]!.layers;
-    expect(L.attestation_aggregation).toMatchObject({ scheme: 'ml-dsa-65', scheduledAtBlock: 2701 });
-    expect(L.contract_verifiers!.scheduledAtBlock).toBe(1801);
+    expect(L.attestation_aggregation).toMatchObject({ scheme: 'ml-dsa-65', scheduledAtBlock: 6301 });
+    expect(L.contract_verifiers!.scheduledAtBlock).toBe(5400);
     expect(L.rpc_tls).toMatchObject({ scheme: 'ml-kem' });
     expect(L.rpc_tls!.note).toMatch(/X25519MLKEM768.*classical/);
     const r = run(11473, 3374);
