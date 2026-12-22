@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 export const dynamic = 'force-dynamic';
 
-import { getChainConfig, hasRegistryEntry } from '@/lib/chains';
+import { getChainConfig, isKnownChainId } from '@/lib/chains';
 import { queryChainBlocks } from '@/lib/chain-indexer';
 import { beaconUrlForChain } from '@/lib/beacon-size';
 import { parseQcFromExtraData, describeV2ExtraData } from '@/lib/qc-extra-data';
@@ -28,7 +28,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'Missing or invalid chainId', code: 'BAD_PARAM' }, { status: 400 });
   }
   const chainId = Number(chainIdStr);
-  if (!hasRegistryEntry(chainId)) {
+  if (!(await isKnownChainId(chainId))) {
     return NextResponse.json({ error: 'Unknown chainId', code: 'UNKNOWN_CHAIN_ID' }, { status: 400 });
   }
   const limitRaw = Number(params.get('limit') ?? String(DEFAULT_LIMIT)) || DEFAULT_LIMIT;

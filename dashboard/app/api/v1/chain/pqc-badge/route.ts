@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 export const dynamic = 'force-dynamic';
 
-import { hasRegistryEntry } from '@/lib/chains';
+import { isKnownChainId } from '@/lib/chains';
 import { PQ_DECLARATIONS } from '@/lib/pq-declarations';
 import { getPqcBadge } from '@/lib/pqc-badge-server';
 
@@ -16,7 +16,7 @@ export async function GET(request: NextRequest) {
   if (!raw || !Number.isInteger(chainId) || chainId <= 0) {
     return NextResponse.json({ error: 'Missing or invalid chainId', code: 'BAD_PARAM' }, { status: 400 });
   }
-  if (!hasRegistryEntry(chainId) && !(chainId in PQ_DECLARATIONS)) {
+  if (!(await isKnownChainId(chainId)) && !(chainId in PQ_DECLARATIONS)) {
     return NextResponse.json({ error: 'Unknown chainId', code: 'UNKNOWN_CHAIN_ID' }, { status: 400 });
   }
   try {

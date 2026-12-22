@@ -7,6 +7,7 @@ import { NextRequest } from 'next/server';
 
 vi.mock('@/lib/chains', () => ({
   hasRegistryEntry: (id: number) => [50, 5051].includes(id),
+  isKnownChainId: async (id: number) => ((id: number) => [50, 5051].includes(id))(id),
   getChainConfig: (id: number) => ({ chainId: id, rpcEnvKey: '', explorerBaseUrl: null }),
 }));
 vi.mock('@/lib/rpc', () => ({ rpcCallForChain: vi.fn() }));

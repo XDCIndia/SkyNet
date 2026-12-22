@@ -610,3 +610,13 @@ export function _resetGatewayProbeCache(): void {
 export function dynamicRpcUrl(chainId: number): string | null {
   return isGatewayChainId(chainId) ? `https://rpc.xone.sh/${chainId}` : null;
 }
+
+/**
+ * A chain the public chain APIs accept: in the registry, or served by the xOne RPC gateway
+ * (cached yes, else one probe). Lets gateway chains such as QNet 5150 use the block, tx and
+ * PQ routes without a registry entry.
+ */
+export async function isKnownChainId(chainId: number, fetchImpl: typeof fetch = fetch): Promise<boolean> {
+  if (hasRegistryEntry(chainId) || isQnetChainId(chainId)) return true;
+  return probeGateway(chainId, fetchImpl);
+}

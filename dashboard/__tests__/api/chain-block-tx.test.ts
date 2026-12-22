@@ -10,6 +10,7 @@ import { NextRequest } from 'next/server';
 // Mock chains so we don't need the full registry in test env.
 vi.mock('@/lib/chains', () => ({
   hasRegistryEntry: (id: number) => [50, 51, 2030].includes(id),
+  isKnownChainId: async (id: number) => ((id: number) => [50, 51, 2030].includes(id))(id),
   getChainConfig: (id: number) => ({ chainId: id, rpcEnvKey: '', explorerBaseUrl: null }),
 }));
 

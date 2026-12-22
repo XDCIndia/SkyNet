@@ -3,7 +3,7 @@ export const dynamic = 'force-dynamic';
 
 import { query } from '@/lib/db';
 import { withCacheMem } from '@/lib/cache';
-import { hasRegistryEntry, getChainConfig } from '@/lib/chains';
+import { isKnownChainId, getChainConfig } from '@/lib/chains';
 import {
   computeBenchmarks,
   BENCHMARKS_MODEL_VERSION,
@@ -135,7 +135,7 @@ export async function GET(request: NextRequest) {
   const chainId = resolveChainId(params);
 
   // #1206 T1: return 400 for any chainId not registered in lib/chains.ts.
-  if (chainId === null || !hasRegistryEntry(chainId)) {
+  if (chainId === null || !(await isKnownChainId(chainId))) {
     return NextResponse.json(
       { error: 'Unknown chainId. Must be a chainId registered in lib/chains.ts.', code: 'UNKNOWN_CHAIN_ID' },
       { status: 400 }

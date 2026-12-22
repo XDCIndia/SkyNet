@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 export const dynamic = 'force-dynamic';
 
-import { hasRegistryEntry } from '@/lib/chains';
+import { isKnownChainId } from '@/lib/chains';
 import { rpcCallForChain } from '@/lib/rpc';
 
 /**
@@ -22,7 +22,7 @@ export async function GET(request: NextRequest) {
   }
   const chainId = Number(chainIdStr);
 
-  if (!hasRegistryEntry(chainId)) {
+  if (!(await isKnownChainId(chainId))) {
     return NextResponse.json({ error: 'Unknown chainId', code: 'UNKNOWN_CHAIN_ID' }, { status: 400 });
   }
 

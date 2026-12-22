@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { dynamicRpcUrl, probeGateway, isGatewayChainId, _resetGatewayProbeCache } from '@/lib/chains';
+import { dynamicRpcUrl, probeGateway, isGatewayChainId, _resetGatewayProbeCache, isKnownChainId } from '@/lib/chains';
 import { rpcUrlForChain } from '@/lib/contract-watches';
 import { chainSpecificRpcUrl } from '@/lib/rpc';
 import { defaultIndexedChainIds } from '@/lib/chain-indexer';
@@ -76,5 +76,20 @@ describe('indexer discovery', () => {
     const ids = await defaultIndexedChainIds(async () => ({ rows: [{ chain_id: 5061 }, { chain_id: 5150 }] }), async () => false);
     expect(ids).toContain(5061);
     expect(ids).not.toContain(5150);
+  });
+});
+
+describe('isKnownChainId', () => {
+  beforeEach(() => _resetGatewayProbeCache());
+  const gateway = (served: number[]) => (async (url: string, init: { body: string }) => {
+    const id = Number(String(url).split('/').pop());
+    return { ok: true, json: async () => ({ result: served.includes(id) ? '0x' + id.toString(16) : '0x1' }) };
+  }) as unknown as typeof fetch;
+  it('accepts registry chains without a probe', async () => {
+    expect(await isKnownChainId(50, gateway([]))).toBe(true);
+  });
+  it('accepts a chain the gateway serves and refuses one it does not', async () => {
+    expect(await isKnownChainId(5150, gateway([5150]))).toBe(true);
+    expect(await isKnownChainId(4243, gateway([5150]))).toBe(false);
   });
 });
