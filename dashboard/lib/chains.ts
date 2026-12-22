@@ -542,11 +542,71 @@ export function chainLabelWithId(chainId: number): string {
 }
 
 /**
- * XDC QNet networks (chain ids 5051-5199) are served by the xOne RPC gateway at
- * https://rpc.xone.sh/<chainId> (one URL for every network, fails over between nodes).
- * Used when a chain has no configured RPC, so new QNet networks need no registry or env change.
+ * XDC QNet networks are served by the xOne RPC gateway at https://rpc.xone.sh/<chainId>
+ * (one URL for every network, fails over between nodes). Used when a chain has no configured RPC,
+ * so new QNet networks need no registry or env change.
+ *
+ * A chain counts as gateway-served if its id is in the fixed QNet range 5051-5099 (cheap fast path,
+ * works even when the probe fails) OR the gateway answered eth_chainId with that id (probeGateway).
+ * Public chains 50/51 are never routed through the gateway; they keep their configured RPCs.
  */
-export const isQnetChainId = (chainId: number): boolean => chainId >= 5051 && chainId <= 5199;
+export const isQnetChainId = (chainId: number): boolean => chainId >= 5051 && chainId <= 5099;
+const GATEWAY_EXCLUDED = new Set([50, 51]);
+const PROBE_OK_TTL_MS = 60 * 60_000;
+const PROBE_FAIL_TTL_MS = 10 * 60_000;
+const PROBE_TIMEOUT_MS = 5_000;
+const probeCache = new Map<number, { ok: boolean; expires: number }>();
+const probeInflight = new Map<number, Promise<boolean>>();
+
+/** Does https://rpc.xone.sh/<id> answer eth_chainId with <id>? Cached (ok 1 h, fail 10 min); never throws. */
+export function probeGateway(chainId: number, fetchImpl: typeof fetch = fetch): Promise<boolean> {
+  if (GATEWAY_EXCLUDED.has(chainId) || !Number.isInteger(chainId) || chainId <= 0) return Promise.resolve(false);
+  const hit = probeCache.get(chainId);
+  if (hit && hit.expires > Date.now()) return Promise.resolve(hit.ok);
+  const running = probeInflight.get(chainId);
+  if (running) return running;
+  const p = (async () => {
+    let ok = false;
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), PROBE_TIMEOUT_MS);
+    try {
+      const res = await fetchImpl(`https://rpc.xone.sh/${chainId}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_chainId', params: [] }),
+        signal: ctl.signal,
+      });
+      const body: any = res.ok ? await res.json() : null;
+      ok = typeof body?.result === 'string' && parseInt(body.result, 16) === chainId;
+    } catch { /* timeout / network / bad JSON = not served */ } finally { clearTimeout(timer); }
+    probeCache.set(chainId, { ok, expires: Date.now() + (ok ? PROBE_OK_TTL_MS : PROBE_FAIL_TTL_MS) });
+    probeInflight.delete(chainId);
+    return ok;
+  })();
+  probeInflight.set(chainId, p);
+  return p;
+}
+
+/**
+ * Synchronous: range OR last probe result. A missing/expired entry kicks off a background probe
+ * (so a process that never runs the indexer, e.g. the ethstats server, still learns new chains).
+ */
+export function isGatewayChainId(chainId: number): boolean {
+  if (isQnetChainId(chainId)) return true;
+  if (GATEWAY_EXCLUDED.has(chainId)) return false;
+  const hit = probeCache.get(chainId);
+  if (!hit || hit.expires <= Date.now()) {
+    if (typeof window === 'undefined') void probeGateway(chainId);
+  }
+  return hit?.ok === true;
+}
+
+/** Test hook. */
+export function _resetGatewayProbeCache(): void {
+  probeCache.clear();
+  probeInflight.clear();
+}
+
 export function dynamicRpcUrl(chainId: number): string | null {
-  return isQnetChainId(chainId) ? `https://rpc.xone.sh/${chainId}` : null;
+  return isGatewayChainId(chainId) ? `https://rpc.xone.sh/${chainId}` : null;
 }

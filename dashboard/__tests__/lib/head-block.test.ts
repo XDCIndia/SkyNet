@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { buildHeadBlock } from '@/lib/stats-payload';
 import { headBlockCells, decodeExtraData, NOT_REPORTED } from '@/lib/block-view';
 
@@ -57,15 +57,24 @@ describe('indexed-block fallback (head not indexed yet)', () => {
 });
 
 describe('shouldPersistBlocks gate', () => {
-  it('persists configured chains and every QNet id, not other chains', async () => {
+  it('persists configured chains, the QNet range and gateway-confirmed ids, not other chains', async () => {
     const { shouldPersistBlocks } = await import('@/lib/ethstats-ingest');
+    const { probeGateway, _resetGatewayProbeCache } = await import('@/lib/chains');
+    _resetGatewayProbeCache();
+    // gateway serves only 5150; no real network in tests
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => ({
+      ok: true, json: async () => (url.endsWith('/5150') ? { result: '0x141e' } : { error: { message: 'unknown chain id' } }),
+    })));
+    expect(shouldPersistBlocks(5150)).toBe(false); // not probed yet
+    await probeGateway(5150);
     expect(shouldPersistBlocks(50)).toBe(true); // registry opt-in
     expect(shouldPersistBlocks(5052)).toBe(true); // QNet
     expect(shouldPersistBlocks(5099)).toBe(true); // unregistered QNet id
     expect(shouldPersistBlocks(20200)).toBe(true); // PQ devnet 20200: TPS + avg propagation
     expect(shouldPersistBlocks(2040)).toBe(false); // memory-only
-    expect(shouldPersistBlocks(5150)).toBe(true); // QNet 5150
+    expect(shouldPersistBlocks(5150)).toBe(true); // QNet 5150, confirmed by the gateway probe
     expect(shouldPersistBlocks(5200)).toBe(false);
+    vi.unstubAllGlobals();
   });
 });
 

@@ -31,7 +31,7 @@ import { reportJobRun } from './job-monitor';
 import { parseHexBlockNumber } from './rpc-probes';
 import { jsonRpcCall, rpcUrlForChain } from './contract-watches';
 import { eventTopic0 } from './keccak256';
-import { FAVOURITE_CHAIN_IDS, getChainConfig } from './chains';
+import { FAVOURITE_CHAIN_IDS, getChainConfig, isQnetChainId, probeGateway } from './chains';
 import { beaconUrlForChain, fetchBeaconBlockSize } from './beacon-size';
 import { blockBlobCount } from './block-view';
 import { recordReorg } from './reorg-events';
@@ -114,17 +114,19 @@ export interface IndexCycleSummary {
 export const INDEXED_CHAIN_IDS: readonly number[] = FAVOURITE_CHAIN_IDS;
 
 /**
- * Favourites plus every QNet chain (5051-5199) with a node reporting in the last hour. QNet chains
- * resolve their RPC to https://rpc.xone.sh/<id> (lib/chains.ts dynamicRpcUrl), so a new QNet network is
- * indexed as soon as its nodes report — no registry or env change.
+ * Favourites plus every chain with a node reporting in the last hour that the xOne gateway serves:
+ * the QNet range 5051-5099 directly, any other id when https://rpc.xone.sh/<id> answers eth_chainId
+ * with that id (lib/chains.ts probeGateway, cached). Those chains resolve their RPC to the gateway
+ * (dynamicRpcUrl), so a new QNet network is indexed as soon as its nodes report. 50/51 are never probed.
  */
-export async function defaultIndexedChainIds(queryFn: QueryFn): Promise<number[]> {
+export async function defaultIndexedChainIds(queryFn: QueryFn, probe: (chainId: number) => Promise<boolean> = probeGateway): Promise<number[]> {
   const ids = new Set<number>(INDEXED_CHAIN_IDS);
   try {
     const res: any = await queryFn(
-      `SELECT DISTINCT chain_id FROM skynet.nodes
-        WHERE chain_id BETWEEN 5051 AND 5199 AND last_seen > NOW() - INTERVAL '1 hour'`);
-    for (const r of res?.rows ?? []) ids.add(Number(r.chain_id));
+      `SELECT DISTINCT chain_id FROM skynet.nodes WHERE last_seen > NOW() - INTERVAL '1 hour'`);
+    const reporting = (res?.rows ?? []).map((r: any) => Number(r.chain_id)).filter((id: number) => !ids.has(id));
+    const served = await Promise.all(reporting.map((id: number) => isQnetChainId(id) || probe(id)));
+    reporting.forEach((id: number, i: number) => { if (served[i]) ids.add(id); });
   } catch { /* discovery is best-effort; favourites still run */ }
   return [...ids];
 }
