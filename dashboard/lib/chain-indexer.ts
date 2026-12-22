@@ -114,7 +114,7 @@ export interface IndexCycleSummary {
 export const INDEXED_CHAIN_IDS: readonly number[] = FAVOURITE_CHAIN_IDS;
 
 /**
- * Favourites plus every QNet chain (5051-5099) with a node reporting in the last hour. QNet chains
+ * Favourites plus every QNet chain (5051-5199) with a node reporting in the last hour. QNet chains
  * resolve their RPC to https://rpc.xone.sh/<id> (lib/chains.ts dynamicRpcUrl), so a new QNet network is
  * indexed as soon as its nodes report — no registry or env change.
  */
@@ -123,7 +123,7 @@ export async function defaultIndexedChainIds(queryFn: QueryFn): Promise<number[]
   try {
     const res: any = await queryFn(
       `SELECT DISTINCT chain_id FROM skynet.nodes
-        WHERE chain_id BETWEEN 5051 AND 5099 AND last_seen > NOW() - INTERVAL '1 hour'`);
+        WHERE chain_id BETWEEN 5051 AND 5199 AND last_seen > NOW() - INTERVAL '1 hour'`);
     for (const r of res?.rows ?? []) ids.add(Number(r.chain_id));
   } catch { /* discovery is best-effort; favourites still run */ }
   return [...ids];

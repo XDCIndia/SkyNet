@@ -5,11 +5,13 @@ import { chainSpecificRpcUrl } from '@/lib/rpc';
 import { defaultIndexedChainIds } from '@/lib/chain-indexer';
 
 describe('QNet dynamic RPC (https://rpc.xone.sh/<id>)', () => {
-  it('only for QNet chain ids 5051-5099', () => {
+  it('only for QNet chain ids 5051-5199', () => {
     expect(dynamicRpcUrl(5052)).toBe('https://rpc.xone.sh/5052');
     expect(dynamicRpcUrl(5099)).toBe('https://rpc.xone.sh/5099');
     expect(dynamicRpcUrl(50)).toBeNull();
-    expect(dynamicRpcUrl(5100)).toBeNull();
+    expect(dynamicRpcUrl(5150)).toBe('https://rpc.xone.sh/5150');
+    expect(dynamicRpcUrl(5199)).toBe('https://rpc.xone.sh/5199');
+    expect(dynamicRpcUrl(5200)).toBeNull();
   });
   it('is used when a QNet chain has no configured RPC', () => {
     expect(rpcUrlForChain(5052)).toBe('https://rpc.xone.sh/5052');

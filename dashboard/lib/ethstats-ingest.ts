@@ -530,7 +530,7 @@ export function isLoopbackIp(ip?: string): boolean {
  * node_metrics insert still run so the node's presence/height stay current.
  */
 /**
- * Per-chain opt-in (persistBlocks) OR any QNet chain (5051-5099), so new QNet
+ * Per-chain opt-in (persistBlocks) OR any QNet chain (5051-5199), so new QNet
  * networks fill stats_blocks — the Node explorer's head-block columns read it
  * for blocks the RPC indexer has not reached yet — with no registry change.
  */

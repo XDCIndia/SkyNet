@@ -64,7 +64,8 @@ describe('shouldPersistBlocks gate', () => {
     expect(shouldPersistBlocks(5099)).toBe(true); // unregistered QNet id
     expect(shouldPersistBlocks(20200)).toBe(true); // PQ devnet 20200: TPS + avg propagation
     expect(shouldPersistBlocks(2040)).toBe(false); // memory-only
-    expect(shouldPersistBlocks(5100)).toBe(false);
+    expect(shouldPersistBlocks(5150)).toBe(true); // QNet 5150
+    expect(shouldPersistBlocks(5200)).toBe(false);
   });
 });
 

@@ -542,11 +542,11 @@ export function chainLabelWithId(chainId: number): string {
 }
 
 /**
- * XDC QNet networks (chain ids 5051-5099) are served by the xOne RPC gateway at
+ * XDC QNet networks (chain ids 5051-5199) are served by the xOne RPC gateway at
  * https://rpc.xone.sh/<chainId> (one URL for every network, fails over between nodes).
  * Used when a chain has no configured RPC, so new QNet networks need no registry or env change.
  */
-export const isQnetChainId = (chainId: number): boolean => chainId >= 5051 && chainId <= 5099;
+export const isQnetChainId = (chainId: number): boolean => chainId >= 5051 && chainId <= 5199;
 export function dynamicRpcUrl(chainId: number): string | null {
   return isQnetChainId(chainId) ? `https://rpc.xone.sh/${chainId}` : null;
 }
