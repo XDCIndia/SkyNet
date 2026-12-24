@@ -69,5 +69,16 @@ describe('network upgrades', () => {
       expect(getNetworkSchedule(5051)!.upgrades.find((u) => u.name === 'Amsterdam')!.block).toBe(4_500);
       expect(getNetworkSchedule(5051)?.isDefault).toBeUndefined();
     });
+
+    it('hash-based signature networks: V2 at 900, signatures start far later, one pq row each', () => {
+      for (const [id, start] of [[20252, 18_000], [20260, 19_800], [20258, 21_600]]) {
+        const s = getNetworkSchedule(id)!;
+        expect(s.isDefault).toBeUndefined();
+        expect(s.upgrades.find((u) => u.name === 'XDPoS V2 switch')!.block).toBe(900);
+        expect(s.upgrades.filter((u) => u.pq).map((u) => u.block)).toEqual([start]);
+        expect(forkStatus(id, start - 1)!.next!.pq).toBe(true);
+        expect(forkStatus(id, start)!.active!.pq).toBe(true);
+      }
+    });
   });
 });
