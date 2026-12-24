@@ -71,6 +71,45 @@ export const LATEST_PRIVATE: NetworkUpgrade[] = [
   pq(xdc('Hybrid PQ consensus (ECDSA + ML-DSA-65)', 2_700, 'FIPS 204; on an epoch boundary')),
 ];
 
+/**
+ * Hash-based signature networks 20252 / 20258 / 20260 (xOne, epoch 900 / gap 450). One fork table, read
+ * from their genesis configs; only the signature pair and its start differ. V2 runs with plain ECDSA until
+ * the start. The genesis names the start by V2 round (activeFromRound = block - 900), so the real block is
+ * later by one for each round that timed out before it.
+ */
+const hashSigNet = (chainId: number, scheme: string, sealBytes: number, start: number): NetworkSchedule => ({
+  chainId,
+  label: `Hash-based signatures ${chainId} (${scheme})`,
+  upgrades: [
+    eth('Homestead', 1),
+    xdc('TIP2019', 1),
+    eth('EIP-150', 2),
+    eth('EIP-155 / EIP-158', 3),
+    eth('Byzantium', 4),
+    xdc('TIPSigning', 100),
+    xdc('TIPRandomize', 200),
+    xdc('TIPIncreaseMasternodes', 300),
+    xdc('Denylist / NoHalvingMNReward / XDCX / Lending / CancellationFee / TRC21Fee', 400),
+    eth('Constantinople / Petersburg / Istanbul', 600),
+    eth('Berlin / London / Paris / Shanghai', 600, undefined, 'Paris is a marker only'),
+    xdc('XDPoS V2 switch', 900, 'Plain ECDSA votes, timeouts and seals'),
+    xdc('Gas50x', 900),
+    xdc('TIPXDCXMinerDisable', 900),
+    xdc('TIPXDCXReceiverDisable', 1_000),
+    eth('EIP-1559 fee market', 1_100),
+    eth('Cancun', 1_200, 'Dencun'),
+    xdc('DynamicGasLimit', 1_400),
+    xdc('Gas2500x', 1_400),
+    xdc('TIPFixedReward / TIPUpgradePenalty', 1_400),
+    eth('Prague', 1_500, 'Pectra'),
+    eth('Osaka', 1_650, 'Fusaka'),
+    eth('Amsterdam', 1_750, 'Glamsterdam'),
+    xdc('TIPProportionalReward', 1_900),
+    pq(xdc(`Hash-based consensus signatures (ECDSA + ${scheme})`, start,
+      `From V2 round ${(start - 900).toLocaleString('en-US')}: block seals, votes and timeouts carry both signatures (${sealBytes.toLocaleString('en-US')} bytes each)`)),
+  ],
+});
+
 export const NETWORK_UPGRADES: NetworkSchedule[] = [
   {
     chainId: 50,
@@ -230,6 +269,9 @@ export const NETWORK_UPGRADES: NetworkSchedule[] = [
       pq(xdc('PQ transaction type', null, 'Not enabled: user transactions stay ECDSA')),
     ],
   },
+  hashSigNet(20252, 'leanXMSS-144', 1_959, 18_000),
+  hashSigNet(20260, 'leanXMSS-160', 2_329, 19_800),
+  hashSigNet(20258, 'SLH-DSA-128s', 7_921, 21_600),
 ];
 
 export type UpgradeStatus = 'active' | 'scheduled' | 'not-scheduled' | 'unknown';
