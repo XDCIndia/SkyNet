@@ -69,5 +69,18 @@ describe('network upgrades', () => {
       expect(getNetworkSchedule(5051)!.upgrades.find((u) => u.name === 'Amsterdam')!.block).toBe(4_500);
       expect(getNetworkSchedule(5051)?.isDefault).toBeUndefined();
     });
+
+    it('layered leanXMSS networks: registry at 450, V2 at 900, layered votes at 2,700, seals and pruning at 3,600', () => {
+      for (const id of [20236, 20239]) {
+        const s = getNetworkSchedule(id)!;
+        expect(s.isDefault).toBeUndefined();
+        expect(s.upgrades.find((u) => u.name === 'XDPoS V2 switch')!.block).toBe(900);
+        expect(s.upgrades.filter((u) => u.pq).map((u) => u.block)).toEqual([450, 2_700, 3_600]);
+        const blocks = s.upgrades.map((u) => u.block ?? Infinity);
+        expect(blocks).toEqual([...blocks].sort((x, y) => x - y));
+        expect(forkStatus(id, 2_699)!.next!.block).toBe(2_700);
+        expect(forkStatus(id, 3_600)!.active!.block).toBe(3_600);
+      }
+    });
   });
 });

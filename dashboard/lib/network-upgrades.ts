@@ -71,6 +71,42 @@ export const LATEST_PRIVATE: NetworkUpgrade[] = [
   pq(xdc('Hybrid PQ consensus (ECDSA + ML-DSA-65)', 2_700, 'FIPS 204; on an epoch boundary')),
 ];
 
+/**
+ * Layered leanXMSS networks 20236 / 20239 (XDPoSChain, epoch 900 / gap 450). One fork table, read from their
+ * genesis configs; they differ in committee size and in the backup key.
+ */
+const layeredNet = (chainId: number, validators: number, backupKey: boolean): NetworkSchedule => ({
+  chainId,
+  label: `Layered leanXMSS ${chainId} (${validators} validators)`,
+  upgrades: [
+    eth('Homestead', 1),
+    xdc('TIP2019', 1),
+    eth('EIP-150', 2),
+    eth('EIP-155 / EIP-158', 3),
+    eth('Byzantium', 4),
+    xdc('TIPSigning', 50),
+    xdc('TIPRandomize', 100),
+    xdc('TIPIncreaseMasternodes', 150),
+    xdc('Denylist / NoHalvingMNReward / XDCX / Lending / CancellationFee / TRC21Fee', 200),
+    eth('Constantinople / Petersburg / Istanbul', 200),
+    eth('Berlin / London / Paris / Shanghai', 250, undefined, 'Paris is a marker only'),
+    xdc('Gas50x', 300),
+    xdc('TIPXDCXMinerDisable', 300),
+    xdc('TIPXDCXReceiverDisable', 325),
+    eth('EIP-1559 fee market', 350),
+    eth('Cancun', 400, 'Dencun'),
+    pq(xdc('PQ key registry', 450, `Contract at 0x…5051; validators register a leanXMSS key${backupKey ? ' and a backup key' : ''}`)),
+    xdc('XDPoS V2 switch', 900, 'Plain ECDSA votes, timeouts and seals'),
+    pq(xdc('Layered leanXMSS votes, QCs and timeout certificates', 2_700,
+      'Replaces ECDSA in consensus messages from the first epoch switch after pqConsensusBlock 2,250. Epochs count V2 rounds, so timed-out rounds move it a few blocks earlier')),
+    pq(xdc('Layered leanXMSS block seals + signature pruning', 3_600,
+      'One leanVM proof per 100 blocks goes on chain; nodes may then delete the signatures it covers')),
+    eth('Prague', null, 'Pectra'),
+    eth('Osaka', null, 'Fusaka'),
+    eth('Amsterdam', null, 'Glamsterdam'),
+  ],
+});
+
 export const NETWORK_UPGRADES: NetworkSchedule[] = [
   {
     chainId: 50,
@@ -230,6 +266,8 @@ export const NETWORK_UPGRADES: NetworkSchedule[] = [
       pq(xdc('PQ transaction type', null, 'Not enabled: user transactions stay ECDSA')),
     ],
   },
+  layeredNet(20236, 5, true),
+  layeredNet(20239, 108, false),
 ];
 
 export type UpgradeStatus = 'active' | 'scheduled' | 'not-scheduled' | 'unknown';
