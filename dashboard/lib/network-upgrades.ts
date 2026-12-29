@@ -268,6 +268,47 @@ export const NETWORK_UPGRADES: NetworkSchedule[] = [
   },
   layeredNet(20236, 5, true),
   layeredNet(20239, 108, false),
+  // Private shadow fork of Apothem (network id 177777, EVM chain id 51): real Apothem history up to the fork,
+  // then four test validators. Blocks read from its genesis config; the two vote rows are the observed blocks.
+  // The first chain here that turns PQ off again. PQ row names avoid "consensus" on purpose: pq-progress.ts
+  // would otherwise keep reporting PQ consensus as live after the revert.
+  {
+    chainId: 177777,
+    label: 'Apothem shadow fork 177777 (PQ, then reverted)',
+    upgrades: [
+      eth('Homestead', 1),
+      eth('EIP-150 / EIP-155 / EIP-158', 2, undefined, 'EIP-150 at 2; EIP-155/158 at 3'),
+      eth('Byzantium', 4),
+      xdc('TIPSigning', 3_000_000),
+      xdc('TIPRandomize', 3_464_000),
+      xdc('TIPIncreaseMasternodes', 5_000_000),
+      xdc('TIPXDCX / Lending / CancellationFee / TRC21Fee / NoHalvingMNReward', 23_779_191),
+      eth('Constantinople / Petersburg / Istanbul', 23_779_191),
+      xdc('XDPoS V2 switch', 56_828_700),
+      xdc('Gas50x', 56_828_700),
+      eth('Berlin / London / Paris / Shanghai', 61_290_000, undefined, 'Paris is a marker only'),
+      xdc('TIPXDCXMinerDisable', 61_290_000),
+      xdc('TIPXDCXReceiverDisable', 66_825_000),
+      eth('EIP-1559 fee market', 71_550_000),
+      eth('Cancun', 71_551_800, 'Dencun'),
+      xdc('TIPUpgradePenalty / TIPFixedReward', 83_600_000),
+      xdc('Gas2500x', 83_600_000),
+      xdc('DynamicGasLimit', 83_600_000),
+      eth('Prague', 84_333_000, 'Pectra'),
+      xdc('TIPProportionalReward', 84_733_000),
+      eth('Osaka', 86_990_625, 'Fusaka', 'The shadow fork starts at about 86,990,595'),
+      pq(xdc('PQ key registry', 86_991_750, 'Contract at 0x…5051; validators register a leanXMSS key')),
+      pq(xdc('Layered leanXMSS votes, QCs and timeout certificates', 86_994_184,
+        'First epoch switch after pqConsensusBlock 86,993,550')),
+      pq(xdc('Layered leanXMSS block seals', 86_994_900)),
+      pq(xdc('PQ transactions and verify precompiles', 86_995_215)),
+      pq(xdc('PQ revert: block seals back to ECDSA', 87_009_750,
+        'pqRevertBlock; PQ transactions and precompiles switch off at the same block')),
+      pq(xdc('PQ revert: votes, QCs and timeout certificates back to ECDSA', 87_010_290,
+        'First epoch switch after pqRevertBlock. The chain is not rolled back')),
+      eth('Amsterdam', null, 'Glamsterdam'),
+    ],
+  },
 ];
 
 export type UpgradeStatus = 'active' | 'scheduled' | 'not-scheduled' | 'unknown';

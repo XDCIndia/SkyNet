@@ -82,5 +82,19 @@ describe('network upgrades', () => {
         expect(forkStatus(id, 3_600)!.active!.block).toBe(3_600);
       }
     });
+
+    it('Apothem shadow fork 177777: PQ on, then back to ECDSA, without touching Apothem', () => {
+      const s = getNetworkSchedule(177777)!;
+      expect(s.isDefault).toBeUndefined();
+      expect(s.upgrades.filter((u) => u.pq).map((u) => u.block)).toEqual([
+        86_991_750, 86_994_184, 86_994_900, 86_995_215, 87_009_750, 87_010_290,
+      ]);
+      const blocks = s.upgrades.map((u) => u.block ?? Infinity);
+      expect(blocks).toEqual([...blocks].sort((x, y) => x - y));
+      expect(forkStatus(177777, 87_009_749)!.active!.name).toMatch(/^PQ transactions/);
+      expect(forkStatus(177777, 87_010_290)!.active!.name).toMatch(/^PQ revert: votes/);
+      expect(getNetworkSchedule(51)!.label).toBe('XDC Apothem');
+      expect(getNetworkSchedule(51)!.upgrades.some((u) => u.pq)).toBe(false);
+    });
   });
 });
