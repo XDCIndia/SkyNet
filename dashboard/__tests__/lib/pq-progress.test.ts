@@ -134,7 +134,7 @@ describe('pq-progress', () => {
   });
 
   it('does not report PQ consensus on 177777 from its schedule: the chain went back to ECDSA', () => {
-    const c = buildPqProgress({ chainIds: [177777], tips: { 177777: { lastBlockNumber: 87_010_400, historicalPeriodMs: 2_000 } } }).chains[0];
+    const c = buildPqProgress({ chainIds: [177777], tips: { 177777: { lastBlockNumber: 87_010_400, historicalPeriodMs: 2_000 } } }).chains[0]!;
     expect(c.cells.consensus.stage).toBe('Not tracked');
     expect(c.next).toBeNull();
   });
