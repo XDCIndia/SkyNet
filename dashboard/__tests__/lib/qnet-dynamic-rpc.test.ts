@@ -64,18 +64,14 @@ describe('probeGateway cache', () => {
 });
 
 describe('indexer discovery', () => {
-  it('adds reporting chains the gateway serves, skips ones it does not', async () => {
-    const ids = await defaultIndexedChainIds(async () => ({ rows: [{ chain_id: 5061 }, { chain_id: 5150 }, { chain_id: 7000 }, { chain_id: 51 }] }));
-    expect(ids).toEqual(expect.arrayContaining([50, 5061, 5150]));
-    expect(ids).not.toContain(7000);
-    expect(isGatewayChainId(5150)).toBe(true); // cache filled for the sync checks
+  it('indexes favourites only; discovered gateway chains stay memory-only', async () => {
+    const ids = await defaultIndexedChainIds(async () => ({ rows: [{ chain_id: 5061 }, { chain_id: 5150 }, { chain_id: 14310 }, { chain_id: 51 }] }), async () => true);
+    expect(ids).toContain(50);
+    expect(ids).not.toContain(5061);
+    expect(ids).not.toContain(5150);
+    expect(ids).not.toContain(14310);
     const fallback = await defaultIndexedChainIds(async () => { throw new Error('db down'); });
     expect(fallback).toContain(50);
-  });
-  it('keeps the range when the probe fails', async () => {
-    const ids = await defaultIndexedChainIds(async () => ({ rows: [{ chain_id: 5061 }, { chain_id: 5150 }] }), async () => false);
-    expect(ids).toContain(5061);
-    expect(ids).not.toContain(5150);
   });
 });
 

@@ -18,18 +18,16 @@ import {
   type AbiEventDef,
 } from '@/lib/chain-indexer';
 import { eventTopic0 } from '@/lib/keccak256';
-import { FAVOURITE_CHAIN_IDS } from '@/lib/chains';
+import { FAVOURITE_CHAIN_IDS, getChainConfig } from '@/lib/chains';
 
 describe('INDEXED_CHAIN_IDS default (#826)', () => {
-  it('follows the chain registry favourites, not a hardcoded [50, 51] pair', () => {
-    // Before the fix this was literally [50, 51], silently dropping 5151
-    // and 34093 (one of the largest fleets on this instance) from the
-    // indexer's default chain set.
+  it('indexes only favourites that store blocks (persistBlocks); others are memory-only', () => {
     expect([...INDEXED_CHAIN_IDS].sort((a, b) => a - b)).toEqual(
-      [...FAVOURITE_CHAIN_IDS].sort((a, b) => a - b)
+      FAVOURITE_CHAIN_IDS.filter((id) => getChainConfig(id).persistBlocks === true).sort((a, b) => a - b)
     );
-    expect(INDEXED_CHAIN_IDS).toContain(5052);
-    expect(INDEXED_CHAIN_IDS).toContain(5151);
+    expect(INDEXED_CHAIN_IDS).toContain(50);
+    expect(INDEXED_CHAIN_IDS).not.toContain(5052);
+    expect(INDEXED_CHAIN_IDS).not.toContain(5151);
   });
 });
 

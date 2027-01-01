@@ -111,7 +111,8 @@ export interface IndexCycleSummary {
  * discovers (e.g. every distinct chain_id currently reporting) and this
  * default is only what runs when nobody does.
  */
-export const INDEXED_CHAIN_IDS: readonly number[] = FAVOURITE_CHAIN_IDS;
+// Favourites that store blocks (persistBlocks). Other favourites are memory-only: no chain_blocks rows.
+export const INDEXED_CHAIN_IDS: readonly number[] = FAVOURITE_CHAIN_IDS.filter((id) => getChainConfig(id).persistBlocks === true);
 
 /**
  * Favourites plus every chain with a node reporting in the last hour that the xOne gateway serves:
@@ -124,7 +125,11 @@ export async function defaultIndexedChainIds(queryFn: QueryFn, probe: (chainId: 
   try {
     const res: any = await queryFn(
       `SELECT DISTINCT chain_id FROM skynet.nodes WHERE last_seen > NOW() - INTERVAL '1 hour'`);
-    const reporting = (res?.rows ?? []).map((r: any) => Number(r.chain_id)).filter((id: number) => !ids.has(id));
+    // Only chains that opt in to stored blocks (persistBlocks). A discovered gateway chain stays
+    // memory-only: at 0.3 s blocks the 25-blocks/30 s indexer never catches up, and the gateway
+    // RPC is pruned, so it would fall off the node's window and error.
+    const reporting = (res?.rows ?? []).map((r: any) => Number(r.chain_id))
+      .filter((id: number) => !ids.has(id) && getChainConfig(id).persistBlocks === true);
     const served = await Promise.all(reporting.map((id: number) => isQnetChainId(id) || probe(id)));
     reporting.forEach((id: number, i: number) => { if (served[i]) ids.add(id); });
   } catch { /* discovery is best-effort; favourites still run */ }

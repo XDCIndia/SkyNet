@@ -9,7 +9,7 @@
  */
 
 import { Pool } from 'pg';
-import { getChainConfig, isGatewayChainId } from './chains';
+import { getChainConfig } from './chains';
 import { insertEthstatsRow } from '@/lib/db/queries/node-metrics-internal';
 
 // =============================================================================
@@ -530,12 +530,13 @@ export function isLoopbackIp(ip?: string): boolean {
  * node_metrics insert still run so the node's presence/height stay current.
  */
 /**
- * Per-chain opt-in (persistBlocks) OR any chain the xOne gateway serves (QNet range 5051-5099 or
- * confirmed by the gateway probe, lib/chains.ts isGatewayChainId), so new QNet networks fill stats_blocks — the Node explorer's head-block columns read it
- * for blocks the RPC indexer has not reached yet — with no registry change.
+ * Per-chain opt-in (persistBlocks) only. Every other chain, including xOne gateway chains, is
+ * memory-only: its blocks go to the ws-server ring over NOTIFY and never to stats_blocks, so fast
+ * chains (0.3 s blocks, ~12k blocks/hour) add no per-block rows. Head-block columns fall back to
+ * the node's own reported block (STATS_NODES_SQL COALESCE).
  */
 export function shouldPersistBlocks(chainId: number): boolean {
-  return getChainConfig(chainId).persistBlocks === true || isGatewayChainId(chainId);
+  return getChainConfig(chainId).persistBlocks === true;
 }
 
 export function shouldRecordStatsBlock(
