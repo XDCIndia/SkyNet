@@ -407,7 +407,11 @@ async function getStatsCharts(): Promise<StatsRow[]> {
     // Append in-memory rows for memory-only chains, which have no
     // v_stats_charts rows. Each chain is wholly in one source, so the per-chain
     // oldest->newest order buildBlocksMessageData needs is preserved.
-    return [...(result.rows as StatsRow[]), ...liveBlocksRows()];
+    // A chain that just switched to memory-only still has up to an hour of view rows; its ring is
+    // newer, so drop its view rows rather than appending stale ones after fresh ones (or vice versa).
+    const live = liveBlocksRows();
+    const liveChains = new Set(live.map((r) => String(r.chain_id)));
+    return [...(result.rows as StatsRow[]).filter((r) => !liveChains.has(String(r.chain_id))), ...live];
   } catch (error) {
     logStatsQueryErrorOnce('skynet.v_stats_charts', error);
     return liveBlocksRows();

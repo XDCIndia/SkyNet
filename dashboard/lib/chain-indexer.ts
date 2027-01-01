@@ -124,7 +124,11 @@ export async function defaultIndexedChainIds(queryFn: QueryFn, probe: (chainId: 
   try {
     const res: any = await queryFn(
       `SELECT DISTINCT chain_id FROM skynet.nodes WHERE last_seen > NOW() - INTERVAL '1 hour'`);
-    const reporting = (res?.rows ?? []).map((r: any) => Number(r.chain_id)).filter((id: number) => !ids.has(id));
+    // Only chains that opt in to stored blocks (persistBlocks). A discovered gateway chain stays
+    // memory-only: at 0.3 s blocks the 25-blocks/30 s indexer never catches up, and the gateway
+    // RPC is pruned, so it would fall off the node's window and error.
+    const reporting = (res?.rows ?? []).map((r: any) => Number(r.chain_id))
+      .filter((id: number) => !ids.has(id) && getChainConfig(id).persistBlocks === true);
     const served = await Promise.all(reporting.map((id: number) => isQnetChainId(id) || probe(id)));
     reporting.forEach((id: number, i: number) => { if (served[i]) ids.add(id); });
   } catch { /* discovery is best-effort; favourites still run */ }
