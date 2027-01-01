@@ -13,7 +13,7 @@
  * markers move, which is the intended drift guard.
  *
  * Contract covered:
- *  - stats_block notify      → rebroadcasts ONLY 'blocks' immediately
+ *  - stats_block notify      → rebroadcasts ONLY 'blocks', at most once a second
  *  - stats_node_update notify → rebroadcasts ONLY 'nodes' (with the R9 anon
  *    masked-IP variant) after a 500ms trailing debounce
  *  - the trailing debounce re-arms per notify but is max-wait capped so a
@@ -121,9 +121,11 @@ afterEach(() => {
 // =============================================================================
 
 describe('scheduleStatsRebroadcast (stats_block)', () => {
-  it('rebroadcasts ONLY the blocks channel immediately', async () => {
+  it('rebroadcasts ONLY the blocks channel, at most once a second', async () => {
     schedulers.scheduleStatsRebroadcast();
-    await vi.advanceTimersByTimeAsync(2);
+    await vi.advanceTimersByTimeAsync(999);
+    expect(broadcastToChannelMock).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
     await Promise.resolve();
     expect(broadcastToChannelMock).toHaveBeenCalledTimes(1);
     expect(broadcastToChannelMock.mock.calls[0]![1]).toBe('blocks');
@@ -133,7 +135,7 @@ describe('scheduleStatsRebroadcast (stats_block)', () => {
     schedulers.scheduleStatsRebroadcast();
     schedulers.scheduleStatsRebroadcast();
     schedulers.scheduleStatsRebroadcast();
-    await vi.advanceTimersByTimeAsync(2);
+    await vi.advanceTimersByTimeAsync(1000);
     await Promise.resolve();
     expect(broadcastToChannelMock).toHaveBeenCalledTimes(1);
   });
@@ -215,14 +217,14 @@ describe('scheduleNodesRebroadcast (stats_node_update)', () => {
   it('is independent from the block scheduler — both can be pending', async () => {
     schedulers.scheduleStatsRebroadcast();
     schedulers.scheduleNodesRebroadcast();
-    await vi.advanceTimersByTimeAsync(2);
+    await vi.advanceTimersByTimeAsync(500);
     await Promise.resolve();
     expect(broadcastToChannelMock).toHaveBeenCalledTimes(1);
-    expect(broadcastToChannelMock.mock.calls[0]![1]).toBe('blocks');
+    expect(broadcastToChannelMock.mock.calls[0]![1]).toBe('nodes');
     await vi.advanceTimersByTimeAsync(500);
     await Promise.resolve();
     expect(broadcastToChannelMock).toHaveBeenCalledTimes(2);
-    expect(broadcastToChannelMock.mock.calls[1]![1]).toBe('nodes');
+    expect(broadcastToChannelMock.mock.calls[1]![1]).toBe('blocks');
   });
 });
 

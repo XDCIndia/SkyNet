@@ -111,7 +111,8 @@ export interface IndexCycleSummary {
  * discovers (e.g. every distinct chain_id currently reporting) and this
  * default is only what runs when nobody does.
  */
-export const INDEXED_CHAIN_IDS: readonly number[] = FAVOURITE_CHAIN_IDS;
+// Favourites that store blocks (persistBlocks). Other favourites are memory-only: no chain_blocks rows.
+export const INDEXED_CHAIN_IDS: readonly number[] = FAVOURITE_CHAIN_IDS.filter((id) => getChainConfig(id).persistBlocks === true);
 
 /**
  * Favourites plus every chain with a node reporting in the last hour that the xOne gateway serves:

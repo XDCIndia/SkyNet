@@ -1426,6 +1426,8 @@ function main(): void {
   // 10s tick, like classic ethstats. Region markers are consumed by
   // __tests__/lib/stats-node-notify.test.ts — keep them intact.
   // REGION:stats-notify-schedulers:start
+  // At 0.3 s blocks a per-block push ran the three stats queries ~3x/s; push at most once a second.
+  const STATS_REBROADCAST_MS = 1000;
   let statsNotifyTimer: NodeJS.Timeout | null = null;
   const scheduleStatsRebroadcast = () => {
     if (statsNotifyTimer) return;
@@ -1452,7 +1454,7 @@ function main(): void {
           stack: safeForLog(err instanceof Error ? err.stack : String(err)),
         })
       );
-    }, 1);
+    }, STATS_REBROADCAST_MS);
   };
 
   // RT-SERVER-1: node updates arrive far more often than blocks, so this uses
