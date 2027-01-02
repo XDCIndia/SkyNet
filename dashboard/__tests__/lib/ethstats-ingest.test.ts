@@ -539,7 +539,7 @@ describe('upsertEthstatsNode', () => {
     // $12..$18 appended after the original 11 params
     expect(params.slice(11)).toEqual([
       98, true, 7, 99, 5, '0xcommitted', '203.0.113.10',
-      null, null, null,
+      null, null, null, null, null,
     ]);
   });
 
@@ -1451,5 +1451,31 @@ describe('upsertEthstatsNode — stats_node_update notify (RT-SERVER-1)', () => 
     const calls = notifyCalls(queryMock);
     expect(calls).toHaveLength(1);
     expect(((calls[0]![1] as unknown[])[0] as string).length).toBe(200);
+  });
+});
+
+// #1363: block size and node (datadir) size
+describe('block size and node size (#1363)', () => {
+  it('maps block.size and stats.nodeSizeBytes; 0 / absent stay unreported', () => {
+    expect(mapBlock({ id: 'n', block: { number: 1, size: '0x400' } }).blockSizeBytes).toBe(1024);
+    expect(mapBlock({ id: 'n', block: { number: 1, size: 0 } }).blockSizeBytes).toBeUndefined();
+    expect(mapBlock({ id: 'n', block: { number: 1 } }).blockSizeBytes).toBeUndefined();
+    expect(mapStats({ id: 'n', stats: { nodeSizeBytes: 5e9 } }).nodeSizeBytes).toBe(5e9);
+    expect(mapStats({ id: 'n', stats: { nodeSizeBytes: 0 } }).nodeSizeBytes).toBeUndefined();
+  });
+
+  it('writes them as $22/$23 with COALESCE so a missing report keeps the last value', async () => {
+    const queryMock = vi.fn().mockResolvedValue({ rows: [] });
+    const pool = { query: queryMock } as unknown as Pool;
+    await upsertEthstatsNode(pool, { name: 'n', chainId: 14310, blockSizeBytes: 2048, nodeSizeBytes: 7, clientType: 'geth' });
+    await upsertEthstatsNode(pool, { name: 'n', chainId: 14310, clientType: 'geth' });
+    const [sql, p1] = queryMock.mock.calls[0] as [string, unknown[]];
+    expect(p1[21]).toBe(2048);
+    expect(p1[22]).toBe(7);
+    expect(sql).toContain('block_size_bytes      = COALESCE($22, skynet.nodes.block_size_bytes)');
+    expect(sql).toContain('datadir_bytes         = COALESCE($23, skynet.nodes.datadir_bytes)');
+    const p2 = (queryMock.mock.calls[2] as [string, unknown[]])[1];
+    expect(p2[21]).toBeNull();
+    expect(p2[22]).toBeNull();
   });
 });

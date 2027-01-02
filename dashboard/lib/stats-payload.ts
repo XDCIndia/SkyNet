@@ -82,7 +82,7 @@ export const STATS_NODES_SQL =
           cb.blob_count AS hb_blob_count,
           COALESCE(cb.gas_used, sb.gas_used) AS hb_gas_used,
           COALESCE(cb.gas_limit, sb.gas_limit) AS hb_gas_cap,
-          cb.size_bytes AS hb_size_bytes,
+          COALESCE(cb.size_bytes, n.block_size_bytes) AS hb_size_bytes,
           LEFT(cb.extra_data, 66) AS hb_extra_data,
           COALESCE(cb.timestamp, sb.block_ts) AS hb_block_ts,
           fb.number AS hb_fb_number,

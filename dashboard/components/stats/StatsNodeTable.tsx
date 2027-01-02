@@ -1301,12 +1301,17 @@ const NodeTableRow = memo(function NodeTableRow({
             {(() => {
               const cd = chaindataSize(node, nowMs);
               return (
+                <>
                 <span
                   className="block text-xs text-[var(--text-tertiary)]"
-                  title={cd ? `${cd.source === 'reported' ? 'Reported by node (ethstats heartbeat)' : 'Measured by SkyNet (whole datadir)'}${cd.at ? ` ${cd.at}` : ''}` : 'Chaindata size not available'}
+                  title={cd ? `${cd.source === 'reported' ? 'Reported by node (ethstats heartbeat)' : 'Measured whole datadir (node-side cache or SkyNet)'}${cd.at ? ` ${cd.at}` : ''}` : 'Chaindata size not available'}
                 >
                   Chaindata {cd ? `${formatBytes(cd.bytes, 1)} ${cd.source === 'reported' ? '· reported' : '· measured'}` : '—'}
                 </span>
+                <span className="block text-xs text-[var(--text-tertiary)]" title="Size of the node's latest block">
+                  Block {node.headBlock?.sizeBytes != null ? formatBytes(node.headBlock.sizeBytes, 1) : '—'}
+                </span>
+                </>
               );
             })()}
           </Td>

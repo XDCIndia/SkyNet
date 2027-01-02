@@ -58,6 +58,8 @@ export interface BlockPayload {
     transactionsRoot?: string;
     stateRoot?: string;
     uncles?: unknown[];
+    /** encoded block size in bytes; reporters that don't know it send 0 */
+    size?: number | string;
   };
   latestCommittedBlockInfo?: {
     number?: number | string;
@@ -76,6 +78,8 @@ export interface StatsPayload {
     uptime?: number | string;
     mining?: boolean;
     hashrate?: number | string;
+    /** on-disk datadir size in bytes, cached by the reporter (recomputed every few minutes) */
+    nodeSizeBytes?: number | string;
   };
 }
 
@@ -151,6 +155,10 @@ export interface EthstatsNodeRecord {
   gcMode?: string;
   /** XDC GP5 ≥ v1.17.9: state scheme ("hash"|"path"); null when not reported. */
   stateScheme?: string;
+  /** size of the reported block in bytes → skynet.nodes.block_size_bytes */
+  blockSizeBytes?: number;
+  /** node-reported datadir size → skynet.nodes.datadir_bytes */
+  nodeSizeBytes?: number;
 }
 
 // =============================================================================
@@ -250,6 +258,12 @@ function toInt(v: number | string | undefined | null): number | undefined {
  * no allowlist here: a chain id that parses is accepted regardless of
  * whether it has a registry entry.
  */
+/** A size of 0 (placeholder) or less is "not reported", never a real 0. */
+function positiveInt(v: number | string | undefined | null): number | undefined {
+  const n = typeof v === 'string' && /^0x[0-9a-f]+$/i.test(v) ? parseInt(v, 16) : toInt(v);
+  return n !== undefined && Number.isFinite(n) && n > 0 ? n : undefined;
+}
+
 function mapNetwork(net: string | undefined): { chainId?: number; network?: string } {
   if (!net) return {};
   const n = net.trim();
@@ -324,6 +338,7 @@ export function mapBlock(payload: BlockPayload): Partial<EthstatsNodeRecord> {
         : String(b.difficulty),
     txCount: Array.isArray(b.transactions) ? b.transactions.length : undefined,
     blockTime: toInt(b.timestamp),
+    blockSizeBytes: positiveInt(b.size),
     lastCommittedNumber: toInt(committed?.number),
     lastCommittedRound: toInt(committed?.round),
     lastCommittedHash: committed?.hash || undefined,
@@ -341,6 +356,7 @@ export function mapStats(payload: StatsPayload): Partial<EthstatsNodeRecord> {
     gasPrice: toInt(s.gasPrice),
     uptimePercent: toInt(s.uptime),
     mining: typeof s.mining === 'boolean' ? s.mining : undefined,
+    nodeSizeBytes: positiveInt(s.nodeSizeBytes),
   };
 }
 
@@ -712,7 +728,8 @@ export async function upsertEthstatsNode(
         status, is_active, last_seen, last_heartbeat,
         uptime_percent, mining, pending_tx,
         last_committed_number, last_committed_round, last_committed_hash,
-        node_ip, sync_mode, gc_mode, state_scheme)
+        node_ip, sync_mode, gc_mode, state_scheme,
+        block_size_bytes, datadir_bytes, datadir_measured_at)
      VALUES
        ($1,  '',  'fullnode',
         $2, $3, $4, $5,
@@ -721,7 +738,8 @@ export async function upsertEthstatsNode(
         $11, NOW(), NOW(),
         $12, $13, $14,
         $15, $16, $17,
-        $18, $19, $20, $21)
+        $18, $19, $20, $21,
+        $22, $23, CASE WHEN $23::bigint IS NULL THEN NULL ELSE NOW() END)
      ${conflictTarget}
        network         = COALESCE($2,  skynet.nodes.network),
        chain_id        = COALESCE($3,  skynet.nodes.chain_id),
@@ -745,7 +763,10 @@ export async function upsertEthstatsNode(
        node_ip               = COALESCE($18, skynet.nodes.node_ip),
        sync_mode             = COALESCE($19, skynet.nodes.sync_mode),
        gc_mode               = COALESCE($20, skynet.nodes.gc_mode),
-       state_scheme          = COALESCE($21, skynet.nodes.state_scheme)`,
+       state_scheme          = COALESCE($21, skynet.nodes.state_scheme),
+       block_size_bytes      = COALESCE($22, skynet.nodes.block_size_bytes),
+       datadir_bytes         = COALESCE($23, skynet.nodes.datadir_bytes),
+       datadir_measured_at   = CASE WHEN $23::bigint IS NULL THEN skynet.nodes.datadir_measured_at ELSE NOW() END`,
     [
       rec.name,
       rec.network ?? null,
@@ -768,6 +789,8 @@ export async function upsertEthstatsNode(
       rec.syncMode ?? null,
       rec.gcMode ?? null,
       rec.stateScheme ?? null,
+      rec.blockSizeBytes ?? null,
+      rec.nodeSizeBytes ?? null,
     ]
   );
 
