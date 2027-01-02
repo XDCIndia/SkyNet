@@ -787,6 +787,9 @@ export const V1_NODES_LIST_SQL = (where: string, paramCount: number) => `
         n.storage_type,
         n.docker_image,
         n.startup_params,
+        n.block_size_bytes,
+        n.datadir_bytes AS node_size_bytes,
+        n.datadir_measured_at AS node_size_at,
         -- Refs #852/#837/#814: agent-managed iff this node has an
         -- skynet.api_keys row (see lib/node-source.ts). api_keys is a
         -- handful of rows fleet-wide — cheap nested-loop against n.id
